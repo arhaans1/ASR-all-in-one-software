@@ -1,0 +1,281 @@
+import "server-only";
+import {
+  addPagesToWebsite,
+  createFolder,
+  createWebsite,
+  deleteFolder,
+  deleteWebsite,
+  FOLDER_KINDS,
+  getWebsite,
+  listFolders,
+  listWebsites,
+  moveToFolder,
+  publishWebsite,
+  removePageFromWebsite,
+  renameFolder,
+  setPageFolder,
+  setPageInMenu,
+  unpublishWebsite,
+  updateWebsite,
+  UserFacingError,
+} from "@asr/core";
+import { z } from "zod";
+import { requireModuleAccess } from "./access";
+import { iso, subArg, type McpCtx, type ToolFn } from "./context";
+
+/**
+ * Folders (funnels, websites and a website's pages) and websites as tools, like Funnels and Websites in the app
+ * (docs/FUNNELS.md "Folders" and "Websites"; docs/MCP-TOOLS.md "Folders and websites"). Runs as the person (RLS):
+ * anyone with Pages & funnels reads; people who can edit pages change folders and websites; moving funnels is admin-only.
+ */
+export function siteTools(tool: ToolFn, ctx: McpCtx) {
+  async function account(subAccountId?: string) {
+    const a = await ctx.account(subAccountId);
+    requireModuleAccess(a, "funnels");
+    return a;
+  }
+  const kind = z.enum(FOLDER_KINDS).describe("funnel: Funnels list folders; website: Websites list folders; page: folders of pages inside one website (needs website_id)");
+  const websiteUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/websites/${id}`;
+
+  tool(
+    "list_folders",
+    "Folders of the Funnels list (kind funnel), the Websites list (kind website) or of the pages inside a website (kind page, with website_id), in order, with how many items each holds.",
+    { ...subArg, kind, website_id: z.uuid().optional() },
+    async ({ sub_account_id, kind, website_id }) => {
+      const a = await account(sub_account_id);
+      return ctx.as((tx) => listFolders(tx, a.scope.subAccountId, kind, website_id));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_folder",
+    "Add a folder to the Funnels list (kind funnel), the Websites list (kind website), or inside a website for its pages (kind page, with website_id). Names are unique per list. Returns its id.",
+    { ...subArg, kind, name: z.string().min(1).max(60), website_id: z.uuid().optional() },
+    async ({ sub_account_id, kind, name, website_id }) => {
+      const a = await account(sub_account_id);
+      const id = await ctx.as((tx) => createFolder(tx, a.scope, { kind, name, websiteId: website_id }));
+      return { id, kind, name };
+    },
+  );
+
+  tool(
+    "rename_folder",
+    "Rename a funnel, website or page folder.",
+    { ...subArg, folder_id: z.uuid(), name: z.string().min(1).max(60) },
+    async ({ sub_account_id, folder_id, name }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => renameFolder(tx, a.scope.subAccountId, folder_id, name));
+      return { id: folder_id, name };
+    },
+  );
+
+  tool(
+    "delete_folder",
+    "Delete a folder. What was in it (funnels, websites or pages) is kept and goes to no folder. Ask the user first.",
+    { ...subArg, folder_id: z.uuid() },
+    async ({ sub_account_id, folder_id }) => {
+      const a = await account(sub_account_id);
+      const r = await ctx.as((tx) => deleteFolder(tx, a.scope.subAccountId, folder_id));
+      return { deleted: true, itemsKept: r.kept };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "move_to_folder",
+    "Move funnels (kind funnel; admins), websites (kind website) or a website's pages (kind page) into a folder of the same kind, or out of any folder (folder_id null).",
+    { ...subArg, kind, ids: z.array(z.uuid()).min(1).max(500), folder_id: z.uuid().nullable() },
+    async ({ sub_account_id, kind, ids, folder_id }) => {
+      const a = await account(sub_account_id);
+      const moved = await ctx.as((tx) => moveToFolder(tx, a.scope.subAccountId, kind, ids, folder_id));
+      return { moved, folderId: folder_id };
+    },
+  );
+
+  const websiteOut = (sub: string, w: NonNullable<Awaited<ReturnType<typeof getWebsite>>>) => ({
+    id: w.id,
+    name: w.name,
+    status: w.status,
+    folderId: w.folderId,
+    domain: w.domain ? { id: w.domainId, hostname: w.domain, status: w.domainStatus, url: `https://${w.domain}/` } : null,
+    homePageId: w.homePageId,
+    nav: w.nav,
+    footer: w.footer,
+    theme: w.theme,
+    menuOrFooterChangedSincePublish: w.chromeChanged,
+    publishedAt: iso(w.publishedAt),
+    views30d: w.views,
+    folders: w.folders,
+    pages: w.pages.map((p) => ({
+      id: p.id,
+      title: p.title,
+      slug: p.slug,
+      folderId: p.folderId,
+      status: p.status === "changed" ? "live, unpublished changes" : p.status,
+      inMenu: p.inMenu,
+      isHome: p.isHome,
+      funnelId: p.funnelId,
+      views30d: p.views,
+      liveUrl: p.status === "draft" ? null : w.domain ? `https://${w.domain}/${p.isHome ? "" : p.slug}` : `${ctx.origin}/p/${sub}/${p.slug}`,
+      editUrl: `${ctx.origin}/s/${sub}/pages/${p.id}`,
+    })),
+    url: websiteUrl(sub, w.id),
+  });
+
+  tool(
+    "list_websites",
+    "A client account's websites with their status, domain, page counts (live, with unpublished changes) and views over 30 days. search matches the site name, a page's name or address, or the domain; folder_id narrows to a folder (\"none\" = in no folder).",
+    { ...subArg, search: z.string().max(200).optional(), folder_id: z.string().optional() },
+    async ({ sub_account_id, search, folder_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const list = await ctx.as((tx) => listWebsites(tx, sub, { search, folderId: folder_id === undefined ? undefined : folder_id === "none" ? null : folder_id }));
+      return list.map((w) => ({ ...w, updatedAt: iso(w.updatedAt), url: websiteUrl(sub, w.id) }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_website",
+    "A website: its pages (folder, status, in the menu or not, home page, views, live and editor links), page folders, menu (nav: items with sub-items and a button), footer, look and domain.",
+    { ...subArg, website_id: z.uuid() },
+    async ({ sub_account_id, website_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const w = await ctx.as((tx) => getWebsite(tx, sub, website_id));
+      if (!w) throw new UserFacingError("No website with that id in this client account.");
+      return websiteOut(sub, w);
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_website",
+    "Create a website (draft): a set of pages sharing one menu and footer. Optionally connect a domain (from list_domains) and add existing pages (page_ids; the first becomes the home page) to it and its menu. Build pages with create_page or create_website_page, then add_page_to_website.",
+    { ...subArg, name: z.string().min(1).max(80), domain_id: z.uuid().optional(), page_ids: z.array(z.uuid()).max(100).optional(), folder_id: z.uuid().optional() },
+    async ({ sub_account_id, name, domain_id, page_ids, folder_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const w = await ctx.as(async (tx) => {
+        const id = await createWebsite(tx, a.scope, { name, domainId: domain_id, folderId: folder_id });
+        if (page_ids?.length) await addPagesToWebsite(tx, sub, id, page_ids, { inMenu: true });
+        return getWebsite(tx, sub, id);
+      });
+      return websiteOut(sub, w!);
+    },
+  );
+
+  const link = { label: z.string().min(1).max(60), page_id: z.uuid().nullish(), href: z.string().max(2000).nullish() };
+  const navItem = z.object({ id: z.string().max(40).optional(), ...link, new_tab: z.boolean().optional() });
+  const toItem = (i: z.infer<typeof navItem>) => ({ id: i.id, label: i.label, pageId: i.page_id ?? null, href: i.href ?? null, newTab: i.new_tab });
+
+  tool(
+    "update_website",
+    "Change a website's name, domain (domain_id, null to disconnect; its root then opens the site's home page), home page, menu, footer, look (theme) or folder. nav replaces the whole menu: items [{label, page_id or href, children:[…]}] (one level of sub-items) and an optional cta button. Menu, footer and look changes go live with publish_website.",
+    {
+      ...subArg,
+      website_id: z.uuid(),
+      name: z.string().min(1).max(80).optional(),
+      domain_id: z.uuid().nullable().optional(),
+      home_page_id: z.uuid().nullable().optional(),
+      nav: z.object({ items: z.array(navItem.extend({ children: z.array(navItem).optional() })), cta: z.object(link).nullable().optional() }).optional(),
+      footer: z.object({ text: z.string().max(500).nullish(), links: z.array(z.object(link)).optional(), show_menu: z.boolean().optional() }).optional(),
+      theme: z.object({ primary_color: z.string().nullish(), style: z.enum(["light", "dark"]).nullish(), logo_url: z.string().nullish(), font: z.enum(["sans", "serif"]).nullish() }).optional(),
+      folder_id: z.uuid().nullable().optional(),
+    },
+    async ({ sub_account_id, website_id, name, domain_id, home_page_id, nav, footer, theme, folder_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const w = await ctx.as(async (tx) => {
+        await updateWebsite(tx, sub, website_id, {
+          name,
+          domainId: domain_id,
+          homePageId: home_page_id,
+          folderId: folder_id,
+          nav: nav ? { items: nav.items.map((i) => ({ ...toItem(i), children: (i.children ?? []).map(toItem) })), cta: nav.cta ? { label: nav.cta.label, pageId: nav.cta.page_id ?? null, href: nav.cta.href ?? null } : null } : undefined,
+          footer: footer ? { text: footer.text, links: (footer.links ?? []).map((l) => ({ label: l.label, pageId: l.page_id ?? null, href: l.href ?? null })), showMenu: footer.show_menu } : undefined,
+          theme: theme ? { primaryColor: theme.primary_color, style: theme.style, logoUrl: theme.logo_url, font: theme.font } : undefined,
+        });
+        return getWebsite(tx, sub, website_id);
+      });
+      return websiteOut(sub, w!);
+    },
+  );
+
+  tool(
+    "add_page_to_website",
+    "Add existing pages to a website (moving them from another website if needed), optionally into one of its page folders and into its menu (in_menu; under the menu item menu_parent_id for a sub-item). The first page of a site becomes its home page.",
+    { ...subArg, website_id: z.uuid(), page_ids: z.array(z.uuid()).min(1).max(100), folder_id: z.uuid().nullable().optional(), in_menu: z.boolean().default(true), menu_parent_id: z.string().max(40).optional() },
+    async ({ sub_account_id, website_id, page_ids, folder_id, in_menu, menu_parent_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const w = await ctx.as(async (tx) => {
+        await addPagesToWebsite(tx, sub, website_id, page_ids, { folderId: folder_id ?? null, inMenu: in_menu, menuParentId: menu_parent_id ?? null });
+        return getWebsite(tx, sub, website_id);
+      });
+      return websiteOut(sub, w!);
+    },
+  );
+
+  tool(
+    "remove_page_from_website",
+    "Take a page out of its website and its menu. The page itself stays (find it under All pages).",
+    { ...subArg, website_id: z.uuid(), page_id: z.uuid() },
+    async ({ sub_account_id, website_id, page_id }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => removePageFromWebsite(tx, a.scope.subAccountId, website_id, page_id));
+      return { removed: true };
+    },
+  );
+
+  tool(
+    "set_page_in_menu",
+    "Show (in_menu true) or hide a page of a website in its menu. Shown pages go at the end, or under the menu item parent_item_id (a sub-item, e.g. \"1:1 Coaching\" under \"Programs\"). Goes live with publish_website.",
+    { ...subArg, website_id: z.uuid(), page_id: z.uuid(), in_menu: z.boolean(), parent_item_id: z.string().max(40).optional(), label: z.string().min(1).max(60).optional() },
+    async ({ sub_account_id, website_id, page_id, in_menu, parent_item_id, label }) => {
+      const a = await account(sub_account_id);
+      const nav = await ctx.as((tx) => setPageInMenu(tx, a.scope.subAccountId, website_id, page_id, in_menu, { parentItemId: parent_item_id ?? null, label }));
+      return { nav };
+    },
+  );
+
+  tool(
+    "set_page_folder",
+    "Put a website page into one of its website's page folders (folder_id null = the site's top level).",
+    { ...subArg, page_id: z.uuid(), folder_id: z.uuid().nullable() },
+    async ({ sub_account_id, page_id, folder_id }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => setPageFolder(tx, a.scope.subAccountId, page_id, folder_id));
+      return { pageId: page_id, folderId: folder_id };
+    },
+  );
+
+  tool(
+    "publish_website",
+    "Publish a website: its menu, footer and look go live on every page of the site, and every page of the site with unpublished changes is published (pages false: only the menu and footer). unpublish true takes the menu and footer off instead. Ask the user first.",
+    { ...subArg, website_id: z.uuid(), pages: z.boolean().default(true), unpublish: z.boolean().default(false) },
+    async ({ sub_account_id, website_id, pages, unpublish }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if (unpublish) {
+        await ctx.as((tx) => unpublishWebsite(tx, sub, website_id));
+        return { status: "draft" };
+      }
+      const r = await ctx.as((tx) => publishWebsite(tx, sub, website_id, { pages }));
+      return { status: "published", pagesPublished: r.published, url: websiteUrl(sub, website_id) };
+    },
+  );
+
+  tool(
+    "delete_website",
+    "Delete a website. Its pages are kept (in no website), its page folders and menu go. Ask the user first.",
+    { ...subArg, website_id: z.uuid() },
+    async ({ sub_account_id, website_id }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => deleteWebsite(tx, a.scope.subAccountId, website_id));
+      return { deleted: true };
+    },
+    { destructive: true },
+  );
+}

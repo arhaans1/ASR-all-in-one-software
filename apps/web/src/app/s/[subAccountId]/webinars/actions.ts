@@ -4,20 +4,13 @@ import {
   answerQuestion,
   createEvergreenCopy,
   createWebinar,
-  createYouTubeLive,
   deleteWebinar,
   disconnectYouTube,
-  getWebinar,
   liveAttendees,
   liveConsole,
-  parseYouTubeLive,
   runHostAction,
-  transitionYouTubeLive,
   updateWebinar,
   UserFacingError,
-  youtubeConnection,
-  youtubeLiveDetails,
-  youtubeStreamStatus,
   zonedLocalToIso,
   type HostAction,
 } from "@asr/core";
@@ -84,57 +77,22 @@ export async function liveConsoleAction(sub: string, id: string) {
   });
 }
 
-/** A host console action. Going live / ending also switches the YouTube broadcast when it was made here (best effort: returns a warning). */
+/** A host console action. */
 export async function hostAction(sub: string, id: string, action: HostAction): Promise<DataResult<string | null>> {
   return runDataAction(async () => {
     const ctx = await requireModule(sub, "webinars");
     await asUser((tx) => runHostAction(tx, { subAccountId: sub, userId: ctx.userId }, id, action));
-    if (action.op !== "start" && action.op !== "end") return null;
-    return asUser(async (tx) => {
-      const w = await getWebinar(tx, sub, id);
-      const live = parseYouTubeLive(w?.youtube);
-      if (!live || !(await youtubeConnection(tx, sub))) return null;
-      try {
-        await transitionYouTubeLive(tx, sub, live, action.op === "start" ? "live" : "complete");
-        return null;
-      } catch (error) {
-        return `The webinar is ${action.op === "start" ? "live in your room" : "ended"}, but YouTube said: ${error instanceof UserFacingError ? error.message : "something went wrong"}${action.op === "start" ? " You can also press Go Live in YouTube Studio." : ""}`;
-      }
-    });
+    return null;
   });
 }
 
-/** The webinar's YouTube live stream details and whether YouTube is receiving the encoder. */
-export async function youtubeStatusAction(sub: string, id: string) {
-  return runDataAction(async () => {
-    const ctx = await requireModule(sub, "webinars");
-    if (ctx.level === "user") return null;
-    return asUser(async (tx) => {
-      const w = await getWebinar(tx, sub, id);
-      const live = parseYouTubeLive(w?.youtube);
-      const conn = await youtubeConnection(tx, sub);
-      if (!live) return { connected: Boolean(conn), channel: conn?.channelTitle ?? null, live: null, status: null };
-      const status = conn ? await youtubeStreamStatus(tx, sub, live).catch(() => null) : null;
-      return { connected: Boolean(conn), channel: conn?.channelTitle ?? null, live: youtubeLiveDetails(live), status };
-    });
-  });
-}
-
-export async function createYouTubeLiveAction(sub: string, id: string, _: ActionState): Promise<ActionState> {
-  return runAction(async () => {
-    await requireModule(sub, "webinars");
-    await asUser((tx) => createYouTubeLive(tx, sub, id));
-    revalidatePath(path(sub, id));
-    return { message: "Your YouTube live stream is ready. The stream link is filled in." };
-  });
-}
-
+/** Removes a YouTube sign-in saved by the old "Connect YouTube" (deleted here, revoked at Google). */
 export async function disconnectYouTubeAction(sub: string, id: string, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
     await requireModule(sub, "webinars");
     await asUser((tx) => disconnectYouTube(tx, sub));
     revalidatePath(path(sub, id));
-    return { message: "YouTube disconnected." };
+    return { message: "The old YouTube connection is removed." };
   });
 }
 

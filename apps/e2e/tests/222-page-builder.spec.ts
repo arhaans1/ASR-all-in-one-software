@@ -1,0 +1,178 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { db, eventually, newWorkspace } from "./helpers";
+
+// docs/FUNNELS.md "Page builder": the drag-and-drop builder (?builder=new) builds a page from blank, with per-device
+// changes, undo / redo and publishing; the live page matches at phone and computer widths and ships no editor code.
+
+async function newPage(page: Page, subAccountId: string, name: string, slug: string, sections: unknown[]) {
+  await page.goto(`/s/${subAccountId}/pages`);
+  await page.getByRole("button", { name: "New page" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: "Start blank" }).click();
+  await dialog.getByLabel("Page name").fill(name);
+  await dialog.getByLabel("Web address").fill(slug);
+  await dialog.getByRole("button", { name: "Create page" }).click();
+  await page.waitForURL(/pages\/[0-9a-f-]{36}/);
+  const pageId = /pages\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  await db`update pages set content = jsonb_set(content, '{sections}', ${db.json(sections as never)}::jsonb) where id = ${pageId}`;
+  return pageId;
+}
+
+/** Drags with the mouse in small steps (the builder's own pointer drag and drop). */
+async function dragTo(page: Page, from: Locator, to: Locator, where: "top" | "middle" | "bottom" = "middle") {
+  const a = (await from.boundingBox())!;
+  const b = (await to.boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 10, a.y + a.height / 2 + 10, { steps: 3 });
+  const y = where === "top" ? b.y + Math.min(6, b.height / 4) : where === "bottom" ? b.y + b.height - Math.min(6, b.height / 4) : b.y + b.height / 2;
+  await page.mouse.move(b.x + b.width / 2, y, { steps: 12 });
+  await page.mouse.up();
+}
+
+type Node = { id: string; type: string; props: Record<string, unknown>; children?: Node[]; responsive?: Record<string, Record<string, unknown>>; hidden?: Record<string, boolean> };
+async function storedRoot(pageId: string) {
+  const [row] = await db<{ content: { version?: number; root?: Node[] } }[]>`select content from pages where id = ${pageId}`;
+  return row!.content;
+}
+const find = (nodes: Node[], pred: (n: Node) => boolean): Node | undefined => {
+  for (const n of nodes) {
+    if (pred(n)) return n;
+    const inner = n.children ? find(n.children, pred) : undefined;
+    if (inner) return inner;
+  }
+};
+
+test("page builder: build from blank with columns, per-device changes, undo, publish", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "Builder");
+  const pageId = await newPage(page, subAccountId, "Builder page", "builder-page", []);
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  const el = (key: string) => page.locator(`[data-element="${key}"]`);
+  const node = (type: string) => canvas.locator(`[data-node-type="${type}"]`);
+
+  // Section, then 2 columns into it (they take the new section's empty row's place).
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await dragTo(page, el("section"), page.locator("[data-builder-canvas]"), "middle");
+  await expect(node("section")).toHaveCount(1);
+  await dragTo(page, el("columns-2"), node("column").first());
+  await expect(node("column")).toHaveCount(2);
+  await expect(node("row")).toHaveCount(1);
+
+  // Headline and Button into column 1, Image into column 2.
+  await dragTo(page, el("headline"), node("column").first());
+  await expect(node("heading")).toHaveCount(1);
+  await dragTo(page, el("button"), node("heading"), "bottom");
+  await dragTo(page, el("image"), node("column").nth(1));
+  await expect(node("picture")).toHaveCount(1);
+  // The new image is selected: give it a picture.
+  await page.locator('[id^="f-"][id$="-src"]').fill("https://example.com/smile.png");
+  await eventually(async () => {
+    const c = await storedRoot(pageId);
+    const row = c.root && find(c.root, (n) => n.type === "row");
+    return c.version === 2 && row?.children?.[0]?.children?.map((n) => n.type).join() === "heading,button" && row.children[1]?.children?.[0]?.type === "picture";
+  }, "the layout saved");
+
+  // Reorder on the canvas (the button above the headline), then back in Layers.
+  await node("button").click();
+  const grip = canvas.getByRole("toolbar").getByRole("button", { name: "Move" });
+  await dragTo(page, grip, node("heading"), "top");
+  await eventually(async () => {
+    const c = await storedRoot(pageId);
+    return find(c.root!, (n) => n.type === "column")?.children?.map((n) => n.type).join() === "button,heading";
+  }, "the button moved up");
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  const layer = (name: string) => page.getByRole("treeitem").filter({ hasText: name });
+  await dragTo(page, layer("Headline"), layer("Button"), "top");
+  await eventually(async () => {
+    const c = await storedRoot(pageId);
+    return find(c.root!, (n) => n.type === "column")?.children?.map((n) => n.type).join() === "heading,button";
+  }, "the headline moved back up in Layers");
+
+  // Button colour.
+  await node("button").click();
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.locator('[id^="s-"][id$="-background"]').fill("#16a34a");
+  // A smaller headline on phones only.
+  await page.getByRole("radio", { name: "Mobile" }).click();
+  await node("heading").click();
+  await page.locator('[id^="s-"][id$="-fontSize"]').fill("26");
+  // The image hidden on phones.
+  await node("picture").click();
+  await page.getByRole("tab", { name: "advanced" }).click();
+  await page.getByRole("button", { name: /Phones/ }).click();
+  await eventually(async () => {
+    const c = await storedRoot(pageId);
+    const btn = find(c.root!, (n) => n.type === "button");
+    const h = find(c.root!, (n) => n.type === "heading");
+    const pic = find(c.root!, (n) => n.type === "picture");
+    return (btn?.props.style as { background?: string } | undefined)?.background === "#16a34a" && (h?.responsive?.mobile?.style as { fontSize?: number } | undefined)?.fontSize === 26 && pic?.hidden?.mobile === true;
+  }, "the style changes saved");
+
+  // Undo takes back the hiding, Redo brings it back.
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await eventually(async () => !find((await storedRoot(pageId)).root!, (n) => n.type === "picture")?.hidden?.mobile, "undo saved");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await eventually(async () => find((await storedRoot(pageId)).root!, (n) => n.type === "picture")?.hidden?.mobile === true, "redo saved");
+
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  // The live page at computer and phone widths, without editor code.
+  const desktop = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const res = await desktop.goto(`/p/${subAccountId}/builder-page`);
+  const html = await res!.text();
+  expect(html).not.toContain("data-node-id");
+  expect(html).not.toContain("asr-builder");
+  await expect(desktop.getByRole("heading", { name: "Your headline" })).toBeVisible();
+  expect(await desktop.getByRole("heading", { name: "Your headline" }).evaluate((e) => getComputedStyle(e).fontSize)).toBe("40px");
+  // (The picture's address isn't reachable here, so it's checked by its box being shown, not by its pixels.)
+  expect(await desktop.locator("figure.asr-pic").evaluate((e) => getComputedStyle(e).display)).not.toBe("none");
+  const btnBg = await desktop.locator(".asr-btn").first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(btnBg).toBe("rgb(22, 163, 74)");
+  // Columns side by side on computers.
+  const cols = desktop.locator(".asr-col");
+  const [b1, b2] = [await cols.nth(0).boundingBox(), await cols.nth(1).boundingBox()];
+  expect(Math.abs(b1!.y - b2!.y)).toBeLessThan(2);
+  await desktop.close();
+
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await phone.goto(`/p/${subAccountId}/builder-page`);
+  expect(await phone.getByRole("heading", { name: "Your headline" }).evaluate((e) => getComputedStyle(e).fontSize)).toBe("26px");
+  const scrollW = await phone.evaluate(() => document.documentElement.scrollWidth);
+  expect(scrollW).toBeLessThanOrEqual(390);
+  expect(await phone.locator("figure.asr-pic").evaluate((e) => getComputedStyle(e).display)).toBe("none");
+  await expect(phone.getByRole("link", { name: "Get started" })).toBeVisible();
+  await phone.close();
+});
+
+test("page builder: an existing section page opens unchanged, edits inline and keeps its sections", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderV1");
+  const pageId = await newPage(page, subAccountId, "Old page", "old-page", [
+    { id: "t1", type: "text", heading: "Welcome in", body: "Hello there." },
+    { id: "c1", type: "cta", heading: "Book now", subheading: null, ctaLabel: "Call us", ctaHref: "tel:+919833778712" },
+  ]);
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await expect(canvas.getByRole("heading", { name: "Welcome in" })).toBeVisible();
+  await expect(canvas.getByRole("heading", { name: "Book now" })).toBeVisible();
+
+  // Edit the text section's heading in place.
+  const heading = canvas.locator('[data-node-id="t1"]').getByRole("heading").first();
+  await heading.click();
+  await heading.press("ControlOrMeta+a");
+  await heading.pressSequentially("Welcome back");
+  await heading.press("Enter");
+  await eventually(async () => {
+    const [row] = await db<{ content: { version?: number; sections: { id: string; heading?: string }[] } }[]>`select content from pages where id = ${pageId}`;
+    const c = row!.content;
+    return c.version === 2 && c.sections.map((s) => s.id).join() === "t1,c1" && c.sections[0]!.heading === "Welcome back";
+  }, "the edit saved, with the sections index");
+
+  // Add a headline between the two sections: it gets a section of its own.
+  await dragTo(page, page.locator('[data-element="headline"]'), canvas.getByRole("heading", { name: "Book now" }), "top");
+  await eventually(async () => {
+    const c = await storedRoot(pageId);
+    return c.root?.map((n) => n.type).join() === "text,section,cta";
+  }, "the headline added in a section between them");
+});

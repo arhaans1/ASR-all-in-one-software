@@ -627,7 +627,7 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
 
-## Webinars: settings, questions, host console and YouTube
+## Webinars: settings, questions, host console and the YouTube live link
 
 The webinar editor and host console. Needs the Webinars module. Webinar ids come from `list_webinars`; registrations,
 analytics and watch time are `list_webinar_registrations` and `get_webinar_analytics`.
@@ -643,9 +643,9 @@ analytics and watch time are `list_webinar_registrations` and `get_webinar_analy
 | `answer_webinar_question` | `question_id`, `answer` (the attendee sees it in the room; `""` removes it) and/or `hidden`. |
 | `get_webinar_live` | `webinar_id` of a live webinar: the host console (status, minutes in, what's showing, chat mode, viewers, registered, moments, poll votes, the latest chat messages, attendees online). |
 | `webinar_host_action` | `webinar_id`, `op`: `start`, `end`, `offer` / `poll` (`id`, `null` hides), `handout` (`id`), `announce` (`text`), `chat` (`mode`), `mute` (`registration_id`, `muted`), `say` (`body`, `reply_to`, `private`), `flag` (`id`, `field`, `value`). Start and end also switch the YouTube broadcast made here (a `warning` when YouTube refuses). |
-| `get_webinar_youtube` | Admins, `webinar_id`: YouTube connection, the live stream made here (watch and Studio links, server addresses) and whether YouTube receives the encoder. The stream key stays in the app. |
-| `create_webinar_youtube_live` | `webinar_id` of a live webinar with YouTube connected (Connect YouTube is on the webinar's Setup tab): makes the YouTube broadcast and stream and fills in the stream link. |
-| `disconnect_youtube` | Disconnects the account's YouTube channel: deletes and revokes the saved sign-in and clears every webinar's stored broadcast. |
+| `get_webinar_live_link` | `webinar_id`: a live webinar's YouTube live link (pasted; the app never connects to YouTube), its video id and short watch link, or null when not set. |
+| `set_webinar_live_link` | Admins, `webinar_id`, `live_link` (`""` removes it): the stream's link from YouTube Studio (Create → Go live → Webcam, then Share). Takes `youtube.com/watch?v=…`, `youtube.com/live/…` or `youtu.be/…`; a channel page is refused. Live webinars only; the watch page plays it. |
+| `disconnect_youtube` | Removes a YouTube sign-in saved by the old "Connect YouTube" (no longer used): deletes and revokes it, and clears every webinar's stored broadcast. |
 
 ## Payments: refunds, subscriptions, tax invoices, gateways
 
@@ -903,6 +903,32 @@ can do the same build. These read its chats and go back to their versions (Funne
 | `list_ai_build_sessions` | Build with AI chats, newest first: title, target (funnel / website / page and id), newest version, link to open it. `target_id` narrows to one target. Read-only. |
 | `get_ai_build_session` | One chat: its thread (messages, the tools the AI called with a short result; `full_results` for everything) and its versions (pages held, records created). Read-only. |
 | `restore_ai_checkpoint` | Puts every page the build touched back as it was at `version` (0: before the build). Current drafts are kept in each page's own history; live pages change on publish. Records made later are listed, not deleted. |
+
+## Folders and websites
+
+Anyone with Pages & funnels reads; people who can edit pages (`funnels.edit`) change folders and websites; moving
+funnels between folders is admin-only (docs/FUNNELS.md "Folders" and "Websites"). `list_funnels` takes `status`
+(live / draft), `folder_id` ("none" = in no folder), `search` (name, a step page's name or slug, or the domain) and
+`sort` (updated, name, visitors, sales, created), and returns each funnel's folder, steps, domain and 30-day visitors,
+opt-ins, opt-in rate, sales and revenue.
+
+| Tool | What it does |
+|---|---|
+| `list_folders` | `kind` funnel, website, or page (with `website_id`): the folders in order with how many items each holds. |
+| `create_folder` | `kind`, `name` (unique per list), `website_id` for page folders. Returns its id. |
+| `rename_folder` | `folder_id`, `name`. |
+| `delete_folder` | `folder_id`: the folder goes; what was in it stays, in no folder (`itemsKept`). Ask first. |
+| `move_to_folder` | `kind`, `ids`, `folder_id` (null = out of any folder). Pages move between folders of their own website only. |
+| `list_websites` | Websites with status, domain, page counts (live, with unpublished changes) and 30-day views; `search`, `folder_id`. |
+| `get_website` | A website's pages (folder, status, `inMenu`, `isHome`, views, live and editor links), page folders, `nav`, `footer`, `theme`, domain, and `menuOrFooterChangedSincePublish`. |
+| `create_website` | `name`, optional `domain_id`, `folder_id` and `page_ids` (added to the site and its menu; the first is the home page). |
+| `update_website` | `name`, `domain_id` (null disconnects; the domain's root opens the site's home page), `home_page_id`, `nav` (replaces the menu: `items` [{`label`, `page_id` or `href`, `children`}], one level of sub-items, and `cta`), `footer` (`text`, `links`, `show_menu`), `theme` (`primary_color`, `style`, `logo_url`, `font`), `folder_id`. Menu, footer and look are drafts until `publish_website`. |
+| `add_page_to_website` | `website_id`, `page_ids`, optional `folder_id`, `in_menu` (default true) and `menu_parent_id` (a menu item id from `get_website`, for a sub-item). |
+| `remove_page_from_website` | Takes a page out of the site and its menu; the page stays. |
+| `set_page_in_menu` | `website_id`, `page_id`, `in_menu`, optional `parent_item_id` and `label`. |
+| `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
+| `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
+| `delete_website` | Deletes the site; its pages stay (in no website). Ask first. |
 
 ## Page builder (page tree)
 

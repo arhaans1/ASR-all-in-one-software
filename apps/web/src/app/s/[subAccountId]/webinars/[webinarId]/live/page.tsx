@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asUser, requireModule } from "@/lib/session";
-import { evergreenCopyAction, hostAction, liveConsoleAction, youtubeStatusAction } from "../../actions";
+import { evergreenCopyAction, hostAction, liveConsoleAction } from "../../actions";
 import { HostConsole } from "./console";
 
 export const metadata = { title: "Host console" };
@@ -23,7 +23,7 @@ export default async function LivePage({ params }: { params: Promise<{ subAccoun
       {w.kind !== "live" ? (
         <p className="text-sm text-muted">This is an evergreen webinar; it runs by itself. Switch it to Live in Setup to host it.</p>
       ) : (
-        <HostConsole load={liveConsoleAction.bind(null, subAccountId, webinarId)} act={hostAction.bind(null, subAccountId, webinarId)} copy={evergreenCopyAction.bind(null, subAccountId, webinarId)} youtube={youtubeStatusAction.bind(null, subAccountId, webinarId)} timeZone={ctx.subAccount.timezone} />
+        <HostConsole load={liveConsoleAction.bind(null, subAccountId, webinarId)} act={hostAction.bind(null, subAccountId, webinarId)} copy={evergreenCopyAction.bind(null, subAccountId, webinarId)} timeZone={ctx.subAccount.timezone} />
       )}
     </>
   );

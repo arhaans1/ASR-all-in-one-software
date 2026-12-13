@@ -37,7 +37,9 @@ import {
   copySectionToPage,
   instantiateFunnelTemplate,
   listDomains,
-  listFunnels,
+  listFunnelsOverview,
+  folderNames,
+  FUNNEL_LIST_SORTS,
   listPages,
   MAX_PAGE_HTML,
   moveFunnelStep,
@@ -618,12 +620,41 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  tool("list_funnels", "Funnels with their type and status (type narrows it, e.g. paid_vsl_call).", { ...subArg, type: z.enum(Object.keys(FUNNEL_KINDS) as [string, ...string[]]).optional() }, async ({ sub_account_id, type }) => {
-    const a = await ctx.account(sub_account_id);
-    return (await ctx.as((tx) => listFunnels(tx, a.scope.subAccountId)))
-      .filter((f) => !type || f.type === type)
-      .map((f) => ({ id: f.id, name: f.name, type: f.type, status: f.status, url: funnelUrl(a.scope.subAccountId, f.id) }));
-  }, { readOnly: true });
+  tool(
+    "list_funnels",
+    "Funnels with their type, status, folder, steps and numbers over the last 30 days (visitors, opt-ins, opt-in rate, sales, revenue in rupees). type narrows it (e.g. paid_vsl_call); status live or draft; folder_id a folder from list_folders (\"none\" = in no folder); search matches the name, a step page's name or address (slug), or the domain; sort updated, name, visitors, sales or created.",
+    {
+      ...subArg,
+      type: z.enum(Object.keys(FUNNEL_KINDS) as [string, ...string[]]).optional(),
+      status: z.enum(["live", "draft"]).optional(),
+      folder_id: z.string().optional(),
+      search: z.string().max(200).optional(),
+      sort: z.enum(FUNNEL_LIST_SORTS).default("updated"),
+    },
+    async ({ sub_account_id, type, status, folder_id, search, sort }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const [list, folders] = await ctx.as((tx) => Promise.all([listFunnelsOverview(tx, sub, { type, status, folderId: folder_id, search, sort }), folderNames(tx, sub, "funnel").catch(() => new Map<string, string>())]));
+      return list.map((f) => ({
+        id: f.id,
+        name: f.name,
+        type: f.type,
+        status: f.status,
+        folder: f.folderId ? { id: f.folderId, name: folders.get(f.folderId) ?? null } : null,
+        steps: f.steps,
+        firstPage: f.firstSlug ? `/${f.firstSlug}` : null,
+        domain: f.domain,
+        visitors30d: f.visitors,
+        optIns30d: f.optIns,
+        optInRate30d: f.visitors ? Math.round((f.optIns / f.visitors) * 1000) / 1000 : null,
+        sales30d: f.sales,
+        revenue30d: Object.fromEntries(Object.entries(f.revenue).map(([c, v]) => [c, Math.round(v) / 100])),
+        updatedAt: f.updatedAt.toISOString(),
+        url: funnelUrl(sub, f.id),
+      }));
+    },
+    { readOnly: true },
+  );
 
   tool(
     "get_funnel_stats",

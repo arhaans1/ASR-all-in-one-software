@@ -1,5 +1,6 @@
 "use client";
 
+import { YOUTUBE_LIVE_LINK_HELP, youtubeLiveLinkError } from "@asr/core/course-video";
 import { formatClock, newMomentId, parseChatScript, parseClock, REMINDER_DEFAULTS, REMINDER_KINDS, simulatedAttendees, type Interaction, type ReminderKey, type ReminderSetting, type RoomSettings } from "@asr/core/webinar-interactions";
 import { sessionOptions, type WebinarSchedule } from "@asr/core/webinar-schedule";
 import { BarChart3, FileText, Loader2, Megaphone, MessageSquare, Plus, ShoppingCart, Trash2, Upload } from "lucide-react";
@@ -11,6 +12,7 @@ import { cn } from "@/components/ui/cn";
 import { ConfirmButton } from "@/components/confirm-button";
 import type { WebinarForm } from "../actions";
 import { LibraryPicker } from "@/components/library-picker";
+import { Dialog } from "@/components/ui/overlay";
 import { VSL_VIDEO_SOURCES, VslVideoHint } from "@/components/video/vsl-video-hint";
 
 export type EditorWebinar = {
@@ -150,17 +152,36 @@ function Setup({
               <option value="published">Open</option>
             </Select>
           </div>
-          <div className="sm:col-span-2">
-            <Label htmlFor="v" hint={w.kind === "live" ? "Your YouTube Live link (unlisted is fine)" : VSL_VIDEO_SOURCES}>
-              Video link
-            </Label>
-            <div className="flex items-center gap-2">
-              <Input id="v" className="min-w-0 flex-1" value={w.videoUrl} placeholder="https://youtu.be/…" onChange={(e) => set({ videoUrl: e.target.value })} />
-              {w.kind === "live" ? null : <LibraryPicker kind="video" onPick={(f) => set({ videoUrl: f.url })} />}
+          {w.kind === "live" ? (
+            <div className="sm:col-span-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <Label htmlFor="v" hint="The stream's own link (unlisted is fine); the webinar page plays it">
+                  YouTube live link
+                </Label>
+                <LiveLinkHelp />
+              </div>
+              <Input id="v" value={w.videoUrl} placeholder="https://youtube.com/live/…" aria-invalid={youtubeLiveLinkError(w.videoUrl) ? true : undefined} onChange={(e) => set({ videoUrl: e.target.value })} />
+              {youtubeLiveLinkError(w.videoUrl) ? (
+                <p className="mt-1 text-xs text-danger">{youtubeLiveLinkError(w.videoUrl)}</p>
+              ) : w.videoUrl.trim() ? (
+                <p className="mt-1 text-xs text-muted">✓ Plays in your webinar room: no YouTube logo, links or suggested videos.</p>
+              ) : (
+                <p className="mt-1 text-xs text-muted">{YOUTUBE_LIVE_LINK_HELP}.</p>
+              )}
             </div>
-            {/youtu/.test(w.videoUrl) ? <p className="mt-1 text-xs text-muted">✓ Plays in your own player: no YouTube logo, links or suggested videos, and no skipping ahead.</p> : null}
-            <VslVideoHint url={w.videoUrl} saved={savedVideoUrl} />
-          </div>
+          ) : (
+            <div className="sm:col-span-2">
+              <Label htmlFor="v" hint={VSL_VIDEO_SOURCES}>
+                Video link
+              </Label>
+              <div className="flex items-center gap-2">
+                <Input id="v" className="min-w-0 flex-1" value={w.videoUrl} placeholder="https://youtu.be/…" onChange={(e) => set({ videoUrl: e.target.value })} />
+                <LibraryPicker kind="video" onPick={(f) => set({ videoUrl: f.url })} />
+              </div>
+              {/youtu/.test(w.videoUrl) ? <p className="mt-1 text-xs text-muted">✓ Plays in your own player: no YouTube logo, links or suggested videos, and no skipping ahead.</p> : null}
+              <VslVideoHint url={w.videoUrl} saved={savedVideoUrl} />
+            </div>
+          )}
           <div>
             <Label htmlFor="len">Length (minutes)</Label>
             <Input id="len" type="number" min={5} max={600} value={w.durationMinutes} onChange={(e) => set({ durationMinutes: Number(e.target.value) })} />
@@ -696,5 +717,34 @@ function Reminders({ value, onChange }: { value: Record<ReminderKey, ReminderSet
         })}
       </ul>
     </Card>
+  );
+}
+
+/** "How do I get this link?": going live from YouTube Studio with the webcam. */
+function LiveLinkHelp() {
+  return (
+    <Dialog
+      title="How do I get this link?"
+      description="Go live from YouTube Studio with your webcam."
+      trigger={
+        <button type="button" className="text-xs font-medium text-brand hover:underline">
+          How do I get this link?
+        </button>
+      }
+    >
+      <ol className="list-decimal space-y-2 pl-5 text-sm text-ink">
+        <li>
+          In <b>YouTube Studio</b> click <b>Create</b> → <b>Go live</b>, then choose <b>Webcam</b> (it streams from your browser).
+        </li>
+        <li>Give it a title and set the date and time (unlisted is fine).</li>
+        <li>
+          Click <b>Share</b> and copy the stream&apos;s link (youtube.com/live/… or youtu.be/…).
+        </li>
+        <li>Paste it here and save.</li>
+      </ol>
+      <p className="mt-4 rounded-lg bg-surface-muted p-3 text-sm text-muted">
+        <b className="text-ink">Do it a day early.</b> A channel&apos;s first-ever live needs YouTube to turn on live streaming, which can take up to 24 hours.
+      </p>
+    </Dialog>
   );
 }
