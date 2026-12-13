@@ -24,6 +24,9 @@ import {
   deleteLessonComment,
   listPortalMembers,
   MEMBER_SORTS,
+  memberLearning,
+  teamLessonProgress,
+  teamResetCourse,
   getCommunity,
   getCourse,
   linkGroupToCourse,
@@ -527,6 +530,105 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       };
     },
     { readOnly: true },
+  );
+
+  // ── One member's learning (docs/COURSES.md "Member detail") ──
+  tool(
+    "get_member_learning",
+    "One contact's learning: each course they have (module by module, lesson by lesson: completed date, % of the video watched and minutes, best quiz score, assignment status), the course's completion date and certificate; their groups, posts and comments with dates (latest 50 each); community level and points; days they opened the portal. Needs Courses or Community; each side needs its module.",
+    { ...subArg, contact_id: z.uuid() },
+    async ({ sub_account_id, contact_id }) => {
+      const a = await ctx.account(sub_account_id);
+      try {
+        requireModuleAccess(a, "courses");
+      } catch (error) {
+        try {
+          requireModuleAccess(a, "community");
+        } catch {
+          throw error;
+        }
+      }
+      const sub = a.scope.subAccountId;
+      const m = await ctx.as((tx) => memberLearning(tx, sub, contact_id));
+      if (!m) throw new UserFacingError("No contact with that id in this account (search_contacts finds them).");
+      const iso = (d: Date | null) => d?.toISOString() ?? null;
+      return {
+        contactId: m.contactId,
+        name: m.name,
+        email: m.email,
+        team: m.team,
+        courses: m.courses.map((c) => ({
+          courseId: c.courseId,
+          title: c.title,
+          source: c.source,
+          enrolledAt: iso(c.enrolledAt),
+          lastSeenAt: iso(c.lastSeenAt),
+          lessonsDone: c.lessonsDone,
+          lessons: c.lessons,
+          completedAt: iso(c.completedAt),
+          minutesWatched: Math.round(c.secondsWatched / 60),
+          certificate: c.certificate ? { code: c.certificate.code, issuedAt: iso(c.certificate.issuedAt) } : null,
+          modules: c.modules.map((mod) => ({
+            id: mod.id,
+            title: mod.title,
+            done: mod.done,
+            lessons: mod.lessons.map((l) => ({
+              id: l.id,
+              title: l.title,
+              hasVideo: l.hasVideo,
+              completedAt: iso(l.completedAt),
+              percentWatched: l.percentWatched,
+              minutesWatched: Math.round((l.secondsWatched / 60) * 10) / 10,
+              lastWatchedAt: iso(l.lastWatchedAt),
+              quiz: l.quiz,
+              assignment: l.assignment,
+            })),
+          })),
+        })),
+        community: {
+          groups: m.community.groups.map((g) => ({ id: g.id, name: g.name, joinedAt: iso(g.joinedAt) })),
+          posts: m.community.posts.map((p) => ({ ...p, createdAt: iso(p.createdAt) })),
+          comments: m.community.comments.map((k) => ({ ...k, createdAt: iso(k.createdAt) })),
+          postCount: m.community.postCount,
+          commentCount: m.community.commentCount,
+          likesReceived: m.community.likesReceived,
+        },
+        level: m.level,
+        points: m.points,
+        toNextLevel: m.toNextLevel,
+        activeDays: m.activeDays,
+        lastVisitAt: iso(m.lastVisitAt),
+        url: `${ctx.origin}/s/${sub}/learning/members/${m.contactId}`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_member_lesson_progress",
+    'Mark one lesson complete for a member (their required quiz or assignment is skipped) or reset it (its completion, watch time and video position are cleared). Needs "Edit courses and give access"; it\'s logged and a contact note is added. Ask the user before resetting.',
+    { ...subArg, contact_id: z.uuid(), lesson_id: z.uuid(), action: z.enum(["complete", "reset"]) },
+    async ({ sub_account_id, contact_id, lesson_id, action }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const ok = await ctx.as((tx) => teamLessonProgress(tx, a.scope.subAccountId, contact_id, lesson_id, action));
+      if (!ok) throw new UserFacingError("They don't have that lesson's course now (get_member_learning shows their courses).");
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "reset_member_course",
+    'Reset a member\'s progress in one course: every completed lesson, their watch time and video positions are cleared (quiz results and certificates are kept). Needs "Edit courses and give access"; it\'s logged and a contact note is added. Ask the user first.',
+    { ...subArg, contact_id: z.uuid(), course_id: z.uuid() },
+    async ({ sub_account_id, contact_id, course_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const n = await ctx.as((tx) => teamResetCourse(tx, a.scope.subAccountId, contact_id, course_id));
+      if (n == null) throw new UserFacingError("They don't have that course now (get_member_learning shows their courses).");
+      return { ok: true, lessonsCleared: n };
+    },
+    { destructive: true },
   );
 
   // ── Course structure, bundles and students' access (the course builder and Students tab) ──

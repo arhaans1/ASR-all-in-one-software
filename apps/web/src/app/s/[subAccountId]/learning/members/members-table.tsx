@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { Badge, Button, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { watchTime } from "@/lib/watch-time";
 import { bulkMembersAction } from "./actions";
 
 type Member = Omit<PortalMember, "lastActive" | "stats"> & {
@@ -17,14 +18,6 @@ type Member = Omit<PortalMember, "lastActive" | "stats"> & {
 };
 type Option = { id: string; label: string };
 type BulkAction = "course" | "group" | "moderator" | "unmoderator" | "link" | "remove" | "block";
-
-/** Watch time as "1h 5m", "12m" or "40s". */
-export function watchTime(seconds: number) {
-  if (!seconds) return "—";
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.round(seconds / 60);
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
-}
 
 /**
  * Members & access's list (docs/COURSES.md "Courses & Community area"): tick people, then give a course, add to a
@@ -184,7 +177,7 @@ export function MembersTable({
                   <input type="checkbox" aria-label={`Select ${m.name}`} checked={picked.has(m.contactId)} onChange={() => toggle(m.contactId)} className="accent-brand" />
                 </td>
                 <td className="max-w-56 px-3 py-2 align-top">
-                  <Link href={`/s/${subAccountId}/contacts/${m.contactId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">{m.name}</Link>
+                  <Link href={`/s/${subAccountId}/learning/members/${m.contactId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">{m.name}</Link>
                   {m.email && m.email !== m.name ? <p className="truncate text-xs text-muted">{m.email}</p> : null}
                 </td>
                 {showGroups ? (

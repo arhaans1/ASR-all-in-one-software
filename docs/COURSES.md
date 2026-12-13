@@ -544,6 +544,28 @@ Courses and community columns need Community (RLS returns nothing without the mo
   itself shows the first 2,000. It downloads straight away rather than emailing a link (as the contacts export does).
 - **MCP**: `list_learning_members` returns the same table with the same filters and sort.
 
+## Member detail
+
+A person's name in the Members table, or **Learning** on the contact page's "Courses and communities" card, opens
+`learning/members/<contact>` (core `memberLearning` in `packages/core/src/member-learning.ts`, read as the team member:
+course parts need Courses, community parts Community):
+
+- Tiles: courses, lessons completed, watch time, active days (and the last portal visit), and level with points to the
+  next one.
+- Each course they have now: when they got it and how (team access is marked), lessons done of total, the completion
+  date, watch time and the certificate's code; then module by module (done of total) and lesson by lesson: completed
+  date, % of the video watched and minutes, the best quiz score (passed, tries) and the latest assignment status.
+- Community: their groups (since when), and their posts and comments with dates, newest first (the latest 50 of each),
+  each linking to the post.
+- **Team actions** (people with "Edit courses and give access"; `app.team_lesson_progress`, `app.team_reset_course`,
+  0987): **Mark complete** on a lesson (a required quiz or assignment is skipped: the team decides; the usual
+  "completed" automations and the certificate follow), **Reset** a lesson (its completion, watch stats and saved video
+  position are cleared) and **Reset course** (the same for every lesson; quiz attempts, assignment submissions and
+  certificates are kept). Each writes an `audit_log` row (`team_lesson_complete`, `team_lesson_reset`,
+  `team_course_reset`, on the enrollment: `lesson_progress` itself has no audit trigger) and adds a contact note.
+- **MCP**: `get_member_learning` (the same data), `set_member_lesson_progress` (`complete` or `reset`) and
+  `reset_member_course`.
+
 ## Google Drive videos
 
 A Google Drive link (`/file/d/<id>/view`, `open?id=`, `uc?id=`; `driveFileId` in `packages/core/src/course-video.ts`)
