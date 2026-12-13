@@ -19,7 +19,14 @@ import {
   courseAssignmentSubmissions,
   courseProgress,
   courseQuizResults,
+  courseWatchReport,
+  COMPLETION_BANDS,
   deleteLessonComment,
+  listPortalMembers,
+  MEMBER_SORTS,
+  memberLearning,
+  teamLessonProgress,
+  teamResetCourse,
   getCommunity,
   getCourse,
   linkGroupToCourse,
@@ -424,7 +431,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
   // ── Progress and quiz results (docs/COURSES.md "Progress", "Quizzes") ──
   tool(
     "get_course_progress",
-    "A course's progress: students with access now, how many started and finished, the average progress, how many finished each lesson in course order (where students drop off), and each student's best result on each quiz (attempts, best score, passed). Needs Courses.",
+    "A course's progress: students with access now, how many started and finished, the average progress, how many finished each lesson in course order (where students drop off), completion bands (how many students are at 0%, 1–25% … 100%), each lesson's video watching (viewers, average % and minutes watched, how many watched 25/50/75/95%), and each student's best result on each quiz (attempts, best score, passed). The team's own access is never counted. Needs Courses.",
     { ...subArg, course_id: z.uuid() },
     async ({ sub_account_id, course_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -433,15 +440,195 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         if (!(await getCourse(tx, sub, course_id))) throw new UserFacingError("No course with that id (list_courses shows them).");
         const [progress, quizzes] = await Promise.all([courseProgress(tx, course_id), courseQuizResults(tx, course_id)]);
+        const watch = await courseWatchReport(tx, sub, course_id);
+        const round = (n: number | null) => (n == null ? null : Math.round(n * 10) / 10);
         return {
           ...progress,
           average: progress.average == null ? null : Math.round(progress.average * 1000) / 1000,
+          completionBands: Object.fromEntries(COMPLETION_BANDS.map((b, i) => [b, watch.bands[i] ?? 0])),
+          lessonWatch: watch.lessons.map((l) => ({
+            lessonId: l.id,
+            title: l.title,
+            module: l.moduleTitle,
+            hasVideo: l.hasVideo,
+            completed: l.done,
+            viewers: l.viewers,
+            averagePercentWatched: round(l.averageWatched),
+            averageMinutesWatched: round(l.averageMinutes),
+            watched25: l.funnel[0],
+            watched50: l.funnel[1],
+            watched75: l.funnel[2],
+            watched95: l.funnel[3],
+          })),
           quizResults: quizzes.slice(0, 500),
           url: `${ctx.origin}/s/${sub}/learning/courses/${course_id}?tab=progress`,
         };
       });
     },
     { readOnly: true },
+  );
+
+  // ── Members table (docs/COURSES.md "Members table") ──
+  tool(
+    "list_learning_members",
+    "The Courses & Community members table: everyone with a course or a group, with groups, courses (lessons done of total), progress %, courses / modules / lessons completed, minutes of video watched, last active, active days, posts, comments, likes received, community level, joined date and last post. Filter by name or email (q), group, course, role (member, team, moderator), not_started or inactive (30 days); sort by lastActive (default), name, progress, lessons, watch, activeDays, posts, level or joined. Needs Courses or Community; each side's numbers need its module.",
+    {
+      ...subArg,
+      q: z.string().max(200).optional(),
+      group_id: z.uuid().optional(),
+      course_id: z.uuid().optional(),
+      role: z.enum(["member", "team", "moderator"]).optional(),
+      not_started: z.boolean().optional().describe("Has course access but hasn't finished a lesson."),
+      inactive: z.boolean().optional().describe("Not seen and no post or comment in 30 days."),
+      sort: z.enum(MEMBER_SORTS).optional(),
+      direction: z.enum(["asc", "desc"]).optional(),
+      limit: z.number().int().min(1).max(500).optional().describe("Default 100."),
+    },
+    async ({ sub_account_id, q, group_id, course_id, role, not_started, inactive, sort, direction, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      try {
+        requireModuleAccess(a, "courses");
+      } catch (error) {
+        try {
+          requireModuleAccess(a, "community");
+        } catch {
+          throw error;
+        }
+      }
+      const sub = a.scope.subAccountId;
+      const max = limit ?? 100;
+      const list = await ctx.as((tx) =>
+        listPortalMembers(tx, sub, { q, group: group_id, course: course_id, role, notStarted: not_started, inactive, sort, dir: direction }, new Date(), max),
+      );
+      return {
+        total: list.total,
+        shown: list.members.length,
+        more: list.capped,
+        members: list.members.map((m) => ({
+          contactId: m.contactId,
+          name: m.name,
+          email: m.email,
+          role: m.blocked ? "blocked" : m.team ? "team" : m.roles.length ? (m.roles.some((r) => r.role === "admin") ? "admin" : "moderator") : "member",
+          groups: m.groups.map((g) => ({ id: g.id, name: g.name })),
+          courses: m.courses.map((c) => ({ id: c.id, title: c.title, lessonsDone: c.done, lessons: c.total, source: c.source })),
+          progressPercent: m.progress == null ? null : Math.round(m.progress * 100),
+          coursesCompleted: m.stats.coursesCompleted,
+          modulesCompleted: m.stats.modulesCompleted,
+          lessonsCompleted: m.stats.lessonsCompleted,
+          minutesWatched: Math.round(m.stats.watchSeconds / 60),
+          lastActive: m.lastActive?.toISOString() ?? null,
+          activeDays: m.stats.activeDays,
+          posts: m.stats.posts,
+          comments: m.stats.comments,
+          likesReceived: m.stats.likesReceived,
+          level: m.stats.level,
+          points: m.stats.points,
+          joinedAt: m.stats.joinedAt?.toISOString() ?? null,
+          lastPostAt: m.stats.lastPostAt?.toISOString() ?? null,
+        })),
+        url: `${ctx.origin}/s/${sub}/learning/members`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  // ── One member's learning (docs/COURSES.md "Member detail") ──
+  tool(
+    "get_member_learning",
+    "One contact's learning: each course they have (module by module, lesson by lesson: completed date, % of the video watched and minutes, best quiz score, assignment status), the course's completion date and certificate; their groups, posts and comments with dates (latest 50 each); community level and points; days they opened the portal. Needs Courses or Community; each side needs its module.",
+    { ...subArg, contact_id: z.uuid() },
+    async ({ sub_account_id, contact_id }) => {
+      const a = await ctx.account(sub_account_id);
+      try {
+        requireModuleAccess(a, "courses");
+      } catch (error) {
+        try {
+          requireModuleAccess(a, "community");
+        } catch {
+          throw error;
+        }
+      }
+      const sub = a.scope.subAccountId;
+      const m = await ctx.as((tx) => memberLearning(tx, sub, contact_id));
+      if (!m) throw new UserFacingError("No contact with that id in this account (search_contacts finds them).");
+      const iso = (d: Date | null) => d?.toISOString() ?? null;
+      return {
+        contactId: m.contactId,
+        name: m.name,
+        email: m.email,
+        team: m.team,
+        courses: m.courses.map((c) => ({
+          courseId: c.courseId,
+          title: c.title,
+          source: c.source,
+          enrolledAt: iso(c.enrolledAt),
+          lastSeenAt: iso(c.lastSeenAt),
+          lessonsDone: c.lessonsDone,
+          lessons: c.lessons,
+          completedAt: iso(c.completedAt),
+          minutesWatched: Math.round(c.secondsWatched / 60),
+          certificate: c.certificate ? { code: c.certificate.code, issuedAt: iso(c.certificate.issuedAt) } : null,
+          modules: c.modules.map((mod) => ({
+            id: mod.id,
+            title: mod.title,
+            done: mod.done,
+            lessons: mod.lessons.map((l) => ({
+              id: l.id,
+              title: l.title,
+              hasVideo: l.hasVideo,
+              completedAt: iso(l.completedAt),
+              percentWatched: l.percentWatched,
+              minutesWatched: Math.round((l.secondsWatched / 60) * 10) / 10,
+              lastWatchedAt: iso(l.lastWatchedAt),
+              quiz: l.quiz,
+              assignment: l.assignment,
+            })),
+          })),
+        })),
+        community: {
+          groups: m.community.groups.map((g) => ({ id: g.id, name: g.name, joinedAt: iso(g.joinedAt) })),
+          posts: m.community.posts.map((p) => ({ ...p, createdAt: iso(p.createdAt) })),
+          comments: m.community.comments.map((k) => ({ ...k, createdAt: iso(k.createdAt) })),
+          postCount: m.community.postCount,
+          commentCount: m.community.commentCount,
+          likesReceived: m.community.likesReceived,
+        },
+        level: m.level,
+        points: m.points,
+        toNextLevel: m.toNextLevel,
+        activeDays: m.activeDays,
+        lastVisitAt: iso(m.lastVisitAt),
+        url: `${ctx.origin}/s/${sub}/learning/members/${m.contactId}`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_member_lesson_progress",
+    'Mark one lesson complete for a member (their required quiz or assignment is skipped) or reset it (its completion, watch time and video position are cleared). Needs "Edit courses and give access"; it\'s logged and a contact note is added. Ask the user before resetting.',
+    { ...subArg, contact_id: z.uuid(), lesson_id: z.uuid(), action: z.enum(["complete", "reset"]) },
+    async ({ sub_account_id, contact_id, lesson_id, action }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const ok = await ctx.as((tx) => teamLessonProgress(tx, a.scope.subAccountId, contact_id, lesson_id, action));
+      if (!ok) throw new UserFacingError("They don't have that lesson's course now (get_member_learning shows their courses).");
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "reset_member_course",
+    'Reset a member\'s progress in one course: every completed lesson, their watch time and video positions are cleared (quiz results and certificates are kept). Needs "Edit courses and give access"; it\'s logged and a contact note is added. Ask the user first.',
+    { ...subArg, contact_id: z.uuid(), course_id: z.uuid() },
+    async ({ sub_account_id, contact_id, course_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "courses");
+      const n = await ctx.as((tx) => teamResetCourse(tx, a.scope.subAccountId, contact_id, course_id));
+      if (n == null) throw new UserFacingError("They don't have that course now (get_member_learning shows their courses).");
+      return { ok: true, lessonsCleared: n };
+    },
+    { destructive: true },
   );
 
   // ── Course structure, bundles and students' access (the course builder and Students tab) ──

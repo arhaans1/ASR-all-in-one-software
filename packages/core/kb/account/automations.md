@@ -88,6 +88,7 @@ Choose one trigger per workflow. Available triggers:
 - Course access granted, Course access removed
 - Community access granted, Community access removed
 - Signed in to the student portal
+- Member inactive for X days (no portal visits, lessons or videos), Watched X% of a lesson's video, Reached a community level
 
 **Contacts and tasks**
 - Contact created

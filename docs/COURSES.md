@@ -505,6 +505,90 @@ the portal through `recordPortalVisit`, in its own savepoint so it never blocks 
 the team's own portal identity). That gives last active, active days and visits. `course_enrollments.last_seen_at` is
 still set when a member opens a course. The team reads visits with Courses or Community (RLS).
 
+## Analytics
+
+**Courses & Community → Analytics** (anyone with Courses or Community; Phase 5b). Everything is read as the team member
+(RLS), from `packages/core/src/learning-analytics.ts`; the team's own portal identities (`contacts.team_user_id`,
+source `team`) are never counted, and previews write nothing.
+
+- **Overview** (`learningOverviewStats`): members (people with a course or in a community, and when they first got in),
+  new in the last 30 days against the 30 before, active in the last 7 and 30 days (`portal_visits`), average course
+  completion, members who visited and member posts and comments each week for 12 weeks (weeks start on Monday on the
+  account's clock), and a weekday × hour heatmap of visits, posts, comments and completed lessons in the last 90 days.
+- **Courses** (Courses only; `courseAnalytics`): per course students, started, completed, completion rate, average
+  progress, average time to complete (getting the course to the last lesson done), and new students and completions in
+  the last 30 days against the 30 before. Then, for the course picked (`courseWatchReport`): students by completion band
+  (0%, 1–25%, 26–50%, 51–75%, 76–99%, 100%), and per lesson completions (the drop-off), viewers, average share watched,
+  how many watched 25%, 50%, 75% and 95%+, and minutes per viewer; and a lesson's retention curve, the share of viewers
+  who watched each hundredth of its video (`lessonRetention`, from the coverage maps in "Watch time").
+- **Export lesson progress** (on a course, `learning/analytics/export?course=`, `courseLessonProgress`): a CSV with one
+  row per student with access now (not the team) and one column per lesson, "Done <date>" or "<n>% watched". Streamed
+  in batches of 500, up to 10,000 students.
+
+## Members table
+
+**Members & access** (`learning/members`, core `listPortalMembers`, Phase 5c) shows, for each person: groups, courses
+(lessons done of total), progress, courses completed (every lesson done), modules completed (every lesson in the module
+done), lessons completed, watch time (`lesson_watch_stats.seconds_watched`), last active (latest of a portal page load
+in `portal_visits`, a course visit, a post or a comment), active days (days in `portal_visits`), posts, comments, likes
+received (from other people), community level (the leaderboard's points: 2 a post, 1 a comment, 1 a like received, 1 a
+lesson completed; `levelFor`), joined (first course access or group membership) and last post. Course columns need
+Courses and community columns need Community (RLS returns nothing without the module, `memberStatsFor`).
+
+- **Sort** by clicking Person, Progress, Lessons, Watch time, Last active, Active days, Posts (posts and comments),
+  Level, Joined (`?sort=&dir=`, a link so it works without JavaScript); names go A to Z and everything else highest
+  first by default, and empty values go last either way.
+- **Filters**: search, group, course, role, and the quick filters **Not started** and **Inactive 30 days**.
+- **Export CSV** (`learning/members/export`): everyone matching the filters, in the same order, with every column
+  (watch time in minutes, dates in the account's time zone). Streamed in batches of 500, up to 10,000 people; the page
+  itself shows the first 2,000. It downloads straight away rather than emailing a link (as the contacts export does).
+- **MCP**: `list_learning_members` returns the same table with the same filters and sort.
+
+## Member detail
+
+A person's name in the Members table, or **Learning** on the contact page's "Courses and communities" card, opens
+`learning/members/<contact>` (core `memberLearning` in `packages/core/src/member-learning.ts`, read as the team member:
+course parts need Courses, community parts Community):
+
+- Tiles: courses, lessons completed, watch time, active days (and the last portal visit), and level with points to the
+  next one.
+- Each course they have now: when they got it and how (team access is marked), lessons done of total, the completion
+  date, watch time and the certificate's code; then module by module (done of total) and lesson by lesson: completed
+  date, % of the video watched and minutes, the best quiz score (passed, tries) and the latest assignment status.
+- Community: their groups (since when), and their posts and comments with dates, newest first (the latest 50 of each),
+  each linking to the post.
+- **Team actions** (people with "Edit courses and give access"; `app.team_lesson_progress`, `app.team_reset_course`,
+  0987): **Mark complete** on a lesson (a required quiz or assignment is skipped: the team decides; the usual
+  "completed" automations and the certificate follow), **Reset** a lesson (its completion, watch stats and saved video
+  position are cleared) and **Reset course** (the same for every lesson; quiz attempts, assignment submissions and
+  certificates are kept). Each writes an `audit_log` row (`team_lesson_complete`, `team_lesson_reset`,
+  `team_course_reset`, on the enrollment: `lesson_progress` itself has no audit trigger) and adds a contact note.
+- **MCP**: `get_member_learning` (the same data), `set_member_lesson_progress` (`complete` or `reset`) and
+  `reset_member_course`.
+
+## Learning automations
+
+Three automation triggers start from what members do in the portal (0988; `packages/db/migrations/0988_learning_automations_fns.sql`).
+Team members (the team's own portal identity, contacts with `team_user_id`, team-source access) and previews (rolled
+back) never count. Runs are added directly, like "Deal stuck in a stage" (0327), so `app.enroll_contact` is unchanged;
+"Allow re-entry" still applies.
+
+- **Member inactive for X days** (`member_inactive`, `courseId` null = any member, `days` 1–365): no portal page load
+  (`portal_visits`), finished lesson or watched video for that many days. Getting access (a course, or for "any member"
+  a community or group) counts as activity, so someone who never signed in counts from then. Once per quiet spell: the
+  run keeps `context.inactiveSince` (the last activity), so a member who comes back and goes quiet again starts it again.
+  The jobs tick runs `app.run_member_inactive_triggers()` (up to 200 per automation per run).
+- **Watched X% of a lesson's video** (`lesson_watched`, `courseId` null = any course, `percent` 1–100): the
+  `lesson_watched` trigger on `lesson_watch_stats` starts it when `percent_watched` goes from below the number to it or
+  past it. Coverage only grows, so once per lesson (a team **Reset** clears it). `context` has `lessonId` and
+  `percentWatched`.
+- **Reached a community level** (`level_reached`, `level` 2–9, the leaderboard's levels): all-time points reach the
+  level's points. Only levels reached while the automation is on count (points earned since it was last saved or turned
+  on, `workflows.updated_at`), so turning it on doesn't start it for everyone already there. Once per member and level
+  (`context.levelReached`). The jobs tick runs `app.run_level_reached_triggers()`.
+- The level table (`LEVEL_POINTS`, `POINTS_FOR`, `levelFor`) moved to `packages/core/src/community-levels.ts`, which
+  the automation builder imports in the browser.
+
 ## Google Drive videos
 
 A Google Drive link (`/file/d/<id>/view`, `open?id=`, `uc?id=`; `driveFileId` in `packages/core/src/course-video.ts`)
