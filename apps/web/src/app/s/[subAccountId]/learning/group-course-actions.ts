@@ -1,6 +1,6 @@
 "use server";
 
-import { setGroupCourse } from "@asr/core";
+import { GROUP_COURSE_RULES, setGroupCourse, type GroupCourseRule } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser } from "@/lib/session";
@@ -22,14 +22,17 @@ export async function addGroupCourseAction(sub: string, fixed: { communityId?: s
 async function save(sub: string, communityId: string, courseId: string, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireLearning(sub);
-    const mode = formText(form, "mode");
+    const mode = GROUP_COURSE_RULES.find((m): m is GroupCourseRule => m === formText(form, "mode")) ?? null;
     const level = formText(form, "level");
+    const days = formText(form, "afterDays");
     await asUser((tx) =>
       setGroupCourse(tx, { agencyId: ctx.agency.id, subAccountId: sub }, {
         communityId,
         courseId,
-        mode: mode === "included" || mode === "level" || mode === "paid" ? mode : null,
+        mode,
         level: level ? Number(level) : null,
+        afterDays: days ? Number(days) : null,
+        opensOn: formText(form, "opensOn") || null,
       }),
     );
     revalidatePath(`/s/${sub}/learning/community/${communityId}`);
@@ -38,7 +41,11 @@ async function save(sub: string, communityId: string, courseId: string, form: Fo
       message:
         mode === "included"
           ? "Saved. Everyone in the group has the course now, and people who join later get it too."
-          : mode === "level"
+          : mode === "after_days"
+            ? "Saved. Members get the course that many days after joining the group (anyone already past it has it now)."
+            : mode === "on_date"
+              ? "Saved. Everyone in the group gets the course on that date."
+              : mode === "level"
             ? "Saved. The group's members can unlock it from that level."
             : mode === "paid"
               ? "Saved. The group shows it with its price."

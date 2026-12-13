@@ -1,4 +1,4 @@
-import { communityFeed, studentGroupCourses, studentJoinInfo } from "@asr/core";
+import { communityFeed, portalWords, studentGroupCourses, studentJoinInfo } from "@asr/core";
 import { Lock, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -25,6 +25,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
   const sp = await searchParams;
   const portal = await requirePortal(sub, `/groups${path?.[0] ? `/${path[0]}` : ""}`);
   const { space, color, home } = portal;
+  const words = portalWords(home.branding);
   const groups = space.groups;
   const selected = path?.[0] ? groups.find((g) => g.id === path[0]) : (groups.find((g) => g.access) ?? groups[0]);
   if (path?.[0] && !selected) notFound();
@@ -76,7 +77,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                   <h1 className="text-xl font-bold">{selected.name}</h1>
                   <p className="mt-0.5 text-sm text-black/60">
                     {selected.description ? `${selected.description} · ` : ""}
-                    {selected.members} {selected.members === 1 ? "member" : "members"}
+                    {selected.members} {selected.members === 1 ? words.member : words.members}
                   </p>
                 </div>
               </div>
@@ -86,7 +87,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                   <ul className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
                     {groupCourses.map((c) => {
                       const price = c.mode === "paid" && !c.has_access ? fromPrice(space.courses.find((x) => x.id === c.id)?.offers ?? []) : null;
-                      const note = c.has_access ? "Open" : c.mode === "level" ? `Unlocks at level ${c.level}` : (price ?? "Locked");
+                      const note = c.has_access ? "Open" : c.mode === "level" ? `Unlocks at level ${c.level}` : c.opens_at ? opensNote(c.opens_at) : (price ?? "Locked");
                       return (
                         <li key={c.id} className="w-44 shrink-0">
                           <Link href={`${base}/c/${c.id}`} className="flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5 hover:shadow-md">
@@ -108,16 +109,26 @@ export default async function Groups({ params, searchParams }: { params: Promise
               {selected.access && feed ? (
                 <Feed sub={sub} contactId={portal.contactId} feed={feed} base={href(selected.id)} channel={ch} color={color} me={(home.student.first_name ?? home.student.email ?? "You").trim() || "You"} />
               ) : join && !join.removed ? (
-                <JoinGroup sub={sub} communityId={selected.id} info={join} />
+                <JoinGroup sub={sub} communityId={selected.id} info={join} words={words} />
               ) : (
                 <Locked sub={sub} message={LOCKED_GROUP} offers={selected.offers} from={href(selected.id)} color={color} business={home.business_name} />
               )}
             </>
           ) : (
-            <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">Groups will show here once the team adds them.</p>
+            <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">Groups will show here once the {words.team} {words.teamPlural ? "add" : "adds"} them.</p>
           )}
         </section>
       </div>
     </PortalShell>
   );
+}
+
+/** "Opens tomorrow", "Opens in 5 days" or "Opens on 3 Feb" for a course the group gives later. */
+function opensNote(iso: string) {
+  const at = new Date(iso);
+  const days = Math.ceil((at.getTime() - Date.now()) / 86_400_000);
+  if (days <= 0) return "Opening soon";
+  if (days === 1) return "Opens tomorrow";
+  if (days <= 14) return `Opens in ${days} days`;
+  return `Opens on ${at.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`;
 }

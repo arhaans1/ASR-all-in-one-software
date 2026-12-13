@@ -30,6 +30,8 @@ export const courses = pgTable(
     commentsEnabled: boolean("comments_enabled").notNull().default(true),
     /** Lessons in order: a lesson opens once every lesson before it is complete (app.student_lesson_open). */
     lessonsInOrder: boolean("lessons_in_order").notNull().default(false),
+    /** Email members when a module opens for them by drip (docs/COURSES.md "When a module opens"). */
+    unlockEmails: boolean("unlock_emails").notNull().default(true),
     /** Members open the course themselves once they reach this community level (2-9; docs/COURSES.md "Unlock at a level"). */
     unlockLevel: integer("unlock_level"),
     /**
@@ -486,5 +488,28 @@ export const portalSettings = pgTable(
       "portal_settings_text_check",
       sql`coalesce(length(${t.portalName}), 0) <= 80 and coalesce(length(${t.tagline}), 0) <= 160 and coalesce(length(${t.memberAlias}), 0) <= 40 and coalesce(length(${t.teamAlias}), 0) <= 40 and coalesce(length(${t.welcomeMessage}), 0) <= 2000 and coalesce(length(${t.aboutText}), 0) <= 4000 and coalesce(length(${t.welcomeTitle}), 0) <= 120 and coalesce(length(${t.welcomeText}), 0) <= 2000 and coalesce(length(${t.guidelines}), 0) <= 4000`,
     ),
+  ],
+);
+
+/**
+ * "A new module is open" emails sent to members (docs/COURSES.md "When a module opens"), one row per enrollment and
+ * module, so nobody gets the same email twice. Written only by the jobs runner (app.module_unlock_mark).
+ */
+export const moduleUnlockNotices = pgTable(
+  "module_unlock_notices",
+  {
+    ...tenantColumns,
+    enrollmentId: uuid("enrollment_id")
+      .notNull()
+      .references(() => courseEnrollments.id, { onDelete: "cascade" }),
+    moduleId: uuid("module_id")
+      .notNull()
+      .references(() => courseModules.id, { onDelete: "cascade" }),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.enrollmentId, t.moduleId] }),
+    foreignKey({ name: "module_unlock_notices_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("module_unlock_notices_sub_account_idx").on(t.subAccountId),
   ],
 );

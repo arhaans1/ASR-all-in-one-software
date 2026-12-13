@@ -140,6 +140,7 @@ export async function duplicateCourse(tx: UserTx, scope: Scope, courseId: string
         certificateSigner: orig.certificateSigner,
         commentsEnabled: orig.commentsEnabled,
         lessonsInOrder: orig.lessonsInOrder,
+        unlockEmails: orig.unlockEmails,
         unlockLevel: orig.unlockLevel,
         videoCompletion: orig.videoCompletion,
         createdBy: scope.userId,

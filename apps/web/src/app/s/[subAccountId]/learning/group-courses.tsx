@@ -1,11 +1,12 @@
-import { GROUP_COURSE_MODE_LABEL, type GroupCourseMode } from "@asr/core";
+import type { GroupCourseRule } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Input, Select } from "@/components/ui";
+import { Select } from "@/components/ui";
 import { addGroupCourseAction, setGroupCourseAction } from "./group-course-actions";
+import { GroupCourseFields } from "./group-course-fields";
 
 /**
  * One row of "Courses in this group" (docs/COURSES.md "Courses in a group"): how the group gives this course, or not at
- * all. Used on a group's settings (one row per course) and a course's settings (one row per group).
+ * all. Used on a group's settings (one row per course) and a course's Access card (one row per group).
  */
 export function GroupCourseRow({
   subAccountId,
@@ -13,16 +14,20 @@ export function GroupCourseRow({
   courseId,
   title,
   hint,
-  mode,
+  rule,
   level,
+  afterDays,
+  opensOn,
 }: {
   subAccountId: string;
   communityId: string;
   courseId: string;
   title: string;
   hint?: string;
-  mode: GroupCourseMode | null;
+  rule: GroupCourseRule | null;
   level: number | null;
+  afterDays?: number | null;
+  opensOn?: string | null;
 }) {
   return (
     <li className="px-5 py-3" data-group-course={title}>
@@ -31,13 +36,7 @@ export function GroupCourseRow({
           <p className="text-sm font-medium text-ink">{title}</p>
           {hint ? <p className="text-xs text-muted">{hint}</p> : null}
         </div>
-        <Select name="mode" defaultValue={mode ?? ""} aria-label={`How the group gives ${title}`} className="h-8 w-auto text-sm">
-          <option value="">Not in this group</option>
-          <option value="included">{GROUP_COURSE_MODE_LABEL.included}</option>
-          <option value="level">{GROUP_COURSE_MODE_LABEL.level}</option>
-          <option value="paid">{GROUP_COURSE_MODE_LABEL.paid}</option>
-        </Select>
-        <Input name="level" type="number" min={2} max={9} defaultValue={level ?? ""} placeholder="Level" aria-label={`Level for ${title}`} className="h-8 w-20 text-sm" />
+        <GroupCourseFields name={title} rule={rule ?? ""} level={level} afterDays={afterDays} opensOn={opensOn} empty="Not in this group" />
         <SubmitButton variant="secondary" size="sm" aria-label={`Save ${title}`}>Save</SubmitButton>
       </ActionForm>
     </li>
@@ -45,7 +44,7 @@ export function GroupCourseRow({
 }
 
 export const GROUP_COURSES_HELP =
-  "“Everyone in the group gets it”: members have the course while they're in the group (leaving takes away only what the group gave; a course they bought stays). “Unlocks at a level”: members open it themselves once they reach the level (enter 2 to 9). “Paid”: the group shows it with its price.";
+  "“Everyone in the group”: members have the course while they're in the group, straight away, a number of days after they join, or from a date (leaving takes away only what the group gave; a course they bought stays). “Unlocks at a level”: members open it themselves once they reach the level (enter 2 to 9). “Buy now”: the group shows it with its price.";
 
 /**
  * "Add a course" on a group (courseId unset) or "Add to a group" on a course (communityId unset): pick the other one and
@@ -72,12 +71,7 @@ export function AddGroupCourse({
           <option key={o.id} value={o.id}>{o.label}</option>
         ))}
       </Select>
-      <Select name="mode" defaultValue="included" aria-label="How the group gives it" className="h-8 w-auto text-sm">
-        <option value="included">{GROUP_COURSE_MODE_LABEL.included}</option>
-        <option value="level">{GROUP_COURSE_MODE_LABEL.level}</option>
-        <option value="paid">{GROUP_COURSE_MODE_LABEL.paid}</option>
-      </Select>
-      <Input name="level" type="number" min={2} max={9} placeholder="Level" aria-label="Unlock level" className="h-8 w-20 text-sm" />
+      <GroupCourseFields name="it" rule="included" />
       <SubmitButton variant="secondary" size="sm">Add</SubmitButton>
     </ActionForm>
   );
