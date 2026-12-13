@@ -243,6 +243,38 @@ export const communityJoinRequests = pgTable(
   ],
 );
 
+/**
+ * Invite links (docs/COURSES.md "Invite links"): anyone with the link joins the main community or a group (not a
+ * course's group), whatever its "Who can join". The token is made by the database and never set by the team; `uses`
+ * is counted only by the portal's server functions. Optional limits: a date it stops working and a number of uses.
+ */
+export const communityInvites = pgTable(
+  "community_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    communityId: uuid("community_id").notNull(),
+    token: text("token").notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
+    label: text("label"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    maxUses: integer("max_uses"),
+    uses: integer("uses").notNull().default(0),
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "community_invites_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_invites_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
+    unique("community_invites_token_key").on(t.token),
+    index("community_invites_community_idx").on(t.communityId),
+    check("community_invites_label_check", sql`${t.label} is null or char_length(${t.label}) between 1 and 80`),
+    check("community_invites_max_uses_check", sql`${t.maxUses} is null or ${t.maxUses} between 1 and 100000`),
+    check("community_invites_uses_check", sql`${t.uses} >= 0`),
+  ],
+);
+
 export const communityComments = pgTable(
   "community_comments",
   {
