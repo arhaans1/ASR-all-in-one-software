@@ -1,0 +1,186 @@
+"use client";
+
+import type { PortalMember } from "@asr/core";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { toast } from "sonner";
+import { RemoveMemberButton } from "@/components/remove-member-button";
+import { Badge, Button, Select } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
+import { bulkMembersAction } from "./actions";
+
+type Member = Omit<PortalMember, "lastActive"> & { lastActive: string | null };
+type Option = { id: string; label: string };
+type BulkAction = "course" | "group" | "link" | "remove" | "block";
+
+/**
+ * Members & access's list (docs/COURSES.md "Courses & Community area"): tick people, then give a course, add to a
+ * group, send sign-in links or remove them. Scrolls sideways on a phone.
+ */
+export function MembersTable({
+  subAccountId,
+  timeZone,
+  members,
+  total,
+  capped,
+  filtered,
+  showCourses,
+  showGroups,
+  courses,
+  groups,
+  canRemove,
+  canGive,
+}: {
+  subAccountId: string;
+  timeZone: string;
+  members: Member[];
+  total: number;
+  capped: boolean;
+  filtered: boolean;
+  showCourses: boolean;
+  showGroups: boolean;
+  courses: Option[];
+  groups: Option[];
+  canRemove: boolean;
+  canGive: boolean;
+}) {
+  const router = useRouter();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [action, setAction] = useState<BulkAction | "">("");
+  const [target, setTarget] = useState("");
+  const [busy, setBusy] = useState(false);
+  const all = members.length > 0 && members.every((m) => picked.has(m.contactId));
+  const toggle = (id: string) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const options = action === "course" ? courses : action === "group" ? groups : [];
+  const date = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone });
+  const apply = async () => {
+    if (!action || !picked.size) return;
+    if ((action === "remove" || action === "block") && !window.confirm(`Remove ${picked.size === 1 ? "this person" : `these ${picked.size} people`} from every course and group${action === "block" ? " and block them from rejoining" : ""}? Nothing is refunded.`)) return;
+    setBusy(true);
+    try {
+      const r = await bulkMembersAction(subAccountId, { action, contactIds: [...picked], targetId: target || undefined });
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(r.data, { duration: 8000 });
+      setPicked(new Set());
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-3" data-testid="portal-members">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted">
+          {filtered ? `${members.length} of ${total}` : `${total}`} {total === 1 ? "person" : "people"}
+          {capped ? " (the first 2,000 shown: narrow it with the filters)" : ""}
+        </span>
+        {picked.size ? (
+          <div className="ml-auto flex flex-wrap items-center gap-2 rounded-lg border border-brand/30 bg-brand/5 px-2 py-1.5" data-testid="bulk-bar">
+            <span className="px-1 font-medium text-ink">{picked.size} selected</span>
+            <Select aria-label="Bulk action" value={action} onChange={(e) => { setAction(e.target.value as BulkAction | ""); setTarget(""); }} className="h-8 w-auto text-sm">
+              <option value="">Choose an action…</option>
+              {canGive && showCourses && courses.length ? <option value="course">Give a course</option> : null}
+              {canGive && showGroups && groups.length ? <option value="group">Add to a group</option> : null}
+              <option value="link">Send sign-in link</option>
+              {canRemove ? <option value="remove">Remove from everything</option> : null}
+              {canRemove ? <option value="block">Remove and block</option> : null}
+            </Select>
+            {options.length ? (
+              <Select aria-label={action === "course" ? "Course to give" : "Group to add them to"} value={target} onChange={(e) => setTarget(e.target.value)} className="h-8 w-auto max-w-56 text-sm">
+                <option value="">{action === "course" ? "Pick a course…" : "Pick a group…"}</option>
+                {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </Select>
+            ) : null}
+            <Button size="sm" onClick={apply} disabled={busy || !action || (options.length > 0 && !target)} variant={action === "remove" || action === "block" ? "danger" : "primary"}>
+              {busy ? "Working…" : "Apply"}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-line bg-surface shadow-xs">
+        <table className="w-full min-w-[760px] text-sm">
+          <thead className="border-b border-line bg-surface-muted/50 text-left text-xs font-medium text-muted">
+            <tr>
+              <th className="w-10 px-3 py-2">
+                <input type="checkbox" aria-label="Select everyone shown" checked={all} onChange={() => setPicked(all ? new Set() : new Set(members.map((m) => m.contactId)))} className="accent-brand" />
+              </th>
+              <th className="px-3 py-2">Person</th>
+              {showGroups ? <th className="px-3 py-2">Groups</th> : null}
+              {showCourses ? <th className="px-3 py-2">Courses</th> : null}
+              {showCourses ? <th className="px-3 py-2">Progress</th> : null}
+              <th className="px-3 py-2">Last active</th>
+              <th className="px-3 py-2">Role</th>
+              {canRemove ? <th className="px-3 py-2"><span className="sr-only">Actions</span></th> : null}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {members.length === 0 ? (
+              <tr><td colSpan={8} className="px-3 py-6 text-center text-muted">Nobody matches these filters.</td></tr>
+            ) : null}
+            {members.map((m) => (
+              <tr key={m.contactId} className={cn(picked.has(m.contactId) && "bg-brand/5")} data-member={m.email ?? m.name}>
+                <td className="px-3 py-2 align-top">
+                  <input type="checkbox" aria-label={`Select ${m.name}`} checked={picked.has(m.contactId)} onChange={() => toggle(m.contactId)} className="accent-brand" />
+                </td>
+                <td className="max-w-56 px-3 py-2 align-top">
+                  <Link href={`/s/${subAccountId}/contacts/${m.contactId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">{m.name}</Link>
+                  {m.email && m.email !== m.name ? <p className="truncate text-xs text-muted">{m.email}</p> : null}
+                </td>
+                {showGroups ? (
+                  <td className="max-w-56 px-3 py-2 align-top text-xs text-muted">
+                    {m.groups.length ? m.groups.map((g) => g.name).join(", ") : "—"}
+                  </td>
+                ) : null}
+                {showCourses ? (
+                  <td className="max-w-64 px-3 py-2 align-top text-xs">
+                    {m.courses.length ? (
+                      <ul className="space-y-0.5">
+                        {m.courses.map((c) => (
+                          <li key={c.id} className="truncate text-muted">
+                            <span className="text-ink">{c.title}</span>
+                            {c.total ? ` · ${c.done}/${c.total}` : ""}
+                            {c.source === "team" ? " · team" : c.source === "bundle" ? " · bundle" : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
+                  </td>
+                ) : null}
+                {showCourses ? (
+                  <td className="px-3 py-2 align-top tabular-nums">
+                    {m.progress == null ? <span className="text-muted">—</span> : (
+                      <div className="flex items-center gap-2">
+                        <span className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-muted"><span className="block h-full rounded-full bg-brand" style={{ width: `${Math.round(m.progress * 100)}%` }} /></span>
+                        <span className="text-xs text-muted">{Math.round(m.progress * 100)}%</span>
+                      </div>
+                    )}
+                  </td>
+                ) : null}
+                <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{m.lastActive ? date.format(new Date(m.lastActive)) : "Not yet"}</td>
+                <td className="px-3 py-2 align-top">
+                  {m.blocked ? <Badge tone="danger">Blocked</Badge> : m.team ? <Badge tone="brand">Team</Badge> : <Badge>Member</Badge>}
+                </td>
+                {canRemove ? (
+                  <td className="px-3 py-2 text-right align-top">
+                    {!m.blocked && (m.courses.some((c) => c.source !== "team") || m.groups.some((g) => g.source !== "team")) ? (
+                      <RemoveMemberButton subAccountId={subAccountId} contactId={m.contactId} name={m.name} back={`/s/${subAccountId}/learning/members`} />
+                    ) : null}
+                  </td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

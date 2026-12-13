@@ -112,7 +112,7 @@ describe("MCP community tools", () => {
   it("lists, adds and removes members", async () => {
     const out = (await setup()("list_community_members")({ community_id: COM, query: "asha" })) as { members: { id: string }[]; url: string };
     expect(out.members.map((m) => m.id)).toEqual(["m1"]);
-    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/community/${COM}?tab=members`);
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/learning/community/${COM}?tab=members`);
     expect(((await setup()("list_community_members")({ community_id: COM, status: "removed" })) as { members: { id: string }[] }).members.map((m) => m.id)).toEqual(["m2"]);
     await setup()("add_community_member")({ community_id: COM, email: "new@x.test", name: "New Person" });
     await setup()("set_community_member_status")({ member_id: "m1", status: "removed" });
@@ -142,7 +142,7 @@ describe("MCP community tools", () => {
   });
 
   it("reads a post with comments, comments as the team (with the reply email) and deletes a comment", async () => {
-    expect(await setup()("get_community_post")({ post_id: "p" })).toMatchObject({ comments: [{ id: "k1" }], url: `https://crm.example.test/s/${SUB}/community/${COM}/p/p` });
+    expect(await setup()("get_community_post")({ post_id: "p" })).toMatchObject({ comments: [{ id: "k1" }], url: `https://crm.example.test/s/${SUB}/learning/community/${COM}/p/p` });
     await expect(setup()("get_community_post")({ post_id: "gone" })).rejects.toThrow(/No post/);
     expect(await setup()("comment_on_community_post")({ post_id: "p", text: "Welcome!" })).toEqual({ id: "k2" });
     await setup()("delete_community_comment")({ comment_id: "k1" });

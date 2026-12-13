@@ -118,9 +118,9 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       title: c.title,
       status: c.status,
       coverImageUrl: c.coverImageUrl,
-      adminUrl: `${ctx.origin}/s/${sub}/courses/${c.id}`,
+      adminUrl: `${ctx.origin}/s/${sub}/learning/courses/${c.id}`,
       portalUrl: `${portal}/learn/${sub}/c/${c.id}`,
-      group: c.group ? { ...c.group, adminUrl: `${ctx.origin}/s/${sub}/community/${c.group.id}`, portalUrl: `${portal}/learn/${sub}/community/${c.group.id}` } : null,
+      group: c.group ? { ...c.group, adminUrl: `${ctx.origin}/s/${sub}/learning/community/${c.group.id}`, portalUrl: `${portal}/learn/${sub}/community/${c.group.id}` } : null,
       modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview })) })),
     };
   }
@@ -250,7 +250,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       kind: c.kind,
       status: c.status,
       courseId: c.courseId,
-      adminUrl: `${ctx.origin}/s/${sub}/community/${c.id}`,
+      adminUrl: `${ctx.origin}/s/${sub}/learning/community/${c.id}`,
       portalUrl: `${portal}/learn/${sub}/community/${c.id}`,
       channels: c.channels.map((ch) => ({ id: ch.id, name: ch.name, teamOnly: ch.teamOnly })),
     };
@@ -334,7 +334,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         if (!(await getCourse(tx, sub, course_id))) throw new UserFacingError("No course with that id (list_courses shows them).");
         const rows = await courseAssignmentSubmissions(tx, course_id);
-        return { submissions: rows.filter((r) => !status || r.status === status), url: `${ctx.origin}/s/${sub}/courses/${course_id}?tab=assignments` };
+        return { submissions: rows.filter((r) => !status || r.status === status), url: `${ctx.origin}/s/${sub}/learning/courses/${course_id}?tab=assignments` };
       });
     },
     { readOnly: true },
@@ -365,7 +365,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
         const course = await getCourse(tx, sub, course_id);
         if (!course) throw new UserFacingError("No course with that id (list_courses shows them).");
         const threads = await listCourseComments(tx, course_id);
-        return { commentsOn: course.commentsEnabled, threads, url: `${ctx.origin}/s/${sub}/courses/${course_id}?tab=comments` };
+        return { commentsOn: course.commentsEnabled, threads, url: `${ctx.origin}/s/${sub}/learning/courses/${course_id}?tab=comments` };
       });
     },
     { readOnly: true },
@@ -412,7 +412,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
           ...progress,
           average: progress.average == null ? null : Math.round(progress.average * 1000) / 1000,
           quizResults: quizzes.slice(0, 500),
-          url: `${ctx.origin}/s/${sub}/courses/${course_id}?tab=progress`,
+          url: `${ctx.origin}/s/${sub}/learning/courses/${course_id}?tab=progress`,
         };
       });
     },
@@ -487,7 +487,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       const { a, sub } = await editableCourse(sub_account_id, bundle_id);
       await ctx.as((tx) => setBundleCourses(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, bundle_id, course_ids));
       const after = await ctx.as((tx) => getCourse(tx, sub, bundle_id));
-      return { bundleCourseIds: after?.bundleCourseIds ?? [], url: `${ctx.origin}/s/${sub}/courses/${bundle_id}` };
+      return { bundleCourseIds: after?.bundleCourseIds ?? [], url: `${ctx.origin}/s/${sub}/learning/courses/${bundle_id}` };
     },
   );
 

@@ -21,7 +21,7 @@ test("client plans: a plan hides one feature and locks another, the client asks 
   await client.getByRole("button", { name: "Accept invitation" }).click();
   await client.waitForURL(new RegExp(`/s/${subAccountId}`));
   const nav = client.getByRole("navigation");
-  await expect(nav.getByRole("link", { name: "Courses", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Courses & Community", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Reputation", exact: true })).toBeVisible();
 
   // A "Basic" plan without courses (hidden) and with reviews locked, given to the account.
@@ -43,7 +43,7 @@ test("client plans: a plan hides one feature and locks another, the client asks 
 
   // The client: courses are gone (menu and page); reviews are listed as locked and open an upgrade page.
   await client.goto(`/s/${subAccountId}`);
-  await expect(nav.getByRole("link", { name: "Courses", exact: true })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Courses & Community", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Reputation", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Reputation (locked)" })).toBeVisible();
   await client.goto(`/s/${subAccountId}/courses`);
@@ -102,6 +102,6 @@ test("client plans: a plan hides one feature and locks another, the client asks 
 
   // Off the plan: courses are back for the client.
   await client.goto(`/s/${subAccountId}`);
-  await expect(nav.getByRole("link", { name: "Courses", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Courses & Community", exact: true })).toBeVisible();
   await ctx.close();
 });

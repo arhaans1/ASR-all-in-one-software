@@ -56,12 +56,12 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   const hasAssignments = course.modules.some((m) => m.lessons.some((l) => storedAssignment(l.assignment)));
   const manager = canManage(ctx.level);
   const totalLessons = course.modules.reduce((n, m) => n + m.lessons.length, 0);
-  const base = `/s/${subAccountId}/courses/${courseId}`;
+  const base = `/s/${subAccountId}/learning/courses/${courseId}`;
   const tabs = [["content", "Content"], ["students", "Students"], ["progress", "Progress"], ...(hasQuizzes || tab === "quizzes" ? [["quizzes", "Quiz results"]] : []), ...(hasAssignments || tab === "assignments" ? [["assignments", "Assignments"]] : []), ...(course.commentsEnabled || commentCount > 0 || tab === "comments" ? [["comments", `Comments${commentCount ? ` (${commentCount})` : ""}`]] : []), ...(manager ? [["settings", "Settings"]] : [])] as const;
 
   return (
     <>
-      <Link href={`/s/${subAccountId}/courses`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Courses</Link>
+      <Link href={`/s/${subAccountId}/learning/courses`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Courses</Link>
       <PageHeader title={course.title} description={course.bundleCourseIds.length ? `Bundle · ${plural(course.bundleCourseIds.length, "course")}${totalLessons ? ` · plus ${plural(totalLessons, "lesson")} of its own` : ""}` : `${plural(course.modules.length, "module")} · ${plural(totalLessons, "lesson")}`} actions={<div className="flex items-center gap-2">{course.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft — students can't see it yet</Badge>}<DuplicateButton action={duplicateCourseAction.bind(null, subAccountId, course.id)} /></div>} />
       <nav className="mb-6 flex gap-1 border-b border-line">
         {tabs.map(([key, label]) => (
@@ -76,7 +76,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             <ol className="list-decimal space-y-1 pl-5 text-sm">
               {included.map((c) => (
                 <li key={c.id}>
-                  <Link href={`/s/${subAccountId}/courses/${c.id}`} className="font-medium text-brand hover:underline">{c.title}</Link>
+                  <Link href={`/s/${subAccountId}/learning/courses/${c.id}`} className="font-medium text-brand hover:underline">{c.title}</Link>
                   <span className="text-muted"> · {plural(c.lessons, "lesson")}{c.status === "published" ? "" : " · Draft, hidden from students"}</span>
                 </li>
               ))}
@@ -318,7 +318,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                         <ActionForm action={setEnrollmentAction.bind(null, subAccountId, courseId, s.id, s.status === "active" ? "revoked" : "active")}>
                           <SubmitButton variant="ghost" size="sm" aria-label={`${s.status === "active" ? "Remove access" : "Restore access"} for ${s.name}`}>{s.status === "active" ? "Remove access" : "Restore"}</SubmitButton>
                         </ActionForm>
-                        {canRemove && s.status === "active" ? <RemoveMemberButton subAccountId={subAccountId} contactId={s.contactId} name={s.name} back={`/s/${subAccountId}/courses/${courseId}`} /> : null}
+                        {canRemove && s.status === "active" ? <RemoveMemberButton subAccountId={subAccountId} contactId={s.contactId} name={s.name} back={`/s/${subAccountId}/learning/courses/${courseId}`} /> : null}
                       </div>
                     </td>
                   </tr>
@@ -327,7 +327,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             </table>
           </div>
           <div className="space-y-6">
-            {canRemove ? <BlockedMembersCard subAccountId={subAccountId} blocked={blocked} timeZone={ctx.subAccount.timezone} back={`/s/${subAccountId}/courses/${courseId}`} /> : null}
+            {canRemove ? <BlockedMembersCard subAccountId={subAccountId} blocked={blocked} timeZone={ctx.subAccount.timezone} back={`/s/${subAccountId}/learning/courses/${courseId}`} /> : null}
             <Card>
               <CardHeader title="Add a student" description="Creates the contact if they're new." />
               <CardBody>
@@ -413,7 +413,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                 <p className="text-sm text-muted">
                   This course is in {course.inBundles.length === 1 ? "a bundle" : `${course.inBundles.length} bundles`}, so it can't be a bundle itself:{" "}
                   {course.inBundles.map((id, i) => (
-                    <span key={id}>{i ? ", " : ""}<Link href={`/s/${subAccountId}/courses/${id}?tab=settings`} className="text-brand hover:underline">{others.find((c) => c.id === id)?.title ?? "a bundle"}</Link></span>
+                    <span key={id}>{i ? ", " : ""}<Link href={`/s/${subAccountId}/learning/courses/${id}?tab=settings`} className="text-brand hover:underline">{others.find((c) => c.id === id)?.title ?? "a bundle"}</Link></span>
                   ))}
                 </p>
               ) : others.filter((c) => c.bundleCourses === 0).length === 0 ? (
@@ -439,7 +439,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             <CardBody>
               {course.group ? (
                 <p className="text-sm">
-                  <Link href={`/s/${subAccountId}/community/${course.group.id}`} className="font-medium text-brand hover:underline">{course.group.name}</Link>
+                  <Link href={`/s/${subAccountId}/learning/community/${course.group.id}`} className="font-medium text-brand hover:underline">{course.group.name}</Link>
                   {course.group.status === "published" ? null : <span className="text-muted"> · Draft</span>}
                   <span className="block text-xs text-muted">Unlink it or pick another group in that group's settings.</span>
                 </p>

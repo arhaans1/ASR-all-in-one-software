@@ -25,7 +25,7 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
   const manager = canManage(ctx.level) || ctx.permissions.includes("community.moderate");
   return (
     <div className="max-w-2xl">
-      <Link href={`/s/${subAccountId}/community/${communityId}`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Feed</Link>
+      <Link href={`/s/${subAccountId}/learning/community/${communityId}`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Feed</Link>
       <Card>
         <CardBody className="space-y-2">
           <p className="text-xs text-muted">{zoneTime(post.createdAt, ctx.subAccount.timezone, SHORT_TIME)} · {plural(post.likeCount, "like")}</p>

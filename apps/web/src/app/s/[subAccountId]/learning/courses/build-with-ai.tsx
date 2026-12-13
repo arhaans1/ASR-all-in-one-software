@@ -29,7 +29,7 @@ export function BuildCourseWithAi({ subAccountId }: { subAccountId: string }) {
       const res = await buildCourseWithAiAction(subAccountId, { description: text });
       if (!res.ok) return void toast.error(res.error);
       toast.success(`Planned "${res.data.title}": ${res.data.modules} modules, ${res.data.lessons} lessons. ${res.data.summary}`, { duration: 12_000 });
-      router.push(`/s/${subAccountId}/courses/${res.data.id}`);
+      router.push(`/s/${subAccountId}/learning/courses/${res.data.id}`);
     } finally {
       setBusy(false);
     }
