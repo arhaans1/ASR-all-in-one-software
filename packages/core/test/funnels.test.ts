@@ -277,6 +277,15 @@ describe("after a booking on a funnel's booking page (docs/CALENDARS.md \"Bookin
     expect((await visit("after-booking-book"))!.afterBooking).toBe(page("after-booking-confirmed"));
     expect((await visit("after-booking"))!.afterBooking).toBeNull(); // the sales page has no booking calendar
 
+    // A custom HTML booking page (its own booking form, booking.js) gets the same next step; its other HTML, none.
+    const live = (html: string) => t.admin.execute(sql`update pages set published_content = ${JSON.stringify({ html })}::jsonb where slug = 'after-booking-book'`);
+    const saved = (await t.admin.execute<{ c: unknown }>(sql`select published_content as c from pages where slug = 'after-booking-book'`))[0]!.c;
+    await live(`<!DOCTYPE html><html><body><form data-asr-booking="00000000-0000-4000-8000-0000000000d1"><div data-asr-slots></div></form></body></html>`);
+    expect((await visit("after-booking-book"))!.afterBooking).toBe(page("after-booking-confirmed"));
+    await live(`<!DOCTYPE html><html><body><p>Call us to book.</p></body></html>`);
+    expect((await visit("after-booking-book"))!.afterBooking).toBeNull();
+    await t.admin.execute(sql`update pages set published_content = ${JSON.stringify(saved)}::jsonb where slug = 'after-booking-book'`);
+
     // The confirmation moved before the booking page: only Not a fit is after it, so "You're booked!" again.
     const steps = (await as((tx) => getFunnel(tx, subAccountId, id)))!.steps;
     const confirmation = steps.find((s) => s.key === "confirmation")!;

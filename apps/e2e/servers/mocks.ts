@@ -304,6 +304,31 @@ export function startMocks(port: number) {
     return done.length < steps.length ? steps[done.length]!() : null;
   }
 
+  /** A strategy call funnel (spec 234): a custom booking page with the calendar named in the message (booking.js),
+   * then the booked page. */
+  function callFunnelScript(done: string[], calendarId: string): { name: string; args: Record<string, unknown> } | null {
+    const id = (i: number) => /"id":"([0-9a-f-]{36})"/.exec(done[i] ?? "")?.[1] ?? "00000000-0000-4000-8000-000000000000";
+    const page = (title: string, body: string) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
+    const steps: (() => { name: string; args: Record<string, unknown> })[] = [
+      () => ({ name: "create_funnel_from_template", args: { type: "blank", name: "Strategy call" } }),
+      () => ({
+        name: "create_website_page",
+        args: {
+          title: "Book a strategy call",
+          slug: "strategy-call",
+          html: page("Book a call", `<h1>Pick a time for your strategy call</h1>
+<form data-asr-booking="${calendarId}"><div data-asr-slots></div>
+<input name="name" aria-label="Your name" required><input name="email" type="email" aria-label="Your email" required>
+<div data-asr-error=""></div><button type="submit">Book my call</button><div data-asr-success hidden>Booked!</div></form>`),
+        },
+      }),
+      () => ({ name: "add_funnel_step", args: { funnel_id: id(0), page_id: id(1), page_type: "booking", name: "Book a call" } }),
+      () => ({ name: "create_website_page", args: { title: "Call booked", slug: "strategy-call-booked", html: page("Booked", `<h1>Your call is booked, <span data-asr-contact="first_name">there</span>!</h1>`) } }),
+      () => ({ name: "add_funnel_step", args: { funnel_id: id(0), page_id: id(3), page_type: "thank_you", name: "Booked" } }),
+    ];
+    return done.length < steps.length ? steps[done.length]!() : null;
+  }
+
   /** OpenAI's streamed chat completions, scripted for the Build with AI test (see the header). */
   const busyFailures = new Map<string, number>();
   function openAiChat(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
@@ -340,6 +365,10 @@ export function startMocks(port: number) {
     if (last.role === "tool" && text(last.content).startsWith("Error")) say("That didn't work: " + text(last.content).slice(0, 200));
     else if (/masterclass funnel/i.test(askedText)) {
       const next = funnelScript(turnResults);
+      if (next) callTool(next, turnResults.length ? "Next step. " : "On it. ");
+      else say("Done. Have a look at the preview.");
+    } else if (/strategy call funnel for calendar ([0-9a-f-]{36})/i.test(askedText)) {
+      const next = callFunnelScript(turnResults, /calendar ([0-9a-f-]{36})/i.exec(askedText)![1]!);
       if (next) callTool(next, turnResults.length ? "Next step. " : "On it. ");
       else say("Done. Have a look at the preview.");
     } else if (/Publish it\.\s*$/.test(askedText)) say("This will make the Free masterclass funnel live: Opt-in, Thank you and Replay sales page, and switch on its form. Shall I publish it?");

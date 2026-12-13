@@ -116,5 +116,7 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   form and three custom HTML steps, the preview's step switcher, the funnel in Funnels, Publish asking first and going
   live only after the person confirms, and the live funnel (the opt-in form leads to the thank-you step, which greets
   the visitor by name).
+- `apps/e2e/tests/234-build-with-ai-booking-funnel.spec.ts`: a call funnel whose booking step is a custom HTML page with
+  its own booking form (`callFunnelScript`); live, booking a time goes on to the funnel's next step.
 - `apps/e2e/tests/229-html-page-editor.spec.ts`: the custom HTML page editor (code view, click-to-edit, Find in code,
   history).

@@ -5,8 +5,9 @@
  * - `<form data-asr-booking="CALENDAR_ID">`: fills `[data-asr-slots]` with the open days and times (buttons, or
  *   `<option>`s when it's a `<select>`), books on submit by the form's own input names (name or first_name/last_name,
  *   email, phone, notes, and each booking question by its id or label in snake_case), shows errors in
- *   `[data-asr-error]`, then goes to the checkout (paid calendars), `data-asr-redirect` / the calendar's page after
- *   booking, or shows `[data-asr-success]` (with `[data-asr-manage]` / `[data-asr-meeting]` links filled in).
+ *   `[data-asr-error]`, then goes to the checkout (paid calendars), `data-asr-redirect` (else, on a funnel step, the
+ *   funnel's next step from `<meta name="asr-next-step">`, which the server adds) / the calendar's page after booking,
+ *   or shows `[data-asr-success]` (with `[data-asr-manage]` / `[data-asr-meeting]` links filled in).
  * - A page reached from a form carries `asr_c` (a signed contact link): `[data-asr-contact="first_name"]` shows their
  *   first name, a booking form books them without asking their details again (`[data-asr-hide-if-known]` is hidden
  *   and its inputs aren't required), and the next page gets the link too.
@@ -54,7 +55,7 @@ function go(u){try{w.top.location.href=u}catch(e){location.href=u}}
 function wire(f){if(f.__asrB)return;f.__asrB=1;var id=f.getAttribute('data-asr-booking');picker(f,id);known(f);
 f.addEventListener('change',function(e){if(e.target&&e.target.name==='duration_minutes')picker(f,id)});
 f.addEventListener('submit',function(e){e.preventDefault();if(f.hasAttribute('data-asr-loading'))return;var v=values(f);
-if(!v.startsAt){err(f,'Pick a time first.');return}var next=f.getAttribute('data-asr-redirect');if(next){try{v.next=new URL(next,location.href).href}catch(x){}}
+if(!v.startsAt){err(f,'Pick a time first.');return}var next=f.getAttribute('data-asr-redirect');if(!next){var ns=d.querySelector('meta[name="asr-next-step"]');if(ns)next=ns.getAttribute('content')}if(next){try{v.next=new URL(next,location.href).href}catch(x){}}
 err(f,'');f.setAttribute('data-asr-loading','');
 book(id,v).then(function(r){f.removeAttribute('data-asr-loading');
 try{f.dispatchEvent(new CustomEvent('asr:booked',{detail:r}))}catch(x){}
@@ -73,6 +74,12 @@ if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',run);else run(
 })(window,document);`;
 
 /** The tag that loads the booking script on our own pages. */
+/** On a funnel step: where the page's booking forms send people once booked (unless a form says otherwise). */
+export function nextStepMeta(url: string | null | undefined): string {
+  if (!url || !/^(https?:\/\/|\/(?!\/))/i.test(url)) return "";
+  return `<meta name="asr-next-step" content="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}">`;
+}
+
 export const BOOKING_SCRIPT_TAG = '<script src="/booking.js" defer data-asr-booking-js></script>';
 
 /** True when a page uses the booking script: booking forms or the visitor's name. */
