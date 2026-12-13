@@ -11,7 +11,8 @@ import { savePortalBrandingAction } from "./actions";
 type Fallback = { name: string; tagline: string | null; logoUrl: string | null; logoDarkUrl: string | null; brandColor: string | null; accentColor: string | null };
 
 /** The form's values as text, for the live preview (empty: the brand kit's value). */
-type Values = Record<keyof PortalSettings | "useBrandColor" | "useAccentColor", string>;
+// The About page (aboutPage, aboutText) is set on the main community's Settings (docs/COURSES.md "About page").
+type Values = Record<Exclude<keyof PortalSettings, "aboutPage" | "aboutText"> | "useBrandColor" | "useAccentColor", string>;
 
 const LOGOS = new Set(["logoUrl", "logoDarkUrl", "iconUrl"]);
 const DEFAULT_COLOR = "#4f46e5";

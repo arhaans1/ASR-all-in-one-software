@@ -24,9 +24,8 @@ export async function setJoinSettings(tx: UserTx, subAccountId: string, communit
   const questions = parseJoinQuestions(input.questions);
   const [c] = await tx.select({ kind: communities.kind, courseId: communities.courseId }).from(communities).where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, communityId)));
   if (!c) throw new UserFacingError("Group not found.");
-  if (input.mode !== "closed" && (c.kind !== "group" || c.courseId)) {
-    throw new UserFacingError(c.kind === "group" ? "A course's group comes with the course, so people can't join it on their own." : "Everyone with access is already in the main community.");
-  }
+  // The main community: signed-out visitors join it from the portal's About page (docs/COURSES.md "About page").
+  if (input.mode !== "closed" && c.courseId) throw new UserFacingError("A course's group comes with the course, so people can't join it on their own.");
   let rows: { id: string }[];
   try {
     rows = await tx

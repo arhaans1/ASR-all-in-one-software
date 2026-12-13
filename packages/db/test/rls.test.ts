@@ -1976,8 +1976,8 @@ describe("community", () => {
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
     const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
     const [grp] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Ask circle", status: "published", joinMode: "request", joinQuestions: ["Why?"] }).returning());
-    // Only groups without a course, and never the main community, can be joined this way.
-    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Main-ish", kind: "general", joinMode: "open" })))).toBe("23514");
+    // Only groups without a course (and the main community, from the About page: 0989) can be joined this way.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Course-ish", courseId: crypto.randomUUID(), joinMode: "open" })))).toBe("23514");
     // A contact with portal access (a published course).
     const [who] = await as(ids.clientAdmin, (tx) => tx.insert(contacts).values({ ...base, firstName: "Asker" }).returning());
     const [co] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Join access", status: "published" }).returning());
@@ -7026,6 +7026,36 @@ describe("watch time and portal visits (lesson_watch_stats, portal_visits; docs/
     } finally {
       await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
       await t.admin.execute(sql`delete from contacts where id = ${contact!.id}`);
+    }
+  });
+});
+
+describe("the portal's About page (portal_about_stats; docs/COURSES.md \"About page\")", () => {
+  it("only the portal's server functions count and join; Courses or Community read; other agencies and visitors see nothing", async () => {
+    const { portalAboutStats } = await import("../src/schema");
+    const sam = subAccountMembers;
+    try {
+      // Nobody writes the counts as a user, and the server functions aren't for users or visitors.
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(portalAboutStats).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, day: "2026-12-01", visits: 1 })))).toBe("42501");
+      for (const call of [sql`select app.portal_about_count(${ids.subA1}::uuid, 'visit')`, sql`select app.portal_about(${ids.subA1}::uuid)`, sql`select app.portal_join(${ids.subA1}::uuid, 'A', 'B', 'about-rls@example.com', '{}')`]) {
+        expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(call)))).toBe("42501");
+        expect(await pgError(withAnon(t.admin, (tx) => tx.execute(call)))).toBe("42501");
+      }
+      await withService(t.admin, (tx) => tx.execute(sql`select app.portal_about_count(${ids.subA1}::uuid, 'visit')`));
+      expect((await as(ids.clientAdmin, (tx) => tx.select().from(portalAboutStats))).map((r) => r.visits)).toEqual([1]);
+      // With only Contacts: nothing; with Community: the counts, read only.
+      expect(await as(ids.clientUser, (tx) => tx.select().from(portalAboutStats))).toEqual([]);
+      await t.admin.update(sam).set({ modules: ["contacts", "community"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      expect(await as(ids.clientUser, (tx) => tx.select().from(portalAboutStats))).toHaveLength(1);
+      expect(await as(ids.clientUser, (tx) => tx.update(portalAboutStats).set({ visits: 99 }).returning()).catch(() => [])).toEqual([]);
+      expect(await as(ids.ownerB, (tx) => tx.select().from(portalAboutStats))).toEqual([]);
+      expect(await withAnon(t.admin, (tx) => tx.select().from(portalAboutStats)).catch(() => [])).toEqual([]);
+      // With the About page off, joining is closed and nobody is added.
+      const [r] = await withService(t.admin, (tx) => tx.execute<{ r: string }>(sql`select app.portal_join(${ids.subA1}::uuid, 'A', 'B', 'about-rls@example.com', '{}') as r`));
+      expect(r!.r).toBe("closed");
+    } finally {
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      await t.admin.delete(portalAboutStats).where(sql`sub_account_id = ${ids.subA1}`);
     }
   });
 });

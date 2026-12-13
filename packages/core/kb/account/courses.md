@@ -214,6 +214,20 @@ Each image can be uploaded or picked from your Library. Use https image links.
 
 Emails the portal sends to members (sign-in links, reply and chat notices, event reminders) use the portal name, logo and brand colour too. Your other emails keep your usual email logo and business name.
 
+## Show an About page to visitors
+
+People who open your portal without signing in can see an **About page** instead of only the sign-in box: your cover, logo, name and tagline, a description, how many members you have, your published courses with their prices, your groups and the next events. Below that is the sign-in box for members.
+
+Turn it on in **Courses & Community → Community → the main community → Settings → About page**: tick **Show the About page to signed-out visitors**, add an **About text** if you like (up to 4,000 characters) and click **Save About page**. The same card shows the last 30 days' visits, joins and join requests.
+
+Whether visitors can join from the page follows the main community's **Joining** setting just below:
+
+- **Only people you add, or who buy it**: no join form, members just sign in.
+- **Anyone: they enter their name and email and get a sign-in link**: visitors enter their first name, last name and email, become members of the main community and get a sign-in link by email.
+- **Anyone can ask; you approve on Members**: the same form with up to 3 questions. Requests wait on the main community's **Members** tab under **Asking to join**; approving lets them in and emails them a sign-in link.
+
+The form never says who already has access: a member who fills it in just gets a new sign-in link. People you blocked or removed from the main community can't join this way.
+
 ## Choose your portal's address
 
 Without your own domain, your portal's link ends with a long code. Give it a short name instead, like **/learn/smile-dental**: open **Courses & Community → Domain**, type the name under **Portal address** (a suggestion from your business name is filled in) and click **Use this address**.
@@ -299,7 +313,7 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - `set_course_order`, `duplicate_lesson`, `import_lesson`: reorder a course in one go (lessons can change module), copy a lesson, or import one from another course.
 - `enroll_student`: give someone access to a course by email.
 - `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
-- `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change).
+- `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change), including the About page (`about_page`, `about_text`) and its visit and join counts.
 - `add_domain` with `purpose: "portal"`, then `verify_domain`: connect the portal's own domain (`list_domains` shows each domain's purpose).
 - `get_course_progress`: a course's students, completions, how far students got, each lesson's watching (how many watched and how much) and quiz results.
 - `list_learning_members`: the Members & access table with every column, filters and sort.

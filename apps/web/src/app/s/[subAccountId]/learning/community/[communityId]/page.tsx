@@ -1,4 +1,4 @@
-import { accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl } from "@asr/core";
+import { aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,7 +15,7 @@ import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { PostImageField } from "./post-image-field";
 import { MediaUrlInput } from "@/components/library-picker";
-import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
+import { aboutPageAction, addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -51,7 +51,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             () => tab === "members" ? listCommunityRoles(tx, subAccountId, communityId) : [],
             () => tab === "members" ? communityTeamCount(tx, communityId) : 0,
           );
-          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, portalProblem: portal?.problem ?? null };
+          // The main community: the portal's About page, where signed-out visitors join it (docs/COURSES.md "About page").
+          const about = settings && c.kind === "general"
+            ? await oneByOne(() => getPortalSettings(tx, subAccountId), () => aboutStats(tx, subAccountId)).then(([p, stats]) => ({ enabled: p.aboutPage, text: p.aboutText, stats }))
+            : null;
+          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, portalProblem: portal?.problem ?? null };
         })
       : Promise.resolve(null),
   );
@@ -59,7 +63,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount } = data;
+  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about } = data;
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const manager = canManage(ctx.level);
   // Moderators delete and pin posts: managers plus staff given "Moderate the community".
@@ -407,7 +411,8 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               ["details", "Details"],
               c.kind === "group" ? ["course", "Course"] : ["main", "Main community"],
               ...(c.kind === "group" ? [["courses", "Courses in this group"]] : []),
-              ...(c.kind === "group" && !c.courseId ? [["joining", "Joining"]] : []),
+              ...(c.kind === "general" ? [["about", "About page"]] : []),
+              ...(!c.courseId ? [["joining", "Joining"]] : []),
               ["posts", "Posts"],
               ["access", "Who gets access"],
               ["channels", "Channels"],
@@ -480,17 +485,38 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               <AddGroupCourse subAccountId={subAccountId} communityId={communityId} options={courses.filter((x) => x.id !== c.courseId && !groupCourses.some((g) => g.courseId === x.id)).map((x) => ({ id: x.id, label: x.status === "published" ? x.title : `${x.title} (draft)` }))} />
             </Card>
           ) : null}
-          {c.kind === "group" && !c.courseId ? (
+          {about ? (
+            <Card className="relative" data-testid="about-settings"><span id="about" aria-hidden className="pointer-events-none absolute -top-6" />
+              <CardHeader
+                title="About page"
+                description={`What signed-out visitors see at the portal's address: your cover, logo and text, the member count, your published courses (with prices), groups and upcoming events, and joining below. Last 30 days: ${plural(about.stats.visits, "visit")}, ${plural(about.stats.joins, "join")}, ${plural(about.stats.requests, "request")}.`}
+              />
+              <CardBody>
+                <ActionForm action={aboutPageAction.bind(null, subAccountId, communityId)} className="space-y-3">
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input type="checkbox" name="aboutPage" defaultChecked={about.enabled} className="mt-0.5 accent-brand" />
+                    <span>Show the About page to signed-out visitors<span className="block text-xs text-muted">Off: they see only the sign-in form, as before.</span></span>
+                  </label>
+                  <div>
+                    <Label htmlFor="aboutText">About text (optional, up to 4,000 characters)</Label>
+                    <Textarea id="aboutText" name="aboutText" rows={5} maxLength={4000} defaultValue={about.text ?? ""} placeholder="Who it's for, what members get and how it works." />
+                  </div>
+                  <SubmitButton variant="secondary" size="sm">Save About page</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : null}
+          {!c.courseId ? (
             <Card className="relative"><span id="joining" aria-hidden className="pointer-events-none absolute -top-6" />
-              <CardHeader title="Joining" description="Members who are signed in to the portal see this group in Groups." />
+              <CardHeader title="Joining" description={c.kind === "general" ? "Who can join from the portal's About page (turn it on above). Removed and blocked people can't join again." : "Members who are signed in to the portal see this group in Groups."} />
               <CardBody>
                 <ActionForm action={joinSettingsAction.bind(null, subAccountId, communityId)} className="space-y-3">
                   <div>
                     <Label htmlFor="joinMode">Who can join</Label>
                     <Select id="joinMode" name="joinMode" defaultValue={c.joinMode}>
                       <option value="closed">Only people you add, or who buy it</option>
-                      <option value="open">Any member: they join with one click</option>
-                      <option value="request">Any member can ask; you approve</option>
+                      <option value="open">{c.kind === "general" ? "Anyone: they enter their name and email and get a sign-in link" : "Any member: they join with one click"}</option>
+                      <option value="request">{c.kind === "general" ? "Anyone can ask; you approve on Members" : "Any member can ask; you approve"}</option>
                     </Select>
                   </div>
                   <div>

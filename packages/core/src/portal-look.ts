@@ -38,6 +38,9 @@ export type PortalSettings = {
   memberAlias: string | null;
   teamAlias: string | null;
   welcomeMessage: string | null;
+  /** Signed-out visitors see the About page (docs/COURSES.md "About page"). */
+  aboutPage: boolean;
+  aboutText: string | null;
 };
 
 export const EMPTY_PORTAL_SETTINGS: PortalSettings = {
@@ -57,5 +60,7 @@ export const EMPTY_PORTAL_SETTINGS: PortalSettings = {
   memberAlias: null,
   teamAlias: null,
   welcomeMessage: null,
+  aboutPage: false,
+  aboutText: null,
 };
 

@@ -19,6 +19,7 @@ import {
   moderatorDeleteComment,
   moderatorDeletePost,
   moderatorPin,
+  portalJoin,
   processPlanChange,
   processSubscriptionCancel,
   saveStudentProfile,
@@ -67,6 +68,43 @@ export async function requestLinkAction(subAccountId: string, _: ActionState, fo
     console.error("student link failed", error);
   }
   return { ok: true, message: "If that email has access, a sign-in link is on its way. Check your inbox (and spam)." };
+}
+
+/**
+ * Joining the main community from the About page (docs/COURSES.md "About page"). Rate limited like the sign-in form;
+ * a hidden "website" field catches simple bots. "joined" and "member" both get a sign-in link and the same words, so
+ * the form never tells who already has access.
+ */
+export async function joinCommunityAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  if (String(form.get("website") ?? "")) return { ok: true, message: "Thanks! Check your inbox." };
+  const ip = ((await headers()).get("x-forwarded-for") ?? "").split(",")[0]!.trim() || "unknown";
+  const key = `join:${subAccountId}:${ip}`;
+  const hits = (recent.get(key) ?? []).filter((t) => Date.now() - t < 600_000);
+  if (hits.length >= 5) return { error: "Too many tries. Please try again in a few minutes." };
+  recent.set(key, [...hits, Date.now()]);
+  if (recent.size > 5000) recent.clear();
+  const email = String(form.get("email") ?? "");
+  try {
+    const outcome = await withService(getDatabase(), (tx) =>
+      portalJoin(tx, subAccountId, {
+        firstName: String(form.get("firstName") ?? ""),
+        lastName: String(form.get("lastName") ?? ""),
+        email,
+        answers: [0, 1, 2].map((i) => form.get(`answer${i}`)).filter((v): v is string => typeof v === "string"),
+      }),
+    );
+    if (outcome === "joined" || outcome === "member") {
+      const origin = await requestOrigin();
+      await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin)).catch((error) => console.error("join link failed", error));
+      return { ok: true, message: "You're in. We've emailed you a sign-in link: check your inbox (and spam)." };
+    }
+    if (outcome === "requested" || outcome === "pending") return { ok: true, message: "Thanks! Your request is with the team. Once they approve it, we'll email you a sign-in link." };
+    return { error: "Joining isn't open right now. If you already have access, sign in below." };
+  } catch (error) {
+    if (error instanceof UserFacingError) return { error: error.message };
+    console.error("portal join failed", error);
+    return { error: "Couldn't join just now. Please try again." };
+  }
 }
 
 export async function setLessonDoneAction(subAccountId: string, courseId: string, lessonId: string, done: boolean): Promise<void> {

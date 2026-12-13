@@ -84,6 +84,8 @@ A group without a course can let portal members join by themselves. In the group
 
 Someone your team removed from the group can't rejoin this way. A course's group comes with its course, so it can't be opened to joining.
 
+The **main community** has the same **Joining** setting: it decides whether people who aren't members yet can join from your portal's About page (see [Courses](/help/courses), "Show an About page to visitors").
+
 ## Members and access
 
 - **Members** tab: who is in the space and when they joined. **Add member** adds someone by email.

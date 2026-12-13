@@ -250,6 +250,26 @@ export const portalVisits = pgTable(
   ],
 );
 
+/**
+ * The portal's public About page (docs/COURSES.md "About page"): visits by signed-out visitors and the joins and join
+ * requests from it, one row per account and day on the account's clock. Written only by the portal's server functions.
+ */
+export const portalAboutStats = pgTable(
+  "portal_about_stats",
+  {
+    ...tenantColumns,
+    day: date("day").notNull(),
+    visits: integer("visits").notNull().default(0),
+    joins: integer("joins").notNull().default(0),
+    requests: integer("requests").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.subAccountId, t.day] }),
+    foreignKey({ name: "portal_about_stats_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("portal_about_stats_counts_check", sql`${t.visits} >= 0 and ${t.joins} >= 0 and ${t.requests} >= 0`),
+  ],
+);
+
 /** A student's quiz submissions, graded by the server (app.student_submit_quiz). Read-only for the team. */
 export const quizAttempts = pgTable(
   "quiz_attempts",
@@ -429,6 +449,10 @@ export const portalSettings = pgTable(
     memberAlias: text("member_alias"),
     teamAlias: text("team_alias"),
     welcomeMessage: text("welcome_message"),
+    /** Signed-out visitors to the portal see the About page (docs/COURSES.md "About page") instead of only signing in. */
+    aboutPage: boolean("about_page").notNull().default(false),
+    /** The About page's text (plain, up to 4,000 characters), under the name and tagline. */
+    aboutText: text("about_text"),
     /**
      * The portal's address without its own domain (docs/COURSES.md "Portal address"): <app address>/learn/<slug> instead of
      * the account's id. Unique across all accounts; 3–32 lowercase letters, numbers and hyphens, so never an id.
@@ -450,7 +474,7 @@ export const portalSettings = pgTable(
     check("portal_settings_font_check", sql`${t.font} is null or ${t.font} in ('Inter', 'Poppins', 'Montserrat', 'Lato', 'Open Sans', 'Roboto', 'Nunito', 'DM Sans', 'Playfair Display', 'Merriweather')`),
     check(
       "portal_settings_text_check",
-      sql`coalesce(length(${t.portalName}), 0) <= 80 and coalesce(length(${t.tagline}), 0) <= 160 and coalesce(length(${t.memberAlias}), 0) <= 40 and coalesce(length(${t.teamAlias}), 0) <= 40 and coalesce(length(${t.welcomeMessage}), 0) <= 2000`,
+      sql`coalesce(length(${t.portalName}), 0) <= 80 and coalesce(length(${t.tagline}), 0) <= 160 and coalesce(length(${t.memberAlias}), 0) <= 40 and coalesce(length(${t.teamAlias}), 0) <= 40 and coalesce(length(${t.welcomeMessage}), 0) <= 2000 and coalesce(length(${t.aboutText}), 0) <= 4000`,
     ),
   ],
 );

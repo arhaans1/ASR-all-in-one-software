@@ -38,7 +38,8 @@ export const communities = pgTable(
     /**
      * Who can join a group from the portal (docs/COMMUNITY.md "Joining groups"): closed (the team adds people, or they
      * buy it), open (any portal member joins with one click) or request (they answer `join_questions`; the team approves).
-     * Groups without a course only: a course's group comes with the course.
+     * Groups without a course only (a course's group comes with the course), and the main community: signed-out
+     * visitors join it from the portal's About page.
      */
     joinMode: text("join_mode").notNull().default("closed"),
     /** Up to 3 questions people answer when they ask to join. */
@@ -54,7 +55,8 @@ export const communities = pgTable(
     check("communities_kind_check", sql`${t.kind} = 'group' or (${t.kind} = 'general' and ${t.courseId} is null)`),
     check("communities_member_chat_check", sql`not ${t.memberChat} or ${t.kind} = 'general'`),
     check("communities_join_mode_check", sql`${t.joinMode} in ('closed', 'open', 'request')`),
-    check("communities_join_group_check", sql`${t.joinMode} = 'closed' or (${t.kind} = 'group' and ${t.courseId} is null)`),
+    // The main community too (docs/COURSES.md "About page"): signed-out visitors join it from the About page.
+    check("communities_join_group_check", sql`${t.joinMode} = 'closed' or ${t.courseId} is null`),
     check("communities_join_questions_check", sql`cardinality(${t.joinQuestions}) <= 3`),
     check("communities_icon_url_check", sql`${t.iconUrl} is null or (${t.iconUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.iconUrl}) <= 1000)`),
     uniqueIndex("communities_general_key").on(t.subAccountId).where(sql`kind = 'general'`),

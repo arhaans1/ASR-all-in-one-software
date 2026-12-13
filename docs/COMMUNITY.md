@@ -156,7 +156,8 @@ Details:
 - Someone the team removed from the group can't come back this way (they see the usual locked page).
 - With joining on, the join panel replaces the group's Pay buttons in the portal.
 - A course's group comes with the course, so it can't be opened; tying a group to a course closes it again and
-  clears waiting requests. The main community already includes everyone with access.
+  clears waiting requests. The main community already includes everyone with access; its own Joining setting is for
+  people who aren't members yet, from the portal's About page (see "About page" in docs/COURSES.md).
 - Requests live in `community_join_requests` (migrations 0606 / 0607), written only by the portal's server functions
   (`app.student_join_info`, `app.student_join_group`, `app.student_cancel_join`, all `app_service`). The team reads them
   under RLS (the Community module) and declines with a delete under RLS (admins and moderators). The questions are

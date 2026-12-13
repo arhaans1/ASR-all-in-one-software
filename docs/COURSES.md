@@ -589,6 +589,36 @@ back) never count. Runs are added directly, like "Deal stuck in a stage" (0327),
 - The level table (`LEVEL_POINTS`, `POINTS_FOR`, `levelFor`) moved to `packages/core/src/community-levels.ts`, which
   the automation builder imports in the browser.
 
+## About page
+
+Signed-out visitors to the portal's home (`/learn/<account>`, or the portal domain's `/`) can see an **About page**
+instead of only the sign-in form (0989 / 0990). It's off until the team turns it on: the **main community's** Settings
+→ **About page** (Courses & Community → Community → the main community), with an optional description (up to 4,000
+characters) and the last 30 days' visits, joins and join requests. MCP: `set_portal_branding` (`about_page`,
+`about_text`), `get_portal_branding` (`aboutStats`).
+
+- **What it shows**: the portal's cover, logo, name and tagline (Branding), the description, how many members (people
+  with portal access, never the team's own identities), the published courses (cover, lessons, and the prices of the
+  products that give access), the published groups (and course groups of published courses), and the next 5 events
+  (title, time, length; never the join link). `app.portal_about(sub)`, `app_service` only, returns nothing while the
+  page is off, so the old sign-in page shows.
+- **Joining** follows the main community's **Joining** setting (Settings → Joining, which until now was for groups only):
+  - **Only people you add, or who buy it**: no join form; the page shows the sign-in form only.
+  - **Anyone: they enter their name and email…**: first name, last name and email. They become members of the main community (source `join`)
+    and get a sign-in link by email.
+  - **Anyone can ask; you approve on Members**: the same form plus up to 3 questions. The request waits on the main community's
+    Members tab (**Asking to join**, also `list_community_waiting` / `decide_join_request`); approving lets them in and
+    emails them a sign-in link.
+- `app.portal_join(sub, first, last, email, answers)` (`app_service`, after the server's honeypot and per-IP limit of 5
+  joins per 10 minutes) checks the email and the answers, finds the contact the usual way (`app.match_contact`) or adds
+  one (source "Community: About page"), and never changes an existing contact. It never says who already has access:
+  a member gets the same "check your email" message and a fresh sign-in link. Blocked contacts, the team's own portal
+  identities and people removed from the main community get "Joining isn't open right now".
+- **Counting**: each signed-out page load with the About page on is a visit; each open join and each request is counted
+  by day in `portal_about_stats` (RLS: Courses or Community module to read; only the service functions write).
+- Code: `packages/core/src/portal-about.ts`, `apps/web/src/app/learn/[subAccountId]/_ui/about.tsx`,
+  `joinCommunityAction` in `apps/web/src/app/learn/[subAccountId]/actions.ts`.
+
 ## Google Drive videos
 
 A Google Drive link (`/file/d/<id>/view`, `open?id=`, `uc?id=`; `driveFileId` in `packages/core/src/course-video.ts`)

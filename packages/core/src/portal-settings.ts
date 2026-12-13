@@ -34,6 +34,8 @@ export async function getPortalSettings(tx: UserTx, subAccountId: string): Promi
     memberAlias: row.memberAlias,
     teamAlias: row.teamAlias,
     welcomeMessage: row.welcomeMessage,
+    aboutPage: row.aboutPage,
+    aboutText: row.aboutText,
   };
 }
 
@@ -78,6 +80,8 @@ export const portalSettingsInput = z.object({
   memberAlias: optText(40, "What you call members"),
   teamAlias: optText(40, "What you call your team"),
   welcomeMessage: optText(2000, "The welcome message"),
+  aboutPage: z.boolean().optional(),
+  aboutText: optText(4000, "The About text"),
 });
 export type PortalSettingsInput = z.input<typeof portalSettingsInput>;
 

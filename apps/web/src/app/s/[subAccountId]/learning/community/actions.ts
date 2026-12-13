@@ -4,6 +4,8 @@ import {
   addMemberByEmail,
   addTeamComment,
   approveJoinRequest,
+  joinRequestTarget,
+  savePortalSettings,
   approvePendingPost,
   declineJoinRequest,
   declinePendingPost,
@@ -356,9 +358,29 @@ export async function joinSettingsAction(sub: string, id: string, _: ActionState
 export async function approveJoinAction(sub: string, id: string, requestId: string, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
     await scope(sub);
-    await asUser((tx) => approveJoinRequest(tx, sub, requestId));
+    const target = await asUser(async (tx) => {
+      const t = await joinRequestTarget(tx, sub, requestId);
+      await approveJoinRequest(tx, sub, requestId);
+      return t;
+    });
     revalidatePath(path(sub, id));
+    // From the About page (docs/COURSES.md "About page"): they had no access before, so they get a sign-in link.
+    if (target?.kind === "general" && target.email) {
+      const sent = await emailPortalLink(asUser, sub, target.email, { communityId: target.communityId }, { invite: true, origin: await requestOrigin() });
+      return { message: `Approved. They're a member now. ${sent.message}` };
+    }
     return { message: "Approved. They're a member now." };
+  });
+}
+
+/** The portal's About page for signed-out visitors (docs/COURSES.md "About page"): on or off, and its text. */
+export async function aboutPageAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const on = form.get("aboutPage") === "on";
+    await asUser((tx) => savePortalSettings(tx, s, { aboutPage: on, aboutText: String(form.get("aboutText") ?? "") }));
+    revalidatePath(path(sub, id));
+    return { message: on ? "The About page is on: signed-out visitors see it at the portal's address." : "The About page is off: signed-out visitors see only the sign-in form." };
   });
 }
 

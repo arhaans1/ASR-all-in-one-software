@@ -11,6 +11,8 @@ import {
   addMemberByEmail,
   addTeamComment,
   approveJoinRequest,
+  joinRequestTarget,
+  aboutStats,
   approvePendingPost,
   createTeamPost,
   removeCommunityImage,
@@ -310,15 +312,22 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "decide_join_request",
-    "Approve a request to join a group (they become a member) or decline it. Admins and moderators.",
+    "Approve a request to join a group or the main community (they become a member) or decline it. Admins and moderators. Approving a request from the portal's About page (the main community) also emails them a sign-in link (invite.status).",
     { ...subArg, request_id: z.uuid(), decision: z.enum(["approve", "decline"]) },
     async ({ sub_account_id, request_id, decision }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
-      await ctx.as(async (tx) => {
+      const target = await ctx.as(async (tx) => {
+        const t = await joinRequestTarget(tx, sub, request_id);
         if (decision === "approve") await approveJoinRequest(tx, sub, request_id);
         else await declineJoinRequest(tx, sub, request_id);
+        return t;
       });
+      // A request from the portal's About page (the main community): approving emails them a sign-in link.
+      if (decision === "approve" && target?.kind === "general" && target.email) {
+        const invite = await emailPortalLink(ctx.as, sub, target.email, { communityId: target.communityId }, { invite: true, origin: ctx.origin });
+        return { ok: true, decision, invite };
+      }
       return { ok: true, decision };
     },
   );
@@ -490,7 +499,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_community_settings",
-    "Change a community's member settings (admins); pass only what changes. post_approval: members' new posts wait for an admin or moderator (list_community_waiting, decide_community_post). join_mode (groups without a course only): closed (added by the team or a product), open (join with one click in the portal) or request (they answer up to 3 join_questions; approve with decide_join_request). member_chat (main community only): members can message each other one to one.",
+    "Change a community's member settings (admins); pass only what changes. post_approval: members' new posts wait for an admin or moderator (list_community_waiting, decide_community_post). join_mode (groups without a course, and the main community): closed (added by the team or a product), open (a group: join with one click in the portal; the main community: anyone joins from the portal's About page with name and email and gets a sign-in link, see set_portal_branding about_page) or request (they answer up to 3 join_questions; approve with decide_join_request). member_chat (main community only): members can message each other one to one.",
     {
       ...subArg,
       community_id: z.uuid(),
@@ -614,13 +623,13 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_portal_branding",
-    "The member portal's branding (Courses & Community → Branding): portal name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, what members and the team are called, and the welcome message. Empty fields fall back to the brand kit, then the agency.",
+    "The member portal's branding (Courses & Community → Branding): portal name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, what members and the team are called, the welcome message, and the About page for signed-out visitors (aboutPage, aboutText; aboutStats: its visits, joins and join requests in the last 30 days). Empty fields fall back to the brand kit, then the agency.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await portalAccount(sub_account_id);
       const sub = a.scope.subAccountId;
-      const [settings, portalAddress, link] = await ctx.as(async (tx) => [await getPortalSettings(tx, sub), await portalSlug(tx, sub), await portalUrl(tx, sub, ctx.origin)] as const);
-      return { settings, portalAddress, portalUrl: link, adminUrl: `${ctx.origin}/s/${sub}/learning/branding` };
+      const [settings, portalAddress, link, aboutStatsNow] = await ctx.as(async (tx) => [await getPortalSettings(tx, sub), await portalSlug(tx, sub), await portalUrl(tx, sub, ctx.origin), await aboutStats(tx, sub)] as const);
+      return { settings, aboutStats: aboutStatsNow, portalAddress, portalUrl: link, adminUrl: `${ctx.origin}/s/${sub}/learning/branding` };
     },
   );
 
@@ -670,6 +679,8 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       member_alias: text(40),
       team_alias: text(40),
       welcome_message: text(2000),
+      about_page: z.boolean().optional().describe("Signed-out visitors to the portal see the About page (what's inside, member count, joining the main community by its join_mode) instead of only a sign-in form"),
+      about_text: text(4000).describe("The About page's text (plain), under the business name and tagline"),
     },
     async (args) => {
       const a = await portalAccount(args.sub_account_id, "Only account admins can change the portal's branding.");
@@ -691,6 +702,8 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
           memberAlias: args.member_alias,
           teamAlias: args.team_alias,
           welcomeMessage: args.welcome_message,
+          aboutPage: args.about_page,
+          aboutText: args.about_text,
         }),
       );
       return { settings };
