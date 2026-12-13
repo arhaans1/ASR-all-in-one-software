@@ -267,7 +267,32 @@ Each row in the inbox list has a checkbox, like GoHighLevel's. Tick some (or **S
 pick an action and press **Apply**: **Mark as read**, **Mark as unread**, **Close**, **Reopen**, **Star**, **Remove
 star**, or **Assign to** a team member (or **Nobody**). Up to 200 conversations at a time. The change is made as the
 signed-in person, so row-level security decides which threads change (`bulkUpdateConversations` in
-`packages/core/src/conversation-bulk.ts`); assigning someone who doesn't work in the account is refused.
+`packages/core/src/conversation-bulk.ts`); assigning someone who doesn't work in the account is refused. People with
+"Send messages" also get **Delete…** (see "Deleting messages and conversations").
+
+## Deleting messages and conversations
+
+**Delete message** (each message's ⋯ menu, "Options for this item" (or "… note")) and **Delete conversation** (the thread's ⋯
+menu, and **Delete…** in the bulk bar, up to 200 at a time) remove them from this app only. Both ask first; the
+confirm says the message isn't deleted from the original email, WhatsApp, Facebook or Instagram and the contact can
+still see it there. Deleting never calls a provider (no Meta, WhatsApp or mailbox API).
+
+- **Who:** people with "Send messages" in the account (admins have it) who can see the conversation. Both go through
+  SECURITY DEFINER functions, `app.delete_conversation_message(message_id)` and
+  `app.delete_conversations(sub_account_id, ids[])`, which check `app.can(..., 'conversations.send')` and
+  `app.conversation_in_scope` (42501 otherwise); threads outside the person's scope or in another account are skipped.
+  A restrictive policy (`conversations_delete_send`) makes a plain table delete need "Send messages" too.
+  `packages/core/src/conversation-delete.ts`.
+- **A message:** the row goes; the conversation's list preview, last-message time and unread count follow what's left
+  (unread never exceeds the remaining inbound messages). Notes can be deleted the same way ("Delete note").
+- **A conversation:** the conversation and all its messages and notes go (cascade). The contact stays, with their
+  deals, notes, tasks and other history.
+- **Activity log:** each delete is logged with who did it (the `audit` trigger) and a label the functions add to the
+  row's metadata: "Message from / to {name}", "Note on {name}", "Conversation with {name}" (plus contact, conversation,
+  channel and message count).
+- **Later messages:** a new message from the contact starts a new conversation as usual (nothing is blocked; use
+  "Blocking a contact" for that).
+- MCP connector: `delete_message`, `delete_conversations`.
 
 ## Star and mark as unread
 

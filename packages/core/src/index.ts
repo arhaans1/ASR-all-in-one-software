@@ -136,6 +136,7 @@ export * from "./learning";
 export * from "./team-portal";
 export * from "./member-block";
 export * from "./contact-messages-block";
+export * from "./conversation-delete";
 export * from "./course-ai";
 export * from "./contact-access";
 export * from "./lesson-comments";

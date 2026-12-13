@@ -159,6 +159,14 @@ To stop someone reaching your inbox (spam or abuse), open their conversation, cl
 - Their later messages don't create a new contact. One exception: if they write to a different Facebook Page or Instagram account you've connected for the first time, that may create a new contact; block that one too.
 - **Conversations → Blocked** lists everyone blocked, with **Unblock contact**. You can also unblock from the conversation or their contact page.
 
+## Delete a message or a conversation
+
+- **One message or note:** open the conversation, click the **⋯** next to the message's time and choose **Delete message** (or **Delete note**).
+- **A whole conversation:** click the **⋯** menu at the top of the conversation and choose **Delete conversation**.
+- **Several at once:** tick conversations in the list, pick **Delete…** and press **Apply**.
+
+It's removed from this app only: it isn't deleted from the original email, WhatsApp, Facebook or Instagram, and the contact can still see it there. This can't be undone. The contact stays, with their deals, notes and other history, and if they message again a new conversation starts. You need "Send messages" in the account. The activity log shows who deleted what.
+
 ## AI help: Suggest a reply and Summarise
 
 Both use the account's own AI key (added under **Settings → AI**) and count toward the plan's monthly AI requests.
@@ -194,6 +202,7 @@ If your team uses the MCP connector (see [MCP connector](/help/mcp-connector)), 
 - `list_snippets`, `fill_snippet`, `create_snippet`, `update_snippet`, `delete_snippet`: saved replies.
 - `set_contact_dnd`: turn Do not disturb on or off for a contact.
 - `set_contact_messages_blocked`, `list_blocked_contacts`: block or unblock a contact's messages, and see who is blocked.
+- `delete_message`, `delete_conversations`: delete a message or whole conversations from the app (not from the original email, WhatsApp, Facebook or Instagram).
 - `get_conversation_report`: inbox activity and reply times over 7, 30 or 90 days.
 
 The AI app should ask you before sending anything.

@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Avatar } from "./avatar";
-import { BlockedBanner, ThreadMenu } from "./thread-menu";
+import { BlockedBanner, MessageMenu, ThreadMenu } from "./thread-menu";
 import { fillSnippetAction } from "./snippets/actions";
 import { assignConversationAction, requestPaymentAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, suggestReplyAction, summarizeConversationAction, uploadAttachmentAction } from "./actions";
 
@@ -65,6 +65,7 @@ export function Thread({
   meId,
   timezone = "Asia/Kolkata",
   canManage = false,
+  canDelete = false,
   qrNumbers = [],
   aiChannels = [],
   canRequestPayment = false,
@@ -87,6 +88,8 @@ export function Thread({
   timezone?: string;
   /** Admins can cancel anyone's scheduled message. */
   canManage?: boolean;
+  /** "Send messages": Delete message / Delete conversation (docs/CONVERSATIONS.md "Deleting messages and conversations"). */
+  canDelete?: boolean;
   /** WhatsApp (QR) numbers (docs/CONVERSATIONS.md "WhatsApp (QR) numbers"): the composer's "From" picker. */
   qrNumbers?: { id: string; label: string; phone: string | null; linked: boolean }[];
   /** The channels AI replies are on for (docs/CONVERSATIONS.md "AI replies"); empty when it's off. */
@@ -374,7 +377,7 @@ export function Thread({
         >
           {c.status === "open" ? "Close" : "Reopen"}
         </Button>
-        <ThreadMenu subAccountId={subAccountId} contactId={c.contactId} name={c.name} blocked={!!c.messagesBlockedAt} />
+        <ThreadMenu subAccountId={subAccountId} contactId={c.contactId} conversationId={c.id} name={c.name} blocked={!!c.messagesBlockedAt} canDelete={canDelete} backHref={backHref} />
       </header>
       {c.messagesBlockedAt ? <BlockedBanner subAccountId={subAccountId} contactId={c.contactId} name={c.name} /> : null}
       {c.messages.some((m) => m.direction === "inbound" && aiChannels.includes(m.channel)) ? <AiBanner subAccountId={subAccountId} c={c} /> : null}
@@ -431,6 +434,7 @@ export function Thread({
                   {m.sentByName && mine ? <span>{m.sentByName} ·</span> : null}
                   {zoneTime.format(new Date(m.createdAt))}
                   {m.direction === "outbound" ? <StatusIcon status={m.status} /> : null}
+                  {canDelete ? <MessageMenu subAccountId={subAccountId} messageId={m.id} note={m.direction === "note"} onDark={mine && m.direction !== "note"} /> : null}
                 </p>
                 {m.status === "failed" && m.error ? <p className="mt-1 text-[11px] text-red-100">{m.error}</p> : null}
                 {m.direction === "inbound" && c.social.comments[m.id] ? (() => {
