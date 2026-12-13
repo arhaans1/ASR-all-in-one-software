@@ -91,7 +91,9 @@ footer. The site's footer takes the place of the page's plain "© year business"
 Deleting a website keeps its pages (in no site); its page folders go with it.
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
-search (name or domain), pages and 30-day views. A row's menu has **Duplicate** (`duplicateWebsite`: "<name> (copy)" with
+search (name or domain), pages and 30-day views. A row's menu has **Open live site** (the domain's root when it's
+connected, else the live home page's app address; `homeSlug`), **Publish** (admins: `publishWebsite`, as on the
+site's header), **Duplicate** (`duplicateWebsite`: "<name> (copy)" with
 a draft copy of every page via `duplicatePage`, the page folders, and the menu, footer and look pointing at the copies;
 links to pages outside the site stay; no domain, not published; up to 100 pages) and, for admins of another client account
 of the same agency, **Copy to another client account…** (`copyWebsiteToAccount`, MCP `copy_website_to_account`: the same

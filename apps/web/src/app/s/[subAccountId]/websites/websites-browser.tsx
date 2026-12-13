@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyPlus, ExternalLink, Send, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { CopyPlus, ExternalLink, Rocket, Send, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
@@ -10,7 +10,7 @@ import { Badge, Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { aiBuildHref } from "@/lib/ai-builder-links";
-import { copyWebsiteToAccountAction, createSiteFolderAction, createWebsiteAction, deleteSiteFolderAction, deleteWebsiteAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction } from "./actions";
+import { copyWebsiteToAccountAction, createSiteFolderAction, publishWebsiteAction, createWebsiteAction, deleteSiteFolderAction, deleteWebsiteAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction } from "./actions";
 
 export type BrowserWebsite = {
   id: string;
@@ -20,6 +20,7 @@ export type BrowserWebsite = {
   domain: string | null;
   domainStatus: string | null;
   homePageId: string | null;
+  homeSlug: string | null;
   pageCount: number;
   liveCount: number;
   unpublishedChanges: number;
@@ -331,15 +332,22 @@ export function WebsitesBrowser({
                             <Pencil /> Open
                           </Link>
                         </DropdownItem>
-                        {w.status === "published" && w.domain ? (
+                        {w.homeSlug ? (
                           <DropdownItem asChild>
-                            <a href={`https://${w.domain}/`} target="_blank" rel="noreferrer">
+                            <a href={w.domain && w.domainStatus === "active" ? `https://${w.domain}/` : `/p/${subAccountId}/${w.homeSlug}`} target="_blank" rel="noreferrer">
                               <ExternalLink /> Open live site
                             </a>
                           </DropdownItem>
                         ) : null}
                         {edit ? (
                           <>
+                            <DropdownItem
+                              onSelect={() =>
+                                run(() => publishWebsiteAction(subAccountId, w.id), (n: number) => `"${w.name}" published: the menu and footer are on every page${n ? `, and ${n} page${n === 1 ? "" : "s"} went live` : ""}.`)
+                              }
+                            >
+                              <Rocket /> {w.status === "published" ? (w.unpublishedChanges ? "Publish changes" : "Publish again") : "Publish"}
+                            </DropdownItem>
                             <DropdownSeparator />
                             <DropdownLabel>Move to folder</DropdownLabel>
                             {folders.map((fo) => (
