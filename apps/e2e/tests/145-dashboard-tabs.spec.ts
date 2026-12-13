@@ -62,6 +62,8 @@ test("dashboard tabs: the project overview is locked for the client until onboar
   await expect(tabs.getByRole("link")).toHaveText(["Dashboard", "Onboarding0/7", "Project overview"]);
   await expect(tabs.getByLabel("Locked until onboarding is complete")).toBeVisible();
   await expect(client.getByTestId("project-pulse").getByText("Let's get your project started")).toBeVisible();
+  await expect(client.getByTestId("project-pulse").getByText("0/7")).toBeVisible();
+  await expect(client.getByTestId("pulse-arc")).toHaveCount(0); // no stray dot at 0 of 7
   await tabs.getByRole("link", { name: /Project overview/ }).click();
   const locked = client.getByTestId("project-locked");
   await expect(locked.getByRole("heading", { name: "Your project overview unlocks after onboarding" })).toBeVisible();
