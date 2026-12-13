@@ -66,12 +66,12 @@ Click **Build with AI** (in the dialog "Plan a course with AI"), describe the co
 
 On the **Content** tab:
 
-1. Click **Add module**. Rename it with **Module name**, or **Delete module**.
+1. Click **Add module**. Rename it with **Module name**, or **Delete module**. To give the module a header image in the portal, click the image button next to it (**Image for [module]**), then **Upload**, **Add from Library** or paste a link, and click **Save image** (**Remove image** takes it off).
 2. Choose **When [module] opens**: **Unlock after days** (days after the student enrols; 0 means straight away) or on a date (**opens on**). A date opens it at midnight in the account's time zone for everyone, which suits cohorts and launches. Students see "Opens on ..." with a lock until then.
 3. Click **Add lesson** inside the module and fill in:
    - **Title**
    - **Video link**: a video file from your Library (**Add from Library**), or a YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4 link. Links from other sites are shown as a link. Google Drive videos play in your own player, without Drive's buttons or links; share the file as **Anyone with the link** (Viewer).
-   - **Thumbnail** (optional): click **Upload** or **Add from Library**, or paste an https:// image link. Members see it next to the lesson in the course's lesson list in the portal. A 16:9 image works best. **Remove thumbnail** takes it off.
+   - **Thumbnail** (optional): click **Upload** or **Add from Library**, or paste an https:// image link. For a YouTube or Vimeo video, **Use the video's thumbnail** takes the video's own image. Members see it next to the lesson in the course's lesson list in the portal. 1280×720 (16:9) works best. **Remove thumbnail** takes it off.
    - **Lesson notes**: shown under the video.
    - **Downloads**: **Add download** with a **Download name** and **Download link** (workbooks, PDFs).
    - **Free preview**: anyone signed in to your portal can watch it before buying.
