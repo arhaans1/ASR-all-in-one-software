@@ -328,6 +328,8 @@ export const memberProfiles = pgTable(
     guidelinesAcceptedAt: timestamp("guidelines_accepted_at", { withTimezone: true }),
     /** Hid the first-week checklist. */
     checklistClosedAt: timestamp("checklist_closed_at", { withTimezone: true }),
+    /** First opened a live call's link from the portal's Calendar (the checklist's "Join a live call"). */
+    firstLiveCallAt: timestamp("first_live_call_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

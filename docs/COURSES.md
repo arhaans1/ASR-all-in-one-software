@@ -625,16 +625,19 @@ What members see when they first sign in to the portal (0991 / 0992), set on the
 **Onboarding** (or MCP `set_portal_branding`: `welcome_popup`, `welcome_title`, `welcome_text`, `guidelines`,
 `checklist`). Each part is off until the team turns it on. Members who joined before see it once too.
 
-- **Welcome pop-up**: once per member, over whichever portal page they open first. An optional title and text
-  (`{first_name}` becomes their first name); without a title it says "Welcome to <business>, <name>!". It closes with
+- **Welcome pop-up**: once per member, over whichever portal page they open first. An optional title and text (without
+  its own text, Branding's welcome message; `{first_name}` becomes their first name); without a title it says "Welcome to <business>, <name>!". It closes with
   its button, the cross or Escape (`welcomed_at`).
 - **Community guidelines** (up to 4,000 characters): a pop-up that can't be skipped until the member ticks "I've read
   the guidelines…" and accepts (`guidelines_accepted_at`, kept in the activity log). Changing the text sets
   `portal_settings.guidelines_updated_at` (a trigger, `app.portal_guidelines_changed`), so everyone accepted before that
   date sees "Our community guidelines have changed" and accepts again. Saving other fields leaves the date alone.
 - **First-week checklist**: a "Your first week" card on the Community tab for 7 days from the first time the member saw
-  onboarding (`onboarded_at`): accept the guidelines (when there are some), add a bio, write a first post, comment on a
-  post, and finish a first lesson (only for members with a course). Items tick off from what they did; the card goes
+  onboarding (`onboarded_at`): accept the guidelines (when there are some), finish your profile (a bio), introduce
+  yourself (a first post), start your first course (a finished lesson or some video watched; only for members with a
+  course) and join a live call (only once there's an event in a space they're in; recorded when they open an event's
+  link from the portal's Calendar, which now goes through `/calendar/<event>/join` and `app.student_event_join`).
+  Items tick off from what they did; the card goes
   away when everything is done, after the week, or when they click **Hide** (`checklist_closed_at`).
 - The member's state is on `member_profiles` (new columns, same RLS: the Community module reads them). The portal reads
   it with `app.student_onboarding(sub, contact)` and saves with `app.student_onboarding_done(sub, contact, 'welcome' |
