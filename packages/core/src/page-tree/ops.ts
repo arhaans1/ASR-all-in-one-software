@@ -1,0 +1,239 @@
+// Page tree operations (docs/FUNNELS.md "Page builder"): pure functions the editor, the AI builder and MCP share. Each
+// returns a new tree and leaves the one given unchanged. Browser-safe. Problems throw TreeOpError, whose message is
+// meant for people.
+
+import { canContain, isTreeContent, parsePageContent, readPageContent, type PageContent } from "../page-schema";
+import { catalogItem, type NodeTemplate } from "./catalog";
+import { MAX_TREE_NODES, type Device, type NodeProps, type PageNode } from "./types";
+import { countNodes, findNode, isLayoutType, locateNode, mergeProps, nodeFromSection, walkTree } from "./walk";
+
+export { findNode, locateNode, resolveProps, walkTree, blocksOf, sectionsOf, nodeFromSection, sectionFromNode, isBlockType, isNativeType, isLayoutType } from "./walk";
+export { canContain };
+
+export class TreeOpError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TreeOpError";
+  }
+}
+
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+/** A new node id: 10 random letters and digits. */
+export function newNodeId(): string {
+  const bytes = new Uint8Array(10);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
+}
+
+const clone = <T,>(v: T): T => structuredClone(v);
+
+/** A node (and its children) from a template or a partial node: missing ids are made, existing ones replaced when `freshIds`. */
+export function createNode(input: NodeTemplate | (Partial<PageNode> & { type: string }), opts: { freshIds?: boolean } = {}): PageNode {
+  const make = (t: NodeTemplate | (Partial<PageNode> & { type: string })): PageNode => {
+    const n = t as Partial<PageNode> & { type: string };
+    const node: PageNode = { id: !opts.freshIds && n.id ? n.id : newNodeId(), type: n.type, props: clone(n.props ?? {}) };
+    if (n.responsive) node.responsive = clone(n.responsive);
+    if (n.hidden) node.hidden = clone(n.hidden);
+    if (n.globalId) node.globalId = n.globalId;
+    if (n.name) node.name = n.name;
+    if (isLayoutType(n.type)) node.children = (n.children ?? []).map(make);
+    return node;
+  };
+  return make(input);
+}
+
+/** A node from the library (list_element_types' keys, e.g. "headline", "columns-2", "block:hero"). */
+export function createFromCatalog(key: string): PageNode {
+  const item = catalogItem(key);
+  if (!item) throw new TreeOpError(`There's no element "${key}" in the library.`);
+  return createNode(item.template(), { freshIds: true });
+}
+
+/** The node inside a new section (with a row and a column when it's an element). */
+export function sectionAround(node: PageNode): PageNode {
+  if (node.type === "section") return node;
+  const column: PageNode = { id: newNodeId(), type: "column", props: {}, children: [] };
+  const row: PageNode = { id: newNodeId(), type: "row", props: {}, children: [column] };
+  if (node.type === "row") return { id: newNodeId(), type: "section", props: { style: { padding: [48, 0, 48, 0] } }, children: [node] };
+  if (node.type === "column") {
+    row.children = [node];
+    return { id: newNodeId(), type: "section", props: { style: { padding: [48, 0, 48, 0] } }, children: [row] };
+  }
+  column.children = [node];
+  return { id: newNodeId(), type: "section", props: { style: { padding: [48, 0, 48, 0] } }, children: [row] };
+}
+
+function childrenOf(root: PageNode[], parentId: string | null): { list: PageNode[]; parentType: string | null } {
+  if (parentId === null) return { list: root, parentType: null };
+  const parent = findNode(root, parentId);
+  if (!parent) throw new TreeOpError(`There's no node "${parentId}" on the page.`);
+  if (!isLayoutType(parent.type)) throw new TreeOpError(`A ${parent.type} can't hold other parts.`);
+  parent.children ??= [];
+  return { list: parent.children, parentType: parent.type };
+}
+
+function assertIdsFree(root: PageNode[], node: PageNode) {
+  const used = new Set<string>();
+  walkTree(root, (n) => void used.add(n.id));
+  walkTree([node], (n) => {
+    if (used.has(n.id)) throw new TreeOpError(`The id "${n.id}" is already used on the page.`);
+    used.add(n.id);
+  });
+}
+
+/**
+ * Inserts a node under `parentId` (null: the top of the page) at `index` (default: the end). An element put at the
+ * top of the page is wrapped in a section, row and column (`wrap: false` refuses instead).
+ */
+export function insertNode(root: PageNode[], input: { parentId: string | null; index?: number; node: PageNode; wrap?: boolean }): { root: PageNode[]; id: string } {
+  const next = clone(root);
+  let node = clone(input.node);
+  const { list, parentType } = childrenOf(next, input.parentId);
+  if (!canContain(parentType, node.type)) {
+    if (parentType === null && input.wrap !== false) node = sectionAround(node);
+    else if (parentType === "row" && node.type !== "column" && input.wrap !== false && canContain("column", node.type)) node = { id: newNodeId(), type: "column", props: {}, children: [node] };
+    else throw new TreeOpError(`A ${node.type} can't go ${parentType ? `in a ${parentType}` : "at the top of the page"}.`);
+  }
+  assertIdsFree(next, node);
+  if (countNodes(next) + countNodes([node]) > MAX_TREE_NODES) throw new TreeOpError(`A page can have at most ${MAX_TREE_NODES} parts.`);
+  const at = input.index === undefined ? list.length : Math.max(0, Math.min(list.length, Math.trunc(input.index)));
+  list.splice(at, 0, node);
+  return { root: next, id: input.node.id };
+}
+
+/**
+ * Changes a node's props. `patch` keys set values (style and attrs merge key by key); null removes a key. With
+ * `device` "tablet" or "mobile" the change applies on that device only (and phones, for tablet). `replace` sets the
+ * desktop props to `patch` exactly.
+ */
+export function updateNodeProps(root: PageNode[], id: string, patch: NodeProps, opts: { device?: Device; replace?: boolean } = {}): PageNode[] {
+  const next = clone(root);
+  const node = findNode(next, id);
+  if (!node) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  const apply = (base: NodeProps): NodeProps => {
+    const out = mergeProps(base, patch);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null) delete out[k];
+      else if (v && typeof v === "object" && !Array.isArray(v)) {
+        const inner = { ...(out[k] as Record<string, unknown>) };
+        for (const [ik, iv] of Object.entries(v)) if (iv === null) delete inner[ik];
+        out[k] = inner;
+      }
+    }
+    return out;
+  };
+  if (!opts.device || opts.device === "desktop") node.props = opts.replace ? clone(patch) : apply(node.props);
+  else {
+    node.responsive ??= {};
+    node.responsive[opts.device] = apply(node.responsive[opts.device] ?? {});
+    if (!Object.keys(node.responsive[opts.device]!).length) delete node.responsive[opts.device];
+    if (!Object.keys(node.responsive).length) delete node.responsive;
+  }
+  return next;
+}
+
+/** Removes a device's change to one prop (or one style key: "style.fontSize"), so it shows the bigger screen's value again. */
+export function clearNodeOverride(root: PageNode[], id: string, device: "tablet" | "mobile", key: string): PageNode[] {
+  const next = clone(root);
+  const node = findNode(next, id);
+  const over = node?.responsive?.[device];
+  if (!node || !over) return next;
+  const [k, sub] = key.split(".");
+  if (sub && over[k!] && typeof over[k!] === "object") {
+    delete (over[k!] as Record<string, unknown>)[sub];
+    if (!Object.keys(over[k!] as object).length) delete over[k!];
+  } else delete over[k!];
+  if (!Object.keys(over).length) delete node.responsive![device];
+  if (!Object.keys(node.responsive!).length) delete node.responsive;
+  return next;
+}
+
+/** Shows or hides a node on a device. */
+export function setNodeHidden(root: PageNode[], id: string, device: Device, hidden: boolean): PageNode[] {
+  const next = clone(root);
+  const node = findNode(next, id);
+  if (!node) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  const h = { ...node.hidden, [device]: hidden || undefined };
+  for (const d of Object.keys(h) as Device[]) if (!h[d]) delete h[d];
+  if (Object.keys(h).length) node.hidden = h;
+  else delete node.hidden;
+  return next;
+}
+
+/** Names a node in Layers ("" goes back to its type). */
+export function renameNode(root: PageNode[], id: string, name: string): PageNode[] {
+  const next = clone(root);
+  const node = findNode(next, id);
+  if (!node) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  const clean = name.trim().slice(0, 80);
+  if (clean) node.name = clean;
+  else delete node.name;
+  return next;
+}
+
+/** Moves a node under `parentId` (null: the top of the page) to `index` among its new siblings (counted without it). */
+export function moveNode(root: PageNode[], id: string, to: { parentId: string | null; index?: number }): PageNode[] {
+  const next = clone(root);
+  const found = locateNode(next, id);
+  if (!found) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  if (to.parentId === id || (to.parentId && found.node.children && locateNode(found.node.children, to.parentId))) throw new TreeOpError("A part can't move inside itself.");
+  const { list, parentType } = childrenOf(next, to.parentId);
+  if (!canContain(parentType, found.node.type)) throw new TreeOpError(`A ${found.node.type} can't go ${parentType ? `in a ${parentType}` : "at the top of the page"}.`);
+  found.siblings.splice(found.index, 1);
+  const at = to.index === undefined ? list.length : Math.max(0, Math.min(list.length, Math.trunc(to.index)));
+  list.splice(at, 0, found.node);
+  return next;
+}
+
+/** A copy of the node (new ids throughout, not linked to a global section) right after it. */
+export function duplicateNode(root: PageNode[], id: string): { root: PageNode[]; id: string } {
+  const next = clone(root);
+  const found = locateNode(next, id);
+  if (!found) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  const copy = createNode(found.node, { freshIds: true });
+  delete copy.globalId;
+  if (countNodes(next) + countNodes([copy]) > MAX_TREE_NODES) throw new TreeOpError(`A page can have at most ${MAX_TREE_NODES} parts.`);
+  found.siblings.splice(found.index + 1, 0, copy);
+  return { root: next, id: copy.id };
+}
+
+export function removeNode(root: PageNode[], id: string): PageNode[] {
+  const next = clone(root);
+  const found = locateNode(next, id);
+  if (!found) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  found.siblings.splice(found.index, 1);
+  return next;
+}
+
+/** Puts a top-level block or element in a new section (with a row and column), where it was. */
+export function wrapInSection(root: PageNode[], id: string): { root: PageNode[]; id: string } {
+  const next = clone(root);
+  const found = locateNode(next, id);
+  if (!found) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  if (found.node.type === "section") return { root: next, id };
+  const section = sectionAround(found.node);
+  if (found.parent === null) {
+    found.siblings.splice(found.index, 1, section);
+    return { root: next, id: section.id };
+  }
+  throw new TreeOpError("Only parts at the top of the page can be put in a new section.");
+}
+
+/**
+ * Any stored page content as content v2 (lossless): v1 pages become a tree of their sections, one block each, and
+ * look exactly as before. Content that doesn't match the schema keeps every readable part (readPageContent).
+ */
+export function readContentV2(value: unknown): PageContent & { version: 2; root: PageNode[] } {
+  const { content } = readPageContent(value);
+  if (content.version === 2 && content.root) return content as PageContent & { version: 2; root: PageNode[] };
+  if (content.html !== undefined) throw new TreeOpError("That's a website (HTML) page: it has no page tree.");
+  return { ...content, version: 2, root: content.sections.map((s) => nodeFromSection(s)) };
+}
+
+/** Content v2 checked as it will be stored, with `sections` derived from the tree. */
+export function withTree(content: PageContent, root: PageNode[]): PageContent {
+  const { sections: _old, ...rest } = content;
+  return parsePageContent({ ...rest, version: 2, root });
+}
+
+export { isTreeContent };
