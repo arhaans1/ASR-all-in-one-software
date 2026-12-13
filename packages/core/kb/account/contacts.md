@@ -164,10 +164,10 @@ When an automation has a **Manual action** step, the calls, WhatsApp messages an
 
 ## Tags
 
-Admins can open **More** › **Tags** to see every tag with how many contacts have it. Pick a tag to see what uses it (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars), then:
+Admins can open **More** › **Tags** to see every tag with how many contacts have it. Click **New tag** to add a tag before anyone has it, so you can pick it in automations, forms and smart lists straight away. Pick a tag to see what uses it (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars), then:
 
 - **Rename**: changes it on every contact and everywhere it's used. Use the name of another tag to merge the two.
-- **Delete tag**: removes it from every contact. Things that use it keep the tag until you change them.
+- **Delete tag**: removes it from every contact and from the list. Things that use it keep the tag until you change them.
 
 Renaming or deleting doesn't count as a tag being added or removed, so no automation starts because of it.
 
@@ -208,6 +208,7 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 - `get_contact`: a contact's details, notes and deals.
 - `create_contact`, `update_contact`, `delete_contact`: add, change or delete a contact.
 - `tag_contacts`, `list_tags`: add or remove tags; list tags with counts.
+- `create_tag`, `update_tag`, `delete_tag`, `get_tag_uses`: add a tag before anyone has it, rename it everywhere, delete it, and see what uses it.
 - `add_contact_note`: add a note.
 - `log_contact_call`, `list_contact_calls`: log calls and read the call log.
 - `set_contact_dnd`: turn Do not disturb on or off.

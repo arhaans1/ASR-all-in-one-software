@@ -397,7 +397,7 @@ function SectionFields({
             ))}
           </Select>
           <p className="mt-1 text-xs text-muted">Visitors see open times from this calendar and can book right on the page.</p>
-          <CreateInPlace kind="calendar" sectionId={section.id} />
+          <CreateInPlace kind="calendar" sectionId={section.id} currentId={section.calendarId} />
         </div>
         {fieldsOf(s, set)}
       </div>
@@ -440,7 +440,7 @@ function SectionFields({
             ))}
           </Select>
           <p className="mt-1 text-xs text-muted">Create and edit forms under Forms. Changes to a form show on every page that uses it.</p>
-          <CreateInPlace kind="form" sectionId={section.id} />
+          <CreateInPlace kind="form" sectionId={section.id} currentId={section.formId} />
         </div>
         {fieldsOf(s, set)}
       </div>

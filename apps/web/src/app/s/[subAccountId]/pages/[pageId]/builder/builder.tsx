@@ -4,6 +4,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
 import { clearNodeOverride, createFromCatalog, duplicateNode, findNode, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, sectionsOf } from "@asr/core/page-tree/walk";
@@ -14,17 +15,18 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type 
 import { toast } from "sonner";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
+import { PageEmbedsProvider, PopupsPanel, sectionHrefs } from "@/components/page-embeds";
 import { EditContext, type FieldPath } from "@/components/page/editable";
 import { PageRenderer, type PageReviews } from "@/components/page/page-renderer";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { emptyHistory, isTextTarget, recordChange, redoStep, undoStep } from "@/lib/edit-history";
-import { duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, setFunnelBookDelayAction, type GlobalSectionItem } from "../../actions";
+import { createGlobalSectionAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, setFunnelBookDelayAction, type GlobalSectionItem } from "../../actions";
 import { GlobalSectionsDialog } from "../global-sections";
 import { PageDetailsDialog, DeletePageDialog } from "../page-dialogs";
 import { SectionSettings } from "../section-settings";
-import { builderPagesAction, saveTreeAction } from "./actions";
+import { builderPagesAction, deleteSavedAction, renameSavedAction, saveTemplateAction, saveTreeAction, type TemplateItem } from "./actions";
 import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
 import { DEVICE_ICONS } from "./fields";
 import { Inspector, type InspectorTab } from "./inspector";
@@ -73,6 +75,7 @@ export function PageBuilder({
   productOptions = [],
   brandColors = [],
   globals: initialGlobals = [],
+  templates: initialTemplates = [],
   bookDelay: initialBookDelay = null,
   classicHref,
 }: {
@@ -93,6 +96,8 @@ export function PageBuilder({
   productOptions?: { id: string; name: string }[];
   brandColors?: string[];
   globals?: GlobalSectionItem[];
+  /** Saved sections of kind template (copied onto pages). */
+  templates?: TemplateItem[];
   bookDelay?: { funnelId: string; funnelName: string; minutes: number } | null;
   /** The classic (section) editor for this page. */
   classicHref: string;
@@ -113,6 +118,7 @@ export function PageBuilder({
   const [now, setNow] = useState(() => Date.now());
   const [live, setLive] = useState(published);
   const [globals, setGlobals] = useState(initialGlobals);
+  const [templates, setTemplates] = useState(initialTemplates);
   const [bookDelay, setBookDelay] = useState(initialBookDelay);
   const [pages, setPages] = useState<{ id: string; title: string; slug: string; live: boolean }[] | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -396,9 +402,91 @@ export function PageBuilder({
 
   // ---- Saved sections ------------------------------------------------------------------------------------------------
   const savedItems: SavedItem[] = useMemo(
-    () => globals.map((g) => ({ id: g.id, name: g.name, label: g.label, kind: "global" as const, node: nodeFromSection({ ...(g.section as StoredSection), id: newNodeId(), globalId: g.id }) })),
-    [globals],
+    () => [
+      ...globals.map((g) => ({ id: g.id, name: g.name, label: g.label, kind: "global" as const, node: nodeFromSection({ ...(g.section as StoredSection), id: newNodeId(), globalId: g.id }) })),
+      ...templates.map((t) => ({ id: t.id, name: t.name, label: t.label, kind: "template" as const, node: t.node })),
+    ],
+    [globals, templates],
   );
+  const setGlobalId = (id: string, globalId: string | null) =>
+    change(
+      (r) => {
+        const next = structuredClone(r);
+        const n = findNode(next, id);
+        if (n) {
+          if (globalId) n.globalId = globalId;
+          else delete n.globalId;
+        }
+        return next;
+      },
+      null,
+    );
+  const renameSaved = async (item: SavedItem, name: string) => {
+    const res = await renameSavedAction(subAccountId, item.kind, item.id, name);
+    if (!res.ok) {
+      toast.error(res.error);
+      return false;
+    }
+    if (item.kind === "global") setGlobals((list) => list.map((g) => (g.id === item.id ? { ...g, name } : g)));
+    else setTemplates((list) => list.map((t) => (t.id === item.id ? { ...t, name } : t)).sort((a, b) => a.name.localeCompare(b.name)));
+    return true;
+  };
+  const deleteSaved = async (item: SavedItem) => {
+    const res = await deleteSavedAction(subAccountId, item.kind, item.id);
+    if (!res.ok) {
+      toast.error(res.error);
+      return false;
+    }
+    if (item.kind === "template") {
+      setTemplates((list) => list.filter((t) => t.id !== item.id));
+      toast.success(`Deleted "${item.name}".`);
+      return true;
+    }
+    setGlobals((list) => list.filter((g) => g.id !== item.id));
+    // This page's copies are its own now (the server did the same to the saved draft).
+    change(
+      (r) => {
+        const next = structuredClone(r);
+        const unlink = (nodes: PageNode[]) =>
+          nodes.forEach((n) => {
+            if (n.globalId === item.id) delete n.globalId;
+            if (n.children) unlink(n.children);
+          });
+        unlink(next);
+        return next;
+      },
+      null,
+    );
+    toast.success(res.data ? `Deleted "${item.name}". ${res.data === 1 ? "The page" : `${res.data} pages`} using it keep their copy.` : `Deleted "${item.name}".`);
+    return true;
+  };
+  const saveFor = (node: PageNode) => ({
+    onTemplate: async (name: string) => {
+      const res = await saveTemplateAction(subAccountId, name, node);
+      if (!res.ok) {
+        toast.error(res.error);
+        return false;
+      }
+      setTemplates((list) => [...list, res.data].sort((a, b) => a.name.localeCompare(b.name)));
+      toast.success(`Saved "${res.data.name}". Add it to any page from Saved.`);
+      return true;
+    },
+    onGlobal: async (name: string) => {
+      // The page must be saved with this block first: the global section is made from the saved page.
+      if (!(await flush())) return false;
+      const res = await createGlobalSectionAction(subAccountId, pageId, node.id, name);
+      if (!res.ok) {
+        toast.error(res.error);
+        return false;
+      }
+      const { id: _id, globalId: _g, hideOn: _h, ...section } = sectionFromNode(node) as StoredSection;
+      setGlobals((list) => [...list, { id: res.data, name, label: nodeLabel(node), section: section as GlobalSectionItem["section"], pageCount: 1 }]);
+      setGlobalId(node.id, res.data);
+      toast.success(`"${name}" is a global section now.`);
+      return true;
+    },
+    onDetach: () => setGlobalId(node.id, null),
+  });
 
   // ---- Inline text on the canvas (headlines, buttons, blocks' text) ----------------------------------------------------
   const editApi = useMemo(
@@ -452,7 +540,14 @@ export function PageBuilder({
   const theme = content.theme;
   const setTheme = (patch: Partial<PageContent["theme"]>, key: string) => changeContent({ ...latest.current, theme: { ...latest.current.theme, ...patch } }, `theme.${key}`);
 
+  // "Create in place" (forms, calendars, order forms, pop-ups made from the editor; docs/FUNNELS.md): the server changes
+  // the saved page, so pending edits are saved first, and the page reloads afterwards.
+  const saveFirst = async () => save === "saved" || (await flush());
+  const popups = pagePopups(content);
+  const blockList = content.sections.map((s) => ({ id: s.id, type: s.type }));
+
   return (
+    <PageEmbedsProvider subAccountId={subAccountId} pageId={pageId} saveFirst={saveFirst} popups={popups} sections={blockList}>
     <div className="fixed inset-0 z-40 flex flex-col bg-canvas text-ink" data-page-builder>
       {/* Top bar */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-2">
@@ -600,6 +695,8 @@ export function PageBuilder({
                 items={savedItems}
                 onPointerDown={(item, e) => startDrag({ kind: "node", node: item.node, label: item.name }, e, false)}
                 onAdd={(item) => insertNear(item.node, { keepGlobal: item.kind === "global" })}
+                onRename={renameSaved}
+                onDelete={deleteSaved}
                 onManage={() => setManageGlobals(true)}
               />
             ) : rail === "media" ? (
@@ -617,6 +714,11 @@ export function PageBuilder({
                   insertNear(n);
                 }}
               />
+            ) : rail === "popups" ? (
+              <div className="space-y-3 p-3">
+                <p className="text-xs text-muted">Forms or messages that open over the page: from a button (its &ldquo;When clicked&rdquo;), after a few seconds, on scroll or when the visitor is about to leave.</p>
+                <PopupsPanel popups={popups} onChange={(list) => changeContent(applyPagePopups(latest.current, list) as Tree, "popups")} usedHrefs={sectionHrefs(content.sections)} />
+              </div>
             ) : rail === "theme" ? (
               <ThemePanel theme={theme} brandColors={brandColors} onTheme={setTheme} />
             ) : (
@@ -675,6 +777,7 @@ export function PageBuilder({
                 onClearOverride={(key) => device !== "desktop" && change((r) => clearNodeOverride(r, selected.id, device, key), null, selected.id)}
                 onHidden={(d, hidden) => change((r) => setNodeHidden(r, selected.id, d, hidden), null, selected.id)}
                 onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
+                saved={saveFor(selected)}
                 blockContent={
                   isBlockType(selected.type) ? (
                     <SectionSettings
@@ -753,6 +856,7 @@ export function PageBuilder({
         }}
       />
     </div>
+    </PageEmbedsProvider>
   );
 }
 
