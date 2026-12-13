@@ -4103,6 +4103,13 @@
       "when": 1797178798639,
       "tag": "0987_member_learning_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 586,
+      "version": "7",
+      "when": 1797178798640,
+      "tag": "0988_learning_automations_fns",
+      "breakpoints": true
     }
   ]
 }
