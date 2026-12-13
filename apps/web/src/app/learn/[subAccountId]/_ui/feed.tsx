@@ -1,9 +1,11 @@
-import { studentPendingPosts, studentPolls, type CommunityFeed } from "@asr/core";
+import { moderatorQueue, studentCommunityRoles, studentPendingPosts, studentPolls, type CommunityFeed } from "@asr/core";
 import { Heart, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { deletePendingAction, likeAction, memberPostAction } from "../actions";
 import { MemberImageField } from "./image-field";
+import { ModPostMenu, ModQueue } from "./moderation";
+import { authorRole, canRemove, RoleBadge } from "./role-badge";
 import { PersonAvatar } from "./level";
 import { PortalPoll } from "./poll";
 import { plural } from "@/lib/plural";
@@ -18,10 +20,13 @@ const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
  */
 export async function Feed({ sub, contactId, feed, base, channel, color, me }: { sub: string; contactId: string; feed: CommunityFeed; base: string; channel: string | null; color: string; /** The member's name, for the composer's avatar. */ me: string }) {
   const communityId = feed.community.id;
-  const [polls, pending] = await portalTx(async (tx) => [
+  const [polls, pending, roles] = await portalTx(async (tx) => [
     await studentPolls(tx, sub, contactId, feed.posts.map((p) => p.id)),
     await studentPendingPosts(tx, sub, contactId, communityId),
+    await studentCommunityRoles(tx, sub, contactId, communityId),
   ] as const);
+  // Owners, admins and moderators (docs/COMMUNITY.md "Roles and moderation") moderate right here.
+  const queue = roles.me ? await portalTx((tx) => moderatorQueue(tx, sub, contactId, communityId)) : null;
   const postable = feed.channels.filter((c) => !c.team_only);
   const chName = Object.fromEntries(feed.channels.map((c) => [c.id, c.name]));
   const postUrl = (id: string) => `/learn/${sub}/community/${communityId}/p/${id}`;
@@ -45,7 +50,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me }: {
   );
   return (
     <div className="space-y-4">
-      {postable.length && pending.approval ? <p className="-mb-2 px-1 text-xs text-black/50">The team checks new posts here before everyone sees them.</p> : null}
+      {postable.length && pending.approval && !roles.me ? <p className="-mb-2 px-1 text-xs text-black/50">The team checks new posts here before everyone sees them.</p> : null}
       {postable.length ? (
         <details className="group rounded-2xl bg-white shadow-sm ring-1 ring-black/5 open:ring-black/10" data-composer>
           <summary className="flex cursor-pointer list-none items-center gap-3 p-3 sm:p-4 [&::-webkit-details-marker]:hidden">
@@ -74,6 +79,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me }: {
           </ActionForm>
         </details>
       ) : null}
+      {queue ? <ModQueue sub={sub} queue={queue} color={color} /> : null}
       {feed.channels.length > 1 ? pills : null}
       {pending.posts.length ? (
         <section aria-label="Waiting for approval" className="space-y-2">
@@ -112,17 +118,20 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me }: {
           ) : null}
           <div className="p-4 sm:p-5">
             <div className="flex items-center gap-3">
-              <PersonAvatar name={p.author.name} team={p.author.team} brand={color} />
-              <div className="min-w-0">
+              <PersonAvatar name={p.author.name} team={authorRole(p.author, roles.roles) === "team"} brand={color} />
+              <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-1.5 text-sm">
                   <span className="truncate font-semibold">{p.author.name}</span>
-                  {p.author.team ? <span className="rounded-full px-1.5 py-px text-[10px] font-bold tracking-wide text-white uppercase" style={{ backgroundColor: color }}>Team</span> : null}
+                  <RoleBadge role={authorRole(p.author, roles.roles)} color={color} />
                 </p>
                 <p className="text-xs text-black/45">
                   {TIME.format(new Date(p.created_at))}
                   {feed.channels.length > 1 && chName[p.channel_id] ? <> · <span className="font-medium text-black/55"># {chName[p.channel_id]}</span></> : null}
                 </p>
               </div>
+              {roles.me ? (
+                <ModPostMenu sub={sub} postId={p.id} pinned={p.pinned} poll={polls.get(p.id) ? { closed: polls.get(p.id)!.closed } : null} canDelete={canRemove(roles.me, p.author, roles.roles)} />
+              ) : null}
             </div>
             <Link href={postUrl(p.id)} className="mt-3 block">
               {p.title ? <h2 className="text-[17px] leading-snug font-semibold">{p.title}</h2> : null}

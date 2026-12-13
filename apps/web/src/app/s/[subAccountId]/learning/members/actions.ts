@@ -10,6 +10,7 @@ import {
   portalOrigin,
   removedMemberMessage,
   removeMember,
+  setCommunityRole,
   UserFacingError,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
@@ -26,7 +27,7 @@ import { requireLearning } from "../access";
 const path = (sub: string) => `/s/${sub}/learning/members`;
 
 const bulkInput = z.object({
-  action: z.enum(["course", "group", "link", "remove", "block"]),
+  action: z.enum(["course", "group", "moderator", "unmoderator", "link", "remove", "block"]),
   contactIds: z.array(z.uuid()).min(1, "Tick at least one person"),
   targetId: z.uuid().optional(),
 });
@@ -50,6 +51,15 @@ export async function bulkMembersAction(sub: string, input: z.input<typeof bulkI
       if (action === "group" && !ctx.community) throw new UserFacingError("You don't have access to the community here.");
       const n = await asUser((tx) => (action === "course" ? giveCourseToContacts(tx, scope, targetId, contactIds) : addContactsToGroup(tx, scope, targetId, contactIds)));
       message = `${action === "course" ? "Gave the course to" : "Added to the group:"} ${plural(n, "person", "people")}. No email was sent: use "Send sign-in link" when they're ready.`;
+    } else if (action === "moderator" || action === "unmoderator") {
+      // Moderators of the main community or one group (docs/COMMUNITY.md "Roles and moderation").
+      if (!targetId) throw new UserFacingError("Choose the main community or a group.");
+      if (!ctx.community) throw new UserFacingError("You don't have access to the community here.");
+      const on = action === "moderator";
+      const n = await asUser((tx) => setCommunityRole(tx, scope, targetId, contactIds, on ? "moderator" : null));
+      message = on
+        ? `${plural(n, "person", "people")} can moderate there now, right in the member portal.`
+        : `${plural(n, "person", "people")} ${n === 1 ? "isn't a moderator" : "aren't moderators"} there any more.`;
     } else if (action === "link") {
       if (contactIds.length > emailPortalLinkLimit) throw new UserFacingError(`Send links to at most ${emailPortalLinkLimit} people at a time.`);
       const people = await asUser((tx) => contactEmails(tx, sub, contactIds));

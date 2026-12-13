@@ -8,6 +8,7 @@ import {
   declineJoinRequest,
   declinePendingPost,
   setJoinSettings,
+  setCommunityRole,
   setPostApproval,
   announcePost,
   createCommunity,
@@ -274,6 +275,16 @@ export async function setMemberAction(sub: string, id: string, memberId: string,
     await scope(sub);
     await asUser((tx) => setMemberStatus(tx, sub, memberId, status));
     revalidatePath(path(sub, id));
+  });
+}
+
+/** Makes a member a moderator of this community or group, or takes it away (docs/COMMUNITY.md "Roles and moderation"). */
+export async function setModeratorAction(sub: string, id: string, contactId: string, on: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    await asUser((tx) => setCommunityRole(tx, s, id, [contactId], on ? "moderator" : null));
+    revalidatePath(path(sub, id));
+    return { message: on ? "They're a moderator here now. They moderate right in the member portal." : "They're not a moderator here any more." };
   });
 }
 
