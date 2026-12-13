@@ -156,9 +156,17 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | Tool | What it does |
 |---|---|
 | `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
+| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (`email_community_post` does that). |
+
 | `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
 | `update_community_post` | Edits a post (moderators, account admins, or the team member who wrote it): `title` (`""` removes it), `body`, `image_url` (`""` removes it) or `channel` (id or name, same community). Only what's passed changes; a member's uploaded image that's replaced is removed from storage. Members aren't notified. |
 | `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
+| `reschedule_community_post` | Moves a scheduled post: `scheduled_id`, `publish_at` (YYYY-MM-DDTHH:MM on the account's clock). |
+| `post_scheduled_community_post_now` | Posts a scheduled post right away; the connected person becomes its author. |
+| `email_community_post` | "Email members": emails a live post to members with announcement emails on, as a broadcast (admins; once per post). Returns `recipients`. |
+| `remove_community_post_image` | Removes a post's image and keeps the post (moderators); the uploaded file goes too. |
+| `add_contacts_to_group` | Adds existing contacts (`contact_ids`, up to 500) to the main community or a group. No email. |
+| `give_course_to_contacts` | Gives a course to existing contacts (up to 500; needs Courses). No email; `send_portal_link` sends a sign-in link. |
 | `pin_community_post` | Pins or unpins a post. |
 | `list_community_events` | Upcoming (default) or past events. |
 | `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
@@ -590,7 +598,7 @@ it is admin-only).
 
 Needs the Social planner module. Every change runs as the connected person, so the planner's rules apply (RLS and
 `app.social_post_rules`; approval when the account requires it). Accounts are connected in the app, and posts go out
-from the planner's publisher at their time. There's no "post now".
+from the planner's publisher at their time (`retry_social_post` sends a failed one again at once).
 
 | Tool | What it does |
 |---|---|
@@ -600,6 +608,13 @@ from the planner's publisher at their time. There's no "post now".
 | `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
 | `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
 | `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+| `reschedule_social_post` | `post_id` and a new `scheduled_at`; status and approval stay (the calendar's drag and drop). |
+| `retry_social_post` | A failed or partly failed post: its failed accounts are queued and published at once. |
+| `refresh_social_insights` | Reads a published post's numbers now (at most every 2 minutes) and returns the post. |
+| `import_social_posts` | Bulk upload: `rows` (`date`, `time` in the account's time zone, `text`, `first_comment`, `media` as Library names or links), `account_ids` and `action`. Up to 100; problem rows come back by row number and the rest are added. |
+| `remove_social_account` | Disconnects a Page or Instagram account; posts queued only for it go. |
+| `update_social_settings` | `require_approval`: posts must be approved before they're scheduled. |
+| `turn_on_social_comments` | Comments and messages into Conversations for the accounts' Pages (`account_ids`, empty = all). Needs `social.manage`. |
 | `list_social_feeds` | The RSS feeds (address, accounts, action, daily time, text, on / off, last check, error, posts made); with `feed_id`, that feed's latest items and what became of them. |
 | `save_social_feed` | Adds a feed (`url`) or changes one (`feed_id`; only what you pass changes): `name`, `account_ids`, `action` (draft, approval, schedule; Instagram only gets drafts), `post_at` (HH:MM, one a day), `template` (`{{title}}`, `{{link}}`, `{{summary}}`), `active`. The address is read first. |
 | `set_social_feed_status` | `active` (on / off) and / or `check_now` (read within a minute). |
