@@ -516,7 +516,7 @@ function mergeContext(e: Claimed, timeZone?: string): MergeContext {
   };
 }
 
-type AppointmentRow = { starts_at: string; timezone: string | null; calendar: string | null; location: string | null; meeting_url: string | null; host_name: string | null };
+type AppointmentRow = { starts_at: string; timezone: string | null; calendar: string | null; location: string | null; meeting_url: string | null; host_name: string | null; cancel_reason?: string | null };
 
 /** {{appointment.start_time}} ("Mon, 7 Dec 2026, 10:30 am (Asia/Kolkata)"), meeting_location (the online link, else the calendar's location), … */
 export function appointmentMergeFields(a: AppointmentRow | null): Record<string, string> {
@@ -528,6 +528,7 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
     meeting_link: a.meeting_url ?? "",
     calendar_name: a.calendar ?? "",
     host_name: a.host_name ?? "",
+    cancel_reason: a.cancel_reason ?? "",
   };
 }
 
