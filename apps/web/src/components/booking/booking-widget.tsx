@@ -147,7 +147,8 @@ export function BookingWidget({
   preview?: boolean;
   color?: string;
   /** Moving an existing booking: picking a time asks to confirm the move instead of the details form. */
-  reschedule?: (startsAt: string) => Promise<{ ok: true } | { ok?: false; error: string }>;
+  /** Moves the booking; `meetingUrl` is its join link after the move (for the add-to-calendar links). */
+  reschedule?: (startsAt: string) => Promise<{ ok: true; meetingUrl?: string | null } | { ok?: false; error: string }>;
   /** The business shown above the meeting's name (the standalone booking page): its logo, else an initial. */
   host?: { name: string; logoUrl?: string | null };
   /** The meeting's name: the page's heading on the standalone booking page, a sub-heading inside a funnel section. */
@@ -357,8 +358,10 @@ export function BookingWidget({
       setError(null);
       try {
         const r = await reschedule(slot.toISOString());
-        if (r.ok) setDone(slot);
-        else setError(r.error);
+        if (r.ok) {
+          setMeetingUrl(typeof r.meetingUrl === "string" && r.meetingUrl.startsWith("https://") ? r.meetingUrl : null);
+          setDone(slot);
+        } else setError(r.error);
       } catch {
         setError("Couldn't move your booking. Check your connection and try again.");
       } finally {

@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { startZoomAction } from "@/app/zoom-actions";
-import { Badge, Button, Input } from "@/components/ui";
+import { Badge, Button, Input, Label, Textarea } from "@/components/ui";
 import { Sheet } from "@/components/ui/overlay";
 import { rescheduleAppointmentAction, setAppointmentStatusAction } from "./actions";
 
@@ -40,6 +40,7 @@ export function AppointmentSheet({ appt, subAccountId, tz, viewerId, onClose }: 
   const router = useRouter();
   const [pending, start] = useTransition();
   const [moving, setMoving] = useState<{ date: string; time: string } | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null);
   if (!appt) return null;
 
   const when = new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(appt.startsAt);
@@ -47,9 +48,9 @@ export function AppointmentSheet({ appt, subAccountId, tz, viewerId, onClose }: 
   const created = new Intl.DateTimeFormat("en-IN", { timeZone: tz, dateStyle: "medium", timeStyle: "short" }).format(appt.createdAt);
   const who = appt.contactName ?? appt.contactEmail ?? appt.contactPhone ?? "No contact";
 
-  const setStatus = (status: (typeof STATUS_ACTIONS)[number]["status"]) =>
+  const setStatus = (status: (typeof STATUS_ACTIONS)[number]["status"], reason?: string) =>
     start(async () => {
-      const res = await setAppointmentStatusAction(subAccountId, appt.id, status);
+      const res = await setAppointmentStatusAction(subAccountId, appt.id, status, reason);
       if (res.ok) {
         toast.success("Appointment updated.");
         router.refresh();
@@ -83,6 +84,7 @@ export function AppointmentSheet({ appt, subAccountId, tz, viewerId, onClose }: 
       onOpenChange={(o) => {
         if (!o) {
           setMoving(null);
+          setCancelling(null);
           onClose();
         }
       }}
@@ -113,6 +115,7 @@ export function AppointmentSheet({ appt, subAccountId, tz, viewerId, onClose }: 
           )}
           {row("Location", appt.location)}
           {row("Notes", appt.notes ? <span className="whitespace-pre-wrap">{appt.notes}</span> : null)}
+          {appt.status === "cancelled" ? row("Cancel reason", appt.cancelReason ? <span className="whitespace-pre-wrap">{appt.cancelReason}</span> : null) : null}
           {appt.answers.map((a) => (
             <div key={a.id}>{row(a.label, <span className="whitespace-pre-wrap">{a.value}</span>)}</div>
           ))}
@@ -156,13 +159,30 @@ export function AppointmentSheet({ appt, subAccountId, tz, viewerId, onClose }: 
           </div>
         ) : null}
 
-        <div className="flex flex-wrap gap-2">
-          {actions.map((a) => (
-            <Button key={a.status} size="sm" variant={a.status === "cancelled" ? "danger" : "secondary"} disabled={pending} onClick={() => setStatus(a.status)}>
-              {appt.status === "pending_payment" && a.status === "booked" ? "Confirm booking (paid another way)" : a.label}
-            </Button>
-          ))}
-        </div>
+        {cancelling !== null ? (
+          <div className="space-y-3 rounded-xl border border-line p-3">
+            <div>
+              <Label htmlFor="appt-cancel-reason">Reason (optional)</Label>
+              <Textarea id="appt-cancel-reason" rows={2} maxLength={500} value={cancelling} onChange={(e) => setCancelling(e.target.value)} />
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="danger" disabled={pending} onClick={() => setStatus("cancelled", cancelling)}>
+                Cancel appointment
+              </Button>
+              <Button size="sm" variant="ghost" disabled={pending} onClick={() => setCancelling(null)}>
+                Back
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {actions.map((a) => (
+              <Button key={a.status} size="sm" variant={a.status === "cancelled" ? "danger" : "secondary"} disabled={pending} onClick={() => (a.status === "cancelled" ? setCancelling("") : setStatus(a.status))}>
+                {appt.status === "pending_payment" && a.status === "booked" ? "Confirm booking (paid another way)" : a.label}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
     </Sheet>
   );

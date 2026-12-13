@@ -157,7 +157,7 @@ Merge fields you can use: `{{first_name}}`, `{{calendar}}`, `{{date_time}}`, `{{
 
 Email needs built-in email or a connected email account (Conversations → Channels). WhatsApp needs a linked QR number or the connected WhatsApp API. See [Email channels](/help/email-channels) and [WhatsApp](/help/whatsapp).
 
-When a visitor cancels or picks a new time through their link, it shows in your appointments and in the contact's notes.
+When a visitor cancels or picks a new time through their link, it shows in your appointments and in the contact's notes. When cancelling they can give a reason (optional). It shows as **Cancel reason** on the appointment and in the contact's note. Your team can add one too when they click **Cancel appointment**. Use it in automations as `{{appointment.cancel_reason}}`. After a reschedule, the confirmation's **Add to calendar** links keep the Google Meet or Zoom link.
 
 ## Sync with Google or Outlook
 

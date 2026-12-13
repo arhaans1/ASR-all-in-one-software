@@ -1,5 +1,5 @@
 {
-  "id": "100df48f-ebb5-494c-ab5b-b223641995e8",
+  "id": "9c57ff5e-c689-4f3b-b53c-9c4b53b8de81",
   "prevId": "af99ad4b-4390-4354-b616-0df75bd60011",
   "version": "7",
   "dialect": "postgresql",
@@ -6158,13 +6158,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'global'"
-        },
         "section": {
           "name": "section",
           "type": "jsonb",
@@ -6252,10 +6245,6 @@
         "global_sections_name_check": {
           "name": "global_sections_name_check",
           "value": "char_length(btrim(\"global_sections\".\"name\")) between 1 and 80"
-        },
-        "global_sections_kind_check": {
-          "name": "global_sections_kind_check",
-          "value": "\"global_sections\".\"kind\" in ('global', 'template')"
         },
         "global_sections_section_check": {
           "name": "global_sections_section_check",
@@ -7680,6 +7669,12 @@
         "rescheduled_at": {
           "name": "rescheduled_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancel_reason": {
+          "name": "cancel_reason",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
