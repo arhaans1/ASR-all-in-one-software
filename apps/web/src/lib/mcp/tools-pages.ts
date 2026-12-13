@@ -119,7 +119,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_brand_kit",
-    "Change the client account's brand kit (Settings → Brand kit). Only the fields given change. colors: up to 8 '#rrggbb', the main colour first (replaces the list). privacy_url / terms_url: the business's own https links, shown at the bottom of its student portal and sign-in page (null removes). Needs permission to change the account's settings.",
+    "Change the client account's brand kit (Settings → Brand kit). Only the fields given change. colors: up to 8 '#rrggbb', the main colour first (replaces the list). privacy_url / terms_url: the business's own https links, shown at the bottom of its student portal and sign-in page (null removes). business_name: the public name on the student portal's sign-in page and tab, also used by the AI writers (null: the account's name). Needs permission to change the account's settings.",
     {
       ...subArg,
       colors: z.array(z.string()).max(8).optional(),
@@ -128,8 +128,9 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       voice: z.string().max(1000).nullable().optional(),
       privacy_url: z.string().max(500).nullable().optional(),
       terms_url: z.string().max(500).nullable().optional(),
+      business_name: z.string().max(120).nullable().optional(),
     },
-    async ({ sub_account_id, colors, font, tagline, voice, privacy_url, terms_url }) => {
+    async ({ sub_account_id, colors, font, tagline, voice, privacy_url, terms_url, business_name }) => {
       const a = await ctx.account(sub_account_id);
       return ctx.as(async (tx) => {
         const cur = await getAccountBrandKit(tx, a.scope.subAccountId);
@@ -140,9 +141,10 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           voice: voice === undefined ? cur.voice : voice,
           ...(privacy_url !== undefined ? { privacyUrl: privacy_url } : {}),
           ...(terms_url !== undefined ? { termsUrl: terms_url } : {}),
+          ...(business_name !== undefined ? { businessName: business_name } : {}),
         });
         const kit = await getAccountBrandKit(tx, a.scope.subAccountId);
-        return { colors: kit.colors, font: kit.font, tagline: kit.tagline, voice: kit.voice, privacyUrl: kit.privacyUrl, termsUrl: kit.termsUrl, settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
+        return { colors: kit.colors, font: kit.font, tagline: kit.tagline, voice: kit.voice, privacyUrl: kit.privacyUrl, termsUrl: kit.termsUrl, businessName: kit.businessName, settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
       });
     },
   );

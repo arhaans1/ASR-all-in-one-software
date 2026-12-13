@@ -85,4 +85,20 @@ describe("brand kit", () => {
     // Not for signed-in people: only the server's own role.
     await expect(as((tx) => portalBrand(tx, subAccountId))).rejects.toMatchObject({ cause: { code: "42501" } });
   });
+
+  it("shows students the brand kit's business name, else the account's name; leaving it out changes nothing", async () => {
+    await as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: [], font: "sans", businessName: "  Smile Dental Studio " }));
+    expect(await as((tx) => getAccountBrandKit(tx, subAccountId))).toMatchObject({ businessName: "Smile Dental Studio" });
+    expect(await withService(t.admin, (tx) => portalBrand(tx, subAccountId))).toMatchObject({ businessName: "Smile Dental Studio" });
+    expect(await as((tx) => getBrandKit(tx, subAccountId))).toMatchObject({ businessName: "Smile Dental Studio" });
+    await as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: [], font: "sans", tagline: "Hi" }));
+    expect(await withService(t.admin, (tx) => portalBrand(tx, subAccountId))).toMatchObject({ businessName: "Smile Dental Studio" });
+    await expect(as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: [], font: "sans", businessName: "x".repeat(121) }))).rejects.toThrow(
+      "The business name can be up to 120 characters.",
+    );
+    await as((tx) => saveBrandKit(tx, { agencyId, subAccountId }, { colors: [], font: "sans", businessName: " " }));
+    expect(await as((tx) => getAccountBrandKit(tx, subAccountId))).toMatchObject({ businessName: null });
+    expect(await withService(t.admin, (tx) => portalBrand(tx, subAccountId))).toMatchObject({ businessName: "Smile Dental" });
+    expect(await as((tx) => getBrandKit(tx, subAccountId))).toMatchObject({ businessName: "Smile Dental" });
+  });
 });

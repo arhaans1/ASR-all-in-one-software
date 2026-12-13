@@ -34,6 +34,7 @@ export async function saveBrandKitAction(subAccountId: string, _: ActionState, f
         voice: formText(form, "voice"),
         privacyUrl: formText(form, "privacyUrl"),
         termsUrl: formText(form, "termsUrl"),
+        businessName: formText(form, "businessName"),
       }),
     );
     revalidatePath(`/s/${subAccountId}`, "layout");

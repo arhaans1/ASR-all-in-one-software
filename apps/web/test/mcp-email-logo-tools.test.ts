@@ -6,7 +6,7 @@ const SUB = "11111111-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://proj.supabase.co";
 const LOGO = "https://proj.supabase.co/storage/v1/object/public/branding/a/s/logo-1.png";
-const kit: Record<string, unknown> = { logoUrl: LOGO, logoUrlDark: null, colors: [], font: "sans", tagline: null, voice: null, privacyUrl: null, termsUrl: null };
+const kit: Record<string, unknown> = { logoUrl: LOGO, logoUrlDark: null, colors: [], font: "sans", tagline: null, voice: null, privacyUrl: null, termsUrl: null, businessName: null };
 const saved: unknown[] = [];
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
@@ -20,7 +20,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     getAccountBrandKit: async () => ({ ...kit }),
     saveBrandKit: async (_tx: unknown, _scope: unknown, input: Record<string, unknown>) => {
       saved.push(input);
-      for (const k of ["privacyUrl", "termsUrl"]) if (input[k] !== undefined) kit[k] = input[k];
+      for (const k of ["privacyUrl", "termsUrl", "businessName"]) if (input[k] !== undefined) kit[k] = input[k];
     },
   };
 });
@@ -65,5 +65,14 @@ describe("MCP email logo tools", () => {
     });
     expect(saved.at(-1)).toMatchObject({ privacyUrl: "https://smile.example/privacy" });
     expect(saved.at(-1)).not.toHaveProperty("termsUrl");
+  });
+
+  it("update_brand_kit sets and clears the business name the student portal shows", async () => {
+    expect(await setup()("update_brand_kit")({ sub_account_id: SUB, business_name: "Smile Dental Studio" })).toMatchObject({
+      businessName: "Smile Dental Studio",
+    });
+    expect(saved.at(-1)).toMatchObject({ businessName: "Smile Dental Studio" });
+    expect(saved.at(-1)).not.toHaveProperty("privacyUrl");
+    expect(await setup()("update_brand_kit")({ sub_account_id: SUB, business_name: null })).toMatchObject({ businessName: null });
   });
 });

@@ -52,12 +52,13 @@ dark-mode logo** ("Dark-mode logo updated."). **Remove dark-mode logo** goes bac
 
 "New pages, forms and emails start in these colours and font, the page editor offers them, and the AI writers use the tagline and tone of voice."
 
-1. **Colours**: up to 8 hex codes, separated by commas, with the main colour first, for example `#1f6feb, #f97316, #111827`. Until you add colours, the agency's colour is used.
-2. **Page font**: **Modern** (sans serif) or **Classic** (serif).
-3. **Tagline**: a short line, up to 200 characters, for example "Healthy smiles for the whole family".
-4. **Tone of voice**: how the business writes, up to 1,000 characters, for example "Warm and simple. Short sentences, no jargon. We say 'you' and 'we'." The AI page and email writers and connected AI apps write like this.
-5. **Privacy policy link** and **Terms link**: your own pages, as full `https://` addresses. They show at the bottom of your student portal (courses and community) and its sign-in page. Left empty, no links are shown.
-6. Click **Save brand kit**. You see "Brand kit saved."
+1. **Business name**: the name your students see on your student portal, on its sign-in page ("Sign in to ..."), in its header and on the browser tab. The AI writers use it too. Left empty, the account's name is used.
+2. **Colours**: up to 8 hex codes, separated by commas, with the main colour first, for example `#1f6feb, #f97316, #111827`. Until you add colours, the agency's colour is used.
+3. **Page font**: **Modern** (sans serif) or **Classic** (serif).
+4. **Tagline**: a short line, up to 200 characters, for example "Healthy smiles for the whole family".
+5. **Tone of voice**: how the business writes, up to 1,000 characters, for example "Warm and simple. Short sentences, no jargon. We say 'you' and 'we'." The AI page and email writers and connected AI apps write like this.
+6. **Privacy policy link** and **Terms link**: your own pages, as full `https://` addresses. They show at the bottom of your student portal (courses and community) and its sign-in page. Left empty, no links are shown.
+7. Click **Save brand kit**. You see "Brand kit saved."
 
 Your student portal also shows your logo and main colour in its header, on its sign-in page and as the browser tab's icon.
 
@@ -99,7 +100,7 @@ What happens: "Nobody can open it, its pages, forms and booking links stop worki
 
 - `get_brand_kit`: the business name, brand kit (colours, font, tagline, tone of voice, logo and dark-mode logo, and `emailLogo`: the logo pictures emails show in light and dark mode) and custom values. AI apps read this before writing pages or messages.
 - `set_email_logo`: set or remove the logo on emails (`variant` `light`, the default) or the dark-mode logo (`variant` `dark`), from an https image link (`upload_media` gives one); `null` removes it. Needs permission to change the account's settings.
-- `update_brand_kit`: change the brand kit, including `privacy_url` and `terms_url`. Only the fields given change. Needs permission to change the account's settings.
+- `update_brand_kit`: change the brand kit, including `business_name`, `privacy_url` and `terms_url`. Only the fields given change. Needs permission to change the account's settings.
 - `update_client_account`: rename the account or change its time zone (or, for agency staff, its kind).
 - `delete_client_account`: delete (archive) the account, restorable for 7 days (agency staff only).
 

@@ -71,7 +71,7 @@ export async function getBrandKit(tx: UserTx, subAccountId: string): Promise<Bra
   const formList = (await listForms(tx, subAccountId)).filter((f) => f.status === "active").slice(0, 20).map((f) => ({ id: f.id, name: f.name }));
   const calendarList = (await listCalendars(tx, subAccountId).catch(() => [])).filter((c) => c.status === "active").slice(0, 20).map((c) => ({ id: c.id, name: c.name }));
   return {
-    businessName: row?.name ?? "the business",
+    businessName: kit.businessName ?? row?.name ?? "the business",
     primaryColor: kit.primaryColor && HEX_COLOR.test(kit.primaryColor) ? kit.primaryColor : null,
     colors: kit.colors,
     font: kit.font,

@@ -35,7 +35,8 @@ sign-in form.
 
 ## Portal branding
 
-The portal is the client's, so it shows the client account's own brand, signed in or not: its name, its logo (Settings
+The portal is the client's, so it shows the client account's own brand, signed in or not: its name (the brand kit's
+**Business name**, else the account's name, 0922), its logo (Settings
 → Logo, else the agency's) and main colour (Brand kit, else the agency's) in the header, on the sign-in page ("Sign in
 to <business>") and as the browser tab's icon, the installed app's name, and at the bottom the business's own
 **Privacy** and **Terms** links (Settings → Brand kit; nothing is shown until they're added). The platform's own
@@ -44,7 +45,7 @@ pages are never linked.
 - `app.portal_brand` (SECURITY DEFINER, app_service only) returns the name, logo, colour and links for an account that
   isn't deleted; the portal reads it once per request (`brandFor` in `apps/web/src/app/learn/[subAccountId]/_ui/load.ts`)
   and lays it over `student_home`'s agency branding. An unknown account's portal is a 404.
-- MCP: `get_brand_kit` returns `privacyUrl` / `termsUrl`; `update_brand_kit` takes `privacy_url` / `terms_url`.
+- MCP: `get_brand_kit` returns `businessName`, `privacyUrl` / `termsUrl`; `update_brand_kit` takes `business_name`, `privacy_url` / `terms_url`.
 
 ## Preview as member
 
