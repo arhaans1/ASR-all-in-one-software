@@ -325,3 +325,33 @@ export const bookingMenus = pgTable(
     index("booking_menus_sub_account_idx").on(t.subAccountId),
   ],
 );
+
+/**
+ * Blocked-off time (GoHighLevel's "Block off time"; docs/CALENDARS.md "Blocking off time"): either one calendar
+ * (`calendarId`) or one team member (`userId`, on every calendar of this client account they host or are on) is busy
+ * from `startsAt` to `endsAt`. Booking pages leave it out like busy times in a connected calendar
+ * (app.calendar_time_blocks()); the team can still book over it.
+ */
+export const calendarBlocks = pgTable(
+  "calendar_blocks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    calendarId: uuid("calendar_id"),
+    userId: uuid("user_id").references(() => profiles.id, { onDelete: "cascade" }),
+    title: text("title"),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "calendar_blocks_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "calendar_blocks_calendar_fk", columns: [t.calendarId, t.subAccountId], foreignColumns: [calendars.id, calendars.subAccountId] }).onDelete("cascade"),
+    check("calendar_blocks_target_check", sql`(${t.calendarId} is null) <> (${t.userId} is null)`),
+    check("calendar_blocks_time_check", sql`${t.endsAt} > ${t.startsAt} and ${t.endsAt} - ${t.startsAt} <= interval '31 days'`),
+    check("calendar_blocks_title_check", sql`${t.title} is null or char_length(${t.title}) <= 120`),
+    index("calendar_blocks_sub_account_idx").on(t.subAccountId, t.startsAt),
+    index("calendar_blocks_calendar_idx").on(t.calendarId, t.startsAt),
+    index("calendar_blocks_user_idx").on(t.userId, t.startsAt),
+  ],
+);

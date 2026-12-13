@@ -161,7 +161,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
   tool(
     "get_free_slots",
-    "Open times on a calendar: exactly the times its public booking page offers (its hours, date-specific hours, notice period, buffers, booking window, bookings, group seats, team members and busy times in connected Google / Outlook calendars). Give a date, or from / to (at most 31 days; default the next 7 days). Times are grouped by date in `timezone` (default: the calendar's). Pass a slot's startsAt to book_appointment.",
+    "Open times on a calendar: exactly the times its public booking page offers (its hours, date-specific hours, notice period, buffers, booking window, bookings, group seats, team members, busy times in connected Google / Outlook calendars and blocked time). Give a date, or from / to (at most 31 days; default the next 7 days). Times are grouped by date in `timezone` (default: the calendar's). Pass a slot's startsAt to book_appointment.",
     { ...subArg, calendar_id: z.uuid(), date: ymd.optional().describe("One day, YYYY-MM-DD (in timezone)"), from: ymd.optional().describe("First day, YYYY-MM-DD"), to: ymd.optional().describe("Last day, YYYY-MM-DD (included)"), timezone: z.string().max(64).optional().describe("IANA time zone, e.g. Asia/Kolkata (default: the calendar's)"),
       duration_minutes: z.number().int().min(5).max(480).optional().describe("Lengths to choose from: the times for one of the calendar's lengths (lengths in the result; default its own length)") },
     async ({ sub_account_id, calendar_id, date, from, to, timezone, duration_minutes }) => {

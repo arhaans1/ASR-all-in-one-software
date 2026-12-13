@@ -7253,3 +7253,68 @@ describe("booking menus (booking_menus; docs/CALENDARS.md \"Booking menus\")", (
     expect(await as(ids.clientAdmin, (tx) => tx.delete(bookingMenus).where(eq(bookingMenus.id, m!.id)).returning())).toHaveLength(1);
   });
 });
+
+describe("blocked time (calendar_blocks; docs/CALENDARS.md \"Blocking off time\")", () => {
+  it("everyone with Calendars reads them and blocks their own time, managers block anything; booking pages read them on the server only", async () => {
+    const { calendarBlocks, calendars, calendarMembers } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const booker = await t.createUser("blocks-booker@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: booker, role: "user", modules: ["calendars"] }));
+    const [single, team] = await t.admin
+      .insert(calendars)
+      .values([
+        { ...base, name: "Blocks single", ownerUserId: booker },
+        { ...base, name: "Blocks team", kind: "round_robin" },
+      ])
+      .returning();
+    const [member] = await t.admin.insert(calendarMembers).values({ ...base, calendarId: team!.id, userId: booker }).returning();
+    const at = (h: number) => new Date(Date.UTC(2031, 0, 6, h));
+
+    // Managers block a calendar or anyone's time; a member with Calendars only their own time.
+    const [calBlock] = await as(ids.clientAdmin, (tx) => tx.insert(calendarBlocks).values({ ...base, calendarId: single!.id, title: "Maintenance", startsAt: at(9), endsAt: at(10) }).returning());
+    const [adminForBooker] = await as(ids.clientAdmin, (tx) => tx.insert(calendarBlocks).values({ ...base, userId: booker, startsAt: at(11), endsAt: at(12) }).returning());
+    const [own] = await as(booker, (tx) => tx.insert(calendarBlocks).values({ ...base, userId: booker, title: "Lunch", startsAt: at(13), endsAt: at(14) }).returning());
+    expect(await pgError(as(booker, (tx) => tx.insert(calendarBlocks).values({ ...base, userId: ids.clientAdmin, startsAt: at(9), endsAt: at(10) })))).toBe("42501");
+    expect(await pgError(as(booker, (tx) => tx.insert(calendarBlocks).values({ ...base, calendarId: single!.id, startsAt: at(9), endsAt: at(10) })))).toBe("42501");
+    expect(await as(booker, (tx) => tx.select().from(calendarBlocks))).toHaveLength(3);
+    expect(await as(booker, (tx) => tx.delete(calendarBlocks).where(eq(calendarBlocks.id, calBlock!.id)).returning())).toEqual([]);
+    expect(await as(booker, (tx) => tx.update(calendarBlocks).set({ title: "Mine now" }).where(eq(calendarBlocks.id, calBlock!.id)).returning())).toEqual([]);
+    expect(await as(booker, (tx) => tx.update(calendarBlocks).set({ userId: ids.clientAdmin }).where(eq(calendarBlocks.id, own!.id)).returning()).catch((e) => pgError(Promise.reject(e)))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(calendarBlocks))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(calendarBlocks))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(calendarBlocks).values({ ...base, userId: ids.ownerB, startsAt: at(9), endsAt: at(10) })))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(calendarBlocks)))).toBe("42501");
+    // The database checks what a block can be.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(calendarBlocks).values({ ...base, startsAt: at(9), endsAt: at(10) })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(calendarBlocks).values({ ...base, userId: booker, calendarId: single!.id, startsAt: at(9), endsAt: at(10) })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(calendarBlocks).values({ ...base, userId: booker, startsAt: at(10), endsAt: at(9) })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(calendarBlocks).values({ ...base, userId: booker, startsAt: at(9), endsAt: new Date(at(9).getTime() + 32 * 86_400_000) })))).toBe("23514");
+    // The same person's time blocked in another client account doesn't count here.
+    await t.admin.insert(calendarBlocks).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, userId: booker, startsAt: at(15), endsAt: at(16) });
+
+    // Booking pages: on the server only. The one-person calendar gets its own block and its host's (whole calendar); the
+    // team calendar gets the host's blocks by member.
+    const blocksOf = (calendarId: string) =>
+      withService(t.admin, (tx) => tx.execute<{ member_id: string | null; starts_at: Date }>(sql`select * from app.calendar_time_blocks(${calendarId}::uuid, ${at(0).toISOString()}::timestamptz, ${at(23).toISOString()}::timestamptz) order by starts_at`));
+    const hours = (rows: { starts_at: Date }[]) => rows.map((r) => new Date(r.starts_at).getUTCHours());
+    const s = await blocksOf(single!.id);
+    expect(hours(s)).toEqual([9, 11, 13]);
+    expect(s.every((r) => r.member_id === null)).toBe(true);
+    const tm = await blocksOf(team!.id);
+    expect(hours(tm)).toEqual([11, 13]);
+    expect(tm.every((r) => r.member_id === member!.id)).toBe(true);
+    for (const who of [booker, ids.clientAdmin]) {
+      expect(await pgError(as(who, (tx) => tx.execute(sql`select * from app.calendar_time_blocks(${single!.id}::uuid, now(), now() + interval '1 day')`)))).toBe("42501");
+    }
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.calendar_time_blocks(${single!.id}::uuid, now(), now() + interval '1 day')`)))).toBe("42501");
+
+    // Audited; the person removes their own, a manager anyone's.
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "calendar_blocks"), eq(auditLog.entityId, own!.id)));
+    expect(audits.map((a) => a.action)).toEqual(["insert"]);
+    expect(await as(booker, (tx) => tx.delete(calendarBlocks).where(eq(calendarBlocks.id, own!.id)).returning())).toHaveLength(1);
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(calendarBlocks).where(eq(calendarBlocks.id, adminForBooker!.id)).returning())).toHaveLength(1);
+    // Deleting the calendar removes its blocks.
+    await t.admin.delete(calendars).where(eq(calendars.id, single!.id));
+    expect(await t.admin.select().from(calendarBlocks).where(eq(calendarBlocks.id, calBlock!.id))).toEqual([]);
+  });
+});

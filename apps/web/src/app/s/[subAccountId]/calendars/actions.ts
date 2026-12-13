@@ -1,7 +1,10 @@
 "use server";
 
 import {
+  addCalendarBlock,
   appointmentMeetingUrl,
+  blockRangeFromLocal,
+  deleteCalendarBlock,
   bookAppointmentForContact,
   deleteBookingMenu,
   saveBookingMenu,
@@ -65,6 +68,32 @@ export async function deleteBookingMenuAction(subAccountId: string, menuId: stri
   return runDataAction(async () => {
     await requireModule(subAccountId, "calendars");
     if (!(await asUser((tx) => deleteBookingMenu(tx, subAccountId, menuId)))) throw new UserFacingError("Booking menu not found, or you can't delete it.");
+    revalidatePath(base(subAccountId));
+    return null;
+  });
+}
+
+/**
+ * "Block off time" in the calendar view (docs/CALENDARS.md "Blocking off time"): a calendar or a team member, on a date
+ * in the account's time zone, for some hours or whole days.
+ */
+export async function addCalendarBlockAction(
+  subAccountId: string,
+  input: { calendarId?: string | null; userId?: string | null; title?: string | null; date: string; endDate?: string | null; allDay?: boolean; from?: string | null; to?: string | null },
+): Promise<DataResult<{ id: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "calendars");
+    const range = blockRangeFromLocal(input, ctx.subAccount.timezone);
+    const id = await asUser((tx) => addCalendarBlock(tx, { agencyId: ctx.agency.id, subAccountId }, { calendarId: input.calendarId || null, userId: input.userId || null, title: input.title, ...range }));
+    revalidatePath(base(subAccountId));
+    return { id };
+  });
+}
+
+export async function deleteCalendarBlockAction(subAccountId: string, blockId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "calendars");
+    if (!(await asUser((tx) => deleteCalendarBlock(tx, subAccountId, blockId)))) throw new UserFacingError("That blocked time is gone, or you can't remove it.");
     revalidatePath(base(subAccountId));
     return null;
   });

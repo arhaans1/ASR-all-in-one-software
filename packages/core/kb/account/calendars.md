@@ -158,6 +158,12 @@ When the booking calendar is on a funnel's page, people who book go straight to 
 - Paid bookings go to the payment page first, then to the funnel's next step once paid.
 - The next step shows the booked time at the top ("Your booking", with the date and time in their own time zone) and **Add to calendar** buttons (Google, Outlook, Apple). The same happens on your **Page after booking** if it's one of your pages. The confirmation email or WhatsApp has the link to change the booking.
 
+## Block off time
+
+To stop bookings at times you or a teammate can't take them (a day off, lunch, a training), open **Calendars** › the **Calendar** tab › **Block off time**. Choose a team member (every calendar they're on) or one calendar, add an optional title, and pick the date and times, or tick **All day** and choose the first and last day. Click **Block time**.
+
+Booking pages stop offering that time straight away; on team calendars, round robin offers it with someone else. Your team can still book over it. Blocked time shows striped in the calendar view; click it to see the details or **Remove** it. Everyone with Calendars can block their own time; admins can block any calendar or anyone's time.
+
 ## Booking messages and the manage link
 
 The **Booking messages** card sends confirmations and reminders from your own email and WhatsApp, with a link to cancel or reschedule. It is off until you turn on a channel.
@@ -275,6 +281,7 @@ Each booking in a series is at the same time of day. A booking on the 31st moves
 - `book_appointment`: books a free time on an active calendar, just like the booking page: the Google Meet or Zoom link, the event in your connected calendar, and the usual confirmation and reminders with the person's reschedule / cancel link. Paid calendars are refused: send the booking link instead.
 - `change_appointment_host`: changes who a round robin appointment is with, at the same time. Its calendar event and Zoom meeting move to the new person.
 - `list_booking_menus`, `save_booking_menu`, `delete_booking_menu`: booking menus, one link for several calendars.
+- `list_blocked_times`, `block_off_time`, `delete_blocked_time`: time booking pages leave out.
 - `set_appointment_status`: marks an appointment completed, no-show, cancelled or booked. Cancelling removes the event from your connected calendar.
 - `delete_appointment`: deletes an appointment for good, and its event in your connected calendar. Nothing is sent to the person.
 - `get_appointment_report`: appointment numbers for reporting.

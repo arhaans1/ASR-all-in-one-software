@@ -4306,6 +4306,20 @@
       "when": 1797211276427,
       "tag": "1006_booking_menus_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 617,
+      "version": "7",
+      "when": 1797212804737,
+      "tag": "1102_calendar_blocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 618,
+      "version": "7",
+      "when": 1797212812335,
+      "tag": "1103_calendar_blocks_fns",
+      "breakpoints": true
     }
   ]
 }
