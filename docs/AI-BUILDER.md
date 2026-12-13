@@ -81,7 +81,8 @@ chat on the left, a live preview of every step or page on the right, version his
   message, and the model changes only that element. Custom HTML pages only (blocks pages follow with the page tree).
 - **Preview** (right): the draft of each funnel step in order (else each page of the build), through a signed preview
   address (`lib/ai-builder/state.ts` `previewSrc`, 6 hours), in the same sandbox as the published page. It switches to
-  and reloads the page a tool just changed, keeping the scroll position; pop-ups and forms work as on the live page
+  and reloads the page a tool just changed, keeping the scroll position. The new version loads hidden over the one on
+  screen and replaces it once loaded (`PreviewFrame`), so a change appears in place instead of a blank reload; pop-ups and forms work as on the live page
   (submissions are real). Desktop, tablet and phone widths. A checkout step shows its checkout.
 - **Preview bridge** (`lib/ai-builder/bridge.ts`): `/preview/<account>/<page>/html?pt=…&bridge=1` adds a small script to
   the sandboxed page that reports the scroll position and, while Select is on, outlines and sends the clicked element.
