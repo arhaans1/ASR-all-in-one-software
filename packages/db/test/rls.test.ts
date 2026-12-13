@@ -6531,7 +6531,8 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
       // Email: the jobs tick claims the new-ticket copies and the staff reply once; replies by email thread back.
       expect(await pgError(as(staff, (tx) => tx.execute(sql`select * from app.support_email_claim(50)`)))).toBe("42501");
       const claimed = await withService(t.admin, (tx) => tx.execute<{ message_id: string; thread_id: string; kind: string; to_email: string; desk: string; team_name: string }>(sql`select * from app.support_email_claim(50)`));
-      const mine = claimed.filter((c) => c.thread_id === ticket);
+      // The claim returns rows in no set order: sort them by kind ("opened" before "reply").
+      const mine = claimed.filter((c) => c.thread_id === ticket).sort((a, b) => a.kind.localeCompare(b.kind));
       expect(mine.map((c) => [c.kind, c.to_email, c.desk, c.team_name])).toEqual([
         ["opened", "owner-a@example.com", "asr", "ASR Support"],
         ["reply", "owner-a@example.com", "asr", "ASR Support"],
@@ -6628,7 +6629,7 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
         ["reply", "client-user@example.com", "agency", `${agencyName} Support`],
       ]);
       // The agency is told about the client's messages: its owners until it sets a support email.
-      expect((await agencyClaim()).filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.sub_account_name])).toEqual([
+      expect((await agencyClaim()).filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.sub_account_name]).sort((a, b) => a[0]!.localeCompare(b[0]!))).toEqual([
         ["new", "owner-a@example.com", "Client One"],
         ["reply", "owner-a@example.com", "Client One"],
       ]);
