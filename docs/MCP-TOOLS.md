@@ -554,7 +554,7 @@ it is admin-only).
 
 Needs the Social planner module. Every change runs as the connected person, so the planner's rules apply (RLS and
 `app.social_post_rules`; approval when the account requires it). Accounts are connected in the app, and posts go out
-from the planner's publisher at their time. There's no "post now".
+from the planner's publisher at their time (`retry_social_post` sends a failed one again at once).
 
 | Tool | What it does |
 |---|---|
@@ -564,6 +564,13 @@ from the planner's publisher at their time. There's no "post now".
 | `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
 | `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
 | `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+| `reschedule_social_post` | `post_id` and a new `scheduled_at`; status and approval stay (the calendar's drag and drop). |
+| `retry_social_post` | A failed or partly failed post: its failed accounts are queued and published at once. |
+| `refresh_social_insights` | Reads a published post's numbers now (at most every 2 minutes) and returns the post. |
+| `import_social_posts` | Bulk upload: `rows` (`date`, `time` in the account's time zone, `text`, `first_comment`, `media` as Library names or links), `account_ids` and `action`. Up to 100; problem rows come back by row number and the rest are added. |
+| `remove_social_account` | Disconnects a Page or Instagram account; posts queued only for it go. |
+| `update_social_settings` | `require_approval`: posts must be approved before they're scheduled. |
+| `turn_on_social_comments` | Comments and messages into Conversations for the accounts' Pages (`account_ids`, empty = all). Needs `social.manage`. |
 | `list_social_feeds` | The RSS feeds (address, accounts, action, daily time, text, on / off, last check, error, posts made); with `feed_id`, that feed's latest items and what became of them. |
 | `save_social_feed` | Adds a feed (`url`) or changes one (`feed_id`; only what you pass changes): `name`, `account_ids`, `action` (draft, approval, schedule; Instagram only gets drafts), `post_at` (HH:MM, one a day), `template` (`{{title}}`, `{{link}}`, `{{summary}}`), `active`. The address is read first. |
 | `set_social_feed_status` | `active` (on / off) and / or `check_now` (read within a minute). |
