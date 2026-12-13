@@ -25,6 +25,7 @@ import {
   publishPage,
   saveHtmlPage,
   syncPageFunnels,
+  syncPageFunnelsQuietly,
   UserFacingError,
 } from "@asr/core";
 import { z } from "zod";
@@ -96,6 +97,10 @@ export function customPageTools(tool: ToolFn, ctx: McpCtx) {
         if (publish) {
           await publishPage(tx, sub, id);
           if (canManage(a.level)) await syncPageFunnels(tx, sub, id);
+          else if (forms.length) await syncPageFunnelsQuietly(tx, sub, id);
+        } else if (forms.length) {
+          // A form on a funnel step's page goes on to the funnel's next step.
+          await syncPageFunnelsQuietly(tx, sub, id);
         }
         const page = (await getPage(tx, sub, id))!;
         const { token, expiresAt } = pagePreviewToken(id, 24);
@@ -174,7 +179,11 @@ export function customPageTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, page_id, edits }) => {
       const { sub, page, html } = await htmlPage(sub_account_id, page_id);
       const next = applyHtmlEdits(html, edits);
-      const saved = await ctx.as((tx) => saveHtmlPage(tx, sub, page.id, next.html));
+      const saved = await ctx.as(async (tx) => {
+        const out = await saveHtmlPage(tx, sub, page.id, next.html);
+        if (out.forms.length) await syncPageFunnelsQuietly(tx, sub, page.id);
+        return out;
+      });
       return { ok: true, page_id: page.id, replaced: next.replaced, length: next.html.length, ...(saved?.forms.length ? { forms: saved.forms } : {}) };
     },
     { strict: true },

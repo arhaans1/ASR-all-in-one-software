@@ -1,6 +1,7 @@
 import { eventIcs, studentEvents, studentHome } from "@asr/core";
 import { portalTx, portalViewer } from "@/lib/learn";
 import { requestOrigin } from "@/lib/actions";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ subAccount
   const data = await portalTx(async (tx) => ({ list: await studentEvents(tx, sub, contactId), home: await studentHome(tx, sub, contactId) }));
   const event = data.list.events.find((e) => e.id === eventId);
   if (!event) return new Response("Not found", { status: 404 });
-  const body = eventIcs(event, data.home?.business_name ?? "Community", `${await requestOrigin()}/learn/${sub}/calendar`);
+  const body = eventIcs(event, data.home?.business_name ?? "Community", `${await requestOrigin()}${await portalBase(sub)}/calendar`);
   return new Response(body, {
     headers: {
       "content-type": "text/calendar; charset=utf-8",

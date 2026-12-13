@@ -7,6 +7,7 @@ import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Chats", robots: { index: false } };
@@ -15,7 +16,8 @@ const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
 /** Chats tab (member chat): the member's conversations, newest first. */
 export default async function Chats({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId: sub } = await params;
-  const portal = await requirePortal(sub);
+  const base = await portalBase(sub);
+  const portal = await requirePortal(sub, "/chats");
   const data = await portalTx((tx) => studentChats(tx, sub, portal.contactId));
   if (!data?.enabled) notFound();
   return (
@@ -24,7 +26,7 @@ export default async function Chats({ params }: { params: Promise<{ subAccountId
       <div className="mx-auto max-w-2xl space-y-4 px-4 py-5 sm:px-5">
         <div className="flex items-end justify-between gap-3">
           <h1 className="text-xl font-bold">Chats</h1>
-          <Link href={`/learn/${sub}/members`} className="text-sm font-medium hover:underline" style={{ color: portal.color }}>
+          <Link href={`${base}/members`} className="text-sm font-medium hover:underline" style={{ color: portal.color }}>
             Message a member
           </Link>
         </div>
@@ -34,7 +36,7 @@ export default async function Chats({ params }: { params: Promise<{ subAccountId
           <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
             {data.chats.map((c) => (
               <li key={c.id} data-chat={c.name}>
-                <Link href={`/learn/${sub}/chats/${c.contact_id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-black/[0.02]">
+                <Link href={`${base}/chats/${c.contact_id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-black/[0.02]">
                   <Avatar name={c.name} color={portal.color} />
                   <div className="min-w-0 flex-1">
                     <p className="flex items-baseline justify-between gap-2">

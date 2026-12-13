@@ -52,10 +52,11 @@ Write the form in HTML and let ASR make the matching form in Forms:
 
   scoring: `## Assessments (scores and outcomes)
 - Points per answer: data-asr-score="3" on each radio or checkbox input and on <option>s (whole numbers, -1000 to 1000).
-- Outcomes on the <form>: data-asr-outcomes='[{"label":"Cold","min":0,"max":4,"redirect_url":"https://…/cold"},
-  {"label":"Hot","min":5,"max":100,"redirect_url":"https://…/book","tags":["hot lead"]}]' (first range that holds the
-  total wins; redirect_url must be a full https link: list_funnel_steps / get_page give live addresses; tags start
-  "Tag added" automations; message replaces the thank-you text, {{score}} and {{outcome}} filled in).
+- Outcomes on the <form>: data-asr-outcomes='[{"label":"Cold","max":4,"redirect_url":"https://…/cold"},
+  {"label":"Hot","min":5,"redirect_url":"https://…/book","tags":["hot lead"]}]' (first range that holds the total wins;
+  leave out min or max for an open range; redirect_url must be a full https link: list_funnel_steps / get_page give
+  live addresses; tags (default: the label) are added to the contact and start "Tag added" automations; message
+  replaces the thank-you text, {{score}} and {{outcome}} filled in). The total is saved on the contact's Score field.
 - In a redirect, {{score}} and {{outcome}} are filled in, e.g. https://…/book?tier={{outcome}}.
 - Saving the page sets the form's scoring from the HTML. update_form settings.scoring (score_field_key: a Number
   contact field to keep the total) and settings.disqualify work too.`,
@@ -101,8 +102,8 @@ Write the form in HTML and let ASR make the matching form in Forms:
 
   funnels: `## Funnels and websites
 - A funnel: create_funnel_from_template (type blank) → save_custom_page with funnel_id for each step in order (or
-  add_funnel_step with page_id). Forms on a funnel page send people to the step after it unless the form has its own
-  redirect.
+  add_funnel_step with page_id). Forms on a funnel page (data-asr-form included) send people to the step after it,
+  with the person's contact link, unless the form's redirect was set to another page.
 - A website: save_custom_page for each page (slug = web address); link pages by address, e.g. href="about".
 - Page title and description for search: the page's own <title> and <meta name="description">, or set_page_seo.`,
 

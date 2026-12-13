@@ -2,12 +2,14 @@ import { LEVEL_POINTS } from "@asr/core";
 import { Trophy } from "lucide-react";
 import Link from "next/link";
 import { unlockCourseAction } from "../actions";
+import { portalBase } from "@/lib/portal-base";
 
 /**
  * A locked course that members open themselves at a community level (docs/COURSES.md "Unlock at a level"): an Unlock
  * button once they're there, otherwise how far they have to go.
  */
-export function LevelUnlock({ sub, courseId, at, level, points, color }: { sub: string; courseId: string; at: number; level: number; points: number; color: string }) {
+export async function LevelUnlock({ sub, courseId, at, level, points, color }: { sub: string; courseId: string; at: number; level: number; points: number; color: string }) {
+  const base = await portalBase(sub);
   const reached = level >= at;
   const toGo = Math.max(0, (LEVEL_POINTS[at - 1] ?? 0) - points);
   return (
@@ -30,7 +32,7 @@ export function LevelUnlock({ sub, courseId, at, level, points, color }: { sub: 
             Reach level {at} in the community to open this course for free. You&apos;re level {level}: {toGo.toLocaleString("en-IN")} {toGo === 1 ? "point" : "points"} to go.
           </p>
           <p className="mt-2 text-sm text-black/50">
-            Posts, comments, likes on your posts and finished lessons earn points. <Link href={`/learn/${sub}/leaderboard`} className="font-medium underline" style={{ color }}>See the leaderboard</Link>
+            Posts, comments, likes on your posts and finished lessons earn points. <Link href={`${base}/leaderboard`} className="font-medium underline" style={{ color }}>See the leaderboard</Link>
           </p>
         </>
       )}

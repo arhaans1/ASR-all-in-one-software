@@ -55,7 +55,7 @@ describe("community mentions", () => {
     const post = await server((tx) => createMemberPost(tx, subAccountId, asha, { channelId, title: "Day 3", body: "Thanks @priya s for the recipe! cc @Ravi." }));
     const [m] = await mentions(priya);
     expect(m).toMatchObject({ kind: "mention", by: "Asha R", title: "Day 3", post_id: post });
-    expect(notificationHref(subAccountId, m!)).toBe(`/learn/${subAccountId}/community/${generalId}/p/${post}`);
+    expect(notificationHref(`/learn/${subAccountId}`, m!)).toBe(`/learn/${subAccountId}/community/${generalId}/p/${post}`);
     expect(await mentions(ravi)).toHaveLength(1);
 
     // A comment mentioning her counts too; "@Priya Sharma" (not her community name) and "@Priya Sx" don't.

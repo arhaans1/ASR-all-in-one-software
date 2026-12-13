@@ -28,6 +28,8 @@ import {
   saveCustomReport,
   teamShowRate,
   conversationReport,
+  emailEvents,
+  EMAIL_EVENT_KINDS,
   emailReport,
   attributionReport,
   cancelRate,
@@ -69,7 +71,7 @@ import {
   renewInvitation,
   revokeInvitation,
   removeSubAccountMember,
-  portalOrigin,
+  portalUrl,
 } from "@asr/core";
 import { z } from "zod";
 import { emailPortalLink } from "@/lib/portal-link";
@@ -99,8 +101,8 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => enrollByEmail(tx, a.scope, course_id, { email, name }));
     const invite = send_invite ? await emailPortalLink(ctx.as, a.scope.subAccountId, email, { courseId: course_id }, { invite: true, origin: ctx.origin }) : null;
     const sub = a.scope.subAccountId;
-    const portalUrl = invite?.portalUrl ?? `${await ctx.as((tx) => portalOrigin(tx, sub, ctx.origin))}/learn/${sub}`;
-    return { ok: true, invite, portalUrl };
+    const link = invite?.portalUrl ?? (await ctx.as((tx) => portalUrl(tx, sub, ctx.origin)));
+    return { ok: true, invite, portalUrl: link };
   });
 
   // ── Webinars ──
@@ -625,6 +627,27 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       const r = await ctx.as((tx) => emailReport(tx, sub, reportDays(days), { group: group_by }));
       return { ...r, url: `${ctx.origin}/s/${sub}/reporting/emails?days=${r.days}&by=${r.group}` };
+    },
+    { readOnly: true },
+  );
+  tool(
+    "get_email_events",
+    "Email events one email at a time, newest first: who it went to, the subject, when it was sent, whether it was delivered, when it was opened and clicked, bounced (with the reason) or failed (with the error). Filter by contact_id, broadcast_id (from list_broadcasts) or workflow_id (an automation), and by event (opened, clicked, bounced, failed or delivered); days 1-365 (default 30). Totals cover every email that matches, not just the ones returned. Needs Conversations. Emails from the client's own mailbox or mail server aren't tracked, so they never show as opened or clicked.",
+    {
+      ...subArg,
+      contact_id: z.uuid().optional(),
+      broadcast_id: z.uuid().optional(),
+      workflow_id: z.uuid().optional(),
+      event: z.enum(EMAIL_EVENT_KINDS).default("any"),
+      days: z.number().int().min(1).max(365).default(30),
+      limit: z.number().int().min(1).max(500).default(100),
+    },
+    async ({ sub_account_id, contact_id, broadcast_id, workflow_id, event, days, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "conversations");
+      return ctx.as((tx) =>
+        emailEvents(tx, a.scope.subAccountId, { contactId: contact_id, broadcastId: broadcast_id, workflowId: workflow_id, event, days, limit }),
+      );
     },
     { readOnly: true },
   );

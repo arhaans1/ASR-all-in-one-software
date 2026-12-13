@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -360,10 +360,17 @@ export const portalSettings = pgTable(
     memberAlias: text("member_alias"),
     teamAlias: text("team_alias"),
     welcomeMessage: text("welcome_message"),
+    /**
+     * The portal's address without its own domain (docs/COURSES.md "Portal address"): <app address>/learn/<slug> instead of
+     * the account's id. Unique across all accounts; 3–32 lowercase letters, numbers and hyphens, so never an id.
+     */
+    slug: text("slug"),
     ...timestamps,
   },
   (t) => [
     unique("portal_settings_sub_account_key").on(t.subAccountId),
+    uniqueIndex("portal_settings_slug_key").on(t.slug),
+    check("portal_settings_slug_check", sql`${t.slug} is null or ${t.slug} ~ '^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$'`),
     foreignKey({ name: "portal_settings_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     check(
       "portal_settings_images_check",

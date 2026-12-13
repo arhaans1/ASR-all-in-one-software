@@ -11,6 +11,12 @@ describe("parseSiteRoute", () => {
     expect(parseSiteRoute({ subAccountId: sub, slug: "x", kind: "sections", dynamic: false, light: "yes" })).not.toHaveProperty("light");
   });
 
+  it("keeps the portal flag only with an account", () => {
+    expect(parseSiteRoute({ subAccountId: sub, slug: null, kind: null, dynamic: false, portal: true })).toEqual({ subAccountId: sub, slug: null, kind: null, dynamic: false, portal: true });
+    expect(parseSiteRoute({ subAccountId: null, slug: null, kind: null, dynamic: false, portal: true })).not.toHaveProperty("portal");
+    expect(parseSiteRoute({ subAccountId: sub, slug: null, kind: null, dynamic: false, portal: "yes" })).not.toHaveProperty("portal");
+  });
+
   it("refuses anything malformed", () => {
     expect(parseSiteRoute(null)).toBeNull();
     expect(parseSiteRoute({ subAccountId: "nope", slug: "a", kind: "sections" })).toEqual({ subAccountId: null, slug: "a", kind: null, dynamic: false });

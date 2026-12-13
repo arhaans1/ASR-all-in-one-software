@@ -6,7 +6,7 @@
  * Renaming or deleting doesn't count as "tag added" / "tag removed" for automations: nobody is enrolled or taken out
  * because of it (the same switch the contact merge uses).
  */
-import { broadcasts, calendars, contacts, contactSmartLists, forms, products, webinars, workflows, type UserTx } from "@asr/db";
+import { broadcasts, calendars, contacts, contactSmartLists, contactTags, forms, products, webinars, workflows, type UserTx } from "@asr/db";
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
@@ -151,6 +151,13 @@ export async function renameTag(tx: UserTx, subAccountId: string, from: string, 
       .where(and(eq(contacts.subAccountId, subAccountId), hasTag(f)))
       .returning({ id: contacts.id }),
   );
+  // The tag list: the old name becomes the new one (merged into it when that one is listed too).
+  const [target] = await tx.select({ id: contactTags.id }).from(contactTags).where(and(eq(contactTags.subAccountId, subAccountId), sql`lower(${contactTags.name}) = lower(${n})`));
+  const listed = await tx.select({ id: contactTags.id }).from(contactTags).where(and(eq(contactTags.subAccountId, subAccountId), sql`lower(${contactTags.name}) = lower(${f})`));
+  for (const r of listed) {
+    if (target && target.id !== r.id) await tx.delete(contactTags).where(eq(contactTags.id, r.id));
+    else await tx.update(contactTags).set({ name: n }).where(eq(contactTags.id, r.id));
+  }
   let uses = 0;
   for (const s of SOURCES) {
     for (const r of await sourceRows(tx, subAccountId, s, f)) {
@@ -174,6 +181,37 @@ export async function deleteTag(tx: UserTx, subAccountId: string, tag: string): 
       .where(and(eq(contacts.subAccountId, subAccountId), hasTag(t)))
       .returning({ id: contacts.id }),
   );
-  if (!rows.length) throw new UserFacingError(`No contact has the tag “${t}”.`);
+  const listed = await tx
+    .delete(contactTags)
+    .where(and(eq(contactTags.subAccountId, subAccountId), sql`lower(${contactTags.name}) = lower(${t})`))
+    .returning({ id: contactTags.id });
+  if (!rows.length && !listed.length) throw new UserFacingError(`There's no tag “${t}”.`);
   return rows.length;
+}
+
+/**
+ * Adds a tag to the account's tag list before any contact has it (Contacts › Tags › New tag; MCP create_tag). A tag
+ * that already exists, listed or on a contact (any case), is returned as it is with `created: false`.
+ */
+export async function createTag(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string; userId: string },
+  name: string,
+): Promise<{ tag: string; created: boolean }> {
+  const t = tagNameInput.parse(name);
+  const [listed] = await tx
+    .select({ name: contactTags.name })
+    .from(contactTags)
+    .where(and(eq(contactTags.subAccountId, scope.subAccountId), sql`lower(${contactTags.name}) = lower(${t})`));
+  if (listed) return { tag: listed.name, created: false };
+  const [onContact] = await tx.execute<{ tag: string }>(sql`
+    select x as tag from ${contacts} c, unnest(c.tags) x
+    where c.sub_account_id = ${scope.subAccountId} and lower(x) = lower(${t}) limit 1`);
+  if (onContact) return { tag: onContact.tag, created: false };
+  const [row] = await tx
+    .insert(contactTags)
+    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: t, createdBy: scope.userId })
+    .onConflictDoNothing()
+    .returning({ name: contactTags.name });
+  return { tag: row?.name ?? t, created: Boolean(row) };
 }

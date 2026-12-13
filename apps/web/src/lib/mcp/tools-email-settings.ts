@@ -7,6 +7,7 @@ import {
   messagingChannelsOverview,
   normalizeDomain,
   removeSendingDomain,
+  saveEmailInbound,
   sendTestEmail,
   updateEmailSettings,
   UserFacingError,
@@ -79,6 +80,27 @@ export function emailSettingsTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () =
       return ctx.as(async (tx) => {
         await updateEmailSettings(tx, sub, { fromLocal: from_local, fromName: from_name, replyTo: reply_to, physicalAddress: physical_address, domainId: domain_id, provider });
         return emailSendingOverview(tx, sub);
+      });
+    },
+  );
+
+  tool(
+    "update_email_reply_settings",
+    "Whether replies to the account's emails come back into Conversations (built-in email), an address that gets a copy of each reply (forward_to; \"\" for none), and whether replies from unknown senders create contacts. Only what's passed changes; get_email_settings shows the current values under inbound.",
+    {
+      ...subArg,
+      enabled: z.boolean().optional(),
+      forward_to: z.string().max(200).optional().describe("An email address, or \"\" for none"),
+      create_contacts: z.boolean().optional(),
+    },
+    async ({ sub_account_id, enabled, forward_to, create_contacts }) => {
+      const a = await admin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if ([enabled, forward_to, create_contacts].every((v) => v === undefined)) throw new UserFacingError("Pass at least one setting to change.");
+      return ctx.as(async (tx) => {
+        const now = (await emailSendingOverview(tx, sub)).inbound;
+        await saveEmailInbound(tx, sub, { enabled: enabled ?? now.enabled, forwardTo: forward_to ?? now.forwardTo ?? "", createContacts: create_contacts ?? now.createContacts });
+        return (await emailSendingOverview(tx, sub)).inbound;
       });
     },
   );

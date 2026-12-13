@@ -11,6 +11,7 @@ import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { safePortalNext } from "./portal-address";
 import { signStudentToken } from "./courses";
 
 export const STUDENT_GOOGLE_CALLBACK = "/api/learn-oauth/google/callback";
@@ -25,15 +26,16 @@ function stateKey() {
   return createHmac("sha256", Buffer.from(raw, "base64")).update("student-google-state").digest();
 }
 
-type State = { s: string; o: string; e: number; n: string };
+type State = { s: string; o: string; e: number; n: string; t?: string };
 
-/** Signed state: which portal, where to return, when it expires. */
-export function signStudentGoogleState(subAccountId: string, returnOrigin: string, now = Date.now()) {
-  const body = Buffer.from(JSON.stringify({ s: subAccountId, o: returnOrigin, e: now + STATE_TTL_MS, n: randomBytes(8).toString("hex") } satisfies State)).toString("base64url");
+/** Signed state: which portal, where to return (and the portal page to open after, "Share links"), when it expires. */
+export function signStudentGoogleState(subAccountId: string, returnOrigin: string, now = Date.now(), next: string | null = null) {
+  const t = safePortalNext(next) ?? undefined;
+  const body = Buffer.from(JSON.stringify({ s: subAccountId, o: returnOrigin, e: now + STATE_TTL_MS, n: randomBytes(8).toString("hex"), t } satisfies State)).toString("base64url");
   return `${body}.${createHmac("sha256", stateKey()).update(body).digest("base64url")}`;
 }
 
-export function verifyStudentGoogleState(state: string | null, now = Date.now()): { subAccountId: string; returnOrigin: string } | null {
+export function verifyStudentGoogleState(state: string | null, now = Date.now()): { subAccountId: string; returnOrigin: string; next: string | null } | null {
   const [body, sig] = (state ?? "").split(".");
   if (!body || !sig) return null;
   const expected = createHmac("sha256", stateKey()).update(body).digest("base64url");
@@ -41,21 +43,21 @@ export function verifyStudentGoogleState(state: string | null, now = Date.now())
   try {
     const s = JSON.parse(Buffer.from(body, "base64url").toString()) as State;
     if (!/^[0-9a-f-]{36}$/i.test(s.s) || typeof s.o !== "string" || !/^https?:\/\/[^/?#\s]+$/.test(s.o) || !(s.e > now)) return null;
-    return { subAccountId: s.s, returnOrigin: s.o };
+    return { subAccountId: s.s, returnOrigin: s.o, next: safePortalNext(s.t) };
   } catch {
     return null;
   }
 }
 
 /** Where "Continue with Google" sends the visitor. */
-export function studentGoogleAuthUrl(subAccountId: string, returnOrigin: string, appOrigin: string) {
+export function studentGoogleAuthUrl(subAccountId: string, returnOrigin: string, appOrigin: string, next: string | null = null) {
   const q = new URLSearchParams({
     client_id: process.env.GOOGLE_OAUTH_CLIENT_ID ?? "",
     redirect_uri: `${appOrigin}${STUDENT_GOOGLE_CALLBACK}`,
     response_type: "code",
     scope: "openid email",
     prompt: "select_account",
-    state: signStudentGoogleState(subAccountId, returnOrigin),
+    state: signStudentGoogleState(subAccountId, returnOrigin, Date.now(), next),
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
 }
@@ -87,10 +89,11 @@ export async function googleVerifiedEmail(code: string, appOrigin: string, f: ty
  * The portal link to finish signing in: a 5-minute sign-in link for the enrolled student or member
  * with this email, or the sign-in page with a "no access" message (run withService).
  */
-export async function studentGoogleFinish(tx: UserTx, subAccountId: string, returnOrigin: string, email: string | null) {
+export async function studentGoogleFinish(tx: UserTx, subAccountId: string, returnOrigin: string, email: string | null, next: string | null = null) {
   const home = `${returnOrigin}/learn/${subAccountId}`;
   if (!email) return `${home}?google=unverified`;
   const [student] = await tx.execute<{ contact_id: string }>(sql`select * from app.student_lookup(${subAccountId}, ${email})`);
   if (!student) return `${home}?google=noaccess&email=${encodeURIComponent(email)}`;
-  return `${home}/access/${signStudentToken(subAccountId, student.contact_id, HANDOFF_TTL_MS)}`;
+  const to = safePortalNext(next);
+  return `${home}/access/${signStudentToken(subAccountId, student.contact_id, HANDOFF_TTL_MS)}${to ? `?next=${encodeURIComponent(to)}` : ""}`;
 }

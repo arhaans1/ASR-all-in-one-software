@@ -7,7 +7,6 @@ import {
   emailPortalLinkLimit,
   giveCourseToContacts,
   parsePeopleList,
-  portalOrigin,
   removedMemberMessage,
   removeMember,
   setCommunityRole,
@@ -33,7 +32,8 @@ const bulkInput = z.object({
 });
 
 async function sendLinks(sub: string, emails: string[]): Promise<number> {
-  const origin = await asUser((tx) => portalOrigin(tx, sub, "")).then(async (o) => o || (await requestOrigin()));
+  // The link goes to the portal's own address (sendStudentLink); the app's address is the last fallback.
+  const origin = await requestOrigin();
   let sent = 0;
   for (const email of emails) if ((await emailPortalSignIn(sub, email, origin)) === "sent") sent++;
   return sent;

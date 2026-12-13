@@ -4061,6 +4061,62 @@
       "when": 1797183007514,
       "tag": "0976_booking_change_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 580,
+      "version": "7",
+      "when": 1797184769753,
+      "tag": "0973_contact_tags",
+      "breakpoints": true
+    },
+    {
+      "idx": 581,
+      "version": "7",
+      "when": 1797184769754,
+      "tag": "0974_contact_tags_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 582,
+      "version": "7",
+      "when": 1797184770754,
+      "tag": "0952_group_icons",
+      "breakpoints": true
+    },
+    {
+      "idx": 583,
+      "version": "7",
+      "when": 1797184771754,
+      "tag": "0953_group_icons_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 584,
+      "version": "7",
+      "when": 1797184772754,
+      "tag": "0954_portal_domains",
+      "breakpoints": true
+    },
+    {
+      "idx": 585,
+      "version": "7",
+      "when": 1797184773754,
+      "tag": "0955_portal_domains_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 586,
+      "version": "7",
+      "when": 1797184774754,
+      "tag": "0956_portal_slug",
+      "breakpoints": true
+    },
+    {
+      "idx": 587,
+      "version": "7",
+      "when": 1797184775754,
+      "tag": "0957_portal_slug_fns",
+      "breakpoints": true
     }
   ]
 }
