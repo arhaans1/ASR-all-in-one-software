@@ -278,9 +278,13 @@ test("page builder: a message pop-up opened by a button", async ({ page }) => {
     const b2 = c.root && find(c.root, (n) => n.id === secondId);
     return c.popup?.formId === form.id && !!message && b1?.props.href === `#popup:${message.id}` && b2?.props.href === "#popup";
   }, "the new form pop-up saved and the second button opens it");
-  // The builder reloads with it: two pop-up cards.
-  await page.getByRole("button", { name: "Pop-ups" }).click();
-  await expect(page.locator("[data-popup-card]")).toHaveCount(2);
+  // The builder reloads with it: two pop-up cards. The reload remounts the builder (its panel goes back to Add), so
+  // open the Pop-ups panel again whenever it isn't open.
+  const popupsTab = page.getByRole("navigation", { name: "Builder panels" }).getByRole("button", { name: "Pop-ups" });
+  await expect(async () => {
+    if ((await popupsTab.getAttribute("aria-pressed")) !== "true") await popupsTab.click();
+    await expect(page.locator("[data-popup-card]")).toHaveCount(2, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
 });
 
 test("page builder: a section of the builder's own parts made global stays the same on every page", async ({ page }) => {
