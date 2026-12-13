@@ -100,7 +100,7 @@ export type PublicBookingMenu = {
 
 /** The public page's menu (the visitor's read): null when it's missing, turned off or its account is gone. */
 export async function getPublicBookingMenu(tx: UserTx, menuId: string): Promise<PublicBookingMenu | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(menuId)) return null;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(menuId)) return null;
   const rows = await tx.execute<Record<string, unknown>>(sql`select * from app.get_public_booking_menu(${menuId})`);
   const r = rows[0];
   if (!r) return null;
