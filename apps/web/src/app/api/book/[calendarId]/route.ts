@@ -1,7 +1,8 @@
-import { bookAppointment, bookingAnswersByName, bookingPrice, contactLinkPerson, externalBusy, getManagedAppointment, getPublicCalendar, isAccountPage, manageToken, manageUrl, memberExternalBusy, pushAppointment, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
+import { bookingAnswersByName, contactLinkPerson, getPublicCalendar, isAccountPage, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { after } from "next/server";
 import { ZodError } from "zod";
+import { bookingContext, finishFreeBooking, placeBooking } from "@/lib/booking";
 import { sendBookingMessagesNow } from "@/lib/booking-messages";
 import { corsPreflight, PUBLIC_CORS } from "@/lib/cors";
 import { requestTracking } from "@/lib/tracker";
@@ -57,26 +58,19 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
     const email = given("email") || (given("phone") ? "" : (known?.email ?? ""));
     const phone = given("phone") || (given("email") ? "" : (known?.phone ?? ""));
     const rawAnswers = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers) ? (body.answers as Record<string, unknown>) : {};
-    const start = new Date(String(body.startsAt ?? ""));
-    const around = [new Date(start.getTime() - 86_400_000), new Date(start.getTime() + 86_400_000)] as const;
-    const [extra, memberBusy, price] = Number.isNaN(start.getTime())
-      ? [[], new Map(), null]
-      : await withService(db, (tx) => Promise.all([externalBusy(tx, calendarId, ...around), memberExternalBusy(tx, calendarId, ...around), bookingPrice(tx, calendarId)]));
-    const { appointmentId } = await withAnon(db, (tx) =>
-      bookAppointment(
-        tx,
-        calendarId,
-        {
-          startsAt: String(body.startsAt ?? ""),
-          name,
-          email,
-          phone,
-          notes: String(body.notes ?? ""),
-          answers: bookingAnswersByName(cal?.bookingQuestions ?? [], rawAnswers),
-        },
-        extra,
-        memberBusy,
-      ),
+    const context = await bookingContext(calendarId, String(body.startsAt ?? ""));
+    const price = context.price;
+    const { appointmentId } = await placeBooking(
+      calendarId,
+      {
+        startsAt: String(body.startsAt ?? ""),
+        name,
+        email,
+        phone,
+        notes: String(body.notes ?? ""),
+        answers: bookingAnswersByName(cal?.bookingQuestions ?? [], rawAnswers),
+      },
+      context,
     );
     // Remember the site for the visitor's cancel / reschedule link, and add it to the connected
     // Google / Outlook calendar (neither fails the booking).
@@ -106,12 +100,7 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
       });
       return Response.json({ ok: true, checkoutUrl, eventId: tracking.event_id });
     }
-    const meetingUrl = await withService(db, async (tx) => {
-      await setAppointmentOrigin(tx, appointmentId, origin).catch((e) => console.error("origin not saved", e));
-      await saveConversionTracking(tx, "appointment", appointmentId, tracking).catch((e) => console.error("tracking not saved", e));
-      await pushAppointment(tx, appointmentId); // also makes the Google Meet link when the calendar asks for one
-      return (await getManagedAppointment(tx, manageToken(appointmentId)))?.meetingUrl ?? null;
-    });
+    const { manageUrl, meetingUrl } = await finishFreeBooking(appointmentId, origin, tracking);
     // The confirmation email goes out now (with the Meet link made above), not at the next jobs tick.
     after(() => sendBookingMessagesNow(appointmentId));
     // booking.js: the page to go to next (data-asr-redirect, else the calendar's page after booking), on this account's
@@ -127,7 +116,7 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
         redirectUrl = u.toString();
       } catch {}
     }
-    return Response.json({ ok: true, manageUrl: manageUrl(origin, appointmentId), meetingUrl, eventId: tracking.event_id, ...(redirectUrl ? { redirectUrl } : {}) });
+    return Response.json({ ok: true, manageUrl, meetingUrl, eventId: tracking.event_id, ...(redirectUrl ? { redirectUrl } : {}) });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 409 });
