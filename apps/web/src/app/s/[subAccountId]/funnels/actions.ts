@@ -25,6 +25,11 @@ import {
   unpublishFunnel,
   updatePaidVsl,
   UserFacingError,
+  createFolder,
+  renameFolder,
+  deleteFolder,
+  moveToFolder,
+  type FolderKind,
   type FunnelSettings,
   type ProviderKey,
 } from "@asr/core";
@@ -244,5 +249,80 @@ export async function setFunnelLookAction(subAccountId: string, funnelId: string
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
     const pages = `${r.updated} page${r.updated === 1 ? "" : "s"}`;
     return { message: `Look set on ${pages}${r.skipped ? ` (${r.skipped} website page${r.skipped === 1 ? "" : "s"} kept their own)` : ""}. Publish the funnel to make it live.` };
+  });
+}
+
+// ---- Folders on the Funnels and Websites lists (docs/FUNNELS.md "Funnels list and folders") ----
+
+async function folderScope(subAccountId: string) {
+  const ctx = await requireModule(subAccountId, "funnels");
+  return { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+}
+
+const listPath = (subAccountId: string, kind: FolderKind) => (kind === "website" ? `/s/${subAccountId}/websites` : base(subAccountId));
+
+export async function createFolderAction(subAccountId: string, kind: FolderKind, name: string, websiteId?: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const scope = await folderScope(subAccountId);
+    const id = await asUser((tx) => createFolder(tx, scope, { kind, name, websiteId }));
+    revalidatePath(listPath(subAccountId, kind));
+    return id;
+  });
+}
+
+export async function renameFolderAction(subAccountId: string, kind: FolderKind, folderId: string, name: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await folderScope(subAccountId);
+    await asUser((tx) => renameFolder(tx, subAccountId, folderId, name));
+    revalidatePath(listPath(subAccountId, kind));
+    return null;
+  });
+}
+
+export async function deleteFolderAction(subAccountId: string, kind: FolderKind, folderId: string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await folderScope(subAccountId);
+    const r = await asUser((tx) => deleteFolder(tx, subAccountId, folderId));
+    revalidatePath(listPath(subAccountId, kind));
+    return r.kept;
+  });
+}
+
+export async function moveToFolderAction(subAccountId: string, kind: FolderKind, ids: string[], folderId: string | null): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await folderScope(subAccountId);
+    const n = await asUser((tx) => moveToFolder(tx, subAccountId, kind, ids, folderId));
+    revalidatePath(listPath(subAccountId, kind));
+    return n;
+  });
+}
+
+/** Row menu on the Funnels list: duplicate, copy to account and delete without opening the funnel. */
+export async function duplicateFunnelRowAction(subAccountId: string, funnelId: string): Promise<DataResult<{ id: string; name: string }>> {
+  return runDataAction(async () => {
+    const scope = await adminScope(subAccountId);
+    const copy = await asUser((tx) => duplicateFunnel(tx, scope, funnelId));
+    revalidatePath(base(subAccountId));
+    return copy;
+  });
+}
+
+export async function copyFunnelRowAction(subAccountId: string, funnelId: string, target: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const scope = await adminScope(subAccountId);
+    if (!target) throw new UserFacingError("Pick the client account to copy it to.");
+    const copy = await asUser((tx) => copyFunnelToAccount(tx, scope, funnelId, target));
+    revalidatePath(base(target));
+    const gaps = copy.gaps.map((g) => GAP_LABELS[g]);
+    return `Copied as a draft: "${copy.name}" in the other account.${gaps.length ? ` Set ${gaps.join(", ")} again there.` : ""}`;
+  });
+}
+
+export async function deleteFunnelRowAction(subAccountId: string, funnelId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    await asUser((tx) => deleteFunnel(tx, subAccountId, funnelId));
+    revalidatePath(base(subAccountId));
+    return null;
   });
 }
