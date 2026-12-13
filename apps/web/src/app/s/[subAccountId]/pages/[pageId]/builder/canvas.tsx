@@ -16,6 +16,8 @@ export function kindColor(type: string): string {
 }
 
 export type Box = { x: number; y: number; w: number; h: number };
+/** Screen pixels above a part that its toolbar needs. */
+const TOOLBAR_ROOM = 36;
 export type DropIndicator = { box: Box; mode: "line-h" | "line-v" | "inside" };
 export type CanvasApi = {
   /** The drop under a point of the parent window, or null when the point isn't over the canvas. */
@@ -112,9 +114,17 @@ export function Canvas({
     mirrorStyles(doc);
     const el = doc.createElement("div");
     el.id = "asr-builder-root";
+    doc.body.style.margin = "0";
+    doc.body.style.background = "#f1f5f9";
     doc.body.appendChild(el);
     setMount(el);
   }, []);
+  // A strip above the page (editor only) so a selected part's toolbar always fits above it instead of covering its
+  // first line (the page's first headline, a Tabs element's names).
+  const topRoom = Math.ceil(TOOLBAR_ROOM / scale);
+  useEffect(() => {
+    if (mount) mount.style.paddingTop = `${topRoom}px`;
+  }, [mount, topRoom]);
   useEffect(() => {
     // srcdoc frames may finish loading before React attaches onLoad.
     if (frameRef.current?.contentDocument?.readyState === "complete") onLoad();
@@ -326,8 +336,8 @@ function Toolbar({
 }) {
   const color = kindColor(node.type);
   const btn = "inline-flex size-7 items-center justify-center rounded text-white/90 hover:bg-white/20 hover:text-white [&_svg]:size-4";
-  // Above the node, or inside its top edge when there's no room.
-  const top = box.y < 34 * ui ? box.y + 2 : box.y - 32 * ui;
+  // Above the node (the canvas keeps a strip above the page for it), or inside its top edge when there's no room.
+  const top = box.y < (TOOLBAR_ROOM - 2) * ui ? box.y + 2 : box.y - 32 * ui;
   return (
     <div
       data-builder-ui
@@ -413,6 +423,12 @@ export function dropTargetAt(
     const first = root[0];
     const firstEl = first ? elOf(first.id) : null;
     const b = firstEl ? boxOf(firstEl, win) : { x: 0, y: 8, w: doc.documentElement.clientWidth, h: 0 };
+    return { target: { parentId: null, index: 0 }, indicator: { box: { x: b.x, y: b.y, w: b.w, h: 0 }, mode: "line-h" } };
+  }
+  // Above the first part (the editor's strip above the page): the start of the page.
+  const firstEl = !el && root[0] ? elOf(root[0].id) : null;
+  if (firstEl && y < firstEl.getBoundingClientRect().top) {
+    const b = boxOf(firstEl, win);
     return { target: { parentId: null, index: 0 }, indicator: { box: { x: b.x, y: b.y, w: b.w, h: 0 }, mode: "line-h" } };
   }
   // Below the last part, on the website's footer, or an empty page: the end of the page.

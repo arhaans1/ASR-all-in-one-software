@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Field } from "@/components/ui";
 import { safeNext } from "@/lib/safe-next";
+import { getClaimsFast } from "@/lib/supabase/jwks";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { verifySignInCode } from "./actions";
 
@@ -15,7 +16,7 @@ export const metadata = { title: "Enter your sign-in code", robots: { index: fal
 export default async function SignInCodePage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const next = safeNext((await searchParams).next);
   const supabase = await createSupabaseServerClient();
-  const { data: claims } = await supabase.auth.getClaims();
+  const { data: claims } = await getClaimsFast(supabase.auth);
   if (!claims?.claims?.sub) redirect(`/login${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`);
   if (claims.claims.aal === "aal2") redirect(next);
   const { data } = await supabase.auth.mfa.listFactors();

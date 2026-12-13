@@ -71,4 +71,19 @@ test("Funnels list: folders, drag a funnel onto a folder, Live / Drafts views an
   await expect(folder).toHaveCount(0);
   const [left] = await db<{ n: number }[]>`select count(*)::int as n from funnels where sub_account_id = ${subAccountId}`;
   expect(left!.n).toBe(3);
+
+  // Tick every funnel shown, untick one, and delete the other two together: their pages stay.
+  const pagesBefore = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId}`;
+  await table.getByRole("checkbox", { name: "Select every funnel shown" }).check();
+  await expect(page.getByText("3 selected")).toBeVisible();
+  await table.getByRole("checkbox", { name: "Select Masterclass A" }).uncheck();
+  await page.getByRole("button", { name: "Delete…" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Delete 2 funnels?");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete funnels" }).click();
+  await expect(page.getByText("2 funnels deleted. Their pages are kept.")).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(2);
+  const rest = await db<{ id: string }[]>`select id from funnels where sub_account_id = ${subAccountId}`;
+  expect(rest.map((r) => r.id)).toEqual([a]);
+  const pagesAfter = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId}`;
+  expect(pagesAfter[0]!.n).toBe(pagesBefore[0]!.n);
 });

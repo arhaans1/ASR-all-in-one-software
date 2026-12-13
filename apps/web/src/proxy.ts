@@ -9,6 +9,7 @@ import { isCdnRequest, markClientDomain } from "@/lib/cdn-internal";
 import { AB_COOKIE, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, PORTAL_HEADER, PORTAL_SLUG_HEADER } from "@/lib/edge-routes";
 import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
+import { getClaimsFast } from "@/lib/supabase/jwks";
 import { pageVisit, TRACKED_PAGE, withVisitCookies, type PageVisit } from "@/lib/tracker";
 import { authErrorKind } from "./lib/auth-error";
 
@@ -416,7 +417,7 @@ export async function proxy(request: NextRequest) {
   });
 
   // Must run right after creating the client: it validates and refreshes the session.
-  const { data } = await supabase.auth.getClaims();
+  const { data } = await getClaimsFast(supabase.auth);
   const signedIn = Boolean(data?.claims?.sub);
   const path = request.nextUrl.pathname;
 

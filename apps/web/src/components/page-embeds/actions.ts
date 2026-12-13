@@ -10,7 +10,7 @@ import {
   formChoices,
   pageFunnelPlace,
   popupFormNumbers,
-  productChoices,
+  embedProductChoices,
   type ButtonTargets,
   type PageFunnelPlace,
   type PagePopupInput,
@@ -37,7 +37,8 @@ export type EmbedInfo = {
   funnel: PageFunnelPlace | null;
   forms: { id: string; name: string }[];
   calendars: { id: string; name: string }[];
-  products: { id: string; name: string }[];
+  /** `archived`: the account's archived products, which order forms and "Buy now" pop-ups can't sell. */
+  products: { id: string; name: string; archived?: boolean }[];
 };
 
 /** What the drawers offer: the page's funnel (its next step and page steps) and the account's forms, calendars and products. */
@@ -48,7 +49,7 @@ export async function pageEmbedInfoAction(subAccountId: string, pageId: string):
       funnel: await pageFunnelPlace(tx, subAccountId, pageId),
       forms: (await formChoices(tx, subAccountId)).map((f) => ({ id: f.id, name: f.name })),
       calendars: await calendarChoices(tx, subAccountId).then((l) => l.map((c) => ({ id: c.id, name: c.name }))).catch(() => []),
-      products: (await productChoices(tx, subAccountId)).map((p) => ({ id: p.id, name: p.name })),
+      products: await embedProductChoices(tx, subAccountId),
     }));
   });
 }
