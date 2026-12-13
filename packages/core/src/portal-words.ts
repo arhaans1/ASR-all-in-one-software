@@ -47,6 +47,6 @@ export function portalWords(branding?: { memberAlias?: string | null; teamAlias?
     member: inSentence(singularWord(members)),
     team: team ? inSentence(team) : "team",
     TeamBadge: team ? singularWord(team) : "Team",
-    teamPlural: Boolean(team) && singularWord(team) !== team,
+    teamPlural: !!team && singularWord(team) !== team,
   };
 }
