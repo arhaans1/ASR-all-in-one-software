@@ -103,7 +103,9 @@ out without `funnels.custom_code` there; the toast lists them as things to set a
   own code, where its forms send people; `savePageQuickSettings`), open the live page (off until it's published;
   Preview shows the draft), edit and preview in a new tab, copy the address, and a menu: publish, set as home page,
   duplicate, move to a folder, remove from the website or delete the page. "Add page" makes a blank page
-  (`createWebsitePage`) or adds pages that are in no website and no funnel.
+  (`createWebsitePage`) or adds pages that are in no website and no funnel. People who can change pages can tick pages
+  (or every page shown) for **Publish**, **Move to folder** or **Remove from website** (`websitePagesBulkAction`; the
+  pages are kept).
 - **Navigation**: the menu editor (drag to reorder, indent for one level of sub-items, links to a page of the site or
   any address, a button, the footer's text and links) with a live preview of the header and footer. "Save draft"
   keeps it as a draft; "Save and publish" puts it on every page. That publishes the menu and footer only: a page with its
