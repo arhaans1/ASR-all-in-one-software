@@ -1,5 +1,5 @@
 {
-  "id": "0141396b-5edc-4ede-9e59-882595480414",
+  "id": "b97fb5a4-fe04-4056-bfa5-70073a806a41",
   "prevId": "46343e05-4956-4a19-80e1-560a4c55cd65",
   "version": "7",
   "dialect": "postgresql",
@@ -85,9 +85,33 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "is_platform": {
+          "name": "is_platform",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "agencies_one_platform": {
+          "name": "agencies_one_platform",
+          "columns": [
+            {
+              "expression": "is_platform",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"agencies\".\"is_platform\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
@@ -5132,184 +5156,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.asset_folders": {
-      "name": "asset_folders",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "website_id": {
-          "name": "website_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "asset_folders_name_key": {
-          "name": "asset_folders_name_key",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coalesce(\"website_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coalesce(\"parent_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "asset_folders_created_by_profiles_id_fk": {
-          "name": "asset_folders_created_by_profiles_id_fk",
-          "tableFrom": "asset_folders",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "asset_folders_sub_account_fk": {
-          "name": "asset_folders_sub_account_fk",
-          "tableFrom": "asset_folders",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "asset_folders_id_sub_account_key": {
-          "name": "asset_folders_id_sub_account_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "sub_account_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "asset_folders_kind_check": {
-          "name": "asset_folders_kind_check",
-          "value": "\"asset_folders\".\"kind\" in ('funnel', 'website', 'page')"
-        },
-        "asset_folders_website_check": {
-          "name": "asset_folders_website_check",
-          "value": "(\"asset_folders\".\"kind\" = 'page') = (\"asset_folders\".\"website_id\" is not null)"
-        },
-        "asset_folders_name_check": {
-          "name": "asset_folders_name_check",
-          "value": "char_length(\"asset_folders\".\"name\") between 1 and 60 and \"asset_folders\".\"name\" = btrim(\"asset_folders\".\"name\")"
-        },
-        "asset_folders_parent_check": {
-          "name": "asset_folders_parent_check",
-          "value": "\"asset_folders\".\"parent_id\" is null or \"asset_folders\".\"parent_id\" <> \"asset_folders\".\"id\""
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.domains": {
       "name": "domains",
       "schema": "",
@@ -5471,14 +5317,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "hostname"
-          ]
-        },
-        "domains_id_sub_account_key": {
-          "name": "domains_id_sub_account_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "sub_account_id"
           ]
         }
       },
@@ -6877,18 +6715,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "website_id": {
-          "name": "website_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "site_folder_id": {
-          "name": "site_folder_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -6911,21 +6737,6 @@
         }
       },
       "indexes": {
-        "pages_website_idx": {
-          "name": "pages_website_idx",
-          "columns": [
-            {
-              "expression": "website_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "pages_sub_account_idx": {
           "name": "pages_sub_account_idx",
           "columns": [
@@ -7155,210 +6966,6 @@
         "site_redirects_target_check": {
           "name": "site_redirects_target_check",
           "value": "length(\"site_redirects\".\"target\") <= 2000 and (\"site_redirects\".\"target\" ~ '^https?://[^[:space:]/?#][^[:space:]]*$' or \"site_redirects\".\"target\" ~ '^/[^[:space:]]*$') and \"site_redirects\".\"target\" !~ '^//'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.websites": {
-      "name": "websites",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "domain_id": {
-          "name": "domain_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "home_page_id": {
-          "name": "home_page_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "nav": {
-          "name": "nav",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{\"items\":[],\"cta\":null}'::jsonb"
-        },
-        "footer": {
-          "name": "footer",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "theme": {
-          "name": "theme",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "folder_id": {
-          "name": "folder_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'draft'"
-        },
-        "published_chrome": {
-          "name": "published_chrome",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "published_at": {
-          "name": "published_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "websites_name_key": {
-          "name": "websites_name_key",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "websites_created_by_profiles_id_fk": {
-          "name": "websites_created_by_profiles_id_fk",
-          "tableFrom": "websites",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "websites_sub_account_fk": {
-          "name": "websites_sub_account_fk",
-          "tableFrom": "websites",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "websites_id_sub_account_key": {
-          "name": "websites_id_sub_account_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "sub_account_id"
-          ]
-        },
-        "websites_domain_key": {
-          "name": "websites_domain_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "domain_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "websites_status_check": {
-          "name": "websites_status_check",
-          "value": "\"websites\".\"status\" in ('draft', 'published')"
-        },
-        "websites_name_check": {
-          "name": "websites_name_check",
-          "value": "char_length(\"websites\".\"name\") between 1 and 80 and \"websites\".\"name\" = btrim(\"websites\".\"name\")"
-        },
-        "websites_nav_check": {
-          "name": "websites_nav_check",
-          "value": "jsonb_typeof(\"websites\".\"nav\") = 'object' and pg_column_size(\"websites\".\"nav\") <= 100000"
-        },
-        "websites_footer_check": {
-          "name": "websites_footer_check",
-          "value": "jsonb_typeof(\"websites\".\"footer\") = 'object' and pg_column_size(\"websites\".\"footer\") <= 50000"
-        },
-        "websites_theme_check": {
-          "name": "websites_theme_check",
-          "value": "jsonb_typeof(\"websites\".\"theme\") = 'object' and pg_column_size(\"websites\".\"theme\") <= 10000"
         }
       },
       "isRLSEnabled": false
@@ -24421,12 +24028,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "folder_id": {
-          "name": "folder_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -24448,29 +24049,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "funnels_folder_idx": {
-          "name": "funnels_folder_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "folder_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "funnels_created_by_profiles_id_fk": {
           "name": "funnels_created_by_profiles_id_fk",

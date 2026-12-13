@@ -1035,6 +1035,47 @@ once the page is published:
   `app/site-files/[file]/route.ts` and which redirects to the image (cached for an hour); website pages get the
   link added unless their HTML names an icon. The app's own addresses show no client icon.
 
+## Page builder
+
+The drag-and-drop page builder (GHL / Elementor style; W1 of the builder overhaul) works on **content v2**, a tree of
+nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` (`types.ts`, `native.ts` props,
+`walk.ts`, `ops.ts`, `catalog.ts`, `style.ts`, `rich-text.ts`, `server.ts`), `page-schema.ts` (`parseTreeContent`),
+`apps/web/src/components/page/tree-nodes.tsx` with `tree-context.ts`, and `page-renderer.tsx`.
+
+- **Content v2** = `{ version: 2, theme, seo, root: Node[], popup?, popups?, headCode?, bodyCode?, sections }`.
+  `Node = { id, type, props, children?, responsive?: { tablet?, mobile? }, hidden?: { desktop?, tablet?, mobile? }, globalId?, name? }`.
+  Hierarchy: the root holds sections and blocks; a section holds rows, elements and blocks; a row holds columns; a column
+  holds elements, blocks and rows (one level of inner rows). At most 1,500 nodes, 8 deep, 200 blocks.
+- **Node types:** layout `section` (boxed or full width, content width, background preset `tone`, sticky), `row`
+  (columns stack on phones by default, or on tablets too, or never; reversed when stacked), `column` (`width` in % of
+  the row; unset ones share what's left); native elements `heading` (h1–h6, plain text, optional link), `paragraph`
+  (rich text: an allowlist of tags, cleaned when saved and again when drawn), `button` (link, `#popup`,
+  `#popup:<form id>`, variants, sizes, an icon, a second line, a Meta event on click), `picture`, `video_embed`,
+  `list`, `icon`, `spacer`; and **blocks**: every v1 section type (`hero`, `features`, `pricing`, `form`, `booking`,
+  `checkout`…) with exactly its v1 props (plus `tone` and `events`).
+- **Style and per-device props:** every native node has `style` (colours incl. `"brand"`, background image, gradient
+  and overlay, font, size, weight, line height, spacing, alignment, padding and margin `[t, r, b, l]`, border, radius,
+  shadow, width, max width, min height, gap, opacity) and the Advanced props `anchor`, `className` and `attrs` (data-*
+  and aria-* only). `responsive.tablet` / `responsive.mobile` hold only what differs on that device (tablet applies to
+  phones too); objects such as `style` merge key by key. Breakpoints: tablet ≤ 1023 px, phone ≤ 767 px.
+- **Upgrade:** a v1 page opens as a tree of its sections, one block each (`readContentV2`), and looks exactly as before
+  (top-level blocks draw through the same code as v1 sections). It's stored as v2 on its next save from the builder.
+- **`sections` stays:** on every save `sections` is derived from the tree (every block, in page order, as a v1
+  section), so the database's functions, the page's forms, calendars, checkouts and reviews, A/B tests, the paid VSL
+  and global sections all work unchanged. A v1 editor or MCP tool that changes `sections` on a v2 page has its changes
+  applied back to the tree (`applySectionsToTree`): changed blocks update, removed ones go, new ones are added at the
+  top level after the block before them (on a page of blocks only, the new order is followed too).
+- **Ops** (`page-tree/ops.ts`, pure, shared by the editor, the AI builder and MCP): `insertNode` (an element put at the
+  top of the page is wrapped in a section, row and column), `updateNodeProps` (per device; `null` removes a key),
+  `clearNodeOverride`, `moveNode`, `duplicateNode`, `removeNode`, `wrapInSection`, `setNodeHidden`, `renameNode`,
+  `createFromCatalog`, `findNode`, `readContentV2`, `withTree`. Server: `getPageTree`, `savePageTree` and
+  `changePageTree` (`page-tree/server.ts`) save through `savePageContent`, so versions, global sections and RLS apply.
+- **Live pages stay fast:** the tree's look is one small style sheet (`treeCss`): nodes are addressed by an `n-<id>`
+  class, per-device changes and hiding are media queries, and the base layout rules sit in their own cascade layer
+  (`asr-tree`, after Tailwind's). It's made on the server (light pages put it in `<head>`), so the visitor's script
+  doesn't carry the code that writes it, and the native elements' part (`tree-nodes.tsx`) is a separate chunk that only
+  pages with native elements download. Published HTML has no editor attributes (`data-node-id` only in the editor).
+
 ## Speed (edge cache)
 
 Live pages on clients' domains come from Vercel's edge cache, so a visit doesn't start a function or touch the database.

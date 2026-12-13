@@ -46,15 +46,16 @@ export function agencyEmailTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => 
         signInEmails: signIn
           ? {
               on: signIn.hookOn,
-              branded: signIn.branded,
-              brand: signIn.brand,
-              from: signIn.from ?? (signIn.branded ? `${signIn.brand.name} (the platform's address)` : "ASR Media Pro (the platform's address)"),
+              whiteLabel: signIn.whiteLabel,
+              platformAgency: signIn.isPlatform,
+              appDomain: signIn.appDomain,
+              appDomainStatus: signIn.appDomainStatus,
+              branded: signIn.branded && signIn.sesReady,
+              look: signIn.look,
+              from: signIn.from,
+              linkHost: signIn.linkHost,
               sendingDomain: signIn.sendingDomain,
-              note: !signIn.hookOn
-                ? "Sign-in emails are still sent by the platform's default sender: the Send Email Hook isn't switched on yet."
-                : signIn.branded
-                  ? "People in your team and client accounts get sign-in emails with your name and logo."
-                  : "Add a logo (agency settings) or a verified default sending domain to brand sign-in emails.",
+              note: !signIn.hookOn ? "Sign-in emails are still sent by the platform's default sender: the Send Email Hook isn't switched on yet." : signIn.reason,
             }
           : null,
         url: `${ctx.origin}/agency/${agencyId}/email`,
@@ -75,7 +76,7 @@ export function agencyEmailTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => 
 
   tool(
     "get_agency_email_settings",
-    "The agency's email sending: its sending domains on the built-in Amazon SES (status pending / verified / failed, the DNS records to add, which one client accounts without their own domain share), and its branded sign-in emails (magic links, codes, invites, password resets for people in its team and client accounts): whether they're on, branded, and the From address. Agency owners.",
+    "The agency's email sending: its sending domains on the built-in Amazon SES (status pending / verified / failed, the DNS records to add, which one client accounts without their own domain share), and its sign-in emails (magic links, codes, invites, password resets for people in its team and client accounts). Sign-in emails carry the agency's look only when it is white label (its own app domain is active, and it isn't the platform's agency) AND it has a verified default sending domain; then they come from noreply@ that domain and their links open on the app domain. Otherwise they are ASR Media Pro's (noreply@asrmediapro.com, links on the platform). signInEmails shows look, from, linkHost and why. Agency owners.",
     { agency_id: z.uuid() },
     async ({ agency_id }) => {
       await agency(agency_id);
@@ -140,7 +141,7 @@ export function agencyEmailTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => 
 
   tool(
     "send_test_sign_in_email",
-    `Send a sample branded sign-in email (kind: ${AUTH_TEST_KINDS.join(", ")}; its link and code don't work) the way the agency's people get them: its name, logo and colour, from noreply@ its default verified domain through Amazon SES, else from the platform's address. Goes to the connected person's own email unless "to" is given. Returns how it went out (via ses or resend, and the From). Only send when the user asks. Agency owners.`,
+    `Send a sample branded sign-in email (kind: ${AUTH_TEST_KINDS.join(", ")}; its link and code don't work) the way the agency's people get them: its name, logo and colour, from noreply@ its default verified domain through Amazon SES and with links on its app domain when it is white label with a verified domain, else ASR Media Pro's look from the platform's address. Goes to the connected person's own email unless "to" is given. Returns how it went out (via ses or resend, and the From). Only send when the user asks. Agency owners.`,
     { agency_id: z.uuid(), kind: z.enum(AUTH_TEST_KINDS).default("magiclink"), to: z.email().max(200).optional().describe("Default: your own sign-in email") },
     async ({ agency_id, kind, to }) => {
       await agency(agency_id, true);
@@ -149,11 +150,18 @@ export function agencyEmailTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => 
       const address = (to ?? (await ctx.as((tx) => ownProfileEmail(tx, ctx.userId))) ?? "").trim().toLowerCase();
       if (!address) throw new UserFacingError("Pass to: your profile has no email.");
       const r = await sendAuthTestEmail(
-        { to: address, kind, agencyName: status.brand.name, brand: status.branded ? status.brand : null, domain: status.branded ? status.sendingDomain : null, origin: ctx.origin },
+        {
+          to: address,
+          kind,
+          agencyName: status.brand.name,
+          brand: status.branded && status.sesReady ? status.brand : null,
+          domain: status.branded && status.sesReady ? status.sendingDomain : null,
+          origin: status.branded && status.sesReady && status.appDomain ? `https://${status.appDomain}` : ctx.origin,
+        },
         { ses: ses(), ...(deps.sendPlatform ? { sendPlatform: deps.sendPlatform } : {}) },
       );
       if (!r.id) throw new UserFacingError("Nothing could send it: neither Amazon SES nor the platform email is set up.");
-      return { sent: true, to: address, kind, via: r.via, from: r.from, branded: status.branded, hookOn: status.hookOn };
+      return { sent: true, to: address, kind, via: r.via, from: r.from, branded: status.branded && status.sesReady, hookOn: status.hookOn };
     },
   );
 }

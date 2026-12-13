@@ -379,12 +379,13 @@ Agency owners (`agency_id`; changes need the White-label branding and domains pe
 
 | Tool | What it does |
 | --- | --- |
-| `get_agency_email_settings` | The agency's sending domains (status, DNS records, `usedByClientAccounts`) and `signInEmails`: `on` (the Send Email Hook is switched on), `branded`, `brand`, `from`, `sendingDomain`. |
+| `get_agency_email_settings` | The agency's sending domains (status, DNS records, `usedByClientAccounts`) and `signInEmails`: `on` (the Send Email Hook is switched on), `whiteLabel` (active app domain, not the platform's agency), `platformAgency`, `appDomain`, `appDomainStatus`, `branded` (white label + verified default domain + SES ready), `look`, `from`, `linkHost`, `sendingDomain`, `note` (why). |
 | `add_agency_email_domain` | `domain` (a subdomain like mail.youragency.com). Returns the DNS records. Idempotent (`created: false`). |
 | `verify_agency_email_domain` | `domain_id` or `domain`: asks Amazon SES now; returns the domain, `problem` and `signInEmails`. |
 | `set_agency_default_email_domain` | `domain_id` or `domain` (verified): client accounts without their own domain and sign-in emails use it (`noreply@`). Neither, or `domain_id: null`: back to the platform's. |
 | `remove_agency_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES. |
 | `send_test_sign_in_email` | `kind` magiclink / recovery / invite / email (code), optional `to` (default: your own email). A marked sample whose link and code don't work, sent the way real ones are; returns `via` (ses / resend) and `from`. The smoke test for branded sign-in emails. Only when the user asks. |
+| `set_platform_agency` | Super admins only: `agency_id`, `on` (default true). Marks the platform's own agency (ASR Media Pro): its sign-in emails always look like ASR Media Pro's, even with its own app domain. Marking one unmarks any other. `list_all_agencies` shows `platformAgency`. |
 
 ## Brand kit
 
@@ -917,3 +918,24 @@ opt-ins, opt-in rate, sales and revenue.
 | `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
 | `delete_website` | Deletes the site; its pages stay (in no website). Ask first. |
+
+## Page builder (page tree)
+
+Pages built with the page builder store a tree of nodes (content version 2, docs/FUNNELS.md "Page builder"):
+section › row › column › element, plus every section type as a "block" element. These tools change one node at a time,
+as the person (row-level security applies); writes need the Pages & websites module. Older pages are upgraded to a tree
+on their first change, and `update_page` / `update_section` keep working on tree pages (a section edit lands on its
+block).
+
+| Tool | What it does |
+|---|---|
+| `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
+| `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections. Read-only. |
+| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
+| `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). |
+| `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
+| `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
+| `remove_node` | Removes a node and everything inside it. |
+
+Styles take hex colours (`#16a34a`) or `brand` (the page's main colour), sizes in px, and padding / margin as
+`[top, right, bottom, left]`.

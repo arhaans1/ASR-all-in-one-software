@@ -33,6 +33,7 @@ import { moreTools } from "./tools-more";
 import { webinarManageTools } from "./tools-webinars-manage";
 import { pageTools } from "./tools-pages";
 import { pageManageTools } from "./tools-pages-manage";
+import { pageTreeTools } from "./tools-page-tree";
 import { paidVslTools } from "./tools-paid-vsl";
 import { goalTools } from "./tools-goals";
 import { reputationTools } from "./tools-reputation";
@@ -93,6 +94,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   settingsTools(tool, ctx);
   pageTools(tool, ctx);
   pageManageTools(tool, ctx);
+  pageTreeTools(tool, ctx);
   paidVslTools(tool, ctx);
   domainTools(tool, ctx);
   siteTools(tool, ctx);

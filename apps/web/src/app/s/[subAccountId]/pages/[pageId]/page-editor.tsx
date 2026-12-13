@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { EditContext, type FieldPath } from "@/components/page/editable";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
+import { treeCss } from "@asr/core/page-tree/style";
 import { PageRenderer, type PageReviews } from "@/components/page/page-renderer";
 import { MediaPicker } from "@/components/media-picker";
 import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
@@ -460,7 +461,7 @@ export function PageEditor({
 
       <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
         <EditContext.Provider value={editApi}>
-          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} />
+          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} treeStyle={content.root ? treeCss(content.root) : null} />
         </EditContext.Provider>
       </div>
 

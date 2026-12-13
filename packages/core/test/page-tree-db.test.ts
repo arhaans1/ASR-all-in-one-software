@@ -1,0 +1,112 @@
+import { pages, withAnon, withUser, type UserTx } from "@asr/db";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  blankSection,
+  changePageTree,
+  createAgency,
+  createGlobalSection,
+  createPage,
+  createSubAccount,
+  emptyPage,
+  getPage,
+  getPageTree,
+  getPublishedPage,
+  publishPage,
+  savePageContent,
+  savePageTree,
+  type StoredSection,
+} from "../src";
+import { createFromCatalog, findNode, insertNode, updateNodeProps } from "../src/page-tree/ops";
+
+/** docs/FUNNELS.md "Page builder": content v2 stored, published and read, as the signed-in person (RLS). */
+describe("page tree in the database", () => {
+  let t: TestDb;
+  let owner: string;
+  let stranger: string;
+  let agencyId: string;
+  let subAccountId: string;
+  const as = <T>(fn: (tx: UserTx) => Promise<T>, sub = owner) => withUser(t.admin, { sub }, fn);
+  const hero = { ...blankSection("hero"), id: "hero1" } as StoredSection;
+
+  beforeAll(async () => {
+    t = await createTestDb();
+    owner = await t.createUser("owner@example.com");
+    stranger = await t.createUser("stranger@example.com");
+    agencyId = await as((tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+    subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
+  });
+  afterAll(async () => {
+    await t?.cleanup();
+  });
+
+  it("opens a v1 page as a tree, saves v2 with derived sections, publishes and serves it", async () => {
+    const { id, slug } = await as((tx) => createPage(tx, { agencyId, subAccountId, userId: owner }, { title: "Tree", content: { ...emptyPage(), sections: [hero] } }));
+    const tree = await as((tx) => getPageTree(tx, subAccountId, id));
+    expect(tree!.upgraded).toBe(true);
+    expect(tree!.content.root.map((n) => n.type)).toEqual(["hero"]);
+
+    const { root } = await as((tx) =>
+      changePageTree(tx, subAccountId, id, (r) => {
+        const section = createFromCatalog("section");
+        let next = insertNode(r, { parentId: null, node: section }).root;
+        const column = section.children![0]!.children![0]!.id;
+        next = insertNode(next, { parentId: column, node: { ...createFromCatalog("headline"), id: "head1" } }).root;
+        next = insertNode(next, { parentId: column, node: { id: "form9", type: "form", props: { heading: null, subheading: null, formId: null } } }).root;
+        return updateNodeProps(next, "head1", { style: { fontSize: 20 } }, { device: "mobile" });
+      }),
+    );
+    expect(root.map((n) => n.type)).toEqual(["hero", "section"]);
+    const [row] = await t.admin.select({ content: pages.content }).from(pages).where(eq(pages.id, id));
+    const stored = row!.content as { version: number; sections: { id: string }[] };
+    expect(stored.version).toBe(2);
+    expect(stored.sections.map((s) => s.id)).toEqual(["hero1", "form9"]);
+
+    // v1 readers see the derived sections; a v1 save of a changed section goes to its block.
+    const page = await as((tx) => getPage(tx, subAccountId, id));
+    expect(page!.content.sections.map((s) => s.type)).toEqual(["hero", "form"]);
+    await as((tx) => savePageContent(tx, subAccountId, id, { ...page!.content, sections: page!.content.sections.map((s) => (s.id === "hero1" ? { ...s, heading: "From v1" } : s)) }));
+    const again = await as((tx) => getPageTree(tx, subAccountId, id));
+    expect(again!.upgraded).toBe(false);
+    expect(findNode(again!.content.root, "hero1")!.props.heading).toBe("From v1");
+    expect(findNode(again!.content.root, "head1")!.responsive).toEqual({ mobile: { style: { fontSize: 20 } } });
+
+    await as((tx) => publishPage(tx, subAccountId, id));
+    const live = await withAnon(t.admin, (tx) => getPublishedPage(tx, subAccountId, slug));
+    expect(live!.content.version).toBe(2);
+    expect(findNode(live!.content.root!, "head1")).not.toBeNull();
+  });
+
+  it("keeps global sections in step inside a tree", async () => {
+    const make = () => as((tx) => createPage(tx, { agencyId, subAccountId, userId: owner }, { title: "G", content: { ...emptyPage(), sections: [{ ...blankSection("cta"), id: "cta1" } as StoredSection] } }));
+    const a = await make();
+    const b = await make();
+    const globalId = await as((tx) => createGlobalSection(tx, { agencyId, subAccountId, userId: owner }, a.id, "cta1", "Shared CTA"));
+    // Page b links the same global section, then is turned into a tree with the block inside a column.
+    const pb = await as((tx) => getPage(tx, subAccountId, b.id));
+    await as((tx) => savePageContent(tx, subAccountId, b.id, { ...pb!.content, sections: [{ ...pb!.content.sections[0]!, globalId }] }));
+    await as((tx) =>
+      changePageTree(tx, subAccountId, b.id, (r) => {
+        const section = createFromCatalog("section");
+        const block = r[0]!;
+        const withSection = insertNode(r.slice(1), { parentId: null, node: section }).root;
+        return insertNode(withSection, { parentId: section.children![0]!.children![0]!.id, node: block }).root;
+      }),
+    );
+    // Editing it on page a changes page b's copy, inside its column.
+    const pa = await as((tx) => getPage(tx, subAccountId, a.id));
+    await as((tx) => savePageContent(tx, subAccountId, a.id, { ...pa!.content, sections: pa!.content.sections.map((s) => ({ ...s, heading: "Synced" })) }, { editedGlobals: [globalId] }));
+    const tb = await as((tx) => getPageTree(tx, subAccountId, b.id));
+    const block = findNode(tb!.content.root, "cta1")!;
+    expect(block.props.heading).toBe("Synced");
+    expect(tb!.content.root[0]!.type).toBe("section");
+  });
+
+  it("refuses invalid trees with a message, and strangers can't read or save", async () => {
+    const { id } = await as((tx) => createPage(tx, { agencyId, subAccountId, userId: owner }, { title: "Bad", content: emptyPage() }));
+    await expect(as((tx) => savePageTree(tx, subAccountId, id, [{ id: "x", type: "heading", props: {} }]))).rejects.toThrow(/can't go at the top/);
+    expect(await as((tx) => getPageTree(tx, subAccountId, id), stranger)).toBeNull();
+    await expect(as((tx) => savePageTree(tx, subAccountId, id, []), stranger)).rejects.toThrow();
+  });
+});
