@@ -53,6 +53,7 @@ import { trackingTools } from "./tools-tracking";
 import { paymentGatewayTools } from "./tools-payment-gateway";
 import { projectTools } from "./tools-projects";
 import { pushTools } from "./tools-push";
+import { accountExtraTools } from "./tools-account-extras";
 import { prospectingTools } from "./tools-prospecting";
 import { settingsTools } from "./tools-settings";
 import { siteTools } from "./tools-sites";
@@ -143,6 +144,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   channelTools(tool, ctx);
   metaAdsTools(tool, ctx);
   pushTools(tool, ctx);
+  accountExtraTools(tool, ctx);
   aiBuildTools(tool, ctx);
   customPageTools(tool, ctx);
   platformAdminTools(tool, ctx);

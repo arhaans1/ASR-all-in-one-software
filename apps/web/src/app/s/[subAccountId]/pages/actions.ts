@@ -170,7 +170,7 @@ export async function createHtmlPageAction(subAccountId: string, _: ActionState,
   let pageId = "";
   const state = await runAction(async () => {
     const scope = await scopeFor(subAccountId);
-    const created = await asUser((tx) => createHtmlPage(tx, scope, { title: formText(form, "title") || "Website page", slug: formText(form, "slug") || undefined, html: String(form.get("html") ?? "") }));
+    const created = await asUser((tx) => createHtmlPage(tx, scope, { title: formText(form, "title") || "Website page", slug: formText(form, "slug") || undefined, html: String(form.get("html") ?? "").replace(/\r\n?/g, "\n") }));
     pageId = created.id;
   });
   if (state?.error) return state;

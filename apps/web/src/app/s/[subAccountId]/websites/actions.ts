@@ -9,6 +9,7 @@ import {
   deletePage,
   deleteWebsite,
   duplicatePage,
+  copyWebsiteToAccount,
   duplicateWebsite,
   moveToFolder,
   publishPage,
@@ -86,6 +87,29 @@ export async function duplicateWebsiteAction(subAccountId: string, websiteId: st
     return copy;
   });
 }
+
+/** A draft copy of a website in another client account of the agency (docs/FUNNELS.md "Websites"). */
+export async function copyWebsiteToAccountAction(
+  subAccountId: string,
+  websiteId: string,
+  targetSubAccountId: string,
+): Promise<DataResult<{ message: string; url: string }>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const copy = await asUser((tx) => copyWebsiteToAccount(tx, scope, websiteId, targetSubAccountId));
+    revalidatePath(base(targetSubAccountId));
+    const todo = copy.gaps.map((g) => WEBSITE_COPY_GAPS[g]);
+    const what = `${copy.pages} draft page${copy.pages === 1 ? "" : "s"}${copy.forms ? `, ${copy.forms} form${copy.forms === 1 ? "" : "s"}` : ""}`;
+    return { message: `Copied as "${copy.name}" (${what}).${todo.length ? ` To do there: ${todo.join("; ")}.` : ""}`, url: `${base(targetSubAccountId)}/${copy.id}` };
+  });
+}
+
+const WEBSITE_COPY_GAPS: Record<string, string> = {
+  calendar: "pick the booking calendars again",
+  product: "pick the products again",
+  outsideLinks: "menu links to pages outside the website were left out",
+  customCode: "page code was left out (custom code isn't allowed there)",
+};
 
 export async function unpublishWebsiteAction(subAccountId: string, websiteId: string): Promise<DataResult<null>> {
   return runDataAction(async () => {

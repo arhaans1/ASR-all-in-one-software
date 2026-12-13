@@ -193,6 +193,12 @@ If the account is connected to an AI app (see [MCP connector](/help/mcp-connecto
 - `create_meta_campaign`: build a campaign and create it in Meta, paused (or save a draft).
 - `launch_meta_campaign`: create a saved draft in Meta, or carry on after a failure.
 - `set_meta_campaign_active`: activate or pause a campaign (the AI should ask you first).
+- `delete_meta_campaign_draft`: delete a draft that was never created in Meta.
+- `list_linkable_meta_ad_accounts`, `link_meta_ad_account` and `unlink_meta_ad_account`: link or unlink ad accounts
+  (admins).
+- `list_meta_custom_conversions` and `update_meta_ad_account_settings`: choose what counts as a result and the
+  campaign name filter.
+- `set_meta_ad_identity`: the Page and Instagram account ads run as.
 - `list_meta_datasets`, `save_meta_dataset`, `send_meta_test_event`: datasets and test events.
 - `get_tracking` and `set_tracking`: the site's or a funnel's dataset, code and automatic events.
 

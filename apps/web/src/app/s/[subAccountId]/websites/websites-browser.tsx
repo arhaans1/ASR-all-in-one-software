@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyPlus, ExternalLink, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { CopyPlus, ExternalLink, Send, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
@@ -10,7 +10,7 @@ import { Badge, Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { aiBuildHref } from "@/lib/ai-builder-links";
-import { createSiteFolderAction, createWebsiteAction, deleteSiteFolderAction, deleteWebsiteAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction } from "./actions";
+import { copyWebsiteToAccountAction, createSiteFolderAction, createWebsiteAction, deleteSiteFolderAction, deleteWebsiteAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction } from "./actions";
 
 export type BrowserWebsite = {
   id: string;
@@ -59,7 +59,22 @@ export function WebsiteStatus({ w }: { w: { status: "draft" | "published"; unpub
   return <Badge tone="success">Live</Badge>;
 }
 
-export function WebsitesBrowser({ subAccountId, edit, websites, folders, domains }: { subAccountId: string; edit: boolean; websites: BrowserWebsite[]; folders: FolderRow[]; domains: { id: string; hostname: string }[] }) {
+export function WebsitesBrowser({
+  subAccountId,
+  edit,
+  websites,
+  folders,
+  domains,
+  copyTargets = [],
+}: {
+  subAccountId: string;
+  edit: boolean;
+  websites: BrowserWebsite[];
+  folders: FolderRow[];
+  domains: { id: string; hostname: string }[];
+  /** Other client accounts this person can copy a website to. */
+  copyTargets?: { id: string; name: string }[];
+}) {
   const base = `/s/${subAccountId}/websites`;
   const router = useRouter();
   const [view, setView] = useState<View>("all");
@@ -69,6 +84,7 @@ export function WebsitesBrowser({ subAccountId, edit, websites, folders, domains
   const [folderDialog, setFolderDialog] = useState<{ mode: "new" } | { mode: "rename"; folder: FolderRow } | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteFor, setDeleteFor] = useState<BrowserWebsite | null>(null);
+  const [copyFor, setCopyFor] = useState<BrowserWebsite | null>(null);
   const { busy, run } = useRun();
 
   useEffect(() => {
@@ -346,6 +362,11 @@ export function WebsitesBrowser({ subAccountId, edit, websites, folders, domains
                             >
                               <CopyPlus /> Duplicate
                             </DropdownItem>
+                            {copyTargets.length ? (
+                              <DropdownItem onSelect={() => setCopyFor(w)}>
+                                <Send /> Copy to another client account…
+                              </DropdownItem>
+                            ) : null}
                             <DropdownItem danger onSelect={() => setDeleteFor(w)}>
                               <Trash2 /> Delete
                             </DropdownItem>
@@ -360,6 +381,43 @@ export function WebsitesBrowser({ subAccountId, edit, websites, folders, domains
           </div>
         )}
       </section>
+
+      <Dialog
+        open={!!copyFor}
+        onOpenChange={(o) => !o && setCopyFor(null)}
+        title="Copy to another client account"
+        description="A draft copy of this website, with its pages, page folders, menu, footer and look, and the forms on its pages, in another account of your agency. Booking calendars and products belong to this account: pick them again there."
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const target = String(new FormData(e.currentTarget).get("target") ?? "");
+            const w = copyFor!;
+            if (!target) return;
+            run(() => copyWebsiteToAccountAction(subAccountId, w.id, target), (r: { message: string }) => r.message, () => setCopyFor(null));
+          }}
+        >
+          <div>
+            <Label htmlFor="site-copy-target">Client account</Label>
+            <Select id="site-copy-target" name="target" required defaultValue="">
+              <option value="" disabled>
+                Choose an account
+              </option>
+              {copyTargets.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex justify-end">
+            <Button type="submit" disabled={busy}>
+              Copy website
+            </Button>
+          </div>
+        </form>
+      </Dialog>
 
       <Dialog open={!!folderDialog} onOpenChange={(o) => !o && setFolderDialog(null)} title={folderDialog?.mode === "rename" ? "Rename folder" : "New folder"}>
         <form

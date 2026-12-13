@@ -5,7 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   addPagesToWebsite,
+  copyWebsiteToAccount,
   createAgency,
+  createCalendar,
+  createForm,
   createFolder,
   createSubAccount,
   createWebsite,
@@ -153,6 +156,53 @@ describe("duplicate website", () => {
     expect(orig.status).toBe("published");
     // Copying again picks the next free name.
     expect((await as((tx) => duplicateWebsite(tx, scope(), site))).name).toBe("Dup site (copy 2)");
+  });
+});
+
+describe("copy website to another client account", () => {
+  it("copies pages, forms, folders and menu into the other account; calendars, products and outside links are cleared", async () => {
+    const other = await as((tx) => createSubAccount(tx, { agencyId, name: "Other clinic" }));
+    const formId = await as((tx) => createForm(tx, scope(), "Cp enquiry", { fields: [] as never, settings: { redirectUrl: `/p/${sub}/cp-about` } as never }));
+    const calId = await as((tx) => createCalendar(tx, scope(), "Cp calls"));
+    const [prod] = await t.admin.insert(products).values({ agencyId, subAccountId: sub, name: "Cp course", amount: 100 }).returning({ id: products.id });
+    const content = (extra: object) =>
+      JSON.stringify({ sections: [{ type: "form", props: { formId, calendarId: calId, productId: prod!.id, href: `/p/${sub}/cp-about?x=1` } }], ...extra });
+    const ins = async (slug: string, json: string, subId = sub) => {
+      const [r] = await t.admin.execute<{ id: string }>(sql`insert into pages (agency_id, sub_account_id, title, slug, content) values (${agencyId}, ${subId}, ${slug}, ${slug}, ${json}::jsonb) returning id`);
+      return r!.id;
+    };
+    const home = await ins("cp-home", content({ headCode: "<script>1</script>" }));
+    const about = await ins("cp-about", content({}));
+    const outside = await page("cp-outside");
+    await ins("cp-home", '{"sections": []}', other); // taken there: the copy gets "-2"
+    const site = await as((tx) => createWebsite(tx, scope(), { name: "Cp site", theme: { primaryColor: "#445566" } }));
+    await as((tx) => addPagesToWebsite(tx, sub, site, [home, about], { inMenu: true }));
+    const folder = await as((tx) => createFolder(tx, scope(), { kind: "page", name: "Info", websiteId: site }));
+    await as((tx) => moveToFolder(tx, sub, "page", [about], folder));
+    const w0 = (await as((tx) => getWebsite(tx, sub, site)))!;
+    await as((tx) => updateWebsite(tx, sub, site, { nav: { items: [...w0.nav.items, { label: "Elsewhere", pageId: outside }], cta: null }, footer: { text: "x", links: [{ label: "Out", pageId: outside }] } }));
+
+    await expect(as((tx) => copyWebsiteToAccount(tx, scope(), site, sub))).rejects.toThrow(/another client account/);
+    const copy = await as((tx) => copyWebsiteToAccount(tx, scope(), site, other));
+    expect(copy).toMatchObject({ name: "Cp site", pages: 2, forms: 1 });
+    expect(copy.gaps.sort()).toEqual(["calendar", "customCode", "outsideLinks", "product"]);
+    const w = (await as((tx) => getWebsite(tx, other, copy.id)))!;
+    expect(w).toMatchObject({ status: "draft", theme: { primaryColor: "#445566" } });
+    const bySlug = new Map(w.pages.map((p) => [p.slug, p]));
+    expect([...bySlug.keys()].sort()).toEqual(["cp-about", "cp-home-2"]);
+    expect(w.homePageId).toBe(bySlug.get("cp-home-2")!.id);
+    expect(w.nav.items.map((i) => i.pageId)).toEqual([bySlug.get("cp-home-2")!.id, bySlug.get("cp-about")!.id]);
+    expect(w.footer.links).toEqual([]);
+    expect(w.folders).toEqual([expect.objectContaining({ name: "Info", count: 1 })]);
+
+    const [f] = await t.admin.execute<{ id: string; settings: { redirectUrl: string } }>(sql`select id, settings from forms where sub_account_id = ${other} and name = 'Cp enquiry'`);
+    const rows = await t.admin.execute<{ slug: string; content: { headCode?: string; sections: { props: Record<string, string> }[] } }>(sql`select slug, content from pages where website_id = ${copy.id}`);
+    const homeCopy = rows.find((r) => r.slug === "cp-home-2")!;
+    expect(homeCopy.content.headCode).toBeUndefined(); // custom code needs funnels.custom_code there (superadmins only)
+    expect(homeCopy.content.sections[0]!.props).toEqual({ formId: f!.id, calendarId: "", productId: "", href: `/p/${other}/cp-about?x=1` });
+    expect(f!.settings.redirectUrl).toBe(`/p/${other}/cp-about`);
+    // The original account is untouched.
+    expect((await as((tx) => getWebsite(tx, sub, site)))!.pages.map((p) => p.id).sort()).toEqual([home, about].sort());
   });
 });
 

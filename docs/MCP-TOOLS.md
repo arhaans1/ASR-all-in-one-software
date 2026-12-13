@@ -775,6 +775,9 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 - `send_review_request`: asks one contact now by `email`, `whatsapp_qr` or `whatsapp` (once every 7 days); the message
   lands in their conversation. Returns the request id and the delivery status.
 - `set_review_shown`: shows (`true`) or hides a review in the widget; only reviews with `public_ok`.
+- `send_review_requests`: asks up to 200 contacts at once (`contact_ids`, `channel`), like "Ask for a review" on the
+  contacts list. Contacts asked in the last 7 days, without an email or phone, or outside WhatsApp's 24-hour window are
+  skipped; returns how many were `sent`, `failed` and `skipped`.
 
 ## Appointments, deals, team invitations, webinars and course structure
 
@@ -1035,6 +1038,82 @@ at `/account/notifications`.
 | `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
 | `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |
 
+## My profile, alerts and connections
+
+Your own pages under My profile (`/account`), as you (only your own rows). Connecting a calendar, Zoom or an AI app
+needs the browser, and your password and two-step sign-in are changed in the app.
+
+| Tool | What it does |
+|---|---|
+| `get_my_profile` | Your name, sign-in email, phone, time zone and `theme`. Read-only. |
+| `update_my_profile` | Any of `full_name`, `phone`, `time_zone` (IANA, e.g. `Asia/Kolkata`; `""` clears phone or time zone). Only what's passed changes. |
+| `set_my_theme` | `light`, `dark` or `system`; follows you to every device. |
+| `list_my_connections` | Your calendar (direct Google / Outlook, or Google through Composio) with account and error, Zoom, and the AI apps connected to your sign-in (`id`, name, last used). Read-only. |
+| `disconnect_my_calendar` | `which`: `google_or_outlook` (default) or `google_via_composio`. Refused when that one isn't connected. Ask first. |
+| `disconnect_my_zoom` | Disconnects your Zoom. Ask first. |
+| `disconnect_my_ai_app` | Disconnects an AI app (`app_id` from `list_my_connections`); it loses access at once. Ask first. |
+| `list_my_alerts` | Your unread alerts in a client account (the banners at the top of every page). Read-only. |
+| `dismiss_my_alert` | Marks one alert read (`alert_id`). |
+
+## Account settings: GST and AI
+
+| Tool | What it does |
+|---|---|
+| `get_tax_profile` | Settings → GST: `gstin`, `legalName`, `address`, `hsnSac`, `gstRate`, `invoicePrefix`, `emailBuyers`, `complete` and the next invoice number. Read-only. |
+| `update_tax_profile` | Any of those fields; only what's passed changes (null clears GSTIN, legal name, address or HSN/SAC). A GSTIN needs the legal name and address; the prefix is 1 to 3 letters or numbers. |
+| `get_ai_settings` | Settings → AI (admins): providers with the account's own key (provider, model, when saved), the agency's AI, which one is used now, each provider's models, and the AI app connection links (name, owner, last used). Never a key or a link. Read-only. |
+| `set_ai_model` | Changes the model used with a saved key (`provider`, `model`). Keys are pasted in the app. |
+| `delete_ai_key` | Removes the account's key for a `provider`. Ask first. |
+| `revoke_ai_connection_link` | Turns off an AI app connection link (`link_id`). New links are made in the app. Ask first. |
+
+## Client onboarding form and project templates
+
+The client's own side (Client onboarding turned on for the person) and the agency team's side (Projects, never the
+client side), with the same checks as the app.
+
+| Tool | What it does |
+|---|---|
+| `get_onboarding_form` | Every section that applies with its questions (`key`, label, kind, options or table columns, required) and the current answers, status, completion and uploaded files (with ids). Logins and secret keys are listed without a value. Read-only. |
+| `save_onboarding_answers` | Saves answers in one section (`section_key`, `answers` by question key); only the questions passed change. GST details also go to the GST profile when they can. Steps the answers complete are ticked. Logins are entered in the app. |
+| `submit_onboarding_form` | Marks the form done (answers can still change). Ask first. |
+| `remove_onboarding_file` | Takes a file back out (`file_id`); it's archived in the Library. |
+| `set_onboarding_step` | Ticks or unticks one of the client's own onboarding steps (`task_id` from `get_project`). |
+| `apply_intake_gst_details` | Team: copies the client's GST details from the form into the GST profile. |
+| `connect_intake_razorpay` | Team: connects Razorpay with the keys the client shared (checked with Razorpay first; the shared secret is then removed and never shown). Ask first. |
+| `send_onboarding_form_link` | Team: emails one of the client's own people (`user_id`) a one-time sign-in link to the form. Ask first. |
+| `apply_project_template` | Team: adds a funnel type's phases and tasks to a project (`template`); `replace: true` deletes the current ones first. |
+
+## Meta Ads settings
+
+Meta Ads → Settings (admins with Meta Ads) and deleting drafts (the "Create and activate Meta ad campaigns"
+permission). Connecting Meta itself (Facebook Login or a token) stays in the app.
+
+| Tool | What it does |
+|---|---|
+| `list_linkable_meta_ad_accounts` | Ad accounts the account's own connection (`source: client`) or, for agency members, the agency's (`source: agency`) can see, with `linked`. Read-only. |
+| `link_meta_ad_account` | Links one more (`ad_account_id`, `source`); the connection must see it. |
+| `unlink_meta_ad_account` | Unlinks one (`ad_account_id`); nothing changes in Meta. Ask first. |
+| `list_meta_custom_conversions` | A linked ad account's custom conversions, each with its `resultEvent` (`cc:<id>`). Read-only. |
+| `update_meta_ad_account_settings` | What counts as a result: `result_type` (`auto`, `purchase`, `schedule`), `result_events` (`standard`, `cc:<id>`), `campaign_filter`. Only what's passed changes. |
+| `set_meta_ad_identity` | The Page (`page_id`) and optional Instagram account (`instagram_user_id`) ads run as; checked against the ad account's own Pages. |
+| `delete_meta_campaign_draft` | Deletes a launcher campaign that was never created in Meta (`launch_id`). Ask first. |
+
+## Project Studio documents
+
+Documents in Project Studio (Project Studio turned on for the person; the database checks each permission).
+
+| Tool | What it does |
+|---|---|
+| `list_studio_documents` | Documents, newest first, with status and whether one is approved. Read-only. |
+| `get_studio_document` | Title and text, the current review (status, message, the copy under review) with comments, guest review links (never the link itself) and saved versions. Read-only. |
+| `create_studio_document` | A draft with `title` and optional `text` (a blank line starts a paragraph; a line that's only an image link becomes an image). |
+| `update_studio_document` | New `title` and/or `text`; only what's passed changes. The earlier text is kept as a version. |
+| `restore_studio_version` | Brings back a `version`; the current text is kept too. |
+| `comment_on_studio_review` | A general comment on a document in review. |
+| `edit_studio_review_copy` | Replaces the copy under review (`text`). |
+| `create_studio_review_link` | A 14-day guest link to review without signing in (links with a password are made in the app). |
+| `revoke_studio_review_link` | Turns off a guest link (`link_id`). |
+
 ## Build with AI (docs/AI-BUILDER.md)
 
 The app's Build with AI chat builds funnels, websites and pages with the same tools listed in this file, so an outside AI
@@ -1091,6 +1170,7 @@ opt-ins, opt-in rate, sales and revenue.
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
 | `delete_website` | Deletes the site; its pages stay (in no website). Ask first. |
 | `duplicate_website` | A draft copy: "<name> (copy)" (or `name`) with a draft copy of each page ("<address>-copy"), its page folders, and its menu, footer and look pointing at the copies. No domain, not published; up to 100 pages. Returns `id`, `name`, `pages`, `url`. |
+| `copy_website_to_account` | `website_id`, `target_sub_account_id` (another client account of the same agency; admin of both, Pages & websites on there): a draft copy there with its pages (same addresses where free), page folders, menu, footer, look and the forms its pages show. Booking calendars and products are cleared, menu links to pages outside the site left out, and page code left out without the custom code permission there; `gaps` lists them. Returns `id`, `name`, `pages`, `forms`, `gaps`, `url`. |
 | `create_page_in_website` | A new blank draft page (brand kit colour and font) in a website: `title`, optional `slug`, `folder_id`, `in_menu` (default true), `menu_parent_id` (a sub-item). |
 | `update_page_settings` | A page's quick settings (the gear on a website's page rows): `title`, `slug` (the old address 308-redirects; funnel steps use `update_funnel_step_settings`), `seo_title`, `seo_description`, `seo_image`, `noindex`, `head_code` / `body_code` (custom code permission). Returns what changed. |
 | `get_website_stats` | Views and unique visitors of a website's pages over `days` (default 30): totals, per day and per page. |
@@ -1119,7 +1199,7 @@ block).
 | `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
 | `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections. Read-only. |
 | `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), or a global section made from the builder's own parts (`global_id`, a linked copy), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
-| `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). |
+| `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). `detach: true` makes a copy of a global section (a node with a `globalId`, shown in `get_page_tree`'s outline) the page's own, like Detach in the builder. |
 | `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
 | `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
 | `remove_node` | Removes a node and everything inside it. |

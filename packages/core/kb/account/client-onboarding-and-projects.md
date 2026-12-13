@@ -184,8 +184,13 @@ The agency's own **Projects** page lists every client's project with a table, bo
 - `set_project_status`: change the status.
 - `edit_project_board`: add, edit, tick, move and assign tasks and phases.
 - `save_project_notes`: replace the team notes and links.
-
-No AI tool emails the form link to the client.
+- `apply_project_template`: add a funnel type's phases and tasks to a project (or replace them).
+- `apply_intake_gst_details` and `connect_intake_razorpay`: use the GST details or Razorpay keys the client shared.
+- `send_onboarding_form_link`: email one of the client's own people a sign-in link to the form (the AI should ask
+  first).
+- For the client: `get_onboarding_form` shows the questions and answers, `save_onboarding_answers` fills a section,
+  `submit_onboarding_form` marks it done, `remove_onboarding_file` takes a file out and `set_onboarding_step` ticks a
+  step. Logins, secret keys and file uploads are added in the app.
 
 ## Troubleshooting
 
