@@ -4,6 +4,7 @@ import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";
 import { PortalShell } from "../_ui/shell";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Leaderboard", robots: { index: false } };
@@ -17,7 +18,8 @@ const PERIODS = [
 /** Leaderboard tab: your level and progress, the top members for a period, and members per level. */
 export default async function Leaderboard({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ p?: string }> }) {
   const { subAccountId: sub } = await params;
-  const portal = await requirePortal(sub);
+  const base = await portalBase(sub);
+  const portal = await requirePortal(sub, "/leaderboard");
   const period = leaderboardPeriod((await searchParams).p);
   const board = await portalTx((tx) => studentLeaderboard(tx, sub, portal.contactId, period));
   const { color, home } = portal;
@@ -51,7 +53,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
               {PERIODS.map((x) => (
                 <Link
                   key={x.key}
-                  href={`/learn/${sub}/leaderboard?p=${x.key}`}
+                  href={`${base}/leaderboard?p=${x.key}`}
                   aria-current={x.key === period ? "page" : undefined}
                   className={`rounded-full px-3 py-1 whitespace-nowrap ${x.key === period ? "bg-white font-semibold shadow-sm" : "text-black/60"}`}
                 >

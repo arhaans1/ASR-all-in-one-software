@@ -13,7 +13,7 @@ export const metadata = { title: "Checkout", robots: { index: false } };
  */
 export default async function PortalBuy({ params, searchParams }: { params: Promise<{ subAccountId: string; productId: string }>; searchParams: Promise<{ from?: string | string[] }> }) {
   const { subAccountId: sub, productId } = await params;
-  const { home } = await requirePortal(sub);
+  const { home } = await requirePortal(sub, `/buy/${productId}`);
   if (!/^[0-9a-f-]{36}$/i.test(productId)) notFound();
   const p = await portalTx((tx) => getPublicProduct(tx, productId));
   if (!p || p.subAccountId !== sub) notFound();

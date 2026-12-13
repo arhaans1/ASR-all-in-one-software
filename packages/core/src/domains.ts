@@ -51,6 +51,7 @@ export async function listDomains(tx: UserTx, subAccountId: string) {
       checkedAt: domains.checkedAt,
       homePageId: domains.homePageId,
       homePageTitle: pages.title,
+      purpose: domains.purpose,
     })
     .from(domains)
     .leftJoin(pages, eq(pages.id, domains.homePageId))
@@ -58,18 +59,26 @@ export async function listDomains(tx: UserTx, subAccountId: string) {
     .orderBy(asc(domains.hostname));
 }
 
+/** What a domain serves: the account's pages and websites, or its member portal (docs/COURSES.md "Portal domain"). */
+export type DomainPurpose = "site" | "portal";
+
 function rethrow(error: unknown): never {
-  if (isUniqueViolation(error)) throw new UserFacingError("That domain is already connected to an account.");
+  if (isUniqueViolation(error)) {
+    const e = error as { constraint_name?: string; message?: string; cause?: { constraint_name?: string; message?: string } };
+    const name = e?.cause?.constraint_name ?? e?.constraint_name ?? String(e?.cause?.message ?? e?.message ?? "");
+    if (name.includes("domains_one_portal_idx")) throw new UserFacingError("This account already has a portal domain. Remove it first to use another one.");
+    throw new UserFacingError("That domain is already connected to an account.");
+  }
   if (isPermissionDenied(error)) throw new UserFacingError("Only admins can manage domains.");
   throw error;
 }
 
-export async function addDomain(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: string, homePageId?: string | null) {
+export async function addDomain(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: string, homePageId?: string | null, purpose: DomainPurpose = "site") {
   const hostname = normalizeHostname(input);
   try {
     const [row] = await tx
       .insert(domains)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, hostname, homePageId: homePageId || null })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, hostname, homePageId: purpose === "portal" ? null : homePageId || null, purpose })
       .returning({ id: domains.id, hostname: domains.hostname });
     return row!;
   } catch (error) {
@@ -108,11 +117,11 @@ export async function removeDomain(tx: UserTx, subAccountId: string, domainId: s
   return row ?? null;
 }
 
-/** For visitors: run with withAnon(). */
-export async function resolveDomain(tx: UserTx, hostname: string): Promise<{ subAccountId: string; homeSlug: string | null } | null> {
-  const rows = await tx.execute<{ sub_account_id: string; home_slug: string | null }>(sql`select * from app.resolve_domain(${hostname})`);
+/** For visitors: run with withAnon(). `purpose` "portal": the domain serves the account's member portal. */
+export async function resolveDomain(tx: UserTx, hostname: string): Promise<{ subAccountId: string; homeSlug: string | null; purpose: DomainPurpose } | null> {
+  const rows = await tx.execute<{ sub_account_id: string; home_slug: string | null; purpose: string | null }>(sql`select * from app.resolve_domain(${hostname})`);
   const r = rows[0];
-  return r ? { subAccountId: r.sub_account_id, homeSlug: r.home_slug } : null;
+  return r ? { subAccountId: r.sub_account_id, homeSlug: r.home_slug, purpose: r.purpose === "portal" ? "portal" : "site" } : null;
 }
 
 /** For visitors (withAnon): 'html' for a published website page, 'sections' for a built page, null when nothing is live there. */

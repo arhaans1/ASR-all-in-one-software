@@ -45,11 +45,12 @@ vi.mock("@asr/core", async (importOriginal) => {
     unblockMember: async (_tx: unknown, contact: string) => (calls.push(["unblock", contact]), true),
     rescheduleTeamPost: async (_tx: unknown, _sub: string, id: string, at: string) => (calls.push(["reschedule", id, at]), new Date("2026-12-22T04:30:00Z")),
     postScheduledNow: async (_tx: unknown, _scope: unknown, id: string) => (calls.push(["postNow", id]), "post-9"),
-    removePostImage: async (_tx: unknown, _sub: string, id: string) => (calls.push(["removeImage", id]), id === "p" ? `https://x.supabase.co/storage/v1/object/public/media/${SUB}/community/a.webp` : null),
-    removeCommunityImage: async (url: string, sub: string) => (calls.push(["removeFile", url, sub]), true),
+    removePostImage: async (_tx: unknown, _sub: string, id: string) => (calls.push(["removePostImage", id]), id === "p" ? `https://x.supabase.co/storage/v1/object/public/media/${SUB}/community/a.webp` : null),
     announcePost: async (_tx: unknown, _sub: string, id: string, origin: string) => (calls.push(["announce", id, origin]), 12),
     addContactsToGroup: async (_tx: unknown, scope: unknown, community: string, ids: string[]) => (calls.push(["toGroup", scope, community, ids]), ids.length),
     giveCourseToContacts: async (_tx: unknown, scope: unknown, course: string, ids: string[]) => (calls.push(["giveCourse", scope, course, ids]), ids.length),
+    updatePost: async (_tx: unknown, _sub: string, id: string, input: { imageUrl?: string | null }) => (calls.push(["updatePost", id, input]), input.imageUrl !== undefined ? "https://x.supabase.co/storage/v1/object/public/media/old.png" : null),
+    removeCommunityImage: async (url: string | null) => void calls.push(["removeImage", url]),
     listBlockedMembers: async () => [{ contactId: "c1", name: "Asha Rao", email: "asha@x.test", blockedAt: new Date("2026-12-13T05:00:00Z"), blockedBy: "Owner" }],
   };
 });
@@ -163,9 +164,9 @@ describe("MCP community tools", () => {
     expect(calls).toEqual([
       ["reschedule", "s", "2026-12-22T10:00"],
       ["postNow", "s"],
-      ["removeImage", "p"],
-      ["removeFile", `https://x.supabase.co/storage/v1/object/public/media/${SUB}/community/a.webp`, SUB],
-      ["removeImage", "q"],
+      ["removePostImage", "p"],
+      ["removeImage", `https://x.supabase.co/storage/v1/object/public/media/${SUB}/community/a.webp`],
+      ["removePostImage", "q"],
     ]);
   });
 
@@ -179,5 +180,18 @@ describe("MCP community tools", () => {
       ["toGroup", { agencyId: "a", subAccountId: SUB }, COM, ["c1", "c2"]],
       ["giveCourse", { agencyId: "a", subAccountId: SUB }, "k", ["c1"]],
     ]);
+  });
+
+  it("edits a post: text, image and channel by name, removing a replaced image", async () => {
+    await setup()("update_community_post")({ post_id: "p", body: "Updated", channel: "announcements" });
+    expect(calls[0]).toEqual(["updatePost", "p", { title: undefined, body: "Updated", imageUrl: undefined, channelId: CH }]);
+    expect(calls[1]).toEqual(["removeImage", null]);
+    calls.length = 0;
+    const out = (await setup()("update_community_post")({ post_id: "p", image_url: "" })) as { post: { id: string; communityId: string }; url: string };
+    expect(calls[1]).toEqual(["removeImage", "https://x.supabase.co/storage/v1/object/public/media/old.png"]);
+    expect(out.post).toMatchObject({ id: "p", communityId: COM });
+    expect(out.url).toBe(`https://crm.example.test/s/${SUB}/learning/community/${COM}`);
+    await expect(setup()("update_community_post")({ post_id: "p", channel: "Nope" })).rejects.toThrow(/No channel "Nope"/);
+    await expect(setup()("update_community_post")({ post_id: "x", body: "Hi" })).rejects.toThrow(/No post/);
   });
 });

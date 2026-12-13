@@ -1,10 +1,11 @@
 import "server-only";
-import { ensurePortalCommunity, portalBrand, portalLook, PREVIEW_NEW_MEMBER, studentChatUnread, studentHome, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
+import { ensurePortalCommunity, portalBrand, portalLook, PREVIEW_NEW_MEMBER, safePortalNext, studentChatUnread, studentHome, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { getDatabase, withService } from "@asr/db";
 import { portalTx, portalViewer } from "@/lib/learn";
 import { brandColor } from "./shell";
+import { portalBase, portalHome } from "@/lib/portal-base";
 
 /** The portal's look, plus the names the older brand read used (businessName, primaryColor). */
 export type PortalBrandLook = PortalLook & { businessName: string; primaryColor: string | null };
@@ -67,12 +68,16 @@ export const portalFor = cache(async function portalFor(sub: string, contactId: 
   return { contactId, preview, home, space: data.space, color: brandColor(home) };
 });
 
-/** Like portalFor, for pages that need a signed-in member: otherwise back to the sign-in page. */
-export async function requirePortal(sub: string): Promise<Portal> {
+/**
+ * Like portalFor, for pages that need a signed-in member: otherwise back to the sign-in page. `next` (the page's own
+ * path inside the portal, docs/COURSES.md "Share links") brings them back to it after they sign in.
+ */
+export async function requirePortal(sub: string, next?: string): Promise<Portal> {
   if (!/^[0-9a-f-]{36}$/i.test(sub)) notFound();
   const viewer = await portalViewer(sub);
   const portal = viewer ? await portalFor(sub, viewer.contactId, viewer.preview) : null;
-  if (!portal) redirect(`/learn/${sub}`);
+  const back = safePortalNext(next);
+  if (!portal) redirect(portalHome(await portalBase(sub), back ? `?next=${encodeURIComponent(back)}` : ""));
   return portal;
 }
 

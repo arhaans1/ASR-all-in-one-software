@@ -35,6 +35,10 @@ Each part of Settings has its own save button (**Save details**, **Save joining*
 
 Give the main community or any group a **Banner image** in **Settings** → **Details**: click **Upload** to add one from your device (it's saved in your Library too), **Add from Library** to pick one, or paste an https:// link. Click **Save details**. Members see it across the top of the community or group in the member portal. A wide image of about 1600 × 400 pixels works best; the sides may be trimmed on phones. Clear the link and save to remove it.
 
+### Icon
+
+Under the banner, **Icon** sets a small square image for the community or group (upload, pick from your Library, or paste an https:// link, then **Save details**). Members see it beside the group's name and in their list of groups. About 280 × 280 pixels works best.
+
 Each space has the tabs **Feed**, **Events**, **Members** and (for admins) **Settings**. On wide screens, Settings lists its sections (Details, Joining, Posts, Who gets access, Channels and so on) on the left; click one to jump to it.
 
 ## Post to members (Feed)
@@ -59,7 +63,7 @@ Open **Add a poll** under the post box and type 2 to 6 **Poll answers**, one per
 
 ### Channels
 
-Under **Settings**, **Channels** lets you **Add channel**, rename one, or tick **Team only** (only your team starts posts; members can still comment and like). Deleting a channel moves its posts to the general feed.
+Under **Settings**, **Channels** lets you **Add channel**, rename one, or tick **Team only** (only your team starts posts; members can still comment and like). Type or paste one emoji in the small box before a channel's name (for example 📣 or 🏆) and click **Save**: members see it in place of the # sign. Leave the box empty for #. Deleting a channel moves its posts to the general feed.
 
 ## Post approval
 

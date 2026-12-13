@@ -6,6 +6,7 @@ import { fromPrice } from "../_ui/locked";
 import { PaidBanner, PortalShell } from "../_ui/shell";
 import { DraftBadge } from "../_ui/draft-badge";
 import { portalTx } from "@/lib/learn";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Learning", robots: { index: false } };
@@ -13,7 +14,8 @@ export const metadata = { title: "Learning", robots: { index: false } };
 /** Learning tab: every course as a thumbnail. Bought ones open; the rest show a lock and the price. */
 export default async function Learning({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ paid?: string }> }) {
   const { subAccountId: sub } = await params;
-  const { space, color, home, contactId } = await requirePortal(sub);
+  const base = await portalBase(sub);
+  const { space, color, home, contactId } = await requirePortal(sub, "/learning");
   const sp = await searchParams;
   const [bundles, levels] = await portalTx(async (tx) => [await studentBundles(tx, sub), await studentLevelUnlocks(tx, sub, contactId)] as const);
   const mine = space.courses.filter((c) => c.access).length;
@@ -49,7 +51,7 @@ export default async function Learning({ params, searchParams }: { params: Promi
             const bundle = bundles[c.id]?.length ?? 0;
             const cta = !c.access ? null : bundle ? "Open bundle" : pct === 100 ? "Review" : pct > 0 ? "Continue" : "Start";
             return (
-              <Link key={c.id} href={`/learn/${sub}/c/${c.id}`} className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:-translate-y-0.5 hover:shadow-md">
+              <Link key={c.id} href={`${base}/c/${c.id}`} className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:-translate-y-0.5 hover:shadow-md">
                 <div
                   className="relative aspect-video bg-cover bg-center"
                   style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}40, ${color}10)` }}

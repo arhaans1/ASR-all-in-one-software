@@ -293,6 +293,8 @@ Show your published pages on your own domain, such as offers.yourclinic.com.
 
 Statuses: **Waiting for DNS**, **Connected** or **Problem**. **Remove** disconnects a domain (pages on it stop opening there).
 
+A domain marked **Member portal** opens your courses and community instead of pages. It's set up under **Courses & Community → Domain** (see [Courses](/help/courses)).
+
 ### Redirects and SEO
 
 Click **Redirects & SEO** on a domain:

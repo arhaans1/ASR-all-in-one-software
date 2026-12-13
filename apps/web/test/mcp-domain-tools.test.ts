@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // registering for HTTPS outside the transaction, the funnel's first page as home, SSL from an HTTPS probe, admin-only.
 vi.mock("server-only", () => ({}));
 const calls: unknown[][] = [];
-type D = { id: string; hostname: string; status: string; statusDetail: string | null; verification: unknown; checkedAt: Date | null; homePageId: string | null; homePageTitle: string | null };
+type D = { id: string; hostname: string; status: string; statusDetail: string | null; verification: unknown; checkedAt: Date | null; homePageId: string | null; homePageTitle: string | null; purpose: string };
 let domains: D[] = [];
 let robots: string | null = null;
 let site: { notFoundPageId: string | null; faviconUrl: string | null } = { notFoundPageId: null, faviconUrl: null };
@@ -17,9 +17,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     ...real,
     vercelDomainsConfigured: () => true,
     listDomains: async () => domains,
-    addDomain: async (_tx: unknown, _scope: unknown, host: string, home: string | null) => {
-      calls.push(["add", host, home]);
-      domains.push({ id: "d1", hostname: host, status: "pending", statusDetail: null, verification: [], checkedAt: null, homePageId: home, homePageTitle: null });
+    addDomain: async (_tx: unknown, _scope: unknown, host: string, home: string | null, purpose = "site") => {
+      calls.push(["add", host, home, ...(purpose === "site" ? [] : [purpose])]);
+      domains.push({ id: "d1", hostname: host, status: "pending", statusDetail: null, verification: [], checkedAt: null, homePageId: home, homePageTitle: null, purpose });
       return { id: "d1", hostname: host };
     },
     addDomainToVercel: async (host: string) => (calls.push(["vercel_add", host]), vercel),
@@ -134,6 +134,19 @@ describe("MCP domain tools", () => {
     expect(await attach({ domain_id: "d1", home_page_id: null })).toMatchObject({ homePageId: null });
     await expect(attach({ domain_id: "d1" })).rejects.toThrow("Pass home_page_id");
     await expect(attach({ domain_id: "d1", home_page_id: FUNNEL })).rejects.toThrow("No page with that id");
+  });
+
+  it("adds the member portal's domain (purpose portal) for an admin with Courses, without Pages & websites", async () => {
+    const add = setup("admin", ["courses"])("add_domain");
+    const out = (await add({ hostname: "learn.example.com", purpose: "portal" })) as Record<string, unknown>;
+    expect(calls[0]).toEqual(["add", "learn.example.com", null, "portal"]);
+    expect(out).toMatchObject({ created: true, purpose: "portal", url: "https://learn.example.com/" });
+    expect(out).not.toHaveProperty("homePageId");
+    await expect(add({ hostname: "learn2.example.com", purpose: "portal", home_page_id: PAGE })).rejects.toThrow("leave out home_page_id");
+    await expect(add({ hostname: "learn.example.com" })).rejects.toThrow("Pages & websites isn't turned on");
+    await expect(setup("admin")("add_domain")({ hostname: "learn.example.com" })).rejects.toThrow("already connected here as a portal domain");
+    expect(await setup("admin", ["community"])("list_domains")({})).toMatchObject([{ hostname: "learn.example.com", purpose: "portal" }]);
+    await expect(setup("user", ["courses"])("add_domain")({ hostname: "x.example.com", purpose: "portal" })).rejects.toThrow("Only admins can manage domains.");
   });
 
   it("is admin-only with Pages & websites; bad hostnames are refused before anything is saved", async () => {

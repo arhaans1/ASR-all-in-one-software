@@ -5,6 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { previewStudent } from "@/lib/learn";
 import { brandFor } from "./_ui/load";
 import { exitPreviewAction } from "./actions";
+import { portalBase } from "@/lib/portal-base";
 
 /**
  * The student portal installs as its own app that opens on this client's course page. Its tab and icon are the
@@ -21,7 +22,7 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
   return {
     title: name ? { default: name, template: `%s · ${name}` } : { default: "Courses", template: "%s" },
     description,
-    manifest: `/learn/${subAccountId}/app.webmanifest`,
+    manifest: `${await portalBase(subAccountId)}/app.webmanifest`,
     icons: icon ? { icon, apple: icon } : { icon: "/learn-192.png", apple: "/learn-apple-touch-icon.png" },
     appleWebApp: { capable: true, title: name ?? "Courses", statusBarStyle: "default" },
     // Link previews: the business's own name and image, never the platform's.
