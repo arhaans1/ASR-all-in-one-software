@@ -293,7 +293,8 @@ export function WebsitePages({
                         onPublish={() => run(() => publishWebsitePageAction(subAccountId, websiteId, p.id), `"${p.title}" is live.`)}
                         onDuplicate={() => run(() => duplicateWebsitePageAction(subAccountId, websiteId, p.id, p.folderId), (c: { slug: string }) => `Duplicated as /${c.slug} (a draft).`)}
                         onMove={(f) => moveTo(p.id, f)}
-                        onRemove={() => setDeleteFor(p)}
+                        onRemove={() => run(() => removeWebsitePageAction(subAccountId, websiteId, p.id, false), `"${p.title}" taken out of the website. The page is kept.`)}
+                        onDelete={() => setDeleteFor(p)}
                       />
                     </td>
                     <td className="px-2 py-2">
@@ -316,13 +317,10 @@ export function WebsitePages({
         {settingsFor ? <PageSettingsForm key={settingsFor.id} subAccountId={subAccountId} websiteId={websiteId} page={settingsFor} canCode={canCode} onSaved={() => setSettingsFor(null)} /> : null}
       </Sheet>
 
-      <Dialog open={!!deleteFor} onOpenChange={(o) => !o && setDeleteFor(null)} title={`Remove "${deleteFor?.title ?? ""}"?`} description="Take it out of this website (it leaves the menu, and keeps its address), or delete the page for good (its address stops working).">
+      <Dialog open={!!deleteFor} onOpenChange={(o) => !o && setDeleteFor(null)} title={`Delete "${deleteFor?.title ?? ""}"?`} description="The page is deleted for good and its address stops working. To keep the page and only take it out of this website, use Remove from website instead.">
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={() => setDeleteFor(null)}>
             Cancel
-          </Button>
-          <Button variant="secondary" disabled={busy} onClick={() => run(() => removeWebsitePageAction(subAccountId, websiteId, deleteFor!.id, false), "Taken out of the website. The page is kept.", () => setDeleteFor(null))}>
-            <Unlink /> Remove from website
           </Button>
           <Button variant="danger" disabled={busy || !!deleteFor?.funnelId} title={deleteFor?.funnelId ? "This page is a funnel step: remove it from the funnel first." : undefined} onClick={() => run(() => removeWebsitePageAction(subAccountId, websiteId, deleteFor!.id, true), "Page deleted.", () => setDeleteFor(null))}>
             <Trash2 /> Delete page
@@ -426,6 +424,7 @@ function QuickActions({
   onDuplicate,
   onMove,
   onRemove,
+  onDelete,
 }: {
   subAccountId: string;
   p: SitePage;
@@ -439,6 +438,7 @@ function QuickActions({
   onDuplicate: () => void;
   onMove: (folderId: string | null) => void;
   onRemove: () => void;
+  onDelete: () => void;
 }) {
   return (
     <span className="-ml-1.5 mt-1 flex flex-wrap items-center" data-quick-actions>
@@ -476,11 +476,9 @@ function QuickActions({
             </button>
           }
         >
-          {p.status !== "live" ? (
-            <DropdownItem onSelect={onPublish}>
-              <Rocket /> {p.status === "draft" ? "Publish page" : "Publish changes"}
-            </DropdownItem>
-          ) : null}
+          <DropdownItem onSelect={onPublish}>
+            <Rocket /> {p.status === "draft" ? "Publish page" : p.status === "changed" ? "Publish changes" : "Publish again"}
+          </DropdownItem>
           {!p.isHome ? (
             <DropdownItem onSelect={onHome}>
               <Home /> Set as home page
@@ -500,8 +498,11 @@ function QuickActions({
           {p.folderId ? <DropdownItem onSelect={() => onMove(null)}>Top level</DropdownItem> : null}
           {folders.length === 0 ? <p className="px-2 py-1 text-xs text-muted">No folders yet.</p> : null}
           <DropdownSeparator />
-          <DropdownItem danger onSelect={onRemove}>
-            <Trash2 /> Remove or delete…
+          <DropdownItem onSelect={onRemove}>
+            <Unlink /> Remove from website
+          </DropdownItem>
+          <DropdownItem danger onSelect={onDelete}>
+            <Trash2 /> Delete page…
           </DropdownItem>
         </DropdownMenu>
       ) : null}

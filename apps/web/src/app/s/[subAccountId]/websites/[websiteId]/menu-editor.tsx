@@ -114,6 +114,8 @@ export function MenuEditor({
     update((f) => [...f, { id: newId(), label: p?.title ?? "New link", pageId: p?.id ?? null, href: p ? null : "https://", newTab: false, depth: 0 }]);
   };
 
+  // "Save and publish" publishes the menu and footer only; pages with their own unpublished edits keep them.
+  const pagesWaiting = pages.filter((p) => p.status === "changed").length;
   const navOut = (): Nav => ({ items: build(flat), cta: cta && cta.label.trim() ? cta : null });
   const footOut = (): Footer => ({ text: foot.text || null, links: (foot.links ?? []).filter((l) => l.label.trim()), showMenu: foot.showMenu });
   const save = (publish: boolean) =>
@@ -123,7 +125,9 @@ export function MenuEditor({
         if (!r.ok || !publish) return r;
         return publishWebsiteAction(subAccountId, websiteId, false);
       },
-      publish ? "Menu and footer published on every page." : "Menu saved. Publish to show it on the live site.",
+      publish
+        ? `Menu and footer published on every page.${pagesWaiting ? ` ${pagesWaiting} page${pagesWaiting === 1 ? " still has" : "s still have"} unpublished changes: publish ${pagesWaiting === 1 ? "it" : "them"} on the Pages tab.` : ""}`
+        : "Menu saved. Publish to show it on the live site.",
       () => setDirty(false),
     );
 

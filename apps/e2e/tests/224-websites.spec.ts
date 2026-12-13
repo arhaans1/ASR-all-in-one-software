@@ -74,6 +74,21 @@ test("Websites: create a site, add pages with a sub-item, quick actions, menu to
   await expect(page.getByText("Menu and footer published on every page.")).toBeVisible();
   const [after] = await db<{ labels: string[] }[]>`select array(select jsonb_array_elements(published_chrome->'nav'->'items')->>'label') as labels from websites where id = ${websiteId}`;
   expect(after!.labels).toEqual(["Home", "About", "Programs"]);
+  // Contact's search title (saved in the drawer above) is still a draft: the menu is live, the badge says only that page waits.
+  await expect(page.getByText(/1 page still has unpublished changes/)).toBeVisible();
+  await page.reload();
+  await expect(page.locator("[data-site-pending]")).toHaveText("1 page has unpublished changes");
+  await page.getByRole("link", { name: "Pages", exact: true }).click();
+  const contactRow = page.getByTestId("website-pages").locator('tr[data-site-page="Contact"]');
+  await expect(contactRow).toContainText("Unpublished changes");
+  await contactRow.getByRole("button", { name: 'More actions for "Contact"' }).click();
+  await expect(page.getByRole("menuitem", { name: "Remove from website" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Delete page…" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Publish changes" }).click();
+  await expect(contactRow).not.toContainText("Unpublished changes");
+  await page.reload();
+  await expect(page.locator("[data-site-pending]")).toHaveText("Live");
+  await page.getByRole("link", { name: "Navigation" }).click();
 
   // A page folder; drag a page onto it.
   await page.getByRole("link", { name: "Pages", exact: true }).click();
