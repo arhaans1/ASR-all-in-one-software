@@ -1,0 +1,70 @@
+import { expect, test } from "@playwright/test";
+import { db, newWorkspace, sentTo } from "./helpers";
+
+// docs/AI-BUILDER.md: a build with the account's own AI key (OpenAI here, scripted by servers/mocks.ts) makes a custom
+// HTML page with a form from its HTML, shows it in the preview, changes only what a re-prompt asks for, keeps a version
+// per message and undoes a change.
+test("Build with AI: page with a form, a targeted edit, versions and undo", async ({ page }) => {
+  test.setTimeout(180_000);
+  const { subAccountId } = await newWorkspace(page, "BuildAi");
+
+  await page.goto(`/s/${subAccountId}/settings/ai`);
+  await page.getByLabel("ChatGPT (OpenAI) API key").fill(`sk-proj-e2e-${"b".repeat(24)}BILD`);
+  await page.getByRole("button", { name: "Save ChatGPT (OpenAI) key" }).click();
+  await expect(page.getByText("ChatGPT (OpenAI) key saved.")).toBeVisible();
+
+  await page.goto(`/s/${subAccountId}/build`);
+  await page.getByLabel("What should we build?").fill("A page for my free morning yoga trial class in Bandra, with a sign-up form.");
+  await page.getByRole("button", { name: "Start building" }).click();
+  await page.waitForURL(new RegExp(`/s/${subAccountId}/build/[0-9a-f-]{36}$`));
+  const sessionId = page.url().split("/").at(-1)!;
+  const chat = page.getByRole("region", { name: "Chat" });
+  await expect(chat.getByText("Done. Have a look at the preview.")).toBeVisible({ timeout: 60_000 });
+
+  // The page, its form (made from the HTML's inputs) and the build's first version.
+  const [built] = await db<{ id: string; content: { html: string }; published_at: Date | null }[]>`select id, content, published_at from pages where sub_account_id = ${subAccountId} and slug = 'sunrise-yoga'`;
+  expect(built, "the build made the page").toBeTruthy();
+  expect(built!.published_at).toBeNull();
+  const forms = await db<{ id: string; name: string; fields: { key?: string; kind: string }[] }[]>`select id, name, fields from forms where sub_account_id = ${subAccountId}`;
+  expect(forms.map((f) => f.name)).toEqual(["Yoga trial"]);
+  expect(built!.content.html).toContain(`data-asr-form="${forms[0]!.id}"`);
+  const [session] = await db<{ target_kind: string; target_id: string; version: number; status: string }[]>`select target_kind, target_id, version, status from ai_build_sessions where id = ${sessionId}`;
+  expect(session).toMatchObject({ target_kind: "page", target_id: built!.id, version: 1, status: "idle" });
+
+  // The preview shows the draft.
+  const preview = page.frameLocator('iframe[title^="Preview"]');
+  await expect(preview.getByRole("heading", { name: "Morning yoga in Bandra" })).toBeVisible({ timeout: 30_000 });
+
+  // What the AI was given: the build's tools, never ones that delete or send, and no account to choose.
+  const calls = (await sentTo("openai")).filter((r) => r.path === "/v1/chat/completions");
+  expect(calls.length).toBeGreaterThanOrEqual(2);
+  const tools = (calls[0]!.body.tools as { function: { name: string; parameters: { properties?: Record<string, unknown> } } }[]).map((t) => t.function);
+  const names = tools.map((t) => t.name);
+  expect(names).toEqual(expect.arrayContaining(["save_custom_page", "get_page_html", "edit_page_html", "get_custom_page_guide"]));
+  expect(names.filter((n) => /^(delete|send|remove)_/.test(n))).toEqual([]);
+  expect(tools.find((t) => t.name === "save_custom_page")!.parameters.properties).not.toHaveProperty("sub_account_id");
+
+  // A re-prompt changes only the headline (edit_page_html); the form is the same one.
+  await chat.getByLabel("Message").fill("Change the headline to say evening instead.");
+  await chat.getByRole("button", { name: "Send" }).click();
+  await expect(chat.getByText("Done. Have a look at the preview.")).toHaveCount(2, { timeout: 60_000 });
+  await expect(preview.getByRole("heading", { name: "Evening yoga in Bandra" })).toBeVisible({ timeout: 30_000 });
+  const html = async () => (await db<{ content: { html: string } }[]>`select content from pages where id = ${built!.id}`)[0]!.content.html;
+  const edited = await html();
+  expect(edited).toContain("Evening yoga in Bandra");
+  expect(edited).toContain(`data-asr-form="${forms[0]!.id}"`);
+  expect((await db`select id from forms where sub_account_id = ${subAccountId}`).length).toBe(1);
+  await expect.poll(async () => (await db<{ version: number }[]>`select version from ai_build_sessions where id = ${sessionId}`)[0]!.version).toBe(2);
+
+  // Each request was counted against the plan, with the account's own provider.
+  const usage = await db<{ meter: string; metadata: Record<string, string> }[]>`select meter, metadata from usage_events where sub_account_id = ${subAccountId} and meter = 'ai_requests'`;
+  expect(usage.length).toBeGreaterThanOrEqual(2);
+  expect(usage.every((u) => u.metadata.feature === "ai_build" && u.metadata.provider === "openai")).toBe(true);
+
+  // Undo the last change: the headline goes back, through the page's own history.
+  page.once("dialog", (d) => d.accept());
+  await chat.getByRole("button", { name: "Undo this change" }).last().click();
+  await expect(page.getByText(/^Restored /)).toBeVisible();
+  await expect.poll(html).toContain("Morning yoga in Bandra");
+  await expect(preview.getByRole("heading", { name: "Morning yoga in Bandra" })).toBeVisible({ timeout: 30_000 });
+});

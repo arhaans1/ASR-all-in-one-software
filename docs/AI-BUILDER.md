@@ -94,3 +94,12 @@ chat on the left, a live preview of every step or page on the right, version his
 
 `list_ai_build_sessions`, `get_ai_build_session`, `restore_ai_checkpoint` (docs/MCP-TOOLS.md "Build with AI"). The build
 tools themselves are the ordinary MCP tools, so any AI can do the same build from outside.
+
+## Tests
+
+- `packages/core/test/ai-builder.test.ts`, `ai-build-turn.test.ts`: sessions, versions, restore and the agent loop with a
+  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in.
+- `apps/e2e/tests/228-build-with-ai.spec.ts`: the whole screen with the account's own OpenAI key, answered by a scripted
+  stand-in (`apps/e2e/servers/mocks.ts`, `openAiChat`): a custom page with a form made from its HTML, the preview, a
+  re-prompt that edits only the headline (`edit_page_html`, same form), a version per message, usage counted, and
+  "Undo this change".

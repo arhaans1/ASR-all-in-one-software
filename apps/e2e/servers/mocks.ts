@@ -18,7 +18,12 @@
  *   events (created with a Meet link when asked, moved, deleted). POST /__mock/google sets the busy times
  *   (`{ busy }`) or moves an event as its owner would in Google Calendar (`{ move: { id, start, end } }`).
  *
- * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu.
+ * - OpenAI's chat API (Build with AI, docs/AI-BUILDER.md): a scripted assistant that streams like the real one. A
+ *   person's first message makes a custom HTML page with `save_custom_page` (a sign-up form written as
+ *   data-asr-form="auto"); a message that asks to change the headline edits it with `edit_page_html`; after a tool
+ *   result it answers in text.
+ *
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac, createSign, randomBytes } from "node:crypto";
@@ -209,6 +214,44 @@ export function startMocks(port: number) {
     return json(res, 404, { message: `mock aws: ${host}${path}` });
   }
 
+  /** OpenAI's streamed chat completions, scripted for the Build with AI test (see the header). */
+  function openAiChat(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
+    if (req.method !== "POST" || path !== "/v1/chat/completions") return json(res, 200, { object: "list", data: [] });
+    const body = JSON.parse(raw) as { model: string; messages: { role: string; content?: unknown }[] };
+    const text = (c: unknown) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => (p as { text?: string }).text ?? "").join("") : "");
+    const last = body.messages.at(-1)!;
+    const chunk = (delta: Record<string, unknown>, finish: string | null = null) => ({ id: "chatcmpl-e2e", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] });
+    const out: unknown[] = [];
+    if (last.role === "tool") {
+      const reply = text(last.content).startsWith("Error") ? "That didn't work: " + text(last.content).slice(0, 200) : "Done. Have a look at the preview.";
+      for (const part of reply.match(/.{1,12}/g) ?? []) out.push(chunk({ role: "assistant", content: part }));
+      out.push(chunk({}, "stop"));
+    } else {
+      const asked = text(last.content);
+      let call: { name: string; args: Record<string, unknown> };
+      if (/headline/i.test(asked)) {
+        // The page this build made: the id at the start of save_custom_page's result.
+        const made = body.messages.find((m) => m.role === "tool" && /^\{"id":"[0-9a-f-]{36}"/.test(text(m.content)));
+        const pageId = made ? /^\{"id":"([0-9a-f-]{36})"/.exec(text(made.content))![1] : "00000000-0000-4000-8000-000000000000";
+        call = { name: "edit_page_html", args: { page_id: pageId, edits: [{ find: "Morning yoga in Bandra", replace: "Evening yoga in Bandra" }] } };
+      } else {
+        const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Sunrise Yoga</title></head><body>
+<h1>Morning yoga in Bandra</h1><p>A free trial class, Saturday at 7am.</p>
+<form data-asr-form="auto" data-asr-form-name="Yoga trial">
+<input name="first_name" placeholder="First name" required><input name="email" type="email" placeholder="Email" required>
+<button type="submit">Book my free class</button><div data-asr-success hidden>See you on the mat!</div>
+</form></body></html>`;
+        call = { name: "save_custom_page", args: { title: "Sunrise Yoga", slug: "sunrise-yoga", html } };
+      }
+      out.push(chunk({ role: "assistant", content: "On it. " }));
+      out.push(chunk({ tool_calls: [{ index: 0, id: `call_${randomBytes(4).toString("hex")}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } }] }));
+      out.push(chunk({}, "tool_calls"));
+    }
+    out.push({ id: "chatcmpl-e2e", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: body.model, choices: [], usage: { prompt_tokens: 1200, completion_tokens: 80, total_tokens: 1280 } });
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(out.map((o) => `data: ${JSON.stringify(o)}\n\n`).join("") + "data: [DONE]\n\n");
+  }
+
   /** Facebook's Graph API: just enough for connecting a Page, publishing to it, and Conversions API events. */
   function graph(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams, raw: string) {
     const p = path.replace(/^\/v\d+\.\d+/, "");
@@ -343,7 +386,9 @@ export function startMocks(port: number) {
                       ? "payu"
                       : /^email\./.test(host)
                         ? "ses"
-                        : host.split(".")[0]!;
+                        : host === "api.openai.com"
+                          ? "openai"
+                          : host.split(".")[0]!;
         recorded.push({ service, method: req.method ?? "GET", path: `${path}${url.search}`, body: parse(raw), at: Date.now() });
         if (service === "razorpay") return razorpay(req, res, path, raw);
         if (service === "cashfree") return cashfree(req, res, path, raw);
@@ -357,6 +402,7 @@ export function startMocks(port: number) {
         // Web Push: accepted, except addresses ending in /gone (the device was unsubscribed).
         if (service === "fcm") return json(res, path.endsWith("/gone") ? 410 : 201, {});
         if (host === "93.184.216.34") return prospectSite(res, path);
+        if (service === "openai") return openAiChat(req, res, path, raw);
         return json(res, 400, { error: { message: `mock: ${host} isn't implemented` } });
       }
 
