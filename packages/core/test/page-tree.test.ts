@@ -1,0 +1,242 @@
+import { describe, expect, it } from "vitest";
+import { blankSection, emptyPage, parsePageContent, readPageContent, type PageContent, type StoredSection } from "../src";
+import {
+  clearNodeOverride,
+  createFromCatalog,
+  createNode,
+  duplicateNode,
+  findNode,
+  insertNode,
+  moveNode,
+  readContentV2,
+  removeNode,
+  renameNode,
+  resolveProps,
+  sectionsOf,
+  setNodeHidden,
+  TreeOpError,
+  updateNodeProps,
+  withTree,
+  wrapInSection,
+} from "../src/page-tree/ops";
+import { cleanRichText } from "../src/page-tree/rich-text";
+import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
+import { treeCss } from "../src/page-tree/style";
+import type { PageNode } from "../src/page-tree/types";
+
+/** docs/FUNNELS.md "Page builder" (content v2). */
+const hero = { ...blankSection("hero"), id: "hero1", tone: "soft" as const, events: { ctaLabel: "Lead" } } as StoredSection;
+const form = { ...blankSection("form"), id: "form1", formId: "11111111-1111-4111-8111-111111111111", hideOn: "mobile" as const } as StoredSection;
+const v1: PageContent = { ...emptyPage(), sections: [hero, form], popup: null, headCode: "<meta name=a>" };
+
+const layout = (): PageNode[] => [
+  {
+    id: "sec",
+    type: "section",
+    props: { style: { padding: [40, 0, 40, 0] } },
+    children: [
+      {
+        id: "row",
+        type: "row",
+        props: {},
+        children: [
+          { id: "c1", type: "column", props: {}, children: [{ id: "h", type: "heading", props: { text: "Hello", level: 1 } }, { id: "b", type: "button", props: { label: "Go", href: "#popup" } }] },
+          { id: "c2", type: "column", props: {}, children: [{ id: "img", type: "picture", props: { src: "https://example.com/a.png", alt: "A" } }] },
+        ],
+      },
+    ],
+  },
+];
+
+describe("content v2: upgrade from v1", () => {
+  it("turns each v1 section into a block, losing nothing", () => {
+    const v2 = readContentV2(v1);
+    expect(v2.version).toBe(2);
+    expect(v2.root.map((n) => [n.id, n.type])).toEqual([["hero1", "hero"], ["form1", "form"]]);
+    expect(v2.root[0]!.props.tone).toBe("soft");
+    expect(v2.root[0]!.props.events).toEqual({ ctaLabel: "Lead" });
+    expect(v2.root[1]!.hidden).toEqual({ mobile: true });
+    // Back to sections: the same as before.
+    expect(sectionsOf(v2.root)).toEqual(parsePageContent(v1).sections);
+    expect(v2.headCode).toBe("<meta name=a>");
+  });
+
+  it("stores v2 with the derived sections, and reads it back the same", () => {
+    const stored = withTree(readContentV2(v1), readContentV2(v1).root);
+    expect(stored.version).toBe(2);
+    expect(stored.sections.map((s) => s.id)).toEqual(["hero1", "form1"]);
+    const again = parsePageContent(JSON.parse(JSON.stringify(stored)));
+    expect(again).toEqual(stored);
+    expect(readPageContent(JSON.parse(JSON.stringify(stored))).issues).toEqual([]);
+  });
+
+  it("derives sections from blocks anywhere in the tree, in page order", () => {
+    const root = layout();
+    const withBlock = insertNode(root, { parentId: "c2", node: { id: "f2", type: "form", props: { heading: null, subheading: null, formId: null } } }).root;
+    const content = withTree({ ...emptyPage(), sections: [] }, [...withBlock, { id: "cta9", type: "cta", props: { heading: "Go", subheading: null, ctaLabel: "Now", ctaHref: "#popup" } }]);
+    expect(content.sections.map((s) => [s.id, s.type])).toEqual([["f2", "form"], ["cta9", "cta"]]);
+  });
+});
+
+describe("content v2: checks", () => {
+  const base = { ...emptyPage(), sections: undefined };
+  it("refuses unknown types, bad nesting, duplicate ids and bad props", () => {
+    expect(() => parsePageContent({ ...base, version: 2, root: [{ id: "x", type: "nope", props: {} }] })).toThrow();
+    expect(() => parsePageContent({ ...base, version: 2, root: [{ id: "x", type: "heading", props: {} }] })).toThrow(/can't go at the top/);
+    expect(() => parsePageContent({ ...base, version: 2, root: [{ id: "r", type: "row", props: {} }] })).toThrow();
+    expect(() => parsePageContent({ ...base, version: 2, root: [...layout(), ...layout()] })).toThrow(/Two nodes/);
+    expect(() => parsePageContent({ ...base, version: 2, root: [{ id: "s", type: "section", props: { style: { color: "red;}" } } }] })).toThrow();
+    expect(() => parsePageContent({ ...base, version: 2, root: [{ id: "s", type: "section", props: { style: { backgroundImage: "javascript:alert(1)" } } }] })).toThrow();
+  });
+
+  it("opens a broken tree leaving out only the broken parts", () => {
+    const { content, issues } = readPageContent({ ...base, version: 2, root: [...layout(), { id: "bad", type: "heading", props: {} }, { id: "h2", type: "hero", props: { heading: 5 } }] });
+    expect(content.root!.map((n) => n.id)).toEqual(["sec"]);
+    expect(issues.length).toBeGreaterThan(0);
+  });
+
+  it("keeps only valid per-device changes, as what differs", () => {
+    const content = parsePageContent({
+      ...base,
+      version: 2,
+      root: [{ id: "s", type: "section", props: { style: { fontSize: 20, color: "#111111" } }, responsive: { tablet: { style: { fontSize: 20 } }, mobile: { style: { fontSize: 14 }, junk: 1 } }, hidden: { mobile: true, tablet: false } }],
+    });
+    const s = content.root![0]!;
+    expect(s.responsive).toEqual({ mobile: { style: { fontSize: 14 } } });
+    expect(s.hidden).toEqual({ mobile: true });
+    expect(resolveProps(s, "mobile")).toEqual({ style: { fontSize: 14, color: "#111111" } });
+    expect(resolveProps(s, "tablet")).toEqual({ style: { fontSize: 20, color: "#111111" } });
+  });
+
+  it("cleans paragraph HTML when stored", () => {
+    const content = parsePageContent({
+      ...base,
+      version: 2,
+      root: [{ id: "s", type: "section", props: {}, children: [{ id: "p", type: "paragraph", props: { html: '<p onclick="x()">Hi <script>alert(1)</script><a href="javascript:x">a</a><b>bold' } }] }],
+    });
+    expect(content.root![0]!.children![0]!.props.html).toBe("<p>Hi <a>a</a><b>bold</b></p>");
+  });
+});
+
+describe("v1 editors on a v2 page", () => {
+  it("applies changes to sections back to their blocks, keeping the rest of the tree", () => {
+    const root = [...layout(), { id: "cta9", type: "cta", props: { heading: "Go", subheading: null, ctaLabel: "Now", ctaHref: "#popup" } }];
+    const stored = withTree({ ...emptyPage(), sections: [] }, root);
+    // A v1 tool edits the derived section and adds a new one after it.
+    const sections = stored.sections.map((s) => (s.id === "cta9" ? { ...s, heading: "Changed" } : s));
+    const next = parsePageContent({ ...stored, sections: [...sections, { ...blankSection("faq"), id: "faq1" }] });
+    expect(findNode(next.root!, "cta9")!.props.heading).toBe("Changed");
+    expect(next.root!.map((n) => n.id)).toEqual(["sec", "cta9", "faq1"]);
+    // Removing a section removes its block; the layout stays.
+    const removed = parsePageContent({ ...next, sections: next.sections.filter((s) => s.id !== "cta9") });
+    expect(removed.root!.map((n) => n.id)).toEqual(["sec", "faq1"]);
+  });
+
+  it("follows a new order on a page of blocks only", () => {
+    const stored = withTree(readContentV2(v1), readContentV2(v1).root);
+    const next = parsePageContent({ ...stored, sections: [...stored.sections].reverse() });
+    expect(next.root!.map((n) => n.id)).toEqual(["form1", "hero1"]);
+  });
+});
+
+describe("ops", () => {
+  it("inserts, wrapping an element put at the top of the page", () => {
+    const { root, id } = insertNode([], { parentId: null, node: createFromCatalog("headline") });
+    expect(root[0]!.type).toBe("section");
+    expect(findNode(root, id)!.type).toBe("heading");
+    expect(() => insertNode([], { parentId: null, node: createFromCatalog("headline"), wrap: false })).toThrow(TreeOpError);
+    const into = insertNode(layout(), { parentId: "c1", index: 0, node: { id: "sp", type: "spacer", props: {} } }).root;
+    expect(findNode(into, "c1")!.children!.map((c) => c.id)).toEqual(["sp", "h", "b"]);
+    expect(() => insertNode(layout(), { parentId: "c1", node: { id: "h", type: "spacer", props: {} } })).toThrow(/already used/);
+  });
+
+  it("moves within and across parents, never into itself", () => {
+    let root = moveNode(layout(), "b", { parentId: "c1", index: 0 });
+    expect(findNode(root, "c1")!.children!.map((c) => c.id)).toEqual(["b", "h"]);
+    root = moveNode(root, "img", { parentId: "c1", index: 1 });
+    expect(findNode(root, "c1")!.children!.map((c) => c.id)).toEqual(["b", "img", "h"]);
+    expect(() => moveNode(root, "sec", { parentId: "c1" })).toThrow(/inside itself/);
+    expect(() => moveNode(root, "h", { parentId: "row" })).toThrow(/can't go in a row/);
+  });
+
+  it("duplicates with new ids and removes", () => {
+    const { root, id } = duplicateNode(layout(), "row");
+    const rows = findNode(root, "sec")!.children!;
+    expect(rows.map((r) => r.id)[0]).toBe("row");
+    expect(id).not.toBe("row");
+    expect(rows[1]!.children![0]!.id).not.toBe("c1");
+    expect(findNode(removeNode(root, id), id)).toBeNull();
+  });
+
+  it("sets per-device props, hiding and names, without changing the input", () => {
+    const start = layout();
+    let root = updateNodeProps(start, "h", { style: { fontSize: 48, color: "#ff0000" } });
+    root = updateNodeProps(root, "h", { style: { fontSize: 28 } }, { device: "mobile" });
+    root = setNodeHidden(root, "img", "mobile", true);
+    root = renameNode(root, "row", "Hero row");
+    const h = findNode(root, "h")!;
+    expect(resolveProps(h, "desktop")).toMatchObject({ style: { fontSize: 48, color: "#ff0000" } });
+    expect(resolveProps(h, "mobile")).toMatchObject({ style: { fontSize: 28, color: "#ff0000" } });
+    expect(findNode(root, "img")!.hidden).toEqual({ mobile: true });
+    expect(findNode(root, "row")!.name).toBe("Hero row");
+    expect(findNode(start, "h")!.props.style).toBeUndefined();
+    root = updateNodeProps(root, "h", { style: { color: null } });
+    expect(findNode(root, "h")!.props.style).toEqual({ fontSize: 48 });
+    root = clearNodeOverride(root, "h", "mobile", "style.fontSize");
+    expect(findNode(root, "h")!.responsive).toBeUndefined();
+    expect(findNode(setNodeHidden(root, "img", "mobile", false), "img")!.hidden).toBeUndefined();
+  });
+
+  it("wraps a top-level block in a section", () => {
+    const { root, id } = wrapInSection(readContentV2(v1).root, "hero1");
+    expect(root[0]!.id).toBe(id);
+    expect(findNode(root, "hero1")).not.toBeNull();
+    expect(withTree(emptyPage(), root).sections.map((s) => s.id)).toEqual(["hero1", "form1"]);
+  });
+
+  it("every library element makes a valid node", () => {
+    for (const item of ELEMENT_CATALOG) {
+      const node = createFromCatalog(item.key);
+      const { root } = insertNode([], { parentId: null, node });
+      expect(() => withTree(emptyPage(), root), item.key).not.toThrow();
+    }
+    expect(createNode({ type: "row", children: [{ type: "column" }] }).children![0]!.id).toMatch(/^[a-z0-9]{10}$/);
+  });
+});
+
+describe("treeCss", () => {
+  it("writes desktop rules, then tablet and phone changes, and hiding per device", () => {
+    let root = updateNodeProps(layout(), "h", { style: { fontSize: 48, color: "brand" } });
+    root = updateNodeProps(root, "h", { style: { fontSize: 28 } }, { device: "mobile" });
+    root = setNodeHidden(root, "img", "mobile", true);
+    root = updateNodeProps(root, "c1", { width: 60 });
+    const css = treeCss(root);
+    expect(css).toContain(".n-h .asr-h{color:var(--p);font-size:48px}");
+    expect(css).toContain("@media (max-width:767px){");
+    expect(css).toMatch(/@media \(max-width:767px\)\{[^@]*\.n-h \.asr-h\{font-size:28px\}/);
+    expect(css).toContain("@media (max-width:767px){.n-img{display:none!important}}");
+    expect(css).toContain(".n-c1{justify-content:flex-start;flex:60 1 0%}");
+    expect(css).toContain(".n-c2{justify-content:flex-start;flex:40 1 0%}");
+    // Rows stack on phones.
+    expect(css).toMatch(/@media \(max-width:767px\)\{[^@]*\.n-row\{flex-direction:column\}/);
+    expect(treeCss(root, { showHidden: true })).toContain("opacity:.35");
+  });
+
+  it("only hides blocks on a page of blocks", () => {
+    expect(treeCss(readContentV2(v1).root)).toBe("@media (max-width:767px){.n-form1{display:none!important}}");
+    expect(treeCss(readContentV2({ ...v1, sections: [hero] }).root)).toBe("");
+  });
+});
+
+describe("cleanRichText", () => {
+  it("keeps only allowed tags and safe links, and closes what's open", () => {
+    expect(cleanRichText('<p style="text-align:center;position:fixed">Hi</p>')).toBe('<p style="text-align:center">Hi</p>');
+    expect(cleanRichText('<a href="https://x.com/a?b=1&c=2" target="_blank">x</a>')).toBe('<a href="https://x.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">x</a>');
+    expect(cleanRichText("<img src=x onerror=alert(1)>text")).toBe("text");
+    expect(cleanRichText("<svg><script>alert(1)</script></svg>ok")).toBe("ok");
+    expect(cleanRichText("1 < 2 > 0")).toBe("1 &lt; 2 &gt; 0");
+    expect(cleanRichText("<ul><li>a<li>b</ul>")).toBe("<ul><li>a<li>b</li></li></ul>");
+    expect(cleanRichText('<a href="&#106;avascript:x">a</a>')).toBe("<a>a</a>");
+    expect(cleanRichText("<b>x</i></b>")).toBe("<b>x</b>");
+  });
+});

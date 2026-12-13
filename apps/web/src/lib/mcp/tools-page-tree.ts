@@ -1,0 +1,241 @@
+import "server-only";
+import { changePageTree, getPageTree, sectionSchema, SECTION_LABELS, UserFacingError } from "@asr/core";
+import { CATALOG_CATEGORIES, ELEMENT_CATALOG, NODE_TYPE_LABELS, nodeLabel } from "@asr/core/page-tree/catalog";
+import { NATIVE_PROPS, nodeStyleSchema } from "@asr/core/page-tree/native";
+import {
+  clearNodeOverride,
+  createFromCatalog,
+  createNode,
+  duplicateNode,
+  findNode,
+  insertNode,
+  locateNode,
+  moveNode,
+  removeNode,
+  renameNode,
+  setNodeHidden,
+  updateNodeProps,
+  walkTree,
+  type NodeInput,
+} from "@asr/core/page-tree/ops";
+import { richTextToPlain } from "@asr/core/page-tree/rich-text";
+import type { PageNode } from "@asr/core/page-tree/types";
+import { z } from "zod";
+import { requireModuleAccess } from "./access";
+import { subArg, type McpCtx, type ToolFn } from "./context";
+
+/**
+ * The page builder's tree (content v2; docs/FUNNELS.md "Page builder", docs/MCP-TOOLS.md "Page builder"): read a page as
+ * a tree of sections, rows, columns and elements, and change it node by node, per device. Everything runs as the person
+ * (RLS) through the shared ops in @asr/core/page-tree, so the editor, the AI builder and these tools agree.
+ */
+
+const device = z.enum(["desktop", "tablet", "mobile"]);
+const nodeInput: z.ZodType<NodeInput> = z.lazy(() =>
+  z.object({
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional().describe("Leave out: a new id is made"),
+    type: z.string().min(1).max(40).describe("A node type from list_element_types (section, row, column, heading, paragraph, button, picture, video_embed, list, icon, spacer, or a block type such as hero or form)"),
+    props: z.record(z.string(), z.unknown()).optional(),
+    children: z.array(nodeInput).max(200).optional(),
+    responsive: z.object({ tablet: z.record(z.string(), z.unknown()).optional(), mobile: z.record(z.string(), z.unknown()).optional() }).optional(),
+    hidden: z.object({ desktop: z.boolean().optional(), tablet: z.boolean().optional(), mobile: z.boolean().optional() }).optional(),
+    name: z.string().max(80).optional(),
+  }),
+);
+
+/** A short line of a node's own words (Layers, outlines). */
+function snippet(n: PageNode): string | null {
+  const p = n.props;
+  const text = typeof p.text === "string" ? p.text : typeof p.label === "string" ? p.label : typeof p.html === "string" ? richTextToPlain(p.html) : typeof p.heading === "string" ? p.heading : null;
+  return text ? text.replace(/\s+/g, " ").slice(0, 80) : null;
+}
+
+/** The tree in a few tokens: one line per node, indented. */
+export function treeOutline(root: PageNode[]): { id: string; type: string; label: string; depth: number; text?: string; hidden?: string[]; overrides?: string[] }[] {
+  const out: ReturnType<typeof treeOutline> = [];
+  walkTree(root, (n, _p, depth) => {
+    const text = snippet(n);
+    const hidden = n.hidden ? Object.keys(n.hidden) : [];
+    const overrides = n.responsive ? Object.keys(n.responsive) : [];
+    out.push({ id: n.id, type: n.type, label: nodeLabel(n), depth, ...(text ? { text } : {}), ...(hidden.length ? { hidden } : {}), ...(overrides.length ? { overrides } : {}) });
+  });
+  return out;
+}
+
+const jsonSchema = (s: z.ZodType) => z.toJSONSchema(s, { io: "input", unrepresentable: "any" });
+
+export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
+  const editorUrl = (sub: string, pageId: string) => `${ctx.origin}/s/${sub}/pages/${pageId}`;
+  const writable = async (sub?: string) => {
+    const a = await ctx.account(sub);
+    requireModuleAccess(a, "funnels");
+    return a.scope.subAccountId;
+  };
+  /** Runs one change on a page's tree and saves it; answers with the outline and the editor link. */
+  const change = async <T extends PageNode[] | { root: PageNode[]; id: string }>(sub: string, pageId: string, fn: (root: PageNode[]) => T) => {
+    const { root, result } = await ctx.as((tx) => changePageTree(tx, sub, pageId, fn));
+    return { root, result, editorUrl: editorUrl(sub, pageId) };
+  };
+
+  tool(
+    "list_element_types",
+    "The page builder's elements (GHL-style: sections, rows, columns and elements) for get_page_tree / insert_node: the library (key, label, category, what it makes), each node type's props as JSON Schema, the style props every native node has (each can differ per device), and where each node type may go. Blocks are the ready-made sections (list_section_types) used as elements.",
+    { type: z.string().max(40).optional().describe("Only this node type's props (e.g. button, hero)") },
+    async ({ type }) => {
+      const nativeTypes = Object.keys(NATIVE_PROPS);
+      const blockSchemas = Object.fromEntries(sectionSchema.options.map((o) => [o.shape.type.value, o]));
+      if (type) {
+        if (NATIVE_PROPS[type as keyof typeof NATIVE_PROPS]) return { type, label: NODE_TYPE_LABELS[type], props: jsonSchema(NATIVE_PROPS[type as keyof typeof NATIVE_PROPS]) };
+        if (blockSchemas[type]) return { type, label: SECTION_LABELS[type as keyof typeof SECTION_LABELS], block: true, props: jsonSchema(blockSchemas[type]!), extraProps: { tone: "soft | brand | dark | light", events: "Meta events its buttons fire, keyed by the button's path" } };
+        throw new UserFacingError(`There's no node type "${type}". Call list_element_types without a type to see them all.`);
+      }
+      return {
+        hierarchy:
+          "The page (root) holds sections and blocks. A section holds rows, elements and blocks; a row holds columns; a column holds elements, blocks and rows. insert_node wraps an element put at the top of the page in a section, row and column.",
+        categories: CATALOG_CATEGORIES,
+        library: ELEMENT_CATALOG.map((c) => {
+          const t = c.template();
+          return { key: c.key, label: c.label, category: c.category, description: c.description, makes: t.type };
+        }),
+        nodeTypes: nativeTypes.map((t) => ({ type: t, label: NODE_TYPE_LABELS[t], props: jsonSchema(NATIVE_PROPS[t as keyof typeof NATIVE_PROPS]) })),
+        blockTypes: Object.keys(blockSchemas).map((t) => ({ type: t, label: SECTION_LABELS[t as keyof typeof SECTION_LABELS] })),
+        style: jsonSchema(nodeStyleSchema),
+        devices: "desktop (the props), tablet (≤ 1023 px: applies to phones too) and mobile (≤ 767 px). Per-device changes hold only what differs; style merges key by key.",
+        notes:
+          'Colours are #rrggbb, #rrggbbaa, "transparent" or "brand" (the page\'s brand colour). padding and margin are [top, right, bottom, left] in px. Links: https://…, "#anchor", "#popup" (the page\'s pop-up), "#popup:<form id>", "/path", tel: or mailto:. Paragraph html allows <p> <strong> <em> <u> <s> <a href> <ul> <ol> <li> <br> <h2>-<h4> <blockquote>. Use only facts from get_brand_kit or the user.',
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_page_tree",
+    "A section page as the page builder's tree (content v2): every node with its id, type, props, children, per-device changes (responsive) and per-device hiding. v1 pages come back upgraded (each section a block) and are stored as v2 on their next change. outline: true gives one short line per node instead (fewer tokens); node_id: only that part of the page.",
+    { ...subArg, page_id: z.uuid(), outline: z.boolean().optional(), node_id: z.string().max(64).optional() },
+    async ({ sub_account_id, page_id, outline, node_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const page = await ctx.as((tx) => getPageTree(tx, sub, page_id));
+      if (!page) throw new UserFacingError("No page with that id.");
+      let root = page.content.root;
+      if (node_id) {
+        const n = findNode(root, node_id);
+        if (!n) throw new UserFacingError(`There's no node "${node_id}" on the page.`);
+        root = [n];
+      }
+      const { theme, seo, popup } = page.content;
+      return {
+        id: page.id,
+        title: page.title,
+        slug: page.slug,
+        version: 2,
+        ...(page.upgraded ? { upgradedFromSections: true } : {}),
+        status: page.publishedAt ? (page.liveInSync ? "live" : "live, with unpublished edits") : "draft",
+        theme,
+        seo,
+        popup: popup ?? null,
+        ...(outline ? { outline: treeOutline(root) } : { root }),
+        ...(page.contentIssues.length ? { contentIssues: page.contentIssues } : {}),
+        editorUrl: editorUrl(sub, page.id),
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "insert_node",
+    'Add to a section page\'s draft: a library element by key (element, e.g. "section", "columns-2", "headline", "button", "image", "form", "block:hero"; see list_element_types) or a node you describe (node: { type, props, children }, ids are made). parent_id: the section, row or column to put it in (null or left out: the top of the page; an element there is wrapped in a section, row and column). index: its place among the parent\'s children (0 = first; default the end). props given with element are applied on top of its defaults. Returns the new node\'s id and the page outline. Publish the page to make it live.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      parent_id: z.string().max(64).nullable().optional(),
+      index: z.number().int().min(0).optional(),
+      element: z.string().max(60).optional(),
+      node: nodeInput.optional(),
+      props: z.record(z.string(), z.unknown()).optional().describe("With element: props to set on the new node (style merges)"),
+    },
+    async ({ sub_account_id, page_id, parent_id, index, element, node, props }) => {
+      const sub = await writable(sub_account_id);
+      if (!!element === !!node) throw new UserFacingError("Give either element (a library key) or node.");
+      let made: PageNode;
+      try {
+        made = element ? createFromCatalog(element) : createNode(node!, { freshIds: true });
+      } catch (e) {
+        throw new UserFacingError((e as Error).message);
+      }
+      if (props && element) made = updateNodeProps([made], made.id, props)[0]!;
+      const { root, result, editorUrl } = await change(sub, page_id, (r) => insertNode(r, { parentId: parent_id ?? null, index, node: made }));
+      const found = locateNode(root, result.id);
+      // Ids inside it (a section's row and column), so the next call can fill them.
+      const inside: { id: string; type: string }[] = [];
+      if (found) walkTree([found.node], (n) => void (n.id !== found.node.id && inside.push({ id: n.id, type: n.type })));
+      const top = locateNode(root, result.id)?.ancestors[0]?.id ?? result.id;
+      return { ok: true, nodeId: result.id, ...(top !== result.id ? { wrappedIn: top } : {}), ...(inside.length ? { inside } : {}), outline: treeOutline(root), editorUrl };
+    },
+  );
+
+  tool(
+    "update_node",
+    'Change one node of a section page\'s draft. props: the props to change (style and attrs merge key by key; null removes a key). device: "tablet" or "mobile" makes the change on that device only (e.g. a smaller headline on phones); default desktop, which every device shows unless it changes it. replace: true sets the desktop props to exactly props. hidden: show or hide it per device, e.g. { mobile: true }. name: its name in Layers ("" resets). clear_overrides: per-device changes to drop, e.g. ["style.fontSize"] (with device). Publish the page to make it live.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      node_id: z.string().min(1).max(64),
+      props: z.record(z.string(), z.unknown()).optional(),
+      device: device.optional(),
+      replace: z.boolean().optional(),
+      hidden: z.object({ desktop: z.boolean().optional(), tablet: z.boolean().optional(), mobile: z.boolean().optional() }).optional(),
+      name: z.string().max(80).optional(),
+      clear_overrides: z.array(z.string().max(60)).max(40).optional(),
+    },
+    async ({ sub_account_id, page_id, node_id, props, device: d, replace, hidden, name, clear_overrides }) => {
+      const sub = await writable(sub_account_id);
+      if (!props && !hidden && name === undefined && !clear_overrides?.length) throw new UserFacingError("Give props, hidden, name or clear_overrides to change.");
+      if (clear_overrides?.length && (d === undefined || d === "desktop")) throw new UserFacingError('clear_overrides needs device "tablet" or "mobile".');
+      const { root, editorUrl } = await change(sub, page_id, (r) => {
+        let next = r;
+        if (props) next = updateNodeProps(next, node_id, props, { device: d, replace });
+        for (const key of clear_overrides ?? []) next = clearNodeOverride(next, node_id, d as "tablet" | "mobile", key);
+        for (const [dev, v] of Object.entries(hidden ?? {})) if (typeof v === "boolean") next = setNodeHidden(next, node_id, dev as z.infer<typeof device>, v);
+        if (name !== undefined) next = renameNode(next, node_id, name);
+        if (!findNode(next, node_id)) throw new UserFacingError(`There's no node "${node_id}" on the page.`);
+        return next;
+      });
+      return { ok: true, node: findNode(root, node_id), editorUrl };
+    },
+  );
+
+  tool(
+    "move_node",
+    "Move a node of a section page's draft: into parent_id (a section, row or column; null: the top of the page) at index (0 = first; default the end), counted without the node itself. Sections and blocks can go at the top; elements in sections or columns; columns only in rows.",
+    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64), parent_id: z.string().max(64).nullable(), index: z.number().int().min(0).optional() },
+    async ({ sub_account_id, page_id, node_id, parent_id, index }) => {
+      const sub = await writable(sub_account_id);
+      const { root, editorUrl } = await change(sub, page_id, (r) => moveNode(r, node_id, { parentId: parent_id, index }));
+      return { ok: true, outline: treeOutline(root), editorUrl };
+    },
+  );
+
+  tool(
+    "duplicate_node",
+    "Copy a node (and everything inside it) right after itself, with new ids. A copy of a global section is the page's own (not linked). Returns the copy's id.",
+    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64) },
+    async ({ sub_account_id, page_id, node_id }) => {
+      const sub = await writable(sub_account_id);
+      const { root, result, editorUrl } = await change(sub, page_id, (r) => duplicateNode(r, node_id));
+      return { ok: true, nodeId: result.id, outline: treeOutline(root), editorUrl };
+    },
+  );
+
+  tool(
+    "remove_node",
+    "Remove a node (and everything inside it) from a section page's draft. Version history keeps the page before the change (restore_page_version).",
+    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64) },
+    async ({ sub_account_id, page_id, node_id }) => {
+      const sub = await writable(sub_account_id);
+      const { root, editorUrl } = await change(sub, page_id, (r) => removeNode(r, node_id));
+      return { ok: true, outline: treeOutline(root), editorUrl };
+    },
+    { destructive: true },
+  );
+}

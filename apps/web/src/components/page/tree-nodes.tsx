@@ -1,0 +1,308 @@
+"use client";
+
+import { videoEmbed } from "@asr/core/course-video";
+import { POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent } from "@asr/core/page-links";
+import { cleanRichText } from "@asr/core/page-tree/rich-text";
+import type { PageNode } from "@asr/core/page-tree/types";
+import { isBlockType, nodeClass } from "@asr/core/page-tree/walk";
+import { ArrowRight, Award, Calendar, Check, Clock, Heart, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap, type LucideIcon } from "lucide-react";
+import { useContext, type CSSProperties, type ReactNode } from "react";
+import { FileVideo } from "@/components/video/file-video";
+import { cn } from "../ui/cn";
+import { SectionIdContext, T, useEditing } from "./editable";
+import { usePopup } from "./page-extras";
+import { TreeRenderContext, type TreeRender } from "./tree-context";
+import { trackClick } from "./track-click";
+
+/**
+ * The page tree's layout and native elements (docs/FUNNELS.md "Page builder"), drawn the same way on live pages and in
+ * the editor's canvas. Blocks (v1 section types) and images come from PageRenderer through TreeRenderContext, so this
+ * file doesn't import it. Every node's look comes from the page's tree style sheet (treeCss), by its `n-<id>` class.
+ */
+
+const ICON: Record<string, LucideIcon> = {
+  check: Check, star: Star, zap: Zap, shield: Shield, heart: Heart, clock: Clock, phone: Phone, "map-pin": MapPin, users: Users,
+  sparkles: Sparkles, trophy: Trophy, calendar: Calendar, smile: Smile, award: Award, leaf: Leaf, rocket: Rocket, "arrow-right": ArrowRight,
+};
+
+export type { TreeRender };
+
+const str = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallback);
+
+/** The attributes every node's outer element gets: its class, anchor, classes and custom attributes, and in the editor its id. */
+function useNodeAttrs(node: PageNode, base: string): Record<string, unknown> {
+  const ctx = useContext(TreeRenderContext);
+  const p = node.props;
+  const attrs: Record<string, unknown> = {};
+  if (p.attrs && typeof p.attrs === "object") {
+    for (const [k, v] of Object.entries(p.attrs as Record<string, unknown>)) if (/^(data|aria)-[a-z0-9-]{1,40}$/.test(k) && typeof v === "string") attrs[k] = v;
+  }
+  const anchor = str(p.anchor);
+  return {
+    ...attrs,
+    className: cn(base, nodeClass(node.id), typeof p.className === "string" && /^[A-Za-z0-9_\- ]*$/.test(p.className) ? p.className : null),
+    ...(anchor && /^[A-Za-z][A-Za-z0-9_-]*$/.test(anchor) ? { id: anchor } : {}),
+    ...(ctx?.editor ? { "data-node-id": node.id, "data-node-type": node.type } : {}),
+  };
+}
+
+function Empty({ label }: { label: string }) {
+  const ctx = useContext(TreeRenderContext);
+  if (!ctx?.editor) return null;
+  return <div className="asr-empty">{label}</div>;
+}
+
+function Children({ nodes, empty }: { nodes: PageNode[] | undefined; empty: string }) {
+  if (!nodes?.length) return <Empty label={empty} />;
+  return (
+    <>
+      {nodes.map((n) => (
+        <TreeNode key={n.id} node={n} />
+      ))}
+    </>
+  );
+}
+
+/** A safe link; outside links open in a new tab unless `newTab` is false. */
+function linkProps(href: string, newTab?: boolean) {
+  const safe = safeHref(href);
+  if (!safe) return null;
+  return { href: safe, ...((newTab ?? safe.startsWith("http")) ? { target: "_blank", rel: "noopener noreferrer" } : {}) };
+}
+
+function SectionNode({ node }: { node: PageNode }) {
+  const ctx = useContext(TreeRenderContext)!;
+  const attrs = useNodeAttrs(node, "asr-sec");
+  const sticky = node.props.sticky === true && !ctx.editor;
+  const body = (
+    <section {...attrs}>
+      <div className="asr-sec-in">
+        <Children nodes={node.children} empty="Empty section: add a row or an element" />
+      </div>
+    </section>
+  );
+  const toned = ctx.toned(typeof node.props.tone === "string" ? node.props.tone : undefined, body);
+  return sticky ? <div className="sticky top-0 z-40">{toned}</div> : <>{toned}</>;
+}
+
+function Heading({ node }: { node: PageNode }) {
+  const attrs = useNodeAttrs(node, "asr-el");
+  const editing = useEditing();
+  const level = Math.min(6, Math.max(1, Number(node.props.level) || 2));
+  const Tag = `h${level}` as "h2";
+  const text = str(node.props.text);
+  const link = !editing && node.props.href ? linkProps(str(node.props.href)) : null;
+  return (
+    <div {...attrs}>
+      <SectionIdContext.Provider value={node.id}>
+        {link ? (
+          <Tag className={`asr-h asr-h${level}`}>
+            <a {...link}>{text}</a>
+          </Tag>
+        ) : (
+          <T as={Tag} value={text} path={["text"]} className={`asr-h asr-h${level}`} placeholder="Headline" />
+        )}
+      </SectionIdContext.Provider>
+    </div>
+  );
+}
+
+function Paragraph({ node }: { node: PageNode }) {
+  const ctx = useContext(TreeRenderContext);
+  const attrs = useNodeAttrs(node, "asr-el asr-p");
+  const editingBox = ctx?.editor?.richText?.(node);
+  if (editingBox) return <div {...attrs}>{editingBox}</div>;
+  return <div {...attrs} dangerouslySetInnerHTML={{ __html: cleanRichText(str(node.props.html)) }} />;
+}
+
+function ButtonNode({ node }: { node: PageNode }) {
+  const attrs = useNodeAttrs(node, "asr-el");
+  const editing = useEditing();
+  const popup = usePopup();
+  const p = node.props;
+  const variant = ["primary", "outline", "ghost", "link"].includes(str(p.variant)) ? str(p.variant) : "primary";
+  const size = ["sm", "md", "lg", "xl"].includes(str(p.size)) ? str(p.size) : "md";
+  const cls = `asr-btn asr-btn-${variant} asr-btn-${size}`;
+  const Icon = p.icon && p.icon !== "none" ? ICON[str(p.icon)] : undefined;
+  const sublabel = str(p.sublabel);
+  const inner = (
+    <SectionIdContext.Provider value={node.id}>
+      <span className="inline-flex items-center gap-2">
+        <T value={str(p.label)} path={["label"]} placeholder="Button text" />
+        {Icon ? <Icon aria-hidden /> : null}
+      </span>
+      {sublabel || editing ? <T as="small" value={sublabel || null} path={["sublabel"]} optional placeholder="Second line (optional)" /> : null}
+    </SectionIdContext.Provider>
+  );
+  const href = str(p.href).trim();
+  const event = p.metaEvent as ButtonEvent | undefined;
+  const onTrack = event && !editing ? () => trackClick(event) : undefined;
+  if (editing) return <div {...attrs}><span className={cls}>{inner}</span></div>;
+  if (href === POPUP_HREF || href.startsWith(`${POPUP_HREF}:`)) {
+    // "#popup" opens the page's pop-up; "#popup:<form id>" is opened by the forms script.
+    if (href === POPUP_HREF && popup.enabled)
+      return (
+        <div {...attrs}>
+          <button type="button" className={cls} onClick={() => (onTrack?.(), popup.open())}>
+            {inner}
+          </button>
+        </div>
+      );
+    return (
+      <div {...attrs}>
+        <a className={cls} href={href === POPUP_HREF ? "#contact" : href} onClick={onTrack}>
+          {inner}
+        </a>
+      </div>
+    );
+  }
+  const link = linkProps(href, typeof p.newTab === "boolean" ? p.newTab : undefined);
+  return (
+    <div {...attrs}>
+      {link ? (
+        <a className={cls} {...link} onClick={onTrack}>
+          {inner}
+        </a>
+      ) : (
+        <span className={cls}>{inner}</span>
+      )}
+    </div>
+  );
+}
+
+function Picture({ node }: { node: PageNode }) {
+  const ctx = useContext(TreeRenderContext)!;
+  const attrs = useNodeAttrs(node, "asr-el asr-pic");
+  const editing = useEditing();
+  const p = node.props;
+  const src = safeImageUrl(str(p.src));
+  const aspect = str(p.aspect, "auto");
+  const style: CSSProperties = { ...(aspect !== "auto" ? { aspectRatio: aspect, width: "100%" } : {}), objectFit: p.fit === "contain" ? "contain" : "cover" };
+  const img = src ? (
+    ctx.image({ src, alt: str(p.alt), style })
+  ) : editing ? (
+    <div className="flex aspect-[4/3] w-full items-center justify-center rounded-2xl border-2 border-dashed border-current/20 bg-current/5 text-sm opacity-60">Add an image</div>
+  ) : null;
+  if (!img) return null;
+  const link = !editing && p.href ? linkProps(str(p.href)) : null;
+  const caption = str(p.caption);
+  return (
+    <figure {...attrs}>
+      {link ? <a {...link}>{img}</a> : img}
+      {caption ? <figcaption>{caption}</figcaption> : null}
+    </figure>
+  );
+}
+
+function VideoNode({ node }: { node: PageNode }) {
+  const attrs = useNodeAttrs(node, "asr-el asr-vid");
+  const editing = useEditing();
+  const embed = videoEmbed(str(node.props.url));
+  const aspect = str(node.props.aspect, "16/9");
+  let player: ReactNode = null;
+  if (embed?.kind === "iframe") {
+    player = (
+      <iframe
+        src={embed.provider === "YouTube" ? `${embed.src}&modestbranding=1&playsinline=1` : embed.src}
+        title="Video"
+        className={cn(editing && "pointer-events-none")}
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+        allowFullScreen
+        loading="lazy"
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
+    );
+  } else if (embed?.kind === "video") player = <FileVideo src={embed.src} fallback={embed.fallback} className="size-full" />;
+  else if (embed) player = <a href={safeHref(embed.href) ?? "#"} target="_blank" rel="noopener noreferrer" className="absolute inset-0 flex items-center justify-center text-white">Watch the video</a>;
+  else if (editing) player = <div className="absolute inset-0 flex items-center justify-center text-sm text-white/70">Add a YouTube, Vimeo, Loom or .mp4 link</div>;
+  if (!player) return null;
+  return (
+    <div {...attrs}>
+      <div className="asr-vid-in" style={{ aspectRatio: aspect }}>
+        {player}
+      </div>
+    </div>
+  );
+}
+
+function ListNode({ node }: { node: PageNode }) {
+  const attrs = useNodeAttrs(node, "asr-el asr-list");
+  const items = Array.isArray(node.props.items) ? (node.props.items as unknown[]).filter((x): x is string => typeof x === "string") : [];
+  const marker = str(node.props.marker, "check");
+  const Icon = ICON[marker];
+  const Tag = marker === "number" ? "ol" : "ul";
+  return (
+    <Tag {...attrs}>
+      <SectionIdContext.Provider value={node.id}>
+        {items.map((text, i) => (
+          <li key={i}>
+            {marker === "none" ? null : marker === "number" ? <span className="asr-mk font-semibold">{i + 1}.</span> : marker === "dot" || !Icon ? <span className="asr-mk">•</span> : <Icon className="asr-mk size-[1.1em]" aria-hidden />}
+            <T value={text} path={["items", i]} />
+          </li>
+        ))}
+      </SectionIdContext.Provider>
+    </Tag>
+  );
+}
+
+function IconNode({ node }: { node: PageNode }) {
+  const attrs = useNodeAttrs(node, "asr-el");
+  const editing = useEditing();
+  const Icon = ICON[str(node.props.icon, "star")] ?? Star;
+  const icon = (
+    <span className="asr-ico">
+      <Icon aria-hidden />
+    </span>
+  );
+  const link = !editing && node.props.href ? linkProps(str(node.props.href)) : null;
+  return <div {...attrs}>{link ? <a {...link}>{icon}</a> : icon}</div>;
+}
+
+function Spacer({ node }: { node: PageNode }) {
+  const attrs = useNodeAttrs(node, "asr-el");
+  return <div {...attrs} aria-hidden />;
+}
+
+function BlockNode({ node }: { node: PageNode }) {
+  const ctx = useContext(TreeRenderContext)!;
+  const attrs = useNodeAttrs(node, "asr-el asr-blk");
+  return <div {...attrs}>{ctx.block(node)}</div>;
+}
+
+/** One node of the tree and everything inside it. */
+export function TreeNode({ node }: { node: PageNode }) {
+  switch (node.type) {
+    case "section":
+      return <SectionNode node={node} />;
+    case "row":
+      return (
+        <div {...useNodeAttrs(node, "asr-row")}>
+          <Children nodes={node.children} empty="Empty row: add a column" />
+        </div>
+      );
+    case "column":
+      return (
+        <div {...useNodeAttrs(node, "asr-col")}>
+          <Children nodes={node.children} empty="Drop elements here" />
+        </div>
+      );
+    case "heading":
+      return <Heading node={node} />;
+    case "paragraph":
+      return <Paragraph node={node} />;
+    case "button":
+      return <ButtonNode node={node} />;
+    case "picture":
+      return <Picture node={node} />;
+    case "video_embed":
+      return <VideoNode node={node} />;
+    case "list":
+      return <ListNode node={node} />;
+    case "icon":
+      return <IconNode node={node} />;
+    case "spacer":
+      return <Spacer node={node} />;
+    default:
+      return isBlockType(node.type) ? <BlockNode node={node} /> : null;
+  }
+}
