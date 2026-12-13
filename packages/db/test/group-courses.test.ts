@@ -5,7 +5,7 @@ import { subAccountMembers, subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * "Courses in this group" (0931/0932, docs/COURSES.md "Courses in a group"): a group gives a course to its members
+ * "Courses in this group" (0932/0933, docs/COURSES.md "Courses in a group"): a group gives a course to its members
  * (`included`, enrolments with source "group" that follow membership), unlocks it from a level (`level`) or shows it
  * with its price (`paid`). Leaving the group takes only what the group gave.
  */

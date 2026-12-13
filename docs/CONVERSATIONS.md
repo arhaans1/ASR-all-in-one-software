@@ -187,6 +187,7 @@ A client account can link several WhatsApp (QR) numbers, like WAGHL's "unlimited
 - **Limit:** 5 numbers per account (`QR_NUMBER_LIMIT`, and `app.whatsapp_qr_limit()` in a trigger). Each linked number is a WhatsApp Web session on the worker's 1 GB server; more need a bigger server (apps/worker/README.md "Sizing").
 - **Which number sends (first linked match, `app.whatsapp_qr_route`):**
   1. The number picked for it: the inbox's **From** picker (shown when the account has 2+ numbers), the MCP `send_message` `whatsapp_number_id`, or a "Send WhatsApp (QR)" step's **Send from: this number**.
+     A step set to **the booked closer's number** (`qrFrom: "closer"`) goes there next: `app.workflow_closer(enrollment)` gives the appointment's `assigned_user_id`, else its calendar's owner. The appointment is the one that started the run (an "Appointment …" trigger: that contact's appointment on the trigger's calendars whose event time is closest to the run's start, within a day), else the next upcoming booked one, else the latest. Then the contact owner's number.
      A step set to **the contact owner's number** goes there next.
   2. Booking confirmations and reminders: the booked team member's number (`appointments.assigned_user_id`, else the calendar's owner).
   3. The number the thread **sticks** to: the one the contact last wrote to, or the last number that sent successfully.
@@ -207,7 +208,7 @@ A client account can link several WhatsApp (QR) numbers, like WAGHL's "unlimited
   - owners must work in the account (`app.can_host_for`).
   - RLS: admins write channels as before; people with `conversations.send` insert and delete only their own QR number (`owner_user_id = auth.uid()`); only admins change the default or owners.
   - Removing a number keeps its threads and messages (their number links are cleared) and passes the default on.
-- MCP connector: `list_whatsapp_numbers`; `send_message` takes `whatsapp_number_id`. Automations: the "Send WhatsApp (QR)" step's `qrFrom` is `"auto"` (the routing above), `"owner"` or a number's id.
+- MCP connector: `list_whatsapp_numbers`; `send_message` takes `whatsapp_number_id`. Automations: the "Send WhatsApp (QR)" step's `qrFrom` is `"auto"` (the routing above), `"owner"`, `"closer"` or a number's id.
 - **Worker:** unchanged. It already keeps one session per channel id and resumes every linked number after a restart.
 
 ## WhatsApp groups

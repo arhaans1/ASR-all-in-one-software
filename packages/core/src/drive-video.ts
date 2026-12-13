@@ -1,4 +1,16 @@
-import { driveVideoSrc } from "./course-video";
+import { driveVideoSrc, isGoogleDriveLink, NO_DRIVE_VIDEO } from "./course-video";
+import { UserFacingError } from "./errors";
+
+/**
+ * Refuses a Google Drive link as a paid VSL or webinar video unless it's the one already saved (`kept`): existing Drive
+ * videos keep playing and can be saved unchanged, flagged in the editor until they're replaced.
+ */
+export function assertNoNewDriveVideo(url: string | null | undefined, kept: Iterable<string | null | undefined> = []) {
+  const next = url?.trim();
+  if (!next || !isGoogleDriveLink(next)) return;
+  for (const k of kept) if (k?.trim() === next) return;
+  throw new UserFacingError(NO_DRIVE_VIDEO);
+}
 
 /**
  * Whether a Google Drive video link will play in the app's own player (course lessons, VSLs, page videos, webinars),

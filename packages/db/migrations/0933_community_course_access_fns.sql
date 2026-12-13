@@ -1,4 +1,4 @@
--- "Courses in this group" (docs/COURSES.md "Courses in a group"), for 0931's community_course_access.
+-- "Courses in this group" (docs/COURSES.md "Courses in a group"), for 0932's community_course_access.
 --
 -- included: an active member of the group gets the course as an enrolment with source 'group'. Leaving the group (or the
 --   course being taken off it) revokes only enrolments with source 'group', and only when no other group they're in, and

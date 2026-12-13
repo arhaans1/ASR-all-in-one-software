@@ -2,6 +2,8 @@ import { pages, type UserTx } from "@asr/db";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { isGoogleDriveLink } from "./course-video";
+import { assertNoNewDriveVideo } from "./drive-video";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { POPUP_FORM_FIELDS } from "./form-schema";
 import { cleanTracking, type TrackingValues } from "./tracking";
@@ -114,6 +116,16 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
   // A funnel's watch page uses the funnel's "Book your call" delay (one stored value): its section keeps none of its own.
   if (parsed.sections.some((x) => x.type === "vsl_watch" && x.unlockMinutes != null) && (await watchPageBookDelay(tx, subAccountId, pageId))) {
     parsed.sections = parsed.sections.map((x) => (x.type === "vsl_watch" ? { ...x, unlockMinutes: null } : x));
+  }
+  // A locked VSL player takes no new Google Drive link (docs/FUNNELS.md "Videos for VSLs and webinars"); one already
+  // saved on this page can stay until it's replaced.
+  const vslUrls = (sections: unknown) =>
+    (Array.isArray(sections) ? sections : []).flatMap((x: { type?: unknown; videoUrl?: unknown }) => (x?.type === "vsl_watch" && typeof x.videoUrl === "string" ? [x.videoUrl] : []));
+  const driveVsl = vslUrls(parsed.sections).filter((u) => isGoogleDriveLink(u));
+  if (driveVsl.length) {
+    const [current] = await tx.select({ content: pages.content }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+    const kept = vslUrls((current?.content as { sections?: unknown } | undefined)?.sections);
+    for (const url of driveVsl) assertNoNewDriveVideo(url, kept);
   }
   const synced = await syncGlobalSections(tx, subAccountId, pageId, parsed.sections, { edited: opts.editedGlobals });
   parsed.sections = synced.sections;

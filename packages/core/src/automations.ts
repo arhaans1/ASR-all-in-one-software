@@ -1486,7 +1486,17 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           });
           // Automation emails are marketing: unsubscribe footer, postal address and one-click headers.
           const qrFrom = step.type === "send_whatsapp" && channel === "whatsapp_qr" ? step.qrFrom : "auto";
-          const qr = group?.channel_id ? { channelId: group.channel_id } : qrFrom === "owner" ? { ownerFirst: true } : qrFrom !== "auto" ? { channelId: qrFrom } : undefined;
+          // "closer": the booked closer's number (app.workflow_closer), then the contact owner's, as "owner" does.
+          const closer = !group && qrFrom === "closer" ? ((await run((tx) => tx.execute<{ id: string | null }>(sql`select app.workflow_closer(${e.id}) as id`)))[0]?.id ?? null) : null;
+          const qr = group?.channel_id
+            ? { channelId: group.channel_id }
+            : qrFrom === "closer"
+              ? { ownerFirst: true, ...(closer ? { userId: closer } : {}) }
+              : qrFrom === "owner"
+                ? { ownerFirst: true }
+                : qrFrom !== "auto"
+                  ? { channelId: qrFrom }
+                  : undefined;
           const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template, ...(channel === "email" ? { marketing: { contactId: e.contact_id, origin }, design } : {}), ...(qr ? { qr } : {}) };
           const result = await run((tx) => deliverMessage(tx, q, deps));
           if (result === "failed") {

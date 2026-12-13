@@ -13,7 +13,7 @@ import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction, 
 import type { LibraryPickKind } from "@asr/core/library-client";
 import { MediaPicker } from "@/components/media-picker";
 import { EventTimeField } from "../funnel-fields";
-import { VideoLinkCheck } from "@/components/video/video-link-check";
+import { VSL_VIDEO_SOURCES, VslVideoHint } from "@/components/video/vsl-video-hint";
 
 type Option = { id: string; name: string };
 
@@ -116,8 +116,8 @@ export function FunnelSettingsForm({
       {text("hostName", "Host name", "e.g. Dr. Asha Mehta")}
       {paidVsl ? (
         <>
-          {text("videoUrl", "Video link", "https://youtu.be/…", "YouTube (unlisted), Vimeo, Google Drive or an .mp4 link, or a video from the Library. It plays on the watch page with no seeking or speed change.", "video")}
-          <VideoLinkCheck url={String(s.videoUrl ?? "")} className="-mt-3" />
+          {text("videoUrl", "Video link", "https://youtu.be/…", `${VSL_VIDEO_SOURCES} It plays on the watch page with no seeking or speed change.`, "video")}
+          <VslVideoHint url={String(s.videoUrl ?? "")} saved={initial.videoUrl} className="-mt-3" />
           <div data-book-delay-summary>
             <p className="text-sm font-medium">&ldquo;Book your call&rdquo; button after (time watched)</p>
             <p className="mt-1 text-sm">{formatWatchDelay(initial.bookAfterMinutes)}</p>
