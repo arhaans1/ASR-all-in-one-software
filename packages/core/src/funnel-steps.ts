@@ -369,6 +369,16 @@ export async function syncPageFunnels(tx: UserTx, subAccountId: string, pageId: 
   return rows.map((r) => r.funnelId);
 }
 
+/**
+ * After a custom page's forms were synced: its funnels' forms are re-pointed to the next step (as syncPageFunnels),
+ * in a savepoint, so a role that can't change forms still saves the page.
+ */
+export async function syncPageFunnelsQuietly(tx: UserTx, subAccountId: string, pageId: string): Promise<void> {
+  await tx.transaction((sp) => syncPageFunnels(sp, subAccountId, pageId)).catch((error) => {
+    if (!isPermissionDenied(error)) throw error;
+  });
+}
+
 /** Publishes a page step's page (e.g. one added to a live funnel) and lets the forms send people to it. */
 export async function publishFunnelStepPage(tx: UserTx, subAccountId: string, funnelId: string, stepId: string) {
   try {
