@@ -148,8 +148,14 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | Tool | What it does |
 |---|---|
 | `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
-| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
+| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (`email_community_post` does that). |
 | `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
+| `reschedule_community_post` | Moves a scheduled post: `scheduled_id`, `publish_at` (YYYY-MM-DDTHH:MM on the account's clock). |
+| `post_scheduled_community_post_now` | Posts a scheduled post right away; the connected person becomes its author. |
+| `email_community_post` | "Email members": emails a live post to members with announcement emails on, as a broadcast (admins; once per post). Returns `recipients`. |
+| `remove_community_post_image` | Removes a post's image and keeps the post (moderators); the uploaded file goes too. |
+| `add_contacts_to_group` | Adds existing contacts (`contact_ids`, up to 500) to the main community or a group. No email. |
+| `give_course_to_contacts` | Gives a course to existing contacts (up to 500; needs Courses). No email; `send_portal_link` sends a sign-in link. |
 | `pin_community_post` | Pins or unpins a post. |
 | `list_community_events` | Upcoming (default) or past events. |
 | `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
