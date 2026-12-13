@@ -1,15 +1,18 @@
 "use client";
 
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent } from "@dnd-kit/core";
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { assignmentSchema, type Assignment } from "@asr/core/course-assignment";
 import { quizSchema, type Quiz } from "@asr/core/course-quiz";
 import { videoEmbed } from "@asr/core/course-video";
-import { ArrowDown, ArrowUp, Clock, ClipboardPen, Eye, ListChecks, Loader2, Plus, Trash2, Video } from "lucide-react";
+import { ChevronDown, ChevronRight, ClipboardPen, Clock, Copy, Eye, FileText, GripVertical, Import, ListChecks, Loader2, Paperclip, Plus, Trash2, Video } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { LibraryPicker } from "@/components/library-picker";
 import { Button, Card, Input, Label, Select, Textarea } from "@/components/ui";
-import { Sheet } from "@/components/ui/overlay";
+import { Dialog, Sheet } from "@/components/ui/overlay";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { courseContentAction, writeQuizQuestionsAction } from "../actions";
 import { QuizEditor } from "./quiz-editor";
@@ -19,86 +22,281 @@ type Lesson = { id: string; title: string; videoUrl: string; body: string; attac
 /** A week from today (YYYY-MM-DD), the first date offered when a module switches to opening on a date. */
 const nextWeek = () => new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
 type Mod = { id: string; title: string; dripDays: number; dripOn: string | null; lessons: Lesson[] };
+export type Importable = { id: string; title: string; courseTitle: string; moduleTitle: string };
 
-export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { subAccountId: string; courseId: string; modules: Mod[]; canEdit: boolean }) {
+const M = (id: string) => `m:${id}`;
+const L = (id: string) => `l:${id}`;
+const raw = (id: string | number) => String(id).slice(2);
+const isModule = (id: string | number) => String(id).startsWith("m:");
+
+/** What kind of lesson it is, from what it has (video first). */
+function lessonKind(l: Lesson): { label: string; Icon: typeof Video } {
+  if (l.videoUrl) return { label: "Video lesson", Icon: Video };
+  if (l.quiz) return { label: "Quiz lesson", Icon: ListChecks };
+  if (l.assignment) return { label: "Assignment lesson", Icon: ClipboardPen };
+  if (l.attachments.length) return { label: "Downloads", Icon: Paperclip };
+  return { label: "Text lesson", Icon: FileText };
+}
+
+/**
+ * The course builder (docs/COURSES.md "Course builder"): drag modules and lessons by their handle (mouse, touch, or the
+ * keyboard: Space, arrows, Space), lessons can move to another module; collapse modules; duplicate a lesson; import a
+ * lesson from another course. The whole order is saved at once after each drop.
+ */
+export function ContentEditor({ subAccountId, courseId, modules, canEdit, importable = [] }: { subAccountId: string; courseId: string; modules: Mod[]; canEdit: boolean; importable?: Importable[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState<Lesson | null>(null);
+  const [layout, setLayout] = useState(modules);
+  const [importTo, setImportTo] = useState<Mod | null>(null);
+  useEffect(() => setLayout(modules), [modules]);
+  const storeKey = `course-collapsed:${courseId}`;
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    try {
+      setCollapsed(new Set(JSON.parse(localStorage.getItem(storeKey) ?? "[]") as string[]));
+    } catch {
+      /* nothing stored */
+    }
+  }, [storeKey]);
+  const setFolded = (next: Set<string>) => {
+    setCollapsed(next);
+    try {
+      localStorage.setItem(storeKey, JSON.stringify([...next]));
+    } catch {
+      /* private mode */
+    }
+  };
+  const toggle = (id: string) => {
+    const next = new Set(collapsed);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setFolded(next);
+  };
+
   const run = (op: Parameters<typeof courseContentAction>[2], after?: (id: string | null) => void) =>
     start(async () => {
       const res = await courseContentAction(subAccountId, courseId, op);
-      if (!res.ok) return void toast.error(res.error);
+      if (!res.ok) {
+        setLayout(modules);
+        return void toast.error(res.error);
+      }
       after?.(res.data);
       router.refresh();
     });
 
+  // ── Drag and drop ──
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const [dragging, setDragging] = useState<string | null>(null);
+  const before = useRef<string>("");
+  const shape = (ms: Mod[]) => JSON.stringify(ms.map((m) => [m.id, m.lessons.map((l) => l.id)]));
+  // A dragged module only lands among modules; a dragged lesson among lessons and modules (an empty or folded one).
+  const collision: CollisionDetection = (args) => {
+    const module = isModule(args.active.id);
+    return closestCenter({ ...args, droppableContainers: args.droppableContainers.filter((c) => (module ? isModule(c.id) : !isModule(c.id) || collapsed.has(raw(c.id)) || layout.find((m) => m.id === raw(c.id))?.lessons.length === 0 || String(c.id).startsWith("d:"))) });
+  };
+  const moduleOf = (ms: Mod[], id: string | number) => {
+    const s = String(id);
+    if (isModule(s) || s.startsWith("d:")) return ms.findIndex((m) => m.id === raw(s));
+    return ms.findIndex((m) => m.lessons.some((l) => l.id === raw(s)));
+  };
+  function onDragStart(e: DragStartEvent) {
+    setDragging(String(e.active.id));
+    before.current = shape(layout);
+  }
+  function onDragOver(e: DragOverEvent) {
+    const { active, over } = e;
+    if (!over || isModule(active.id)) return;
+    setLayout((ms) => {
+      const from = moduleOf(ms, active.id);
+      const to = moduleOf(ms, over.id);
+      if (from < 0 || to < 0 || from === to) return ms;
+      const lesson = ms[from]!.lessons.find((l) => l.id === raw(active.id))!;
+      const overIndex = ms[to]!.lessons.findIndex((l) => l.id === raw(over.id));
+      const at = overIndex < 0 ? ms[to]!.lessons.length : overIndex;
+      return ms.map((m, i) =>
+        i === from ? { ...m, lessons: m.lessons.filter((l) => l.id !== lesson.id) } : i === to ? { ...m, lessons: [...m.lessons.slice(0, at), lesson, ...m.lessons.slice(at)] } : m,
+      );
+    });
+  }
+  function onDragEnd(e: DragEndEvent) {
+    setDragging(null);
+    const { active, over } = e;
+    let next = layout;
+    if (over && active.id !== over.id) {
+      if (isModule(active.id)) {
+        const a = layout.findIndex((m) => m.id === raw(active.id));
+        const b = layout.findIndex((m) => m.id === raw(over.id));
+        if (a >= 0 && b >= 0) next = arrayMove(layout, a, b);
+      } else {
+        const mi = moduleOf(layout, active.id);
+        const m = layout[mi];
+        if (m && !isModule(over.id) && !String(over.id).startsWith("d:")) {
+          const a = m.lessons.findIndex((l) => l.id === raw(active.id));
+          const b = m.lessons.findIndex((l) => l.id === raw(over.id));
+          if (a >= 0 && b >= 0 && a !== b) next = layout.map((x, i) => (i === mi ? { ...x, lessons: arrayMove(x.lessons, a, b) } : x));
+        }
+      }
+    }
+    setLayout(next);
+    if (shape(next) === before.current) return;
+    run({ op: "reorder", layout: next.map((m) => ({ id: m.id, lessons: m.lessons.map((l) => l.id) })) }, () => toast.success("Order saved."));
+  }
+
+  const draggedLesson = dragging && !isModule(dragging) ? raw(dragging) : null;
+
   return (
-    <div className="max-w-3xl space-y-4">
-      {modules.map((m, mi) => (
-        <Card key={m.id}>
-          <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-            {canEdit ? (
-              <Input defaultValue={m.title} aria-label="Module name" className="h-8 max-w-xs font-medium" onBlur={(e) => e.target.value !== m.title && run({ op: "updateModule", id: m.id, title: e.target.value, dripDays: m.dripDays })} />
-            ) : (
-              <p className="font-medium text-ink">{m.title}</p>
-            )}
-            <label className="flex items-center gap-1.5 text-xs text-muted">
-              <Clock className="size-3.5" /> Opens
-              <Select
-                aria-label={`When ${m.title} opens`}
-                value={m.dripOn ? "date" : "days"}
-                disabled={!canEdit}
-                className="h-7 w-auto py-0 text-xs"
-                onChange={(e) => run({ op: "updateModule", id: m.id, title: m.title, dripDays: m.dripDays, dripOn: e.target.value === "date" ? nextWeek() : null })}
-              >
-                <option value="days">days after enrolling</option>
-                <option value="date">on a date</option>
-              </Select>
-              {m.dripOn ? (
-                <Input key={m.dripOn} type="date" defaultValue={m.dripOn} disabled={!canEdit} aria-label={`${m.title} opens on`} className="h-7 w-36 text-xs" onBlur={(e) => e.target.value && e.target.value !== m.dripOn && run({ op: "updateModule", id: m.id, title: m.title, dripDays: m.dripDays, dripOn: e.target.value })} />
-              ) : (
-                <Input type="number" min={0} defaultValue={m.dripDays} disabled={!canEdit} aria-label="Unlock after days" className="h-7 w-16 text-xs" onBlur={(e) => Number(e.target.value) !== m.dripDays && run({ op: "updateModule", id: m.id, title: m.title, dripDays: Number(e.target.value) })} />
+    <div className="max-w-3xl space-y-4" data-testid="course-builder">
+      {layout.length > 1 ? (
+        <div className="flex justify-end gap-3 text-sm">
+          <button type="button" className="text-brand hover:underline" onClick={() => setFolded(new Set(layout.map((m) => m.id)))}>Collapse all</button>
+          <button type="button" className="text-brand hover:underline" onClick={() => setFolded(new Set())}>Expand all</button>
+        </div>
+      ) : null}
+      <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setDragging(null); setLayout(modules); }}>
+        <SortableContext items={layout.map((m) => M(m.id))} strategy={verticalListSortingStrategy}>
+          {layout.map((m) => (
+            <ModuleCard key={m.id} m={m} canEdit={canEdit} open={!collapsed.has(m.id)} onToggle={() => toggle(m.id)}>
+              {(handle) => (
+                <>
+                  <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-3">
+                    {canEdit ? handle : null}
+                    <button type="button" aria-label={`${collapsed.has(m.id) ? "Expand" : "Collapse"} ${m.title}`} aria-expanded={!collapsed.has(m.id)} title={collapsed.has(m.id) ? "Expand" : "Collapse"} onClick={() => toggle(m.id)} className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink [&_svg]:size-4">
+                      {collapsed.has(m.id) ? <ChevronRight /> : <ChevronDown />}
+                    </button>
+                    {canEdit ? (
+                      <Input defaultValue={m.title} aria-label="Module name" className="h-8 max-w-xs font-medium" onBlur={(e) => e.target.value !== m.title && run({ op: "updateModule", id: m.id, title: e.target.value, dripDays: m.dripDays })} />
+                    ) : (
+                      <p className="font-medium text-ink">{m.title}</p>
+                    )}
+                    {collapsed.has(m.id) ? <span className="text-xs text-muted">{m.lessons.length === 1 ? "1 lesson" : `${m.lessons.length} lessons`}</span> : null}
+                    <label className="flex items-center gap-1.5 text-xs text-muted">
+                      <Clock className="size-3.5" /> Opens
+                      <Select
+                        aria-label={`When ${m.title} opens`}
+                        value={m.dripOn ? "date" : "days"}
+                        disabled={!canEdit}
+                        className="h-7 w-auto py-0 text-xs"
+                        onChange={(e) => run({ op: "updateModule", id: m.id, title: m.title, dripDays: m.dripDays, dripOn: e.target.value === "date" ? nextWeek() : null })}
+                      >
+                        <option value="days">days after enrolling</option>
+                        <option value="date">on a date</option>
+                      </Select>
+                      {m.dripOn ? (
+                        <Input key={m.dripOn} type="date" defaultValue={m.dripOn} disabled={!canEdit} aria-label={`${m.title} opens on`} className="h-7 w-36 text-xs" onBlur={(e) => e.target.value && e.target.value !== m.dripOn && run({ op: "updateModule", id: m.id, title: m.title, dripDays: m.dripDays, dripOn: e.target.value })} />
+                      ) : (
+                        <Input type="number" min={0} defaultValue={m.dripDays} disabled={!canEdit} aria-label="Unlock after days" className="h-7 w-16 text-xs" onBlur={(e) => Number(e.target.value) !== m.dripDays && run({ op: "updateModule", id: m.id, title: m.title, dripDays: Number(e.target.value) })} />
+                      )}
+                    </label>
+                    {canEdit ? (
+                      <div className="ml-auto flex">
+                        <Icon label="Delete module" onClick={() => confirm(`Delete “${m.title}” and its lessons?`) && run({ op: "deleteModule", id: m.id })}><Trash2 /></Icon>
+                      </div>
+                    ) : null}
+                  </div>
+                  {collapsed.has(m.id) ? null : (
+                    <SortableContext items={m.lessons.map((l) => L(l.id))} strategy={verticalListSortingStrategy}>
+                      <ul className="divide-y divide-line" data-module-lessons={m.title}>
+                        {m.lessons.map((l) => (
+                          <LessonRow key={l.id} l={l} canEdit={canEdit} ghost={draggedLesson === l.id} onOpen={() => setEditing(l)} onDuplicate={() => run({ op: "duplicateLesson", id: l.id }, () => toast.success(`Duplicated “${l.title}”.`))} />
+                        ))}
+                        {m.lessons.length === 0 ? <EmptyDrop id={m.id} /> : null}
+                        {canEdit ? (
+                          <li className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-2">
+                            <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", body: "", attachments: [], quiz: null, assignment: null, freePreview: false }))}>
+                              <Plus className="size-3.5" /> Add lesson
+                            </button>
+                            {importable.length ? (
+                              <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => setImportTo(m)} aria-label={`Import a lesson into ${m.title}`}>
+                                <Import className="size-3.5" /> Import lesson
+                              </button>
+                            ) : null}
+                          </li>
+                        ) : null}
+                      </ul>
+                    </SortableContext>
+                  )}
+                </>
               )}
-            </label>
-            {canEdit ? (
-              <div className="ml-auto flex">
-                <Icon label="Move module up" disabled={mi === 0} onClick={() => run({ op: "move", kind: "module", id: m.id, direction: -1 })}><ArrowUp /></Icon>
-                <Icon label="Move module down" disabled={mi === modules.length - 1} onClick={() => run({ op: "move", kind: "module", id: m.id, direction: 1 })}><ArrowDown /></Icon>
-                <Icon label="Delete module" onClick={() => confirm(`Delete “${m.title}” and its lessons?`) && run({ op: "deleteModule", id: m.id })}><Trash2 /></Icon>
-              </div>
-            ) : null}
-          </div>
-          <ul className="divide-y divide-line">
-            {m.lessons.map((l, li) => (
-              <li key={l.id} className="flex items-center gap-2 px-4 py-2.5">
-                <Video className={l.videoUrl ? "size-4 text-brand" : "size-4 text-muted/40"} />
-                <button type="button" className="min-w-0 flex-1 truncate text-left text-sm text-ink hover:underline" onClick={() => setEditing(l)}>{l.title}</button>
-                {l.quiz ? <span title={`Quiz: ${l.quiz.questions.length} questions`} className="inline-flex items-center gap-1 text-xs text-muted"><ListChecks className="size-3.5" /> Quiz</span> : null}
-                {l.freePreview ? <span title="Anyone signed in to your portal can watch this lesson" className="inline-flex items-center gap-1 text-xs text-muted"><Eye className="size-3.5" /> Free preview</span> : null}
-                {l.assignment ? <span title="This lesson has an assignment" className="inline-flex items-center gap-1 text-xs text-muted"><ClipboardPen className="size-3.5" /> Assignment</span> : null}
-                {canEdit ? (
-                  <>
-                    <Icon label="Move lesson up" disabled={li === 0} onClick={() => run({ op: "move", kind: "lesson", id: l.id, direction: -1 })}><ArrowUp /></Icon>
-                    <Icon label="Move lesson down" disabled={li === m.lessons.length - 1} onClick={() => run({ op: "move", kind: "lesson", id: l.id, direction: 1 })}><ArrowDown /></Icon>
-                  </>
-                ) : null}
-              </li>
-            ))}
-            {canEdit ? (
-              <li className="px-4 py-2">
-                <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", body: "", attachments: [], quiz: null, assignment: null, freePreview: false }))}>
-                  <Plus className="size-3.5" /> Add lesson
-                </button>
-              </li>
-            ) : null}
-          </ul>
-        </Card>
-      ))}
-      {canEdit ? <Button variant="secondary" disabled={pending} onClick={() => run({ op: "addModule", title: `Module ${modules.length + 1}` })}><Plus /> Add module</Button> : null}
+            </ModuleCard>
+          ))}
+        </SortableContext>
+      </DndContext>
+      {canEdit ? <Button variant="secondary" disabled={pending} onClick={() => run({ op: "addModule", title: `Module ${layout.length + 1}` })}><Plus /> Add module</Button> : null}
+      {canEdit && layout.length ? <p className="text-xs text-muted">Drag the handles to reorder modules and lessons, also into another module. On a keyboard: focus a handle, press Space, use the arrow keys, then Space again.</p> : null}
 
       <Sheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)} title="Lesson">
         {editing ? <LessonForm key={editing.id} subAccountId={subAccountId} lesson={editing} canEdit={canEdit} pending={pending} onSave={(l) => run({ op: "updateLesson", ...l }, () => { toast.success("Lesson saved."); setEditing(null); })} onDelete={() => run({ op: "deleteLesson", id: editing.id }, () => setEditing(null))} /> : null}
       </Sheet>
+      <Dialog open={!!importTo} onOpenChange={(o) => !o && setImportTo(null)} title="Import lesson from another course" description="A copy of the lesson, with its video, text, downloads, quiz and assignment, goes at the end of this module. Students' progress isn't copied.">
+        {importTo ? <ImportLesson importable={importable} pending={pending} onImport={(lessonId) => run({ op: "importLesson", moduleId: importTo.id, lessonId }, () => { toast.success(`Lesson imported into “${importTo.title}”.`); setImportTo(null); })} /> : null}
+      </Dialog>
+    </div>
+  );
+}
+
+function ModuleCard({ m, canEdit, children }: { m: Mod; canEdit: boolean; open: boolean; onToggle: () => void; children: (handle: React.ReactNode) => React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: M(m.id), disabled: !canEdit });
+  const handle = (
+    <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Drag ${m.title}`} title="Drag to reorder" className="cursor-grab touch-none rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink active:cursor-grabbing [&_svg]:size-4">
+      <GripVertical />
+    </button>
+  );
+  return (
+    <div ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={isDragging ? "relative z-10 opacity-80" : undefined} data-module={m.title}>
+      <Card>{children(handle)}</Card>
+    </div>
+  );
+}
+
+function LessonRow({ l, canEdit, ghost, onOpen, onDuplicate }: { l: Lesson; canEdit: boolean; ghost: boolean; onOpen: () => void; onDuplicate: () => void }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: L(l.id), disabled: !canEdit });
+  const kind = lessonKind(l);
+  return (
+    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={`flex items-center gap-2 bg-surface px-3 py-2.5 ${isDragging || ghost ? "relative z-10 opacity-70 shadow-sm" : ""}`} data-lesson={l.title}>
+      {canEdit ? (
+        <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Drag ${l.title}`} title="Drag to reorder" className="cursor-grab touch-none rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink active:cursor-grabbing [&_svg]:size-4">
+          <GripVertical />
+        </button>
+      ) : null}
+      <kind.Icon className={`size-4 shrink-0 ${kind.label === "Video lesson" ? "text-brand" : "text-muted"}`} aria-label={kind.label} role="img" />
+      <button type="button" className="min-w-0 flex-1 truncate text-left text-sm text-ink hover:underline" onClick={onOpen}>{l.title}</button>
+      {l.quiz ? <span title={`Quiz: ${l.quiz.questions.length} questions`} className="hidden items-center gap-1 text-xs text-muted sm:inline-flex"><ListChecks className="size-3.5" /> Quiz</span> : null}
+      {l.freePreview ? <span title="Anyone signed in to your portal can watch this lesson" className="hidden items-center gap-1 text-xs text-muted sm:inline-flex"><Eye className="size-3.5" /> Free preview</span> : null}
+      {l.assignment ? <span title="This lesson has an assignment" className="hidden items-center gap-1 text-xs text-muted sm:inline-flex"><ClipboardPen className="size-3.5" /> Assignment</span> : null}
+      {canEdit ? <Icon label={`Duplicate ${l.title}`} onClick={onDuplicate}><Copy /></Icon> : null}
+    </li>
+  );
+}
+
+/** Where a lesson lands in a module that has none. */
+function EmptyDrop({ id }: { id: string }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `d:${id}` });
+  return <li ref={setNodeRef} className={`px-4 py-3 text-sm ${isOver ? "bg-brand/5 text-ink" : "text-muted"}`}>No lessons yet. Add one, or drag one here.</li>;
+}
+
+function ImportLesson({ importable, pending, onImport }: { importable: Importable[]; pending: boolean; onImport: (lessonId: string) => void }) {
+  const [pick, setPick] = useState("");
+  const byCourse = new Map<string, Importable[]>();
+  for (const l of importable) byCourse.set(l.courseTitle, [...(byCourse.get(l.courseTitle) ?? []), l]);
+  return (
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <Label htmlFor="import-lesson">Lesson to import</Label>
+        <Select id="import-lesson" value={pick} onChange={(e) => setPick(e.target.value)}>
+          <option value="">Pick a lesson…</option>
+          {[...byCourse].map(([course, lessons]) => (
+            <optgroup key={course} label={course}>
+              {lessons.map((l) => (
+                <option key={l.id} value={l.id}>{`${l.moduleTitle} · ${l.title}`}</option>
+              ))}
+            </optgroup>
+          ))}
+        </Select>
+      </div>
+      <Button disabled={!pick || pending} onClick={() => onImport(pick)}>
+        {pending ? <Loader2 className="animate-spin" /> : <Import />} Import
+      </Button>
     </div>
   );
 }

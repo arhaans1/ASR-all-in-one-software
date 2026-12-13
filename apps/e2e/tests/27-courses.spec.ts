@@ -32,7 +32,7 @@ test("courses: build a course with a required quiz, give a student access; they 
   await sheet.getByLabel("Answer 1 is right").check();
   await sheet.getByRole("button", { name: "Save lesson" }).click();
   await expect(sheet).toBeHidden();
-  await expect(page.getByRole("button", { name: "Box breathing" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Box breathing", exact: true })).toBeVisible();
   await expect(page.getByText("1 module · 2 lessons")).toBeVisible();
 
   // Settings: publish with a certificate.
