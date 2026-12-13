@@ -6,8 +6,8 @@ import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 import { ICONS } from "./page-tree/icons";
 import { NATIVE_PROPS } from "./page-tree/native";
-import { MAX_TREE_BLOCKS, MAX_TREE_DEPTH, MAX_TREE_NODES, type PageNode } from "./page-tree/types";
-import { applySectionsToTree, diffProps, isBlockType, mergeProps, nodeFromSection, sectionFromNode, sectionsOf } from "./page-tree/walk";
+import { MAX_TABS, MAX_TREE_BLOCKS, MAX_TREE_DEPTH, MAX_TREE_NODES, type PageNode } from "./page-tree/types";
+import { applySectionsToTree, diffProps, isBlockType, isLayoutType, mergeProps, nodeFromSection, sectionFromNode, sectionsOf } from "./page-tree/walk";
 
 export { buttonEventOf, cleanButtonEvents, EVERGREEN_MAX_MINUTES, evergreenMinutes, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
 export type { ButtonEvent, ButtonEvents } from "./page-links";
@@ -754,12 +754,16 @@ export const isTreeContent = (value: unknown): value is Record<string, unknown> 
 
 const NODE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** Which nodes may hold which: the root holds sections and blocks; sections rows, elements and blocks; rows columns; columns elements, blocks and rows. */
+/**
+ * Which nodes may hold which: the root holds sections and blocks; sections and columns rows, tab groups, elements and blocks;
+ * rows columns; tab groups tabs; a tab (one panel) rows, elements and blocks.
+ */
 export function canContain(parent: string | null, child: string): boolean {
   if (parent === null) return child === "section" || isBlockType(child);
-  if (parent === "section") return child !== "section" && child !== "column";
+  if (parent === "section" || parent === "column") return child !== "section" && child !== "column" && child !== "tab";
   if (parent === "row") return child === "column";
-  if (parent === "column") return child !== "section" && child !== "column";
+  if (parent === "tab_group") return child === "tab";
+  if (parent === "tab") return child !== "section" && child !== "column" && child !== "tab" && child !== "tab_group";
   return false;
 }
 
@@ -832,7 +836,13 @@ function parseTree(raw: unknown, mode: TreeMode, issues: string[]): PageNode[] {
     }
     if (typeof v.globalId === "string" && z.string().uuid().safeParse(v.globalId).success) node.globalId = v.globalId;
     if (typeof v.name === "string" && v.name.trim()) node.name = v.name.trim().slice(0, 80);
-    if (type === "section" || type === "row" || type === "column") node.children = parseList(v.children, type, depth + 1);
+    if (isLayoutType(type)) {
+      node.children = parseList(v.children, type, depth + 1);
+      if (type === "tab_group" && node.children.length > MAX_TABS) {
+        fail(`A Tabs element can have at most ${MAX_TABS} tabs; the rest were left out (node "${id}").`);
+        node.children = node.children.slice(0, MAX_TABS);
+      }
+    }
     else if (Array.isArray(v.children) && v.children.length) fail(`A ${type} can't hold other parts (node "${id}").`);
     return node;
   };

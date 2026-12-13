@@ -457,3 +457,62 @@ test("page builder: Theme sets the page's colours and corners, shown on the canv
   await eventually(async () => (await theme()).tokens === undefined, "tokens cleared");
   await expect(canvas.locator(".asr-btn-primary")).not.toHaveCSS("border-radius", "0px");
 });
+
+test("page builder: Tabs hold any element, switch on the canvas and on the live page without script", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderTabs");
+  const pageId = await newPage(page, subAccountId, "Tabs page", "tabs-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Tabs page", description: "" },
+    root: [{ id: "s1", type: "section", props: { style: { padding: [64, 0, 64, 0] } }, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  const node = (type: string) => canvas.locator(`[data-node-type="${type}"]`);
+  await expect(node("column")).toHaveCount(1);
+
+  // Tabs from the library into the column: three tabs, the first one open.
+  await dragTo(page, page.locator('[data-element="tabs"]'), node("column").first());
+  await expect(node("tab")).toHaveCount(3);
+  await expect(node("tab").nth(0)).toBeVisible();
+  await expect(node("tab").nth(1)).toBeHidden();
+
+  // A tab's name opens it and selects it; a button goes into its panel. (Clicked as an event: the selected Tabs'
+  // toolbar sits over the names once Playwright scrolls them to the canvas's top edge.)
+  await canvas.locator(".asr-tab-l").nth(1).dispatchEvent("click");
+  await expect(node("tab").nth(1)).toBeVisible();
+  await expect(node("tab").nth(0)).toBeHidden();
+  await expect(page.getByRole("tab", { name: "content" })).toBeVisible();
+  await page.locator('[id^="f-"][id$="-label"]').fill("Pricing");
+  await expect(canvas.locator(".asr-tab-l").nth(1)).toHaveText("Pricing");
+  await dragTo(page, page.locator('[data-element="button"]'), node("tab").nth(1));
+  await expect(node("tab").nth(1).locator('[data-node-type="button"]')).toHaveCount(1);
+
+  // Add tab on the Tabs' panel.
+  await page.getByRole("navigation", { name: "Selected part" }).getByRole("button", { name: "Tabs" }).click();
+  await page.getByRole("button", { name: "Add tab" }).click();
+  await expect(node("tab")).toHaveCount(4);
+  await expect(node("tab").nth(3)).toBeVisible();
+  await eventually(async () => {
+    const group = find((await storedRoot(pageId)).root!, (n) => n.type === "tab_group");
+    return group?.children?.map((t) => t.props.label).join() === "First tab,Pricing,Third tab,Tab 4" && !!group.children[1]?.children?.some((n) => n.type === "button");
+  }, "the tabs saved");
+
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  // The live page: the first tab open; a name opens its panel (radio buttons and CSS, no script needed).
+  const live = await browser.newPage({ javaScriptEnabled: false });
+  await live.goto(`/p/${subAccountId}/tabs-page`);
+  const panels = live.locator(".asr-tab");
+  await expect(panels).toHaveCount(4);
+  await expect(panels.nth(0)).toBeVisible();
+  await expect(live.getByRole("link", { name: "Get started" })).toBeHidden();
+  await live.locator(".asr-tab-l", { hasText: "Pricing" }).click();
+  await expect(panels.nth(1)).toBeVisible();
+  await expect(panels.nth(0)).toBeHidden();
+  await expect(live.getByRole("link", { name: "Get started" })).toBeVisible();
+  await live.close();
+});
