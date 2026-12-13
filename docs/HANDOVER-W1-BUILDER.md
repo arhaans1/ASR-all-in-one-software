@@ -29,7 +29,7 @@ The status of the page builder workstream, for whoever picks it up next. The fea
   - `actions.ts`: save, page list and save-template server actions.
   - `page.tsx` chooses between the builder and the classic editor (`builderChosen`).
   - The classic editor is `page-editor.tsx`. Its details and delete dialogs are in `page-dialogs.tsx`, shared by both editors.
-- **Saved sections:** `packages/core/src/global-sections.ts`, migration `0960_saved_section_templates` (already applied to production).
+- **Saved sections:** `packages/core/src/global-sections.ts`, migration `*_saved_section_templates` (adds `global_sections.kind`; already applied to production, recorded there as `0960_saved_section_templates`, its number before the new numbering rule).
 - **MCP:** `apps/web/src/lib/mcp/tools-page-tree.ts`.
 - **Tests:**
   - `packages/core/test/page-tree.test.ts` and `page-tree-db.test.ts`.
@@ -41,7 +41,7 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 - **Canvas.** An iframe (`srcDoc`) with a React portal; the app's stylesheets are mirrored into it. The desktop canvas is 1280 px (tablet 820, mobile 390), scaled to fit. The overlay (outlines, toolbar, drop marks) lives inside the iframe and is counter-scaled by 1/zoom, and it is ignored and hidden while dragging.
 - **Per-device styles.** Diffs go in `responsive.tablet` / `responsive.mobile` (tablet ≤ 1023 px, mobile ≤ 767 px). Hiding per device is `hidden`.
 - **For W2 (AI chat).** The builder's AI panel has a `#builder-ai-slot` div. The canvas's "Ask AI" button fires the window event `asr:page-ai` with `{ subAccountId, pageId, nodeId }`.
-- **Migration numbers.** Open PRs from other workstreams use 0942/0943 and 0950/0951, so W1 took 0960.
+- **Migration numbers.** No reserved ranges: right before creating a migration, fetch main and take the next unused number and journal slot; if main moves before the merge, renumber to the next free one again. Duplicate numbers already on main (0970–0974) stay as they are.
 
 ### Measured
 - Lighthouse (mobile, on the e2e production build), a v1 page against a builder page with the same content: both score 99, with FCP 1.6–1.7 s, LCP 1.7 s, TBT 0 and CLS 0. Both load the same 35 kB of JS, with no editor code.
