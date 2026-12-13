@@ -92,7 +92,7 @@ Who sees a ticket: the person who raised it, the account's admins, and your supp
 
 ## Use it from AI apps (MCP)
 
-If you've connected an AI app such as Claude to your account (see [Connect AI apps (MCP)](/help/mcp-connector)), it
+If you've connected an AI app such as ChatGPT, Claude or Grok to your account (see [Connect AI apps (MCP)](/help/mcp-connector)), it
 can look things up in the same guides:
 
 - `search_help_articles`: searches the guides (or lists them all).
