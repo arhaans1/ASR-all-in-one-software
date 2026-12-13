@@ -206,7 +206,7 @@ export function BookingWidget({
     const links = calendarLinks(calendar, done, meetingUrl);
     const chip = cn("inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[var(--btn-r,0.75rem)] border px-3.5 text-sm font-medium transition hover:border-[color:var(--bp)]", line);
     return (
-      <div className="mx-auto flex w-full max-w-lg flex-col items-center px-1 py-4 text-center" role="status" style={style}>
+      <div className="mx-auto flex w-full max-w-lg flex-col items-center px-1 py-4 text-center" role="status" style={style} data-booking-widget>
         {info ? <Steps at={2} /> : null}
         <span className="grid size-14 place-items-center rounded-full" style={{ backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`, color }}>
           <CalendarCheck className="size-7" />
@@ -336,7 +336,7 @@ export function BookingWidget({
   ) : null;
 
   const frame = (step: 0 | 1, main: ReactNode) => (
-    <div className="@container/bk w-full min-w-0 max-w-full text-left" style={style}>
+    <div className="@container/bk w-full min-w-0 max-w-full text-left" style={style} data-booking-widget>
       <div className={cn("grid min-w-0 gap-6", info && "@2xl:grid-cols-[minmax(13rem,17rem)_minmax(0,1fr)] @2xl:gap-7")}>
         {panel}
         <div className="@container min-w-0">
