@@ -53,6 +53,9 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   await chat.getByRole("button", { name: "Send" }).click();
   await expect(chat.getByText("Done. Have a look at the preview.")).toHaveCount(2, { timeout: 60_000 });
   await expect(preview.getByRole("heading", { name: "Evening yoga in Bandra" })).toBeVisible({ timeout: 30_000 });
+  // The new version loaded hidden over the old one and replaced it (no blank reload): one preview frame is left.
+  await expect(page.locator('iframe[title^="Loading"]')).toHaveCount(0);
+  await expect(page.locator('iframe[title^="Preview"]')).toHaveCount(1);
   const html = async () => (await db<{ content: { html: string } }[]>`select content from pages where id = ${built!.id}`)[0]!.content.html;
   const edited = await html();
   expect(edited).toContain("Evening yoga in Bandra");
