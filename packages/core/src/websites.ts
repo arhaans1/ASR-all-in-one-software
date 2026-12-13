@@ -389,6 +389,12 @@ export async function addPagesToWebsite(tx: UserTx, subAccountId: string, websit
   const ids = z.array(z.string().uuid()).min(1).max(200).parse(pageIds);
   return guarded(async () => {
     const w = await websiteRow(tx, subAccountId, websiteId);
+    // Pages moving from another website leave its menu and home page first.
+    const moving = await tx
+      .select({ id: pages.id, websiteId: pages.websiteId })
+      .from(pages)
+      .where(and(eq(pages.subAccountId, subAccountId), inArray(pages.id, ids)));
+    for (const m of moving) if (m.websiteId && m.websiteId !== websiteId) await removePageFromWebsite(tx, subAccountId, m.websiteId, m.id);
     const rows = (
       await tx
         .update(pages)

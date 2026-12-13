@@ -108,8 +108,9 @@ out without `funnels.custom_code` there; the toast lists them as things to set a
   Preview shows the draft), edit and preview in a new tab, copy the address, and a menu: publish, set as home page,
   duplicate, move to a folder, remove from the website or delete the page. "Add page" makes a blank page
   (`createWebsitePage`) or adds pages that are in no website and no funnel. People who can change pages can tick pages
-  (or every page shown) for **Publish**, **Move to folder** or **Remove from website** (`websitePagesBulkAction`; the
-  pages are kept), or **Delete…** (below).
+  (or every page shown) for **Publish**, **Move to folder**, **Move to website** (another site of the account;
+  `addPagesToWebsite`, not into its menu), **Remove from website** (`websitePagesBulkAction`; the pages are kept), or
+  **Delete…** (below). A page that moves to another website always leaves the old one's draft menu and home page first.
 - **Navigation**: the menu editor (drag to reorder, indent for one level of sub-items, links to a page of the site or
   any address, a button, the footer's text and links) with a live preview of the header and footer. "Save draft"
   keeps it as a draft; "Save and publish" puts it on every page. That publishes the menu and footer only: a page with its
@@ -118,7 +119,9 @@ out without `funnels.custom_code` there; the toast lists them as things to set a
   values, not as text, since jsonb reorders keys (`sameJson`).
 - **Stats** (`websiteStats`: views and visitors per day and per page), **Tracking** (the account's dataset and code,
   and which pages have their own code), **Settings** (name, home page, logo, colour, light or dark, delete) and
-  **Domain** (connect, switch or disconnect one of the account's domains).
+  **Domain** (connect, switch or disconnect one of the account's domains; once one is connected, admins also set its 404
+  page and favicon there, the same form and `saveSiteSettingsAction` as the domain's own page, which keeps redirects and
+  robots.txt).
 
 Migration 0952 gave every client account that had pages outside funnels a draft "<Business> website" with those pages
 (not A/B test variants), on the domain whose home page is one of them. Its menu is empty and it isn't published, so
