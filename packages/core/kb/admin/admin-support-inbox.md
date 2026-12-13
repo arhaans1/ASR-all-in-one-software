@@ -115,6 +115,8 @@ Everyone on the team can also open the super admin panel, so add only people you
 - `add_support_note`: a note the customer never sees.
 - `set_support_status`, `assign_support_ticket`: status, priority and assignment.
 - `list_support_staff`, `set_support_staff`: the team (adding and removing is for the owner).
+- `mark_support_notifications_read`: clear your support notifications.
+- `get_support_ai`, `set_support_ai`, `clear_support_ai`: the help chat's AI (the key is never shown).
 
 ## Troubleshooting
 

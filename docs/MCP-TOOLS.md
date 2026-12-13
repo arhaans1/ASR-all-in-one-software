@@ -515,6 +515,8 @@ in the database, as in the app.
 | `assign_support_ticket` | Staff: `to` = `me`, `none` or a user id (a support staff member, or on a client ticket someone on the agency's team). |
 | `list_support_staff` | Staff: the support team. |
 | `set_support_staff` | Platform owner: add someone by `email` (`role` support or admin), or `remove_user_id`. |
+| `ask_asr_about_client_ticket` | The agency's team, on a client's ticket (`ticket`): `question` opens a new ticket on ASR's desk about that client account, quoting the client's ticket. The client doesn't see it. |
+| `mark_support_notifications_read` | Staff: mark your support notifications read. |
 
 ## Goals
 
@@ -1144,3 +1146,25 @@ One call saves a whole HTML page and the forms written in it, for any AI buildin
 | `get_booking_form_snippet` | A starting `<form data-asr-booking>` for a calendar (time picker, contact inputs, its questions) and the booking.js tag, plus the plain embed address. Read-only. |
 
 `create_website_page` and `update_website_page` sync forms the same way and return `forms` when the page has any.
+
+## Super admin panel
+
+The super admin panel (`/admin`) as tools. Super admins (platform staff) and, where it says so, only the platform owner. Every
+call runs as you; the database checks the role again.
+
+| Tool | What it does |
+|---|---|
+| `list_all_agencies` | Every agency with its size (already listed under Agency email sending). |
+| `get_platform_agency` | One agency: plan and limits, size, branding, deleted (`restorableUntil`) or paused by billing, built-in emails this month. The owner also gets its `clientAccounts` and which ones a visit covers. |
+| `create_agency` | `name`, `slug` (optional), `owner_email`: creates the agency without you joining it and emails its owner the invite (`inviteLink` is returned too; works once, 7 days). |
+| `set_agency_plan` | `agency_id`, `plan`. Its limits change at once; nothing is charged. |
+| `admin_update_agency` | `agency_id` and any of `name`, `logo_url`, `primary_color` (empty clears). The URL name never changes. |
+| `delete_agency` / `restore_agency` | `confirm_name` must be the agency's exact name. Restorable for 7 days, then removed for good. |
+| `list_owner_visits` | Your open support grants and owner visits, with when each ends. |
+| `open_agency_as_owner` / `close_owner_visit` | Platform owner: open an agency (or one client account, `sub_account_id`) for 4 hours without a grant, with a `reason`; logged with you as the actor. Close one early with `visit_id`. |
+| `get_platform_gst` / `save_platform_gst` | Platform owner: ASR's GST details for invoices to agencies (`gstin`, `legal_name`, `address`, `hsn_sac`, `gst_rate`, `invoice_prefix`; fields left out stay). |
+| `list_agency_invoices` | Platform owner: every GST invoice ASR issued to agencies, newest first (paise). |
+| `get_platform_revenue` | Platform owner: ASR's income from agencies (`range` preset, or `from` + `to`), as on super admin › Revenue. |
+| `get_platform_email_usage` | Built-in emails per agency in a `month` (YYYY-MM, default this month), busiest first. |
+| `send_platform_test_email` | Sends a platform email test to your own address. |
+| `get_support_ai` / `set_support_ai` / `clear_support_ai` | The help chat's AI on ASR's desk: provider, model and the key's last 4 characters (never the key). Without `api_key`, `set_support_ai` changes the model only. |
