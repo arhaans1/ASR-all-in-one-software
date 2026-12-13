@@ -2,9 +2,8 @@ import { canManage, ensureGeneralCommunity, listCommunities, recentCommunityActi
 import { BookOpen, Globe, Hash, MessageSquare, Users } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
-import { OpenPortalButton } from "@/components/open-portal-button";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, Card, CardHeader, EmptyState, Field, PageHeader } from "@/components/ui";
+import { Badge, Card, CardHeader, EmptyState, Field } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { plural } from "@/lib/plural";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -12,7 +11,7 @@ import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { createCommunityAction, moderateAction } from "./actions";
 
 
-export const metadata = { title: "Community" };
+export const metadata = { title: "Community · Courses & Community" };
 
 export default async function CommunityList({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
@@ -36,16 +35,8 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
   ) : null;
   return (
     <>
-      <PageHeader
-        title="Community"
-        description="Your members' space in the student portal: the main community for everyone with access, plus groups. Each course has its own group."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <OpenPortalButton subAccountId={subAccountId} />
-            {create}
-          </div>
-        }
-      />
+      {/* The Community tab (docs/COURSES.md "Courses & Community area"): the main community and groups. */}
+      {create && list.length ? <div className="mb-4 flex justify-end">{create}</div> : null}
       {list.length === 0 ? (
         <EmptyState icon={Users} title="No community yet" action={create}>Give members a place to share progress, ask questions and celebrate wins.</EmptyState>
       ) : (
@@ -53,7 +44,7 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
           {list.map((c) => {
             const Icon = c.kind === "general" ? Globe : c.courseTitle ? BookOpen : Hash;
             return (
-              <Link key={c.id} href={`/s/${subAccountId}/community/${c.id}`} className="group">
+              <Link key={c.id} href={`/s/${subAccountId}/learning/community/${c.id}`} className="group">
                 <Card className="flex h-full flex-col p-5 transition hover:border-brand/40 hover:shadow-sm">
                   <div className="flex items-start gap-3">
                     <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg", c.kind === "general" ? "bg-brand text-on-brand" : "bg-brand/10 text-brand")}>
@@ -93,7 +84,7 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
                     {a.team ? <Badge tone="brand" className="mx-1">Team</Badge> : null}
                     {a.kind === "post" ? " posted" : " commented"} in {a.community} · {zoneTime(a.createdAt, ctx.subAccount.timezone, SHORT_TIME)}
                   </p>
-                  <Link href={`/s/${subAccountId}/community/${a.communityId}/p/${a.postId}`} className="mt-0.5 line-clamp-2 block text-sm text-ink hover:underline">
+                  <Link href={`/s/${subAccountId}/learning/community/${a.communityId}/p/${a.postId}`} className="mt-0.5 line-clamp-2 block text-sm text-ink hover:underline">
                     {a.title ? <span className="font-medium">{a.title}: </span> : null}
                     {a.body}
                   </Link>

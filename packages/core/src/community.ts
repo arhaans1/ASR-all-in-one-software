@@ -27,6 +27,8 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
       status: communities.status,
       kind: communities.kind,
       courseId: communities.courseId,
+      memberChat: communities.memberChat,
+      postApproval: communities.postApproval,
       courseTitle: sql<string | null>`(select title from ${courses} co where co.id = communities.course_id)`,
       members: sql<number>`(select count(*)::int from ${communityMembers} m where m.community_id = communities.id and m.status = 'active' and m.source <> 'team')`,
       posts: sql<number>`(select count(*)::int from ${communityPosts} p where p.community_id = communities.id)`,

@@ -44,7 +44,7 @@ import { startPortalPreview } from "@/lib/learn-preview";
 import { emailPortalLink } from "@/lib/portal-link";
 import { asUser, requireModule } from "@/lib/session";
 
-const path = (sub: string, id?: string) => `/s/${sub}/community${id ? `/${id}` : ""}`;
+const path = (sub: string, id?: string) => `/s/${sub}/learning/community${id ? `/${id}` : ""}`;
 async function scope(sub: string) {
   const ctx = await requireModule(sub, "community");
   return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
@@ -283,6 +283,7 @@ export async function memberChatAction(sub: string, id: string, _: ActionState, 
     const on = form.get("memberChat") === "on";
     await asUser((tx) => setMemberChat(tx, sub, on));
     revalidatePath(path(sub, id));
+    revalidatePath(`/s/${sub}/learning/settings`);
     return { message: on ? "Members can message each other." : "Member chat is off." };
   });
 }
@@ -294,6 +295,7 @@ export async function postApprovalAction(sub: string, id: string, _: ActionState
     const on = form.get("postApproval") === "on";
     await asUser((tx) => setPostApproval(tx, sub, id, on));
     revalidatePath(path(sub, id));
+    revalidatePath(`/s/${sub}/learning/settings`);
     return { message: on ? "Members' new posts now wait for approval." : "Members' posts go up straight away. Posts already waiting still need a decision." };
   });
 }

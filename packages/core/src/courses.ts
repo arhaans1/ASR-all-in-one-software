@@ -28,6 +28,11 @@ export async function listCourses(tx: UserTx, subAccountId: string) {
       coverImageUrl: courses.coverImageUrl,
       lessons: sql<number>`(select count(*)::int from ${courseLessons} l where l.course_id = courses.id)`,
       students: sql<number>`(select count(*)::int from ${courseEnrollments} e where e.course_id = courses.id and e.status = 'active' and e.source <> 'team')`,
+      /** Average share of lessons students with access have done (0-1); null without students or lessons. */
+      completion: sql<number | null>`(select avg(least(
+          (select count(*) from ${lessonProgress} p join ${courseLessons} l on l.id = p.lesson_id where p.enrollment_id = e.id and l.course_id = courses.id)::numeric
+          / nullif((select count(*) from ${courseLessons} l where l.course_id = courses.id), 0), 1))::float8
+        from ${courseEnrollments} e where e.course_id = courses.id and e.status = 'active' and e.source <> 'team')`,
       /** Courses this one includes when it's a bundle (0 = a normal course). */
       bundleCourses: sql<number>`(select count(*)::int from ${courseBundleItems} b where b.bundle_id = courses.id)`,
     })

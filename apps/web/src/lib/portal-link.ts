@@ -31,3 +31,17 @@ export async function emailPortalLink(
   }
   return { status, reason: null, message: portalLinkMessage(status, null, opts.invite), portalUrl };
 }
+
+/**
+ * "Send sign-in link" from Members & access (docs/COURSES.md "Courses & Community area"): a fresh 24-hour link for
+ * someone with any access in the portal. The address comes from the contact, read as the team member (RLS), so they
+ * must be able to see the person; the link goes out the way the portal's own sign-in form sends it.
+ */
+export async function emailPortalSignIn(subAccountId: string, email: string, origin: string): Promise<PortalLinkResult> {
+  try {
+    return await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin));
+  } catch (error) {
+    console.error("portal link failed", error);
+    return "failed";
+  }
+}

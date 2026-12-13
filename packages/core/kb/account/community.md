@@ -7,7 +7,7 @@ position: 210
 
 Community is your members' space in the member portal (the same portal as your courses). It has one **main community** that everyone with access can open, plus any number of **groups**. Each course automatically gets its own group, so students who buy a course also get a place to talk.
 
-Open it from **Community** in the account's menu. The page lists the main community and every group (with **Live** or **Draft**, members and posts), and **Recent activity**: the latest 15 posts and comments across every space, each linking to its post.
+Open it from **Courses & Community** in the account's menu, then the **Community** tab (see [Courses](/help/courses) for the whole area: Overview, Members & access and Settings). The tab lists the main community and every group (with **Live** or **Draft**, members and posts), and **Recent activity**: the latest 15 posts and comments across every space, each linking to its post.
 
 ## Who can use it
 
@@ -133,7 +133,7 @@ A bell in the portal shows new notifications from the last 30 days: comments on 
 
 ## Open the portal as yourself
 
-**Open member portal** at the top of the Community page opens your community in a new tab, signed in as you. Everyone on your team with Courses or Community has their own portal profile, with the main community and every group. Your posts there are saved as you. Team profiles don't count as members, aren't on the leaderboard and don't get announcement emails. See [Courses](/help/courses) for more.
+**Open member portal** at the top of **Courses & Community** opens your community in a new tab, signed in as you. Everyone on your team with Courses or Community has their own portal profile, with the main community and every group. Your posts there are saved as you. Team profiles don't count as members, aren't on the leaderboard and don't get announcement emails. See [Courses](/help/courses) for more.
 
 ## Moderation
 

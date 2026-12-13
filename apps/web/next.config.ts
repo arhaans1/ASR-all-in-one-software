@@ -165,6 +165,16 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Courses and Community moved into one "Courses & Community" area (docs/COURSES.md "Courses & Community area"): old
+  // links in emails, help articles and bookmarks open the same page there (the query string, e.g. ?tab=students, is kept).
+  async redirects() {
+    return [
+      { source: "/s/:sub/courses", destination: "/s/:sub/learning/courses", permanent: false },
+      { source: "/s/:sub/courses/:path*", destination: "/s/:sub/learning/courses/:path*", permanent: false },
+      { source: "/s/:sub/community", destination: "/s/:sub/learning/community", permanent: false },
+      { source: "/s/:sub/community/:path*", destination: "/s/:sub/learning/community/:path*", permanent: false },
+    ];
+  },
   async rewrites() {
     return { beforeFiles: [...imageVariantRewrites(), ...fontRewrites(), ...clientDomainRewrites(process.env)], afterFiles: [], fallback: [] };
   },

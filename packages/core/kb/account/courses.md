@@ -7,7 +7,26 @@ position: 200
 
 Courses lets a client account run online courses and memberships. You build modules and lessons, then students learn in the account's **member portal** (the student portal), which also holds your community. Videos are links (unlisted YouTube, Vimeo, Bunny, Loom, Google Drive or an .mp4 file); nothing is uploaded.
 
-Open it from **Courses** in the account's menu. The list shows every course as **Published** or **Draft**, and a **Student portal** link to share.
+Open it from **Courses & Community** in the account's menu, then the **Courses** tab. The tab shows every course as **Published** or **Draft**, with its students and average completion. The portal link to share is on the **Overview** tab.
+
+## Courses & Community area
+
+Courses and your community share one menu item, **Courses & Community**, with these tabs:
+
+- **Overview**: the member portal's link (with a QR code), how many members you have and how many were active this week, your courses and their average completion, **Needs attention** (posts waiting for approval, requests to join a group, assignments to review and lesson questions without a reply) and a short **Getting set up** list.
+- **Courses**: every course, **Build with AI** and **New course**. A course opens in its editor with its own tabs, as before.
+- **Community**: the main community and your groups, and recent activity.
+- **Members & access**: everyone in the portal in one list, with their groups, courses, progress, when they were last active and whether they're a member or on your team.
+- **Settings** (account admins): member chat, which spaces check members' posts first, and how points and levels work.
+
+You see the tabs your access allows: with only Community you don't see **Courses**, and with only Courses you don't see **Community** or **Settings**. Old links to the Courses or Community pages (in emails, bookmarks or older help articles) open the same page in the new area.
+
+### Members & access
+
+- **Filters**: search by name or email, or narrow to a group, a course, members or team, **Not started** (has a course but hasn't finished a lesson) or **Inactive 30 days** (no lesson opened and no post or comment in 30 days).
+- **Bulk actions**: tick people (or everyone shown), then **Give a course**, **Add to a group**, **Send sign-in link** (up to 100 at a time), **Remove from everything** or **Remove and block**. Giving a course or a group sends no email; send sign-in links when they're ready.
+- **Add people**: type or paste email addresses, one per line (a name before or after each is fine), or pick a CSV file with an email column. Choose a course and / or a group to give them, and whether to email each a sign-in link. New addresses become contacts; existing contacts are matched by email. Up to 500 people at a time.
+- **Remove member** is on each row too, and **Blocked** people are listed under the table with **Unblock** (see "Remove a member" below).
 
 The portal carries your brand: your logo, main colour and business name, and your own privacy and terms links (Settings → Brand kit).
 
@@ -149,7 +168,7 @@ Pay buttons in the portal open your normal checkout with the student's name and 
 
 ## Open the portal as yourself
 
-Click **Open member portal** on the Courses or Community page to open your portal in a new tab, signed in as you. Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
+Click **Open member portal** at the top of **Courses & Community** to open your portal in a new tab, signed in as you. Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
 
 - Team access never starts automations, and you don't count as a student or member: you're left out of the Students and Members tabs, the student counts, Progress, the leaderboard, the portal's member directory and announcement emails.
 - Your profile shows in Contacts with the **Team** tag. A profile made just for you doesn't count against your plan's contact limit and isn't sent broadcasts. If you were already a contact with the same email, that contact is used and keeps working as before.

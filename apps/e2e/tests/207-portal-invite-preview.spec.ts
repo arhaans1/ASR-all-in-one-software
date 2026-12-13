@@ -73,7 +73,7 @@ test("portal: a new student gets an invite email that signs them in; the team pr
   const [done] = await db<{ n: number }[]>`select count(*)::int n from lesson_progress lp join course_enrollments e on e.id = lp.enrollment_id join contacts c on c.id = e.contact_id where c.email = ${email}`;
   expect(done!.n).toBe(0);
   await page.getByRole("button", { name: "Exit preview" }).click();
-  await page.waitForURL(new RegExp(`/s/${subAccountId}/courses/${courseId}\\?tab=students`));
+  await page.waitForURL(new RegExp(`/s/${subAccountId}/learning/courses/${courseId}\\?tab=students`));
   // After the preview the portal is the team member's own again: their app login signs them in as themselves.
   await page.goto(`/learn/${subAccountId}`);
   await page.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
