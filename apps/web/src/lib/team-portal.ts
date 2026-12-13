@@ -1,6 +1,7 @@
 import "server-only";
 import { canOpenTeamPortal } from "@asr/core";
 import { getDatabase, withUser, type UserClaims } from "@asr/db";
+import { getClaimsFast } from "./supabase/jwks";
 import { createSupabaseServerClient } from "./supabase/server";
 
 /**
@@ -12,7 +13,7 @@ import { createSupabaseServerClient } from "./supabase/server";
 export async function teamPortalLogin(subAccountId: string): Promise<{ email: string | null } | null> {
   try {
     const supabase = await createSupabaseServerClient();
-    const { data } = await supabase.auth.getClaims();
+    const { data } = await getClaimsFast(supabase.auth);
     const claims = data?.claims as UserClaims | undefined;
     if (!claims?.sub) return null;
     const ok = await withUser(getDatabase(), claims, (tx) => canOpenTeamPortal(tx, subAccountId));
