@@ -1,0 +1,112 @@
+import { createAgency, createPage, createSubAccount, emptyPage, getPage, blankSection, type StoredSection } from "@asr/core";
+import { subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createTestDb, type TestDb } from "../../../packages/db/test/helpers";
+
+// The page builder's MCP tools against a real database, as real people (row-level security applies): the acceptance
+// flow of docs/FUNNELS.md "Page builder" done by an AI: a section with two columns, a headline and button in the first,
+// an image in the second, reorder, button colour, a smaller headline on phones only, the image hidden on phones.
+vi.mock("server-only", () => ({}));
+const { pageTreeTools } = await import("../src/lib/mcp/tools-page-tree");
+
+let t: TestDb;
+let owner: string;
+let outsider: string;
+let agencyId: string;
+let subAccountId: string;
+let pageId: string;
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  outsider = await t.createUser("contacts-only@example.com");
+  const as = <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+  agencyId = await as((tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
+  await t.admin.insert(subAccountMembers).values({ subAccountId, agencyId, userId: outsider, role: "user", modules: ["contacts"] });
+  pageId = (await as((tx) => createPage(tx, { agencyId, subAccountId, userId: owner }, { title: "Builder", content: { ...emptyPage(), sections: [{ ...blankSection("hero"), id: "hero1" } as StoredSection] } }))).id;
+});
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+function setup(userId: string, modules: string[] = ["funnels"]) {
+  const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+  const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  const ctx = {
+    userId,
+    origin: "https://crm.example.test",
+    as: <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn),
+    service: async () => {
+      throw new Error("not used");
+    },
+    account: async () => ({ level: "admin", modules, scope: { agencyId, subAccountId, userId } }),
+  };
+  pageTreeTools(tool, ctx as never);
+  return (name: string, args: Record<string, unknown>) => tools.get(name)!({ sub_account_id: subAccountId, ...args }) as Promise<Record<string, unknown>>;
+}
+
+describe("MCP page tree tools", () => {
+  it("lists the element library with prop schemas", async () => {
+    const call = setup(owner);
+    const all = await call("list_element_types", {});
+    expect((all.library as { key: string }[]).map((x) => x.key)).toEqual(expect.arrayContaining(["section", "columns-2", "headline", "button", "image", "form", "block:hero"]));
+    const button = await call("list_element_types", { type: "button" });
+    expect(JSON.stringify(button.props)).toContain("metaEvent");
+    expect((await call("list_element_types", { type: "hero" })).block).toBe(true);
+  });
+
+  it("builds the acceptance layout node by node, per device", async () => {
+    const call = setup(owner);
+    const before = await call("get_page_tree", { page_id: pageId, outline: true });
+    expect(before.upgradedFromSections).toBe(true);
+
+    const section = await call("insert_node", { page_id: pageId, element: "section" });
+    const row = (section.inside as { id: string; type: string }[]).find((x) => x.type === "row")!.id;
+    // Replace the one-column row with two columns.
+    await call("remove_node", { page_id: pageId, node_id: row });
+    const cols = await call("insert_node", { page_id: pageId, parent_id: section.nodeId, element: "columns-2" });
+    const [c1, c2] = (cols.inside as { id: string }[]).map((x) => x.id);
+    const headline = await call("insert_node", { page_id: pageId, parent_id: c1, element: "headline", props: { text: "Smile brighter" } });
+    const button = await call("insert_node", { page_id: pageId, parent_id: c1, element: "button", props: { label: "Book a visit" } });
+    const image = await call("insert_node", { page_id: pageId, parent_id: c2, element: "image", props: { src: "https://example.com/smile.png", alt: "Smile" } });
+
+    // Reorder: the button above the headline.
+    await call("move_node", { page_id: pageId, node_id: button.nodeId, parent_id: c1, index: 0 });
+    await call("update_node", { page_id: pageId, node_id: button.nodeId, props: { style: { background: "#16a34a" } } });
+    await call("update_node", { page_id: pageId, node_id: headline.nodeId, props: { style: { fontSize: 26 } }, device: "mobile" });
+    await call("update_node", { page_id: pageId, node_id: image.nodeId, hidden: { mobile: true } });
+
+    const tree = await call("get_page_tree", { page_id: pageId });
+    const root = tree.root as { id: string; type: string; children?: unknown[] }[];
+    expect(root.map((n) => n.type)).toEqual(["hero", "section"]);
+    const col1 = await call("get_page_tree", { page_id: pageId, node_id: c1 });
+    const [first, second] = (col1.root as { children: { id: string; props: Record<string, unknown>; responsive?: unknown }[] }[])[0]!.children;
+    expect(first!.id).toBe(button.nodeId);
+    expect(first!.props.style).toEqual({ background: "#16a34a" });
+    expect(second!.props.text).toBe("Smile brighter");
+    expect(second!.responsive).toEqual({ mobile: { style: { fontSize: 26 } } });
+    const outline = (await call("get_page_tree", { page_id: pageId, outline: true })).outline as { id: string; hidden?: string[] }[];
+    expect(outline.find((x) => x.id === image.nodeId)!.hidden).toEqual(["mobile"]);
+
+    // Duplicate, then clear the phone change.
+    const dup = await call("duplicate_node", { page_id: pageId, node_id: headline.nodeId });
+    expect(dup.nodeId).not.toBe(headline.nodeId);
+    await call("update_node", { page_id: pageId, node_id: headline.nodeId, device: "mobile", clear_overrides: ["style.fontSize"] });
+    const h = await call("get_page_tree", { page_id: pageId, node_id: headline.nodeId as string });
+    expect((h.root as { responsive?: unknown }[])[0]!.responsive).toBeUndefined();
+
+    // v1 readers still see the hero as a section.
+    const page = await withUser(t.admin, { sub: owner }, (tx) => getPage(tx, subAccountId, pageId));
+    expect(page!.content.sections.map((s) => s.id)).toEqual(["hero1"]);
+  });
+
+  it("explains bad changes, and needs the funnels module and access to the page", async () => {
+    const call = setup(owner);
+    await expect(call("insert_node", { page_id: pageId, parent_id: "nope", element: "button" })).rejects.toThrow(/no node "nope"/);
+    await expect(call("insert_node", { page_id: pageId, element: "unknown-thing" })).rejects.toThrow(/no element/);
+    await expect(call("update_node", { page_id: pageId, node_id: "hero1", props: { heading: 42 } })).rejects.toThrow(/can't be saved/);
+    await expect(setup(owner, ["contacts"])("insert_node", { page_id: pageId, element: "button" })).rejects.toThrow(/isn.t turned on/);
+    await expect(setup(outsider)("remove_node", { page_id: pageId, node_id: "hero1" })).rejects.toThrow();
+  });
+});

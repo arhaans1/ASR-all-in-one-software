@@ -38,6 +38,7 @@ export * from "./ai-builder";
 export * from "./brand-kit";
 export * from "./page-schema";
 export * from "./pages";
+export { getPageTree, savePageTree, changePageTree, type PageTree } from "./page-tree/server";
 export * from "./page-versions";
 export * from "./html-speed";
 export * from "./image-variants";
