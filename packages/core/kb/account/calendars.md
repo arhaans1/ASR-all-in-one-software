@@ -246,8 +246,10 @@ Booking hours, notice and the booking window don't apply here, and paused calend
 - `update_calendar`: changes only the settings you give (hours, rules, team, messages, payment, status and more).
 - `set_calendar_booking_questions`, `set_calendar_date_hours`, `set_calendar_seats`: set one setting each.
 - `list_appointments`: appointments between two dates (default the next 14 days), for one calendar or contact.
-- `book_appointment`: books a free time on an active calendar, with the usual confirmation. Paid calendars are refused: send the booking link instead.
-- `set_appointment_status`: marks an appointment completed, no-show, cancelled or booked.
+- `get_free_slots`: the open times on a calendar for a date or a range of dates, in any time zone: the same times the booking page offers.
+- `book_appointment`: books a free time on an active calendar, just like the booking page: the Google Meet or Zoom link, the event in your connected calendar, and the usual confirmation and reminders with the person's reschedule / cancel link. Paid calendars are refused: send the booking link instead.
+- `set_appointment_status`: marks an appointment completed, no-show, cancelled or booked. Cancelling removes the event from your connected calendar.
+- `delete_appointment`: deletes an appointment for good, and its event in your connected calendar. Nothing is sent to the person.
 - `get_appointment_report`: appointment numbers for reporting.
 
 ## Troubleshooting

@@ -222,11 +222,18 @@ export async function newestContact(tx: UserTx, subAccountId: string) {
 /** Every tag used in the sub-account, with how many contacts have it. */
 export async function listTags(tx: UserTx, subAccountId: string): Promise<{ tag: string; count: number }[]> {
   const rows = await tx.execute<{ tag: string; count: number }>(sql`
-    select t.tag, count(*)::int as count
-    from ${contacts} c, unnest(c.tags) as t(tag)
-    where c.sub_account_id = ${subAccountId}
-    group by t.tag
-    order by lower(t.tag)`);
+    with used as (
+      select t.tag, count(*)::int as count
+      from ${contacts} c, unnest(c.tags) as t(tag)
+      where c.sub_account_id = ${subAccountId}
+      group by t.tag
+    )
+    select tag, count from used
+    union all
+    -- Tags made ahead of time (contact_tags) that no contact has yet.
+    select ct.name, 0 from contact_tags ct
+    where ct.sub_account_id = ${subAccountId} and not exists (select 1 from used where lower(used.tag) = lower(ct.name))
+    order by 1`);
   return [...rows];
 }
 

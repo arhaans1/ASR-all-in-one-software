@@ -21,6 +21,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     moveFunnelStep: async (_tx: unknown, _s: string, _f: string, id: string, to: number) => (calls.push(`move:${id}:${to}`), []),
     publishPage: async (_tx: unknown, _s: string, id: string) => void calls.push(`publish:${id}`),
     syncPageFunnels: async () => void calls.push("sync"),
+    syncPageFunnelsQuietly: async () => void calls.push("sync-quiet"),
   };
 });
 
@@ -57,7 +58,8 @@ describe("MCP custom pages", () => {
 
   it("updates an existing page's HTML only, as a draft", async () => {
     const out = (await setup("user").get("save_custom_page")!({ sub_account_id: SUB, page_id: PAGE, html: "<p>y</p>", publish: false })) as Record<string, unknown>;
-    expect(calls).toEqual([`save:${PAGE}`]);
+    // Its forms go on to the funnel's next step when the page is a funnel step.
+    expect(calls).toEqual([`save:${PAGE}`, "sync-quiet"]);
     expect(out).toMatchObject({ id: PAGE, created: false, published: false, forms: FORMS });
   });
 

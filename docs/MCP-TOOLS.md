@@ -544,9 +544,11 @@ it is admin-only).
 | `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
 | `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. `move` (up / down, with `smart_list_id`) changes its place in the list. |
 | `delete_smart_list` | Deletes the saved filter; the contacts stay. |
+| `create_tag` | `name` (needs "Edit contacts"): adds a tag to the account's tag list before any contact has it, so it can be picked in automations, forms and smart lists. An existing tag (any case) is returned as it is with `created: false`. |
+| `update_tag` | `tag`, `name` (admins): the same as `rename_tag`. |
 | `get_tag_uses` | What uses a tag besides contacts (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars). |
 | `rename_tag` | `from`, `to` (admins): renames it on contacts and everywhere it's used; into an existing tag merges them. Returns `contacts` and `uses` changed. |
-| `delete_tag` | Takes it off every contact (admins); other uses stay. |
+| `delete_tag` | Takes it off every contact and out of the tag list (admins); other uses stay. |
 | `find_duplicate_contacts` | Groups of possible duplicates (same phone, last 10 digits; then same full name), up to 100. |
 | `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
 | `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given. |
@@ -586,7 +588,7 @@ Both run as the connected person: the signature is their own profile row; menu l
 |---|---|
 | `get_email_signature` | The person's email signature (null when none) and the page link. |
 | `set_email_signature` | `signature` (plain text, up to 1,000 characters; empty removes it). Used under inbox emails only (docs/CONVERSATIONS.md "Email signature"). |
-| `list_menu_links` | `agency_id`: the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
+| `list_menu_links` | `agency_id`, or any of the agency's client accounts' `sub_account_id` (the four menu link tools take either): the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
 | `save_menu_link` | Adds a link (up to 20) or changes one with `link_id` (send every field): `label`, `url` (https; `{{account.id}}`, `{{account.name}}`), `open_in` (`new_tab`, `embed`), `sub_account_ids` (leave out for all). |
 | `move_menu_link` | `direction` up or down. |
 | `delete_menu_link` | Removes it from every client account. |
@@ -633,6 +635,7 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 |---|---|
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
+| `get_email_events` | Each email, newest first (docs/REPORTING.md "Email events"): `to`, `contactId`, `contactName`, `subject`, `sentAt`, `status`, `delivered`, `openedAt`, `clickedAt`, `bounced` (with `bounceReason`), `failed` (with `error`), `workflowId`, `broadcastId`. Filters: `contact_id`, `broadcast_id`, `workflow_id`, `event` (`any`, `delivered`, `opened`, `clicked`, `bounced`, `failed`), `days` 1–365 (default 30), `limit` up to 500 (default 100). `totals` count every email that matches. Needs Conversations. |
 
 ## Webinars: settings, questions, host console and the YouTube live link
 
@@ -716,7 +719,10 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | Tool | What it does |
 |---|---|
 | `reschedule_appointment` | Moves a booked appointment (`appointment_id`) to `starts_at` (ISO with offset), same length, like the team's **Move** on the Calendars page: not held to booking hours or notice, but a clash with another booking is refused. Reminders go out again, the contact gets a note, and the connected Google / Outlook event (and Zoom meeting) moves too. Returns `{ moved, calendar_sync }`. |
-| `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). Optional `reason` (up to 500 characters) is saved with a cancellation; any other status clears it. `list_appointments` returns it as `cancelReason`. |
+| `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). Optional `reason` (up to 500 characters) is saved with a cancellation; any other status clears it. `list_appointments` returns it as `cancelReason`. An appointment id it can't find (or the person can't see) is refused instead of answering `ok`. `calendar_sync: "unchanged"` on a cancellation means the booking had no event in a connected calendar. |
+| `get_free_slots` | The open times on a calendar, exactly as its public booking page offers them: the page's own data (`loadBookingCalendar`: bookings, group seats, team members, busy times in connected Google / Outlook calendars) and the widget's slot rules (`bookingPageSlots` in `@asr/core/availability`, which the booking widget uses too). `date`, or `from` / `to` (YYYY-MM-DD, at most 31 days; default the next 7), grouped by date in `timezone` (IANA; default the calendar's). Each slot has `startsAt` (ISO, pass it to `book_appointment`), `time` (HH:mm), `label` and, on group calendars, `seatsLeft`. A calendar that isn't active returns no days and a `note`. |
+| `book_appointment` | Goes through the public booking path (`apps/web/src/lib/booking.ts`, shared with `/api/book/[calendarId]`): busy times in connected calendars are checked, then the booking's site is saved (the reschedule / cancel link in the confirmation and reminders), the event goes into the connected Google / Outlook calendar and the Google Meet or Zoom link is made. Returns `{ appointmentId, startsAt, manageUrl, meetingUrl, calendar_sync }`. Paid calendars are still refused. |
+| `delete_appointment` | Deletes an appointment for good (RLS: people who can see it). Its Google / Outlook event and Zoom meeting are removed first (`pushAppointment` with `removing`), a failed removal doesn't stop the delete (`calendar_sync: "failed"`). No message goes to the person and no "Appointment cancelled" automation starts: use `set_appointment_status` cancelled for that. |
 | `update_opportunity` | Besides `stage_id` and `status` / `lost_reason`: `title`, `value` and `contact_id`. Only what's passed changes; returns the deal with a link that opens it on the board. |
 | `delete_opportunity` | Deletes a deal (the contact stays). |
 | `list_team_invitations` | Pending invitations to the client account's team (admins): email, sent, expires, expired. |
