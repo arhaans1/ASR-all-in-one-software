@@ -242,6 +242,8 @@ Booking hours, notice and the booking window don't apply here, and paused calend
 
 - `list_calendars`: the account's calendars, with their booking questions.
 - `get_calendar`: every setting of one calendar, its team and its messages.
+- `book_appointment_for_contact`: book an existing contact at any time, like Book for a contact (needs Book and move appointments).
+- `disconnect_calendar_sync`: disconnect a calendar's Google / Outlook sync.
 - `create_calendar`: creates a calendar with any settings in one call (or updates one with the same name).
 - `update_calendar`: changes only the settings you give (hours, rules, team, messages, payment, status and more).
 - `set_calendar_booking_questions`, `set_calendar_date_hours`, `set_calendar_seats`: set one setting each.
