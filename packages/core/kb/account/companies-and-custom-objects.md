@@ -145,6 +145,7 @@ Limits: up to 1,000 rows and 2 MB per file.
 Companies:
 
 - `list_companies`, `get_company`: list companies (search by name, website or industry) and open one with its contacts and deals.
+- `export_csv` with `kind: "object_records"` and `object_id`: the same CSV as an object's **Export CSV**, with the columns **Import CSV** reads.
 - `create_company`, `update_company`, `delete_company`: add, change or delete a company.
 - `link_contacts_to_company`: link contacts to a company, or unlink them.
 - `create_companies_from_contacts`: the same as **Add from contacts**.
