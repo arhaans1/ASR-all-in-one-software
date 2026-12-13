@@ -47,7 +47,7 @@ test("onboarding: welcome, guidelines and checklist on first sign-in, and not af
   await rules.getByRole("button", { name: "Accept and continue" }).click();
   await expect(rules).toHaveCount(0);
   const checklist = member.getByTestId("onboarding-checklist");
-  await expect(checklist).toContainText("1 of 5 done");
+  await expect(checklist).toContainText("1 of 4 done");
   await expect(checklist.locator('[data-checklist="guidelines"]')).toHaveAttribute("data-done", "true");
 
   // Next visit: no pop-ups, the checklist stays until it's hidden.

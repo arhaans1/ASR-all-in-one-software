@@ -1,5 +1,5 @@
 {
-  "id": "997c598a-13e7-43e8-b96b-e3f460d6ad4d",
+  "id": "551141b7-9931-4869-b705-f67b75c6344e",
   "prevId": "e1900982-abd6-410d-ba08-100ae8d2ad5a",
   "version": "7",
   "dialect": "postgresql",
@@ -20652,6 +20652,12 @@
         },
         "checklist_closed_at": {
           "name": "checklist_closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_live_call_at": {
+          "name": "first_live_call_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

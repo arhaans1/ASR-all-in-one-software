@@ -12,6 +12,7 @@ import {
   savePortalSettings,
   saveStudentProfile,
   studentOnboarding,
+  studentEventJoin,
   studentOnboardingDone,
   updateCourse,
 } from "../src";
@@ -74,15 +75,28 @@ describe("Onboarding", () => {
   it("the first-week checklist ticks off as the member does things, and goes away when done or hidden", async () => {
     await as((tx) => savePortalSettings(tx, scope(), { checklist: true }));
     const items = async () => (await onboarding())?.checklist?.map((i) => [i.key, i.done]);
-    expect(await items()).toEqual([["guidelines", true], ["profile", false], ["post", false], ["comment", false], ["lesson", false]]);
+    expect(await items()).toEqual([["guidelines", true], ["profile", false], ["post", false], ["course", false]]);
     await svc((tx) => saveStudentProfile(tx, subAccountId, meera, { bio: "Potter from Pune", link: "", notifyReplies: true, notifyAnnouncements: true }));
     expect((await items())?.find(([k]) => k === "profile")).toEqual(["profile", true]);
+
+    // A live call in the main community adds "Join a live call", done once she opens its link from the Calendar.
+    const [ev] = await t.admin.execute<{ id: string }>(sql`insert into community_events (agency_id, sub_account_id, community_id, title, starts_at, duration_minutes, location)
+      select ${agencyId}, ${subAccountId}, id, 'Live Q&A', now() + interval '1 day', 60, 'https://meet.example.com/qa' from communities where sub_account_id = ${subAccountId} and kind = 'general' returning id`);
+    expect((await items())?.find(([k]) => k === "live_call")).toEqual(["live_call", false]);
+    expect(await svc((tx) => studentEventJoin(tx, subAccountId, meera, crypto.randomUUID()))).toBeNull();
+    expect(await svc((tx) => studentEventJoin(tx, subAccountId, meera, ev!.id))).toBe("https://meet.example.com/qa");
+    expect((await items())?.find(([k]) => k === "live_call")).toEqual(["live_call", true]);
 
     // A week after first seeing it, it's gone.
     await t.admin.execute(sql`update member_profiles set onboarded_at = now() - interval '8 days' where contact_id = ${meera}`);
     expect(await onboarding()).toBeNull();
     await t.admin.execute(sql`update member_profiles set onboarded_at = now() where contact_id = ${meera}`);
     expect(await items()).toHaveLength(5);
+    // Without its own text, the welcome uses Branding's welcome message.
+    await as((tx) => savePortalSettings(tx, scope(), { welcomeText: "", welcomeMessage: "Hello from the studio" }));
+    await t.admin.execute(sql`update member_profiles set welcomed_at = null where contact_id = ${meera}`);
+    expect((await onboarding())?.welcome).toEqual({ title: "Hi {first_name}", text: "Hello from the studio" });
+    await svc((tx) => studentOnboardingDone(tx, subAccountId, meera, "welcome"));
     await svc((tx) => studentOnboardingDone(tx, subAccountId, meera, "checklist"));
     expect(await onboarding()).toBeNull();
   });

@@ -521,7 +521,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   </div>
                   <div>
                     <Label htmlFor="welcomeText">Pop-up text (optional, up to 2,000 characters)</Label>
-                    <Textarea id="welcomeText" name="welcomeText" rows={4} maxLength={2000} defaultValue={about.settings.welcomeText ?? ""} placeholder="Start with the Getting started course, then say hello in the community." />
+                    <Textarea id="welcomeText" name="welcomeText" rows={4} maxLength={2000} defaultValue={about.settings.welcomeText ?? ""} placeholder="Empty: your Branding welcome message." />
                   </div>
                   <div>
                     <Label htmlFor="guidelines">Community guidelines (optional, up to 4,000 characters)</Label>
@@ -533,7 +533,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   </div>
                   <label className="flex items-start gap-2 text-sm text-ink">
                     <input type="checkbox" name="checklist" defaultChecked={about.settings.checklist} className="mt-0.5 accent-brand" />
-                    <span>Show a first-week checklist<span className="block text-xs text-muted">On the Community tab for 7 days: accept the guidelines, add a bio, write a first post, comment on a post and finish a first lesson (for members with a course). It goes away once it&apos;s done.</span></span>
+                    <span>Show a first-week checklist<span className="block text-xs text-muted">On the Community tab for 7 days: accept the guidelines, finish their profile, introduce themselves, start their first course and join a live call (when you have courses and events). It goes away once it&apos;s done.</span></span>
                   </label>
                   <SubmitButton variant="secondary" size="sm">Save onboarding</SubmitButton>
                 </ActionForm>

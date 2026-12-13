@@ -683,9 +683,9 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       about_text: text(4000).describe("The About page's text (plain), under the business name and tagline"),
       welcome_popup: z.boolean().optional().describe("Onboarding: each member sees a welcome pop-up once when they open the portal"),
       welcome_title: text(120).describe("The welcome pop-up's title; {first_name} becomes the member's first name"),
-      welcome_text: text(2000).describe("The welcome pop-up's text; {first_name} becomes the member's first name"),
+      welcome_text: text(2000).describe("The welcome pop-up's text (empty: the welcome_message); {first_name} becomes the member's first name"),
       guidelines: text(4000).describe("Community guidelines every member accepts once before carrying on; changing the text asks everyone to accept again"),
-      checklist: z.boolean().optional().describe("A first-week checklist on the portal's Community tab (accept the guidelines, add a bio, first post, first comment, first lesson)"),
+      checklist: z.boolean().optional().describe("A first-week checklist on the portal's Community tab (accept the guidelines, finish your profile, introduce yourself, start your first course, join a live call)"),
     },
     async (args) => {
       const a = await portalAccount(args.sub_account_id, "Only account admins can change the portal's branding.");

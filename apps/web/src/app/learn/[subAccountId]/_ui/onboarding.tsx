@@ -82,10 +82,10 @@ export function OnboardingDialog({ sub, onboarding, firstName, businessName, col
 
 const LABELS: Record<ChecklistKey, string> = {
   guidelines: "Accept the community guidelines",
-  profile: "Add a short bio to your profile",
-  post: "Introduce yourself with a first post",
-  comment: "Comment on someone's post",
-  lesson: "Finish your first lesson",
+  profile: "Finish your profile",
+  post: "Introduce yourself",
+  course: "Start your first course",
+  live_call: "Join a live call",
 };
 
 /** The first-week checklist on the Community tab (docs/COURSES.md "Onboarding"): gone once every item is done or hidden. */
@@ -95,7 +95,7 @@ export function OnboardingChecklist({ sub, items, base, home, color }: { sub: st
   const [pending, start] = useTransition();
   if (hidden) return null;
   const done = items.filter((i) => i.done).length;
-  const href: Record<ChecklistKey, string | null> = { guidelines: null, profile: `${base}/account`, post: home, comment: home, lesson: `${base}/learning` };
+  const href: Record<ChecklistKey, string | null> = { guidelines: null, profile: `${base}/account`, post: home, course: `${base}/learning`, live_call: `${base}/calendar` };
   return (
     <section data-testid="onboarding-checklist" aria-labelledby="checklist-title" className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
       <div className="flex items-start justify-between gap-2">

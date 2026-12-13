@@ -232,9 +232,9 @@ The form never says who already has access: a member who fills it in just gets a
 
 Open **Courses & Community → Community → the main community → Settings → Onboarding** to choose what members see the first time they sign in to your portal. Each part is optional; click **Save onboarding** when you're done.
 
-- **Show a welcome pop-up once**: a title and a short message. Write `{first_name}` to greet each member by name. Members see it once and close it.
+- **Show a welcome pop-up once**: a title and a short message (left empty, your Branding welcome message is used). Write `{first_name}` to greet each member by name. Members see it once and close it.
 - **Community guidelines**: your house rules. Members must tick "I've read the guidelines and agree to follow them" and click **Accept and continue** before they carry on. If you change the text later, everyone is asked to accept the new version.
-- **Show a first-week checklist**: a "Your first week" card on the Community tab with simple first steps: accept the guidelines, add a bio, write a first post, comment on a post and finish a first lesson (for members with a course). Each item ticks itself off. The card disappears once everything is done, after 7 days, or when the member clicks **Hide**.
+- **Show a first-week checklist**: a "Your first week" card on the Community tab with simple first steps: accept the guidelines, finish your profile, introduce yourself (a first post), start your first course (for members with a course) and join a live call (once you have an event; it counts when they open the event's link from the portal's Calendar). Each item ticks itself off. The card disappears once everything is done, after 7 days, or when the member clicks **Hide**.
 
 Members who joined before you turned these on also see them once. Your team never sees them in the portal, and **Preview as member** shows them without saving anything.
 
