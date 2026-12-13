@@ -152,7 +152,7 @@ A linked number can message the WhatsApp groups it's in. Each group you turn on 
 3. Each group appears in **Contacts**, named after the group and tagged **wa group**.
 
 - **Sending:** messages to a group go only from the number in the group, over WhatsApp (QR). If that number is down, the message fails; no other number sends instead.
-- **Automations:** use the "Send WhatsApp message" step with WhatsApp (QR). To send a sequence to several groups, start a workflow from the **wa group** tag, or add the group contacts to a workflow. Broadcasts don't send to groups.
+- **Automations:** use the "Send WhatsApp message" step with WhatsApp (QR). To send a sequence to several groups, start a workflow with the trigger **Tag added: wa group** and tick **Also start for WhatsApp groups**, or add the group contacts to a workflow. Groups never start other automations, such as "Contact created", so nothing posts in a group by accident. Broadcasts don't send to groups.
 - **Replies:** what members write comes into the group's conversation, starting with the sender's name and number. The "Message in a WhatsApp group (QR)" trigger can start a workflow from it. Your number only needs to be a member, not an admin.
 - **Turn a group off:** untick it in **Groups**, or choose **Turn off** on its contact page. The contact and its conversation stay.
 - **Limits:** up to 50 groups per number. Messages to groups go out a few seconds apart.
