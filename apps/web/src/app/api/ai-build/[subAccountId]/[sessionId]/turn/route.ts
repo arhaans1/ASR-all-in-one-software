@@ -2,6 +2,7 @@ import { runBuildTurn, UserFacingError, type BuildTurnEvent } from "@asr/core";
 import { getDatabase, withUser } from "@asr/db";
 import { z } from "zod";
 import { buildTools } from "@/lib/ai-builder/tools";
+import { pageBuilderOn } from "@/lib/page-builder-flag";
 import { originOf } from "@/lib/oauth-http";
 import { requireModule, requireUser } from "@/lib/session";
 
@@ -73,7 +74,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
           scope,
           sessionId,
           input: parsed.data,
-          makeTools: ({ mode, canPublish }) => buildTools({ claims, origin, subAccountId, mode, canPublish }),
+          pageTree: pageBuilderOn(subAccountId),
+          makeTools: ({ mode, canPublish }) => buildTools({ claims, origin, subAccountId, mode, pageTree: pageBuilderOn(subAccountId), canPublish }),
           emit: send,
           deadline,
           signal: request.signal,

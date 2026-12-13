@@ -47,6 +47,15 @@ describe("Build with AI tools", () => {
     expect(publish.parameters.required).toContain("person_confirmed");
   });
 
+  it("offers the page builder's tree tools only to blocks builds on accounts that have it", () => {
+    const tree = ["list_element_types", "get_page_tree", "insert_node", "update_node", "remove_node"];
+    const names = (mode: "html" | "blocks", pageTree: boolean) =>
+      buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode, pageTree, canPublish: () => false }).tools.map((t) => t.name);
+    for (const n of tree) expect(names("blocks", true)).toContain(n);
+    for (const n of tree) expect(names("blocks", false)).not.toContain(n);
+    for (const n of tree) expect(names("html", true)).not.toContain(n);
+  });
+
   it("publishes only when the request may", async () => {
     const refused = await make(false).execute({ id: "1", name: "publish_page", args: { page_id: PAGE, person_confirmed: true } });
     expect(refused.isError).toBe(true);

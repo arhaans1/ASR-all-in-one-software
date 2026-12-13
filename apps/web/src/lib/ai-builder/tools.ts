@@ -27,6 +27,7 @@ import { mediaTools } from "../mcp/tools-media";
 import { moreTools } from "../mcp/tools-more";
 import { pageTools } from "../mcp/tools-pages";
 import { pageManageTools } from "../mcp/tools-pages-manage";
+import { pageTreeTools } from "../mcp/tools-page-tree";
 import { productTools } from "../mcp/tools-products";
 import { trackingTools } from "../mcp/tools-tracking";
 
@@ -89,13 +90,24 @@ const ALLOWED = [
   "get_custom_page_guide",
   "get_calendar_slots",
   "get_booking_form_snippet",
+  // The page builder's tree (blocks builds on accounts that have it).
+  "list_element_types",
+  "get_page_tree",
+  "insert_node",
+  "update_node",
+  "move_node",
+  "duplicate_node",
+  "remove_node",
 ] as const;
+
+/** Page tree tools: only in blocks builds on accounts with the page builder. */
+const TREE_TOOLS = new Set(["list_element_types", "get_page_tree", "insert_node", "update_node", "move_node", "duplicate_node", "remove_node"]);
 
 /** Tools that go live: they need the person's go-ahead in the chat first (person_confirmed). */
 const PUBLISHING = new Set(["publish_funnel", "publish_page"]);
 
 /** Tools that change one page's draft (page_id): the page's draft before is kept for the version history. */
-const PAGE_WRITES = new Set(["update_website_page", "edit_page_html", "update_page", "update_section", "set_page_seo", "set_page_popup", "update_page_details"]);
+const PAGE_WRITES = new Set(["update_website_page", "edit_page_html", "update_page", "update_section", "set_page_seo", "set_page_popup", "update_page_details", "insert_node", "update_node", "move_node", "duplicate_node", "remove_node"]);
 
 type Registered = { name: string; description: string; shape: z.ZodRawShape; run: (args: never) => Promise<unknown>; strict: boolean };
 
@@ -123,7 +135,7 @@ function collect(ctx: McpCtx): Map<string, Registered> {
   const tool: ToolFn = (name, description, input, run, opts = {}) => {
     all.set(name, { name, description, shape: input, run: run as (args: never) => Promise<unknown>, strict: !!opts.strict });
   };
-  for (const group of [pageTools, pageManageTools, engageTools, calendarTools, productTools, moreTools, trackingTools, crmTools, mediaTools, libraryTools, customPageTools]) group(tool, ctx);
+  for (const group of [pageTools, pageManageTools, engageTools, calendarTools, productTools, moreTools, trackingTools, crmTools, mediaTools, libraryTools, customPageTools, pageTreeTools]) group(tool, ctx);
   const allowed = new Map<string, Registered>();
   for (const name of ALLOWED) {
     const t = all.get(name);
@@ -222,10 +234,11 @@ function errorMessage(error: unknown): string {
 const MAX_TOOL_JSON = 80_000;
 
 /** One build's tools: their definitions for the model and a runner that records what each call changed. */
-export function buildTools(opts: { claims: UserClaims; origin: string; subAccountId: string; mode: "html" | "blocks"; canPublish: () => boolean }) {
+export function buildTools(opts: { claims: UserClaims; origin: string; subAccountId: string; mode: "html" | "blocks"; pageTree?: boolean; canPublish: () => boolean }) {
   const ctx = builderCtx(opts.claims, opts.origin, opts.subAccountId);
   const sub = opts.subAccountId;
   const registered = collect(ctx);
+  if (opts.mode !== "blocks" || !opts.pageTree) for (const name of TREE_TOOLS) registered.delete(name);
   for (const t of ownTools(ctx, sub)) registered.set(t.name, t);
   for (const name of PUBLISHING) {
     const t = registered.get(name);

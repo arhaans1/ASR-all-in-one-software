@@ -50,6 +50,10 @@ chat on the left, a live preview of every step or page on the right, version his
   (`syncHtmlForms`, docs/CUSTOM-PAGES.md "Forms from your HTML"), and new forms are recorded as assets too. Booking
   from the page's own design (`data-asr-booking`, `get_calendar_slots`, `get_booking_form_snippet`) and the visitor's
   name on the next page (`data-asr-contact`) are in the prompt and the custom page guide (`get_custom_page_guide`).
+- **Builder blocks**: on accounts with the page builder (`PAGE_BUILDER`, `apps/web/src/lib/page-builder-flag.ts`), a
+  blocks build gets the page tree tools (`list_element_types`, `get_page_tree`, `insert_node`, `update_node`,
+  `move_node`, `duplicate_node`, `remove_node`; docs/MCP-TOOLS.md "Page builder") and the prompt's tree mode, so its pages
+  open in the drag-and-drop editor. Other accounts' blocks builds use typed sections (`create_page`, `update_section`).
 - **Publishing**: `publish_funnel` and `publish_page` take `person_confirmed: true` and are refused unless the request is a
   new message from the person and the assistant's previous message asked about going live. The prompt tells the model to
   say exactly what will go live and ask first.

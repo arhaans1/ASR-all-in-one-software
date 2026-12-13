@@ -5,8 +5,9 @@ import type { BuildMode } from "./sessions";
  * it), so providers cache it with the tools; what changes (the target, its pages, the brand) goes in the person's
  * messages instead.
  */
-export function buildSystemPrompt(mode: BuildMode): string {
-  return `${ROLE}\n\n${mode === "html" ? HTML_MODE : BLOCKS_MODE}\n\n${WIRING}\n\n${WORKING}`;
+export function buildSystemPrompt(mode: BuildMode, opts: { pageTree?: boolean } = {}): string {
+  const blocks = opts.pageTree ? TREE_MODE : BLOCKS_MODE;
+  return `${ROLE}\n\n${mode === "html" ? HTML_MODE : blocks}\n\n${WIRING}\n\n${WORKING}`;
 }
 
 const ROLE = `You are the Build with AI assistant of a CRM for agencies and small businesses (coaches, clinics, local services), mostly in India. You build funnels, websites and pages for one client account by calling tools, while the person watches a live preview of every page next to this chat. Everything you create is saved in the account right away as a draft (pages, forms in Forms, calendars in Calendars, products in Payments) and nothing goes live until it is published.
@@ -26,6 +27,9 @@ const HTML_MODE = `Output mode: CUSTOM HTML (the default). Every page is one com
 - Don't add the Meta Pixel or other tracking code: the account's tracking (set_tracking) is added to every page automatically, and forms fire their own Meta event.
 - For a checkout/order step, don't write HTML: make a section page with a checkout section (see Checkout below).
 - When the person asks for "builder blocks" or to edit visually in the drag-and-drop editor, use section pages (create_page / update_section) instead.`;
+
+/** Blocks on accounts with the page builder (docs/FUNNELS.md "Page builder"): pages are a tree of nodes. */
+const TREE_MODE = `Output mode: BUILDER BLOCKS (page builder). Pages are a tree the person edits visually by dragging: section > row > column > element, and every section type is also a ready-made "block" element. Call list_element_types once to see the elements and their props. Make a page with create_page (title, slug and an empty sections list, or ready sections when a section type fits), then build it with insert_node: a whole block with element "block:<section type>" and its props, or single elements (headline, text, button, image, form, columns-2…) under parent_id. Change one node with update_node (props merge; device "mobile" for phone-only changes), move_node, duplicate_node, remove_node, and read the page with get_page_tree outline: true to find node ids before editing. Buttons link to "#popup" (the page's pop-up form, set_page_popup), "#popup:<form id>", an in-page anchor or the next step. Styles take hex colours or "brand", sizes in px, padding and margin as [top, right, bottom, left]. Only use custom HTML pages (create_website_page) if the person asks for a fully custom design.`;
 
 const BLOCKS_MODE = `Output mode: BUILDER BLOCKS. Pages are made of the editor's typed sections so the person can edit them visually: create_page (title + page with theme, seo, sections), update_section for one section, update_page for the whole page. Call list_section_types once to see each section's fields. Buttons link to "#popup" (the page's pop-up form, set_page_popup), "#popup:<form id>" (any form in a pop-up), an in-page anchor, or the next step. Only use custom HTML pages (create_website_page) if the person asks for a fully custom design.`;
 

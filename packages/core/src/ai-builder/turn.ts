@@ -64,6 +64,8 @@ export async function runBuildTurn(opts: {
   sessionId: string;
   input: BuildTurnInput;
   /** The build's tools (the app binds them to the person's claims); canPublish says whether this request may publish. */
+  /** The account has the page builder (blocks builds make page trees). */
+  pageTree?: boolean;
   makeTools: (o: { mode: BuildMode; canPublish: () => boolean }) => { tools: AiChatTool[]; execute: (call: AiChatToolCall) => Promise<ToolOutcome>; effects: BuildEffects };
   emit: (event: BuildTurnEvent) => void;
   deadline: number;
@@ -119,7 +121,7 @@ export async function runBuildTurn(opts: {
   try {
     result = await runBuildLoop({
       client,
-      system: buildSystemPrompt(start.session.mode as BuildMode),
+      system: buildSystemPrompt(start.session.mode as BuildMode, { pageTree: opts.pageTree }),
       history: toChatMessages(start.thread),
       tools,
       execute,
