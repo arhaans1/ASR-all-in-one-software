@@ -9,7 +9,17 @@ const template = {
   id: "t1", name: "class_reminder", language: "en", category: "UTILITY", status: "approved", rejectionReason: null, submittedAt: new Date("2026-12-01T10:00:00Z"),
   headerText: "Hi {{1}}", headerExample: "Asha", body: "Your class starts at {{1}} on {{2}}.", bodyExamples: ["7 pm", "Friday"], footer: null,
   buttons: [{ type: "URL", text: "Join", url: "https://example.com/j/{{1}}", example: "https://example.com/j/abc" }],
+  folderId: null as string | null,
 };
+// Folders: Offers > Diwali; one template in each, the first at the top level.
+const F1 = "33333333-2222-4333-8444-555555555551";
+const F2 = "33333333-2222-4333-8444-555555555552";
+const templateFolders = [
+  { id: F1, name: "Offers", parentId: null, count: 1, total: 2 },
+  { id: F2, name: "Diwali", parentId: F1, count: 1, total: 1 },
+];
+const inOffers = { ...template, id: "t3", name: "offer_week", folderId: F1 };
+const inDiwali = { ...template, id: "t4", name: "diwali_sale", folderId: F2 };
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
@@ -18,7 +28,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     saveWorkflow: async (_tx: unknown, _s: string, id: string, input: unknown) => void calls.push(["save", id, input]),
     getWorkflow: async () => ({ id: "wf1", name: "Old", status: "active", trigger: { type: "contact_created" }, steps: [], exitOn: [] }),
     getEmailTemplate: async () => ({ id: "e1", subject: "From template", design: { version: 1, kind: "html", html: "<p>Hi</p>", preheader: "" } }),
-    listTemplates: async () => [template],
+    listTemplates: async () => [template, inOffers, inDiwali],
+    listTemplateFolders: async () => templateFolders,
     getTemplate: async () => template,
     saveTemplateDraft: async (_tx: unknown, _scope: unknown, _id: unknown, input: unknown) => (calls.push(["draft", input]), "t2"),
     submitTemplate: async () => {
@@ -119,6 +130,25 @@ describe("MCP WhatsApp templates", () => {
     });
     await expect(setup("user")("list_whatsapp_templates")({ refresh: true, approved_only: false })).rejects.toThrow(/Only admins/);
     expect(await setup()("list_whatsapp_templates")({ refresh: true, approved_only: false })).toMatchObject({ refreshed: 3 });
+  });
+
+  it("shows each template's folder and narrows to a folder with its subfolders, or to no folder", async () => {
+    type Out = { templates: { name: string; folder: string | null; folder_id: string | null }[]; folders: { path: string; templates: number }[] };
+    const all = (await setup("user")("list_whatsapp_templates")({ sub_account_id: SUB, approved_only: false, refresh: false })) as Out;
+    expect(all.templates.map((t) => [t.name, t.folder])).toEqual([
+      ["class_reminder", null],
+      ["offer_week", "Offers"],
+      ["diwali_sale", "Offers / Diwali"],
+    ]);
+    expect(all.folders).toEqual([
+      { id: F1, path: "Offers", templates: 1, templates_with_subfolders: 2 },
+      { id: F2, path: "Offers / Diwali", templates: 1, templates_with_subfolders: 1 },
+    ]);
+    const list = async (folder: string) => ((await setup("user")("list_whatsapp_templates")({ sub_account_id: SUB, approved_only: false, refresh: false, folder })) as Out).templates.map((t) => t.name);
+    expect(await list("offers")).toEqual(["offer_week", "diwali_sale"]);
+    expect(await list("Offers/Diwali")).toEqual(["diwali_sale"]);
+    expect(await list("")).toEqual(["class_reminder"]);
+    await expect(list("Nope")).rejects.toThrow(/no template folder "Nope"/);
   });
 
   it("saves the draft and submits it; a refusal from Meta is reported and the draft kept", async () => {

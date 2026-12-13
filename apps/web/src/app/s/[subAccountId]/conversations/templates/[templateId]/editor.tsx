@@ -14,7 +14,7 @@ type Editable = TemplateInput & { id?: string; status?: string; rejectionReason?
 
 const EMPTY: Editable = { name: "", language: "en", category: "UTILITY", headerText: "", headerExample: "", body: "Hi {{1}}, thank you for your enquiry. We'll get back to you shortly.", bodyExamples: ["Priya"], footer: "", buttons: [] };
 
-export function TemplateEditor({ subAccountId, canEdit, template }: { subAccountId: string; canEdit: boolean; template: Editable | null }) {
+export function TemplateEditor({ subAccountId, canEdit, template, folderId = null }: { subAccountId: string; canEdit: boolean; template: Editable | null; folderId?: string | null }) {
   const router = useRouter();
   const [t, setT] = useState<Editable>(template ?? EMPTY);
   const [pending, start] = useTransition();
@@ -28,7 +28,7 @@ export function TemplateEditor({ subAccountId, canEdit, template }: { subAccount
 
   const save = (submit: boolean) =>
     start(async () => {
-      const res = await saveTemplateAction(subAccountId, t.id ?? null, t, submit);
+      const res = await saveTemplateAction(subAccountId, t.id ?? null, t, submit, t.id ? null : folderId);
       if (!res.ok) return void toast.error(res.error);
       toast.success(submit ? (res.data.status === "approved" ? "Approved by Meta." : "Sent to Meta for review. You'll see the result here.") : "Draft saved.");
       if (!t.id) router.replace(`/s/${subAccountId}/conversations/templates/${res.data.id}`);

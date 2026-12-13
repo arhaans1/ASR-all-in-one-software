@@ -2,6 +2,7 @@ import "server-only";
 import {
   canManage,
   getTemplate,
+  listTemplateFolders,
   listTemplates,
   refreshTemplates,
   saveTemplateDraft,
@@ -9,6 +10,7 @@ import {
   templateChoice,
   TEMPLATE_STATUS_LABEL,
   UserFacingError,
+  workflowFolderLabel,
   type TemplateRow,
 } from "@asr/core";
 import { z } from "zod";
@@ -38,6 +40,7 @@ export function whatsappTools(tool: ToolFn, ctx: McpCtx) {
       status_label: TEMPLATE_STATUS_LABEL[t.status] ?? t.status,
       rejection_reason: t.rejectionReason,
       submitted_at: iso(t.submittedAt),
+      folder_id: t.folderId,
       header: t.headerText,
       body: t.body,
       footer: t.footer,
@@ -59,14 +62,41 @@ export function whatsappTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_whatsapp_templates",
-    "The client's WhatsApp (Cloud API) message templates with their Meta review status (draft, pending = in review, approved, rejected with the reason, paused, disabled). refresh: true first brings in every template and status from Meta (admins). Only approved templates can be sent.",
-    { ...subArg, approved_only: z.boolean().default(false), refresh: z.boolean().default(false) },
-    async ({ sub_account_id, approved_only, refresh }) => {
+    "The client's WhatsApp (Cloud API) message templates with their Meta review status (draft, pending = in review, approved, rejected with the reason, paused, disabled) and the folder each is in on the templates page (folder: \"Offers / Diwali\", null = the top level; folders only organise the app, nothing at Meta). folder narrows to one folder (with its subfolders); \"\" = templates in no folder. refresh: true first brings in every template and status from Meta (admins). Only approved templates can be sent.",
+    {
+      ...subArg,
+      approved_only: z.boolean().default(false),
+      refresh: z.boolean().default(false),
+      folder: z.string().max(250).optional().describe('A folder path, names separated by "/", e.g. "Offers / Diwali" (names case ignored); "" = templates in no folder'),
+    },
+    async ({ sub_account_id, approved_only, refresh, folder }) => {
       const a = refresh ? await admin(sub_account_id) : await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       const refreshed = refresh ? await ctx.service((tx) => refreshTemplates(tx, sub)) : undefined;
-      const rows = await ctx.as((tx) => listTemplates(tx, sub, { approvedOnly: approved_only }));
-      return { ...(refreshed !== undefined ? { refreshed } : {}), templates: rows.map(describe), url: `${ctx.origin}/s/${sub}/conversations/templates` };
+      const [rows, folders] = await ctx.as((tx) => Promise.all([listTemplates(tx, sub, { approvedOnly: approved_only }), listTemplateFolders(tx, sub)]));
+      const path = (id: string | null) => (id ? workflowFolderLabel(folders, id) || null : null);
+      let picked = rows;
+      if (folder !== undefined) {
+        const want = folder
+          .split("/")
+          .map((p) => p.trim().toLowerCase())
+          .filter(Boolean)
+          .join(" / ");
+        if (!want) picked = rows.filter((t) => !t.folderId);
+        else {
+          if (!folders.some((f) => path(f.id)?.toLowerCase() === want)) throw new UserFacingError(`There's no template folder "${folder.trim()}".`);
+          picked = rows.filter((t) => {
+            const p = path(t.folderId)?.toLowerCase();
+            return !!p && (p === want || p.startsWith(`${want} / `));
+          });
+        }
+      }
+      return {
+        ...(refreshed !== undefined ? { refreshed } : {}),
+        templates: picked.map((t) => ({ ...describe(t), folder: path(t.folderId) })),
+        folders: folders.map((f) => ({ id: f.id, path: path(f.id), templates: f.count, templates_with_subfolders: f.total })).sort((x, y) => (x.path ?? "").localeCompare(y.path ?? "", "en", { numeric: true, sensitivity: "base" })),
+        url: `${ctx.origin}/s/${sub}/conversations/templates`,
+      };
     },
   );
 
