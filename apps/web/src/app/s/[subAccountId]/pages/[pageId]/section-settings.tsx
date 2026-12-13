@@ -3,10 +3,11 @@
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
 import { buttonEventOf, CODE_SECTION_MAX, EVERGREEN_MAX_MINUTES, evergreenMinutes, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SectionTone, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { formatWatchDelay, parseWatchDelay, watchDelayInput } from "@asr/core/funnel-settings";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { MediaPicker } from "@/components/media-picker";
+import { ClickActionField, CreateInPlace } from "@/components/page-embeds";
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { VideoLinkCheck } from "@/components/video/video-link-check";
 import { VSL_VIDEO_SOURCES, VslVideoHint } from "@/components/video/vsl-video-hint";
@@ -40,8 +41,17 @@ const FORM_ONLY = new Set(["ctaHref", "secondaryCtaHref", "imageUrl", "align", "
 /** Optional texts that can be switched on/off here. */
 const OPTIONAL_TEXT = new Set(["eyebrow", "subheading", "secondaryCtaLabel", "role", "period", "caption", "heading", "bio"]);
 
+/** Which section, and which list item in it, the fields being edited belong to (a button's "When clicked" needs it). */
+const FieldPlace = createContext<{ sectionId: string; prefix: string }>({ sectionId: "", prefix: "" });
+
+function PlaceIn({ prefix, children }: { prefix: string; children: ReactNode }) {
+  const place = useContext(FieldPlace);
+  return <FieldPlace.Provider value={{ ...place, prefix: place.prefix + prefix }}>{children}</FieldPlace.Provider>;
+}
+
 function FieldEditor({ name, value, onChange, nullable }: { name: string; value: unknown; onChange: (v: unknown) => void; nullable: boolean }) {
   const label = LABELS[name] ?? name;
+  const place = useContext(FieldPlace);
   if (name === "align") {
     return (
       <div>
@@ -111,10 +121,12 @@ function FieldEditor({ name, value, onChange, nullable }: { name: string; value:
           <Input aria-label={label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
           <MediaPicker onPick={(url) => onChange(url)} />
         </div>
+      ) : name.endsWith("Href") && place.sectionId ? (
+        <ClickActionField bare label={label} value={String(value ?? "")} onChange={(v) => onChange(v)} sectionId={place.sectionId} path={place.prefix + name} />
       ) : (
         <Input aria-label={label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
       )}
-      {name.endsWith("Href") ? <p className="mt-1 text-xs text-muted">Use {POPUP_HREF} to open the page&apos;s popup form.</p> : null}
+      {name.endsWith("Href") && !place.sectionId ? <p className="mt-1 text-xs text-muted">Use {POPUP_HREF} to open the page&apos;s popup form.</p> : null}
     </div>
   );
 }
@@ -312,7 +324,9 @@ export function SectionSettings(props: {
   const { section, onChange } = props;
   return (
     <div className="space-y-5">
-      <SectionFields {...props} />
+      <FieldPlace.Provider value={{ sectionId: section.id, prefix: "" }}>
+        <SectionFields {...props} />
+      </FieldPlace.Provider>
       <ButtonEvents section={section} onChange={onChange} />
       <div>
         <Label htmlFor={`tone-${section.id}`}>Background</Label>
@@ -383,6 +397,7 @@ function SectionFields({
             ))}
           </Select>
           <p className="mt-1 text-xs text-muted">Visitors see open times from this calendar and can book right on the page.</p>
+          <CreateInPlace kind="calendar" sectionId={section.id} />
         </div>
         {fieldsOf(s, set)}
       </div>
@@ -405,6 +420,7 @@ function SectionFields({
             Visitors fill in their details and pay right on the page, with the product&apos;s order bump, coupons and GST; its upsells follow
             the payment. If a product you just created doesn&apos;t show in the editor yet, reload the page.
           </p>
+          <CreateInPlace kind="order" sectionId={section.id} productId={section.productId} />
         </div>
         {fieldsOf(s, set)}
       </div>
@@ -424,6 +440,7 @@ function SectionFields({
             ))}
           </Select>
           <p className="mt-1 text-xs text-muted">Create and edit forms under Forms. Changes to a form show on every page that uses it.</p>
+          <CreateInPlace kind="form" sectionId={section.id} />
         </div>
         {fieldsOf(s, set)}
       </div>
@@ -730,7 +747,7 @@ function SectionFields({
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
-              {fieldsOf(item, (k, v) => set(key, items.map((it, n) => (n === i ? { ...it, [k]: v } : it))))}
+              <PlaceIn prefix={`${key}.${i}.`}>{fieldsOf(item, (k, v) => set(key, items.map((it, n) => (n === i ? { ...it, [k]: v } : it))))}</PlaceIn>
               {Array.isArray(item.features) ? (
                 <div className="space-y-2">
                   <Label>Plan features</Label>

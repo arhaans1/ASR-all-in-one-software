@@ -2,7 +2,7 @@
 
 import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, elseIfTest, emailEventSource, emailSteps, MAX_ELSE_IF, type ElseIfBranch, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL, type SendWindow, notifyRecipients, type NotifyRecipient } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, ChevronRight, Loader2, Plus, Trash2, Zap } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
@@ -13,6 +13,7 @@ import { CatalogPicker, splitLabel } from "./step-picker";
 import type { TemplateChoice } from "@asr/core";
 import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { EmailDesigner } from "@/components/email-designer";
+import { automationMergeFields, InsertFieldMenu, rememberTextField, type MergeFieldGroup } from "@/components/insert-field";
 import { SearchPicker, type PickerOption } from "@/components/search-picker";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { InboundWebhookPanel } from "./inbound-webhook";
@@ -1008,6 +1009,9 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
 function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets, emails, onChange }: { step: WorkflowStep; options: Options; triggerType: TriggerType; disabled: boolean; timeZone: string; targets: { id: string; label: string }[]; emails: { stepId: string; label: string }[]; onChange: (p: Partial<WorkflowStep>) => void }) {
   const box = "space-y-3 border-t border-line bg-surface-muted/50 px-5 py-4";
   const f = (id: string) => `${s.id}-${id}`;
+  /** The text box last typed in, for "Insert field" (the email's body when none was). */
+  const lastText = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const mergeFields = automationMergeFields(options);
   /** Which of this automation's emails an opened / clicked condition looks at ("" = any). */
   const emailPicker = (value: string, set: (stepId: string) => void) => (
     <div className="min-w-48">
@@ -1105,21 +1109,25 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
       );
     case "send_email":
       return (
-        <div className={box}>
+        <div className={box} onFocusCapture={rememberTextField(lastText)}>
           <div><Label htmlFor={f("sub")}>Subject</Label><Input id={f("sub")} value={s.subject} disabled={disabled} onChange={(e) => onChange({ subject: e.target.value })} /></div>
           {s.design ? (
             <div className="rounded-lg bg-surface-muted p-3 text-sm">
               <p className="font-medium text-ink">{"html" in s.design ? "Custom HTML email" : `Designed email · ${s.design.blocks.length} blocks`}</p>
               <p className="mt-0.5 line-clamp-2 text-xs text-muted">{s.body}</p>
               <div className="mt-2 flex gap-2">
-                <EmailDesignDialog subAccountId={options.subAccountId} step={s} disabled={disabled} onChange={onChange} />
+                <EmailDesignDialog subAccountId={options.subAccountId} step={s} fields={mergeFields} disabled={disabled} onChange={onChange} />
+                <InsertFieldMenu groups={mergeFields} disabled={disabled} label="Insert field in subject" target={() => document.getElementById(f("sub")) as HTMLInputElement | null} />
                 <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => onChange({ design: null })}>Use plain text</Button>
               </div>
             </div>
           ) : (
             <>
               <div><Label htmlFor={f("body")}>Email</Label><Textarea id={f("body")} rows={6} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
-              <EmailDesignDialog subAccountId={options.subAccountId} step={s} disabled={disabled} onChange={onChange} />
+              <div className="flex flex-wrap gap-2">
+                <InsertFieldMenu groups={mergeFields} disabled={disabled} target={() => (lastText.current?.isConnected ? lastText.current : (document.getElementById(f("body")) as HTMLTextAreaElement | null))} />
+                <EmailDesignDialog subAccountId={options.subAccountId} step={s} fields={mergeFields} disabled={disabled} onChange={onChange} />
+              </div>
             </>
           )}
           <p className="text-xs text-muted">Sent with your email service (Conversations → Channels → Email services). Your postal address and an unsubscribe link are added automatically.</p>
@@ -2275,7 +2283,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
 }
 
 /** Opens the email designer for a "Send email" step (keeps the text version in `body`). */
-function EmailDesignDialog({ subAccountId, step, disabled, onChange }: { subAccountId: string; step: Extract<SimpleStep, { type: "send_email" }>; disabled?: boolean; onChange: (p: Partial<SimpleStep>) => void }) {
+function EmailDesignDialog({ subAccountId, step, fields, disabled, onChange }: { subAccountId: string; step: Extract<SimpleStep, { type: "send_email" }>; fields?: MergeFieldGroup[]; disabled?: boolean; onChange: (p: Partial<SimpleStep>) => void }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<EmailDesign>(step.design ?? { ...emptyEmailDesign(), blocks: step.body.trim() ? [{ id: "t0", type: "text", text: step.body.trim(), align: "left" }] : emptyEmailDesign().blocks });
   return (
@@ -2290,7 +2298,7 @@ function EmailDesignDialog({ subAccountId, step, disabled, onChange }: { subAcco
       description={`Subject: ${step.subject}`}
       trigger={<Button type="button" size="sm" variant="secondary" disabled={disabled}>{step.design ? "Edit design" : "Design email…"}</Button>}
     >
-      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>), onTemplate: (templateId) => onChange({ templateId } as Partial<SimpleStep>) }} ai={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>) }} />
+      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} fields={fields} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>), onTemplate: (templateId) => onChange({ templateId } as Partial<SimpleStep>) }} ai={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>) }} />
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
         <Button
