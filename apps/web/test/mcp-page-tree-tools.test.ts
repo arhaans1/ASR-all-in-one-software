@@ -101,6 +101,33 @@ describe("MCP page tree tools", () => {
     expect(page!.content.sections.map((s) => s.id)).toEqual(["hero1"]);
   });
 
+  it("saves a part as a template and inserts copies of it", async () => {
+    const call = setup(owner);
+    const section = await call("insert_node", { page_id: pageId, element: "section" });
+    await call("insert_node", { page_id: pageId, parent_id: (section.inside as { id: string; type: string }[]).find((x) => x.type === "column")!.id, element: "headline", props: { text: "Saved headline" } });
+    const saved = await call("save_section_template", { page_id: pageId, node_id: section.nodeId, name: "Headline section" });
+    expect(saved.type).toBe("section");
+    const list = (await call("list_section_templates", {})) as unknown as { id: string; name: string; outline: { text?: string }[] }[];
+    const found = list.find((x) => x.id === saved.templateId)!;
+    expect(found.outline.some((l) => l.text === "Saved headline")).toBe(true);
+    const copy = await call("insert_node", { page_id: pageId, template_id: saved.templateId, index: 0 });
+    expect(copy.nodeId).not.toBe(section.nodeId);
+    const tree = await call("get_page_tree", { page_id: pageId, outline: true });
+    expect((tree.outline as { text?: string }[]).filter((l) => l.text === "Saved headline")).toHaveLength(2);
+    await expect(call("insert_node", { page_id: pageId, template_id: saved.templateId, element: "button" })).rejects.toThrow(/one of/);
+
+    // Renamed, then deleted; the page keeps its copies.
+    await call("rename_section_template", { template_id: saved.templateId, name: "Headline block" });
+    const renamed = (await call("list_section_templates", {})) as unknown as { id: string; name: string }[];
+    expect(renamed.find((x) => x.id === saved.templateId)?.name).toBe("Headline block");
+    await expect(setup(outsider)("delete_section_template", { template_id: saved.templateId })).rejects.toThrow();
+    await call("delete_section_template", { template_id: saved.templateId });
+    expect(((await call("list_section_templates", {})) as unknown as { id: string }[]).some((x) => x.id === saved.templateId)).toBe(false);
+    await expect(call("delete_section_template", { template_id: saved.templateId })).rejects.toThrow(/no longer exists/);
+    const after = await call("get_page_tree", { page_id: pageId, outline: true });
+    expect((after.outline as { text?: string }[]).filter((l) => l.text === "Saved headline")).toHaveLength(2);
+  });
+
   it("explains bad changes, and needs the funnels module and access to the page", async () => {
     const call = setup(owner);
     await expect(call("insert_node", { page_id: pageId, parent_id: "nope", element: "button" })).rejects.toThrow(/no node "nope"/);

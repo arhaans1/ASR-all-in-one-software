@@ -16,7 +16,7 @@ Open it from **Meta Ads** in the left menu of a client account. The ads themselv
 account by Meta; nothing is billed through the app.
 
 Meta datasets (Pixel and Conversions API), which send website and sales events back to Meta, are set up under
-**Pages & websites → Tracking**. They are explained at the end of this article.
+**All pages → Tracking**. They are explained at the end of this article.
 
 ## Who can use it
 
@@ -153,7 +153,7 @@ support. Fix the problem and click **Try again**: it carries on from the failed 
 ## Meta datasets (Pixel and Conversions API)
 
 A dataset (pixel) lets your pages load the Meta Pixel and lets the server send events (Conversions API), so Meta can
-measure and optimise your ads. Go to **Pages & websites → Tracking** (admins can change it).
+measure and optimise your ads. Go to **All pages → Tracking** (admins can change it).
 
 1. Under **Meta datasets**, click **Add dataset**.
 2. Fill in **Name** (for example "Main pixel"), **Dataset ID** (Events Manager → your dataset → Settings), the
