@@ -69,7 +69,7 @@ describe("MCP email settings tools", () => {
   it("registers the tools", () => {
     const names: string[] = [];
     emailSettingsTools(((n: string) => void names.push(n)) as never, {} as never);
-    expect(names).toEqual(["get_email_settings", "update_email_settings", "add_email_domain", "verify_email_domain", "remove_email_domain", "send_test_email", "get_messaging_channels"]);
+    expect(names).toEqual(["get_email_settings", "update_email_settings", "update_email_reply_settings", "add_email_domain", "verify_email_domain", "remove_email_domain", "send_test_email", "get_messaging_channels"]);
   });
 
   it("adds a domain with its DNS records (once), verifies it through the service step and removes it", async () => {

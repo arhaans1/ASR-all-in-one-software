@@ -378,6 +378,30 @@ domain, else the shared fallback address.
 | `remove_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES; sending falls back to the shared address. |
 | `send_test_email` | `to`: one test email with the saved settings; returns the from address used. Only when the user asks. |
 | `get_messaging_channels` | Email (built-in or SMTP, from address, domains), WhatsApp API (phone, setup, registration), WhatsApp (QR) numbers, mailbox (IMAP) and chat widget, each with `status` connected / needs_attention / pending / not_connected. No secrets. |
+| `update_email_reply_settings` | Any of `enabled` (replies come back into Conversations), `forward_to` (an address that gets a copy of each reply; "" for none), `create_contacts` (replies from unknown senders become contacts). Returns the reply settings (`inbound` in `get_email_settings`). |
+
+### Channels, WhatsApp numbers and templates
+
+Like **Conversations → Channels** and **Conversations → Templates** (Conversations in the plan). Connecting a channel
+needs a password, an API token or a phone scan, so it stays in the app; these tools look after what is connected.
+
+| Tool | What to pass |
+| --- | --- |
+| `disconnect_channel` | `channel`: `email` (own SMTP), `whatsapp` (the API number; for admins it is released from ASR's app first, as in the app), `imap` (the mailbox) or `chat` (the widget). Past messages stay. Ask the user first. |
+| `retry_whatsapp_registration` | Admins. Optional `pin` (the number's 6-digit two-step PIN). Registers the API number with Meta again; returns `registered` and Meta's `reason`. |
+| `remove_whatsapp_number` | `whatsapp_number_id` (`list_whatsapp_numbers`): the number's owner or an admin. Logs the phone out and removes the number; past messages stay. |
+| `set_default_whatsapp_number` | Admins. `whatsapp_number_id`: the number messages and automations send from when none is picked. |
+| `set_whatsapp_number_owner` | Admins. `whatsapp_number_id`, `owner_user_id` (`list_account_people`) or null for a shared number. |
+| `list_whatsapp_groups` | `whatsapp_number_id`: the groups that linked number is in, fresh from WhatsApp, with `on` (for this number) and the group's contact. |
+| `save_whatsapp_groups` | `whatsapp_number_id`, `groups` (`jid`, `name`): exactly these groups are on; the number's others are turned off. Returns `on` and `off`. |
+| `turn_off_whatsapp_group` | `contact_id` of the group: nothing more is sent to it or recorded from it. |
+| `update_whatsapp_template` | Admins. `template_id` and any of the `create_whatsapp_template` fields; only those change. `submit` (default true) sends it to Meta again; approved templates can't be edited at Meta. |
+| `delete_whatsapp_template` | Admins. `template_id`: deleted at Meta, then here. Automations and broadcasts that send it stop working. |
+| `set_whatsapp_business_account` | Admins. `waba_id`: the WhatsApp Business Account the templates live in; the connected token must open it. Returns its name. |
+| `create_whatsapp_template_folder` / `update_whatsapp_template_folder` / `delete_whatsapp_template_folder` | Admins. `name`, `parent_id` (null: the top). Update renames and / or moves (with everything in it); delete moves what was in it up a level. Only in the app; nothing changes at Meta. |
+| `move_whatsapp_templates` | Admins. `template_ids`, `folder_id` (null: the top level). |
+| `duplicate_email_template` / `delete_email_template` | `template_id` (Conversations or Automations). Emails already made from a deleted template keep their own copy. |
+| `regenerate_workflow_webhook` | `workflow_id` of an automation with the "Inbound webhook" trigger: a new URL; the old one stops at once. Keep it private. |
 
 ### Agency email sending and branded sign-in emails
 
@@ -778,6 +802,20 @@ the tool says so instead of reporting success. Ask the user before deleting.
 | `delete_custom_report` | Deletes a saved custom report (its author or an admin). |
 | `delete_project` | Deletes a project with its board, updates and notes. |
 | `delete_team_note` | Deletes one of the client account's team notes. |
+
+## Imports and the team's bookings
+
+Like **Contacts → Import** and **Opportunities → Import**: the AI app maps the spreadsheet's columns and sends up to
+500 rows per call (one batch of the import wizard); call again with the next rows. Bad rows come back by line
+(`first_line` is the sheet line of the first row, default 2) and the rest still import. Ask the user before importing.
+
+| Tool | What it does |
+|---|---|
+| `import_contacts` | `rows` of `first_name`, `last_name`, `full_name`, `email`, `phone`, `company_name`, `source`, `tags` (comma-separated), `custom` (by key). `on_duplicate` `skip` / `update` (fills in empty values and adds tags), `add_tags` on every row. Contacts in the plan. |
+| `import_opportunities` | `pipeline_id`, `rows` of `title`, `stage` (by name; empty = first), `status`, `value`, `currency`, `lost_reason`, contact fields and deal `custom`. Contacts found by email then phone; `create_contacts` (needs Import contacts) adds missing ones. `on_duplicate` for a contact's deal of the same name. |
+| `fix_contact_phones` | Admins. `apply: false` (default) previews how many phones without a country code become +91…; `apply: true` changes them. |
+| `book_appointment_for_contact` | Needs Book and move appointments. `calendar_id`, `contact_id`, `starts_at` (ISO with offset), `host_user_id` (round robin), `notes`, `send_confirmation`. Not held to booking hours, notice or a paused calendar, no payment; a clash is refused. Added to the connected Google / Outlook calendar (`calendar_sync`). |
+| `disconnect_calendar_sync` | `calendar_id`: removes the calendar's own Google / Outlook connection. |
 
 ## Contact extras
 

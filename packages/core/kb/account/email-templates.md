@@ -114,6 +114,7 @@ Switch to **Custom HTML** to paste a full HTML email (or a fragment), or click *
 - `get_email_template`: one template with its full design.
 - `create_email_template`: save a new template from HTML or blocks, with subject and preview text.
 - `update_email_template`: change a template's name, subject or design.
+- `duplicate_email_template`, `delete_email_template`: copy or delete a template (emails already made from it keep their copy).
 - `create_workflow` / `create_email_sequence`: build an email sequence whose "Send email" steps can use a `template_id`.
 
 ## Troubleshooting
