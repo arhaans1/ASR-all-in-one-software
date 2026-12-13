@@ -1,6 +1,6 @@
 -- Roles and moderation in the member portal (docs/COMMUNITY.md "Roles and moderation"), Courses & Community Phase 1b.
 --
--- Owner, admin and moderator. Without a row in community_roles (0936) the team's portal contacts (contacts.team_user_id,
+-- Owner, admin and moderator. Without a row in community_roles (0937) the team's portal contacts (contacts.team_user_id,
 -- 0925) get theirs from their access: the account's owner (or the agency's) is owner of the main community and every
 -- group, everyone else with "Moderate the community" is admin, and other team contacts are just "team" (badge only).
 -- A row overrides that for one community: the team makes a member a moderator of the main community or one group.

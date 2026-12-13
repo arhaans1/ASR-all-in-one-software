@@ -144,7 +144,7 @@ A community or group can check members' posts before anyone sees them (GHL / Sko
 ## Roles and moderation
 
 Three roles moderate a community or group, in the team app and right inside the member portal (Courses & Community
-Phase 1b, migrations 0936 / 0937):
+Phase 1b, migrations 0937 / 0938):
 
 - **Owner**: the account's owner (membership role `sub_owner`) or the agency's owner (`agency_owner`), in the main
   community and every group.
@@ -169,7 +169,7 @@ contact)` returns the role (`team` for a team contact without moderation, null f
   comments (written in the app, or by an owner, admin or other team contact); owners and admins can remove anything.
   A member's image goes with a deleted or declined post. Posts and comments show **Team** (owners, admins, the team)
   or **Moderator** badges.
-  Their own posts skip post approval (0937 replaces `app.community_submit_post`).
+  Their own posts skip post approval (0938 replaces `app.community_submit_post`).
 - Portal functions (`app_service`, after the signed student session; each checks the viewer's role and membership in
   that space itself): `app.student_community_roles` (the viewer's role and the badges), `app.student_mod_pin`,
   `app.student_mod_delete_post` (returns the image address to remove), `app.student_mod_delete_comment`,
