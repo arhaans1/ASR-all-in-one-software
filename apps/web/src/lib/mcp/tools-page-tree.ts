@@ -1,5 +1,5 @@
 import "server-only";
-import { changePageTree, createGlobalNode, deleteSectionTemplate, getPageTree, globalNodeCopy, pagePlace, listSectionTemplates, renameSectionTemplate, savePageTree, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
+import { changePageTree, createGlobalNode, deleteSectionTemplate, getPageTree, globalNodeCopy, pagePlace, setPageLook, listSectionTemplates, renameSectionTemplate, savePageTree, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
 import { CATALOG_CATEGORIES, ELEMENT_CATALOG, NODE_TYPE_LABELS, nodeLabel } from "@asr/core/page-tree/catalog";
 import { NATIVE_PROPS, nodeStyleSchema } from "@asr/core/page-tree/native";
 import {
@@ -331,5 +331,55 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true, outline: treeOutline(root), editorUrl };
     },
     { destructive: true },
+  );
+
+  /** Theme tokens (docs/FUNNELS.md "Funnel theme"): snake_case like set_funnel_look; null clears one. */
+  const color = (what: string) => z.string().nullable().optional().describe(`${what}, #rrggbb (null clears it)`);
+  const lookTokens = {
+    background: color("Page background"),
+    surface: color("Cards, the booking box and the pop-up form's box"),
+    text_color: color("Body text"),
+    heading_color: color("Headings"),
+    muted_color: color("Secondary text"),
+    border_color: color("Lines and input borders"),
+    accent_2: color("Gradient partner of the brand colour: buttons become a gradient from primary_color to this"),
+    button_text: color("Text on buttons"),
+    radius: z.number().int().min(0).max(40).nullable().optional().describe("Corner radius of cards and boxes in px"),
+    button_radius: z.number().int().min(0).max(40).nullable().optional().describe("Corner radius of buttons and inputs in px (40 = pill)"),
+  };
+  const TOKEN_KEYS = { background: "background", surface: "surface", text_color: "text", heading_color: "heading", muted_color: "muted", border_color: "border", accent_2: "accent2", button_text: "buttonText", radius: "radius", button_radius: "buttonRadius" } as const;
+
+  tool(
+    "set_page_look",
+    'Set one section page\'s look, like the builder\'s Theme panel: brand colour (primary_color, #rrggbb), style (light or dark), font (sans = Modern, serif = Classic), Google fonts (heading_font, body_font; null or "" back to the default) and theme tokens: background, surface (cards, boxes), text_color, heading_color, muted_color, border_color, accent_2 (buttons become a gradient from primary_color to it), button_text, radius and button_radius (px, 40 = pill). A token set to null is cleared; clear_tokens removes them all. Omitted fields are kept. Changes the draft; publish the page to make it live. For every page of a funnel at once use set_funnel_look. Call with only page_id to read the look.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      primary_color: z.string().optional(),
+      style: z.enum(["light", "dark"]).optional(),
+      font: z.enum(["sans", "serif"]).optional(),
+      heading_font: z.string().max(40).nullable().optional(),
+      body_font: z.string().max(40).nullable().optional(),
+      ...lookTokens,
+      clear_tokens: z.boolean().optional().describe("Remove every theme token from the page"),
+    },
+    async ({ sub_account_id, page_id, primary_color, style, font, heading_font, body_font, clear_tokens, ...rest }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const patch: Record<string, unknown> = {};
+      for (const [arg, key] of Object.entries(TOKEN_KEYS)) {
+        const v = (rest as Record<string, unknown>)[arg];
+        if (v !== undefined) patch[key] = v;
+      }
+      const tokens = clear_tokens ? null : Object.keys(patch).length ? patch : undefined;
+      const changing = [primary_color, style, font, heading_font, body_font, tokens].some((v) => v !== undefined);
+      const theme = await ctx.as(async (tx) => {
+        if (changing) return setPageLook(tx, sub, page_id, { primaryColor: primary_color, style, font, headingFont: heading_font, bodyFont: body_font, tokens: tokens as never });
+        const page = await getPageTree(tx, sub, page_id);
+        if (!page) throw new UserFacingError("No page with that id.");
+        return page.content.theme;
+      });
+      return { ...(changing ? { ok: true } : {}), look: theme, editorUrl: editorUrl(sub, page_id) };
+    },
   );
 }

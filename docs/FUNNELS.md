@@ -1250,7 +1250,9 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   drag onto the page or click to add after the selection), Layers (the tree: click to select, drag to reorder, the eye
   hides a part on the device being edited, double-click renames), Pages (the funnel's steps or the website's pages first,
   then the account's other pages), Saved (global sections), Media (Library images
-  and videos), Theme (brand colour, light / dark, fonts) and AI (rewrite a ready-made section, write a new one, with the
+  and videos), Theme (brand colour, light / dark, fonts, and Colours and corners: the page's theme tokens of "Funnel theme" (background,
+  cards and boxes, text, headings, secondary text, lines, button gradient and button text, card and button corners), each
+  "Default" until set and cleared again with Clear) and AI (rewrite a ready-made section, write a new one, with the
   account's AI connection; the canvas's "Ask AI" also fires a `asr:page-ai` window event with the page and node ids for
   the AI chat).
 - **Canvas:** the page drawn by `PageRenderer` inside an iframe (the app's styles mirrored into it), with node ids on

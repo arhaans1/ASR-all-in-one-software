@@ -188,6 +188,21 @@ describe("MCP page tree tools", () => {
     expect(inSite.pages.map((p) => p.id)).toEqual([optin]);
   });
 
+  it("sets one page's look: colours, corners and fonts, kept or cleared field by field", async () => {
+    const call = setup(owner);
+    const set = await call("set_page_look", { page_id: pageId, primary_color: "#0E7490", background: "#FAFAF9", button_radius: 0, heading_font: "Poppins" });
+    expect(set.look).toMatchObject({ primaryColor: "#0e7490", headingFont: "Poppins", tokens: { background: "#fafaf9", buttonRadius: 0 } });
+    const after = await call("set_page_look", { page_id: pageId, background: null, radius: 12 });
+    expect((after.look as { tokens: unknown }).tokens).toEqual({ buttonRadius: 0, radius: 12 });
+    // Only page_id: the current look, unchanged.
+    const read = await call("set_page_look", { page_id: pageId });
+    expect(read.ok).toBeUndefined();
+    expect(read.look).toEqual(after.look);
+    expect((await withUser(t.admin, { sub: owner }, (tx) => getPage(tx, subAccountId, pageId)))!.content.theme.tokens).toEqual({ buttonRadius: 0, radius: 12 });
+    expect(((await call("set_page_look", { page_id: pageId, clear_tokens: true })).look as { tokens?: unknown }).tokens).toBeUndefined();
+    await expect(call("set_page_look", { page_id: pageId, accent_2: "red" })).rejects.toThrow();
+  });
+
   it("explains bad changes, and needs the funnels module and access to the page", async () => {
     const call = setup(owner);
     await expect(call("insert_node", { page_id: pageId, parent_id: "nope", element: "button" })).rejects.toThrow(/no node "nope"/);
