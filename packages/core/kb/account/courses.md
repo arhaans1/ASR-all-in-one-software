@@ -65,7 +65,7 @@ Click **Build with AI** (in the dialog "Plan a course with AI"), describe the co
 
 On the **Content** tab:
 
-1. Click **Add module**. Rename it with **Module name**, move it up or down, or **Delete module**.
+1. Click **Add module**. Rename it with **Module name**, or **Delete module**.
 2. Choose **When [module] opens**: **Unlock after days** (days after the student enrols; 0 means straight away) or on a date (**opens on**). A date opens it at midnight in the account's time zone for everyone, which suits cohorts and launches. Students see "Opens on ..." with a lock until then.
 3. Click **Add lesson** inside the module and fill in:
    - **Title**
@@ -74,7 +74,15 @@ On the **Content** tab:
    - **Downloads**: **Add download** with a **Download name** and **Download link** (workbooks, PDFs).
    - **Free preview**: anyone signed in to your portal can watch it before buying.
    - **Quiz** and **Assignment** (below).
-4. Click **Save lesson**. Move lessons up or down with the arrows.
+4. Click **Save lesson**.
+
+### Arrange the course
+
+- **Drag and drop**: drag a module or lesson by its handle (the six dots) to reorder it. Drag a lesson into another module to move it there, including an empty one. On a phone, press the handle and drag with your finger. With a keyboard, focus a handle, press Space, use the arrow keys, then press Space again. The new order is saved straight away.
+- **Collapse and expand**: the arrow next to a module hides its lessons. **Collapse all** and **Expand all** do every module. The app remembers this on your device.
+- **Lesson type**: the icon before each lesson shows what it is: video, text, quiz, assignment or downloads.
+- **Duplicate lesson**: the copy button on a lesson adds a copy right below it, named "(copy)", with its video, notes, downloads, quiz and assignment.
+- **Import lesson**: **Import lesson** under a module copies a lesson from another of your courses to the end of that module. Students' progress isn't copied.
 
 ### Quizzes
 
@@ -206,6 +214,7 @@ Click **Open member portal** at the top of **Courses & Community** to open your 
 - `get_course`: a course's modules, lessons and students.
 - `create_course`, `update_course`: build or change a course in one call (modules with drip, lessons with video, notes, quiz, assignment, free preview, settings) and publish it.
 - `duplicate_course`: copy a course as a new draft.
+- `set_course_order`, `duplicate_lesson`, `import_lesson`: reorder a course in one go (lessons can change module), copy a lesson, or import one from another course.
 - `enroll_student`: give someone access to a course by email.
 - `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.

@@ -159,6 +159,24 @@ or sent" and **Exit preview** (back to the list). It lasts 2 hours.
 All portal reads and writes go through `app.student_*` functions (SECURITY DEFINER, callable only by `app_service`)
 after the server checks the signed student session.
 
+## Course builder
+
+The Content tab of a course (`content-editor.tsx`) is a drag and drop builder (dnd-kit, already used by pipelines):
+
+- Modules and lessons are dragged by a handle (`touch-none`, so a finger drag on a phone moves the item instead of
+  scrolling the page; the keyboard works too: Space, arrows, Space). A lesson can be dropped into another module, also an
+  empty or collapsed one. After each drop the whole order is saved at once (`reorderCourse`): every module in order, each
+  with all its lessons. A layout that doesn't list exactly the course's modules and lessons (the page was stale) is
+  refused with "The course changed since this page loaded", so nothing is lost.
+- Modules collapse and expand (remembered per course in the browser's localStorage); collapsed modules show their lesson
+  count.
+- Each lesson shows a type icon: video, quiz, assignment, downloads or text, in that order of precedence.
+- **Duplicate lesson** (`duplicateLesson`) inserts a copy right below, named "… (copy)", with the video, notes,
+  downloads, quiz, assignment and free preview. **Import lesson** (`importLesson`, `listImportableLessons`, at most 1,000
+  offered) copies a lesson from another course in the same account to the end of a module. Progress, comments and
+  submissions are never copied.
+- MCP: `set_course_order`, `duplicate_lesson`, `import_lesson` (and `move_course_content` for one step up or down).
+
 ## Build with AI
 
 Courses → **Build with AI** (people who can manage courses) plans a whole course from a sentence, for example "Spoken

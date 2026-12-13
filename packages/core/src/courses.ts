@@ -168,6 +168,93 @@ export async function moveItem(tx: UserTx, subAccountId: string, kind: "module" 
   for (const [position, s] of siblings.entries()) await tx.update(table).set({ position }).where(eq(table.id, s.id)).catch(denied);
 }
 
+/** The course builder's drag and drop: every module in order, each with its lessons in order (lessons can change module). */
+export const courseLayoutInput = z.array(z.object({ id: z.uuid(), lessons: z.array(z.uuid()).max(500) })).min(1).max(200);
+
+/**
+ * Saves the whole order at once (docs/COURSES.md "Course builder"). The layout must list exactly the course's modules and
+ * lessons, so a stale page (someone added or removed one meanwhile) is refused instead of losing anything.
+ */
+export async function reorderCourse(tx: UserTx, subAccountId: string, courseId: string, input: z.input<typeof courseLayoutInput>) {
+  const layout = courseLayoutInput.parse(input);
+  const mods = await tx.select({ id: courseModules.id }).from(courseModules).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.courseId, courseId)));
+  const lessons = await tx.select({ id: courseLessons.id, moduleId: courseLessons.moduleId, position: courseLessons.position }).from(courseLessons).where(and(eq(courseLessons.subAccountId, subAccountId), eq(courseLessons.courseId, courseId)));
+  const given = layout.flatMap((m) => m.lessons);
+  const same = (a: string[], b: string[]) => a.length === b.length && new Set(a).size === a.length && a.every((x) => b.includes(x));
+  if (!same(layout.map((m) => m.id), mods.map((m) => m.id)) || !same(given, lessons.map((l) => l.id))) {
+    throw new UserFacingError("The course changed since this page loaded. Reload the page and try again.");
+  }
+  for (const [position, m] of layout.entries()) await tx.update(courseModules).set({ position }).where(and(eq(courseModules.id, m.id), eq(courseModules.subAccountId, subAccountId))).catch(denied);
+  const was = new Map(lessons.map((l) => [l.id, l]));
+  for (const m of layout) {
+    for (const [position, id] of m.lessons.entries()) {
+      const l = was.get(id)!;
+      if (l.moduleId === m.id && l.position === position) continue;
+      await tx.update(courseLessons).set({ moduleId: m.id, position }).where(and(eq(courseLessons.id, id), eq(courseLessons.subAccountId, subAccountId))).catch(denied);
+    }
+  }
+}
+
+/** Copies a lesson (video, text, downloads, quiz, assignment, free preview) into a module, as its last lesson or after `after`. */
+async function copyLesson(tx: UserTx, scope: Omit<Scope, "userId">, source: typeof courseLessons.$inferSelect, target: { courseId: string; moduleId: string }, title: string, after?: number) {
+  let position: number;
+  if (after === undefined) {
+    const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(courseLessons).where(eq(courseLessons.moduleId, target.moduleId))) as [{ n: number }];
+    position = n;
+  } else {
+    position = after + 1;
+    await tx.update(courseLessons).set({ position: sql`${courseLessons.position} + 1` }).where(and(eq(courseLessons.moduleId, target.moduleId), sql`${courseLessons.position} > ${after}`)).catch(denied);
+  }
+  const [row] = await tx
+    .insert(courseLessons)
+    .values({
+      ...scope,
+      courseId: target.courseId,
+      moduleId: target.moduleId,
+      title: title.slice(0, 200),
+      position,
+      videoUrl: source.videoUrl,
+      body: source.body,
+      attachments: source.attachments,
+      quiz: source.quiz,
+      assignment: source.assignment,
+      freePreview: source.freePreview,
+    })
+    .returning({ id: courseLessons.id })
+    .catch(denied);
+  return row!.id;
+}
+
+/** "Duplicate lesson": a copy right below it, named "… (copy)". Students' progress isn't copied. */
+export async function duplicateLesson(tx: UserTx, scope: Omit<Scope, "userId">, lessonId: string) {
+  const [l] = await tx.select().from(courseLessons).where(and(eq(courseLessons.subAccountId, scope.subAccountId), eq(courseLessons.id, lessonId)));
+  if (!l) throw new UserFacingError("That lesson doesn't exist any more.");
+  return copyLesson(tx, scope, l, { courseId: l.courseId, moduleId: l.moduleId }, `${l.title} (copy)`, l.position);
+}
+
+/** "Import lesson from another course": a copy of a lesson from any course in the account, at the end of a module. */
+export async function importLesson(tx: UserTx, scope: Omit<Scope, "userId">, courseId: string, moduleId: string, lessonId: string) {
+  const [l] = await tx.select().from(courseLessons).where(and(eq(courseLessons.subAccountId, scope.subAccountId), eq(courseLessons.id, lessonId)));
+  if (!l) throw new UserFacingError("That lesson doesn't exist any more.");
+  const [m] = await tx.select({ id: courseModules.id }).from(courseModules).where(and(eq(courseModules.subAccountId, scope.subAccountId), eq(courseModules.courseId, courseId), eq(courseModules.id, moduleId)));
+  if (!m) throw new UserFacingError("Pick a module of this course.");
+  return copyLesson(tx, scope, l, { courseId, moduleId }, l.title);
+}
+
+export type ImportableLesson = { id: string; title: string; courseId: string; courseTitle: string; moduleTitle: string };
+
+/** Lessons of the account's other courses, for "Import lesson" (course, module and lesson order; at most 1,000). */
+export async function listImportableLessons(tx: UserTx, subAccountId: string, courseId: string): Promise<ImportableLesson[]> {
+  return tx
+    .select({ id: courseLessons.id, title: courseLessons.title, courseId: courses.id, courseTitle: courses.title, moduleTitle: courseModules.title })
+    .from(courseLessons)
+    .innerJoin(courseModules, eq(courseModules.id, courseLessons.moduleId))
+    .innerJoin(courses, eq(courses.id, courseLessons.courseId))
+    .where(and(eq(courseLessons.subAccountId, subAccountId), ne(courseLessons.courseId, courseId)))
+    .orderBy(asc(courses.title), asc(courseModules.position), asc(courseLessons.position))
+    .limit(1000);
+}
+
 export async function addLesson(tx: UserTx, scope: Omit<Scope, "userId">, courseId: string, moduleId: string, title: string) {
   const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(courseLessons).where(eq(courseLessons.moduleId, moduleId))) as [{ n: number }];
   const [row] = await tx

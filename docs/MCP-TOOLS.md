@@ -718,6 +718,9 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | `delete_course` | Deletes a course with its content, students' access and progress (admins). |
 | `delete_course_content` | `kind` module or lesson and its `id` (from `get_course`); a course keeps at least one module. Returns the new outline. |
 | `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
+| `set_course_order` | Sets the whole order at once (every module, each with all its lesson ids); a lesson listed under another module moves there. |
+| `duplicate_lesson` | Copies a lesson right below it as "… (copy)" (not students' progress). |
+| `import_lesson` | Copies a lesson from another course in the account to the end of a module. |
 | `set_bundle_courses` | Makes `bundle_id` a bundle of `course_ids` in order (replaces the list; empty makes it a normal course). Students get added courses at once and lose removed ones unless something else gives them access. |
 | `set_student_access` | `revoked` takes a student's access away (progress kept), `active` gives it back; `enrollment_id` from `get_course`'s students. |
 

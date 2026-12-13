@@ -8,6 +8,9 @@ import {
   writeQuizQuestions,
   type QuizQuestion,
   addLesson,
+  duplicateLesson,
+  importLesson,
+  reorderCourse,
   addModule,
   buildCourseWithAi,
   createCourse,
@@ -111,7 +114,10 @@ type Op =
   | { op: "move"; kind: "module" | "lesson"; id: string; direction: -1 | 1 }
   | { op: "addLesson"; moduleId: string; title: string }
   | { op: "updateLesson"; id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz?: Quiz | null; assignment?: Assignment | null; freePreview?: boolean }
-  | { op: "deleteLesson"; id: string };
+  | { op: "deleteLesson"; id: string }
+  | { op: "reorder"; layout: { id: string; lessons: string[] }[] }
+  | { op: "duplicateLesson"; id: string }
+  | { op: "importLesson"; moduleId: string; lessonId: string };
 
 /** All content edits from the course builder. */
 export async function courseContentAction(sub: string, courseId: string, op: Op): Promise<DataResult<string | null>> {
@@ -140,6 +146,13 @@ export async function courseContentAction(sub: string, courseId: string, op: Op)
         case "deleteLesson":
           await deleteLesson(tx, sub, op.id);
           return null;
+        case "reorder":
+          await reorderCourse(tx, sub, courseId, op.layout);
+          return null;
+        case "duplicateLesson":
+          return duplicateLesson(tx, t, op.id);
+        case "importLesson":
+          return importLesson(tx, t, courseId, op.moduleId, op.lessonId);
       }
     });
     revalidatePath(path(sub, courseId));

@@ -5,6 +5,9 @@ import {
   deleteModule,
   deleteLesson,
   moveItem,
+  duplicateLesson,
+  importLesson,
+  reorderCourse,
   setBundleCourses,
   setEnrollmentStatus,
   listStudents,
@@ -476,6 +479,41 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       });
       const after = await ctx.as((tx) => getCourse(tx, sub, course_id));
       return { modules: after ? outline(after) : [] };
+    },
+  );
+
+  tool(
+    "set_course_order",
+    "Set the whole order of a course at once, as the course builder's drag and drop does: every module in order, each with all its lesson ids in order. A lesson may be listed under another module of the same course to move it there. Every module and lesson must be listed exactly once (get_course shows them).",
+    { ...subArg, course_id: z.uuid(), modules: z.array(z.object({ id: z.uuid(), lesson_ids: z.array(z.uuid()).max(500) })).min(1).max(200) },
+    async ({ sub_account_id, course_id, modules }) => {
+      const { sub } = await editableCourse(sub_account_id, course_id);
+      await ctx.as((tx) => reorderCourse(tx, sub, course_id, modules.map((m) => ({ id: m.id, lessons: m.lesson_ids }))));
+      const after = await ctx.as((tx) => getCourse(tx, sub, course_id));
+      return { modules: after ? outline(after) : [] };
+    },
+  );
+
+  tool(
+    "duplicate_lesson",
+    "Copy a lesson (video, text, downloads, quiz, assignment, free preview) right below it, named \"… (copy)\". Students' progress isn't copied.",
+    { ...subArg, course_id: z.uuid(), lesson_id: z.uuid() },
+    async ({ sub_account_id, course_id, lesson_id }) => {
+      const { a, sub, course } = await editableCourse(sub_account_id, course_id);
+      if (!course.modules.some((m) => m.lessons.some((l) => l.id === lesson_id))) throw new UserFacingError("No lesson with that id in this course.");
+      const id = await ctx.as((tx) => duplicateLesson(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, lesson_id));
+      return { lessonId: id };
+    },
+  );
+
+  tool(
+    "import_lesson",
+    "Copy a lesson from another course in the same client account to the end of a module of this course (video, text, downloads, quiz, assignment, free preview; not students' progress).",
+    { ...subArg, course_id: z.uuid().describe("The course to copy into"), module_id: z.uuid(), lesson_id: z.uuid().describe("A lesson of any course in the account") },
+    async ({ sub_account_id, course_id, module_id, lesson_id }) => {
+      const { a, sub } = await editableCourse(sub_account_id, course_id);
+      const id = await ctx.as((tx) => importLesson(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, course_id, module_id, lesson_id));
+      return { lessonId: id };
     },
   );
 
