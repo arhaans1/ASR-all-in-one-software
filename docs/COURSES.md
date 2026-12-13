@@ -58,7 +58,7 @@ complete is saved, as them.
 
 - **Draft courses** open in their portal with a **Draft** badge (on the course card and in the course outline), so they
   can check a course before launch. Students never see a draft, even one they're enrolled in. One rule for every portal
-  read and write (`app.course_visible(status, source)`, 0942: published, or a draft for a `team` enrollment) in
+  read and write (`app.course_visible(status, source)`, 0944: published, or a draft for a `team` enrollment) in
   `student_home`, `student_space`, `student_course`, `student_lesson`, `student_save_video_position`,
   `student_submit_quiz`, `student_submit_assignment` and `student_comment_enrollment`; the first three also return the
   course's `status`.

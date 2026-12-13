@@ -5,7 +5,7 @@ import { subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * Draft courses in the team's own portal (0942, docs/COURSES.md "Team in the portal"): a team enrollment opens a draft
+ * Draft courses in the team's own portal (0944, docs/COURSES.md "Team in the portal"): a team enrollment opens a draft
  * course, marked with its status; a student enrolled in the same draft never sees it.
  */
 
