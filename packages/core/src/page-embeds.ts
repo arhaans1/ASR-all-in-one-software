@@ -407,8 +407,8 @@ export type EmbedFormInput = z.input<typeof embedFormInput>;
 
 /**
  * Puts a form on a page: inline (a form section), as a pop-up, or as a pop-up the page's buttons open ("cta").
- * Idempotent: a form already on the page in that way is updated, not added twice (`changed` says which; `changes`
- * lists what was done in words). "cta" with buttons "all" only takes over free buttons (`freeButton`); the others come
+ * Idempotent: a form already on the page in that way is updated, not added twice (`changed` says which, `updated` is
+ * true for an update; `changes` lists what was done in words). "cta" with buttons "all" only takes over free buttons (`freeButton`); the others come
  * back in `skippedButtons`. On a funnel page the form is added to the funnel and sends people to the next step, unless
  * it already has its own redirect.
  */
@@ -488,7 +488,7 @@ export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
   }
   const after = await getForm(tx, sub, form.id);
   const changed: "created" | "updated" = created ? "created" : "updated";
-  return { pageId: input.pageId, formId: form.id, mode: input.mode, sectionId, popup, buttons: wired, skippedButtons: skipped, changed, changes, redirectUrl: after?.settings.redirectUrl ?? null, funnel: place ? { id: place.funnelId, name: place.funnelName, nextStep: place.nextStepName } : null, followsFunnel };
+  return { pageId: input.pageId, formId: form.id, mode: input.mode, sectionId, popup, buttons: wired, skippedButtons: skipped, changed, updated: !created, changes, redirectUrl: after?.settings.redirectUrl ?? null, funnel: place ? { id: place.funnelId, name: place.funnelName, nextStep: place.nextStepName } : null, followsFunnel };
 }
 
 // ── Calendars ───────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -148,6 +148,7 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     const cta = await as((tx) => embedForm(tx, scope(), { pageId: optIn.pageId!, formId: made.form.id, mode: "cta", popup: { name: "Get the guide" } }));
     expect(cta.popup?.id).toMatch(/^pp-/);
     expect(cta.changed).toBe("created");
+    expect(cta.updated).toBe(false);
     expect(cta.buttons).toEqual([]);
     expect(cta.skippedButtons.length).toBeGreaterThan(0);
     expect(cta.changes.join(" ")).toMatch(cta.skippedButtons.length === 1 ? /left 1 button that already goes somewhere else: .* \(name it in buttons to take it over\)/ : /buttons that already go somewhere else: .* \(name them in buttons/);
@@ -155,7 +156,7 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect(JSON.stringify(page.content.sections)).toBe(before);
     const first = cta.skippedButtons[0]!;
     const taken = await as((tx) => embedForm(tx, scope(), { pageId: optIn.pageId!, formId: made.form.id, mode: "cta", buttons: [{ sectionId: first.sectionId, path: first.path }] }));
-    expect(taken).toMatchObject({ changed: "updated", buttons: [first], skippedButtons: [] });
+    expect(taken).toMatchObject({ changed: "updated", updated: true, buttons: [first], skippedButtons: [] });
     expect(taken.changes).toContain("1 button opens it");
     expect(taken.popup?.id).toBe(cta.popup!.id);
     page = (await as((tx) => getPage(tx, subAccountId, optIn.pageId!)))!;
@@ -290,6 +291,30 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect(findNode(tree!.content.root, "btn1")!.props.href).toBe(one.popup!.href);
     expect(findNode(tree!.content.root, "btn2")!.props.href).toBe(all.popup!.href);
     expect(findNode(tree!.content.root, "cta1")!.props.ctaHref).toBe("#contact");
+  });
+
+  it("cta with every button leaves a hero button that opens a different pop-up", async () => {
+    const content: PageContent = {
+      theme: { primaryColor: "#123456", style: "light", font: "sans" },
+      seo: { title: "", description: "" },
+      sections: [
+        { ...blankSection("hero"), id: "hero", ctaLabel: "Book a call", ctaHref: "#popup:pp-call1234" },
+        { ...blankSection("cta"), id: "cta", ctaLabel: "Get the guide", ctaHref: "" },
+      ] as unknown as StoredSection[],
+    };
+    const page = await as((tx) => createPage(tx, scope(), { title: "Two offers", content }));
+    const call = await as((tx) => createFormForPage(tx, scope(), { name: "Call form", pageId: page.id, fields: [{ kind: "email", required: true }] }));
+    await as((tx) => setPagePopups(tx, subAccountId, page.id, [{ id: "pp-call1234", name: "Call", formId: call.form.id }]));
+    const guide = await as((tx) => createFormForPage(tx, scope(), { name: "Guide form", pageId: page.id, fields: [{ kind: "email", required: true }] }));
+    const r = await as((tx) => embedForm(tx, scope(), { pageId: page.id, formId: guide.form.id, mode: "cta" }));
+    expect(r.buttons.map((b) => b.sectionId)).toEqual(["cta"]);
+    expect(r.skippedButtons).toEqual([{ sectionId: "hero", path: "ctaHref", label: "Book a call" }]);
+    const saved = (await as((tx) => getPage(tx, subAccountId, page.id)))!;
+    expect(saved.content.sections.find((s) => s.id === "hero")).toMatchObject({ ctaHref: "#popup:pp-call1234" });
+    expect(saved.content.sections.find((s) => s.id === "cta")).toMatchObject({ ctaHref: r.popup!.href });
+    // Named, it's taken over.
+    const named = await as((tx) => embedForm(tx, scope(), { pageId: page.id, formId: guide.form.id, mode: "cta", buttons: [{ sectionId: "hero" }] }));
+    expect(named).toMatchObject({ changed: "updated", updated: true, buttons: [{ sectionId: "hero", path: "ctaHref" }] });
   });
 
   it("counts each pop-up form's openings, people and submissions in one go", async () => {
