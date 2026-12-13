@@ -16,11 +16,16 @@ import { PageBuilder } from "./builder/builder";
  * The page builder (docs/FUNNELS.md "Page builder") or the classic section editor. `?builder=new` / `?builder=classic`
  * choose for one visit; otherwise PAGE_BUILDER decides: "all", "off", or a comma-separated list of client account ids.
  */
+/**
+ * Which editor opens (docs/FUNNELS.md "The builder (editor)"): the builder, unless `?builder=classic`, or `PAGE_BUILDER`
+ * is "off" (everyone gets the classic editor) or lists client account ids (only those get the builder).
+ */
 function builderChosen(subAccountId: string, choice: string | string[] | undefined): boolean {
   if (choice === "classic") return false;
   if (choice === "new") return true;
   const flag = (process.env.PAGE_BUILDER ?? "").trim();
-  if (flag === "all") return true;
+  if (!flag || flag === "all") return true;
+  if (flag === "off") return false;
   return flag.split(",").map((s) => s.trim()).includes(subAccountId);
 }
 
