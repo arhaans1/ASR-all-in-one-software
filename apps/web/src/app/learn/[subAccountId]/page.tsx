@@ -1,4 +1,4 @@
-import { communityFeed } from "@asr/core";
+import { communityFeed, safePortalNext } from "@asr/core";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Users } from "lucide-react";
@@ -34,13 +34,16 @@ const GOOGLE_MESSAGES: Record<string, string> = {
   off: "Google sign-in isn't available right now. Use the email link below.",
 };
 
-export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; signedout?: string }> }) {
+export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; signedout?: string; next?: string }> }) {
   const { subAccountId } = await params;
   const base = await portalBase(subAccountId);
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
   const viewer = await portalViewer(subAccountId);
   const portal = viewer ? await portalFor(subAccountId, viewer.contactId, viewer.preview) : null;
   const sp = await searchParams;
+  // A share link opened signed out comes back here with ?next= (docs/COURSES.md "Share links").
+  const next = safePortalNext(sp.next);
+  if (portal && next) redirect(`${base}${next}`);
 
   if (!portal) {
     const brand = await brandFor(subAccountId);
@@ -85,7 +88,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               Continue as {team.email ?? "team member"}
             </a>
           ) : null}
-          <a href={`/learn/${subAccountId}/google`} className="mt-5 flex h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#dadce0] bg-white text-[15px] font-medium text-[#3c4043] hover:bg-[#f8f9fa]">
+          <a href={`/learn/${subAccountId}/google${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="mt-5 flex h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#dadce0] bg-white text-[15px] font-medium text-[#3c4043] hover:bg-[#f8f9fa]">
             <svg viewBox="0 0 48 48" className="size-[18px]" aria-hidden="true">
               <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
               <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
@@ -96,6 +99,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           </a>
           <div className="mt-5 flex items-center gap-3 text-xs text-black/40"><span className="h-px flex-1 bg-black/10" /> or get an email link <span className="h-px flex-1 bg-black/10" /></div>
           <ActionForm action={requestLinkAction.bind(null, subAccountId)} className="mt-5 space-y-3">
+            {next ? <input type="hidden" name="next" value={next} /> : null}
             <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className="mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-[15px] outline-none focus:border-black/40" /></label>
             <SubmitButton className="w-full">Email me a sign-in link</SubmitButton>
           </ActionForm>

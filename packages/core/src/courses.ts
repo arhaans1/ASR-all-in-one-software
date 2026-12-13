@@ -7,7 +7,7 @@ import { deliverMessage, type QueuedMessage } from "./conversations";
 import { ASSIGNMENT_ANSWER_MAX, ASSIGNMENT_FEEDBACK_MAX, assignmentSchema, type AssignmentStatus, type StudentAssignment } from "./course-assignment";
 import { QUIZ_MAX_OPTIONS, QUIZ_MAX_QUESTIONS, quizSchema, type QuizResult, type StudentQuiz } from "./course-quiz";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
-import { memberPortalUrl } from "./portal-address";
+import { memberPortalUrl, safePortalNext } from "./portal-address";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
 
@@ -467,13 +467,15 @@ export const INVITE_TTL = 7 * 24 * 3_600_000;
  * enrolled. `invite`: the team just gave them access to this course or community (the team side and MCP, after the
  * person's own add went through RLS): a welcome email whose link works for 7 days.
  */
-export async function sendStudentLink(tx: UserTx, subAccountId: string, email: string, origin: string, deps: { transport?: TransportFactory } = {}, opts: { invite?: string } = {}): Promise<PortalLinkResult> {
+export async function sendStudentLink(tx: UserTx, subAccountId: string, email: string, origin: string, deps: { transport?: TransportFactory } = {}, opts: { invite?: string; next?: string | null } = {}): Promise<PortalLinkResult> {
   const parsed = z.email().safeParse(email.trim().toLowerCase());
   if (!parsed.success) return "invalid";
   const [student] = await tx.execute<{ contact_id: string; first_name: string | null; business_name: string }>(sql`select * from app.student_lookup(${subAccountId}, ${parsed.data})`);
   if (!student) return "no_access";
   const portal = await memberPortalUrl(tx, subAccountId, origin);
-  const link = `${portal}/access/${signStudentToken(subAccountId, student.contact_id, opts.invite ? INVITE_TTL : LINK_TTL)}`;
+  // A share link they opened while signed out (docs/COURSES.md "Share links"): the email link takes them back there.
+  const next = safePortalNext(opts.next);
+  const link = `${portal}/access/${signStudentToken(subAccountId, student.contact_id, opts.invite ? INVITE_TTL : LINK_TTL)}${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   const hi = `Hi ${student.first_name || "there"},`;
   const what = opts.invite?.trim().slice(0, 150);
   const subject = what ? `You now have access to ${what}` : `Your sign-in link for ${student.business_name}`;

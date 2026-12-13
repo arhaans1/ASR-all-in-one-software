@@ -21,6 +21,8 @@ import {
   portalLinkMessage,
   memberPortalUrl,
   portalUrl,
+  portalShareLinks,
+  safePortalNext,
   setPortalSlug,
   suggestPortalSlug,
   portalTarget,
@@ -101,6 +103,39 @@ describe("courses", () => {
     await t.admin.execute(sql`delete from domains where id = ${d.id}`);
     expect(await as(owner, (tx) => setPortalSlug(tx, scope, ""))).toEqual({ slug: null, old: "conceive" });
     expect(await as(owner, (tx) => portalUrl(tx, subAccountId, "https://app.test"))).toBe(`https://app.test/learn/${subAccountId}`);
+  });
+
+  it("share links: published courses, live groups and upcoming events; sign-in returns only inside the portal", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const live = await as(owner, (tx) => createCourse(tx, scope, "Share me"));
+    await as(owner, (tx) => updateCourse(tx, subAccountId, live, { title: "Share me", description: "", coverImageUrl: "", status: "published" }));
+    const draft = await as(owner, (tx) => createCourse(tx, scope, "Not yet"));
+    const [g] = await t.admin.execute<{ id: string }>(sql`insert into communities (agency_id, sub_account_id, name, kind, status, join_mode)
+      values (${agencyId}, ${subAccountId}, 'Open circle', 'group', 'published', 'open') returning id`);
+    await t.admin.execute(sql`insert into communities (agency_id, sub_account_id, name, kind, status) values (${agencyId}, ${subAccountId}, 'Draft circle', 'group', 'draft')`);
+    const [e] = await t.admin.execute<{ id: string }>(sql`insert into community_events (agency_id, sub_account_id, community_id, title, starts_at)
+      values (${agencyId}, ${subAccountId}, ${g!.id}, 'Live Q&A', now() + interval '1 day') returning id`);
+    await t.admin.execute(sql`insert into community_events (agency_id, sub_account_id, community_id, title, starts_at)
+      values (${agencyId}, ${subAccountId}, ${g!.id}, 'Last week', now() - interval '7 days')`);
+    const links = await as(owner, (tx) => portalShareLinks(tx, subAccountId));
+    expect(links.map((l) => [l.kind, l.name, l.path])).toEqual(
+      expect.arrayContaining([
+        ["course", "Share me", `/c/${live}`],
+        ["group", "Open circle", `/groups/${g!.id}`],
+        ["event", "Live Q&A", `/calendar?e=${e!.id}`],
+      ]),
+    );
+    expect(links.find((l) => l.kind === "group")?.note).toBe("Anyone can join");
+    expect(links.some((l) => l.id === draft || l.name === "Draft circle" || l.name === "Last week")).toBe(false);
+    // Someone outside the account sees none of it (RLS).
+    const stranger = await t.createUser("stranger-share@example.com");
+    expect(await as(stranger, (tx) => portalShareLinks(tx, subAccountId))).toEqual([]);
+
+    expect(safePortalNext("/c/abc?l=1")).toBe("/c/abc?l=1");
+    expect(safePortalNext(`/calendar?e=${e!.id}`)).toBe(`/calendar?e=${e!.id}`);
+    for (const bad of ["//evil.example", "https://evil.example", "/\\evil.example", "/access/tok", "/google", "c/abc", "/a//b", "/x?y=<script>", 42, null]) {
+      expect(safePortalNext(bad)).toBeNull();
+    }
   });
 
   it("builds a course, enrolls students, and the portal shows only what's unlocked", async () => {

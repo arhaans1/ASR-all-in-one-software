@@ -17,7 +17,7 @@ const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
 export default async function Chats({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId: sub } = await params;
   const base = await portalBase(sub);
-  const portal = await requirePortal(sub);
+  const portal = await requirePortal(sub, "/chats");
   const data = await portalTx((tx) => studentChats(tx, sub, portal.contactId));
   if (!data?.enabled) notFound();
   return (

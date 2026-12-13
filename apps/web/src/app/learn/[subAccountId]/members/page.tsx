@@ -16,7 +16,7 @@ const MONTH = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, mo
 export default async function Members({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ q?: string }> }) {
   const { subAccountId: sub } = await params;
   const base = await portalBase(sub);
-  const portal = await requirePortal(sub);
+  const portal = await requirePortal(sub, "/members");
   const q = typeof (await searchParams).q === "string" ? (await searchParams).q!.trim().slice(0, 60) : "";
   const dir = await portalTx((tx) => studentMembers(tx, sub, portal.contactId, q || null));
   // Member chat is on: each member gets a Message button.

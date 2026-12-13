@@ -19,7 +19,7 @@ const PERIODS = [
 export default async function Leaderboard({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ p?: string }> }) {
   const { subAccountId: sub } = await params;
   const base = await portalBase(sub);
-  const portal = await requirePortal(sub);
+  const portal = await requirePortal(sub, "/leaderboard");
   const period = leaderboardPeriod((await searchParams).p);
   const board = await portalTx((tx) => studentLeaderboard(tx, sub, portal.contactId, period));
   const { color, home } = portal;

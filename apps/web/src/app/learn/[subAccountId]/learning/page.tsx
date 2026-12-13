@@ -15,7 +15,7 @@ export const metadata = { title: "Learning", robots: { index: false } };
 export default async function Learning({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ paid?: string }> }) {
   const { subAccountId: sub } = await params;
   const base = await portalBase(sub);
-  const { space, color, home, contactId } = await requirePortal(sub);
+  const { space, color, home, contactId } = await requirePortal(sub, "/learning");
   const sp = await searchParams;
   const [bundles, levels] = await portalTx(async (tx) => [await studentBundles(tx, sub), await studentLevelUnlocks(tx, sub, contactId)] as const);
   const mine = space.courses.filter((c) => c.access).length;

@@ -1,4 +1,4 @@
-import { learningOverview, portalUrl } from "@asr/core";
+import { learningOverview, portalShareLinks, portalUrl } from "@asr/core";
 import { CheckCircle2, Circle, Globe } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -8,7 +8,9 @@ import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { plural } from "@/lib/plural";
 import { asUser, startLoading } from "@/lib/session";
+import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { requireLearning } from "./access";
+import { ShareLinks, type ShareRow } from "./share-links";
 
 export const metadata = { title: "Courses & Community" };
 
@@ -16,9 +18,18 @@ export const metadata = { title: "Courses & Community" };
 export default async function LearningOverviewPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const origin = await requestOrigin();
-  const load = startLoading(asUser(async (tx) => [await learningOverview(tx, subAccountId), await portalUrl(tx, subAccountId, origin)] as const));
+  const load = startLoading(
+    asUser(async (tx) => [await learningOverview(tx, subAccountId), await portalUrl(tx, subAccountId, origin), await portalShareLinks(tx, subAccountId)] as const),
+  );
   const ctx = await requireLearning(subAccountId);
-  const [o, portal] = await load();
+  const [o, portal, links] = await load();
+  const shareRows: ShareRow[] = links.map((l) => ({
+    kind: l.kind,
+    id: l.id,
+    name: l.name,
+    url: `${portal}${l.path}`,
+    note: l.startsAt ? `${zoneTime(l.startsAt, ctx.subAccount.timezone, SHORT_TIME)} · ${l.note}` : l.note,
+  }));
   const base = `/s/${subAccountId}/learning`;
   const percent = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
   const attention = [
@@ -95,6 +106,14 @@ export default async function LearningOverviewPage({ params }: { params: Promise
           </ul>
         </Card>
       </div>
+      <Card>
+        <CardHeader title="Share links" description="Send these, or print their QR codes. People who aren't signed in sign in first, then land on the page." />
+        {shareRows.length ? (
+          <ShareLinks rows={shareRows} />
+        ) : (
+          <p className="px-5 pb-5 text-sm text-muted">Published courses, live groups and upcoming events get their own links here.</p>
+        )}
+      </Card>
     </div>
   );
 }

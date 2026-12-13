@@ -44,6 +44,7 @@ import {
   setMemberStatus,
   setPostPinned,
   portalRouteTag,
+  portalShareLinks,
   portalSlug,
   portalUrl,
   setPortalSlug,
@@ -620,6 +621,18 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       const [settings, portalAddress, link] = await ctx.as(async (tx) => [await getPortalSettings(tx, sub), await portalSlug(tx, sub), await portalUrl(tx, sub, ctx.origin)] as const);
       return { settings, portalAddress, portalUrl: link, adminUrl: `${ctx.origin}/s/${sub}/learning/branding` };
+    },
+  );
+
+  tool(
+    "list_portal_links",
+    "The member portal's share links (Courses & Community → Overview → Share links): the portal's own link, then one for each published course, live group and upcoming event (with its start time). Someone who opens one while signed out signs in first, then lands on that page. Good for emails, posts and QR codes.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await portalAccount(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const [link, links] = await ctx.as(async (tx) => [await portalUrl(tx, sub, ctx.origin), await portalShareLinks(tx, sub)] as const);
+      return { portalUrl: link, links: links.map((l) => ({ kind: l.kind, id: l.id, name: l.name, url: `${link}${l.path}`, note: l.note, startsAt: l.startsAt ?? null })) };
     },
   );
 

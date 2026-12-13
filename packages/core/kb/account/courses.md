@@ -218,6 +218,18 @@ Without your own domain, your portal's link ends with a long code. Give it a sho
 - If your agency has its own app address, the portal link uses it. A connected portal domain (below) always comes first.
 - Clear the box and save to go back to the code.
 
+## Share a course, group or event
+
+Open **Courses & Community → Overview** and scroll to **Share links**. Every published course, live group and upcoming event has its own link:
+
+- **Copy link** to paste it into an email, a WhatsApp message or a post.
+- The **QR code** button shows a code to print on flyers, posters or slides. Download it as **PNG** (for print) or **SVG**.
+- Someone who isn't signed in sees your sign-in page first, then lands on that course, group or event. With an email link or Google, it works the same.
+- A group's link shows who can join it: anyone, by request, or members only. People who aren't in a members-only group see it locked (with a way to buy it, if it's sold).
+- An event's link opens the **Calendar** with that event highlighted.
+
+The portal's own link (with its QR code) is at the top of **Overview** and on the **Domain** tab.
+
 ## Use your own domain
 
 Your portal can open at your own address, like **learn.yourbusiness.com**, instead of the app's link. Open **Courses & Community → Domain** (account admins):
@@ -279,6 +291,7 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
 - `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change).
 - `add_domain` with `purpose: "portal"`, then `verify_domain`: connect the portal's own domain (`list_domains` shows each domain's purpose).
+- `list_portal_links`: the portal's link and the share links for each course, group and upcoming event.
 - `set_portal_address`: give the portal a short address name (/learn/<name>); `get_portal_branding` shows it and the portal's link.
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 

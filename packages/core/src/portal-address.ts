@@ -81,3 +81,50 @@ export async function portalRoute(tx: UserTx, key: string): Promise<{ subAccount
   const [r] = await tx.execute<{ sub_account_id: string; slug: string | null }>(sql`select * from app.portal_route(${key})`);
   return r ? { subAccountId: r.sub_account_id, slug: r.slug } : null;
 }
+
+/**
+ * Where a visitor goes after signing in to the portal (docs/COURSES.md "Share links"): a path inside the portal, like
+ * "/c/<course>" or "/groups/<group>", taken from a share link they opened while signed out. Anything else (another site,
+ * "//host", the sign-in steps themselves) is dropped: null.
+ */
+export function safePortalNext(next: unknown): string | null {
+  if (typeof next !== "string" || next.length > 300) return null;
+  if (!/^\/(?![/\\])[A-Za-z0-9/_-]*(\?[A-Za-z0-9=&_%.-]*)?$/.test(next)) return null;
+  if (/^\/(access|google)(\/|$|\?)/.test(next) || next.includes("//")) return null;
+  return next;
+}
+
+export type PortalShareLink = { kind: "course" | "group" | "event"; id: string; name: string; path: string; note: string | null; startsAt?: string };
+
+/**
+ * The links to share from the Courses & Community area (docs/COURSES.md "Share links"): each published course, each live
+ * group and each upcoming event in a live community, as paths inside the portal (join them to `portalUrl`). Someone who
+ * opens one signed out signs in and lands on it. Read as the team member (RLS: Courses and Community each show their own).
+ */
+export async function portalShareLinks(tx: UserTx, subAccountId: string): Promise<PortalShareLink[]> {
+  const read = async <T>(q: ReturnType<typeof sql>) => {
+    try {
+      return (await tx.transaction(async (sp) => (await sp.execute(q)) as unknown as T[])) ?? [];
+    } catch {
+      return [];
+    }
+  };
+  const courses = await read<{ id: string; title: string; bundle: boolean }>(sql`
+    select c.id, c.title, exists (select 1 from public.course_bundle_items b where b.bundle_id = c.id) as bundle
+    from public.courses c where c.sub_account_id = ${subAccountId} and c.status = 'published' order by c.created_at`);
+  const groups = await read<{ id: string; name: string; join_mode: string; course_title: string | null }>(sql`
+    select g.id, g.name, g.join_mode, (select co.title from public.courses co where co.id = g.course_id) as course_title
+    from public.communities g where g.sub_account_id = ${subAccountId} and g.kind = 'group' and g.status = 'published' order by g.position, g.created_at`);
+  const events = await read<{ id: string; title: string; starts_at: string; community: string }>(sql`
+    select e.id, e.title, e.starts_at::text, c.name as community
+    from public.community_events e join public.communities c on c.id = e.community_id
+    where e.sub_account_id = ${subAccountId} and c.status = 'published'
+      and e.starts_at + make_interval(mins => e.duration_minutes) > now()
+    order by e.starts_at limit 20`);
+  const joinNote: Record<string, string> = { open: "Anyone can join", request: "People ask to join", closed: "Members only" };
+  return [
+    ...courses.map((c) => ({ kind: "course" as const, id: c.id, name: c.title, path: `/c/${c.id}`, note: c.bundle ? "Bundle" : null })),
+    ...groups.map((g) => ({ kind: "group" as const, id: g.id, name: g.name, path: `/groups/${g.id}`, note: g.course_title ? `Course group: ${g.course_title}` : (joinNote[g.join_mode] ?? null) })),
+    ...events.map((e) => ({ kind: "event" as const, id: e.id, name: e.title, path: `/calendar?e=${e.id}`, note: e.community, startsAt: new Date(e.starts_at).toISOString() })),
+  ];
+}

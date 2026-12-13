@@ -41,7 +41,7 @@ afterAll(async () => {
 describe("student sign-in with Google", () => {
   it("signs the state (portal + return address) and refuses tampered, expired or odd states", () => {
     const s = signStudentGoogleState(subAccountId, "https://learn.smile.in");
-    expect(verifyStudentGoogleState(s)).toEqual({ subAccountId, returnOrigin: "https://learn.smile.in" });
+    expect(verifyStudentGoogleState(s)).toEqual({ subAccountId, returnOrigin: "https://learn.smile.in", next: null });
     const [body, sig] = s.split(".");
     const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body!, "base64url").toString()), o: "https://evil.example" })).toString("base64url");
     expect(verifyStudentGoogleState(`${forged}.${sig}`)).toBeNull();
@@ -52,7 +52,11 @@ describe("student sign-in with Google", () => {
     const url = new URL(studentGoogleAuthUrl(subAccountId, "https://learn.smile.in", "https://crm.example.test"));
     expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ client_id: "client-123.apps.googleusercontent.com", redirect_uri: "https://crm.example.test/api/learn-oauth/google/callback", scope: "openid email", response_type: "code" });
-    expect(verifyStudentGoogleState(url.searchParams.get("state"))).toEqual({ subAccountId, returnOrigin: "https://learn.smile.in" });
+    expect(verifyStudentGoogleState(url.searchParams.get("state"))).toEqual({ subAccountId, returnOrigin: "https://learn.smile.in", next: null });
+    // A share link opened signed out rides along (docs/COURSES.md "Share links"); anything outside the portal is dropped.
+    const shared = new URL(studentGoogleAuthUrl(subAccountId, "https://learn.smile.in", "https://crm.example.test", "/c/abc?l=1"));
+    expect(verifyStudentGoogleState(shared.searchParams.get("state"))?.next).toBe("/c/abc?l=1");
+    expect(verifyStudentGoogleState(signStudentGoogleState(subAccountId, "https://learn.smile.in", Date.now(), "//evil.example"))?.next).toBeNull();
   });
 
   it("gets the verified email from Google; unverified emails don't count", async () => {
@@ -84,6 +88,8 @@ describe("student sign-in with Google", () => {
     const m = link.match(new RegExp(`^https://learn\\.smile\\.in/learn/${subAccountId}/access/(.+)$`))!;
     expect(verifyStudentToken(m[1], subAccountId)).toBe(contactId);
     expect(verifyStudentToken(m[1], subAccountId, Date.now() + 6 * 60_000)).toBeNull(); // short-lived
+    const back = await run((tx) => studentGoogleFinish(tx, subAccountId, "https://learn.smile.in", "priya@example.com", "/groups/g1"));
+    expect(back).toMatch(new RegExp(`^https://learn\\.smile\\.in/learn/${subAccountId}/access/[^?]+\\?next=%2Fgroups%2Fg1$`));
     expect(await run((tx) => studentGoogleFinish(tx, subAccountId, "https://learn.smile.in", "stranger@example.com"))).toContain("google=noaccess");
     expect(await run((tx) => studentGoogleFinish(tx, subAccountId, "https://learn.smile.in", null))).toBe(`https://learn.smile.in/learn/${subAccountId}?google=unverified`);
   });

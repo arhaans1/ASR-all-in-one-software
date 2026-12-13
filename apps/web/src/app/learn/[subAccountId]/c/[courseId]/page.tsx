@@ -26,7 +26,7 @@ const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dat
 export default async function CoursePlayer({ params, searchParams }: { params: Promise<{ subAccountId: string; courseId: string }>; searchParams: Promise<{ l?: string; paid?: string }> }) {
   const { subAccountId, courseId } = await params;
   const base = await portalBase(subAccountId);
-  const portal = await requirePortal(subAccountId);
+  const portal = await requirePortal(subAccountId, `/c/${courseId}`);
   const { contactId, home, color, space } = portal;
   const [course, bundles] = await portalTx(async (tx) => [await studentCourse(tx, subAccountId, contactId, courseId), await studentBundles(tx, subAccountId)] as const);
   const info = space.courses.find((c) => c.id === courseId);

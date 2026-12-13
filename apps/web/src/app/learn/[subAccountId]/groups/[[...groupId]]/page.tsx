@@ -23,7 +23,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
   const base = await portalBase(sub);
   if (path && path.length > 1) notFound();
   const sp = await searchParams;
-  const portal = await requirePortal(sub);
+  const portal = await requirePortal(sub, `/groups${path?.[0] ? `/${path[0]}` : ""}`);
   const { space, color, home } = portal;
   const groups = space.groups;
   const selected = path?.[0] ? groups.find((g) => g.id === path[0]) : (groups.find((g) => g.access) ?? groups[0]);

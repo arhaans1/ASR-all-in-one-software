@@ -40,7 +40,7 @@ function ago(iso: string) {
 /** Notifications: what happened around the member in the last 30 days. Opening the page marks them as seen. */
 export default async function Notifications({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId: sub } = await params;
-  const { contactId, home, color } = await requirePortal(sub);
+  const { contactId, home, color } = await requirePortal(sub, "/notifications");
   const list = await portalTx((tx) => studentNotifications(tx, sub, contactId));
   if (list.unread) await portalTx((tx) => markNotificationsRead(tx, sub, contactId));
   const seen = list.seen_at ? new Date(list.seen_at).getTime() : 0;

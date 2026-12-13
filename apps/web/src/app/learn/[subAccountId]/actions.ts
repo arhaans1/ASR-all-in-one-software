@@ -61,7 +61,8 @@ export async function requestLinkAction(subAccountId: string, _: ActionState, fo
   if (recent.size > 5000) recent.clear();
   try {
     const origin = await requestOrigin();
-    await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin));
+    const next = String(form.get("next") ?? "") || null;
+    await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin, {}, { next }));
   } catch (error) {
     console.error("student link failed", error);
   }

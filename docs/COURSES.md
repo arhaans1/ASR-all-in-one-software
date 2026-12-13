@@ -136,6 +136,21 @@ from the account's name; empty goes back to the id. Old `/learn/<account>` links
   theirs for both `/learn/<account>` and `/learn/<slug>`; sign-out and "Exit preview" remove both.
 - MCP: `set_portal_address` (account admins), and `get_portal_branding` returns `portalAddress` and `portalUrl`.
 
+## Share links
+
+**Courses & Community → Overview → Share links** lists a link, with **Copy link** and a **QR code** (PNG and SVG, made in
+the browser), for each published course (`/c/<course>`), each live group (`/groups/<group>`, with who can join) and each
+upcoming event in a live community (`/calendar?e=<event>`, which highlights it; a member who can't see it is told so).
+They start from the portal's own address (`portalUrl`, "Portal address"), and the portal's home link (also on the Domain
+tab) has its own copy and QR code. `portalShareLinks(tx, sub)` (`packages/core/src/portal-address.ts`) reads them as the
+team member (RLS: Courses and Community each show their own).
+
+Someone who opens one signed out goes to the sign-in page with `?next=<path>`, and lands on that page once signed in:
+the email link carries it (`sendStudentLink`'s `next`, `/access/<token>?next=`), and so does "Continue with Google"
+(in the signed state, `t`). `safePortalNext` only lets through a path inside the portal (no other site, `//`, or the
+sign-in steps themselves). Portal pages pass their own path to `requirePortal(sub, next)`; a member already signed in
+who opens the sign-in page with `?next=` goes straight there. MCP: `list_portal_links`.
+
 ## Team in the portal
 
 Everyone on the team with **Courses** or **Community** in a client account (`courses.view` or `community.view`) has their
