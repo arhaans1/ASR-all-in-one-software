@@ -208,6 +208,23 @@ test("All pages: tick pages to add them to a website or publish them; duplicate 
   await expect(page.getByText("1 page deleted.")).toBeVisible();
   const gone = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId} and slug = 'lonely-copy'`;
   expect(gone[0]!.n).toBe(0);
+
+  // Delete the copy (no pages left in it), then Studio with "Also delete its pages".
+  await page.goto(`/s/${subAccountId}/websites`);
+  await page.getByRole("button", { name: "Studio (copy) options" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete website", exact: true }).click();
+  await expect(page.getByText("Website deleted. Its pages are kept.")).toBeVisible();
+  await expect(page.locator('tr[data-website-row="Studio (copy)"]')).toBeHidden();
+  await page.getByRole("button", { name: "Studio options" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("checkbox", { name: /Also delete its pages/ }).check();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete website and pages" }).click();
+  await expect(page.getByText("Website deleted. 3 pages deleted.")).toBeVisible();
+  const rest = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId}`;
+  expect(rest[0]!.n).toBe(0);
+  const sites = await db<{ n: number }[]>`select count(*)::int as n from websites where sub_account_id = ${subAccountId}`;
+  expect(sites[0]!.n).toBe(0);
 });
 
 test("Website Domain tab: connect a domain and set its 404 page and favicon there", async ({ page }) => {

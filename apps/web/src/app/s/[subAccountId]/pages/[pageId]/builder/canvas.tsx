@@ -8,10 +8,10 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Rea
 import { createPortal } from "react-dom";
 import { accepts, isWithin, type DragItem, type DropTarget } from "./tree-edit";
 
-/** Outline and tag colours: sections green, rows (and columns) blue, elements purple. */
+/** Outline and tag colours: sections green, rows, columns and tabs blue, elements purple. */
 export function kindColor(type: string): string {
   if (type === "section") return "#16a34a";
-  if (type === "row" || type === "column") return "#2563eb";
+  if (type === "row" || type === "column" || type === "tab_group" || type === "tab") return "#2563eb";
   return "#7c3aed";
 }
 
@@ -167,7 +167,11 @@ export function Canvas({
       const t = e.target as Element | null;
       if (t?.closest?.("[data-builder-ui]")) return;
       if (t?.closest?.("a, button[type=submit], form")) e.preventDefault();
-      handlers.current.onSelect(nodeOf(e.target)?.dataset.nodeId ?? null);
+      // A tab's name (in the tab bar) selects that tab; the label itself shows its panel. The click the label then
+      // passes to its hidden radio isn't a selection.
+      if (t?.closest?.("[data-tab-radio]")) return;
+      const tabFor = t?.closest?.<HTMLElement>("[data-tab-for]")?.dataset.tabFor;
+      handlers.current.onSelect(tabFor ?? nodeOf(e.target)?.dataset.nodeId ?? null);
     };
     const onSubmit = (e: Event) => e.preventDefault();
     const onKey = (e: KeyboardEvent) => handlers.current.onFrameKey(e);
@@ -191,6 +195,20 @@ export function Canvas({
     if (dragging) html.setAttribute("data-builder-dragging", "");
     else html.removeAttribute("data-builder-dragging");
   }, [dragging, mount]);
+
+  // The selected part is in view: the tabs around it show its panel.
+  useEffect(() => {
+    const doc = mount?.ownerDocument;
+    if (!doc || !selectedId) return;
+    let el: Element | null = doc.querySelector(`[data-node-id="${CSS.escape(selectedId)}"]`);
+    while (el) {
+      const tab = el.closest<HTMLElement>("[data-node-type=tab]");
+      if (!tab) break;
+      const radio = doc.querySelector<HTMLInputElement>(`[data-tab-radio="${CSS.escape(tab.dataset.nodeId ?? "")}"]`);
+      if (radio) radio.checked = true;
+      el = tab.parentElement;
+    }
+  }, [selectedId, mount, root]);
 
   const elOf = useCallback((id: string) => mount?.ownerDocument.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`) ?? null, [mount]);
 
@@ -412,12 +430,14 @@ export function dropTargetAt(
     const insideMoving = moving !== null && isWithin(root, id, moving);
     if (!insideMoving && isLayoutType(found.node.type) && accepts(found.node.type, type)) {
       const kids = found.node.children ?? [];
-      const horizontal = found.node.type === "row";
+      // Tabs: the panels are stacked (one shows), so the tab names in the bar mark the places between tabs.
+      const tabs = found.node.type === "tab_group";
+      const horizontal = found.node.type === "row" || tabs;
       if (!kids.length) return { target: { parentId: id, index: 0 }, indicator: { box: boxOf(el, win), mode: "inside" } };
       let index = kids.length;
       let edge: Box | null = null;
       for (let i = 0; i < kids.length; i++) {
-        const kidEl = elOf(kids[i]!.id);
+        const kidEl = tabs ? doc.querySelector<HTMLElement>(`[data-tab-for="${CSS.escape(kids[i]!.id)}"]`) : elOf(kids[i]!.id);
         if (!kidEl) continue;
         const b = boxOf(kidEl, win);
         const r = kidEl.getBoundingClientRect();

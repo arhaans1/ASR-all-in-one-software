@@ -101,6 +101,28 @@ describe("MCP page tree tools", () => {
     expect(page!.content.sections.map((s) => s.id)).toEqual(["hero1"]);
   });
 
+  it("adds Tabs whose panels hold any element", async () => {
+    const call = setup(owner);
+    expect((await call("list_element_types", { type: "tab" })).props).toBeTruthy();
+    const section = await call("insert_node", { page_id: pageId, element: "section" });
+    const column = (section.inside as { id: string; type: string }[]).find((x) => x.type === "column")!.id;
+    const tabs = await call("insert_node", { page_id: pageId, parent_id: column, element: "tabs", props: { variant: "pills" } });
+    const inside = tabs.inside as { id: string; type: string }[];
+    expect(inside.filter((x) => x.type === "tab")).toHaveLength(3);
+    const first = inside.find((x) => x.type === "tab")!.id;
+    await call("update_node", { page_id: pageId, node_id: first, props: { label: "Pricing" } });
+    await call("insert_node", { page_id: pageId, parent_id: first, element: "button", props: { label: "Buy" } });
+    // An element put straight in the group gets a tab of its own.
+    const img = await call("insert_node", { page_id: pageId, parent_id: tabs.nodeId, element: "image", props: { src: "https://example.com/a.png", alt: "A" } });
+    const group = (await call("get_page_tree", { page_id: pageId, node_id: tabs.nodeId as string })).root as unknown as { props: { variant: string }; children: { type: string; props: { label?: string }; children: { id: string; type: string }[] }[] }[];
+    expect(group[0]!.props.variant).toBe("pills");
+    const tabsList = group[0]!.children;
+    expect(tabsList.map((c) => c.props.label)).toEqual(["Pricing", "Second tab", "Third tab", "New tab"]);
+    expect(tabsList[0]!.children.map((c) => c.type)).toEqual(["paragraph", "button"]);
+    expect(tabsList[3]!.children[0]!.id).toBe(img.nodeId);
+    await expect(call("insert_node", { page_id: pageId, parent_id: first, element: "tabs" })).rejects.toThrow(/can't go in a tab/);
+  });
+
   it("saves a part as a template and inserts copies of it", async () => {
     const call = setup(owner);
     const section = await call("insert_node", { page_id: pageId, element: "section" });

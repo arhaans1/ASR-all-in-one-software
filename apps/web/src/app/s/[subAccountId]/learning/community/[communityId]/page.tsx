@@ -1,4 +1,4 @@
-import { aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl } from "@asr/core";
+import { aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl, recentInviteJoins } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -57,7 +57,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             : null;
           // Invite links (docs/COURSES.md "Invite links"): the main community and groups without a course.
           const invites = settings && !c.courseId
-            ? await oneByOne(() => listInvites(tx, subAccountId, communityId), async () => portalUrl(tx, subAccountId, await requestOrigin())).then(([list, home]) => ({ list, home }))
+            ? await oneByOne(() => listInvites(tx, subAccountId, communityId), () => recentInviteJoins(tx, subAccountId, communityId), async () => portalUrl(tx, subAccountId, await requestOrigin())).then(([list, recent, home]) => ({ list, recent, home }))
             : null;
           return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, invites, portalProblem: portal?.problem ?? null };
         })
@@ -329,7 +329,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 {members.length === 0 ? <tr><td className={`${table.td} text-muted`} colSpan={4}>No members yet.</td></tr> : null}
                 {members.map((m) => (
                   <tr key={m.id} className={table.row}>
-                    <td className={table.td}><Link href={`/s/${subAccountId}/contacts/${m.contactId}`} className="font-medium text-ink hover:underline">{m.name}</Link>{m.role ? <Badge tone="brand" className="ml-1.5">{m.role === "admin" ? "Admin" : "Moderator"}</Badge> : null}<p className="text-xs text-muted">{m.email} · {m.source}{m.status === "removed" ? " · removed" : ""}</p></td>
+                    <td className={table.td}><Link href={`/s/${subAccountId}/contacts/${m.contactId}`} className="font-medium text-ink hover:underline">{m.name}</Link>{m.role ? <Badge tone="brand" className="ml-1.5">{m.role === "admin" ? "Admin" : "Moderator"}</Badge> : null}<p className="text-xs text-muted">{m.email} · {m.invite ? `invite: ${m.invite}` : m.source}{m.status === "removed" ? " · removed" : ""}</p></td>
                     <td className={table.td}>{m.posts}</td>
                     <td className={`${table.td} text-muted`}>{zoneTime(m.joinedAt, ctx.subAccount.timezone, SHORT_TIME)}</td>
                     <td className={`${table.td} text-right`}>
@@ -592,7 +592,8 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                         </ActionForm>
                       </div>
                     </div>
-                    {i.state === "ok" ? <CopyLink url={inviteUrl(invites.home, i.token)} label={`Invite link: ${i.label ?? "Invite link"}`} /> : null}
+                    {invites.recent[i.id]?.length ? <p className="text-xs text-muted">Latest: {invites.recent[i.id]!.join(", ")}</p> : null}
+                    {i.state === "ok" ? <CopyLink url={inviteUrl(invites.home, i.token)} label={`Invite link: ${i.label ?? "Invite link"}`} qrName={i.label ?? `${c.name} invite`} /> : null}
                   </li>
                 ))}
               </ul>

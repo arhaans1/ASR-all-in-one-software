@@ -686,11 +686,21 @@ export async function copyWebsiteToAccount(
 }
 
 /** Deletes a website: its pages stay (in no site), its page folders go. */
-export async function deleteWebsite(tx: UserTx, subAccountId: string, websiteId: string) {
+export async function deleteWebsite(tx: UserTx, subAccountId: string, websiteId: string, opts: { pages?: boolean } = {}): Promise<{ pagesDeleted: number; kept: string[] }> {
   return guarded(async () => {
     await websiteRow(tx, subAccountId, websiteId);
+    // "Also delete its pages": as Delete on the Pages tab (funnel steps are kept, in no website).
+    let r = { deleted: 0, skipped: [] as string[] };
+    if (opts.pages) {
+      const ids = (await tx.select({ id: pages.id }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.websiteId, websiteId)))).map((p) => p.id);
+      for (let i = 0; i < ids.length; i += 200) {
+        const part = await deletePages(tx, subAccountId, ids.slice(i, i + 200));
+        r = { deleted: r.deleted + part.deleted, skipped: [...r.skipped, ...part.skipped] };
+      }
+    }
     const rows = await tx.delete(websites).where(and(eq(websites.subAccountId, subAccountId), eq(websites.id, websiteId))).returning({ id: websites.id });
     if (!rows.length) throw new UserFacingError("Only people who can edit pages can delete websites.");
+    return { pagesDeleted: r.deleted, kept: r.skipped };
   });
 }
 

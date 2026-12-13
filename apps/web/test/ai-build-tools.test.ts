@@ -23,7 +23,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   };
 });
 
-const { buildTools } = await import("../src/lib/ai-builder/tools");
+const { BUILDER_TOOLS, buildTools } = await import("../src/lib/ai-builder/tools");
 
 const make = (canPublish = false) => buildTools({ claims: { sub: "u", imp: "imp-1" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "html", canPublish: () => canPublish });
 
@@ -36,15 +36,19 @@ describe("Build with AI tools", () => {
   it("offers the app's page, funnel, form, calendar and product tools without sub_account_id, and its own HTML tools", () => {
     const { tools } = make();
     const names = tools.map((t) => t.name);
-    for (const n of ["create_website_page", "create_form", "create_calendar", "create_product", "create_funnel_from_template", "add_funnel_step", "set_tracking", "publish_funnel", "get_page_html", "edit_page_html"]) expect(names).toContain(n);
-    for (const n of ["delete_page", "delete_form", "send_message", "delete_contact"]) expect(names).not.toContain(n);
+    for (const n of ["create_website_page", "create_form", "create_calendar", "create_product", "create_funnel_from_template", "add_funnel_step", "set_tracking", "publish_funnel", "get_page_html", "edit_page_html", "create_website", "add_page_to_website", "update_website", "publish_website"]) expect(names).toContain(n);
+    for (const n of ["delete_page", "delete_form", "send_message", "delete_contact", "delete_website", "remove_page_from_website"]) expect(names).not.toContain(n);
     for (const t of tools) {
       expect(t.parameters.type).toBe("object");
       expect(Object.keys((t.parameters.properties as object) ?? {})).not.toContain("sub_account_id");
       expect(t.parameters.$schema).toBeUndefined();
     }
-    const publish = tools.find((t) => t.name === "publish_page")!;
-    expect(publish.parameters.required).toContain("person_confirmed");
+    for (const name of ["publish_page", "publish_funnel", "publish_website"]) expect(tools.find((t) => t.name === name)!.parameters.required).toContain("person_confirmed");
+  });
+
+  it("registers every tool on its list (a tool missing from the builder's groups would be dropped silently)", () => {
+    const names = buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree: true, canPublish: () => false }).tools.map((t) => t.name);
+    expect(BUILDER_TOOLS.filter((n) => !names.includes(n))).toEqual([]);
   });
 
   it("offers the page builder's tree tools only to blocks builds on accounts that have it", () => {

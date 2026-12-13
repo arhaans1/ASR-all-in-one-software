@@ -4240,28 +4240,35 @@
     {
       "idx": 607,
       "version": "7",
-      "when": 1797199021000,
+      "when": 1797197672596,
       "tag": "1000_calendar_duration_options",
       "breakpoints": true
     },
     {
       "idx": 608,
       "version": "7",
-      "when": 1797199022000,
+      "when": 1797197681499,
       "tag": "1001_calendar_duration_options_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 609,
+      "version": "7",
+      "when": 1797199100000,
+      "tag": "1004_member_invite",
       "breakpoints": true
     },
     {
       "idx": 610,
       "version": "7",
-      "when": 1797199023000,
+      "when": 1797204087925,
       "tag": "1005_booking_menus",
       "breakpoints": true
     },
     {
       "idx": 611,
       "version": "7",
-      "when": 1797199024000,
+      "when": 1797204096349,
       "tag": "1006_booking_menus_fns",
       "breakpoints": true
     }

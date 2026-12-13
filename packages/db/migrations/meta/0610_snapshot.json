@@ -1,6 +1,6 @@
 {
-  "id": "2448f694-4eab-44c9-8c95-f80e7ecaa3b1",
-  "prevId": "ca87c7ff-3f4f-429b-a7f1-8ac4b43eb435",
+  "id": "2717fbb2-841f-44a7-a713-e20dfafa3e4d",
+  "prevId": "df73851c-4663-4885-bc62-3d03aff8a370",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19711,6 +19711,12 @@
         },
         "paused_subscription_id": {
           "name": "paused_subscription_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "invite_id": {
+          "name": "invite_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false

@@ -88,7 +88,7 @@ and light pages (`lib/page-lite-document.ts`, `LitePageData.chrome`, so the brow
 `<SiteHeader>` above the page's sections and `<SiteFooter>` below them (`loadSiteChrome` in `components/site-chrome.tsx`;
 plain HTML and CSS). Website (HTML) pages are whole documents served as written, so they keep their own header and
 footer. The site's footer takes the place of the page's plain "© year business" line. The signed-in preview (`/preview/...`) and the page builder's canvas show the site's draft menu and footer (`getDraftSiteChrome`); in the builder they're read-only, with a "Website menu · Edit" / "Website footer · Edit" link to the website, and something dropped on the menu goes to the start of the page (on the footer, to its end). Publishing a site, or a page joining or leaving one, marks the account's edge cache.
-Deleting a website keeps its pages (in no site); its page folders go with it.
+Deleting a website keeps its pages (in no site); its page folders go with it. Ticking **Also delete its pages** in the delete dialog (MCP `delete_website` with `delete_pages`) deletes them for good too, as Delete on the Pages tab does: pages that are a funnel step are kept, in no website.
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
 search (name or domain), pages and 30-day views. A row's menu has **Open live site** (the domain's root when it's
@@ -1218,11 +1218,14 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
 
 - **Content v2** = `{ version: 2, theme, seo, root: Node[], popup?, popups?, headCode?, bodyCode?, sections }`.
   `Node = { id, type, props, children?, responsive?: { tablet?, mobile? }, hidden?: { desktop?, tablet?, mobile? }, globalId?, name? }`.
-  Hierarchy: the root holds sections and blocks; a section holds rows, elements and blocks; a row holds columns; a column
-  holds elements, blocks and rows (one level of inner rows). At most 1,500 nodes, 8 deep, 200 blocks.
+  Hierarchy: the root holds sections and blocks; a section holds rows, tab groups, elements and blocks; a row holds
+  columns; a column holds elements, blocks, tab groups and rows (one level of inner rows); a tab group holds tabs; a tab
+  holds rows, elements and blocks (no tab group inside a tab). At most 1,500 nodes, 8 deep, 200 blocks, 8 tabs a group.
 - **Node types:** layout `section` (boxed or full width, content width, background preset `tone`, sticky), `row`
   (columns stack on phones by default, or on tablets too, or never; reversed when stacked), `column` (`width` in % of
-  the row; unset ones share what's left); native elements `heading` (h1–h6, plain text, optional link), `paragraph`
+  the row; unset ones share what's left), `tab_group` (the **Tabs** element, library key `tabs`: `variant` `underline` or
+  `pills`, `align` of the tab names `left`, `center`, `right` or `stretch`) and `tab` (one panel, named by `label`); native
+  elements `heading` (h1–h6, plain text, optional link), `paragraph`
   (rich text: an allowlist of tags, cleaned when saved and again when drawn), `button` (link, `#popup`,
   `#popup:<form id>`, variants, sizes, an icon, a second line, a Meta event on click), `picture`, `video_embed`,
   `list`, `icon`, `spacer`; and **blocks**: every v1 section type (`hero`, `features`, `pricing`, `form`, `booking`,
@@ -1249,6 +1252,13 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   (`asr-tree`, after Tailwind's). It's made on the server (light pages put it in `<head>`), so the visitor's script
   doesn't carry the code that writes it, and the native elements' part (`tree-nodes.tsx`) is a separate chunk that only
   pages with native elements download. Published HTML has no editor attributes (`data-node-id` only in the editor).
+- **Tabs need no script:** a tab group draws one hidden radio button per tab, then the bar of tab names (labels for the
+  radios), then the panels; the base rules show the checked radio's panel and mark its name (the first tab when none is
+  checked), so tabs switch on light pages and with JavaScript off, and keyboard users move between them with the arrow
+  keys. Older pages' ready-made Tabs block (`block:tabs`, text only) is unchanged. In the builder a tab's name is edited
+  in place and selects that tab; selecting anything in a panel (on the canvas or in Layers) opens its tab; the Tabs'
+  Content tab sets the look and **Add tab**. Dropping an element on the tab bar puts it before or after the Tabs; MCP
+  `insert_node` with an element straight into a `tab_group` gives it a new tab.
 
 ### The builder (editor)
 

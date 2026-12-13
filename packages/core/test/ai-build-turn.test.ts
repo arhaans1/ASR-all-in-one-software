@@ -3,13 +3,17 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  addPagesToWebsite,
   applyHtmlEdits,
+  buildPages,
   createAgency,
   createBuildSession,
   createHtmlPage,
   createSubAccount,
+  createWebsite,
   getBuildSession,
   getPage,
+  getWebsite,
   listBuildCheckpoints,
   listBuildMessages,
   newBuildEffects,
@@ -209,5 +213,57 @@ describe("runBuildTurn", () => {
     const s = (await as((tx) => getBuildSession(tx, subAccountId, session.id)))!;
     expect(s.status).toBe("error");
     expect(s.version).toBe(1);
+  });
+
+  it("a website build is about its website: the target moves from the loose page to the site, whose pages it lists home first", async () => {
+    const session = await as((tx) => createBuildSession(tx, scope()));
+    const turn = (text: string, calls: { name: string; args: Record<string, unknown> }[]) =>
+      runBuildTurn({
+        as,
+        scope: scope(),
+        sessionId: session.id,
+        input: { text },
+        makeTools: (o) => {
+          const base = fakeTools({})(o);
+          return {
+            ...base,
+            async execute(call: { name: string; args: Record<string, unknown> }) {
+              if (call.name !== "make_site") return base.execute(call);
+              // Like the app's create_website + add_page_to_website: the effects name the website.
+              const ids = call.args.page_ids as string[];
+              const id = await as(async (tx) => {
+                const w = await createWebsite(tx, scope(), { name: String(call.args.name) });
+                await addPagesToWebsite(tx, subAccountId, w, ids, { inMenu: true });
+                return w;
+              });
+              base.effects.assets.push({ kind: "website", id, name: String(call.args.name) });
+              base.effects.websiteId = id;
+              return { content: JSON.stringify({ id }), meta: { websiteId: id } };
+            },
+          };
+        },
+        emit: () => {},
+        deadline: Date.now() + 60_000,
+        client: scripted([
+          { stop: "tool_use", message: { role: "assistant", text: "", toolCalls: calls.map((c, i) => ({ id: `w${i}`, ...c })) } },
+          { stop: "end", message: { role: "assistant", text: "Done.", toolCalls: [] } },
+        ]),
+      });
+
+    await turn("A home page", [{ name: "make_page", args: { title: "Home" } }]);
+    const home = (await as((tx) => getBuildSession(tx, subAccountId, session.id)))!;
+    expect(home.targetKind).toBe("page");
+    await turn("Make it a website with an About page", [{ name: "make_page", args: { title: "About" } }]);
+    const about = (await as((tx) => listBuildCheckpoints(tx, subAccountId, session.id))).at(-1)!.assets[0]!.id;
+    await turn("Put both in a website", [{ name: "make_site", args: { name: "Smile Dental site", page_ids: [home.targetId, about] } }]);
+
+    const s = (await as((tx) => getBuildSession(tx, subAccountId, session.id)))!;
+    expect(s).toMatchObject({ targetKind: "website" });
+    const site = await as((tx) => getWebsite(tx, subAccountId, s.targetId!));
+    expect(site?.name).toBe("Smile Dental site");
+    expect(site?.homePageId).toBe(home.targetId);
+    expect((await as((tx) => buildPages(tx, s))).map((p) => p.title)).toEqual(["Home", "About"]);
+    // The version records the website it made (Restore lists it, never deletes it silently).
+    expect((await as((tx) => listBuildCheckpoints(tx, subAccountId, session.id))).at(-1)!.assets).toEqual([{ kind: "website", id: s.targetId, name: "Smile Dental site" }]);
   });
 });

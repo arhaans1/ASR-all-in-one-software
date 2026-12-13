@@ -24,6 +24,58 @@ export function useRun() {
   return { busy, run };
 }
 
+/** Delete a website (the list's row menu and the Settings tab), optionally with its pages. */
+export function DeleteWebsiteDialog({
+  subAccountId,
+  site,
+  onOpenChange,
+  onDone,
+}: {
+  subAccountId: string;
+  /** The website to delete; null closes the dialog. */
+  site: { id: string; name: string } | null;
+  onOpenChange: (open: boolean) => void;
+  onDone: () => void;
+}) {
+  const { busy, run } = useRun();
+  const [alsoPages, setAlsoPages] = useState(false);
+  return (
+    <Dialog
+      open={!!site}
+      onOpenChange={(o) => (setAlsoPages(false), onOpenChange(o))}
+      title={`Delete "${site?.name ?? ""}"?`}
+      description="Its menu, footer and page folders go. Its pages stay (in no website) and keep their addresses, unless you delete them too."
+    >
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={alsoPages} onChange={(e) => setAlsoPages(e.target.checked)} className="mt-0.5 size-4 accent-brand" />
+        <span>
+          Also delete its pages
+          <span className="block text-xs text-muted">For good: their addresses stop working. Pages that are a funnel step are kept.</span>
+        </span>
+      </label>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="secondary" onClick={() => onOpenChange(false)}>
+          Cancel
+        </Button>
+        <Button
+          variant="danger"
+          disabled={busy}
+          onClick={() =>
+            run(
+              () => deleteWebsiteAction(subAccountId, site!.id, alsoPages),
+              (r: { pagesDeleted: number; kept: string[] }) =>
+                alsoPages ? `Website deleted. ${deletedPagesText({ deleted: r.pagesDeleted, skipped: r.kept })}` : "Website deleted. Its pages are kept.",
+              () => (setAlsoPages(false), onDone()),
+            )
+          }
+        >
+          {alsoPages ? "Delete website and pages" : "Delete website"}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
 /** The toast after deleting ticked pages: how many went, and which funnel steps were kept. */
 export function deletedPagesText(r: { deleted: number; skipped: string[] }): string {
   const gone = `${r.deleted} page${r.deleted === 1 ? "" : "s"} deleted.`;
@@ -167,16 +219,7 @@ export function SiteSettingsForm({
             <Button variant="danger" onClick={() => setDeleting(true)}>
               <Trash2 /> Delete website
             </Button>
-            <Dialog open={deleting} onOpenChange={setDeleting} title={`Delete "${name}"?`} description="Its pages stay (in no website) and keep their addresses.">
-              <div className="flex justify-end gap-2">
-                <Button variant="secondary" onClick={() => setDeleting(false)}>
-                  Cancel
-                </Button>
-                <Button variant="danger" disabled={busy} onClick={() => run(() => deleteWebsiteAction(subAccountId, websiteId), "Website deleted. Its pages are kept.", () => router.push(`/s/${subAccountId}/websites`))}>
-                  Delete website
-                </Button>
-              </div>
-            </Dialog>
+            <DeleteWebsiteDialog subAccountId={subAccountId} site={deleting ? { id: websiteId, name } : null} onOpenChange={setDeleting} onDone={() => router.push(`/s/${subAccountId}/websites`)} />
           </CardBody>
         </Card>
       ) : null}

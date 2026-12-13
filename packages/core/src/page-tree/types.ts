@@ -11,8 +11,8 @@ export const DEVICE_WIDTH: Record<Device, number> = { desktop: 1280, tablet: 820
 export const TABLET_MAX = 1023;
 export const MOBILE_MAX = 767;
 
-/** Layout containers. */
-export const LAYOUT_TYPES = ["section", "row", "column"] as const;
+/** Layout containers. A tab group (the Tabs element) holds tabs (at most MAX_TABS); a tab is one panel. */
+export const LAYOUT_TYPES = ["section", "row", "column", "tab_group", "tab"] as const;
 export type LayoutType = (typeof LAYOUT_TYPES)[number];
 
 /** Native elements (GHL's Headline, Paragraph, Button, Image…), placed in columns or straight in a section. */
@@ -104,5 +104,7 @@ export type PageTreeFields = {
 /** At most this many nodes in a page, and this deep. */
 export const MAX_TREE_NODES = 1500;
 export const MAX_TREE_DEPTH = 8;
+/** The most tabs one Tabs element can hold. */
+export const MAX_TABS = 8;
 /** The most blocks (v1 sections) a v2 page can hold. */
 export const MAX_TREE_BLOCKS = 200;
