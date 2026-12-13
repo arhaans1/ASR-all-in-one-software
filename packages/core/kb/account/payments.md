@@ -196,7 +196,7 @@ Buyers can also manage their own subscriptions from **My account** in the member
 1. In **Transactions**, click **Details** on a paid order, then **Refund** at the top.
 2. Leave **Amount** empty to refund everything not refunded yet, or enter a smaller amount (you can make several partial refunds, one at a time).
 3. Add an optional **Reason** (saved on the contact and sent to the provider).
-4. Tick **Also remove the course and community access this order gave (full refunds only)** if needed. Only access that came from the payment is removed; access added by hand or by an automation stays.
+4. **Also remove the course and community access this order gave (full refunds only)** is ticked already. Untick it if the buyer should keep their access. Only access that came from the payment is removed; access added by hand or by an automation stays. A partial refund never removes access.
 5. Click **Refund**.
 
 The money goes back through your own Razorpay or Stripe to how the buyer paid, usually in 5 to 7 working days. A full refund marks the order **Refunded** and starts "Payment refunded in full" automations. Refunds made in your Razorpay or Stripe dashboard are picked up through the webhook too (no access is removed for those; use an automation if you need that).

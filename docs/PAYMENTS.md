@@ -300,8 +300,10 @@ a sensitive key, so custom roles get it only when it's ticked).
 - **Amount:** empty refunds everything not refunded yet; otherwise any amount up to that (partial
   refunds, several times if needed). One refund of an order at a time.
 - **Reason** (optional) goes in the contact note and the provider's notes.
-- **Remove access** (full refunds only): takes away the course and community access the order's
-  product (and order bump) gave **through a payment**. Access added by hand or by an automation stays.
+- **Remove access** (full refunds only; ticked by default in the app, untick to keep access; MCP `refund_order`'s
+  `revoke_access` stays off unless asked): takes away the course and community access the order's product (and order
+  bump) gave **through a payment**. Access added by hand or by an automation stays. On a partial refund the database
+  clears it (`app.check_refund`), so nothing is removed.
 - The money goes back with the client's own gateway (Razorpay, Stripe, PayU, Cashfree or Instamojo), to how the buyer
   paid; providers say 5–7 working days. Razorpay refunds at normal speed (instant refunds cost extra there).
 

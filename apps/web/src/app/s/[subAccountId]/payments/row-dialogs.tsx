@@ -273,7 +273,7 @@ export function RefundDialog({ who, provider, left, leftMoney, action }: { who: 
     >
       <Field label="Amount" name="amount" type="number" min={0.01} max={left / 100} step="0.01" placeholder={String(left / 100)} hint={`empty = all ${leftMoney}`} />
       <Field label="Reason" name="reason" maxLength={500} hint="optional, saved on the contact" />
-      <Checkbox name="revokeAccess" label="Also remove the course and community access this order gave (full refunds only)" />
+      <Checkbox name="revokeAccess" defaultChecked label="Also remove the course and community access this order gave (full refunds only)" />
     </FormDialog>
   );
 }

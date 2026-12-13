@@ -95,7 +95,12 @@ test("payments: tabs, and every transaction with search, filters, pages, CSV and
   await expect(detail.getByText("Partly refunded")).toBeVisible();
   await expect(detail.getByText("pay_MEERA42")).toBeVisible();
   await expect(page.locator("[data-refund]")).toContainText("Session not needed");
-  await expect(page.getByRole("button", { name: "Refund" })).toBeVisible();
+  // The refund dialog removes the access the order gave unless it's unticked (full refunds only).
+  await page.getByRole("button", { name: "Refund" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox", { name: /Also remove the course and community access/ })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await page.getByRole("link", { name: "Transactions" }).first().click();
   await page.waitForURL(/\/payments\/transactions$/);
 
