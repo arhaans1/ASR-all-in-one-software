@@ -3556,6 +3556,44 @@ describe("split tests (A/B)", () => {
   });
 });
 
+describe("contact tags made ahead of time (contact_tags)", () => {
+  it("the contacts module reads the tag list, Edit contacts adds, renames and removes tags; names are unique in any case", async () => {
+    const { contactTags, memberships } = await import("../src/schema");
+    const [tag] = await as(ids.clientUser, (tx) =>
+      tx.insert(contactTags).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Webinar Jan", createdBy: ids.clientUser }).returning({ id: contactTags.id }),
+    );
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ name: contactTags.name }).from(contactTags))).toEqual([{ name: "Webinar Jan" }]);
+    // The same name in another case is refused; blank and over-long names too.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(contactTags).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "webinar jan" })))).toBe("23505");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(contactTags).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "  " })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(contactTags).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "x".repeat(51) })))).toBe("23514");
+    // Other agencies see nothing and can't file a tag under this account; signed-out visitors can't read the table.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(contactTags))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(contactTags).values({ agencyId: ids.agencyB, subAccountId: ids.subA1, name: "X" })))).toBeDefined();
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(contactTags).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "X" })))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(contactTags)))).toBe("42501");
+
+    // Without Edit contacts the list is read-only.
+    const [m] = await t.admin.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.userId, ids.clientUser), eq(memberships.subAccountId, ids.subA1)));
+    const [before] = await t.admin.execute<{ effect: string }>(sql`select effect from public.membership_overrides where membership_id = ${m!.id} and permission_key = 'contacts.edit'`);
+    await t.admin.execute(sql`insert into public.membership_overrides (membership_id, permission_key, effect) values (${m!.id}, 'contacts.edit', 'deny')
+      on conflict (membership_id, permission_key) do update set effect = 'deny'`);
+    expect(await as(ids.clientUser, (tx) => tx.select({ id: contactTags.id }).from(contactTags))).toEqual([{ id: tag!.id }]);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(contactTags).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Mine" })))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.update(contactTags).set({ name: "Renamed" }).returning({ id: contactTags.id }))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(contactTags).returning({ id: contactTags.id }))).toEqual([]);
+    if (before) await t.admin.execute(sql`update public.membership_overrides set effect = ${before.effect} where membership_id = ${m!.id} and permission_key = 'contacts.edit'`);
+    else await t.admin.execute(sql`delete from public.membership_overrides where membership_id = ${m!.id} and permission_key = 'contacts.edit'`);
+
+    expect(await as(ids.clientAdmin, (tx) => tx.update(contactTags).set({ name: "Webinar Feb" }).returning({ name: contactTags.name }))).toEqual([{ name: "Webinar Feb" }]);
+    const [row] = await t.admin.select({ updatedAt: contactTags.updatedAt, createdAt: contactTags.createdAt }).from(contactTags).where(eq(contactTags.id, tag!.id));
+    expect(row!.updatedAt.getTime()).toBeGreaterThanOrEqual(row!.createdAt.getTime());
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(contactTags).returning({ id: contactTags.id }))).toEqual([{ id: tag!.id }]);
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'contact_tags' and entity_id = ${tag!.id}`);
+    expect(audited[0]!.n).toBe(3);
+  });
+});
+
 describe("contact smart lists and Add to automation", () => {
   it("the contacts module reads lists, Edit contacts writes them; enrolling needs Edit automations", async () => {
     const { contactSmartLists, workflows, workflowEnrollments, workflowEvents, memberships } = await import("../src/schema");

@@ -543,9 +543,11 @@ it is admin-only).
 | `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
 | `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. `move` (up / down, with `smart_list_id`) changes its place in the list. |
 | `delete_smart_list` | Deletes the saved filter; the contacts stay. |
+| `create_tag` | `name` (needs "Edit contacts"): adds a tag to the account's tag list before any contact has it, so it can be picked in automations, forms and smart lists. An existing tag (any case) is returned as it is with `created: false`. |
+| `update_tag` | `tag`, `name` (admins): the same as `rename_tag`. |
 | `get_tag_uses` | What uses a tag besides contacts (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars). |
 | `rename_tag` | `from`, `to` (admins): renames it on contacts and everywhere it's used; into an existing tag merges them. Returns `contacts` and `uses` changed. |
-| `delete_tag` | Takes it off every contact (admins); other uses stay. |
+| `delete_tag` | Takes it off every contact and out of the tag list (admins); other uses stay. |
 | `find_duplicate_contacts` | Groups of possible duplicates (same phone, last 10 digits; then same full name), up to 100. |
 | `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
 | `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given. |
@@ -585,7 +587,7 @@ Both run as the connected person: the signature is their own profile row; menu l
 |---|---|
 | `get_email_signature` | The person's email signature (null when none) and the page link. |
 | `set_email_signature` | `signature` (plain text, up to 1,000 characters; empty removes it). Used under inbox emails only (docs/CONVERSATIONS.md "Email signature"). |
-| `list_menu_links` | `agency_id`: the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
+| `list_menu_links` | `agency_id`, or any of the agency's client accounts' `sub_account_id` (the four menu link tools take either): the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
 | `save_menu_link` | Adds a link (up to 20) or changes one with `link_id` (send every field): `label`, `url` (https; `{{account.id}}`, `{{account.name}}`), `open_in` (`new_tab`, `embed`), `sub_account_ids` (leave out for all). |
 | `move_menu_link` | `direction` up or down. |
 | `delete_menu_link` | Removes it from every client account. |
@@ -632,6 +634,7 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 |---|---|
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
+| `get_email_events` | Each email, newest first (docs/REPORTING.md "Email events"): `to`, `contactId`, `contactName`, `subject`, `sentAt`, `status`, `delivered`, `openedAt`, `clickedAt`, `bounced` (with `bounceReason`), `failed` (with `error`), `workflowId`, `broadcastId`. Filters: `contact_id`, `broadcast_id`, `workflow_id`, `event` (`any`, `delivered`, `opened`, `clicked`, `bounced`, `failed`), `days` 1–365 (default 30), `limit` up to 500 (default 100). `totals` count every email that matches. Needs Conversations. |
 
 ## Webinars: settings, questions, host console and the YouTube live link
 

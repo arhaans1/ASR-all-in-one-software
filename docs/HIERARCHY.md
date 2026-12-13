@@ -649,7 +649,8 @@ all accounts and the ones listing an account they can open, never another client
 agency and only accepts that agency's own client accounts. The sub-account access query
 (`getSubAccountAccess`) returns the account's links with everything else, so the menu costs no extra round trip.
 
-The AI connector manages them too: `list_menu_links`, `save_menu_link`, `move_menu_link`, `delete_menu_link`
+The AI connector manages them too, by agency id or any of its client accounts' ids: `list_menu_links`, `save_menu_link`,
+`move_menu_link`, `delete_menu_link`
 (docs/MCP-TOOLS.md "Email signature and agency menu links").
 
 ## Deleting an agency or client account

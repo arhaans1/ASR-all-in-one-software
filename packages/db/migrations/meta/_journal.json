@@ -4061,6 +4061,20 @@
       "when": 1797183007514,
       "tag": "0976_booking_change_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 580,
+      "version": "7",
+      "when": 1797184769753,
+      "tag": "0973_contact_tags",
+      "breakpoints": true
+    },
+    {
+      "idx": 581,
+      "version": "7",
+      "when": 1797184769754,
+      "tag": "0974_contact_tags_fns",
+      "breakpoints": true
     }
   ]
 }
