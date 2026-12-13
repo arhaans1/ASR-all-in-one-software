@@ -202,3 +202,30 @@ test("page builder: an existing section page opens unchanged, edits inline and k
     return g?.kind === "global" && t1?.globalId === g.id;
   }, "the text block linked to its new global section");
 });
+
+test("page builder: a message pop-up opened by a button", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderPopup");
+  const pageId = await newPage(page, subAccountId, "Popup page", "popup-page", []);
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+
+  // A button (clicked from the library: added at the end of the page, in a section), then a message pop-up.
+  await page.locator('[data-element="button"]').click();
+  await expect(canvas.locator('[data-node-type="button"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "Pop-ups" }).click();
+  await page.getByRole("button", { name: "Message pop-up" }).click();
+  await expect(page.locator("[data-popup-card]")).toHaveCount(1);
+
+  // The button opens it.
+  await canvas.locator('[data-node-type="button"]').click();
+  await page.getByRole("tab", { name: "content" }).click();
+  await page.locator('[id^="click-"][id$="-href"]').selectOption("popup");
+  await page.getByLabel("Pop-up", { exact: true }).selectOption({ index: 1 });
+  await eventually(async () => {
+    const [row] = await db<{ content: { popups?: { id: string }[]; root?: Node[] } }[]>`select content from pages where id = ${pageId}`;
+    const c = row!.content;
+    const btn = c.root && find(c.root, (n) => n.type === "button");
+    return !!c.popups?.length && btn?.props.href === `#popup:${c.popups[0]!.id}`;
+  }, "the pop-up saved and the button opens it");
+});

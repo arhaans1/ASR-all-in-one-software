@@ -4,6 +4,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
 import { clearNodeOverride, createFromCatalog, duplicateNode, findNode, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, sectionsOf } from "@asr/core/page-tree/walk";
@@ -14,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type 
 import { toast } from "sonner";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
+import { PageEmbedsProvider, PopupsPanel, sectionHrefs } from "@/components/page-embeds";
 import { EditContext, type FieldPath } from "@/components/page/editable";
 import { PageRenderer, type PageReviews } from "@/components/page/page-renderer";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -499,7 +501,14 @@ export function PageBuilder({
   const theme = content.theme;
   const setTheme = (patch: Partial<PageContent["theme"]>, key: string) => changeContent({ ...latest.current, theme: { ...latest.current.theme, ...patch } }, `theme.${key}`);
 
+  // "Create in place" (forms, calendars, order forms, pop-ups made from the editor; docs/FUNNELS.md): the server changes
+  // the saved page, so pending edits are saved first, and the page reloads afterwards.
+  const saveFirst = async () => save === "saved" || (await flush());
+  const popups = pagePopups(content);
+  const blockList = content.sections.map((s) => ({ id: s.id, type: s.type }));
+
   return (
+    <PageEmbedsProvider subAccountId={subAccountId} pageId={pageId} saveFirst={saveFirst} popups={popups} sections={blockList}>
     <div className="fixed inset-0 z-40 flex flex-col bg-canvas text-ink" data-page-builder>
       {/* Top bar */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-2">
@@ -664,6 +673,11 @@ export function PageBuilder({
                   insertNear(n);
                 }}
               />
+            ) : rail === "popups" ? (
+              <div className="space-y-3 p-3">
+                <p className="text-xs text-muted">Forms or messages that open over the page: from a button (its &ldquo;When clicked&rdquo;), after a few seconds, on scroll or when the visitor is about to leave.</p>
+                <PopupsPanel popups={popups} onChange={(list) => changeContent(applyPagePopups(latest.current, list) as Tree, "popups")} usedHrefs={sectionHrefs(content.sections)} />
+              </div>
             ) : rail === "theme" ? (
               <ThemePanel theme={theme} brandColors={brandColors} onTheme={setTheme} />
             ) : (
@@ -801,6 +815,7 @@ export function PageBuilder({
         }}
       />
     </div>
+    </PageEmbedsProvider>
   );
 }
 

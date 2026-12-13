@@ -8,6 +8,7 @@ import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, Ey
 import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
 import { MediaPicker } from "@/components/media-picker";
+import { ClickActionField } from "@/components/page-embeds";
 import { cn } from "@/components/ui/cn";
 import { BoxInput, ColorInput, DEVICE_ICONS, Field, Group, NumberInput, Segmented, SelectInput, TextInput, Toggle, type Overrides } from "./fields";
 import { kindColor } from "./canvas";
@@ -165,7 +166,8 @@ function ContentFields({ node, onProps }: { node: PageNode; onProps: (patch: Pro
           <Field label="Second line" htmlFor={id("sub")}>
             <TextInput id={id("sub")} value={str(p.sublabel)} onChange={set("sublabel")} placeholder="optional" />
           </Field>
-          {href}
+          {/* Go to a link, open one of the page's pop-ups, scroll to a section or go to the next funnel step. */}
+          <ClickActionField value={str(p.href)} onChange={(v) => onProps({ href: v || null }, { key: "href" })} sectionId={node.id} path="href" />
           <Toggle id={id("nt")} label="Open in a new tab" checked={p.newTab === true} onChange={(v) => set("newTab")(v || null)} />
           <Field label="Look" htmlFor={id("variant")}>
             <SelectInput id={id("variant")} value={p.variant as "primary" | undefined} onChange={set("variant")} options={[["primary", "Filled"], ["outline", "Outline"], ["ghost", "Soft"], ["link", "Text link"]]} empty="Filled (default)" />
