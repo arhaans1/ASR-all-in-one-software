@@ -402,7 +402,8 @@ export type AccessOffer = {
 export type StudentSpace = {
   general: { id: string; name: string; description: string | null; access: boolean; members: number } | null;
   groups: { id: string; name: string; description: string | null; cover_image_url: string | null; course_id: string | null; members: number; access: boolean; offers: AccessOffer[] }[];
-  courses: { id: string; title: string; description: string | null; cover_image_url: string | null; access: boolean; group_id: string | null; lessons: number; completed: number; offers: AccessOffer[] }[];
+  /** status: "draft" only for the team's own enrollment (docs/COURSES.md "Team in the portal"; shown with a Draft badge). */
+  courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; access: boolean; group_id: string | null; lessons: number; completed: number; offers: AccessOffer[] }[];
 };
 
 /** The member portal's whole space: general community, all groups and all courses, locked or not. */

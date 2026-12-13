@@ -3921,6 +3921,13 @@
       "when": 1797164856482,
       "tag": "0941_cc_covers_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 560,
+      "version": "7",
+      "when": 1797164856483,
+      "tag": "0942_team_drafts_fns",
+      "breakpoints": true
     }
   ]
 }
