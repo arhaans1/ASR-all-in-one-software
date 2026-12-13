@@ -640,7 +640,7 @@ characters) and the last 30 days' visits, joins and join requests. MCP: `set_por
 
 ## Invite links
 
-The main community and groups without a course can have **invite links** (1000 / 1001): Settings → **Invite links** on
+The main community and groups without a course can have **invite links** (1002 / 1003): Settings → **Invite links** on
 the space (account owners, admins and the agency's team; RLS `app.can_manage_sub_account`). Each link has an optional
 name only the team sees, an optional last day (end of that day in the account's time zone), an optional most joins
 (1–100,000), a running count of joins, and **Turn off** / **Turn on** and **Delete**. A course's group has none: it

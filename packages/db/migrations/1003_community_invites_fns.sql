@@ -7,7 +7,7 @@
 -- The team reads links under RLS (the Community module) and only account managers make, change and delete them (like
 -- the community's other settings). The token comes from the database and `uses` is counted only here: a new link's
 -- token, uses and maker are set by its trigger, and the team's update grants leave both out. Every function below is
--- for the portal's server (app_service). Additive: a new table (1000) with its policies, grants and triggers, and new
+-- for the portal's server (app_service). Additive: a new table (1002) with its policies, grants and triggers, and new
 -- functions.
 
 ALTER TABLE public.community_invites ENABLE ROW LEVEL SECURITY;
