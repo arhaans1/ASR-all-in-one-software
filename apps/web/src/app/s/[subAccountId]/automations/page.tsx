@@ -4,8 +4,8 @@ import { Search, Workflow } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, Input, PageHeader, SelectField, Label, Textarea } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
-import { buildWorkflowWithAiAction, createWorkflowAction, createWorkflowFolderAction } from "./actions";
-import { FolderBrowser } from "./folder-browser";
+import { FolderBrowser } from "@/components/folder-browser";
+import { buildWorkflowWithAiAction, createWorkflowAction, createWorkflowFolderAction, deleteWorkflowFolderAction, moveWorkflowFolderAction, moveWorkflowsAction, renameWorkflowFolderAction } from "./actions";
 import { AutomationsMore } from "./more-menu";
 
 export const metadata = { title: "Automations" };
@@ -121,6 +121,10 @@ export default async function AutomationsPage({ params, searchParams }: { params
           </form>
           <FolderBrowser
             subAccountId={subAccountId}
+            base={`/s/${subAccountId}/automations`}
+            noun={{ one: "workflow", many: "workflows" }}
+            columns={[{ label: "Trigger", className: "text-muted" }, { label: "Status" }, { label: "In progress" }, { label: "Completed" }]}
+            actions={{ moveItems: moveWorkflowsAction, moveFolder: moveWorkflowFolderAction, renameFolder: renameWorkflowFolderAction, deleteFolder: deleteWorkflowFolderAction }}
             manage={manage}
             current={q ? null : current}
             searching={!!q}
@@ -131,11 +135,9 @@ export default async function AutomationsPage({ params, searchParams }: { params
                 id: w.id,
                 name: w.name,
                 folderId: w.folderId,
+                href: `/s/${subAccountId}/automations/${w.id}`,
                 where: q && w.folderId ? workflowFolderLabel(folders, w.folderId) : undefined,
-                trigger: <TriggerCell type={(w.trigger as { type: TriggerType }).type} />,
-                status: <Badge tone={tone}>{label}</Badge>,
-                active: w.active,
-                completed: w.completed,
+                cells: [<TriggerCell key="t" type={(w.trigger as { type: TriggerType }).type} />, <Badge key="s" tone={tone}>{label}</Badge>, w.active, w.completed],
               };
             })}
           />

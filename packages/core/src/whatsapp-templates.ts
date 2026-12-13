@@ -10,7 +10,7 @@ import { whatsappTemplates, type UserTx } from "@asr/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { decryptSecret } from "./ai";
-import { isPermissionDenied, UserFacingError } from "./errors";
+import { isForeignKeyViolation, isPermissionDenied, UserFacingError } from "./errors";
 import { ChannelError, createMetaTemplate, deleteMetaTemplate, listMetaTemplates, verifyWhatsAppBusinessAccount, type MetaTemplate } from "./messaging-providers";
 import { templateComponents, templateInput, templateStatusFromMeta, templateVariables, type TemplateInput } from "./whatsapp-template-schema";
 
@@ -49,8 +49,8 @@ export function templateChoice(t: TemplateRow): TemplateChoice {
   };
 }
 
-/** Creates or updates a draft (or a rejected template, to fix and submit again). */
-export async function saveTemplateDraft(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, id: string | null, input: z.input<typeof templateInput>) {
+/** Creates or updates a draft (or a rejected template, to fix and submit again). A new one goes in folderId (else the top). */
+export async function saveTemplateDraft(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, id: string | null, input: z.input<typeof templateInput>, folderId?: string | null) {
   const d = templateInput.parse(input);
   const values = {
     name: d.name,
@@ -75,13 +75,14 @@ export async function saveTemplateDraft(tx: UserTx, scope: { agencyId: string; s
     }
     const [row] = await tx
       .insert(whatsappTemplates)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, createdBy: scope.userId, ...values })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, createdBy: scope.userId, folderId: folderId || null, ...values })
       .returning({ id: whatsappTemplates.id });
     return row!.id;
   } catch (error) {
     if (error instanceof UserFacingError) throw error;
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can edit WhatsApp templates.");
     if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("There's already a template with this name and language.");
+    if (isForeignKeyViolation(error)) throw new UserFacingError("That folder was deleted. Save it again to put it at the top.");
     throw error;
   }
 }

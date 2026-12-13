@@ -1,6 +1,6 @@
 ---
 title: WhatsApp
-summary: Connect WhatsApp to message contacts from Conversations, automations and broadcasts. Use the official WhatsApp Business (Cloud) API, connected with Facebook or manually, and/or link phones by QR code and message their WhatsApp groups. Create and submit message templates for Meta's review.
+summary: Connect WhatsApp to message contacts from Conversations, automations and broadcasts. Use the official WhatsApp Business (Cloud) API, connected with Facebook or manually, and/or link phones by QR code and message their WhatsApp groups. Create and submit message templates for Meta's review, and keep them in folders.
 area: conversations
 position: 80
 ---
@@ -96,6 +96,16 @@ Review usually takes minutes, sometimes up to a day. The status updates by itsel
 - **Refresh from Meta** brings in templates you already made in WhatsApp Manager, and their latest status.
 - **Delete here and at Meta** removes a submitted template in both places; messages using it can't be sent any more. Drafts show **Delete draft**.
 
+### Folders, search and filters
+
+A long template list is easier to manage in folders. Folders only organise the templates page: nothing changes at Meta, and sending works the same. Templates in no folder stay at the top level.
+
+- **New folder** (admins) makes a folder where you are, so open a folder first to make a subfolder. Folders nest up to 5 levels.
+- **New template** inside a folder puts the new template in that folder.
+- To move templates, tick them (or tick the box at the top to select them all) and click **Move to…**. You can also drag a template or a folder onto another folder, or onto a name in the path above the list. Any template can be moved, including approved ones.
+- A folder's **⋮** menu has **Rename**, **Move to…** and **Delete folder**. Deleting a folder never deletes templates: what was inside moves up a level.
+- **Search templates** finds templates by name or message text. The **status** and **category** filters show, for example, only rejected or only Marketing templates. A search or filter looks in every folder and shows each template's folder. Click **Clear** to go back to the folders.
+
 ### Send a template
 
 - **From the inbox**: pick **Send as → WhatsApp**, tick **Approved template**, choose the template, fill in each variable (and header or link values if it has them), check the preview and send. You can also schedule it with **Send later**.
@@ -181,7 +191,7 @@ Up to 5 files (10 MB each) can be sent from the inbox over both the API and QR. 
 
 - `list_whatsapp_numbers`: the account's WhatsApp (QR) numbers, owners, status and default.
 - `send_message`: send on `whatsapp` (free text within 24 hours, or `template_id` with `template_params`) or `whatsapp_qr` (optionally `whatsapp_number_id`).
-- `list_whatsapp_templates`: templates and their review status (`refresh: true` syncs from Meta, admins).
+- `list_whatsapp_templates`: templates, their review status and folder (`folder` narrows to one folder, `""` to templates in no folder; `refresh: true` syncs from Meta, admins).
 - `get_whatsapp_template`: one template with its variables.
 - `create_whatsapp_template`: write a template and submit it to Meta (admins; or save a draft with `submit: false`).
 

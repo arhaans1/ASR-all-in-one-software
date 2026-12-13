@@ -8,16 +8,25 @@ import { toast } from "sonner";
 import { Button, Input, Label, Select, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
-import { deleteWorkflowFolderAction, moveWorkflowFolderAction, moveWorkflowsAction, renameWorkflowFolderAction } from "./actions";
 
 export type FolderItem = { id: string; name: string; parentId: string | null; count: number; total: number };
-export type WorkflowRow = { id: string; name: string; folderId: string | null; where?: string; trigger: ReactNode; status: ReactNode; active: number; completed: number };
+/** One item in the list: its own cells follow the name, in the order of the browser's columns. */
+export type FolderRow = { id: string; name: string; folderId: string | null; href: string; where?: string; cells: ReactNode[] };
+export type FolderColumn = { label: string; className?: string };
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
 
-const WORKFLOW_TYPE = "application/x-asr-workflow";
-const FOLDER_TYPE = "application/x-asr-workflow-folder";
+/** The server actions behind a folder browser (each takes the account id first). */
+export type FolderActions = {
+  moveItems: (subAccountId: string, ids: string[], folderId: string | null) => Promise<Result<number>>;
+  moveFolder: (subAccountId: string, folderId: string, parentId: string | null) => Promise<Result<null>>;
+  renameFolder: (subAccountId: string, folderId: string, name: string) => Promise<Result<null>>;
+  deleteFolder: (subAccountId: string, folderId: string) => Promise<Result<number>>;
+};
+
+/** What the items are called: "workflow" / "workflows". */
+export type FolderNoun = { one: string; many: string };
 
 /** The folders from the top down to this one. */
 function pathOf(folders: FolderItem[], id: string | null): FolderItem[] {
@@ -48,28 +57,49 @@ function folderOptions(folders: FolderItem[], without?: string) {
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" }));
 }
 
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The Automations list inside a folder, like GHL's Automation > Workflows: breadcrumbs, the folder's subfolders (open,
- * rename, move, delete) and its workflows. Admins tick workflows (or "select all") and move them to any folder at once,
- * or drag workflows (or folders) onto a folder or a breadcrumb; dragging a ticked workflow takes every ticked one.
+ * A list inside a folder, like GHL's Automation > Workflows (used by Automations and WhatsApp templates): breadcrumbs,
+ * the folder's subfolders (open, rename, move, delete) and its items. Admins tick items (or "select all") and move them
+ * to any folder at once, or drag items (or folders) onto a folder or a breadcrumb; dragging a ticked item takes every
+ * ticked one.
  */
 export function FolderBrowser({
   subAccountId,
+  base,
+  noun,
+  columns,
+  actions,
   manage,
   current,
   folders,
   rows,
   searching,
+  emptyFolder,
+  deleteNote,
 }: {
   subAccountId: string;
+  /** The page's path; a folder is base?folder=<id>. */
+  base: string;
+  noun: FolderNoun;
+  /** The columns after Name. */
+  columns: FolderColumn[];
+  actions: FolderActions;
   manage: boolean;
   current: string | null;
   folders: FolderItem[];
-  rows: WorkflowRow[];
+  rows: FolderRow[];
   searching: boolean;
+  /** Shown in an empty folder. */
+  emptyFolder?: string;
+  /** Said when deleting a folder, before what moves up. */
+  deleteNote?: string;
 }) {
+  const ITEM_TYPE = `application/x-asr-${noun.one.replace(/\W+/g, "-")}`;
+  const FOLDER_TYPE = `${ITEM_TYPE}-folder`;
+  const items = (n: number) => plural(n, noun.one, noun.many);
+  const rootLabel = `All ${noun.many}`;
   const router = useRouter();
   const [pending, start] = useTransition();
   const [over, setOver] = useState<string | null>(null);
@@ -83,20 +113,19 @@ export function FolderBrowser({
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  const base = `/s/${subAccountId}/automations`;
   const href = (id: string | null) => (id ? `${base}?folder=${id}` : base);
   const trail = pathOf(folders, current);
   const subfolders = searching ? [] : folders.filter((f) => f.parentId === current);
-  const nameOf = (id: string | null) => (id ? (folders.find((f) => f.id === id)?.name ?? "the folder") : "All workflows");
+  const nameOf = (id: string | null) => (id ? (folders.find((f) => f.id === id)?.name ?? "the folder") : rootLabel);
 
-  /** Moves these workflows (skipping any already there) and clears the ticks. */
+  /** Moves these items (skipping any already there) and clears the ticks. */
   const moveRows = (ids: string[], target: string | null) => {
     const moving = rows.filter((r) => ids.includes(r.id) && r.folderId !== target);
     if (!moving.length) return void toast.info(ids.length === 1 ? `It's already in ${nameOf(target)}.` : `They're already in ${nameOf(target)}.`);
     setSelected(new Set());
     run(
-      () => moveWorkflowsAction(subAccountId, moving.map((r) => r.id), target),
-      () => (moving.length === 1 ? `Moved “${moving[0]!.name}” to ${nameOf(target)}.` : `Moved ${plural(moving.length, "workflow")} to ${nameOf(target)}.`),
+      () => actions.moveItems(subAccountId, moving.map((r) => r.id), target),
+      () => (moving.length === 1 ? `Moved “${moving[0]!.name}” to ${nameOf(target)}.` : `Moved ${items(moving.length)} to ${nameOf(target)}.`),
     );
   };
 
@@ -108,12 +137,12 @@ export function FolderBrowser({
       router.refresh();
     });
 
-  // Drag and drop: a workflow or a folder onto a folder row or a breadcrumb.
+  // Drag and drop: an item or a folder onto a folder row or a breadcrumb.
   const dropProps = (target: string | null) =>
     manage
       ? {
           onDragOver: (e: DragEvent) => {
-            if (!e.dataTransfer.types.includes(WORKFLOW_TYPE) && !e.dataTransfer.types.includes(FOLDER_TYPE)) return;
+            if (!e.dataTransfer.types.includes(ITEM_TYPE) && !e.dataTransfer.types.includes(FOLDER_TYPE)) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = "move";
             setOver(target ?? "root");
@@ -121,7 +150,7 @@ export function FolderBrowser({
           onDragLeave: () => setOver((o) => (o === (target ?? "root") ? null : o)),
           onDrop: (e: DragEvent) => {
             setOver(null);
-            const wf = e.dataTransfer.getData(WORKFLOW_TYPE);
+            const wf = e.dataTransfer.getData(ITEM_TYPE);
             const folder = e.dataTransfer.getData(FOLDER_TYPE);
             if (wf) {
               e.preventDefault();
@@ -132,7 +161,7 @@ export function FolderBrowser({
               e.preventDefault();
               const f = folders.find((x) => x.id === folder);
               if (f && f.parentId === target) return;
-              run(() => moveWorkflowFolderAction(subAccountId, folder, target), () => `Moved the folder “${f?.name ?? ""}” to ${nameOf(target)}.`);
+              run(() => actions.moveFolder(subAccountId, folder, target), () => `Moved the folder “${f?.name ?? ""}” to ${nameOf(target)}.`);
             }
           },
         }
@@ -142,8 +171,8 @@ export function FolderBrowser({
       ? {
           draggable: true,
           onDragStart: (e: DragEvent) => {
-            // A ticked workflow brings the other ticked ones with it.
-            e.dataTransfer.setData(type, type === WORKFLOW_TYPE && selected.has(id) ? picked.map((r) => r.id).join(",") : id);
+            // A ticked item brings the other ticked ones with it.
+            e.dataTransfer.setData(type, type === ITEM_TYPE && selected.has(id) ? picked.map((r) => r.id).join(",") : id);
             e.dataTransfer.effectAllowed = "move";
           },
         }
@@ -151,11 +180,11 @@ export function FolderBrowser({
 
   const empty = !subfolders.length && !rows.length;
   const pick = manage && rows.length > 0;
-  const cols = 5 + (manage ? 1 : 0) + (pick ? 1 : 0);
+  const cols = 1 + columns.length + (manage ? 1 : 0) + (pick ? 1 : 0);
   return (
     <div aria-busy={pending || undefined}>
       <nav aria-label="Folder path" className="mb-3 flex min-w-0 flex-wrap items-center gap-1 text-sm">
-        {[{ id: null as string | null, name: "All workflows" }, ...trail].map((f, i, all) => {
+        {[{ id: null as string | null, name: rootLabel }, ...trail].map((f, i, all) => {
           const last = i === all.length - 1;
           return (
             <span key={f.id ?? "root"} className="flex min-w-0 items-center gap-1">
@@ -178,8 +207,8 @@ export function FolderBrowser({
         })}
       </nav>
       {manage && picked.length ? (
-        <div role="region" aria-label="Selected workflows" className="sticky top-14 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-brand/30 bg-surface px-3 py-2 shadow-sm lg:top-2">
-          <span className="mr-2 text-sm font-medium text-ink">{plural(picked.length, "workflow")} selected</span>
+        <div role="region" aria-label={`Selected ${noun.many}`} className="sticky top-14 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-brand/30 bg-surface px-3 py-2 shadow-sm lg:top-2">
+          <span className="mr-2 text-sm font-medium text-ink">{items(picked.length)} selected</span>
           <Button size="sm" variant="secondary" onClick={() => setBulkMove(true)} disabled={pending}>
             <FolderInput /> Move to…
           </Button>
@@ -191,10 +220,11 @@ export function FolderBrowser({
       <MoveDialog
         open={bulkMove}
         onOpenChange={setBulkMove}
-        title={`Move ${plural(picked.length, "workflow")}`}
+        title={`Move ${items(picked.length)}`}
         description="Pick any folder or subfolder."
         initial={picked.length && picked.every((r) => r.folderId === picked[0]!.folderId) ? picked[0]!.folderId : null}
         always
+        rootLabel={rootLabel}
         options={folderOptions(folders)}
         onMove={(target) => moveRows(picked.map((r) => r.id), target)}
       />
@@ -206,7 +236,7 @@ export function FolderBrowser({
                 <th className="w-10 pl-4">
                   <input
                     type="checkbox"
-                    aria-label="Select all workflows here"
+                    aria-label={`Select all ${noun.many} here`}
                     checked={allPicked}
                     ref={(el) => {
                       if (el) el.indeterminate = picked.length > 0 && !allPicked;
@@ -217,10 +247,11 @@ export function FolderBrowser({
                 </th>
               ) : null}
               <th className={table.th}>Name</th>
-              <th className={table.th}>Trigger</th>
-              <th className={table.th}>Status</th>
-              <th className={table.th}>In progress</th>
-              <th className={table.th}>Completed</th>
+              {columns.map((c) => (
+                <th key={c.label} className={table.th}>
+                  {c.label}
+                </th>
+              ))}
               {manage ? (
                 <th className={table.th}>
                   <span className="sr-only">Actions</span>
@@ -232,7 +263,7 @@ export function FolderBrowser({
             {empty ? (
               <tr>
                 <td colSpan={cols} className={`${table.td} text-muted`}>
-                  {searching ? "No workflows match." : current ? "This folder is empty. Create a workflow or a folder here, or drag workflows onto it." : "No workflows here yet."}
+                  {searching ? `No ${noun.many} match.` : current ? (emptyFolder ?? `This folder is empty. Create a ${noun.one} or a folder here, or drag ${noun.many} onto it.`) : `No ${noun.many} here yet.`}
                 </td>
               </tr>
             ) : null}
@@ -249,19 +280,19 @@ export function FolderBrowser({
                     <span className="group-hover:underline">{f.name}</span>
                   </Link>
                 </td>
-                <td colSpan={4} className={`${table.td} text-muted`} data-label="Inside">
-                  {plural(f.total, "workflow")}
+                <td colSpan={columns.length} className={`${table.td} text-muted`} data-label="Inside">
+                  {items(f.total)}
                   {folders.some((c) => c.parentId === f.id) ? ` · ${plural(folders.filter((c) => c.parentId === f.id).length, "folder")}` : ""}
                 </td>
                 {manage ? (
                   <td className={`${table.td} text-right`} data-actions="">
-                    <FolderMenu subAccountId={subAccountId} folder={f} folders={folders} run={run} nameOf={nameOf} />
+                    <FolderMenu subAccountId={subAccountId} folder={f} folders={folders} run={run} nameOf={nameOf} actions={actions} items={items} rootLabel={rootLabel} deleteNote={deleteNote ?? `No ${noun.many} are deleted.`} />
                   </td>
                 ) : null}
               </tr>
             ))}
             {rows.map((w) => (
-              <tr key={w.id} {...dragProps(WORKFLOW_TYPE, w.id)} className={cn(table.row, selected.has(w.id) && "bg-brand-soft/60")}>
+              <tr key={w.id} {...dragProps(ITEM_TYPE, w.id)} className={cn(table.row, selected.has(w.id) && "bg-brand-soft/60")}>
                 {pick ? (
                   <td className="w-10 pl-4" data-pick="">
                     <input type="checkbox" aria-label={`Select ${w.name}`} checked={selected.has(w.id)} onChange={() => toggle(w.id)} className="size-4 accent-[var(--brand)]" />
@@ -270,7 +301,7 @@ export function FolderBrowser({
                 <td className={table.td} data-main="">
                   <span className="inline-flex items-center gap-2">
                     {manage ? <GripVertical className="size-3.5 shrink-0 cursor-grab text-subtle" aria-hidden /> : null}
-                    <Link href={`${base}/${w.id}`} className="font-medium text-ink hover:underline">
+                    <Link href={w.href} className="font-medium text-ink hover:underline">
                       {w.name}
                     </Link>
                   </span>
@@ -280,10 +311,11 @@ export function FolderBrowser({
                     </span>
                   ) : null}
                 </td>
-                <td className={`${table.td} text-muted`} data-label="Trigger">{w.trigger}</td>
-                <td className={table.td} data-label="Status">{w.status}</td>
-                <td className={table.td} data-label="In progress">{w.active}</td>
-                <td className={table.td} data-label="Completed">{w.completed}</td>
+                {columns.map((c, i) => (
+                  <td key={c.label} className={cn(table.td, c.className)} data-label={c.label}>
+                    {w.cells[i]}
+                  </td>
+                ))}
                 {manage ? (
                   <td className={`${table.td} text-right`} data-actions="">
                     <MoveDialog
@@ -291,6 +323,7 @@ export function FolderBrowser({
                       description={w.name}
                       triggerLabel={`Move ${w.name} to a folder`}
                       initial={w.folderId}
+                      rootLabel={rootLabel}
                       options={folderOptions(folders)}
                       onMove={(target) => moveRows([w.id], target)}
                     />
@@ -301,7 +334,7 @@ export function FolderBrowser({
           </tbody>
         </table>
       </div>
-      {manage && !empty ? <p className="mt-2 text-xs text-muted">Tip: tick several workflows to move them together, or drag a workflow or a folder onto a folder, or onto a name in the path above.</p> : null}
+      {manage && !empty ? <p className="mt-2 text-xs text-muted">Tip: tick several {noun.many} to move them together, or drag a {noun.one} or a folder onto a folder, or onto a name in the path above.</p> : null}
     </div>
   );
 }
@@ -316,7 +349,9 @@ function MoveDialog({
   open,
   onOpenChange,
   always,
+  rootLabel,
 }: {
+  rootLabel: string;
   title: string;
   description?: string;
   triggerLabel?: string;
@@ -325,7 +360,7 @@ function MoveDialog({
   onMove: (target: string | null) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Call onMove even when the folder picked is the one it started on (several workflows from different folders). */
+  /** Call onMove even when the folder picked is the one it started on (several items from different folders). */
   always?: boolean;
 }) {
   const [own, setOwn] = useState(false);
@@ -358,7 +393,7 @@ function MoveDialog({
         <div>
           <Label htmlFor="move-target">Folder</Label>
           <Select id="move-target" value={target} onChange={(e) => setTarget(e.target.value)} autoFocus>
-            <option value="">All workflows (no folder)</option>
+            <option value="">{rootLabel} (no folder)</option>
             {options.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}
@@ -387,12 +422,20 @@ function FolderMenu({
   folders,
   run,
   nameOf,
+  actions,
+  items,
+  rootLabel,
+  deleteNote,
 }: {
   subAccountId: string;
   folder: FolderItem;
   folders: FolderItem[];
   run: <T>(fn: () => Promise<Result<T>>, done: (data: T) => string) => void;
   nameOf: (id: string | null) => string;
+  actions: FolderActions;
+  items: (n: number) => string;
+  rootLabel: string;
+  deleteNote: string;
 }) {
   const [dialog, setDialog] = useState<"rename" | "move" | "delete" | null>(null);
   const [name, setName] = useState(folder.name);
@@ -429,7 +472,7 @@ function FolderMenu({
           onSubmit={(e) => {
             e.preventDefault();
             setDialog(null);
-            if (name.trim() !== folder.name) run(() => renameWorkflowFolderAction(subAccountId, folder.id, name), () => "Folder renamed.");
+            if (name.trim() !== folder.name) run(() => actions.renameFolder(subAccountId, folder.id, name), () => "Folder renamed.");
           }}
         >
           <div>
@@ -449,14 +492,15 @@ function FolderMenu({
         title={`Move “${folder.name}”`}
         description="The folder moves with everything in it."
         initial={folder.parentId}
+        rootLabel={rootLabel}
         options={folderOptions(folders, folder.id)}
-        onMove={(target) => run(() => moveWorkflowFolderAction(subAccountId, folder.id, target), () => `Moved to ${nameOf(target)}.`)}
+        onMove={(target) => run(() => actions.moveFolder(subAccountId, folder.id, target), () => `Moved to ${nameOf(target)}.`)}
       />
       <Dialog open={dialog === "delete"} onOpenChange={opener("delete")} title={`Delete “${folder.name}”?`}>
         <p className="text-sm text-muted">
-          No workflows are deleted.{" "}
+          {deleteNote}{" "}
           {folder.count || subs
-            ? `Its ${[folder.count ? plural(folder.count, "workflow") : "", subs ? plural(subs, "folder") : ""].filter(Boolean).join(" and ")} move up to ${nameOf(folder.parentId)}.`
+            ? `Its ${[folder.count ? items(folder.count) : "", subs ? plural(subs, "folder") : ""].filter(Boolean).join(" and ")} move up to ${nameOf(folder.parentId)}.`
             : "The folder is empty."}
         </p>
         <div className="mt-5 flex justify-end gap-2">
@@ -471,7 +515,7 @@ function FolderMenu({
             size="sm"
             onClick={() => {
               setDialog(null);
-              run(() => deleteWorkflowFolderAction(subAccountId, folder.id), (moved) => (moved ? `Folder deleted. ${plural(moved, "workflow")} moved up.` : "Folder deleted."));
+              run(() => actions.deleteFolder(subAccountId, folder.id), (moved) => (moved ? `Folder deleted. ${items(moved)} moved up.` : "Folder deleted."));
             }}
           >
             Delete folder
