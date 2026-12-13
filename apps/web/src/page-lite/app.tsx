@@ -27,7 +27,7 @@ export function LitePage({ data }: { data: LitePageData }) {
   return (
     <FormFontLinks.Provider value={false}>
       {data.chrome ? <SiteHeader chrome={data.chrome} /> : null}
-      <PageRenderer content={data.content} businessName={data.businessName} forms={data.forms} calendars={data.calendars} checkouts={data.checkouts} reviews={data.reviews} vsl={data.vsl} images={data.images} fontLinks={false} />
+      <PageRenderer content={data.content} businessName={data.businessName} forms={data.forms} calendars={data.calendars} checkouts={data.checkouts} reviews={data.reviews} vsl={data.vsl} images={data.images} fontLinks={false} plainFooter={!data.chrome} />
       {data.chrome ? <SiteFooter chrome={data.chrome} /> : null}
     </FormFontLinks.Provider>
   );

@@ -171,12 +171,16 @@ describe("light section pages (docs/FUNNELS.md \"Speed\")", () => {
     expect(body).toContain("Open Mon–Sat");
     expect(body).toContain("Smile &lt;Dental>");
     expect(body).not.toContain("<Dental>");
+    // The site's footer takes the place of the page's plain "© year business" line.
+    expect(body).not.toContain("©");
     // The browser takes over with the same menu.
     const data = JSON.parse(/<script id="asr-page-data" type="application\/json">([\s\S]*?)<\/script>/.exec(doc)![1]!);
     expect(data.data.chrome.name).toBe("Smile <Dental>");
     // A page in no published website: nothing added.
     siteChrome.value = null;
-    expect(await litePageDocument({ subAccountId: sub, page: page(text), clientDomain: true, cached: true })).not.toContain("data-site-header");
+    const alone = await litePageDocument({ subAccountId: sub, page: page(text), clientDomain: true, cached: true });
+    expect(alone).not.toContain("data-site-header");
+    expect(alone).toContain("©");
     expect(siteChrome.calls[1]![2]).toBe(false);
   });
 });

@@ -41,7 +41,7 @@ export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = nu
       <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} cached={cached} />
       {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
       {chrome ? <SiteHeader chrome={chrome} /> : null}
-      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={order} images={images} treeStyle={page.content.root ? treeCss(page.content.root) : null} />
+      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={order} images={images} treeStyle={page.content.root ? treeCss(page.content.root) : null} plainFooter={!chrome} />
       {chrome ? <SiteFooter chrome={chrome} /> : null}
       {/* "#popup:<form id>" buttons and custom code sections use the forms script (docs/CUSTOM-PAGES.md). */}
       {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.root ?? page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}

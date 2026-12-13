@@ -52,7 +52,7 @@ export default async function PagePreview({ params, searchParams }: { params: Pa
         </Link>
       </div>
       {found.chrome ? <SiteHeader chrome={found.chrome} /> : null}
-      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={SAMPLE_ORDER} treeStyle={page.content.root ? treeCss(page.content.root) : null} />
+      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={SAMPLE_ORDER} treeStyle={page.content.root ? treeCss(page.content.root) : null} plainFooter={!found.chrome} />
       {found.chrome ? <SiteFooter chrome={found.chrome} /> : null}
       {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.root ?? page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
     </>

@@ -87,7 +87,7 @@ and renders exactly as before. Both renderers show it: `PublishedPageBody` (`com
 and light pages (`lib/page-lite-document.ts`, `LitePageData.chrome`, so the browser takes over the same HTML), with
 `<SiteHeader>` above the page's sections and `<SiteFooter>` below them (`loadSiteChrome` in `components/site-chrome.tsx`;
 plain HTML and CSS). Website (HTML) pages are whole documents served as written, so they keep their own header and
-footer. The signed-in preview (`/preview/...`) shows the site's draft menu and footer (`getDraftSiteChrome`). Publishing a site, or a page joining or leaving one, marks the account's edge cache.
+footer. The site's footer takes the place of the page's plain "© year business" line. The signed-in preview (`/preview/...`) and the page builder's canvas show the site's draft menu and footer (`getDraftSiteChrome`); in the builder they're read-only, with a "Website menu · Edit" / "Website footer · Edit" link to the website, and something dropped on the menu goes to the start of the page (on the footer, to its end). Publishing a site, or a page joining or leaving one, marks the account's edge cache.
 Deleting a website keeps its pages (in no site); its page folders go with it.
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
