@@ -37,6 +37,7 @@ import {
   oneByOne,
 } from "@asr/core";
 import { requestOrigin } from "@/lib/actions";
+import { ContactBlockButton } from "../../conversations/thread-menu";
 import { AddTaskButton, TaskList } from "@/components/contact-tasks";
 import { ActivityFeed } from "@/components/activity-feed";
 import { zoneTime } from "@/lib/zone-time";
@@ -223,8 +224,9 @@ export default async function ContactPage({
                 )}
               </div>
             ) : null}
-            {c.tags.length || c.dndChannels.length ? (
+            {c.tags.length || c.dndChannels.length || c.messagesBlockedAt ? (
               <div className="mt-2 flex flex-wrap gap-1">
+                {c.messagesBlockedAt ? <Badge tone="danger">Messages blocked</Badge> : null}
                 {c.dndChannels.map((ch) => (
                   <Badge key={ch} tone="danger">
                     Do not disturb: {ch === "email" ? "email" : "WhatsApp"}
@@ -244,6 +246,9 @@ export default async function ContactPage({
               <MessagesSquare className="size-4" /> Message
             </button>
           </form>
+        ) : null}
+        {visibleModules(ctx.level, ctx.modules).some((m) => m.key === "conversations") && !c.teamUserId && (ctx.level === "platform_admin" || ctx.permissions.includes("conversations.send")) ? (
+          <ContactBlockButton subAccountId={subAccountId} contactId={contactId} name={name} blocked={!!c.messagesBlockedAt} />
         ) : null}
         {canManage(ctx.level) ? (
           <ConfirmDialog

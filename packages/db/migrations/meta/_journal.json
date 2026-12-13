@@ -3865,6 +3865,20 @@
       "when": 1797071033877,
       "tag": "0933_community_course_access_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 552,
+      "version": "7",
+      "when": 1797154638938,
+      "tag": "0934_contact_messages_block",
+      "breakpoints": true
+    },
+    {
+      "idx": 553,
+      "version": "7",
+      "when": 1797154656542,
+      "tag": "0935_contact_messages_block_fns",
+      "breakpoints": true
     }
   ]
 }

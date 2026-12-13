@@ -174,7 +174,8 @@ export type ConversationChannel = keyof typeof CONVERSATION_CHANNELS;
 export const isConversationChannel = (v: unknown): v is ConversationChannel => typeof v === "string" && Object.hasOwn(CONVERSATION_CHANNELS, v);
 
 export async function listConversations(tx: UserTx, subAccountId: string, opts: { q?: string; status?: ConversationFilter; userId?: string; channel?: ConversationChannel } = {}) {
-  const where = [eq(conversations.subAccountId, subAccountId)];
+  // Blocked contacts' threads leave the inbox (docs/CONVERSATIONS.md "Blocking a contact"); the contact page still opens them.
+  const where = [eq(conversations.subAccountId, subAccountId), isNull(contacts.messagesBlockedAt)];
   if (opts.channel && isConversationChannel(opts.channel)) {
     const kinds = sql.join(CONVERSATION_CHANNELS[opts.channel].channels.map((c) => sql`${c}`), sql`, `);
     where.push(sql`exists (select 1 from ${messages} m where m.conversation_id = ${conversations.id} and m.sub_account_id = ${conversations.subAccountId} and m.channel in (${kinds}))`);
@@ -251,6 +252,8 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       /** A WhatsApp group contact (docs/CONVERSATIONS.md "WhatsApp groups"): its id, and the number in it (null when off). */
       waGroupJid: contacts.waGroupJid,
       waGroupChannelId: contacts.waGroupChannelId,
+      /** "Block messages from this contact" (docs/CONVERSATIONS.md "Blocking a contact"): when, or null. */
+      messagesBlockedAt: contacts.messagesBlockedAt,
     })
     .from(conversations)
     .innerJoin(contacts, eq(contacts.id, conversations.contactId))
