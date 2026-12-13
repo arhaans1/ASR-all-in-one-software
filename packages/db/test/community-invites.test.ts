@@ -5,7 +5,7 @@ import { communityInvites, subAccountMembers, subAccounts } from "../src/schema"
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * Invite links (1002/1003, 1006: who joined by which link; docs/COURSES.md "Invite links"): account managers make links for the main community or a
+ * Invite links (1002/1003, 1004: who joined by which link; docs/COURSES.md "Invite links"): account managers make links for the main community or a
  * group without a course; anyone with a link joins until it's off, past its date or out of uses. The token and the
  * count are the database's own; removed, blocked and team identities never get in this way.
  */
@@ -198,7 +198,7 @@ describe("invite links: joining", () => {
   });
 });
 
-describe("invite links: who joined by which link (1006)", () => {
+describe("invite links: who joined by which link (1004)", () => {
   it("records the link on the membership, keeps members when it's deleted, and only takes the space's own links", async () => {
     const link = await makeLink(u.admin, group, { label: "Podcast" });
     const other = await makeLink(u.admin, general, { label: "Main" });
