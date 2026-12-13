@@ -6,6 +6,8 @@ import { hasPgCode, isForeignKeyViolation, isPermissionDenied, isUniqueViolation
 import { getAccountBrandKit } from "./brand-kit";
 import { savePageSeoAndCode } from "./funnel-steps";
 import { pageFunnelStep } from "./page-funnel-step";
+import { copyName, duplicatePage } from "./duplicates";
+import { createFolder } from "./folders";
 import { createPage, emptyPage, publishPage, updatePageDetails } from "./pages";
 
 /**
@@ -482,6 +484,58 @@ export async function unpublishWebsite(tx: UserTx, subAccountId: string, website
   return guarded(async () => {
     await websiteRow(tx, subAccountId, websiteId);
     await tx.update(websites).set({ status: "draft", publishedChrome: null, publishedAt: null }).where(eq(websites.id, websiteId));
+  });
+}
+
+const MAX_COPY_PAGES = 100;
+
+/**
+ * A draft copy of a website: "<name> (copy)" with a draft copy of each of its pages ("<address>-copy", via
+ * duplicatePage, so tracking code only comes along for people allowed custom code), its page folders, and its menu,
+ * footer and look pointing at the copies (links to pages outside the site are kept as they are). No domain, not
+ * published; the original's visits, funnel steps and A/B tests stay with the original. Up to 100 pages.
+ */
+export async function duplicateWebsite(tx: UserTx, scope: Scope, websiteId: string, input: { name?: string } = {}): Promise<{ id: string; name: string; pages: number }> {
+  return guarded(async () => {
+    const w = await websiteRow(tx, scope.subAccountId, websiteId);
+    const sitePages = await tx
+      .select({ id: pages.id, folderId: pages.siteFolderId })
+      .from(pages)
+      .where(and(eq(pages.subAccountId, scope.subAccountId), eq(pages.websiteId, websiteId)))
+      .orderBy(asc(pages.createdAt));
+    if (sitePages.length > MAX_COPY_PAGES) throw new UserFacingError(`A website of more than ${MAX_COPY_PAGES} pages can't be copied in one go.`);
+    const names = (await tx.select({ name: websites.name }).from(websites).where(eq(websites.subAccountId, scope.subAccountId))).map((r) => r.name);
+    const name = input.name?.trim() ? websiteNameSchema.parse(input.name) : copyName(w.name, names, 80);
+    const [row] = await tx
+      .insert(websites)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name, folderId: w.folderId, theme: w.theme, createdBy: scope.userId })
+      .returning({ id: websites.id });
+    if (!row) throw new UserFacingError("Only people who can edit pages can create websites.");
+    const folders = await tx
+      .select({ id: assetFolders.id, name: assetFolders.name })
+      .from(assetFolders)
+      .where(and(eq(assetFolders.subAccountId, scope.subAccountId), eq(assetFolders.kind, "page"), eq(assetFolders.websiteId, websiteId)))
+      .orderBy(asc(assetFolders.position), asc(assetFolders.name));
+    const folderMap = new Map<string, string>();
+    for (const f of folders) folderMap.set(f.id, await createFolder(tx, scope, { kind: "page", name: f.name, websiteId: row.id }));
+    const pageMap = new Map<string, string>();
+    for (const p of sitePages) {
+      const copy = await duplicatePage(tx, scope, p.id);
+      await tx.update(pages).set({ websiteId: row.id, siteFolderId: p.folderId ? (folderMap.get(p.folderId) ?? null) : null }).where(eq(pages.id, copy.id));
+      pageMap.set(p.id, copy.id);
+    }
+    const remap = <T extends { pageId?: string | null }>(x: T): T => (x.pageId && pageMap.has(x.pageId) ? { ...x, pageId: pageMap.get(x.pageId)! } : x);
+    const nav = cleanSiteNav(w.nav);
+    const footer = cleanSiteFooter(w.footer);
+    await tx
+      .update(websites)
+      .set({
+        nav: { items: nav.items.map((i) => ({ ...remap(i), children: (i.children ?? []).map(remap) })), cta: nav.cta ? remap(nav.cta) : null },
+        footer: { ...footer, links: (footer.links ?? []).map(remap) },
+        homePageId: w.homePageId ? (pageMap.get(w.homePageId) ?? null) : null,
+      })
+      .where(eq(websites.id, row.id));
+    return { id: row.id, name, pages: pageMap.size };
   });
 }
 

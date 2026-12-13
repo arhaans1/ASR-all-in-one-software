@@ -1,10 +1,14 @@
 "use client";
 
-import { ExternalLink, Filter, Globe, Search } from "lucide-react";
+import { ExternalLink, Filter, Globe, Rocket, Search, X } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
+import { toast } from "sonner";
 import { QrButton } from "@/components/qr-code";
-import { Badge, formatDate, Input, table } from "@/components/ui";
+import { Badge, Button, formatDate, Input, Label, Select, table } from "@/components/ui";
+import { Dialog } from "@/components/ui/overlay";
+import { addExistingPagesAction, publishPagesAction } from "../websites/actions";
 
 export type ListedPage = {
   id: string;
@@ -30,7 +34,37 @@ type Group = { key: string; kind: "funnel" | "website" | "none"; name: string; h
  * All pages (docs/FUNNELS.md "All pages"): every page of the account grouped by the funnel it's a step of, the website
  * it belongs to, or neither, with one search over names and addresses.
  */
-export function AllPages({ subAccountId, pages, origin }: { subAccountId: string; pages: ListedPage[]; origin: string }) {
+export function AllPages({
+  subAccountId,
+  pages,
+  origin,
+  edit = false,
+  sites = [],
+}: {
+  subAccountId: string;
+  pages: ListedPage[];
+  origin: string;
+  /** Tick pages to add them to a website or publish them (people who can change pages). */
+  edit?: boolean;
+  sites?: { id: string; name: string }[];
+}) {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [adding, setAdding] = useState(false);
+  const [siteId, setSiteId] = useState("");
+  const [inMenu, setInMenu] = useState(true);
+  const toggle = (id: string) => setSelected((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set(s).add(id)));
+  const run = (fn: () => Promise<{ ok?: boolean; error?: string; data?: number }>, done: (n: number) => string, after?: () => void) =>
+    start(async () => {
+      const res = await fn();
+      if (!res.ok) return void toast.error(res.error ?? "Something went wrong.");
+      toast.success(done(res.data ?? 0));
+      setSelected(new Set());
+      after?.();
+      router.refresh();
+    });
+  const picked = pages.filter((p) => selected.has(p.id));
   const [search, setSearch] = useState("");
   const [show, setShow] = useState<"all" | "funnel" | "website" | "none">("all");
   const groups = useMemo(() => {
@@ -75,6 +109,25 @@ export function AllPages({ subAccountId, pages, origin }: { subAccountId: string
           ))}
         </div>
       </div>
+      {edit && picked.length ? (
+        <div className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm shadow-sm" data-bulk-bar>
+          <span className="font-medium text-ink">{picked.length} selected</span>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => (setSiteId(sites[0]?.id ?? ""), setAdding(true))}>
+            <Globe /> Add to website…
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => run(() => publishPagesAction(subAccountId, picked.map((p) => p.id)), (n) => `${n} page${n === 1 ? "" : "s"} published.`)}
+          >
+            <Rocket /> Publish
+          </Button>
+          <button type="button" className="ml-auto inline-flex items-center gap-1 text-muted hover:text-ink" onClick={() => setSelected(new Set())}>
+            <X className="size-4" /> Clear
+          </button>
+        </div>
+      ) : null}
       {groups.length === 0 ? <div className="rounded-xl border border-dashed border-line px-5 py-10 text-center text-sm text-muted">No pages match.</div> : null}
       {groups.map((g) => (
         <section key={g.key} className={table.wrap} data-page-group={g.kind} aria-label={g.name}>
@@ -96,6 +149,27 @@ export function AllPages({ subAccountId, pages, origin }: { subAccountId: string
           <table className={table.table}>
             <thead className={table.head}>
               <tr>
+                {edit ? (
+                  <th className={`${table.th} w-8`}>
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-brand"
+                      aria-label={`Select every page in ${g.name}`}
+                      checked={g.pages.every((p) => selected.has(p.id))}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setSelected((s) => {
+                          const n = new Set(s);
+                          for (const p of g.pages) {
+                            if (on) n.add(p.id);
+                            else n.delete(p.id);
+                          }
+                          return n;
+                        });
+                      }}
+                    />
+                  </th>
+                ) : null}
                 <th className={table.th}>Page</th>
                 <th className={table.th}>Status</th>
                 <th className={table.th}>Last edited</th>
@@ -106,7 +180,12 @@ export function AllPages({ subAccountId, pages, origin }: { subAccountId: string
             </thead>
             <tbody>
               {g.pages.map((p) => (
-                <tr key={p.id} className={table.row}>
+                <tr key={p.id} className={table.row} data-page-row={p.title}>
+                  {edit ? (
+                    <td className={`${table.td} w-8`}>
+                      <input type="checkbox" className="size-4 accent-brand" aria-label={`Select ${p.title}`} checked={selected.has(p.id)} onChange={() => toggle(p.id)} />
+                    </td>
+                  ) : null}
                   <td className={table.td}>
                     <Link href={`/s/${subAccountId}/pages/${p.id}`} className="font-medium text-ink hover:underline">
                       {p.title}
@@ -136,6 +215,50 @@ export function AllPages({ subAccountId, pages, origin }: { subAccountId: string
           </table>
         </section>
       ))}
+
+      <Dialog open={adding} onOpenChange={setAdding} title={`Add ${picked.length} page${picked.length === 1 ? "" : "s"} to a website`} description="Pages already in another website move to this one. Funnel steps stay in their funnel too.">
+        {sites.length === 0 ? (
+          <p className="text-sm text-muted">
+            No websites yet.{" "}
+            <Link href={`/s/${subAccountId}/websites`} className="text-brand hover:underline">
+              Create one under Websites
+            </Link>
+            , then come back.
+          </p>
+        ) : (
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!siteId) return;
+              const name = sites.find((w) => w.id === siteId)?.name ?? "the website";
+              run(() => addExistingPagesAction(subAccountId, siteId, picked.map((p) => p.id), { inMenu }), (n) => `${n} page${n === 1 ? "" : "s"} added to ${name}.`, () => setAdding(false));
+            }}
+          >
+            <div>
+              <Label htmlFor="bulk-site">Website</Label>
+              <Select id="bulk-site" value={siteId} onChange={(e) => setSiteId(e.target.value)}>
+                {sites.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="size-4 accent-brand" checked={inMenu} onChange={(e) => setInMenu(e.target.checked)} /> Show them in the website&apos;s menu
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setAdding(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy || !siteId}>
+                Add to website
+              </Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
     </div>
   );
 }

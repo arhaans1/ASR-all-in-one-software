@@ -10,6 +10,7 @@ import {
   createSubAccount,
   createWebsite,
   deleteFolder,
+  duplicateWebsite,
   funnelListTotals,
   getSiteChrome,
   getWebsite,
@@ -107,6 +108,51 @@ describe("all pages", () => {
     const map = await as((tx) => pageFunnels(tx, sub));
     expect(map.get(reg)).toEqual({ id: f, name: "PVSL test", steps: 3, nonPageSteps: ["Checkout"] });
     expect(map.get(watch)).toMatchObject({ steps: 3, nonPageSteps: ["Checkout"] });
+  });
+});
+
+describe("duplicate website", () => {
+  it("copies the pages, folders, menu, footer and look as a new draft pointing at the copies", async () => {
+    const home = await page("dup-home");
+    const about = await page("dup-about");
+    const outside = await page("dup-outside");
+    const site = await as((tx) => createWebsite(tx, scope(), { name: "Dup site", theme: { primaryColor: "#112233", style: "dark" } }));
+    await as((tx) => addPagesToWebsite(tx, sub, site, [home, about], { inMenu: true }));
+    const folder = await as((tx) => createFolder(tx, scope(), { kind: "page", name: "Info", websiteId: site }));
+    await as((tx) => moveToFolder(tx, sub, "page", [about], folder));
+    const w0 = (await as((tx) => getWebsite(tx, sub, site)))!;
+    await as((tx) =>
+      updateWebsite(tx, sub, site, {
+        nav: { items: [...w0.nav.items, { label: "Elsewhere", pageId: outside }, { label: "Docs", href: "https://example.com/docs" }], cta: { label: "Talk", pageId: about } },
+        footer: { text: "© Dup", links: [{ label: "About", pageId: about }] },
+      }),
+    );
+    await as((tx) => publishWebsite(tx, sub, site));
+
+    const copy = await as((tx) => duplicateWebsite(tx, scope(), site));
+    expect(copy).toMatchObject({ name: "Dup site (copy)", pages: 2 });
+    const w = (await as((tx) => getWebsite(tx, sub, copy.id)))!;
+    expect(w).toMatchObject({ status: "draft", domainId: null, theme: { primaryColor: "#112233", style: "dark" } });
+    expect(w.pages.map((p) => [p.slug, p.status]).sort()).toEqual([
+      ["dup-about-copy", "draft"],
+      ["dup-home-copy", "draft"],
+    ]);
+    const bySlug = new Map(w.pages.map((p) => [p.slug, p]));
+    const homeCopy = bySlug.get("dup-home-copy")!;
+    const aboutCopy = bySlug.get("dup-about-copy")!;
+    expect(w.homePageId).toBe(homeCopy.id);
+    expect(w.folders).toEqual([expect.objectContaining({ name: "Info", count: 1 })]);
+    expect(aboutCopy.folderId).toBe(w.folders[0]!.id);
+    // The menu points at the copies; links to pages outside the site and addresses stay as they were.
+    expect(w.nav.items.map((i) => i.pageId ?? i.href)).toEqual([homeCopy.id, aboutCopy.id, outside, "https://example.com/docs"]);
+    expect(w.nav.cta?.pageId).toBe(aboutCopy.id);
+    expect(w.footer.links?.map((l) => l.pageId)).toEqual([aboutCopy.id]);
+    // The original is untouched.
+    const orig = (await as((tx) => getWebsite(tx, sub, site)))!;
+    expect(orig.pages.map((p) => p.id).sort()).toEqual([home, about].sort());
+    expect(orig.status).toBe("published");
+    // Copying again picks the next free name.
+    expect((await as((tx) => duplicateWebsite(tx, scope(), site))).name).toBe("Dup site (copy 2)");
   });
 });
 
