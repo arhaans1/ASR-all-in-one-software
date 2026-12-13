@@ -5,6 +5,7 @@ import { MAIN_POPUP_ID, popupIdFromHref, popupStorageKey } from "@asr/core/page-
 import type { PagePopupEntry } from "@asr/core/page-popups";
 import dynamic from "next/dynamic";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import type { BookingCalendarData } from "../booking/booking-widget";
 import type { PublicFormData } from "../forms/public-form";
 
 // The dialog (with the form, its theme and header rules) downloads only on pages that have a pop-up. A closed
@@ -58,8 +59,11 @@ export function scrollFallbackTarget(id: string, doc: Document = document): HTML
 const scrollToBlock = (el: HTMLElement) =>
   el.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 
-/** A pop-up a visitor can open: a form pop-up whose form loaded, or a message pop-up. */
-const usable = (p: PagePopupEntry, forms: Record<string, PublicFormData | undefined>) => (p.formId ? Boolean(forms[p.formId]) : Boolean(p.message?.heading || p.message?.body));
+type Calendars = Record<string, BookingCalendarData | undefined>;
+
+/** A pop-up a visitor can open: a form or calendar pop-up whose form or calendar loaded, or a message pop-up. */
+const usable = (p: PagePopupEntry, forms: Record<string, PublicFormData | undefined>, calendars: Calendars) =>
+  p.formId ? Boolean(forms[p.formId]) : p.calendarId ? Boolean(calendars[p.calendarId]) : Boolean(p.message?.heading || p.message?.body);
 
 /**
  * A page's pop-ups (docs/FUNNELS.md "Pop-ups"). "#popup" opens the main one, "#popup:<id>" the others: a dialog on
@@ -71,6 +75,7 @@ const usable = (p: PagePopupEntry, forms: Record<string, PublicFormData | undefi
 export function PopupProvider({
   popups,
   forms,
+  calendars = {},
   color,
   editing,
   pageLook,
@@ -78,13 +83,15 @@ export function PopupProvider({
 }: {
   popups: PagePopupEntry[];
   forms: Record<string, PublicFormData | undefined>;
+  /** The booking calendars "Book a call" pop-ups show (loadPageCalendars). */
+  calendars?: Calendars;
   color: string;
   editing: boolean;
   /** The page's look, for a form whose theme has "Match page" on. */
   pageLook?: PageLook;
   children: ReactNode;
 }) {
-  const live = editing ? [] : popups.filter((p) => usable(p, forms));
+  const live = editing ? [] : popups.filter((p) => usable(p, forms, calendars));
   const ids = live.map((p) => p.id).join(",");
   // The pop-up shown (kept while it closes, so Radix can return focus) and whether it's open.
   const [shownId, setShownId] = useState<string | null>(null);
@@ -170,7 +177,7 @@ export function PopupProvider({
     if (!editing) return;
     const onPreview = (e: Event) => {
       const p = (e as CustomEvent<PagePopupEntry>).detail;
-      if (!p || !usable(p, forms)) return;
+      if (!p || !usable(p, forms, calendars)) return;
       e.preventDefault();
       void loadPopupDialog();
       setPreviewing(p);
@@ -178,7 +185,7 @@ export function PopupProvider({
     };
     window.addEventListener(PREVIEW_EVENT, onPreview);
     return () => window.removeEventListener(PREVIEW_EVENT, onPreview);
-  }, [editing, forms]);
+  }, [editing, forms, calendars]);
 
   return (
     <PopupContext.Provider value={{ open: (id) => (has(id) ? show(id ?? MAIN_POPUP_ID) : undefined), has, enabled: has(MAIN_POPUP_ID) }}>
@@ -190,6 +197,7 @@ export function PopupProvider({
           setOpen={setIsOpen}
           popup={current}
           form={current.formId ? forms[current.formId] : undefined}
+          calendar={current.calendarId ? calendars[current.calendarId] : undefined}
           color={color}
           pageLook={pageLook}
           returnFocus={returnFocus}
@@ -202,6 +210,7 @@ export function PopupProvider({
           setOpen={setPreviewOpen}
           popup={previewing}
           form={previewing.formId ? forms[previewing.formId] : undefined}
+          calendar={previewing.calendarId ? calendars[previewing.calendarId] : undefined}
           color={color}
           pageLook={pageLook}
           returnFocus={returnFocus}

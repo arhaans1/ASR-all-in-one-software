@@ -1,4 +1,4 @@
-import { getPage, previewPage, SAMPLE_ORDER, usesFormsScript, verifyPagePreviewToken, vslPreviewOf, vslWatchPreview } from "@asr/core";
+import { getDraftSiteChrome, getPage, previewPage, SAMPLE_ORDER, usesFormsScript, verifyPagePreviewToken, vslPreviewOf, vslWatchPreview } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -6,6 +6,7 @@ import Script from "next/script";
 import { notFound, redirect } from "next/navigation";
 import { treeCss } from "@asr/core/page-tree/style";
 import { PageRenderer } from "@/components/page/page-renderer";
+import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { asUser, requireModule } from "@/lib/session";
@@ -29,7 +30,10 @@ export default async function PagePreview({ params, searchParams }: { params: Pa
   const ctx = await requireModule(subAccountId, "funnels");
   const found = await asUser(async (tx) => {
     const p = await getPage(tx, subAccountId, pageId);
-    return p && p.content.html === undefined ? { page: p, vsl: await vslWatchPreview(tx, subAccountId, pageId, p.content) } : { page: p, vsl: null };
+    if (!p || p.content.html !== undefined) return { page: p, vsl: null, chrome: null };
+    // A website's page shows the site's draft header menu and footer, as it will once both are published.
+    const chrome = p.websiteId ? await getDraftSiteChrome(tx, subAccountId, pageId, { base: `/p/${subAccountId}` }).catch(() => null) : null;
+    return { page: p, vsl: await vslWatchPreview(tx, subAccountId, pageId, p.content), chrome };
   });
   if (!found.page) notFound();
   const editor = `/s/${subAccountId}/pages/${pageId}`;
@@ -47,7 +51,9 @@ export default async function PagePreview({ params, searchParams }: { params: Pa
           Back to editor
         </Link>
       </div>
-      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={SAMPLE_ORDER} treeStyle={page.content.root ? treeCss(page.content.root) : null} />
+      {found.chrome ? <SiteHeader chrome={found.chrome} /> : null}
+      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={SAMPLE_ORDER} treeStyle={page.content.root ? treeCss(page.content.root) : null} plainFooter={!found.chrome} />
+      {found.chrome ? <SiteFooter chrome={found.chrome} /> : null}
       {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.root ?? page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
     </>
   );

@@ -6,6 +6,7 @@ import { trackerCode } from "@asr/core/tracking";
 import { treeCss } from "@asr/core/page-tree/style";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { VslWatchClient } from "@/components/page/vsl-watch";
+import { loadSiteChrome } from "@/components/site-chrome";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { loadPageImages } from "@/lib/site-page-html";
 import type { LitePageData } from "@/page-lite/app";
@@ -53,14 +54,16 @@ export async function litePageDocument(input: {
 }): Promise<string> {
   const { subAccountId, page } = input;
   const content = page.content;
-  const [forms, calendars, reviews, tracking, images] = await Promise.all([
+  const [forms, calendars, reviews, tracking, images, chrome] = await Promise.all([
     loadPageForms(subAccountId, content),
     loadPageCalendars(subAccountId, content, [], page.afterBooking ?? null),
     loadPageReviews(subAccountId, content),
     loadTracking(subAccountId, page.id, content, input.thankYou ?? null, input.clientDomain),
     input.images ?? loadPageImages(page.id),
+    // A website's header menu and footer; its links are "/<slug>" on the client's domain, "/p/<account>/<slug>" elsewhere.
+    loadSiteChrome(page.id, subAccountId, !input.clientDomain),
   ]);
-  const data: LitePageData = { content, businessName: page.businessName, forms, calendars, checkouts: {}, reviews, vsl: input.vsl ?? null, images };
+  const data: LitePageData = { content, businessName: page.businessName, forms, calendars, checkouts: {}, reviews, vsl: input.vsl ?? null, images, chrome };
   const rendered = await renderLitePage(data);
 
   // Fonts: the page's own (docs/FUNNELS.md "Page fonts"), else the app's Geist (a serif page uses the device's serif).

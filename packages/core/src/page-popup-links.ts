@@ -101,6 +101,11 @@ export function popupFormIds(content: WithPopups): string[] {
   return [...new Set(pagePopups(content).flatMap((p) => (p.formId ? [p.formId] : [])))];
 }
 
+/** The booking calendars a page's pop-ups show ("Book a call" pop-ups). */
+export function popupCalendarIds(content: WithPopups): string[] {
+  return [...new Set(pagePopups(content).flatMap((p) => (p.calendarId ? [p.calendarId] : [])))];
+}
+
 /** The pop-up header fields in the shape popup-header's layering takes. */
 export function popupHeaderOf(p: Pick<PagePopupEntry, "heading" | "image" | "kicker" | "price" | "offer">) {
   return { title: p.heading ?? null, image: p.image ?? null, kicker: p.kicker ?? null, price: p.price ?? null, offer: p.offer ?? null };

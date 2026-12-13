@@ -390,7 +390,14 @@ export function dropTargetAt(
   // The editor's own overlay (toolbar, outlines) never counts as a place to drop.
   const hit = doc.elementsFromPoint(x, y).find((e) => !e.closest("[data-builder-ui]"));
   let el = hit?.closest<HTMLElement>("[data-node-id]") ?? null;
-  // Below the last part (or an empty page): the end of the page.
+  // The website's menu (shown above the page, not part of it): the start of the page.
+  if (!el && hit?.closest("[data-builder-site=header]")) {
+    const first = root[0];
+    const firstEl = first ? elOf(first.id) : null;
+    const b = firstEl ? boxOf(firstEl, win) : { x: 0, y: 8, w: doc.documentElement.clientWidth, h: 0 };
+    return { target: { parentId: null, index: 0 }, indicator: { box: { x: b.x, y: b.y, w: b.w, h: 0 }, mode: "line-h" } };
+  }
+  // Below the last part, on the website's footer, or an empty page: the end of the page.
   if (!el) {
     const last = root.at(-1);
     const lastEl = last ? elOf(last.id) : null;

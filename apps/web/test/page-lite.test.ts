@@ -5,6 +5,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@asr/db", async (importOriginal) => ({ ...(await importOriginal<typeof import("@asr/db")>()), getDatabase: () => null, withAnon: async () => null, withService: async () => null }));
 const pageForms = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock("@/lib/page-forms", () => ({ loadPageForms: async () => pageForms.value, loadPageCalendars: async () => ({}), loadPageReviews: async () => null }));
+const siteChrome = vi.hoisted(() => ({ value: null as unknown, calls: [] as unknown[][] }));
+vi.mock("@/components/site-chrome", () => ({ loadSiteChrome: async (...args: unknown[]) => (siteChrome.calls.push(args), siteChrome.value) }));
 
 const { isLightPage, litePageDocument } = await import("@/lib/page-lite-document");
 const { PAGE_LITE_CSS, PAGE_LITE_SCRIPT, PAGE_LITE_SIZES } = await import("@/page-lite/generated");
@@ -25,6 +27,8 @@ const text = [
 afterEach(() => {
   vi.unstubAllGlobals();
   pageForms.value = {};
+  siteChrome.value = null;
+  siteChrome.calls = [];
 });
 
 describe("light section pages (docs/FUNNELS.md \"Speed\")", () => {
@@ -140,5 +144,43 @@ describe("light section pages (docs/FUNNELS.md \"Speed\")", () => {
     const data = JSON.parse(/<script id="asr-page-data" type="application\/json">([\s\S]*?)<\/script>/.exec(doc)![1]!);
     // The native elements' part loads before the browser takes over.
     expect(data.dynamic.length).toBeGreaterThan(0);
+  });
+
+  it("shows the website's header menu and footer around a page of a published site", async () => {
+    const sub = "9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9";
+    const link = (label: string, href: string, active = false) => ({ label, href, newTab: false, active });
+    siteChrome.value = {
+      websiteId: "3f1b2a3c-0000-4000-8000-0000000000bb",
+      name: "Smile <Dental>",
+      theme: { primaryColor: "#0e7490" },
+      homeHref: `/p/${sub}`,
+      nav: [{ ...link("Home", `/p/${sub}`, true), children: [] }, { ...link("About us", `/p/${sub}/about`), children: [] }],
+      cta: link("Book now", `/p/${sub}/book`),
+      footer: { text: "Open Mon–Sat", links: [link("Privacy", `/p/${sub}/privacy`)], showMenu: true },
+    };
+    const doc = await litePageDocument({ subAccountId: sub, page: page(text), clientDomain: false, cached: true });
+    // App address: the links keep /p/<account> (the client's own domain uses "/<slug>": loadSiteChrome's third argument).
+    expect(siteChrome.calls).toEqual([["8779f2dc-8ffe-4ccb-a6db-1860862615ab", sub, true]]);
+    const body = /<div id="asr-page">([\s\S]*?)<script id="asr-page-data"/.exec(doc)![1]!;
+    expect(body.indexOf("data-site-header")).toBeGreaterThan(-1);
+    expect(body.indexOf("data-site-header")).toBeLessThan(body.indexOf("Your call is booked."));
+    expect(body.indexOf("data-site-footer")).toBeGreaterThan(body.indexOf("Before the call"));
+    expect(body).toContain(`href="/p/${sub}/about"`);
+    expect(body).toContain(`href="/p/${sub}" aria-current="page"`);
+    expect(body).toContain("Book now");
+    expect(body).toContain("Open Mon–Sat");
+    expect(body).toContain("Smile &lt;Dental>");
+    expect(body).not.toContain("<Dental>");
+    // The site's footer takes the place of the page's plain "© year business" line.
+    expect(body).not.toContain("©");
+    // The browser takes over with the same menu.
+    const data = JSON.parse(/<script id="asr-page-data" type="application\/json">([\s\S]*?)<\/script>/.exec(doc)![1]!);
+    expect(data.data.chrome.name).toBe("Smile <Dental>");
+    // A page in no published website: nothing added.
+    siteChrome.value = null;
+    const alone = await litePageDocument({ subAccountId: sub, page: page(text), clientDomain: true, cached: true });
+    expect(alone).not.toContain("data-site-header");
+    expect(alone).toContain("©");
+    expect(siteChrome.calls[1]![2]).toBe(false);
   });
 });

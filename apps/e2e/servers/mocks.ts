@@ -275,11 +275,22 @@ export function startMocks(port: number) {
   }
 
   /** OpenAI's streamed chat completions, scripted for the Build with AI test (see the header). */
+  const busyFailures = new Map<string, number>();
   function openAiChat(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
     if (req.method !== "POST" || path !== "/v1/chat/completions") return json(res, 200, { object: "list", data: [] });
     const body = JSON.parse(raw) as { model: string; messages: { role: string; content?: unknown }[] };
     const text = (c: unknown) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => (p as { text?: string }).text ?? "").join("") : "");
     const last = body.messages.at(-1)!;
+    // "(provider busy)" in the person's message: the first two answers (the SDK's request and its one retry) are 503s,
+    // so the builder shows the error and "Try again" goes on with the saved message.
+    if (last.role === "user" && text(last.content).includes("(provider busy)")) {
+      const key = text(last.content);
+      const failed = busyFailures.get(key) ?? 0;
+      if (failed < 2) {
+        busyFailures.set(key, failed + 1);
+        return json(res, 503, { error: { message: "The server is overloaded.", type: "server_error" } });
+      }
+    }
     const chunk = (delta: Record<string, unknown>, finish: string | null = null) => ({ id: "chatcmpl-e2e", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] });
     const out: unknown[] = [];
     if (last.role === "tool") {

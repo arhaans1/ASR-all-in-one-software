@@ -24,6 +24,14 @@ export function useRun() {
   return { busy, run };
 }
 
+/** The toast after deleting ticked pages: how many went, and which funnel steps were kept. */
+export function deletedPagesText(r: { deleted: number; skipped: string[] }): string {
+  const gone = `${r.deleted} page${r.deleted === 1 ? "" : "s"} deleted.`;
+  if (!r.skipped.length) return gone;
+  const list = r.skipped.length <= 3 ? r.skipped.map((t) => `"${t}"`).join(", ") : `${r.skipped.length} pages`;
+  return `${gone} Kept ${list}: ${r.skipped.length === 1 ? "it's a funnel step" : "they're funnel steps"} (remove ${r.skipped.length === 1 ? "it" : "them"} from the funnel first).`;
+}
+
 /** Publish: the menu, footer and look go live on every page, and pages with unpublished changes are published. */
 export function PublishSiteButton({ subAccountId, websiteId, live, pending }: { subAccountId: string; websiteId: string; live: boolean; pending: number }) {
   const { busy, run } = useRun();

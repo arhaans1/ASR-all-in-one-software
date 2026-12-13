@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import Script from "next/script";
 import { treeCss } from "@asr/core/page-tree/style";
 import { PageRenderer } from "@/components/page/page-renderer";
+import { loadSiteChrome, SiteFooter, SiteHeader } from "@/components/site-chrome";
 import { TrackerScript } from "@/components/tracker-script";
 import { onClientDomain } from "@/lib/cdn-internal";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
@@ -14,9 +15,15 @@ import type { VslWatchClient } from "./vsl-watch";
 
 type PublishedPage = NonNullable<Awaited<ReturnType<typeof getPublishedPageForVisitor>>>;
 
-/** A published page built from sections, as visitors see it: the tracker, the sections, forms, calendars and tracking code. */
+/**
+ * A published page built from sections, as visitors see it: the tracker, the sections, forms, calendars and tracking code,
+ * and, for a page of a published website, the site's header menu and footer (docs/FUNNELS.md "Websites").
+ */
 export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = null, cached = false, appAddress = false }: { subAccountId: string; page: PublishedPage; thankYou: string | null; vsl?: VslWatchClient | null; cached?: boolean; appAddress?: boolean }) {
-  const [forms, calendars, checkouts, reviews, tracking, order, images] = await Promise.all([
+  // On the client's own domain links in the site's menu are "/<slug>"; on the app's address "/p/<account>/<slug>".
+  // A cached copy is on the client's domain (/cdn/page) unless it's an app address's copy (`appAddress`, /cdn/p-page).
+  const clientDomain = !appAddress && (cached || onClientDomain(await headers(), subAccountId));
+  const [forms, calendars, checkouts, reviews, tracking, order, images, chrome] = await Promise.all([
     loadPageForms(subAccountId, page.content),
     loadPageCalendars(subAccountId, page.content, [], page.afterBooking ?? null),
     loadPageCheckouts(subAccountId, page.content),
@@ -27,12 +34,15 @@ export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = nu
       ? thankYouOrder((fn) => withService(getDatabase(), fn), thankYou, subAccountId).catch(() => null)
       : null,
     loadPageImages(page.id),
+    loadSiteChrome(page.id, subAccountId, !clientDomain),
   ]);
   return (
     <>
       <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} cached={cached} />
       {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
-      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={order} images={images} treeStyle={page.content.root ? treeCss(page.content.root) : null} />
+      {chrome ? <SiteHeader chrome={chrome} /> : null}
+      <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={order} images={images} treeStyle={page.content.root ? treeCss(page.content.root) : null} plainFooter={!chrome} />
+      {chrome ? <SiteFooter chrome={chrome} /> : null}
       {/* "#popup:<form id>" buttons and custom code sections use the forms script (docs/CUSTOM-PAGES.md). */}
       {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.root ?? page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
       {tracking.body && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.body }} />}
