@@ -25,7 +25,7 @@
  * - Anthropic's Messages API (Build with AI on a Claude key): the same script, streamed as Claude does, each answer
  *   starting with a thinking block (empty text and a signature) that must come back unchanged in later requests.
  *
- * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai|anthropic.
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai|anthropic|xai.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac, createSign, randomBytes } from "node:crypto";
@@ -491,7 +491,9 @@ export function startMocks(port: number) {
                           ? "openai"
                           : host === "api.anthropic.com"
                             ? "anthropic"
-                            : host.split(".")[0]!;
+                            : host === "api.x.ai"
+                              ? "xai"
+                              : host.split(".")[0]!;
         recorded.push({ service, method: req.method ?? "GET", path: `${path}${url.search}`, body: parse(raw), at: Date.now() });
         if (service === "razorpay") return razorpay(req, res, path, raw);
         if (service === "cashfree") return cashfree(req, res, path, raw);
@@ -505,7 +507,8 @@ export function startMocks(port: number) {
         // Web Push: accepted, except addresses ending in /gone (the device was unsubscribed).
         if (service === "fcm") return json(res, path.endsWith("/gone") ? 410 : 201, {});
         if (host === "93.184.216.34") return prospectSite(res, path);
-        if (service === "openai") return openAiChat(req, res, path, raw);
+        // Grok (xAI) speaks OpenAI's chat API.
+        if (service === "openai" || service === "xai") return openAiChat(req, res, path, raw);
         if (service === "anthropic") return anthropicChat(req, res, path, raw);
         return json(res, 400, { error: { message: `mock: ${host} isn't implemented` } });
       }
