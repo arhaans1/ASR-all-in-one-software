@@ -180,6 +180,22 @@ in). The visitor goes to the matching outcome's page (docs/FORMS.md "Scored surv
 (new, or `page_id`), syncs its forms, can add it to a funnel (`funnel_id`, `position`) and publish it, and returns the
 forms, a preview link and the live address (docs/MCP-TOOLS.md "Custom pages").
 
+### Editing in the preview
+
+The HTML page editor shows the code and the preview side by side (or either alone):
+
+- **Edit text**: click text in the preview and type over it (Enter or clicking away keeps it, Esc cancels; Shift+Enter
+  adds a line break). Only that element's part of the code changes. Bold, links and other inline formatting inside it
+  stay. Click an image to give it a new https address (its `srcset` is removed so the new picture shows).
+- **Find in code**: click anything in the preview and its code is selected on the left.
+- **Undo preview edit** steps back through these changes; the draft is saved as usual (Save draft, Ctrl+S) and every
+  save is in Version history.
+- How: the preview (only the editor's, never a published page) is a copy of the page where each element carries
+  `data-asr-src` (its place in the code, `mapHtmlSource` in `packages/core/src/html-source-map.ts`) and, when its content
+  is text, `data-asr-text`. A small script (`apps/web/src/lib/html-edit-bridge.ts`) reports clicks and typed text to the
+  editor with postMessage; the editor writes the change into the code. Text in `<head>`, scripts, styles, SVG and
+  elements without a closing tag (for example a `<p>` left open) can be found in the code but not typed over.
+
 ### The visitor's name on the next page
 
 After a form, the page it sends people to (the form's redirect, or an assessment outcome's) gets `?asr_c=…` in its

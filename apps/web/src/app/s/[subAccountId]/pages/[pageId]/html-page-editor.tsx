@@ -1,15 +1,17 @@
 "use client";
 
-import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2, FlaskConical, Copy, History } from "lucide-react";
+import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2, FlaskConical, Copy, History, MousePointerClick, Type, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Input, Label } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
 import type { FormSyncResult } from "@asr/core";
+import { applyPreviewImageEdit, applyPreviewTextEdit, mapHtmlSource } from "@asr/core/html-source-map";
+import { withEditBridge } from "@/lib/html-edit-bridge";
 import { deletePageAction, duplicatePageAction, publishPageAction, saveHtmlPageAction, updatePageDetailsAction } from "../actions";
 
 /** Website pages: the HTML on the left, a sandboxed preview on the right; publish when it's ready. */
@@ -39,6 +41,13 @@ export function HtmlPageEditor({
   const [details, setDetails] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [forms, setForms] = useState<FormSyncResult[] | null>(null);
+  // Click-to-edit (docs/CUSTOM-PAGES.md "Editing in the preview").
+  const [view, setView] = useState<"split" | "code" | "preview">("split");
+  const [mode, setMode] = useState<"off" | "select" | "text">("off");
+  const [undo, setUndo] = useState<string[]>([]);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const code = useRef<HTMLTextAreaElement>(null);
+  const scrollY = useRef(0);
   const [saving, startSave] = useTransition();
   const [publishing, startPublish] = useTransition();
   const latest = useRef(html);
@@ -59,6 +68,74 @@ export function HtmlPageEditor({
     const t = setTimeout(() => setPreview(html), 600);
     return () => clearTimeout(t);
   }, [html]);
+
+  // The preview shows the page with each element's place in the code; the script reports clicks and typed text.
+  const mapped = useMemo(() => {
+    const { annotated, spans } = mapHtmlSource(preview);
+    return { source: preview, spans, doc: withEditBridge(annotated, scrollY.current).replace(/\{\{\s*form_action\s*\}\}/g, formAction) };
+  }, [preview, formAction]);
+  const mappedRef = useRef(mapped);
+  mappedRef.current = mapped;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+
+  const showInCode = useCallback((start: number, end: number) => {
+    setView((v) => (v === "preview" ? "split" : v));
+    requestAnimationFrame(() => {
+      const el = code.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(start, end);
+      const line = el.value.slice(0, start).split("\n").length - 1;
+      const lh = parseFloat(getComputedStyle(el).lineHeight) || 18;
+      el.scrollTop = Math.max(0, line * lh - el.clientHeight / 3);
+    });
+  }, []);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const d = (e.data ?? {}) as { source?: string; type?: string; id?: number; y?: number; text?: string | null; html?: string | null; src?: string };
+      if (d.source !== "asr-html-edit") return;
+      const m = mappedRef.current;
+      if (d.type === "ready") {
+        frame.current.contentWindow?.postMessage({ source: "asr-html-edit-parent", type: "mode", mode: modeRef.current }, "*");
+      } else if (d.type === "scroll" && typeof d.y === "number") {
+        scrollY.current = d.y;
+      } else if (d.type === "pick" && typeof d.id === "number") {
+        const span = m.spans[d.id];
+        if (span && latest.current === m.source) showInCode(span.start, span.end);
+      } else if ((d.type === "text" || d.type === "image") && typeof d.id === "number") {
+        if (latest.current !== m.source) return void toast.error("The code changed while you were editing. Try again in a moment.");
+        let next: string | null = null;
+        if (d.type === "text") next = applyPreviewTextEdit(m.source, m.spans, d.id, { text: d.text, html: d.html });
+        else {
+          const url = window.prompt("New image address (https://…). Upload pictures in Media and copy their link.", d.src ?? "");
+          if (url === null) return;
+          next = applyPreviewImageEdit(m.source, m.spans, d.id, url);
+          if (next === null) return void toast.error("Use an https:// image address.");
+        }
+        if (next === null || next === m.source) return;
+        setUndo((u) => [...u.slice(-49), m.source]);
+        setHtml(next);
+        setPreview(next);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [showInCode]);
+
+  useEffect(() => {
+    frame.current?.contentWindow?.postMessage({ source: "asr-html-edit-parent", type: "mode", mode }, "*");
+  }, [mode]);
+
+  const undoEdit = () => {
+    const prev = undo[undo.length - 1];
+    if (prev === undefined) return;
+    setUndo((u) => u.slice(0, -1));
+    setHtml(prev);
+    setPreview(prev);
+  };
 
   useEffect(() => {
     const onLeave = (e: BeforeUnloadEvent) => {
@@ -149,9 +226,41 @@ export function HtmlPageEditor({
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="space-y-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg border border-line p-0.5" role="group" aria-label="Layout">
+          {(["split", "code", "preview"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setView(v)}
+              aria-pressed={view === v}
+              className={`rounded-md px-2.5 py-1 text-xs ${view === v ? "bg-brand/10 font-medium text-ink" : "text-muted hover:text-ink"}`}
+            >
+              {v === "split" ? "Code and preview" : v === "code" ? "Code" : "Preview"}
+            </button>
+          ))}
+        </div>
+        {view !== "code" ? (
+          <>
+            <Button size="sm" variant={mode === "text" ? "primary" : "secondary"} aria-pressed={mode === "text"} onClick={() => setMode((m) => (m === "text" ? "off" : "text"))} title="Click text in the preview to type over it; click an image to change it">
+              <Type /> Edit text
+            </Button>
+            <Button size="sm" variant={mode === "select" ? "primary" : "secondary"} aria-pressed={mode === "select"} onClick={() => setMode((m) => (m === "select" ? "off" : "select"))} title="Click something in the preview to find it in the code">
+              <MousePointerClick /> Find in code
+            </Button>
+          </>
+        ) : null}
+        {undo.length ? (
+          <Button size="sm" variant="ghost" onClick={undoEdit}>
+            <Undo2 /> Undo preview edit
+          </Button>
+        ) : null}
+        {mode === "text" ? <span className="text-xs text-muted">Enter keeps it, Esc cancels. Links and forms are paused.</span> : null}
+      </div>
+      <div className={`grid gap-4 ${view === "split" ? "lg:grid-cols-2" : ""}`}>
+        <div className={`space-y-2 ${view === "preview" ? "hidden" : ""}`}>
           <textarea
+            ref={code}
             value={html}
             onChange={(e) => setHtml(e.target.value)}
             onKeyDown={(e) => {
@@ -172,10 +281,11 @@ export function HtmlPageEditor({
           {forms ? <FieldsDetected subAccountId={subAccountId} forms={forms} /> : null}
         </div>
         <iframe
+          ref={frame}
           title="Preview"
           sandbox={SITE_IFRAME_SANDBOX}
-          srcDoc={preview.replace(/\{\{\s*form_action\s*\}\}/g, formAction)}
-          className="h-[70vh] w-full rounded-xl border border-line bg-white"
+          srcDoc={mapped.doc}
+          className={`h-[70vh] w-full rounded-xl border border-line bg-white ${view === "code" ? "hidden" : ""}`}
         />
       </div>
 
