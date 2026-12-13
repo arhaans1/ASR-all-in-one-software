@@ -52,6 +52,22 @@ time are in the client account's time zone.
   fires, the event goes to the connected Google / Outlook calendar (with a Meet or Zoom link when the calendar makes
   one), and the contact gets a note.
 
+### Repeat bookings
+
+**Repeat** in the Book appointment dialog books the same time again every week, 2 weeks, 4 weeks or month,
+2 to 12 bookings in all (`repeat` in `bookAppointmentForContact`; `repeatStarts` works out the times in the
+calendar's time zone, so the local time stays the same across daylight saving changes, and a 31st falls on the
+month's last day).
+
+- All or nothing: the bookings are written in one transaction, so if one clashes nothing is booked, and the error
+  names which one ("Booking 3 of 6 (…) clashes with another booking on this calendar. Nothing was booked.").
+- One confirmation, for the first booking (the others are marked as confirmed); each booking gets its reminders,
+  its Google / Outlook event and its meeting link. One contact note lists every time.
+- The "Appointment booked" automation starts once for the series: the later inserts find the contact's run
+  already active (`app.enroll_contact`'s `ON CONFLICT ... DO NOTHING`).
+- Each booking is its own appointment afterwards: moved, cancelled or marked on its own.
+- MCP: `book_appointment_for_contact` takes `repeat_every` and `repeat_times`.
+
 ## Group bookings
 
 A one-person calendar can take several bookings at the same time, for a class, group session or workshop.
