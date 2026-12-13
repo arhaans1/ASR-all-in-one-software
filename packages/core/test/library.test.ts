@@ -270,6 +270,9 @@ describe("Library: folders and files", () => {
     expect(await names("1600x900.png")).toEqual(["course-banner-1600x900.png"]);
     expect(await names("banner video")).toEqual([]);
     expect(await names("100%")).toEqual([]);
+    // "_" is a separator, never a wildcard: "lesso_" doesn't match "lesson".
+    expect(await names("lesso_")).toEqual([]);
+    expect(await names("lesson_video")).toEqual(["sample-lesson-video.mp4"]);
     expect(await names("  ")).toEqual([]);
   });
 
