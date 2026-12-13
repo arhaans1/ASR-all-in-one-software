@@ -682,6 +682,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       save_answers: z.boolean().optional().describe("Save each question's answer in its own contact custom field (on for new forms)"),
       save_first_step: z.boolean().optional().describe("Multi-step: save the lead as soon as the first step is done"),
       validate_leads: z.boolean().optional().describe("Reject fake emails and junk phone numbers (default on)"),
+      contact_link: z.boolean().optional().describe("Pass the person on to the next page of this account (a signed asr_c link) so it can show their first name and book them without asking again (docs/CUSTOM-PAGES.md). On for forms made from a custom page's HTML; default off"),
       phone_country: z.string().length(2).nullable().optional().describe("Country phone fields start on, two letters (e.g. IN for +91). null: the client account's country (from its time zone), else the visitor's"),
       primary_color: z.string().max(20).optional().describe("Button colour, e.g. #4f46e5"),
       theme: themeArg,
@@ -735,6 +736,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       saveAnswers: s.save_answers,
       saveFirstStep: s.save_first_step,
       validateLeads: s.validate_leads,
+      contactLink: s.contact_link,
       phoneCountry: s.phone_country === undefined ? undefined : s.phone_country ? s.phone_country.toUpperCase() : null,
       primaryColor: s.primary_color,
       theme: toTheme(s.theme),
@@ -799,6 +801,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       save_answers: f.settings.saveAnswers,
       save_first_step: f.settings.saveFirstStep,
       validate_leads: f.settings.validateLeads,
+      contact_link: f.settings.contactLink,
       phone_country: f.settings.phoneCountry,
       primary_color: f.settings.primaryColor,
       theme: (({ matchPage, inputBg, inputBorder, inputText, buttonBg, buttonText, buttonBorder, buttonShadow, ...rest }) => ({
