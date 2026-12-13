@@ -1,4 +1,4 @@
-import { isPlatformOwner, listAllAgencies, ownerAgencySubAccounts } from "@asr/core";
+import { isPlatformOwner, listAllAgencies, ownerAgencySubAccounts, platformAgencyId } from "@asr/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -7,7 +7,7 @@ import { Badge, EmptyState, formatDate, PageHeader, table } from "@/components/u
 import { buttonClass } from "@/components/ui/button";
 import { asSuperAdmin } from "@/lib/session";
 import { Building2 } from "lucide-react";
-import { ownerOpenAction } from "../../actions";
+import { ownerOpenAction, setPlatformAgencyAction } from "../../actions";
 
 export const metadata = { title: "Agency · Super admin" };
 
@@ -17,10 +17,10 @@ export default async function AdminAgencyPage({ params }: { params: Promise<{ ag
   const data = await asSuperAdmin(async (tx) => {
     if (!(await isPlatformOwner(tx))) return null;
     const agency = (await listAllAgencies(tx)).find((a) => a.id === agencyId);
-    return agency ? { agency, subs: await ownerAgencySubAccounts(tx, agencyId) } : null;
+    return agency ? { agency, subs: await ownerAgencySubAccounts(tx, agencyId), isPlatform: (await platformAgencyId(tx)) === agencyId } : null;
   });
   if (!data) notFound();
-  const { agency, subs } = data;
+  const { agency, subs, isPlatform } = data;
 
   return (
     <AppShell sections="home" current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
@@ -32,12 +32,20 @@ export default async function AdminAgencyPage({ params }: { params: Promise<{ ag
             <Link href="/admin" className={buttonClass("secondary")}>
               All agencies
             </Link>
+            <ActionForm action={setPlatformAgencyAction.bind(null, agencyId, !isPlatform)}>
+              <SubmitButton variant="secondary">{isPlatform ? "Unmark as platform agency" : "Mark as platform agency"}</SubmitButton>
+            </ActionForm>
             <ActionForm action={ownerOpenAction.bind(null, agencyId)}>
               <SubmitButton>Open the agency</SubmitButton>
             </ActionForm>
           </div>
         }
       />
+      {isPlatform ? (
+        <p className="mb-4 text-sm text-muted">
+          <Badge tone="brand">Platform agency</Badge> This is ASR Media Pro's own agency: its sign-in emails always use ASR Media Pro's name and logo, from noreply@asrmediapro.com, even if it has its own app domain.
+        </p>
+      ) : null}
       {subs.length === 0 ? (
         <EmptyState icon={Building2} title="No client accounts yet">
           This agency hasn't added a client account.

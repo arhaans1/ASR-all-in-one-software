@@ -70,8 +70,8 @@ describe("agency white-label app domain", () => {
     expect((await branding(agencyId)).appDomain).toBe("app.brightagency.com");
   });
 
-  it("the sign-in page finds the agency's brand by hostname; links use the domain once it's live", async () => {
-    expect(await anon((tx) => resolveAppDomain(tx, "App.BrightAgency.com:443"))).toEqual({ agencyId, name: "Bright Agency", logoUrl: null, primaryColor: "#0f766e" });
+  it("the sign-in page finds the agency's brand by hostname once it's live; links use the domain then too", async () => {
+    expect(await anon((tx) => resolveAppDomain(tx, "App.BrightAgency.com:443"))).toBeNull(); // still pending
     expect(await anon((tx) => resolveAppDomain(tx, "unknown.example.com"))).toBeNull();
     expect(agencyAppOrigin(await branding(agencyId))).toBeNull(); // still pending
 
@@ -85,6 +85,7 @@ describe("agency white-label app domain", () => {
     expect(agencyAppOrigin(await branding(agencyId))).toBeNull();
     await as(owner, (tx) => setAgencyAppDomainStatus(tx, agencyId, "app.brightagency.com", { status: "active", detail: null, records: [] }));
     expect(agencyAppOrigin(await branding(agencyId))).toBe("https://app.brightagency.com");
+    expect(await anon((tx) => resolveAppDomain(tx, "App.BrightAgency.com:443"))).toEqual({ agencyId, name: "Bright Agency", logoUrl: null, primaryColor: "#0f766e" });
   });
 
   it("removing it frees the hostname", async () => {
