@@ -22,6 +22,8 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER guidelines_changed BEFORE INSERT OR UPDATE ON public.portal_settings
   FOR EACH ROW EXECUTE FUNCTION app.portal_guidelines_changed();--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.portal_guidelines_changed() FROM public, anon, authenticated;
+--> statement-breakpoint
 
 -- Who accepted the guidelines, and when, is kept in the activity log.
 CREATE TRIGGER audit_guidelines AFTER UPDATE OF guidelines_accepted_at ON public.member_profiles
