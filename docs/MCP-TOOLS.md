@@ -815,6 +815,13 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `set_contact_messages_blocked` | Blocks (`blocked: true`) or unblocks a contact's messages: new WhatsApp, email, chat, Facebook and Instagram messages from them are dropped (docs/CONVERSATIONS.md "Blocking a contact"). Returns `changed` (false when it already was). Needs "Send messages"; team members' contacts can't be blocked. |
 | `list_blocked_contacts` | The account's blocked contacts with when and by whom. `get_contact` and `get_conversation` show `messagesBlockedAt`. |
 
+## Deleting messages and conversations
+
+| Tool | What it does |
+|---|---|
+| `delete_message` | Deletes one message or note from a conversation, in this app only (never from the original email, WhatsApp, Facebook or Instagram). Returns `ok`; an unknown or already-deleted id is an error. Needs "Send messages". |
+| `delete_conversations` | Deletes up to 200 conversations with all their messages and notes, in this app only; the contacts stay. Returns `deleted`, how many were deleted (ones outside your scope or another account are skipped). Needs "Send messages". |
+
 ## More deletes and pins
 
 | Tool | What it does |

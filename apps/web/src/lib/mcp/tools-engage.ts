@@ -1,5 +1,7 @@
 import "server-only";
 import {
+  deleteConversationMessage,
+  deleteConversations,
   listMessageBlockedContacts,
   setContactMessagesBlocked,
   addFormToFunnel,
@@ -238,6 +240,31 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as((tx) => listMessageBlockedContacts(tx, a.scope.subAccountId));
     },
     { readOnly: true },
+  );
+
+  tool(
+    "delete_message",
+    "Delete one message or internal note from a conversation, in the app only: it is NOT deleted from the original email, WhatsApp, Facebook or Instagram. Logged in the activity log. Needs \"Send messages\". Only when the user clearly asks.",
+    { ...subArg, message_id: z.uuid() },
+    async ({ sub_account_id, message_id }) => {
+      await ctx.account(sub_account_id);
+      const deleted = await ctx.as((tx) => deleteConversationMessage(tx, message_id));
+      if (!deleted) throw new UserFacingError("No message with that id.");
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "delete_conversations",
+    "Delete conversations (up to 200) with all their messages, in the app only: nothing is deleted from email, WhatsApp, Facebook or Instagram. The contacts and their other history stay; a new message from them starts a new conversation. Logged in the activity log. Needs \"Send messages\". Only when the user clearly asks.",
+    { ...subArg, conversation_ids: z.array(z.uuid()).min(1).max(200) },
+    async ({ sub_account_id, conversation_ids }) => {
+      const a = await ctx.account(sub_account_id);
+      const deleted = await ctx.as((tx) => deleteConversations(tx, a.scope.subAccountId, conversation_ids));
+      return { deleted };
+    },
+    { destructive: true },
   );
 
   tool("cancel_scheduled_message", "Cancel a message scheduled to send later (yours, or anyone's if you're an admin). Get its id from get_conversation (status \"scheduled\").", { ...subArg, message_id: z.uuid() }, async ({ sub_account_id, message_id }) => {

@@ -21,6 +21,8 @@ const ENTITY_LABEL: Record<string, string> = {
   sub_account_members: "team member",
   contacts: "contact",
   contact_notes: "note",
+  messages: "message",
+  conversations: "conversation",
   contact_tasks: "task",
   pipelines: "pipeline",
   pipeline_stages: "pipeline stage",
@@ -163,7 +165,10 @@ export async function listAuditLog(
       entityId: r.entityId,
       subAccountId: r.subAccountId,
       subAccountName: r.subAccountName,
-      label: r.contactName ?? r.contactEmail ?? r.dealTitle ?? r.pipelineName ?? r.fieldLabel ?? r.valueName ?? r.targetName ?? null,
+      label:
+        r.contactName ?? r.contactEmail ?? r.dealTitle ?? r.pipelineName ?? r.fieldLabel ?? r.valueName ?? r.targetName ??
+        // Deleted messages and conversations carry their own (app.delete_conversation_message / app.delete_conversations).
+        (typeof (r.metadata as { label?: unknown }).label === "string" ? (r.metadata as { label: string }).label : null),
       changed,
       summary: r.grantKind === "owner_visit" ? ownerVisitSummary(r.action, r.subAccountId, changed) : `${VERB[r.action] ?? r.action} ${entity}`,
     };

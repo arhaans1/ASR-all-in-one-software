@@ -6696,3 +6696,26 @@ describe("blocking a contact's messages (app.set_contact_messages_blocked)", () 
     expect(row!.at).toBeNull();
   });
 });
+
+describe("deleting messages and conversations (app.delete_conversation_message, app.delete_conversations)", () => {
+  it("only people with \"Send messages\" in scope; another agency, anon and the service can't; a plain table delete needs it too", async () => {
+    const { conversations, messages } = await import("../src/schema");
+    const [c] = await t.admin.select({ id: contacts.id }).from(contacts).where(eq(contacts.subAccountId, ids.subA1)).limit(1);
+    const [conv] = await t.admin.insert(conversations).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, contactId: c!.id }).onConflictDoNothing().returning({ id: conversations.id });
+    const convId = conv?.id ?? (await t.admin.select({ id: conversations.id }).from(conversations).where(eq(conversations.contactId, c!.id)))[0]!.id;
+    const [m] = await t.admin.insert(messages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, conversationId: convId, direction: "note", channel: "note", body: "keep", status: "sent", sentBy: ids.ownerA }).returning({ id: messages.id });
+    const delMsg = sql`select app.delete_conversation_message(${m!.id}::uuid)`;
+    const delConv = sql`select app.delete_conversations(${ids.subA1}::uuid, array[${convId}::uuid])`;
+    for (const uid of [ids.ownerB, ids.clientUser]) {
+      expect(await pgError(as(uid, (tx) => tx.execute(delMsg)))).toBe("42501");
+      expect(await pgError(as(uid, (tx) => tx.execute(delConv)))).toBe("42501");
+      await as(uid, (tx) => tx.delete(conversations).where(eq(conversations.id, convId)));
+    }
+    for (const run of [(q: ReturnType<typeof sql>) => withAnon(t.admin, (tx) => tx.execute(q)), (q: ReturnType<typeof sql>) => withService(t.admin, (tx) => tx.execute(q))]) {
+      expect(await pgError(run(delMsg))).toBe("42501");
+      expect(await pgError(run(delConv))).toBe("42501");
+    }
+    expect((await t.admin.select().from(messages).where(eq(messages.id, m!.id))).length).toBe(1);
+    expect((await t.admin.select().from(conversations).where(eq(conversations.id, convId))).length).toBe(1);
+  });
+});
