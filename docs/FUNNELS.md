@@ -833,6 +833,11 @@ Two pop-ups never open by themselves at once, and one never opens by itself agai
 (remembered per pop-up: `asr_popup_<id>`, and for the main one `asr_popup_<form id>` as before). The forms of all
 pop-ups load with the page (`loadPageForms`).
 
+In the editor's **Pop-ups** panel each form pop-up shows its form's **last 30 days** (people who saw it, submissions and
+the rate; `popupFormNumbers` in `page-embeds.ts`, from form analytics in docs/FORMS.md) and links to **Edit form** and
+**Form analytics** (both open in a new tab). A pop-up's form only loads when the pop-up opens, so "saw it" means it was
+opened. The numbers are the form's wherever it shows, so give each pop-up its own form to compare them.
+
 ## Create in place
 
 Forms, calendars and order forms can be made from the page builder without leaving it (the drawers in

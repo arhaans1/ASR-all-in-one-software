@@ -111,7 +111,9 @@ instead. `lessons_in_order: true` opens each lesson once the ones before it are 
 `images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
 adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it. `free_preview: true` lets
 signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview"). `thumbnail_url` is the lesson's optional
-thumbnail in the portal's lesson list (docs/COURSES.md "Lesson thumbnails"); `""` removes it.
+thumbnail in the portal's lesson list (docs/COURSES.md "Lesson thumbnails"; for a YouTube video,
+`https://img.youtube.com/vi/<id>/hqdefault.jpg` is the video's own image); `""` removes it. A module's `thumbnail_url` is
+its header image in the portal (docs/COURSES.md "Module images").
 
 Channels are matched by name (missing ones added, `team_only` updated). `course_id` makes the community that
 course's group (null unlinks). To sell access, link a product with `set_product_access` (Products below).
@@ -906,7 +908,7 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 |---|---|
 | `create_form_from_spec` | Creates a form from fields by kind and label (`full_name`, `email`, `phone` as WhatsApp, questions, hidden link fields such as `utm_campaign`), button text, tags and `submit_action` (`next_step`, the default on a funnel page, which adds the form to the funnel so it follows the steps; `message`; or `redirect`). With `embed` (`inline`, `popup`, `cta`) it also puts it on `page_id`. Returns `form_id`, where it sends people, input names and the editor link. |
 | `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`; on a page tree a button element is `{section_id: <node id>, path: "href"}`, and `"all"` includes every button element). Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent. |
-| `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. Read-only. |
+| `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. With `with_numbers` (and `days`, 1 to 90, default 30) each form pop-up also gets `numbers`: `views`, `visitors` (people who saw it) and `submissions`, the form's numbers wherever it shows. Read-only. |
 | `set_page_popups` | Replaces all of a page's pop-ups (up to 10; keep ids to keep them). A pop-up without a form shows a message (heading, text, image and a button). |
 | `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
 | `embed_calendar` | Puts a calendar on a page (a booking section). On a funnel page a booking goes on to the next step. |

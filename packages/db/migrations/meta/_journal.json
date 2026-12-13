@@ -3981,7 +3981,21 @@
     {
       "idx": 568,
       "version": "7",
-      "when": 1797171805900,
+      "when": 1797171869274,
+      "tag": "0947_module_thumbnails",
+      "breakpoints": true
+    },
+    {
+      "idx": 569,
+      "version": "7",
+      "when": 1797171869275,
+      "tag": "0948_module_thumbnails_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 570,
+      "version": "7",
+      "when": 1797171869400,
       "tag": "0952_default_websites",
       "breakpoints": true
     }

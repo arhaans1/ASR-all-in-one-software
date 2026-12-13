@@ -225,6 +225,23 @@ from Library**. The portal's lesson list shows it beside the lesson (`app.studen
 `thumbnail_url`, 0943); lessons without one look as before. Duplicating a lesson or a course copies it. MCP: a lesson's
 `thumbnail_url` in `create_course` / `update_course` (`""` removes it); `get_course` returns `thumbnailUrl`.
 
+**Use the video's thumbnail** (next to Upload and Add from Library, once the lesson's video link is YouTube or Vimeo) fills
+the thumbnail from the video itself. YouTube's image (`https://img.youtube.com/vi/<id>/hqdefault.jpg`) is built in the
+browser (`youtubeThumbnail` in `@asr/core/course-video`); Vimeo's comes from Vimeo's public oEmbed on the server
+(`videoThumbnailAction` → `vimeoThumbnail`: 5-second timeout, no redirects, only an `https://i.vimeocdn.com/` image is
+accepted). The link is only put in the field: nothing is saved until **Save lesson**. Other video hosts show no button.
+For MCP, pass YouTube's image address as `thumbnail_url`.
+
+## Module images
+
+A module can have an optional image too (`course_modules.thumbnail_url`, 0947, the same https and length check). In the
+course editor each module row has an image button (**Image for [module]**) that opens a small dialog with **Image link**,
+**Upload** (Library "LMS banners" folder), **Add from Library**, **Save image** and **Remove image**; the row shows a small
+copy once set. In the portal the image is the module's header, between the module's title and its lessons
+(`app.student_course` returns each module's `thumbnail_url`, 0948). Duplicating a course copies it. MCP: a module's
+`thumbnail_url` in `create_course` / `update_course` (`""` removes it); `get_course` returns it as `thumbnailUrl`.
+1280×720 (16:9) works best for both.
+
 The course cover image field has the same **Upload** button (`MediaUrlInput upload="lms_banners"`).
 
 ## Build with AI

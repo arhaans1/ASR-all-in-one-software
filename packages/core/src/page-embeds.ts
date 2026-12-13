@@ -1,5 +1,5 @@
 import { funnels, funnelSteps, pages, type UserTx } from "@asr/db";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createCalendar, getCalendar, listCalendars, updateCalendar } from "./calendars";
@@ -286,6 +286,38 @@ export function wirePageButtons(content: PageContent, targets: ButtonTargets, hr
 export async function listPagePopups(tx: UserTx, subAccountId: string, pageId: string) {
   const page = await sectionPage(tx, subAccountId, pageId);
   return pagePopups(page.content).map((p) => ({ ...p, href: popupHref(p.id) }));
+}
+
+/** How a pop-up's form did over the last `days` days (docs/FUNNELS.md "Pop-ups"): the form's numbers everywhere it shows. */
+export type PopupFormNumbers = { views: number; visitors: number; submissions: number };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Times shown, people who saw it and submissions for each form, over the last `days` days in the account's time zone,
+ * in one query (the Pop-ups panel and list_page_popups). Views come from the forms' beacon (a pop-up's form only loads
+ * once it opens, so a view is an opening); submissions are the real ones. Read as the signed-in person (RLS: without the
+ * Funnels module everything is zero). Ids that aren't uuids are left out.
+ */
+export async function popupFormNumbers(tx: UserTx, subAccountId: string, formIds: string[], days = 30): Promise<Record<string, PopupFormNumbers>> {
+  const ids = [...new Set(formIds.filter((id) => UUID_RE.test(id)).map((id) => id.toLowerCase()))].slice(0, 20);
+  if (!ids.length) return {};
+  const span = Math.min(365, Math.max(1, Math.round(days)));
+  const tz = sql`coalesce((select nullif(timezone, '') from public.sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
+  const rows = await tx.execute<{ form_id: string; views: unknown; visitors: unknown; submissions: unknown }>(sql`
+    with w as materialized (
+      select ((now() at time zone ${tz})::date - (${span}::int - 1)) as first_day,
+        ((((now() at time zone ${tz})::date - (${span}::int - 1))::timestamp) at time zone ${tz}) as since),
+    ids as (select unnest(array[${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}]) as form_id)
+    select ids.form_id::text as form_id,
+      (select coalesce(sum(x.views), 0) from public.form_visits x
+        where x.sub_account_id = ${subAccountId} and x.form_id = ids.form_id and x.day >= (select first_day from w)) as views,
+      (select count(distinct x.visitor_id) from public.form_visits x
+        where x.sub_account_id = ${subAccountId} and x.form_id = ids.form_id and x.day >= (select first_day from w)) as visitors,
+      (select count(*) from public.form_submissions x
+        where x.sub_account_id = ${subAccountId} and x.form_id = ids.form_id and x.created_at >= (select since from w)) as submissions
+    from ids`);
+  return Object.fromEntries(rows.map((r) => [r.form_id, { views: Number(r.views ?? 0), visitors: Number(r.visitors ?? 0), submissions: Number(r.submissions ?? 0) }]));
 }
 
 /** Replaces all of a page's pop-ups (ids kept; new ones get one). Checks each form is the account's. */
