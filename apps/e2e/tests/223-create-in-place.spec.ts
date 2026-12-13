@@ -111,4 +111,13 @@ test("pages: a calendar and a ₹9 product made from their sections' settings", 
   const sections = row!.s as { type: string; productId?: string }[];
   expect(sections.map((s) => s.type)).toEqual(["booking", "checkout"]);
   expect(sections[1]!.productId).toBe(product.id);
+
+  // With one chosen, a link opens it: the calendar to edit, the product's checkout.
+  await expect(section("Book a time").getByText("Discovery call")).toBeVisible({ timeout: 20_000 });
+  if (await page.getByRole("dialog", { name: /settings/ }).isVisible()) await page.keyboard.press("Escape");
+  await section("Book a time").getByRole("button", { name: "Links, images & items" }).click();
+  await expect(page.getByRole("dialog", { name: /settings/ }).getByRole("link", { name: "Edit calendar" })).toHaveAttribute("href", `/s/${subAccountId}/calendars/${calendar.id}`);
+  await page.keyboard.press("Escape");
+  await section("Get instant access").getByRole("button", { name: "Links, images & items" }).click();
+  await expect(page.getByRole("dialog", { name: /settings/ }).getByRole("link", { name: "See checkout" })).toHaveAttribute("href", `/pay/${product.id}`);
 });

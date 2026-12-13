@@ -334,7 +334,7 @@ function scoringFromHtml(current: FormSettings, fields: FormField[], d: Detected
         }
       }
     } catch {
-      warnings.push('data-asr-outcomes isn\'t a list like [{"label":"Hot","min":8,"max":100,"redirect_url":"/book","tags":["hot"]}], so the outcomes weren\'t changed.');
+      warnings.push('data-asr-outcomes isn\'t a list like [{"label":"Hot","min":8,"max":100,"redirect_url":"https://…/book","tags":["hot"]}], so the outcomes weren\'t changed.');
     }
   }
   if (!Object.keys(points).length && !outcomes) return null;

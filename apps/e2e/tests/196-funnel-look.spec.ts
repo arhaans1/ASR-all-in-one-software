@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
-// docs/FUNNELS.md "Funnel look": the Overview card sets the colour, style and fonts on every section page at once.
+// docs/FUNNELS.md "Funnel look": the Settings tab's card sets the colour, style and fonts on every section page at once.
 test("funnel look: Apply to all pages sets the colour, style and fonts on every page", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Look");
   await page.goto(`/s/${subAccountId}/funnels`);
@@ -12,6 +12,7 @@ test("funnel look: Apply to all pages sets the colour, style and fonts on every 
   await page.waitForURL(/funnels\/[0-9a-f-]{36}/);
   const funnelId = /funnels\/([0-9a-f-]{36})/.exec(page.url())![1]!;
 
+  await page.getByRole("navigation", { name: "Funnel sections" }).getByRole("link", { name: "Settings" }).click();
   await expect(page.getByText("Funnel look", { exact: true })).toBeVisible();
   await page.locator("#look-color").fill("#aa3366");
   await page.locator("#look-style").selectOption("dark");
