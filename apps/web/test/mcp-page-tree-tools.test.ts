@@ -101,6 +101,22 @@ describe("MCP page tree tools", () => {
     expect(page!.content.sections.map((s) => s.id)).toEqual(["hero1"]);
   });
 
+  it("saves a part as a template and inserts copies of it", async () => {
+    const call = setup(owner);
+    const section = await call("insert_node", { page_id: pageId, element: "section" });
+    await call("insert_node", { page_id: pageId, parent_id: (section.inside as { id: string; type: string }[]).find((x) => x.type === "column")!.id, element: "headline", props: { text: "Saved headline" } });
+    const saved = await call("save_section_template", { page_id: pageId, node_id: section.nodeId, name: "Headline section" });
+    expect(saved.type).toBe("section");
+    const list = (await call("list_section_templates", {})) as unknown as { id: string; name: string; outline: { text?: string }[] }[];
+    const found = list.find((x) => x.id === saved.templateId)!;
+    expect(found.outline.some((l) => l.text === "Saved headline")).toBe(true);
+    const copy = await call("insert_node", { page_id: pageId, template_id: saved.templateId, index: 0 });
+    expect(copy.nodeId).not.toBe(section.nodeId);
+    const tree = await call("get_page_tree", { page_id: pageId, outline: true });
+    expect((tree.outline as { text?: string }[]).filter((l) => l.text === "Saved headline")).toHaveLength(2);
+    await expect(call("insert_node", { page_id: pageId, template_id: saved.templateId, element: "button" })).rejects.toThrow(/one of/);
+  });
+
   it("explains bad changes, and needs the funnels module and access to the page", async () => {
     const call = setup(owner);
     await expect(call("insert_node", { page_id: pageId, parent_id: "nope", element: "button" })).rejects.toThrow(/no node "nope"/);

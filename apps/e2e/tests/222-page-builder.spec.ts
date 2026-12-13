@@ -175,4 +175,30 @@ test("page builder: an existing section page opens unchanged, edits inline and k
     const c = await storedRoot(pageId);
     return c.root?.map((n) => n.type).join() === "text,section,cta";
   }, "the headline added in a section between them");
+
+  // Saved sections: the call-to-action as a template (copied), the text block made global (linked).
+  await page.getByRole("button", { name: "Layers" }).click();
+  await page.locator('[data-layer-id="c1"]').click();
+  await page.getByRole("tab", { name: "advanced" }).click();
+  await page.locator('[id$="-saved-name"]').fill("Call us block");
+  await page.getByRole("button", { name: "Save as template" }).click();
+  await eventually(async () => {
+    const rows = await db<{ kind: string }[]>`select kind from global_sections where sub_account_id = ${subAccountId} and name = 'Call us block'`;
+    return rows.length === 1 && rows[0]!.kind === "template";
+  }, "the template saved");
+  await page.getByRole("button", { name: "Saved" }).click();
+  await page.getByRole("button", { name: /Call us block/ }).click();
+  await eventually(async () => (await storedRoot(pageId)).root?.filter((n) => n.type === "cta").length === 2, "a copy of the template added");
+
+  await page.getByRole("button", { name: "Layers" }).click();
+  await page.locator('[data-layer-id="t1"]').click();
+  await page.getByRole("tab", { name: "advanced" }).click();
+  await page.locator('[id$="-saved-name"]').fill("Welcome text");
+  await page.getByRole("button", { name: "Make global" }).click();
+  await expect(page.getByText("This is a global section")).toBeVisible();
+  await eventually(async () => {
+    const [g] = await db<{ id: string; kind: string }[]>`select id, kind from global_sections where sub_account_id = ${subAccountId} and name = 'Welcome text'`;
+    const t1 = (await storedRoot(pageId)).root?.find((n) => n.id === "t1") as (Node & { globalId?: string }) | undefined;
+    return g?.kind === "global" && t1?.globalId === g.id;
+  }, "the text block linked to its new global section");
 });

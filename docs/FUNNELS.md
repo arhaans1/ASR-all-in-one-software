@@ -1107,6 +1107,16 @@ for one visit, and both editors link to each other. A page is saved as content v
   Ctrl/Cmd+C / V copy and paste (also between pages: the copy is kept in the browser), Esc selects the part around it,
   Ctrl/Cmd+S saves.
 
+### Saved sections
+
+Saved parts of pages live in `global_sections`, with `kind`: `global` (a global section, above: every page holds a
+linked copy that changes with it) or `template` (a saved section: any page-tree node, from a whole section down to a
+row, column, element or block, kept under a name and copied onto pages with new ids; copies are the page's own, so
+nothing syncs). In the builder, a part's Advanced tab has **Save as template** and, for ready-made blocks, **Make
+global** (a global block shows **Detach** instead); the Saved panel lists both kinds, to drag onto the page or click to
+add. Templates are checked like a page's tree when saved and when read, and lose links to global sections. MCP:
+`save_section_template`, `list_section_templates`, `insert_node` with `template_id` (`packages/core/src/global-sections.ts`).
+
 ## Speed (edge cache)
 
 Live pages on clients' domains come from Vercel's edge cache, so a visit doesn't start a function or touch the database.
