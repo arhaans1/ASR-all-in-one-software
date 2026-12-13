@@ -89,7 +89,7 @@ Admin-only, with the Courses or Community module (the same as the course builder
 | `enroll_student` | Also emails the student a 7-day sign-in link to the portal unless `send_invite` is false; returns `invite` (status and reason, as for `add_community_member`). |
 | `create_community` | `name`, `description`, `cover_image_url` (the banner across the top in the member portal; https, e.g. from `upload_media` or `pick_library_media`; `""` removes it), `status`, `channels`, `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
 | `update_community` | `community_id` and only what changes. |
-| `list_communities` | Communities and course groups with counts, banner (`coverImageUrl`) and portal links. |
+| `list_communities` | Communities and course groups with counts (`members` without the team, `team`: the team's own portal access), banner (`coverImageUrl`) and portal links. |
 
 Course settings: `description`, `cover_image_url` (https, e.g. from `upload_media`), `status` (`published` shows it
 in the student portal), `certificate_enabled`, `certificate_signer`, `comments_enabled`, `group: true` (the course

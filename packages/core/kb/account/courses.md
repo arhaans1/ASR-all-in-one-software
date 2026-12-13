@@ -5,7 +5,7 @@ area: courses
 position: 200
 ---
 
-Courses lets a client account run online courses and memberships. You build modules and lessons, then students learn in the account's **member portal** (the student portal), which also holds your community. Videos are links (unlisted YouTube, Vimeo, Bunny, Loom, Google Drive or an .mp4 file); nothing is uploaded.
+Courses lets a client account run online courses and memberships. You build modules and lessons, then students learn in the account's **member portal** (the student portal), which also holds your community. Lesson videos are video files from your [Library](/help/library) (**Add from Library**) or links (unlisted YouTube, Vimeo, Bunny, Loom, Google Drive or an .mp4 file).
 
 Open it from **Courses & Community** in the account's menu, then the **Courses** tab. The tab shows every course as **Published** or **Draft**, with its students and average completion. The portal link to share is on the **Overview** tab.
 
@@ -69,7 +69,7 @@ On the **Content** tab:
 2. Choose **When [module] opens**: **Unlock after days** (days after the student enrols; 0 means straight away) or on a date (**opens on**). A date opens it at midnight in the account's time zone for everyone, which suits cohorts and launches. Students see "Opens on ..." with a lock until then.
 3. Click **Add lesson** inside the module and fill in:
    - **Title**
-   - **Video link**: YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4. Links from other sites are shown as a link. Google Drive videos play in your own player, without Drive's buttons or links; share the file as **Anyone with the link** (Viewer).
+   - **Video link**: a video file from your Library (**Add from Library**), or a YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4 link. Links from other sites are shown as a link. Google Drive videos play in your own player, without Drive's buttons or links; share the file as **Anyone with the link** (Viewer).
    - **Thumbnail** (optional): click **Upload** or **Add from Library**, or paste an https:// image link. Members see it next to the lesson in the course's lesson list in the portal. A 16:9 image works best. **Remove thumbnail** takes it off.
    - **Lesson notes**: shown under the video.
    - **Downloads**: **Add download** with a **Download name** and **Download link** (workbooks, PDFs).

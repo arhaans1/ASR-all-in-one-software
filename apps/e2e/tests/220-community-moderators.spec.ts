@@ -14,8 +14,7 @@ test("a moderator approves, pins and deletes in the portal", async ({ page, brow
   const groupId = groupUrl.split("/").pop()!;
   const main = page.getByRole("main");
   await main.getByRole("link", { name: "Settings" }).click();
-  await page.getByLabel("Visibility").selectOption("published");
-  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator("span").getByText("Live", { exact: true })).toBeVisible();
   await page.getByLabel(/Check members' posts before they go up/).check();
   await page.locator("form").filter({ has: page.getByLabel(/Check members' posts before they go up/) }).getByRole("button", { name: "Save" }).click();

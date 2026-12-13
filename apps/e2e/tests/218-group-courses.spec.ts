@@ -9,8 +9,7 @@ async function newGroup(page: Page, subAccountId: string, name: string) {
   await page.waitForURL(/community\/[0-9a-f-]{36}/);
   const url = page.url().split("?")[0]!;
   await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
-  await page.getByLabel("Visibility").selectOption("published");
-  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator("span").getByText("Live", { exact: true })).toBeVisible();
   return url;
 }
