@@ -1,6 +1,6 @@
 {
-  "id": "551141b7-9931-4869-b705-f67b75c6344e",
-  "prevId": "e1900982-abd6-410d-ba08-100ae8d2ad5a",
+  "id": "e3c97134-ccae-40a9-afbd-bf8f1e7b9d4d",
+  "prevId": "86071c60-19ab-420e-8759-6baca09d1adb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2269,6 +2269,120 @@
         "contact_smart_lists_name_check": {
           "name": "contact_smart_lists_name_check",
           "value": "length(btrim(\"contact_smart_lists\".\"name\")) between 1 and 80"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.contact_tags": {
+      "name": "contact_tags",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "contact_tags_name_key": {
+          "name": "contact_tags_name_key",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "contact_tags_created_by_profiles_id_fk": {
+          "name": "contact_tags_created_by_profiles_id_fk",
+          "tableFrom": "contact_tags",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "contact_tags_sub_account_fk": {
+          "name": "contact_tags_sub_account_fk",
+          "tableFrom": "contact_tags",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "contact_tags_name_check": {
+          "name": "contact_tags_name_check",
+          "value": "length(btrim(\"contact_tags\".\"name\")) between 1 and 50"
         }
       },
       "isRLSEnabled": false
@@ -6185,6 +6299,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'global'"
+        },
         "section": {
           "name": "section",
           "type": "jsonb",
@@ -6272,6 +6393,10 @@
         "global_sections_name_check": {
           "name": "global_sections_name_check",
           "value": "char_length(btrim(\"global_sections\".\"name\")) between 1 and 80"
+        },
+        "global_sections_kind_check": {
+          "name": "global_sections_kind_check",
+          "value": "\"global_sections\".\"kind\" in ('global', 'template')"
         },
         "global_sections_section_check": {
           "name": "global_sections_section_check",
@@ -17468,44 +17593,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "welcome_popup": {
-          "name": "welcome_popup",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "welcome_title": {
-          "name": "welcome_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "welcome_text": {
-          "name": "welcome_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "guidelines": {
-          "name": "guidelines",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "guidelines_updated_at": {
-          "name": "guidelines_updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "checklist": {
-          "name": "checklist",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "slug": {
           "name": "slug",
           "type": "text",
@@ -17595,7 +17682,7 @@
         },
         "portal_settings_text_check": {
           "name": "portal_settings_text_check",
-          "value": "coalesce(length(\"portal_settings\".\"portal_name\"), 0) <= 80 and coalesce(length(\"portal_settings\".\"tagline\"), 0) <= 160 and coalesce(length(\"portal_settings\".\"member_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"team_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"welcome_message\"), 0) <= 2000 and coalesce(length(\"portal_settings\".\"about_text\"), 0) <= 4000 and coalesce(length(\"portal_settings\".\"welcome_title\"), 0) <= 120 and coalesce(length(\"portal_settings\".\"welcome_text\"), 0) <= 2000 and coalesce(length(\"portal_settings\".\"guidelines\"), 0) <= 4000"
+          "value": "coalesce(length(\"portal_settings\".\"portal_name\"), 0) <= 80 and coalesce(length(\"portal_settings\".\"tagline\"), 0) <= 160 and coalesce(length(\"portal_settings\".\"member_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"team_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"welcome_message\"), 0) <= 2000 and coalesce(length(\"portal_settings\".\"about_text\"), 0) <= 4000"
         }
       },
       "isRLSEnabled": false
@@ -20628,36 +20715,6 @@
         },
         "notifications_seen_at": {
           "name": "notifications_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "onboarded_at": {
-          "name": "onboarded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "welcomed_at": {
-          "name": "welcomed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "guidelines_accepted_at": {
-          "name": "guidelines_accepted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "checklist_closed_at": {
-          "name": "checklist_closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "first_live_call_at": {
-          "name": "first_live_call_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

@@ -44,7 +44,10 @@ const { settingsTools } = await import("../src/lib/mcp/tools-settings");
 function setup() {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
-  const ctx = { userId: "u", origin: "https://crm.example.test", as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}), account: async () => ({}) };
+  const ctx = { userId: "u", origin: "https://crm.example.test", as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}), account: async (sub?: string) => {
+      if (sub !== SUB) throw new Error("You don't have access to that client account.");
+      return { scope: { agencyId: AG, subAccountId: SUB, userId: "u" } };
+    } };
   settingsTools(tool, ctx as never);
   return (name: string) => tools.get(name)!;
 }
@@ -74,6 +77,14 @@ describe("MCP settings tools", () => {
       ["move", LINK, "up"],
       ["delete", LINK],
     ]);
+  });
+
+  it("menu link tools also take a client account's sub_account_id and use its agency", async () => {
+    expect(await setup()("list_menu_links")({ sub_account_id: SUB })).toMatchObject({ links: [{ id: LINK }], url: `https://crm.example.test/agency/${AG}/settings` });
+    await setup()("delete_menu_link")({ sub_account_id: SUB, link_id: LINK });
+    expect(calls).toEqual([["delete", LINK]]);
+    await expect(setup()("list_menu_links")({ sub_account_id: OTHER })).rejects.toThrow(/access to that client account/);
+    await expect(setup()("list_menu_links")({})).rejects.toThrow(/access to that client account/);
   });
 
   it("reads and changes the agency's settings, keeping what isn't passed", async () => {

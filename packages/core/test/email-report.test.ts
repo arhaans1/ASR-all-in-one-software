@@ -1,8 +1,8 @@
-import { contacts, conversations, messages, workflows, withUser, type UserTx } from "@asr/db";
+import { broadcastRecipients, broadcasts, contacts, conversations, messages, workflows, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createContact, createSubAccount, emailRate, emailReport, emailTable } from "../src";
+import { createAgency, createContact, createSubAccount, emailEvents, emailRate, emailReport, emailTable } from "../src";
 
 /** docs/REPORTING.md "Emails" */
 let t: TestDb;
@@ -97,5 +97,76 @@ describe("email report", () => {
 
     // Outsiders see nothing.
     expect((await as(outsider, (tx) => emailReport(tx, subAccountId, 7))).totals.sent).toBe(0);
+  });
+});
+
+/** docs/REPORTING.md "Email events" (MCP get_email_events) */
+describe("email events", () => {
+  it("lists each email with delivered, opened, clicked, bounced and failed, by contact, broadcast or automation", async () => {
+    const sub = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Events Clinic" }));
+    const scope = { agencyId, subAccountId: sub, userId: owner };
+    const [wf] = await t.admin.insert(workflows).values({ agencyId, subAccountId: sub, name: "Nurture" }).returning({ id: workflows.id });
+    const [bc] = await t.admin.insert(broadcasts).values({ agencyId, subAccountId: sub, name: "Diwali offer", subject: "Diwali offer" }).returning({ id: broadcasts.id });
+    const mail = async (name: string, m: { at: number; subject: string; status?: string; error?: string; opened?: boolean; clicked?: boolean; workflowId?: string; broadcast?: boolean }) => {
+      const contact = await as(owner, (tx) => createContact(tx, scope, { firstName: name, lastName: "K", email: `${name.toLowerCase()}@example.com` }));
+      const [c] = await t.admin.insert(conversations).values({ agencyId, subAccountId: sub, contactId: contact.id }).returning({ id: conversations.id });
+      const [msg] = await t.admin
+        .insert(messages)
+        .values({
+          agencyId,
+          subAccountId: sub,
+          conversationId: c!.id,
+          channel: "email",
+          direction: "outbound",
+          subject: m.subject,
+          body: "x",
+          createdAt: ago(m.at),
+          status: m.status ?? "sent",
+          error: m.error ?? null,
+          openedAt: m.opened || m.clicked ? ago(m.at - 1) : null,
+          clickedAt: m.clicked ? ago(m.at - 2) : null,
+          workflowId: m.workflowId ?? null,
+        })
+        .returning({ id: messages.id });
+      if (m.broadcast)
+        await t.admin.insert(broadcastRecipients).values({ agencyId, subAccountId: sub, broadcastId: bc!.id, contactId: contact.id, email: `${name.toLowerCase()}@example.com`, status: "sent", messageId: msg!.id });
+      return { contactId: contact.id, messageId: msg!.id };
+    };
+    const asha = await mail("Asha", { at: 50, subject: "Diwali offer", status: "delivered", clicked: true, broadcast: true });
+    const ravi = await mail("Ravi", { at: 40, subject: "Diwali offer", status: "failed", error: "Bounced: mailbox full", broadcast: true });
+    await mail("Meera", { at: 30, subject: "Day 1", status: "failed", error: "No sending domain", workflowId: wf!.id });
+    await mail("Old", { at: 60 * 24 * 40, subject: "Old news", status: "delivered", opened: true });
+
+    const all = await as(owner, (tx) => emailEvents(tx, sub));
+    expect(all.events.map((e) => e.subject)).toEqual(["Day 1", "Diwali offer", "Diwali offer"]);
+    expect(all.totals).toEqual({ sent: 2, delivered: 1, opened: 1, clicked: 1, bounced: 1, failed: 1 });
+    expect(all.events[2]).toMatchObject({
+      messageId: asha.messageId,
+      contactId: asha.contactId,
+      contactName: "Asha K",
+      to: "asha@example.com",
+      delivered: true,
+      bounced: false,
+      failed: false,
+      broadcastId: bc!.id,
+    });
+    expect(all.events[2]!.openedAt).not.toBeNull();
+    expect(all.events[2]!.clickedAt).not.toBeNull();
+    expect(all.events[1]).toMatchObject({ contactId: ravi.contactId, bounced: true, bounceReason: "mailbox full", error: null, failed: false, delivered: false, openedAt: null });
+    expect(all.events[0]).toMatchObject({ failed: true, error: "No sending domain", workflowId: wf!.id, broadcastId: null });
+
+    const campaign = await as(owner, (tx) => emailEvents(tx, sub, { broadcastId: bc!.id }));
+    expect(campaign.events.map((e) => e.contactId).sort()).toEqual([asha.contactId, ravi.contactId].sort());
+    expect((await as(owner, (tx) => emailEvents(tx, sub, { broadcastId: bc!.id, event: "bounced" }))).events.map((e) => e.contactId)).toEqual([ravi.contactId]);
+    expect((await as(owner, (tx) => emailEvents(tx, sub, { event: "clicked" }))).events.map((e) => e.contactId)).toEqual([asha.contactId]);
+    expect((await as(owner, (tx) => emailEvents(tx, sub, { workflowId: wf!.id }))).events.map((e) => e.subject)).toEqual(["Day 1"]);
+    expect((await as(owner, (tx) => emailEvents(tx, sub, { contactId: ravi.contactId }))).events).toHaveLength(1);
+    expect((await as(owner, (tx) => emailEvents(tx, sub, { days: 60, event: "opened" }))).events.map((e) => e.subject)).toEqual(["Diwali offer", "Old news"]);
+    expect((await as(owner, (tx) => emailEvents(tx, sub, { limit: 1 }))).events).toHaveLength(1);
+
+    // Outsiders see nothing.
+    const none = await as(outsider, (tx) => emailEvents(tx, sub));
+    expect(none.events).toEqual([]);
+    expect(none.totals.sent).toBe(0);
   });
 });

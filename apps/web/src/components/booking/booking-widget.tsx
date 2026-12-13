@@ -1,6 +1,6 @@
 "use client";
 
-import { availableSlots, collectiveAvailableSlots, seatsLeft, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
+import { bookingPageSlots, seatsLeft, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { addToCalendarLinks, withBookedTime } from "@asr/core/booked-time";
 import { linkOnClientDomain } from "@asr/core/domain-links";
 import { countryFromTimeZone } from "@asr/core/phone";
@@ -169,17 +169,13 @@ export function BookingWidget({
     const toBusy = (list: [string, string][]) => list.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
     const busy = toBusy(calendar.busy);
     const team = calendar.team?.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) })) ?? [];
-    const slots =
-      calendar.kind === "collective" ? collectiveAvailableSlots(calendar, team, busy) : team.length ? teamAvailableSlots(calendar, team, busy) : availableSlots(calendar, busy);
     const out = new Map<string, Date[]>();
-    for (const list of slots.values())
-      for (const t of list) {
-        const k = ymdIn(t, viewerTz);
-        const day = out.get(k);
-        if (day) day.push(t);
-        else out.set(k, [t]);
-      }
-    for (const list of out.values()) list.sort((a, b) => a.getTime() - b.getTime());
+    for (const t of bookingPageSlots(calendar, busy, team)) {
+      const k = ymdIn(t, viewerTz);
+      const day = out.get(k);
+      if (day) day.push(t);
+      else out.set(k, [t]);
+    }
     return new Map([...out.entries()].sort(([a], [b]) => (a < b ? -1 : 1)));
   }, [calendar, viewerTz]);
   const dayKeys = useMemo(() => [...byDay.keys()], [byDay]);

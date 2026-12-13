@@ -407,8 +407,8 @@ export type EmbedFormInput = z.input<typeof embedFormInput>;
 
 /**
  * Puts a form on a page: inline (a form section), as a pop-up, or as a pop-up the page's buttons open ("cta").
- * Idempotent: a form already on the page in that way is updated, not added twice (`changed` says which; `changes`
- * lists what was done in words). "cta" with buttons "all" only takes over free buttons (`freeButton`); the others come
+ * Idempotent: a form already on the page in that way is updated, not added twice (`changed` says which, `updated` is
+ * true for an update; `changes` lists what was done in words). "cta" with buttons "all" only takes over free buttons (`freeButton`); the others come
  * back in `skippedButtons`. On a funnel page the form is added to the funnel and sends people to the next step, unless
  * it already has its own redirect.
  */
@@ -469,9 +469,12 @@ export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
       content = result.content;
       wired = result.wired;
       skipped = result.skipped;
-      changes.push(wired.length ? `${wired.length} button${wired.length === 1 ? "" : "s"} open it` : "no free buttons were found to open it");
+      const one = (n: number, singular: string, plural: string) => (n === 1 ? singular : plural);
+      changes.push(wired.length ? `${wired.length} ${one(wired.length, "button opens", "buttons open")} it` : "no free buttons were found to open it");
       if (skipped.length)
-        changes.push(`left ${skipped.length} button${skipped.length === 1 ? "" : "s"} that already go somewhere else: ${skipped.map((b) => `"${b.label}"`).join(", ")} (name them in buttons to take them over)`);
+        changes.push(
+          `left ${skipped.length} ${one(skipped.length, "button that already goes", "buttons that already go")} somewhere else: ${skipped.map((b) => `"${b.label}"`).join(", ")} (name ${one(skipped.length, "it", "them")} in buttons to take ${one(skipped.length, "it", "them")} over)`,
+        );
     }
   }
   await saveDraft(tx, sub, input.pageId, content);
@@ -485,7 +488,7 @@ export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
   }
   const after = await getForm(tx, sub, form.id);
   const changed: "created" | "updated" = created ? "created" : "updated";
-  return { pageId: input.pageId, formId: form.id, mode: input.mode, sectionId, popup, buttons: wired, skippedButtons: skipped, changed, changes, redirectUrl: after?.settings.redirectUrl ?? null, funnel: place ? { id: place.funnelId, name: place.funnelName, nextStep: place.nextStepName } : null, followsFunnel };
+  return { pageId: input.pageId, formId: form.id, mode: input.mode, sectionId, popup, buttons: wired, skippedButtons: skipped, changed, updated: !created, changes, redirectUrl: after?.settings.redirectUrl ?? null, funnel: place ? { id: place.funnelId, name: place.funnelName, nextStep: place.nextStepName } : null, followsFunnel };
 }
 
 // ── Calendars ───────────────────────────────────────────────────────────────────────────────────────────────────────

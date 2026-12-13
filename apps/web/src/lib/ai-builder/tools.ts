@@ -1,14 +1,9 @@
 import "server-only";
 import {
-  applyHtmlEdits,
-  getPage,
   getSubAccountAccess,
-  htmlOutline,
   isMemberBlocked,
   MEMBER_BLOCKED_MESSAGE,
   readPageDrafts,
-  saveHtmlPage,
-  searchHtml,
   UserFacingError,
   getFunnel,
   newBuildEffects,
@@ -35,8 +30,7 @@ import { trackingTools } from "../mcp/tools-tracking";
 /**
  * The tools of Build with AI (docs/AI-BUILDER.md): the same MCP tools external AI apps use (so a build in the app and
  * one from Claude Code or ChatGPT make the same records the same way), bound to the signed-in person's verified claims
- * (row-level security applies, "log in as" included) and to the build's one client account, plus two tools of its own
- * for targeted HTML edits.
+ * (row-level security applies, "log in as" included) and to the build's one client account.
  */
 
 /** The MCP tools a build may use. Deleting, sending messages and account settings stay out. */
@@ -91,6 +85,9 @@ const ALLOWED = [
   "get_custom_page_guide",
   "get_calendar_slots",
   "get_booking_form_snippet",
+  // Targeted edits of custom HTML pages (find / replace) instead of rewriting them.
+  "get_page_html",
+  "edit_page_html",
   // The page builder's tree (blocks builds on accounts that have it).
   "list_element_types",
   "get_page_tree",
@@ -170,69 +167,6 @@ const confirmArg = {
     .describe("true only after the person confirmed in this chat, in a message after you told them exactly what will go live"),
 };
 
-/** The builder's own tools: reading and patching a custom HTML page without sending it whole. */
-function ownTools(ctx: McpCtx, sub: string): Registered[] {
-  const htmlPage = async (tx: UserTx, pageId: string) => {
-    const page = await getPage(tx, sub, pageId);
-    if (!page) throw new UserFacingError("No page with that id.");
-    if (page.content.html === undefined) throw new UserFacingError("That page is made of sections, not HTML: use get_page and update_section.");
-    return { page, html: page.content.html as string };
-  };
-  const getPageHtml = {
-    page_id: z.uuid(),
-    search: z.string().min(1).max(500).optional().describe("Text to find (case-insensitive): returns each place it occurs with the HTML around it, instead of the whole page"),
-    around: z.number().int().min(50).max(3000).optional().describe("With search: characters of HTML to show around each match (default 400)"),
-  };
-  const editPageHtml = {
-    page_id: z.uuid(),
-    edits: z
-      .array(
-        z.object({
-          find: z.string().min(1).max(20_000).describe("Exact current HTML to replace (copied from get_page_html, whitespace included); must occur exactly once unless all is true"),
-          replace: z.string().max(200_000).describe("The new HTML in its place (empty removes it)"),
-          all: z.boolean().optional().describe("Replace every occurrence"),
-        }),
-      )
-      .min(1)
-      .max(40)
-      .describe("Applied in order; if any find doesn't match, nothing is saved"),
-  };
-  return [
-    {
-      name: "get_page_html",
-      description:
-        "A custom HTML page's current draft. Without search: its outline (sections and headings) and the whole HTML (pages over 60,000 characters return the outline only; then search). With search: each place the text occurs with the HTML around it, to copy exact text for edit_page_html.",
-      shape: getPageHtml,
-      strict: true,
-      run: (async (args: z.infer<z.ZodObject<typeof getPageHtml>>) =>
-        ctx.as(async (tx) => {
-          const { page, html } = await htmlPage(tx, args.page_id);
-          const base = { id: page.id, title: page.title, slug: page.slug, length: html.length };
-          if (args.search) {
-            const matches = searchHtml(html, args.search, { around: args.around });
-            return { ...base, matches, ...(matches.length ? {} : { note: "Not found. Search for a shorter piece of visible text." }) };
-          }
-          const outline = htmlOutline(html);
-          return html.length > 60_000 ? { ...base, outline, note: "Long page: search for the part to change." } : { ...base, outline, html };
-        })) as never,
-    },
-    {
-      name: "edit_page_html",
-      description:
-        "Change part of a custom HTML page's draft with exact find / replace edits, leaving the rest as it is. Use this for every change to an existing HTML page instead of rewriting it.",
-      shape: editPageHtml,
-      strict: true,
-      run: (async (args: z.infer<z.ZodObject<typeof editPageHtml>>) =>
-        ctx.as(async (tx) => {
-          const { page, html } = await htmlPage(tx, args.page_id);
-          const next = applyHtmlEdits(html, args.edits);
-          const saved = await saveHtmlPage(tx, sub, page.id, next.html);
-          return { ok: true, page_id: page.id, replaced: next.replaced, length: next.html.length, ...(saved?.forms.length ? { forms: saved.forms } : {}) };
-        })) as never,
-    },
-  ];
-}
-
 function errorMessage(error: unknown): string {
   if (error instanceof UserFacingError) return error.message;
   if (error instanceof z.ZodError) return `Invalid input: ${error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`;
@@ -252,7 +186,6 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
   const registered = collect(ctx);
   if (opts.mode !== "blocks" || !opts.pageTree) for (const name of TREE_TOOLS) registered.delete(name);
   if (opts.mode !== "blocks") for (const name of SECTION_EMBEDS) registered.delete(name);
-  for (const t of ownTools(ctx, sub)) registered.set(t.name, t);
   for (const name of PUBLISHING) {
     const t = registered.get(name);
     if (t) registered.set(name, { ...t, shape: { ...t.shape, ...confirmArg } });

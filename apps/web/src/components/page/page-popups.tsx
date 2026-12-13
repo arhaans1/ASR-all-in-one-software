@@ -26,6 +26,16 @@ type PopupApi = {
 export const PopupContext = createContext<PopupApi>({ open: () => {}, has: () => false, enabled: false });
 export const usePopup = () => useContext(PopupContext);
 
+const PREVIEW_EVENT = "asr:popup-preview";
+
+/**
+ * The editor's Pop-ups panel: shows a pop-up as it stands (unsaved changes included) over the page in the editor, with
+ * sending off. False when there's no editor page to show it on, or its form hasn't loaded yet (save the page first).
+ */
+export function previewPagePopup(popup: PagePopupEntry): boolean {
+  return !window.dispatchEvent(new CustomEvent(PREVIEW_EVENT, { detail: popup, cancelable: true }));
+}
+
 /** A pop-up a visitor can open: a form pop-up whose form loaded, or a message pop-up. */
 const usable = (p: PagePopupEntry, forms: Record<string, PublicFormData | undefined>) => (p.formId ? Boolean(forms[p.formId]) : Boolean(p.message?.heading || p.message?.body));
 
@@ -97,6 +107,23 @@ export function PopupProvider({
   };
   const current = live.find((p) => p.id === shownId) ?? null;
 
+  // In the editor: the Pop-ups panel's Preview (previewPagePopup). Accepted (preventDefault) only when it can show.
+  const [previewing, setPreviewing] = useState<PagePopupEntry | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  useEffect(() => {
+    if (!editing) return;
+    const onPreview = (e: Event) => {
+      const p = (e as CustomEvent<PagePopupEntry>).detail;
+      if (!p || !usable(p, forms)) return;
+      e.preventDefault();
+      void loadPopupDialog();
+      setPreviewing(p);
+      setPreviewOpen(true);
+    };
+    window.addEventListener(PREVIEW_EVENT, onPreview);
+    return () => window.removeEventListener(PREVIEW_EVENT, onPreview);
+  }, [editing, forms]);
+
   return (
     <PopupContext.Provider value={{ open: (id) => (has(id) ? show(id ?? MAIN_POPUP_ID) : undefined), has, enabled: has(MAIN_POPUP_ID) }}>
       {children}
@@ -111,6 +138,19 @@ export function PopupProvider({
           pageLook={pageLook}
           returnFocus={returnFocus}
           onSent={() => sent(current)}
+        />
+      ) : null}
+      {previewing ? (
+        <PopupDialog
+          open={previewOpen}
+          setOpen={setPreviewOpen}
+          popup={previewing}
+          form={previewing.formId ? forms[previewing.formId] : undefined}
+          color={color}
+          pageLook={pageLook}
+          returnFocus={returnFocus}
+          onSent={() => {}}
+          preview
         />
       ) : null}
     </PopupContext.Provider>

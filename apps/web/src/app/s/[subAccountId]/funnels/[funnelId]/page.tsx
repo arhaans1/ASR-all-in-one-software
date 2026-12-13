@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelGateway, listFunnelCopyTargets, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type FunnelDetail, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,17 +19,21 @@ import { copyFunnelToAccountAction, deleteFunnelAction, duplicateFunnelAction, s
 import { CopyToAccountButton } from "./copy-to-account";
 import { DuplicateButton } from "@/components/duplicate-button";
 import { Checklist, FunnelSettingsForm, GatewayPicker, PublishButton } from "./funnel-panels";
-import { StepsEditor, type EditorStep } from "./steps-editor";
+import { type EditorStep } from "./steps-editor";
+import { StepsWorkspace, type WorkspaceStep } from "./steps-workspace";
 
 const TABS = [
-  ["overview", "Overview"],
+  ["steps", "Steps"],
   ["stats", "Stats"],
-  ["settings", "Settings"],
-  ["products", "Products"],
+  ["sales", "Sales"],
   ["tracking", "Tracking"],
+  ["settings", "Settings"],
+  ["ab", "A/B tests"],
   ["publishing", "Publishing"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+/** Old tab names in links and bookmarks. */
+const TAB_ALIASES: Record<string, Tab> = { overview: "steps", products: "sales" };
 
 /** The funnel, loaded once per request for both the title and the page. */
 const loadFunnel = cache((subAccountId: string, funnelId: string) => asUser((tx) => getFunnel(tx, subAccountId, funnelId)));
@@ -44,7 +48,7 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
 export default async function FunnelPage({ params, searchParams }: { params: Promise<{ subAccountId: string; funnelId: string }>; searchParams: Promise<{ tab?: string; days?: string }> }) {
   const { subAccountId, funnelId } = await params;
   const q = await searchParams;
-  const tab: Tab = TABS.some(([k]) => k === q.tab) ? (q.tab as Tab) : "overview";
+  const tab: Tab = TABS.some(([k]) => k === q.tab) ? (q.tab as Tab) : (TAB_ALIASES[q.tab ?? ""] ?? "steps");
   const validId = /^[0-9a-f-]{36}$/i.test(funnelId);
   // The funnel, calendars and products load while the access check runs (RLS applies).
   const funnel = startLoading(validId ? loadFunnel(subAccountId, funnelId) : Promise.resolve(null));
@@ -66,7 +70,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   const idle = liveForms.length ? await asUser((tx) => idleFormAutomations(tx, subAccountId, liveForms)).catch(() => []) : [];
   const [calendars, products, accountPages] = await lists();
   // Funnel look: starts from the first section page's theme (only admins can change it).
-  const look = tab === "overview" && admin ? await asUser((tx) => getFunnelLook(tx, subAccountId, f.id)).catch(() => null) : null;
+  const look = tab === "settings" && admin ? await asUser((tx) => getFunnelLook(tx, subAccountId, f.id)).catch(() => null) : null;
   // The checkout's payment gateway (the funnel's own product): owners are warned until it's connected.
   const checkoutProduct = f.assets.productId || f.settings.offerProductId;
   const gateway = admin && checkoutProduct ? await asUser((tx) => funnelGateway(tx, subAccountId, checkoutProduct)).catch(() => null) : null;
@@ -155,143 +159,14 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
       ) : null}
       <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-line" aria-label="Funnel sections">
         {TABS.map(([key, label]) => (
-          <Link key={key} href={key === "overview" ? `${base}/funnels/${f.id}` : `${base}/funnels/${f.id}?tab=${key}`} aria-current={tab === key ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
+          <Link key={key} href={key === "steps" ? `${base}/funnels/${f.id}` : `${base}/funnels/${f.id}?tab=${key}`} aria-current={tab === key ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
             {label}
           </Link>
         ))}
       </nav>
 
-      {tab === "overview" ? (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-          <Card>
-            <CardHeader title="Steps" description="Visitors move through these in order. Each form sends people to the next step after the page it's on." />
-            <CardBody className="p-0">
-              <StepsEditor subAccountId={subAccountId} funnelId={f.id} origin={origin} steps={editorSteps} canEdit={admin} live={f.status === "published"} scratch={f.type === "blank"} pages={admin ? accountPages : []} />
-            </CardBody>
-          </Card>
-          <div className="space-y-6">
-            <Card>
-              <CardHeader title="What this funnel created" />
-              <CardBody className="space-y-4 text-sm">
-                {f.forms.length ? (
-                  <div>
-                    <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Forms</p>
-                    {f.forms.map((x) => (
-                      <Link key={x.id} href={`${base}/forms/${x.id}`} className="flex items-center justify-between py-0.5 text-ink hover:underline">
-                        {x.name} <Badge tone={x.status === "active" ? "success" : "neutral"}>{x.status === "active" ? "On" : "Paused"}</Badge>
-                      </Link>
-                    ))}
-                  </div>
-                ) : null}
-                {f.workflows.length ? (
-                  <div>
-                    <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Automations</p>
-                    {f.workflows.map((x) => (
-                      <Link key={x.id} href={`${base}/automations/${x.id}`} className="flex items-center justify-between gap-2 py-0.5 text-ink hover:underline">
-                        <span className="truncate">{x.name.replace(`${f.name}: `, "")}</span>
-                        <Badge tone={x.status === "active" ? "success" : "neutral"}>{x.status === "active" ? "On" : x.status === "paused" ? "Paused" : "Draft"}</Badge>
-                      </Link>
-                    ))}
-                  </div>
-                ) : null}
-                {f.pipeline ? (
-                  <div>
-                    <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Pipeline</p>
-                    <Link href={`${base}/opportunities?pipeline=${f.pipeline.id}`} className="text-ink hover:underline">
-                      {f.pipeline.name}
-                    </Link>
-                  </div>
-                ) : null}
-                {f.webinar ? (
-                  <div>
-                    <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Webinar</p>
-                    <Link href={`${base}/webinars/${f.webinar.id}`} className="text-ink hover:underline">
-                      {f.webinar.title}
-                    </Link>
-                    <p className="text-xs text-muted">Its own reminder emails are off: the funnel&apos;s automations send them.</p>
-                  </div>
-                ) : null}
-                {f.tags.length ? (
-                  <div>
-                    <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Tags</p>
-                    <div className="flex flex-wrap gap-1">
-                      {f.tags.map((t) => (
-                        <Badge key={t}>{t}</Badge>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-              </CardBody>
-            </Card>
-
-            {look?.theme ? (
-              <Card>
-                <CardHeader
-                  title="Funnel look"
-                  description={`Colour, style and fonts for all ${look.sectionPages} page${look.sectionPages === 1 ? "" : "s"} of this funnel at once${look.htmlPages ? " (website pages keep their own)" : ""}. Changes the drafts; publish the funnel to make it live.`}
-                />
-                <CardBody>
-                  <ActionForm action={setFunnelLookAction.bind(null, subAccountId, f.id)} className="space-y-3" successMessage="Look set.">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <Label htmlFor="look-color">Brand colour</Label>
-                        <Input id="look-color" name="primaryColor" type="color" defaultValue={look.theme.primaryColor} className="h-9 p-1" />
-                      </div>
-                      <div>
-                        <Label htmlFor="look-style">Style</Label>
-                        <Select id="look-style" name="style" defaultValue={look.theme.style}>
-                          <option value="light">Light</option>
-                          <option value="dark">Dark</option>
-                        </Select>
-                      </div>
-                      <div className="col-span-2">
-                        <Label htmlFor="look-font">Font</Label>
-                        <Select id="look-font" name="font" defaultValue={look.theme.font}>
-                          <option value="sans">Modern font</option>
-                          <option value="serif">Classic font</option>
-                        </Select>
-                      </div>
-                      <div>
-                        <Label htmlFor="look-heading" hint="Any Google font">Headings</Label>
-                        <Input id="look-heading" name="headingFont" list="look-fonts" defaultValue={look.theme.headingFont ?? ""} placeholder="Default" maxLength={40} />
-                      </div>
-                      <div>
-                        <Label htmlFor="look-body" hint="Any Google font">Text</Label>
-                        <Input id="look-body" name="bodyFont" list="look-fonts" defaultValue={look.theme.bodyFont ?? ""} placeholder="Default" maxLength={40} />
-                      </div>
-                    </div>
-                    <datalist id="look-fonts">
-                      {FORM_FONTS.map((x) => (
-                        <option key={x} value={x} />
-                      ))}
-                    </datalist>
-                    <div className="flex justify-end">
-                      <SubmitButton>Apply to all pages</SubmitButton>
-                    </div>
-                  </ActionForm>
-                </CardBody>
-              </Card>
-            ) : null}
-
-            {admin ? (
-              <Dialog
-                trigger={
-                  <button type="button" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-danger">
-                    <Trash2 className="size-4" /> Delete funnel
-                  </button>
-                }
-                title="Delete this funnel?"
-                description="Only the funnel itself is deleted. Its pages, forms, automations, pipeline and webinar stay, so nothing a contact relies on breaks; delete those separately if you want."
-              >
-                <ActionForm action={deleteFunnelAction.bind(null, subAccountId, f.id)}>
-                  <div className="flex justify-end">
-                    <SubmitButton variant="danger">Delete funnel</SubmitButton>
-                  </div>
-                </ActionForm>
-              </Dialog>
-            ) : null}
-          </div>
-        </div>
+      {tab === "steps" ? (
+        <StepsTab subAccountId={subAccountId} funnel={f} origin={origin} admin={admin} editorSteps={editorSteps} accountPages={admin ? accountPages : []} />
       ) : null}
 
       {tab === "stats" ? <FunnelStatsTab subAccountId={subAccountId} funnelId={f.id} days={reportDays(q.days)} base={`${base}/funnels/${f.id}`} /> : null}
@@ -340,10 +215,130 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
               </CardBody>
             </Card>
           ) : null}
+        <Card>
+          <CardHeader title="What this funnel created" />
+          <CardBody className="space-y-4 text-sm">
+            {f.forms.length ? (
+              <div>
+                <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Forms</p>
+                {f.forms.map((x) => (
+                  <Link key={x.id} href={`${base}/forms/${x.id}`} className="flex items-center justify-between py-0.5 text-ink hover:underline">
+                    {x.name} <Badge tone={x.status === "active" ? "success" : "neutral"}>{x.status === "active" ? "On" : "Paused"}</Badge>
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+            {f.workflows.length ? (
+              <div>
+                <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Automations</p>
+                {f.workflows.map((x) => (
+                  <Link key={x.id} href={`${base}/automations/${x.id}`} className="flex items-center justify-between gap-2 py-0.5 text-ink hover:underline">
+                    <span className="truncate">{x.name.replace(`${f.name}: `, "")}</span>
+                    <Badge tone={x.status === "active" ? "success" : "neutral"}>{x.status === "active" ? "On" : x.status === "paused" ? "Paused" : "Draft"}</Badge>
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+            {f.pipeline ? (
+              <div>
+                <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Pipeline</p>
+                <Link href={`${base}/opportunities?pipeline=${f.pipeline.id}`} className="text-ink hover:underline">
+                  {f.pipeline.name}
+                </Link>
+              </div>
+            ) : null}
+            {f.webinar ? (
+              <div>
+                <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Webinar</p>
+                <Link href={`${base}/webinars/${f.webinar.id}`} className="text-ink hover:underline">
+                  {f.webinar.title}
+                </Link>
+                <p className="text-xs text-muted">Its own reminder emails are off: the funnel&apos;s automations send them.</p>
+              </div>
+            ) : null}
+            {f.tags.length ? (
+              <div>
+                <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Tags</p>
+                <div className="flex flex-wrap gap-1">
+                  {f.tags.map((t) => (
+                    <Badge key={t}>{t}</Badge>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </CardBody>
+        </Card>
+
+        {look?.theme ? (
+          <Card>
+            <CardHeader
+              title="Funnel look"
+              description={`Colour, style and fonts for all ${look.sectionPages} page${look.sectionPages === 1 ? "" : "s"} of this funnel at once${look.htmlPages ? " (website pages keep their own)" : ""}. Changes the drafts; publish the funnel to make it live.`}
+            />
+            <CardBody>
+              <ActionForm action={setFunnelLookAction.bind(null, subAccountId, f.id)} className="space-y-3" successMessage="Look set.">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label htmlFor="look-color">Brand colour</Label>
+                    <Input id="look-color" name="primaryColor" type="color" defaultValue={look.theme.primaryColor} className="h-9 p-1" />
+                  </div>
+                  <div>
+                    <Label htmlFor="look-style">Style</Label>
+                    <Select id="look-style" name="style" defaultValue={look.theme.style}>
+                      <option value="light">Light</option>
+                      <option value="dark">Dark</option>
+                    </Select>
+                  </div>
+                  <div className="col-span-2">
+                    <Label htmlFor="look-font">Font</Label>
+                    <Select id="look-font" name="font" defaultValue={look.theme.font}>
+                      <option value="sans">Modern font</option>
+                      <option value="serif">Classic font</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="look-heading" hint="Any Google font">Headings</Label>
+                    <Input id="look-heading" name="headingFont" list="look-fonts" defaultValue={look.theme.headingFont ?? ""} placeholder="Default" maxLength={40} />
+                  </div>
+                  <div>
+                    <Label htmlFor="look-body" hint="Any Google font">Text</Label>
+                    <Input id="look-body" name="bodyFont" list="look-fonts" defaultValue={look.theme.bodyFont ?? ""} placeholder="Default" maxLength={40} />
+                  </div>
+                </div>
+                <datalist id="look-fonts">
+                  {FORM_FONTS.map((x) => (
+                    <option key={x} value={x} />
+                  ))}
+                </datalist>
+                <div className="flex justify-end">
+                  <SubmitButton>Apply to all pages</SubmitButton>
+                </div>
+              </ActionForm>
+            </CardBody>
+          </Card>
+        ) : null}
+
+        {admin ? (
+          <Dialog
+            trigger={
+              <button type="button" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-danger">
+                <Trash2 className="size-4" /> Delete funnel
+              </button>
+            }
+            title="Delete this funnel?"
+            description="Only the funnel itself is deleted. Its pages, forms, automations, pipeline and webinar stay, so nothing a contact relies on breaks; delete those separately if you want."
+          >
+            <ActionForm action={deleteFunnelAction.bind(null, subAccountId, f.id)}>
+              <div className="flex justify-end">
+                <SubmitButton variant="danger">Delete funnel</SubmitButton>
+              </div>
+            </ActionForm>
+          </Dialog>
+        ) : null}
         </div>
       ) : null}
 
-      {tab === "products" ? (
+      {tab === "sales" ? (
         <div className="max-w-3xl space-y-6">
           <Card>
             <CardHeader title="The funnel's product" description="Payments for this product move the funnel's deals (bought, won). Pick it under Settings." actions={admin ? <Link href={`${base}/funnels/${f.id}?tab=settings`} className="text-sm font-medium text-brand hover:underline">Change</Link> : null} />
@@ -392,6 +387,10 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
           </Card>
         </div>
       ) : null}
+
+      {tab === "sales" ? <FunnelSalesByStep subAccountId={subAccountId} funnelId={f.id} /> : null}
+
+      {tab === "ab" ? <FunnelAbTests subAccountId={subAccountId} funnelId={f.id} admin={admin} /> : null}
 
       {tab === "tracking" ? <FunnelTracking subAccountId={subAccountId} funnelId={f.id} admin={admin} initial={{ metaDatasetId: f.settings.metaDatasetId, headCode: f.settings.headCode, bodyCode: f.settings.bodyCode, autoEvents: f.settings.autoEvents }} /> : null}
 
@@ -522,6 +521,131 @@ async function FunnelStatsTab({ subAccountId, funnelId, days, base }: { subAccou
           </table>
         </div>
         {s.steps.length === 0 ? <p className="p-5 text-sm text-muted">This funnel has no steps.</p> : null}
+      </CardBody>
+    </Card>
+  );
+}
+
+/**
+ * The Steps tab (docs/FUNNELS.md "Steps tab"): the steps down the left with their 30-day numbers, the selected step's
+ * panel on the right. Everything the panel shows is loaded here once, so switching steps needs no reload.
+ */
+async function StepsTab({ subAccountId, funnel: f, origin, admin, editorSteps, accountPages }: { subAccountId: string; funnel: NonNullable<FunnelDetail>; origin: string; admin: boolean; editorSteps: EditorStep[]; accountPages: { id: string; title: string }[] }) {
+  const [stats, details, others, domains, datasets, site, canCode] = await asUser((tx) =>
+    oneByOne(
+      () => funnelStats(tx, subAccountId, f.id, 30),
+      () => funnelStepDetails(tx, subAccountId, f.id),
+      () => (admin ? listFunnels(tx, subAccountId) : Promise.resolve([])),
+      () => listDomains(tx, subAccountId).catch(() => []),
+      () => listMetaDatasets(tx, subAccountId).catch(() => []),
+      () => getSiteTracking(tx, subAccountId).catch(() => null),
+      () => (admin ? canEditCustomCode(tx, subAccountId) : Promise.resolve(false)),
+    ),
+  );
+  const statBy = new Map(stats.steps.map((s) => [s.stepId, s]));
+  const infoBy = new Map(details.map((d) => [d.stepId, d]));
+  const domain = domains.find((d) => d.status === "active") ?? null;
+  // The funnel's own dataset, else the site's; a switch nobody touched is on when there's a dataset.
+  const ownDataset = !!f.settings.metaDatasetId;
+  const datasetId = f.settings.metaDatasetId || site?.metaDatasetId || "";
+  const ds = datasets.find((d) => d.id === datasetId) ?? null;
+  const auto = (ownDataset ? f.settings.autoEvents : site?.autoEvents) ?? {};
+  const steps: WorkspaceStep[] = editorSteps.map((s) => {
+    const st = statBy.get(s.id);
+    const d = infoBy.get(s.id);
+    return {
+      ...s,
+      liveUrl: s.slug ? (domain ? `https://${domain.hostname}/${domain.homePageId && domain.homePageId === s.pageId ? "" : s.slug}` : `${origin}/p/${subAccountId}/${s.slug}`) : null,
+      views: st?.views ?? null,
+      uniques: st?.uniques ?? null,
+      optIns: st?.optIns ?? null,
+      sales: st?.sales ?? 0,
+      revenue: st?.revenue ?? {},
+      info: d && d.pageId ? { ...d, updatedAt: d.updatedAt ? d.updatedAt.toISOString() : null } : null,
+    };
+  });
+  return (
+    <StepsWorkspace
+      subAccountId={subAccountId}
+      funnelId={f.id}
+      origin={origin}
+      steps={steps}
+      canEdit={admin}
+      canCode={canCode}
+      live={f.status === "published"}
+      scratch={f.type === "blank"}
+      pages={accountPages}
+      otherFunnels={others.filter((x) => x.id !== f.id).map((x) => ({ id: x.id, name: x.name }))}
+      tracking={{
+        dataset: ds ? { name: ds.name, pixelId: ds.pixelId, capi: ds.hasToken, enabled: ds.enabled } : null,
+        autoEvents: { lead: auto.lead !== false, schedule: auto.schedule !== false, purchase: auto.purchase !== false, registration: auto.registration !== false, viewContent: auto.viewContent !== false },
+        funnelCode: !!(f.settings.headCode || f.settings.bodyCode),
+      }}
+    />
+  );
+}
+
+/** Sales tab: each step's sales and revenue over the last 30 days. */
+async function FunnelSalesByStep({ subAccountId, funnelId }: { subAccountId: string; funnelId: string }) {
+  const s = await asUser((tx) => funnelStats(tx, subAccountId, funnelId, 30));
+  const rows = s.steps.filter((x) => x.pageId || x.kind === "checkout");
+  return (
+    <Card className="mt-6 max-w-3xl">
+      <CardHeader title="Sales by step · 30 days" description="A page's sales are its visitors who paid afterwards (after refunds); a checkout step's are the paid orders of its product." />
+      <CardBody className="p-0">
+        <table className={table.table} data-funnel-sales>
+          <thead className={table.head}>
+            <tr>
+              <th className={table.th}>Step</th>
+              <th className={`${table.th} text-right`}>Sales</th>
+              <th className={`${table.th} text-right`}>Revenue</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((x) => (
+              <tr key={x.stepId} className={table.row}>
+                <td className={table.td}>{x.name}</td>
+                <td className={`${table.td} text-right tabular-nums`}>{num(x.sales)}</td>
+                <td className={`${table.td} text-right tabular-nums`}>{money(x.revenue)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CardBody>
+    </Card>
+  );
+}
+
+/** A/B tests tab: each page step's split test (running, ended or none). */
+async function FunnelAbTests({ subAccountId, funnelId, admin }: { subAccountId: string; funnelId: string; admin: boolean }) {
+  const [f, details] = await asUser((tx) => oneByOne(() => getFunnel(tx, subAccountId, funnelId), () => funnelStepDetails(tx, subAccountId, funnelId)));
+  const name = new Map((f?.steps ?? []).map((s) => [s.id, s.name]));
+  const rows = details.filter((d) => d.pageId);
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="A/B tests" description="Split a step's visitors between two versions of its page; the one with more conversions wins. Start or end a test from the step." />
+      <CardBody className="p-0">
+        <ul className="divide-y divide-line text-sm" data-funnel-ab>
+          {rows.map((d) => (
+            <li key={d.stepId} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+              <span className="min-w-0">
+                <span className="block font-medium text-ink">{name.get(d.stepId)}</span>
+                <span className="block text-xs text-muted">
+                  {d.ab ? (d.ab.status === "running" ? `Running against "${d.ab.variantTitle}" · ${100 - d.ab.splitPercent}% / ${d.ab.splitPercent}%` : `Ended${d.ab.winner ? `: version ${d.ab.winner.toUpperCase()} won` : ""}`) : "No test"}
+                </span>
+              </span>
+              <span className="flex items-center gap-2">
+                {d.ab?.status === "running" ? <Badge tone="success">Running</Badge> : null}
+                {admin || d.ab ? (
+                  <Link href={`/s/${subAccountId}/pages/${d.pageId}/split-test`} className="text-sm font-medium text-brand hover:underline">
+                    {d.ab ? "Results" : "Start a test"}
+                  </Link>
+                ) : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {rows.length === 0 ? <p className="p-5 text-sm text-muted">This funnel has no pages to test.</p> : null}
       </CardBody>
     </Card>
   );
