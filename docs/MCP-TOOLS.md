@@ -1199,6 +1199,7 @@ opt-ins, opt-in rate, sales and revenue.
 | `set_page_in_menu` | `website_id`, `page_id`, `in_menu`, optional `parent_item_id` and `label`. |
 | `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
+| `delete_funnels` | Deletes several funnels at once (admins); their pages, forms and automations stay. Ask first. |
 | `delete_website` | Deletes the site; its pages stay (in no website), or with `delete_pages` are deleted too (funnel steps are kept). Ask first. |
 | `duplicate_website` | A draft copy: "<name> (copy)" (or `name`) with a draft copy of each page ("<address>-copy"), its page folders, and its menu, footer and look pointing at the copies. No domain, not published; up to 100 pages. Returns `id`, `name`, `pages`, `url`. |
 | `delete_pages` | `page_ids` (up to 200): deletes them for good, like Delete on All pages. Pages that are a funnel step are skipped and listed in `skipped`; a page in a website leaves its menu first. Returns `deleted`, `skipped`. |

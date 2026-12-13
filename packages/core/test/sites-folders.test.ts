@@ -13,6 +13,7 @@ import {
   createSubAccount,
   createWebsite,
   deleteFolder,
+  deleteFunnels,
   deletePages,
   deleteWebsite,
   duplicateWebsite,
@@ -242,6 +243,21 @@ describe("delete pages", () => {
     const w = (await as((tx) => getWebsite(tx, sub, site)))!;
     expect(w.nav.items.map((i) => i.pageId)).toEqual([b]);
     expect(w.homePageId).toBeNull();
+  });
+});
+
+describe("delete funnels", () => {
+  it("deletes the ticked funnels only; their pages stay", async () => {
+    const p1 = await page("df-1");
+    const f1 = await funnel("Df one");
+    const f2 = await funnel("Df two");
+    const f3 = await funnel("Df three");
+    await step(f1, 0, p1);
+    expect(await as((tx) => deleteFunnels(tx, sub, [f1, f2, f2]))).toBe(2);
+    const left = await t.admin.execute<{ id: string }>(sql`select id from funnels where id in (${f1}, ${f2}, ${f3})`);
+    expect(left.map((r) => r.id)).toEqual([f3]);
+    expect(await t.admin.execute(sql`select 1 from pages where id = ${p1}`)).toHaveLength(1);
+    expect(await as((tx) => deleteFunnels(tx, sub, []))).toBe(0);
   });
 });
 

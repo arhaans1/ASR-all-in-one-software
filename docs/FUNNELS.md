@@ -63,7 +63,9 @@ The Funnels list (`funnels/page.tsx`, `listFunnelsOverview` in `packages/core/sr
 with its folder, steps, first page, domain and its last-30-day numbers: unique visitors across its pages, opt-ins made
 on them (forms, webinar sign-ups and bookings; each visitor once) and sales by those visitors afterwards (after
 refunds), in one query, read as the person (RLS). Search matches the name, a step page's name or address, or the
-domain; filters: status (live / draft) and type; sort: updated, name, visitors, sales.
+domain; filters: status (live / draft) and type; sort: updated, name, visitors, sales. Admins tick funnels (or every
+funnel shown, with the box in the header) to move them to a folder or **Delete…** them together (`deleteFunnels`, MCP
+`delete_funnels`): only the funnels go, as the row's Delete; their pages, forms and automations stay.
 
 **Folders** (`asset_folders`, `packages/core/src/folders.ts`, migrations 0950–0951) organise the Funnels list
 (`kind` funnel → `funnels.folder_id`), the Websites list (website → `websites.folder_id`) and the pages inside one

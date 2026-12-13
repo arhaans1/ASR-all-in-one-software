@@ -11,7 +11,7 @@ import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { aiBuildHref } from "@/lib/ai-builder-links";
 import { AiButton } from "@/components/ai-button";
-import { copyFunnelRowAction, createFolderAction, deleteFolderAction, deleteFunnelRowAction, duplicateFunnelRowAction, moveToFolderAction, renameFolderAction } from "./actions";
+import { copyFunnelRowAction, createFolderAction, deleteFolderAction, deleteFunnelRowAction, deleteFunnelsAction, duplicateFunnelRowAction, moveToFolderAction, renameFolderAction } from "./actions";
 
 export type BrowserFunnel = {
   id: string;
@@ -103,6 +103,7 @@ export function FunnelsBrowser({
   const [folderDialog, setFolderDialog] = useState<{ mode: "new" } | { mode: "rename"; folder: FolderRow } | null>(null);
   const [copyFor, setCopyFor] = useState<BrowserFunnel | null>(null);
   const [deleteFor, setDeleteFor] = useState<BrowserFunnel | null>(null);
+  const [bulkDelete, setBulkDelete] = useState(false);
   const { busy, run } = useRun();
 
   // The view, search and layout survive a reload (in the address) without a server round trip.
@@ -370,6 +371,9 @@ export function FunnelsBrowser({
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 text-sm">
             <span className="font-medium text-ink">{selected.size} selected</span>
             <MoveMenu folders={folders} onMove={(id) => move([...selected], id)} />
+            <Button size="sm" variant="secondary" onClick={() => setBulkDelete(true)}>
+              <Trash2 /> Delete…
+            </Button>
             <button type="button" className="text-muted hover:text-ink" onClick={() => setSelected(new Set())}>
               Clear
             </button>
@@ -385,7 +389,17 @@ export function FunnelsBrowser({
             <table className="w-full text-sm" data-testid="funnels-table">
               <thead className="border-b border-line bg-surface-muted/50 text-left text-xs text-muted">
                 <tr>
-                  {admin ? <th className="w-8 px-3 py-2" /> : null}
+                  {admin ? (
+                    <th className="w-8 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={shown.length > 0 && shown.every((f) => selected.has(f.id))}
+                        onChange={(e) => setSelected(e.target.checked ? new Set([...selected, ...shown.map((f) => f.id)]) : new Set([...selected].filter((id) => !shown.some((f) => f.id === id))))}
+                        aria-label="Select every funnel shown"
+                        className="size-4 accent-brand"
+                      />
+                    </th>
+                  ) : null}
                   <th className="px-3 py-2 font-medium">Funnel</th>
                   <th className="px-2 py-2 text-right font-medium whitespace-nowrap">Steps</th>
                   <th className="px-2 py-2 text-right font-medium whitespace-nowrap">Visitors</th>
@@ -523,6 +537,32 @@ export function FunnelsBrowser({
           </Button>
           <Button variant="danger" disabled={busy} onClick={() => run(() => deleteFunnelRowAction(subAccountId, deleteFor!.id), "Funnel deleted.", () => setDeleteFor(null))}>
             Delete funnel
+          </Button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={bulkDelete}
+        onOpenChange={setBulkDelete}
+        title={`Delete ${selected.size} funnel${selected.size === 1 ? "" : "s"}?`}
+        description="Only the funnels themselves are deleted. Their pages, forms, automations, pipelines and webinars stay, so nothing a contact relies on breaks."
+      >
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setBulkDelete(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={() =>
+              run(
+                () => deleteFunnelsAction(subAccountId, [...selected]),
+                (n: number) => `${n} funnel${n === 1 ? "" : "s"} deleted. Their pages are kept.`,
+                () => (setBulkDelete(false), setSelected(new Set())),
+              )
+            }
+          >
+            Delete funnels
           </Button>
         </div>
       </Dialog>
