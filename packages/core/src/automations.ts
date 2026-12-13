@@ -528,11 +528,25 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
   };
 }
 
-type NotifyPerson = { user_id: string; email: string | null; name: string; reason: string };
+type NotifyPerson = { user_id: string; email: string | null; name: string; reason: string; phone: string | null; time_zone: string | null };
 type NotifyContext = {
-  appointment: (AppointmentRow & { status: string; answers: { label: string; value: string }[] | null }) | null;
+  appointment: (AppointmentRow & { status: string; answers: { label: string; value: string }[] | null; host_time_zone?: string | null }) | null;
   form: { form: string; answers: { label: string; value: string }[] | null } | null;
 };
+
+/** The first real time zone: the host's own (My profile), the calendar's, then the account's (India time last). */
+export function notifyTimeZone(zones: (string | null | undefined)[]): string {
+  for (const z of zones) {
+    if (!z) continue;
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: z });
+      return z;
+    } catch {
+      /* not a real zone: try the next */
+    }
+  }
+  return "Asia/Kolkata";
+}
 
 /** "Notify team" merge fields: {{appointment.*}} for the appointment the run is about, {{form.name}} / {{form.answers}}. */
 export function notifyMergeFields(c: NotifyContext | null): { appointment: Record<string, string> | null; form: Record<string, string> } {
@@ -1073,6 +1087,8 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const about = await run((tx) => tx.execute<{ c: NotifyContext | null }>(sql`select app.workflow_notify_context(${e.id}) as c`))
             .then(([row]) => row?.c ?? null)
             .catch((error) => (console.error("notify context", error), null));
+          // Times in the host's own time zone, else the calendar's, else the account's.
+          if (about?.appointment) about.appointment.timezone = notifyTimeZone([about.appointment.host_time_zone, about.appointment.timezone, timeZone]);
           const fields = notifyMergeFields(about);
           const local = { ...ctx, ...(fields.appointment ? { appointment: { ...((ctx as Record<string, unknown>).appointment as object | undefined), ...fields.appointment } } : {}), form: fields.form };
           const say = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), local);

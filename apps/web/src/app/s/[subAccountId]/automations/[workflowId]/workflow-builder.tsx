@@ -2243,7 +2243,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
             Include the lead&apos;s details (name, email, phone, their latest form answers and the appointment)
           </label>
           <p className="text-xs text-muted">
-            Each person gets one message, with a link to the contact. Anyone without an email is skipped and named in the run&apos;s log. Merge fields work, including {"{{appointment.date}}"}, {"{{appointment.time}}"} (the calendar&apos;s time zone), {"{{appointment.calendar_name}}"}, {"{{appointment.meeting_link}}"}, {"{{appointment.host_name}}"} and {"{{form.answers}}"}.
+            Each person gets one message, with a link to the contact. Anyone without an email is skipped and named in the run&apos;s log. Merge fields work, including {"{{appointment.date}}"}, {"{{appointment.time}}"} (in the host&apos;s time zone from My profile, else the calendar&apos;s), {"{{appointment.calendar_name}}"}, {"{{appointment.meeting_link}}"}, {"{{appointment.host_name}}"} and {"{{form.answers}}"}.
           </p>
         </div>
       );

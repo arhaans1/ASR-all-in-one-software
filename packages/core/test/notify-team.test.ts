@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { createAgency, createCalendar, createContact, createForm, createSubAccount, createWorkflow, runDueWorkflows, saveWorkflow, setWorkflowStatus, workflowInput, workflowProgress, type WorkflowStep } from "../src";
 
-/** "Notify team" (docs/AUTOMATIONS.md "Notify team"): any mix of recipients, one message each, the lead's details. */
+/** "Notify team" (docs/AUTOMATIONS-MCP.md, notify_team): any mix of recipients, one message each, the lead's details. */
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 process.env.APP_URL = "https://crm.example.test";
 
@@ -92,6 +92,28 @@ describe("Notify team", () => {
     await runDueWorkflows(run, { notify: async (m) => (sent.push(m), "id") });
     expect(sent.map((m) => [m.to, m.subject])).toEqual([["owner@example.com", "Old"]]);
     expect(await log(wf)).toEqual(expect.arrayContaining(["Notify team: Old: emailed 1", "Notify team: WA: nobody to notify; WhatsApp to team members isn't available yet"]));
+  });
+
+  it("shows the appointment in the host's own time zone (My profile), and reads their saved phone", async () => {
+    await t.admin.execute(sql`insert into public.user_preferences (user_id, prefs) values (${closer}, '{"timeZone":"Asia/Dubai","phone":"+971 50 123 4567"}'::jsonb)
+      on conflict (user_id) do update set prefs = excluded.prefs`);
+    const wf = await start("Dubai host", "dubai", [notify({ id: "d", recipients: ["host"], subject: "Booked", body: "{{appointment.time}} | {{appointment.start_time}}" })]);
+    const calendarId = await as(owner, (tx) => createCalendar(tx, scope(), "Dubai call"));
+    const contact = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Omar", email: "omar@example.com" }))).id;
+    const startsAt = new Date("2027-01-06T05:00:00Z"); // 9:00 am in Dubai, 10:30 am in India
+    await t.admin.insert(appointments).values({ agencyId, subAccountId, calendarId, contactId: contact, startsAt, endsAt: new Date(startsAt.getTime() + 1_800_000), status: "booked", assignedUserId: closer });
+    await t.admin.execute(sql`update public.contacts set tags = array['dubai'] where id = ${contact}`);
+    const sent: { to: string; text: string }[] = [];
+    await runDueWorkflows(run, { notify: async (m) => (sent.push(m), "id") });
+    expect(sent.map((m) => m.to)).toEqual(["closer@example.com"]);
+    expect(sent[0]!.text).toContain("9:00 am (Asia/Dubai)");
+    expect(sent[0]!.text).not.toContain("Kolkata");
+    expect(await log(wf)).toContain("Notify team: Booked: emailed 1");
+
+    const [en] = await t.admin.execute<{ id: string }>(sql`select id from public.workflow_enrollments where workflow_id = ${wf} limit 1`);
+    const [row] = await run((tx) => tx.execute<{ phone: string | null; time_zone: string | null }>(
+      sql`select phone, time_zone from app.workflow_notify_people(${en!.id}, array['host'], '{}'::uuid[])`));
+    expect(row).toEqual({ phone: "+971 50 123 4567", time_zone: "Asia/Dubai" });
   });
 
   it("asks for who to tell, the team members and the addresses", () => {

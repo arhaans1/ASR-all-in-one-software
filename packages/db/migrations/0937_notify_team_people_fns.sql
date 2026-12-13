@@ -1,8 +1,9 @@
--- "Notify team" (docs/AUTOMATIONS.md "Notify team"): who to tell, in any mix. One row per person (the first reason wins),
--- with their email (NULL when they have none: the runner logs and skips them). Only people who work in the account
+-- "Notify team" (docs/AUTOMATIONS-MCP.md, notify_team): who to tell, in any mix. One row per person (the first reason
+-- wins), with their email (NULL when they have none: the runner logs and skips them) and the phone and time zone they
+-- saved on My profile (user_preferences: phone, timeZone; NULL when not set). Only people who work in the account
 -- (active memberships at the account or agency level) can be picked by name.
 CREATE FUNCTION app.workflow_notify_people(p_id uuid, p_kinds text[], p_user_ids uuid[])
-RETURNS TABLE (user_id uuid, email text, name text, reason text)
+RETURNS TABLE (user_id uuid, email text, name text, reason text, phone text, time_zone text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   e record;
@@ -31,8 +32,10 @@ BEGIN
           AND (ms.sub_account_id = e.sub_account_id OR ms.sub_account_id IS NULL))
     ) x),
   one AS (SELECT DISTINCT ON (p.uid) p.uid, p.why, p.ord FROM picked p ORDER BY p.uid, p.ord)
-  SELECT o.uid, nullif(btrim(pr.email), ''), coalesce(nullif(btrim(pr.full_name), ''), pr.email, 'Team member'), o.why
+  SELECT o.uid, nullif(btrim(pr.email), ''), coalesce(nullif(btrim(pr.full_name), ''), pr.email, 'Team member'), o.why,
+    nullif(btrim(up.prefs ->> 'phone'), ''), nullif(btrim(up.prefs ->> 'timeZone'), '')
   FROM one o JOIN public.profiles pr ON pr.id = o.uid
+  LEFT JOIN public.user_preferences up ON up.user_id = o.uid
   ORDER BY o.ord, 3
   LIMIT 30;
 END; $$;
@@ -41,7 +44,7 @@ END; $$;
 -- What "Notify team" can say about this run: the appointment it's about (for appointment triggers the one that fired
 -- it, the same match as app.workflow_closer; else the contact's next booked one) and the lead's latest answers (the
 -- form submission behind a form trigger, else their latest within a day of the run starting; plus the booking's
--- questions). Times are formatted in the app with the calendar's time zone.
+-- questions). The app formats times in the host's own time zone (My profile), else the calendar's, else the account's.
 CREATE FUNCTION app.workflow_notify_context(p_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -59,7 +62,8 @@ BEGIN
   IF v_type IN ('appointment_booked', 'appointment_rescheduled', 'appointment_cancelled', 'appointment_no_show', 'appointment_completed') THEN
     SELECT jsonb_build_object('starts_at', a.starts_at, 'timezone', c.timezone, 'calendar', c.name, 'location', c.location,
         'meeting_url', a.meeting_url, 'status', a.status, 'answers', a.answers,
-        'host_name', (SELECT coalesce(nullif(p.full_name, ''), p.email) FROM public.profiles p WHERE p.id = coalesce(a.assigned_user_id, c.owner_user_id)))
+        'host_name', (SELECT coalesce(nullif(p.full_name, ''), p.email) FROM public.profiles p WHERE p.id = coalesce(a.assigned_user_id, c.owner_user_id)),
+        'host_time_zone', (SELECT nullif(btrim(up.prefs ->> 'timeZone'), '') FROM public.user_preferences up WHERE up.user_id = coalesce(a.assigned_user_id, c.owner_user_id)))
       INTO v_appt
     FROM public.appointments a
     JOIN public.calendars c ON c.id = a.calendar_id AND c.sub_account_id = a.sub_account_id
@@ -81,7 +85,8 @@ BEGIN
   IF v_appt IS NULL THEN
     SELECT jsonb_build_object('starts_at', a.starts_at, 'timezone', c.timezone, 'calendar', c.name, 'location', c.location,
         'meeting_url', a.meeting_url, 'status', a.status, 'answers', a.answers,
-        'host_name', (SELECT coalesce(nullif(p.full_name, ''), p.email) FROM public.profiles p WHERE p.id = coalesce(a.assigned_user_id, c.owner_user_id)))
+        'host_name', (SELECT coalesce(nullif(p.full_name, ''), p.email) FROM public.profiles p WHERE p.id = coalesce(a.assigned_user_id, c.owner_user_id)),
+        'host_time_zone', (SELECT nullif(btrim(up.prefs ->> 'timeZone'), '') FROM public.user_preferences up WHERE up.user_id = coalesce(a.assigned_user_id, c.owner_user_id)))
       INTO v_appt
     FROM public.appointments a
     JOIN public.calendars c ON c.id = a.calendar_id AND c.sub_account_id = a.sub_account_id
