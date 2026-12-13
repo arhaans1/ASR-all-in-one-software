@@ -24,6 +24,7 @@
     "./page-tree/types": "./src/page-tree/types.ts",
     "./page-tree/rich-text": "./src/page-tree/rich-text.ts",
     "./page-tree/catalog": "./src/page-tree/catalog.ts",
+    "./page-tree/native": "./src/page-tree/native.ts",
     "./doc-format": "./src/doc-format.ts",
     "./sheet-format": "./src/sheet-format.ts",
     "./sheet-merge": "./src/sheet-merge.ts",

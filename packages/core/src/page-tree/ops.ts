@@ -27,10 +27,22 @@ export function newNodeId(): string {
 
 const clone = <T,>(v: T): T => structuredClone(v);
 
+/** A node as given by a person, an AI or a template: every part but the type optional. */
+export type NodeInput = {
+  id?: string;
+  type: string;
+  props?: NodeProps;
+  children?: NodeInput[];
+  responsive?: PageNode["responsive"];
+  hidden?: PageNode["hidden"];
+  globalId?: string;
+  name?: string;
+};
+
 /** A node (and its children) from a template or a partial node: missing ids are made, existing ones replaced when `freshIds`. */
-export function createNode(input: NodeTemplate | (Partial<PageNode> & { type: string }), opts: { freshIds?: boolean } = {}): PageNode {
-  const make = (t: NodeTemplate | (Partial<PageNode> & { type: string })): PageNode => {
-    const n = t as Partial<PageNode> & { type: string };
+export function createNode(input: NodeInput | NodeTemplate, opts: { freshIds?: boolean } = {}): PageNode {
+  const make = (t: NodeInput): PageNode => {
+    const n = t;
     const node: PageNode = { id: !opts.freshIds && n.id ? n.id : newNodeId(), type: n.type, props: clone(n.props ?? {}) };
     if (n.responsive) node.responsive = clone(n.responsive);
     if (n.hidden) node.hidden = clone(n.hidden);
