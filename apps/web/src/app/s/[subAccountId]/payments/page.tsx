@@ -288,7 +288,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
       ) : null}
 
       {manager ? (
-        <Card className="mb-6">
+        <Card id="gateways" className="mb-6">
           <CardHeader
             title="Payment gateways"
             description={accounts.length ? `${accounts.length} connected. Money goes straight to your own account.` : "Connect one to start selling. Money goes straight to your own account."}
