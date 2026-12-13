@@ -1,6 +1,6 @@
 {
-  "id": "b04e853a-70c0-4338-8109-1e874699533d",
-  "prevId": "9f3363b2-9538-4606-ac62-6f700eca87a2",
+  "id": "9db140af-d0bf-40e8-bf23-be845f73bab1",
+  "prevId": "6fcf2bc6-da4d-4d20-9d2f-b67cdd9f6553",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6185,6 +6185,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'global'"
+        },
         "section": {
           "name": "section",
           "type": "jsonb",
@@ -6272,6 +6279,10 @@
         "global_sections_name_check": {
           "name": "global_sections_name_check",
           "value": "char_length(btrim(\"global_sections\".\"name\")) between 1 and 80"
+        },
+        "global_sections_kind_check": {
+          "name": "global_sections_kind_check",
+          "value": "\"global_sections\".\"kind\" in ('global', 'template')"
         },
         "global_sections_section_check": {
           "name": "global_sections_section_check",

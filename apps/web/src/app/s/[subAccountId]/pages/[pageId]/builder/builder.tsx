@@ -20,11 +20,11 @@ import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { emptyHistory, isTextTarget, recordChange, redoStep, undoStep } from "@/lib/edit-history";
-import { duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, setFunnelBookDelayAction, type GlobalSectionItem } from "../../actions";
+import { createGlobalSectionAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, setFunnelBookDelayAction, type GlobalSectionItem } from "../../actions";
 import { GlobalSectionsDialog } from "../global-sections";
 import { PageDetailsDialog, DeletePageDialog } from "../page-dialogs";
 import { SectionSettings } from "../section-settings";
-import { builderPagesAction, saveTreeAction } from "./actions";
+import { builderPagesAction, saveTemplateAction, saveTreeAction, type TemplateItem } from "./actions";
 import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
 import { DEVICE_ICONS } from "./fields";
 import { Inspector, type InspectorTab } from "./inspector";
@@ -73,6 +73,7 @@ export function PageBuilder({
   productOptions = [],
   brandColors = [],
   globals: initialGlobals = [],
+  templates: initialTemplates = [],
   bookDelay: initialBookDelay = null,
   classicHref,
 }: {
@@ -93,6 +94,8 @@ export function PageBuilder({
   productOptions?: { id: string; name: string }[];
   brandColors?: string[];
   globals?: GlobalSectionItem[];
+  /** Saved sections of kind template (copied onto pages). */
+  templates?: TemplateItem[];
   bookDelay?: { funnelId: string; funnelName: string; minutes: number } | null;
   /** The classic (section) editor for this page. */
   classicHref: string;
@@ -113,6 +116,7 @@ export function PageBuilder({
   const [now, setNow] = useState(() => Date.now());
   const [live, setLive] = useState(published);
   const [globals, setGlobals] = useState(initialGlobals);
+  const [templates, setTemplates] = useState(initialTemplates);
   const [bookDelay, setBookDelay] = useState(initialBookDelay);
   const [pages, setPages] = useState<{ id: string; title: string; slug: string; live: boolean }[] | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -396,9 +400,52 @@ export function PageBuilder({
 
   // ---- Saved sections ------------------------------------------------------------------------------------------------
   const savedItems: SavedItem[] = useMemo(
-    () => globals.map((g) => ({ id: g.id, name: g.name, label: g.label, kind: "global" as const, node: nodeFromSection({ ...(g.section as StoredSection), id: newNodeId(), globalId: g.id }) })),
-    [globals],
+    () => [
+      ...globals.map((g) => ({ id: g.id, name: g.name, label: g.label, kind: "global" as const, node: nodeFromSection({ ...(g.section as StoredSection), id: newNodeId(), globalId: g.id }) })),
+      ...templates.map((t) => ({ id: t.id, name: t.name, label: t.label, kind: "template" as const, node: t.node })),
+    ],
+    [globals, templates],
   );
+  const setGlobalId = (id: string, globalId: string | null) =>
+    change(
+      (r) => {
+        const next = structuredClone(r);
+        const n = findNode(next, id);
+        if (n) {
+          if (globalId) n.globalId = globalId;
+          else delete n.globalId;
+        }
+        return next;
+      },
+      null,
+    );
+  const saveFor = (node: PageNode) => ({
+    onTemplate: async (name: string) => {
+      const res = await saveTemplateAction(subAccountId, name, node);
+      if (!res.ok) {
+        toast.error(res.error);
+        return false;
+      }
+      setTemplates((list) => [...list, res.data].sort((a, b) => a.name.localeCompare(b.name)));
+      toast.success(`Saved "${res.data.name}". Add it to any page from Saved.`);
+      return true;
+    },
+    onGlobal: async (name: string) => {
+      // The page must be saved with this block first: the global section is made from the saved page.
+      if (!(await flush())) return false;
+      const res = await createGlobalSectionAction(subAccountId, pageId, node.id, name);
+      if (!res.ok) {
+        toast.error(res.error);
+        return false;
+      }
+      const { id: _id, globalId: _g, hideOn: _h, ...section } = sectionFromNode(node) as StoredSection;
+      setGlobals((list) => [...list, { id: res.data, name, label: nodeLabel(node), section: section as GlobalSectionItem["section"], pageCount: 1 }]);
+      setGlobalId(node.id, res.data);
+      toast.success(`"${name}" is a global section now.`);
+      return true;
+    },
+    onDetach: () => setGlobalId(node.id, null),
+  });
 
   // ---- Inline text on the canvas (headlines, buttons, blocks' text) ----------------------------------------------------
   const editApi = useMemo(
@@ -675,6 +722,7 @@ export function PageBuilder({
                 onClearOverride={(key) => device !== "desktop" && change((r) => clearNodeOverride(r, selected.id, device, key), null, selected.id)}
                 onHidden={(d, hidden) => change((r) => setNodeHidden(r, selected.id, d, hidden), null, selected.id)}
                 onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
+                saved={saveFor(selected)}
                 blockContent={
                   isBlockType(selected.type) ? (
                     <SectionSettings
