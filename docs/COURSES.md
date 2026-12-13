@@ -505,6 +505,23 @@ the portal through `recordPortalVisit`, in its own savepoint so it never blocks 
 the team's own portal identity). That gives last active, active days and visits. `course_enrollments.last_seen_at` is
 still set when a member opens a course. The team reads visits with Courses or Community (RLS).
 
+## Analytics
+
+**Courses & Community → Analytics** (anyone with Courses or Community; Phase 5b). Everything is read as the team member
+(RLS), from `packages/core/src/learning-analytics.ts`; the team's own portal identities (`contacts.team_user_id`,
+source `team`) are never counted, and previews write nothing.
+
+- **Overview** (`learningOverviewStats`): members (people with a course or in a community, and when they first got in),
+  new in the last 30 days against the 30 before, active in the last 7 and 30 days (`portal_visits`), average course
+  completion, members who visited and member posts and comments each week for 12 weeks (weeks start on Monday on the
+  account's clock), and a weekday × hour heatmap of visits, posts, comments and completed lessons in the last 90 days.
+- **Courses** (Courses only; `courseAnalytics`): per course students, started, completed, completion rate, average
+  progress, average time to complete (getting the course to the last lesson done), and new students and completions in
+  the last 30 days against the 30 before. Then, for the course picked (`courseWatchReport`): students by completion band
+  (0%, 1–25%, 26–50%, 51–75%, 76–99%, 100%), and per lesson completions (the drop-off), viewers, average share watched,
+  how many watched 25%, 50%, 75% and 95%+, and minutes per viewer; and a lesson's retention curve, the share of viewers
+  who watched each hundredth of its video (`lessonRetention`, from the coverage maps in "Watch time").
+
 ## Google Drive videos
 
 A Google Drive link (`/file/d/<id>/view`, `open?id=`, `uc?id=`; `driveFileId` in `packages/core/src/course-video.ts`)

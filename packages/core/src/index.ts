@@ -138,6 +138,7 @@ export * from "./course-quiz";
 export * from "./course-assignment";
 export * from "./courses";
 export * from "./portal-address";
+export * from "./learning-analytics";
 export * from "./learning";
 export * from "./team-portal";
 export * from "./member-block";

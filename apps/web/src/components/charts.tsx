@@ -79,3 +79,51 @@ export function StatTile({ label, value, previous, current, hint }: { label: str
     </div>
   );
 }
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/**
+ * Weekday × hour heatmap (one hue, light → dark by count; empty cells in the muted surface), a hover tooltip per cell,
+ * the busiest slot named under it, and a table view. `cells[day][hour]`, Monday first.
+ */
+export function Heatmap({ cells, label, unit }: { cells: number[][]; label: string; unit: string }) {
+  const max = Math.max(0, ...cells.flat());
+  const hour = (h: number) => (h === 0 ? "12am" : h < 12 ? `${h}am` : h === 12 ? "12pm" : `${h - 12}pm`);
+  let best: [number, number] | null = null;
+  cells.forEach((row, d) => row.forEach((n, h) => { if (n > 0 && (!best || n > cells[best[0]]![best[1]]!)) best = [d, h]; }));
+  const top = best as [number, number] | null;
+  return (
+    <figure>
+      <div role="img" aria-label={`${label}${top ? `: busiest on ${WEEKDAYS[top[0]]} at ${hour(top[1])}` : ": no activity yet"}`} className="overflow-x-auto">
+        <div className="grid min-w-[560px] grid-cols-[2.5rem_repeat(24,minmax(0,1fr))] gap-[2px] text-[11px] text-muted">
+          {cells.map((row, d) => (
+            <div key={d} className="contents">
+              <span className="pr-1 leading-5" aria-hidden>{WEEKDAYS[d]}</span>
+              {row.map((n, h) => (
+                <div key={h} className="group relative h-5 rounded-[3px] bg-surface-muted">
+                  {n > 0 ? <div className="absolute inset-0 rounded-[3px] bg-brand" style={{ opacity: 0.15 + 0.85 * (n / (max || 1)) }} /> : null}
+                  <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded-md bg-ink px-2 py-1 whitespace-nowrap text-surface shadow group-hover:block">
+                    {WEEKDAYS[d]} {hour(h)}: <b>{n.toLocaleString("en-IN")}</b> {unit}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))}
+          <span aria-hidden />
+          {Array.from({ length: 24 }, (_, h) => (
+            <span key={h} className="text-center" aria-hidden>{h % 6 === 0 ? hour(h) : ""}</span>
+          ))}
+        </div>
+      </div>
+      <figcaption className="mt-2 text-xs text-muted">{top ? `Busiest: ${WEEKDAYS[top[0]]} around ${hour(top[1])}.` : "No activity yet."}</figcaption>
+      <details className="mt-2 text-xs text-muted">
+        <summary className="cursor-pointer">Show as table</summary>
+        <table className="mt-1 w-full">
+          <tbody>
+            {cells.flatMap((row, d) => row.map((n, h) => (n > 0 ? <tr key={`${d}-${h}`}><td>{WEEKDAYS[d]} {hour(h)}</td><td className="text-right tabular-nums">{n}</td></tr> : null)))}
+          </tbody>
+        </table>
+      </details>
+    </figure>
+  );
+}

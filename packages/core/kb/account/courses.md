@@ -17,6 +17,7 @@ Courses and your community share one menu item, **Courses & Community**, with th
 - **Courses**: every course, **Build with AI** and **New course**. A course opens in its editor with its own tabs, as before.
 - **Community**: the main community and your groups, and recent activity.
 - **Members & access**: everyone in the portal in one list, with their groups, courses, progress, when they were last active and whether they're a member or on your team.
+- **Analytics**: how many members you have and how active they are, when they're most active, and how each course and lesson is doing (see "Track progress" below).
 - **Branding** (account admins): the member portal's name, logos, images, colours, theme, font and words (see "Brand your portal" below).
 - **Domain** (account admins): the portal's link, a short address name for it (see "Choose your portal's address"), and your own domain for it, like learn.yourbusiness.com (see "Use your own domain" below).
 - **Settings** (account admins): member chat, which spaces check members' posts first, and how points and levels work.
@@ -272,6 +273,9 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 ## Track progress
 
 - **Progress** tab: students with access now, how many **Started**, how many **Finished**, the **Average progress**, and **By lesson**: how many students finished each lesson, in course order, so a big drop shows where students stop.
+- **Analytics** tab → **Overview**: members, new members in the last 30 days (compared with the 30 before), members active in the last 7 and 30 days, average course completion, members who visited and member posts and comments each week, and a chart of the days and hours members are most active.
+- **Analytics** tab → **Courses**: for each course, students, how many started and completed, the completion rate, average progress, the average time to complete, and the last 30 days. Click a course to see how far its students got (0%, 1–25%, up to 100%) and, for each lesson, how many completed it, how many watched its video, the average share watched, how many watched 25%, 50%, 75% and 95% of it, and minutes per viewer. **Where viewers stop** shows, for a lesson's video, the share of viewers who watched each part, so you can see where they drop off.
+- Watch numbers count only what members really played: skipping ahead doesn't count. They work for YouTube videos, video files and Google Drive videos. Your team's own visits and previews are never counted.
 - **Comments** tab: the latest 100 threads with the lesson and student. Reply as yourself or **Remove** a comment.
 - Students' names in comments show as first name and last initial; your team shows with a **Team** badge. Students can post up to 30 comments a day.
 
