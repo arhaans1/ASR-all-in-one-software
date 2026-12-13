@@ -3,6 +3,7 @@
 // addressed by a class, `n-<id>`, so published HTML carries no editor attributes. Values come from the schema's strict
 // patterns (colours, numbers, https links), and are checked again here, so nothing else can reach the CSS. No zod.
 
+import { animationKeyframes, animationRule, nodeAnimation, type Entrance, type Loop } from "./animation";
 import { DEVICES, MAX_TABS, MOBILE_MAX, TABLET_MAX, type Device, type NodeStyle, type PageNode } from "./types";
 import { isBlockType, nodeClass, resolveProps } from "./walk";
 
@@ -260,6 +261,8 @@ export const TREE_BASE_CSS =
 export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean } = {}): string {
   const out: Record<Device, string[]> = { desktop: [], tablet: [], mobile: [] };
   const hide: Record<Device, string[]> = { desktop: [], tablet: [], mobile: [] };
+  const anim: string[] = [];
+  const used = { entrances: new Set<Entrance>(), loops: new Set<Loop>() };
   const visit = (nodes: readonly PageNode[], parent: PageNode | null) => {
     for (const node of nodes) {
       const cls = `.${nodeClass(node.id)}`;
@@ -281,6 +284,12 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
         prev = rules;
         if (node.hidden?.[device]) hide[device].push(cls);
       }
+      const a = isBlockType(node.type) ? null : nodeAnimation(node);
+      if (a) {
+        anim.push(animationRule(cls, a));
+        if (a.entrance) used.entrances.add(a.entrance);
+        if (a.loop) used.loops.add(a.loop);
+      }
       if (node.children?.length) visit(node.children, node);
     }
   };
@@ -289,6 +298,12 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
   for (const device of DEVICES) {
     const body = out[device].join("");
     if (body) sheet += MEDIA[device] ? `${MEDIA[device]}{${body}}` : body;
+  }
+  // Animations (docs/FUNNELS.md "Animations"), the same on every device. Parts that come in from the side mustn't
+  // widen the page while they do.
+  if (anim.length) {
+    sheet += anim.join("") + animationKeyframes(used);
+    if ([...used.entrances].some((e) => /left|right/.test(e))) sheet += "body{overflow-x:clip}";
   }
   for (const device of DEVICES) {
     if (!hide[device].length) continue;

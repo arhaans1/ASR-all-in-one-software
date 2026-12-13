@@ -1238,8 +1238,8 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   `checkout`…) with exactly its v1 props (plus `tone` and `events`).
 - **Style and per-device props:** every native node has `style` (colours incl. `"brand"`, background image, gradient
   and overlay, font, size, weight, line height, spacing, alignment, padding and margin `[t, r, b, l]`, border, radius,
-  shadow, width, max width, min height, gap, opacity) and the Advanced props `anchor`, `className` and `attrs` (data-*
-  and aria-* only). `responsive.tablet` / `responsive.mobile` hold only what differs on that device (tablet applies to
+  shadow, width, max width, min height, gap, opacity), the Advanced props `anchor`, `className` and `attrs` (data-*
+  and aria-* only), and `animation` (below). `responsive.tablet` / `responsive.mobile` hold only what differs on that device (tablet applies to
   phones too); objects such as `style` merge key by key. Breakpoints: tablet ≤ 1023 px, phone ≤ 767 px.
 - **Upgrade:** a v1 page opens as a tree of its sections, one block each (`readContentV2`), and looks exactly as before
   (top-level blocks draw through the same code as v1 sections). It's stored as v2 on its next save from the builder.
@@ -1270,6 +1270,16 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   others). The editor draws them as divs with the title edited in place; selecting an item, or anything in it, opens it.
   The Accordion's Content tab sets the look, "Opening one item closes the others" and **Add item**; an item's sets its
   title and "Open when the page loads". Older pages' FAQ block (text answers) is unchanged.
+- **Animations:** every native part (sections, rows and columns too) can have `animation`: an `entrance` (fade in, up,
+  down, from the left or right; slide; bounce in, up, down, from the left or right; flip, flip in X or Y; rotate in; zoom
+  in, with the size it starts at as `scale`; light speed from the left or right) with `duration` (0.1–3 s, default 0.8),
+  `delay` (0–5 s) and `easing`, and a `loop` (pulse, glow, rocking, bounce, float) that starts once the entrance has
+  played. They're CSS keyframes in the tree's style sheet (only the ones the page uses). On a page with animations a
+  tiny inline script (`ANIMATION_SCRIPT`, before the parts) holds each animated part at its first frame until a little
+  of it is on screen, then lets it play once; without script, or for visitors whose device asks for less motion, nothing
+  waits (and with reduced motion nothing moves). Parts coming in from the side don't widen the page. In the builder
+  they're under Advanced → Animation and play on the canvas. See docs/BUILDER-GHL-PARITY.md for what's left to match
+  GoHighLevel's builder.
 
 ### The builder (editor)
 
