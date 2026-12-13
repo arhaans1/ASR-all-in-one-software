@@ -144,6 +144,13 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
   await expect(preview.getByRole("link", { name: "Download" })).toBeVisible();
   await page.keyboard.press("Escape");
 
+  // Copy link: a private Library file gets a signed link (10 minutes) on the clipboard.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Actions for brief.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Copy link" }).click();
+  await expect(page.getByText("Link copied. It works for 10 minutes.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^https?:\/\/\S+$/);
+
   // Rename and move a file.
   await page.getByRole("button", { name: "Actions for brief.pdf" }).click();
   await page.getByRole("menuitem", { name: "Rename" }).click();

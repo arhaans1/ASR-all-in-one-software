@@ -151,7 +151,7 @@ Docs and sheets are files of the Library (docs/ONBOARDING-REVAMP.md §4), next t
   (`/docs/<id>`, `/sheets/<id>`, history, export) is unchanged, so old links to them keep working. The Dashboard's
   unused "docs" tab key is gone.
 - **Search**: the box in the Library's top bar (`?q=`) looks in every folder: file names (`searchLibraryFiles`, live
-  files, up to 100) and docs' and sheets' titles and text (`listLibraryNatives` with `query` and no folder), through
+  files, up to 100: each word on its own, with `-`, `_` and `.` read as spaces, also matching tags and MIME type) and docs' and sheets' titles and text (`listLibraryNatives` with `query` and no folder), through
   `/api/library/<id>/search` as the person. Items in folders hidden from the client are left out for them, as in the
   tree.
 - **Listing**: `listLibraryNatives(tx, sub, { folderId, archived })` (`@asr/core` `library-natives.ts`) reads the folder's

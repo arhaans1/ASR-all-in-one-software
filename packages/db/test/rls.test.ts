@@ -379,7 +379,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
-      "get_published_page", "page_ab_running", "page_ab_variant", "page_image_variants", "page_slug_redirect", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "page_ab_running", "page_ab_variant", "page_image_variants", "page_site_chrome", "page_slug_redirect", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
   });
@@ -6778,5 +6778,66 @@ describe("notify team step (app.workflow_notify_people, app.workflow_notify_cont
       const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
       expect(s[0]!.ok).toBe(true);
     }
+  });
+});
+
+describe("folders and websites (asset_folders, websites; docs/FUNNELS.md \"Folders\" and \"Websites\")", () => {
+  it("the account's Funnels users read and change them; nobody else; changes are audited", async () => {
+    const { assetFolders, websites, funnels } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [folder] = await as(ids.clientAdmin, (tx) => tx.insert(assetFolders).values({ ...base, kind: "funnel", name: "Masterclasses" }).returning());
+    const [site] = await as(ids.clientAdmin, (tx) => tx.insert(websites).values({ ...base, name: "Clinic website" }).returning());
+    expect(await as(ids.ownerA, (tx) => tx.select().from(assetFolders))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(assetFolders))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(websites))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(websites))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(websites)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(assetFolders)))).toBe("42501");
+    // Another agency can't add to this account, or change or delete these.
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(assetFolders).values({ ...base, kind: "funnel", name: "X" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(websites).values({ ...base, name: "X" })))).toBe("42501");
+    await as(ids.ownerB, (tx) => tx.update(websites).set({ name: "Hijacked" }));
+    await as(ids.ownerB, (tx) => tx.delete(assetFolders));
+    expect((await t.admin.select().from(websites).where(eq(websites.id, site!.id)))[0]!.name).toBe("Clinic website");
+    expect(await t.admin.select().from(assetFolders).where(eq(assetFolders.id, folder!.id))).toHaveLength(1);
+    // Names are unique per kind, page folders need their site.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(assetFolders).values({ ...base, kind: "funnel", name: "masterclasses" })))).toBe("23505");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(assetFolders).values({ ...base, kind: "page", name: "Programs" })))).toBe("23514");
+    const [pageFolder] = await as(ids.ownerA, (tx) => tx.insert(assetFolders).values({ ...base, kind: "page", websiteId: site!.id, name: "Programs" }).returning());
+
+    // A funnel goes into a funnel folder only; deleting the folder keeps the funnel (no folder).
+    const [f] = await as(ids.ownerA, (tx) => tx.insert(funnels).values({ ...base, name: "Folder test", type: "blank" }).returning());
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(funnels).set({ folderId: pageFolder!.id }).where(eq(funnels.id, f!.id))))).toBe("22023");
+    await as(ids.ownerA, (tx) => tx.update(funnels).set({ folderId: folder!.id }).where(eq(funnels.id, f!.id)));
+    // A folder of another account can't be used.
+    const [other] = await as(ids.ownerA, (tx) => tx.insert(assetFolders).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, kind: "funnel", name: "Other" }).returning());
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(funnels).set({ folderId: other!.id }).where(eq(funnels.id, f!.id))))).toBe("23503");
+    await as(ids.clientAdmin, (tx) => tx.delete(assetFolders).where(eq(assetFolders.id, folder!.id)));
+    expect((await t.admin.select().from(funnels).where(eq(funnels.id, f!.id)))[0]!.folderId).toBeNull();
+
+    // Pages join a site and its folders; leaving the site leaves the folder too; deleting the site keeps the page.
+    const [p] = await as(ids.ownerA, (tx) => tx.insert(pages).values({ ...base, title: "Coaching", slug: "site-coaching", content: { sections: [] } }).returning());
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(pages).set({ siteFolderId: pageFolder!.id }).where(eq(pages.id, p!.id))))).toBe("22023");
+    await as(ids.ownerA, (tx) => tx.update(pages).set({ websiteId: site!.id, siteFolderId: pageFolder!.id }).where(eq(pages.id, p!.id)));
+    await as(ids.ownerA, (tx) => tx.update(pages).set({ websiteId: null }).where(eq(pages.id, p!.id)));
+    expect((await t.admin.select().from(pages).where(eq(pages.id, p!.id)))[0]).toMatchObject({ websiteId: null, siteFolderId: null });
+    await as(ids.ownerA, (tx) => tx.update(pages).set({ websiteId: site!.id, siteFolderId: pageFolder!.id }).where(eq(pages.id, p!.id)));
+
+    // Visitors get the published menu of a published page's published site, with the site's live page addresses.
+    const chrome = (id: string) => withAnon(t.admin, (tx) => tx.execute<{ c: Record<string, unknown> | null }>(sql`select app.page_site_chrome(${id}::uuid) as c`)).then((r) => r[0]!.c);
+    expect(await chrome(p!.id)).toBeNull();
+    await t.admin.update(pages).set({ publishedContent: { sections: [] }, publishedAt: new Date() }).where(eq(pages.id, p!.id));
+    const nav = { items: [{ id: "a", label: "Coaching", pageId: p!.id }], cta: null };
+    await as(ids.clientAdmin, (tx) => tx.update(websites).set({ nav }).where(eq(websites.id, site!.id)));
+    expect(await chrome(p!.id)).toBeNull();
+    await as(ids.clientAdmin, (tx) => tx.update(websites).set({ status: "published", publishedChrome: { name: "Clinic website", nav, footer: {}, theme: {} } }).where(eq(websites.id, site!.id)));
+    expect(await chrome(p!.id)).toMatchObject({ websiteId: site!.id, chrome: { nav }, slugs: { [p!.id]: "site-coaching" } });
+
+    await as(ids.clientAdmin, (tx) => tx.delete(websites).where(eq(websites.id, site!.id)));
+    expect((await t.admin.select().from(pages).where(eq(pages.id, p!.id)))[0]).toMatchObject({ websiteId: null, siteFolderId: null });
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "websites"), eq(auditLog.entityId, site!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["delete", "insert", "update", "update"]);
+    await t.admin.delete(pages).where(eq(pages.id, p!.id));
+    await t.admin.delete(funnels).where(eq(funnels.id, f!.id));
   });
 });
