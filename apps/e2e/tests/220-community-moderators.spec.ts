@@ -87,7 +87,7 @@ test("a moderator approves, pins and deletes in the portal", async ({ page, brow
 
   // A member's comment on the team post can be removed.
   await n.goto(`/learn/${subAccountId}/groups/${groupId}`);
-  await n.locator("article").filter({ hasText: "Welcome from the team" }).getByRole("link", { name: /Comment/ }).click();
+  await n.locator("article").filter({ hasText: "Welcome from the team" }).getByRole("link", { name: "0 comments" }).click();
   await n.getByRole("textbox", { name: "Write a comment" }).fill("Thanks so much");
   await n.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(n.getByText("Thanks so much")).toBeVisible();
