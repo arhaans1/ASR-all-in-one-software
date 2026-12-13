@@ -40,7 +40,7 @@ describe("proxy: machine-to-machine routes and public pages skip the sign-in", (
   });
 
   it("connecting accounts still needs the session", async () => {
-    for (const path of ["/api/social/meta/start?sub=x", "/api/social/meta/callback?code=x", "/api/youtube-oauth/start", "/api/calendar-oauth/google/callback"]) {
+    for (const path of ["/api/social/meta/start?sub=x", "/api/social/meta/callback?code=x", "/api/calendar-oauth/google/callback"]) {
       expect((await req(path)).headers.get("location")).toMatch(/^https:\/\/crm\.example\.test\/login\?next=/);
     }
   });

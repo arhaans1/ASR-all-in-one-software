@@ -10,7 +10,7 @@ Webinars gives you everything for a masterclass that sells: a registration page,
 There are two kinds:
 
 - **Evergreen**: a recording that plays as if live, at the times you set (daily times, one-off dates, "just in time" or "watch now").
-- **Live**: you stream at a set time from YouTube Live (or run it on Zoom or Google Meet), and run the session from the host console.
+- **Live**: you go live on YouTube at a set time and paste the stream's link (or run it on Zoom or Google Meet), and run the session from the host console.
 
 Open it from **Webinars** in the account's menu. The list shows each webinar with its status (**Live** when registration is open, or **Draft**), its schedule, and how many registered, attended and clicked the offer.
 
@@ -36,7 +36,8 @@ A webinar page has five tabs: **Setup**, **Moments**, **Questions**, **Analytics
 - **Title** and **Description (registration page)**.
 - **Type**: **Evergreen (a recording that plays as if live)** or **Live (you stream at a set time)**.
 - **Registration**: **Closed (draft)** or **Open**.
-- **Video link**: for evergreen, a video from your Library (click **Add from Library** next to the field; MP4 or MOV, up to 50 MB), or a YouTube (unlisted is fine) or Vimeo link; for live, your YouTube Live link. Longer videos: upload them to YouTube (unlisted) or Vimeo. YouTube videos play in your own player, with no YouTube logo, links or suggested videos, and no skipping ahead. Library videos also play in your own player and stay at the session's time with no skipping. Google Drive links can't be added any more: Google limits how often a Drive file can be played, so attendees of a busy webinar get stuck. A Drive video saved earlier still plays, with a warning under the field to replace it.
+- **YouTube live link** (live webinars): the link of your YouTube live stream, such as youtube.com/live/…, youtube.com/watch?v=… or youtu.be/…. The webinar page plays it. A channel page (youtube.com/@yourname) isn't the stream and is refused. See "Get your YouTube live link" below.
+- **Video link** (evergreen webinars): a video from your Library (click **Add from Library** next to the field; MP4 or MOV, up to 50 MB), or a YouTube (unlisted is fine) or Vimeo link. Longer videos: upload them to YouTube (unlisted) or Vimeo. YouTube videos play in your own player, with no YouTube logo, links or suggested videos, and no skipping ahead. Library videos also play in your own player and stay at the session's time with no skipping. Google Drive links can't be added any more: Google limits how often a Drive file can be played, so attendees of a busy webinar get stuck. A Drive video saved earlier still plays, with a warning under the field to replace it.
 - **Length (minutes)**: 5 to 600.
 - **Time zone**.
 - **Live session** (live only): the date and time.
@@ -111,9 +112,22 @@ Click **Open host console** on a live webinar.
 - **People (N in the room)**: see who's in the room and mute or **Unmute** someone.
 - After it ends, **Make an evergreen copy of this session** creates a new evergreen webinar that replays it with the same chat, offers, polls and handouts at the same seconds.
 
-### YouTube Live
+### Get your YouTube live link
 
-On the Setup tab of a live webinar, the **YouTube Live** card lets you **Connect YouTube** once. Then **Create the YouTube live stream** makes an unlisted live stream for this webinar and fills in the stream link; the card shows the **Server (RTMP)** and **Stream key (keep it private)** for OBS, StreamYard or the YouTube app, and **Open in YouTube Studio**. Going live or ending in the host console also switches the YouTube broadcast. You can also start a stream yourself in YouTube Studio, set it to Unlisted and paste its link in **Video link**. **Disconnect YouTube** removes the connection.
+The app doesn't connect to your YouTube account. You go live on YouTube yourself and paste the link. Next to **YouTube live link** in Setup, **How do I get this link?** shows the same steps:
+
+1. In **YouTube Studio**, click **Create** → **Go live**, then choose **Webcam**. It streams from your browser, so you don't need a stream key or any software.
+2. Give it a title and set the date and time. Unlisted is fine.
+3. Click **Share** and copy the stream's link.
+4. Paste it in **YouTube live link** and save.
+
+**Do it a day early.** The first time a channel goes live, YouTube has to turn on live streaming, which can take up to 24 hours.
+
+Tip: to show slides or share your screen, use **StreamYard** (free, in the browser) and stream to YouTube, then paste that stream's link.
+
+On the day, start the stream on YouTube first, then press **Go live** in the host console.
+
+If your account still has a YouTube sign-in from the old **Connect YouTube**, the Setup tab shows **Old YouTube connection**. Click **Remove the old YouTube connection** to delete it.
 
 ## Questions
 
@@ -157,7 +171,9 @@ Questions and chat messages attendees send from the room show here, with the ses
 - **"Go live first."** In the host console, sharing offers, polls and banners needs the session to be live.
 - **"This is an evergreen webinar; it runs by itself."** The host console is for live webinars only.
 - **Visitors see "Registration is closed for now."** Set **Registration** to **Open** and save.
-- **"That Google account has no YouTube channel."** Create a channel at youtube.com, then connect again.
+- **"That's your channel's page, not the stream."** In YouTube Studio, open the stream, click **Share** and copy its link (youtube.com/live/… or youtu.be/…).
+- **"That isn't a YouTube live link."** Paste a youtube.com/watch?v=…, youtube.com/live/… or youtu.be/… link.
+- **YouTube Studio doesn't let you go live yet**: a channel's first live needs YouTube to turn on live streaming, which can take up to 24 hours. Set it up a day early.
 - **Attendees see "The video can't play right now"** (a Google Drive video saved earlier): Google pauses a Drive file after many recent views. Replace the video link with a Library video, or a YouTube (unlisted) or Vimeo link.
 - **"Google Drive videos aren't supported for VSLs and webinars"** when saving: upload the video to the Library (MP4 or MOV, up to 50 MB) and pick it with **Add from Library**, or use a YouTube (unlisted) or Vimeo link.
 - **Watch time is empty with Zoom or Meet**: watch time is only counted on the built-in webinar page. Attendance through the tracked join link is still recorded.
