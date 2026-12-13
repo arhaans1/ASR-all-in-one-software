@@ -53,6 +53,7 @@ designs where usage (AI, sending) is billed to the client.
   branded sign-in emails from the Supabase Send Email Hook after checking its signature (`auth_email_agency`: the one white-label agency (active app domain, not the platform's agency) the person works in or was invited by, only with its verified default sending domain; docs/ARCHITECTURE.md "Branded sign-in emails"),
   a client account's email logo and dark-mode logo for sends (`sub_account_email_logos`; docs/ARCHITECTURE.md "Email logos in dark mode"),
   the visitor's tracking on webinar registrations, bookings, orders, subscriptions and trigger-link clicks (`save_conversion_tracking`),
+  contact links after a form (`contact_link_contact`, after checking the signed `asr_c` link: the next page's first name, and booking.js booking that contact without asking again; docs/CUSTOM-PAGES.md),
   `get_messaging_channel`, `message_dnd` (Do not disturb, asked before every send), `messages_scheduled_due` ("Send later" messages that are due), `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`, incoming WhatsApp files (`set_inbound_media`, `inbound_media_due`, `set_inbound_media_files`),
   built-in email via Amazon SES (`email_sender`, `email_count_sent`, `ses_event` after checking the SNS signature,
   `sending_domains_to_check`, `set_sending_domain_status`, and the same for agency domains `agency_sending_domains_to_check`, `set_agency_sending_domain_status`, SES tenants per account `email_tenant_state`, `email_tenant_record`),

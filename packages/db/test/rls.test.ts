@@ -6857,6 +6857,34 @@ describe("notify team step (app.workflow_notify_people, app.workflow_notify_cont
   });
 });
 
+describe("Build with AI (ai_build_sessions, ai_build_messages, ai_build_checkpoints)", () => {
+  it("the account's Funnels people use them; another agency, a team member without Funnels and anon can't; messages and checkpoints can't be changed", async () => {
+    const { aiBuildSessions, aiBuildMessages, aiBuildCheckpoints } = await import("../src/schema");
+    const [s] = await as(ids.ownerA, (tx) => tx.insert(aiBuildSessions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, title: "Masterclass funnel", createdBy: ids.ownerA }).returning());
+    await as(ids.clientAdmin, (tx) => tx.insert(aiBuildMessages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, sessionId: s!.id, turn: 1, seq: 1, role: "user", content: { text: "Build it" } }));
+    await as(ids.ownerA, (tx) => tx.insert(aiBuildCheckpoints).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, sessionId: s!.id, turn: 1, version: 1, summary: "v1" }));
+
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(aiBuildSessions))).toHaveLength(1);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(aiBuildMessages))).toHaveLength(1);
+    for (const uid of [ids.ownerB, ids.clientUser]) {
+      expect(await as(uid, (tx) => tx.select().from(aiBuildSessions))).toHaveLength(0);
+      expect(await as(uid, (tx) => tx.select().from(aiBuildMessages))).toHaveLength(0);
+      expect(await as(uid, (tx) => tx.select().from(aiBuildCheckpoints))).toHaveLength(0);
+    }
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(aiBuildSessions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(aiBuildMessages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, sessionId: s!.id, turn: 1, seq: 2, role: "user", content: {} })))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(aiBuildSessions)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(aiBuildMessages).set({ content: { text: "edited" } })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(aiBuildCheckpoints)))).toBe("42501");
+
+    // A session goes with its thread and checkpoints, and its changes are audited.
+    await as(ids.ownerA, (tx) => tx.delete(aiBuildSessions).where(eq(aiBuildSessions.id, s!.id)));
+    expect(await t.admin.select().from(aiBuildMessages).where(eq(aiBuildMessages.sessionId, s!.id))).toHaveLength(0);
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type like 'ai_build_%'`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(4);
+  });
+});
+
 describe("folders and websites (asset_folders, websites; docs/FUNNELS.md \"Folders\" and \"Websites\")", () => {
   it("the account's Funnels users read and change them; nobody else; changes are audited", async () => {
     const { assetFolders, websites, funnels } = await import("../src/schema");
