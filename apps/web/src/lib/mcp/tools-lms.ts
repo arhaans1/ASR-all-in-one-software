@@ -93,6 +93,7 @@ const courseShape = {
   lessons_in_order: z.boolean().optional().describe("Each lesson opens once the ones before it are complete"),
   video_completion: z.enum(["manual", "auto", "required"]).optional().describe("Lessons with a YouTube video or video file: manual (students mark them), auto (complete when the video ends) or required (Mark as complete shows once it ends)"),
   unlock_level: z.number().int().min(2).max(9).nullable().optional().describe("Members open the course themselves, free, once they reach this community level (2-9); null turns it off"),
+  complete_at_percent: z.number().int().min(50).max(100).nullable().optional().describe("A video lesson counts as complete once members have watched this share of it (50-100; 90 suggested); skipping ahead doesn't count. null turns it off"),
   modules: z.array(moduleShape).max(50).optional().describe("Modules and lessons in order. Matched by title: missing ones are added, existing ones updated; nothing is deleted."),
   group: z.boolean().optional().describe("true: give the course its own discussion group (its students join it)"),
 };
@@ -164,7 +165,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
     const t = { agencyId: a.scope.agencyId, subAccountId: sub };
     let c = await getCourse(tx, sub, courseId);
     if (!c) throw new UserFacingError("No course with that id in this client account.");
-    const details = [args.title, args.description, args.cover_image_url, args.status, args.certificate_enabled, args.certificate_signer, args.comments_enabled, args.lessons_in_order, args.video_completion, args.unlock_level];
+    const details = [args.title, args.description, args.cover_image_url, args.status, args.certificate_enabled, args.certificate_signer, args.comments_enabled, args.lessons_in_order, args.video_completion, args.unlock_level, args.complete_at_percent];
     if (details.some((v) => v !== undefined)) {
       await updateCourse(tx, sub, courseId, {
         title: args.title ?? c.title,
@@ -177,6 +178,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
         lessonsInOrder: args.lessons_in_order,
         videoCompletion: args.video_completion,
         unlockLevel: args.unlock_level,
+        completeAtPercent: args.complete_at_percent,
       });
     }
     // A new course starts with an empty "Module 1": it becomes the first module asked for.

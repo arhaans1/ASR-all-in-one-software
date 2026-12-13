@@ -479,6 +479,32 @@ the first 10 seconds or the last 15 starts from the beginning, and so does a vid
 read the positions (courses module); nobody signed in can write them. Vimeo, Loom and Bunny players don't
 report their place, so they start from the beginning.
 
+## Watch time
+
+The same saves also record what each member really watched (Courses & Community Phase 5a, 0985/0986):
+`lesson_watch_stats`, one row per enrollment and lesson, written only by `app.student_save_video_position`.
+
+- `seconds_watched`: a save up to 25 seconds after the last one, and no further than 2.2 times the real time between them
+  plus 3 seconds (2x playback), counts. The time added is never more than the real time between saves. A skip ahead or
+  back counts nothing.
+- `coverage`: 100 characters, one per hundredth of the video, `1` once played; `percent_watched` is how many are set.
+  So half of a 10-minute video watched shows 50% and 5 minutes, and skipping to the end adds only what's played there.
+- `sessions` (a new one after 30 minutes without a save; its first save also counts the 15 seconds before it),
+  `max_position`, `last_position`, `duration_seconds`, `first_watched_at`, `last_watched_at`.
+- **Complete at a share watched** (`courses.complete_at_percent`, 50–100, off by default; 90% suggested, course
+  settings and the MCP's `complete_at_percent`): once a video lesson's coverage reaches it, the lesson is completed
+  through `app.student_set_progress`, so a required quiz or assignment still has to be passed first.
+- The team's own portal identity (contacts with `team_user_id`, enrollments with source `team`) gets no watch stats, and
+  a team member's preview rolls back. The team reads the table with Courses (RLS); nobody signed in writes it.
+
+## Portal visits
+
+Every page load of a signed-in member adds to `portal_visits`: one row per contact and day on the account's clock
+(`sub_accounts.timezone`), with `first_at`, `last_at` and `page_views` (`app.student_portal_visit`, from `portalFor` in
+the portal through `recordPortalVisit`, in its own savepoint so it never blocks a page; not in a preview, and not for
+the team's own portal identity). That gives last active, active days and visits. `course_enrollments.last_seen_at` is
+still set when a member opens a course. The team reads visits with Courses or Community (RLS).
+
 ## Google Drive videos
 
 A Google Drive link (`/file/d/<id>/view`, `open?id=`, `uc?id=`; `driveFileId` in `packages/core/src/course-video.ts`)
