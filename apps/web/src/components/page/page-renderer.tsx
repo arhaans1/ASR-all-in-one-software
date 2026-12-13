@@ -11,8 +11,9 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { preconnect } from "react-dom";
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { BookingCalendarData } from "../booking/booking-widget";
+import { BookedTimeCard } from "../booking/booked-time-card";
 import { CodeBlock } from "./code-block";
 import { VslWatchBlock, type VslWatchClient } from "./vsl-watch";
 import type { PageLook } from "@asr/core/form-theme";
@@ -1194,9 +1195,13 @@ export function PageRenderer({
         // Shown on phones or computers only (the editor shows every section, marked in its toolbar).
         const device = frame ? undefined : s.hideOn === "mobile" ? "max-md:hidden" : s.hideOn === "desktop" ? "md:hidden" : undefined;
         return (
-          <div key={s.id} className={cn(sticky && "sticky top-0 z-40", device) || undefined} data-hide-on={frame ? undefined : s.hideOn}>
-            {frame ? frame(s, i, body) : body}
-          </div>
+          <Fragment key={s.id}>
+            {/* After a booking, the next step shows the booked time (docs/CALENDARS.md "Booking calendar in a funnel"). */}
+            {i === Math.max(main, 0) && !frame ? <BookedTimeCard color={p} dark={dark} /> : null}
+            <div className={cn(sticky && "sticky top-0 z-40", device) || undefined} data-hide-on={frame ? undefined : s.hideOn}>
+              {frame ? frame(s, i, body) : body}
+            </div>
+          </Fragment>
         );
       })}
       {content.sections.some((s) => s.type === "footer") ? null : (

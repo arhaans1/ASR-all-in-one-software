@@ -54,7 +54,7 @@ function setup(level = "admin") {
     origin: "https://crm.example.test",
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
-    account: async () => ({ level, modules: ["automations", "calendars", "reporting", "projects"], features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+    account: async () => ({ level, agencyMember: true, subAccount: { kind: "client" }, modules: ["automations", "calendars", "reporting", "projects"], features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
   };
   lifecycleTools(tool, ctx as never);
   return (name: string) => tools.get(name)!;

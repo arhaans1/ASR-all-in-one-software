@@ -5,7 +5,7 @@ area: settings
 position: 315
 ---
 
-**Settings → AI** is the one place for this client account's AI. Find it under **Manage** › **AI** in the sidebar. Every
+**Settings → AI** is the one place for this client account's AI. Find it under **Manage** › **Settings**, on the **AI** tab. Every
 AI feature reads its key from here, so you add a key once:
 
 - Funnel, page and website writing (Build with AI, Rewrite, new sections)
@@ -46,8 +46,7 @@ Keys are encrypted when saved and never shown again; only the last four characte
 
 The **Connected AI apps (MCP)** card on the same page is where you connect Claude, ChatGPT, Grok or another MCP app to
 this account. The recommended way is to sign in from the app (your profile › **Connected AI apps**), which works as you in
-every account you can open. The **New connection** links on this page are the older option: one client account, pages
-only. See [Connect AI apps (MCP connector)](/help/mcp-connector).
+every account you can open. For apps that can't sign in, **Advanced: connection links** on this page makes a private link (**New connection**) for this one client account, pages only.
 
 ## Common problems
 

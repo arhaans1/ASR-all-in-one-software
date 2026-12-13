@@ -16,8 +16,8 @@ export async function generateMetadata({ params }: { params: Promise<{ calendarI
 
 /**
  * Public booking page (share the link) and embed (?embed=1 in an iframe). A clean default in the business's brand
- * colour (docs/CALENDARS.md "Booking page"): its logo and name with the meeting's details beside the month and times on
- * a computer, one column on a phone. Inside a funnel the booking section takes the funnel's look instead.
+ * colour (docs/CALENDARS.md "Booking page"): its logo (else its name), the host's photo and name and the meeting's details
+ * beside the month and times on a computer, one column on a phone; the card sits in the middle of the screen. Inside a funnel the booking section takes the funnel's look instead.
  */
 export default async function BookingPage({ params, searchParams }: { params: Promise<{ calendarId: string }>; searchParams: Promise<{ embed?: string }> }) {
   const cal = await load((await params).calendarId);
@@ -29,7 +29,7 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
     <main
       data-light-page=""
       data-embed={embed ? "" : undefined}
-      className={cn("text-[#0b0b10]", embed ? "bg-transparent p-1" : "min-h-screen px-3 py-6 sm:px-6 sm:py-14")}
+      className={cn("text-[#0b0b10]", embed ? "bg-transparent p-1" : "flex min-h-dvh flex-col justify-center px-3 py-6 sm:px-6 sm:py-10")}
       style={{ "--p-text": color, ...(embed ? {} : { background: `linear-gradient(180deg, color-mix(in srgb, ${color} 7%, #f7f7f9) 0, #f7f7f9 22rem)` }) } as CSSProperties}
     >
       <TrackerScript />

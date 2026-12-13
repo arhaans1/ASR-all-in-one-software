@@ -60,6 +60,7 @@ import {
   CUSTOM_FIELD_TYPES,
   type CustomFieldType,
   createOpportunity,
+  DuplicateDealError,
   deleteContact,
   fieldSections,
   formatCustomValue,
@@ -801,11 +802,28 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_opportunity",
-    "Create a deal for a contact in a pipeline stage.",
-    { ...subArg, pipeline_id: z.uuid(), stage_id: z.uuid(), contact_id: z.uuid(), title: z.string().min(1).max(200), value: z.number().min(0).default(0), currency: z.string().length(3).default("INR") },
-    async ({ sub_account_id, pipeline_id, stage_id, contact_id, title, value, currency }) => {
+    "Create a deal for a contact in a pipeline stage. Refused when the contact already has an open deal in that pipeline (the error names it: update that one with update_opportunity), unless allow_duplicate is true. With product_id and no value, the value and currency are the product's price.",
+    {
+      ...subArg,
+      pipeline_id: z.uuid(),
+      stage_id: z.uuid(),
+      contact_id: z.uuid(),
+      title: z.string().min(1).max(200),
+      value: z.number().min(0).default(0),
+      currency: z.string().length(3).default("INR"),
+      product_id: z.uuid().optional().describe("The product the deal is for (list_products): a value of 0 takes its price"),
+      allow_duplicate: z.boolean().default(false).describe("Add it even though the contact already has an open deal in this pipeline"),
+    },
+    async ({ sub_account_id, pipeline_id, stage_id, contact_id, title, value, currency, product_id, allow_duplicate }) => {
       const a = await ctx.account(sub_account_id);
-      const o = await ctx.as((tx) => createOpportunity(tx, a.scope, { pipelineId: pipeline_id, stageId: stage_id, contactId: contact_id, title, value, currency }));
+      const o = await ctx
+        .as((tx) => createOpportunity(tx, a.scope, { pipelineId: pipeline_id, stageId: stage_id, contactId: contact_id, title, value, currency, productId: product_id }, undefined, { allowDuplicate: allow_duplicate }))
+        .catch((error: unknown) => {
+          if (error instanceof DuplicateDealError) {
+            throw new UserFacingError(`The contact already has ${error.count === 1 ? "an open deal" : `${error.count} open deals`} in this pipeline, the newest “${error.existing.title}” (id ${error.existing.id}, stage ${error.existing.stageName}). Change that one with update_opportunity, or pass allow_duplicate: true to add another.`, error.code);
+          }
+          throw error;
+        });
       return { id: o.id, url: `${ctx.origin}/s/${a.scope.subAccountId}/opportunities?pipeline=${pipeline_id}` };
     },
   );

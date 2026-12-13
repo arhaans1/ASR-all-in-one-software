@@ -5,7 +5,8 @@ import { db, newWorkspace, tick } from "./helpers";
 test("Lead scoring rules: add, edit, turn off and delete; a tag adds the points", async ({ page }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "Scoring");
   await page.goto(`/s/${subAccountId}/automations`);
-  await page.getByRole("link", { name: "Lead scoring" }).click();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Lead scoring" }).click();
   await expect(page.getByText("No scoring rules yet")).toBeVisible();
 
   const addRule = async (event: string, fill: () => Promise<void>, points: string) => {

@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  assertTeamSide,
   cancelEnrollment,
   deleteCalendar,
   deleteCustomReport,
@@ -144,6 +145,7 @@ export function lifecycleTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, project_id }) => {
       const a = await ctx.account(sub_account_id);
       requireModuleAccess(a, "projects");
+      assertTeamSide(a);
       const sub = a.scope.subAccountId;
       return removeChecked(
         () => ctx.as((tx) => getProject(tx, sub, project_id)),

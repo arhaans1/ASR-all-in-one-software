@@ -16,12 +16,12 @@ import {
 import type { BoardDeal, BoardStage, CustomFieldDef, DealStatus } from "@asr/core";
 import { DEAL_CARD_FIELDS } from "@asr/core/deal-card";
 import { dealFilterCount, dealFilterOptions, filterStages, type DealFilter } from "@asr/core/deal-filter";
-import { ArrowDown, ArrowUp, Filter, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, Filter, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CustomFieldsSection } from "@/components/custom-field-input";
-import { Avatar, Badge, Button, cn, Field, formatMoney, Input, Label, Select, Textarea } from "@/components/ui";
+import { Avatar, Badge, Button, buttonClass, cn, Field, formatMoney, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -35,6 +35,8 @@ import { LostReasonList } from "./lost-reasons";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
 export type ContactOption = { id: string; name: string };
+/** A product a new deal can be for: picking it fills in the value (in rupees) and the currency. */
+export type DealProductOption = { id: string; name: string; value: number; currency: string };
 
 const STATUS_TONE = { open: "brand", won: "success", lost: "danger", abandoned: "neutral" } as const;
 
@@ -346,6 +348,8 @@ function DealFields({
   defaultStageId,
   dealFields,
   lostReasons = [],
+  products = [],
+  onContactChange,
 }: {
   contacts: ContactOption[];
   stages: BoardStage[];
@@ -354,14 +358,46 @@ function DealFields({
   dealFields: CustomFieldDef[];
   /** The account's past lost reasons, suggested when marking the deal lost. */
   lostReasons?: string[];
+  /** New deals: products to pick from (the value and currency follow the product's price). */
+  products?: DealProductOption[];
+  onContactChange?: (contactId: string) => void;
 }) {
   const [status, setStatus] = useState<DealStatus>(deal?.status ?? "open");
+  const [currency, setCurrency] = useState("INR");
+  const symbol = currency === "INR" ? "₹" : currency;
+  // Picking a product fills in its price (and the deal name when it's still empty); both can still be changed.
+  const pickProduct = (select: HTMLSelectElement) => {
+    const p = products.find((x) => x.id === select.value);
+    const form = select.form;
+    setCurrency(p?.currency ?? "INR");
+    if (!p || !form) return;
+    const value = form.elements.namedItem("value");
+    if (value instanceof HTMLInputElement) value.value = String(p.value);
+    const title = form.elements.namedItem("title");
+    if (title instanceof HTMLInputElement && !title.value.trim()) title.value = p.name;
+  };
   return (
     <>
       <Field label="Deal name" name="title" defaultValue={deal?.title} required placeholder="Website + ads package" autoFocus={!deal} />
+      {!deal && products.length ? (
+        <div>
+          <Label htmlFor="deal-product" hint="Optional. Fills in the value from its price.">
+            Product
+          </Label>
+          <Select id="deal-product" name="productId" defaultValue="" onChange={(e) => pickProduct(e.currentTarget)}>
+            <option value="">No product</option>
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({formatMoney(p.value, p.currency)})
+              </option>
+            ))}
+          </Select>
+          <input type="hidden" name="currency" value={currency} />
+        </div>
+      ) : null}
       <div>
         <Label htmlFor="deal-contact">Contact</Label>
-        <Select id="deal-contact" name="contactId" defaultValue={deal?.contactId} required>
+        <Select id="deal-contact" name="contactId" defaultValue={deal?.contactId} required onChange={onContactChange ? (e) => onContactChange(e.currentTarget.value) : undefined}>
           {contacts.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -380,7 +416,7 @@ function DealFields({
             ))}
           </Select>
         </div>
-        <Field label="Value (₹)" name="value" type="number" min={0} step="1" defaultValue={deal?.value ?? 0} />
+        <Field label={`Value (${deal ? (deal.currency === "INR" ? "₹" : deal.currency) : symbol})`} name="value" type="number" min={0} step="1" defaultValue={deal?.value ?? 0} />
       </div>
       {deal ? (
         <>
@@ -424,6 +460,7 @@ export function Board({
   knownTags,
   workflows,
   lostReasons,
+  products = [],
 }: {
   /** A deal to open on arrival (`?deal=`). */
   openDealId?: string;
@@ -449,11 +486,21 @@ export function Board({
   workflows?: { value: string; label: string }[];
   /** The account's past lost reasons, suggested when marking deals lost. */
   lostReasons?: string[];
+  /** Products a new deal can be for (empty without Payments). */
+  products?: DealProductOption[];
 }) {
   const [columns, setColumns] = useState(stages);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selected, setSelected] = useState<BoardDeal | null>(() => (openDealId ? stages.flatMap((st) => st.opportunities).find((d) => d.id === openDealId) ?? null : null));
-  const [addTo, setAddTo] = useState<string | null>(null);
+  const [addTo, setAddToState] = useState<string | null>(null);
+  // The contact picked in New deal ("" = the first one, the select's default), and a deal the server said is a second
+  // open one for the contact in this pipeline (asked again with "Add anyway").
+  const [addContact, setAddContact] = useState("");
+  const [dupe, setDupe] = useState<{ form: FormData; message: string; link?: string } | null>(null);
+  const setAddTo = (stageId: string | null) => {
+    setAddContact("");
+    setAddToState(stageId);
+  };
   const [notesFor, setNotesFor] = useState<BoardDeal | null>(null);
   const [fields, setFields] = useState(cardFields);
   const [editFields, setEditFields] = useState(false);
@@ -530,6 +577,10 @@ export function Board({
   }
 
   const canAdd = contacts.length > 0;
+  // The picked contact's open deals on this board (cards still being saved count too), to warn before adding another.
+  const pickedContact = addContact || contacts[0]?.id || "";
+  const openOfContact =
+    addTo !== null && status === "open" ? columns.flatMap((c) => c.opportunities).filter((d) => d.contactId === pickedContact && d.status === "open") : [];
 
   // Add deal: the card appears at once; the server's copy replaces it when the board reloads.
   function addDeal(form: FormData) {
@@ -573,7 +624,9 @@ export function Board({
       if (result?.ok) toast.success(result.message ?? "Deal added.");
       else {
         setColumns((cols) => place(cols, false));
-        toast.error(result?.error ?? "Couldn't add the deal.");
+        // An open deal the board didn't show (e.g. added by someone else meanwhile): ask before adding another.
+        if (result?.code === "duplicate_deal") setDupe({ form, message: result.error ?? "", link: result.link });
+        else toast.error(result?.error ?? "Couldn't add the deal.");
       }
     });
   }
@@ -698,11 +751,57 @@ export function Board({
           }}
         >
           <input type="hidden" name="pipelineId" value={pipelineId} />
-          <DealFields contacts={contacts} stages={columns} defaultStageId={addTo ?? undefined} dealFields={dealFields} />
+          <DealFields contacts={contacts} stages={columns} defaultStageId={addTo ?? undefined} dealFields={dealFields} products={products} onContactChange={setAddContact} />
+          {openOfContact.length ? (
+            <div role="alert" className="flex gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-ink">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+              <p>
+                {contacts.find((c) => c.id === pickedContact)?.name ?? "This contact"} already has{" "}
+                {openOfContact.length === 1 ? "an open deal" : `${openOfContact.length} open deals`} in this pipeline:{" "}
+                {openOfContact[0]!.id.startsWith(PENDING) ? (
+                  <span className="font-medium">{openOfContact[0]!.title}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="font-medium text-brand hover:underline"
+                    onClick={() => {
+                      setSelected(openOfContact[0]!);
+                      setAddTo(null);
+                    }}
+                  >
+                    {openOfContact[0]!.title}
+                  </button>
+                )}{" "}
+                ({columns.find((c) => c.id === openOfContact[0]!.stageId)?.name}). Add another only if it&apos;s a separate sale.
+              </p>
+            </div>
+          ) : null}
+          {openOfContact.length ? <input type="hidden" name="allowDuplicate" value="1" /> : null}
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="submit">Add deal</Button>
+            <Button type="submit">{openOfContact.length ? "Add anyway" : "Add deal"}</Button>
           </div>
         </form>
+      </Dialog>
+
+      <Dialog open={dupe !== null} onOpenChange={(open) => !open && setDupe(null)} title="Already has an open deal" description={dupe?.message}>
+        <div className="flex flex-wrap justify-end gap-2">
+          {dupe?.link ? (
+            // A full load: the page opens the deal from `?deal=` when it loads.
+            <a href={dupe.link} className={buttonClass("secondary")}>
+              Open that deal
+            </a>
+          ) : null}
+          <Button
+            onClick={() => {
+              const form = dupe!.form;
+              form.set("allowDuplicate", "1");
+              setDupe(null);
+              addDeal(form);
+            }}
+          >
+            Add anyway
+          </Button>
+        </div>
       </Dialog>
     </>
   );

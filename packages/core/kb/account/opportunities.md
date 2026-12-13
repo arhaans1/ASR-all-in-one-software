@@ -39,11 +39,16 @@ Above the deals:
 2. In **New deal**, fill in:
    - **Deal name**, for example "Website + ads package".
    - **Contact**: every deal belongs to a contact. If there are no contacts yet, add one first.
+   - **Product** (only when the account has active products and you can open Payments): picking one fills in **Value** with its price (and the deal name, if it's still empty). You can still change the value.
    - **Stage** and **Value (₹)**.
    - Any **deal fields** the account has.
 3. Click **Add deal**. You see "Deal added."
 
+If the contact already has an open deal in this pipeline, the form says so, for example "Anita already has an open deal in this pipeline: Braces (New lead). Add another only if it's a separate sale.", and the button becomes **Add anyway**. Click the deal's name to open it instead. If someone else added one meanwhile, you're asked again after clicking, with **Open that deal** and **Add anyway**.
+
 You can also add deals from the Contacts list (**Add to pipeline** for many contacts at once), from an automation (**Create deal** step) or through import.
+
+A deal an automation makes (**Create deal**, or **Move deal to stage** when the contact has none) with a value of 0 gets one from what the run knows: in a **Payment received** automation the amount paid, in an **Appointment booked** automation on a paid calendar its product's price, and in a funnel's automations the price of the funnel's checkout product. A value typed in the step is kept.
 
 ## Move deals and change their status
 
@@ -164,7 +169,7 @@ Click **Export** to download the deals of the pipeline and status on screen as a
 
 - `list_pipelines`: pipelines with their stages.
 - `list_opportunities`: deals by stage (open by default), for one pipeline or all.
-- `create_opportunity`: add a deal for a contact in a stage.
+- `create_opportunity`: add a deal for a contact in a stage. It's refused when the contact already has an open deal in that pipeline unless `allow_duplicate` is true; with `product_id` and no value, the deal takes the product's price.
 - `update_opportunity`: move a deal and/or mark it won, lost (with a reason) or abandoned.
 - `create_pipeline`, `rename_pipeline`, `delete_pipeline`: manage pipelines.
 - `add_pipeline_stage`, `rename_pipeline_stage`, `reorder_pipeline_stages`, `delete_pipeline_stage`: manage stages.

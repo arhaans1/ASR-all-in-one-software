@@ -60,7 +60,7 @@ export function AppointmentList({ rows, subAccountId, showContact = true, viewer
                   </div>
                   {a.meetingProvider === "zoom" && viewerId && a.meetingHostUserId === viewerId && a.status === "booked" ? (
                     <form action={startZoomAction.bind(null, subAccountId, a.id)} target="_blank">
-                      <button type="submit" className="inline-flex h-7 items-center gap-1 rounded-md bg-brand px-2.5 text-xs font-semibold text-white hover:opacity-90">
+                      <button type="submit" className="inline-flex h-7 items-center gap-1 rounded-md bg-brand px-2.5 text-xs font-semibold text-on-brand hover:opacity-90">
                         <Video className="size-3.5" /> Start Zoom
                       </button>
                     </form>

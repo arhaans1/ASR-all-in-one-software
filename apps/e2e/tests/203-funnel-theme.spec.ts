@@ -181,8 +181,9 @@ test("MCP: a funnel themed from the client's HTML page: pop-up, checkout hand-of
   await confirm.click();
 
   // Booked: straight on to the funnel's next step, its thank-you page, which takes the look too.
-  await visitor.waitForURL(new RegExp(`${confirmedPath}$`));
+  await visitor.waitForURL(new RegExp(`${confirmedPath}\\?asr_booked=\\d+-\\d+`));
   await expect(visitor.getByText("You're booked!")).toHaveCount(0);
+  await expect(visitor.locator("[data-booked-time]").getByText("Your booking")).toBeVisible();
   const thanks = visitor.locator('[style*="--card-r"]').first();
   expect(await thanks.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(rgb(LOOK.background));
   expect(await visitor.getByRole("heading").first().evaluate((h) => getComputedStyle(h).color)).toBe(rgb(LOOK.heading));

@@ -151,7 +151,7 @@ describe("dashboard widgets", () => {
     const [s1] = await as(owner, (tx) => listStages(tx, subAccountId, sales));
     const [i1] = await as(owner, (tx) => listStages(tx, subAccountId, implants));
     const deal = (pipelineId: string, stageId: string, contactId: string, title: string, value: number) =>
-      as(owner, (tx) => createOpportunity(tx, scope(), { pipelineId, stageId, contactId, title, value }));
+      as(owner, (tx) => createOpportunity(tx, scope(), { pipelineId, stageId, contactId, title, value }, undefined, { allowDuplicate: true }));
     await deal(sales, s1!.id, asha, "Cleaning", 2000);
     await deal(implants, i1!.id, asha, "Implant", 45000);
     await deal(implants, i1!.id, bala, "Second implant", 40000);

@@ -140,7 +140,7 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("subscription_trial_started"), productId: z.string().nullable(), productIds: refIds }),
   z.object({ type: z.literal("subscription_plan_changed"), productId: z.string().nullable(), productIds: refIds }),
   z.object({ type: z.literal("contact_created") }),
-  // includeGroups: WhatsApp group contacts (tagged "wa group") start it too; off by default (0914).
+  // includeGroups: WhatsApp group contacts (tagged "wa group") start it too; off by default (0921).
   z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50), includeGroups: z.boolean().optional() }),
   z.object({ type: z.literal("tag_removed"), tag: z.string().trim().min(1, "Choose the tag").max(50), includeGroups: z.boolean().optional() }),
   /** A deal created in a stage or moved to another one; null pipeline / stage = any. */

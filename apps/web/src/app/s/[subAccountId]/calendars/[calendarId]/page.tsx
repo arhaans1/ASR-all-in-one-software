@@ -99,6 +99,8 @@ export default async function CalendarPage({ params, searchParams }: { params: P
           meetingLink: cal.meetingLink === "google_meet" || cal.meetingLink === "zoom" ? cal.meetingLink : "none",
           productId: cal.productId,
           seatsPerSlot: cal.seatsPerSlot,
+          hostName: cal.hostName,
+          hostPhotoUrl: cal.hostPhotoUrl,
         }}
       />
       <TeamCard

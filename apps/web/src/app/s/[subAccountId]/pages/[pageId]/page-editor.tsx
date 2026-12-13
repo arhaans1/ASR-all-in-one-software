@@ -280,7 +280,7 @@ export function PageEditor({
       </div>
       {children}
       <div className="absolute inset-x-0 -bottom-4 z-20 flex justify-center opacity-0 transition group-hover/section:opacity-100">
-        <button type="button" onClick={() => setAddAt(i + 1)} className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white shadow-md hover:bg-brand/90">
+        <button type="button" onClick={() => setAddAt(i + 1)} className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-xs font-medium text-on-brand shadow-md hover:bg-brand/90">
           <Plus className="size-3.5" /> Add section
         </button>
       </div>

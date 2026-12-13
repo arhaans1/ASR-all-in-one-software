@@ -302,8 +302,7 @@ invented. The four standard inclusions get no box and no banner.
 
 ## Media library (`media_assets`, bucket `media`)
 
-- **Where:** `/s/<account>/media`, in the sidebar after Project Studio (or Pages & websites, Broadcasts or
-  Automations, whichever comes first). It's open to people with Project Studio, Pages & websites,
+- **Where:** `/s/<account>/media`, **Library** in the sidebar's Workspace group (after Project Studio). It's open to people with Project Studio, Pages & websites,
   Conversations, Automations, Social planner or Meta Ads in that account (`app.media_can`; Meta Ads since
   `0271`, for ad creatives); email senders use it for email images
   (docs/EMAIL-TEMPLATES.md "Images"). Clients with only the onboarding form add their logo, photos and testimonials

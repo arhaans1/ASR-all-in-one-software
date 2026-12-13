@@ -1,4 +1,4 @@
-import { canExportDeals, canManage, contactDisplayName, dealLocation, defaultPipeline, pipelineCookie, contactPickList, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
+import { canExportDeals, canManage, contactDisplayName, dealLocation, defaultPipeline, pipelineCookie, contactPickList, dealProductOptions, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { Download, KanbanSquare, List, SlidersHorizontal, Upload } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -61,8 +61,16 @@ export default async function OpportunitiesPage({
     })(),
   );
   // The contact picker is checked row by row by RLS, so it loads in its own transaction alongside the board and the
-  // access check; it is used only when the person can open Contacts.
-  const pickLoad = startLoading(asUser((tx) => contactPickList(tx, subAccountId, 500)));
+  // access check; it is used only when the person can open Contacts. New deal's product picker (which fills in the
+  // value) comes along: active products, none without Payments (RLS).
+  const pickLoad = startLoading(
+    asUser((tx) =>
+      oneByOne(
+        () => contactPickList(tx, subAccountId, 500),
+        () => dealProductOptions(tx, subAccountId),
+      ),
+    ),
+  );
   const ctx = await requireModule(subAccountId, "opportunities");
   const manager = canManage(ctx.level);
   const visible = visibleModules(ctx.level, ctx.modules);
@@ -83,7 +91,7 @@ export default async function OpportunitiesPage({
           ),
         ).catch(() => null)
       : Promise.resolve(null);
-  const [loaded, picked, bulk] = await Promise.all([boardData(), pickLoad(), bulkLoad]);
+  const [loaded, [picked, dealProducts], bulk] = await Promise.all([boardData(), pickLoad(), bulkLoad]);
   const pickList = canReadContacts ? picked : [];
   const data = loaded ? { ...loaded, contacts: pickList } : null;
 
@@ -155,6 +163,7 @@ export default async function OpportunitiesPage({
         knownTags={bulk?.[1].map((t) => t.tag)}
         workflows={bulk?.[2].map((w) => ({ value: w.id, label: w.name }))}
         lostReasons={lostReasons}
+        products={dealProducts}
         access={{ conversations: canConverse, contacts: canReadContacts }}
         toolbar={
           <>

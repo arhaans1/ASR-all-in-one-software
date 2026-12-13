@@ -26,7 +26,7 @@ Replies to built-in emails can also come straight back into Conversations withou
 
 ## Built-in email
 
-Open **Conversations → Channels → Email services**. The header says which address emails go out from and shows **Built-in email** or **Your own SMTP**.
+Open **Conversations → Channels → Email services** (managers also find it under **Manage** › **Settings**, on the **Email** tab). The header says which address emails go out from and shows **Built-in email** or **Your own SMTP**.
 
 ### Set the sender details
 

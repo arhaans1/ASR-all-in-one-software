@@ -7,6 +7,7 @@ import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
+import { MediaPicker } from "@/components/media-picker";
 import { Dialog } from "@/components/ui/overlay";
 import { deleteCalendarAction, saveCalendarAction, setCalendarStatusAction } from "../actions";
 
@@ -39,6 +40,9 @@ type Settings = {
   productId: string | null;
   /** Group bookings: people who can book the same time (1 = one booking per time). */
   seatsPerSlot: number;
+  /** The person on the booking page: name and https photo. */
+  hostName: string | null;
+  hostPhotoUrl: string | null;
 };
 
 export function CalendarSettings({
@@ -278,6 +282,30 @@ export function CalendarSettings({
               <div>
                 <Label htmlFor="desc" hint="optional">Description on the booking page</Label>
                 <Textarea id="desc" rows={2} value={s.description ?? ""} onChange={(e) => set("description", e.target.value || null)} />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
+                {s.hostPhotoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={s.hostPhotoUrl} alt="" className="size-14 rounded-full object-cover ring-1 ring-border" />
+                ) : (
+                  <span aria-hidden className="grid size-14 place-items-center rounded-full bg-muted/10 text-xs text-muted">Photo</span>
+                )}
+                <div className="space-y-2">
+                  <div>
+                    <Label htmlFor="host-name" hint="optional">Host on the booking page</Label>
+                    <Input id="host-name" maxLength={120} value={s.hostName ?? ""} onChange={(e) => set("hostName", e.target.value || null)} placeholder="Dr. Priya Sharma" />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input id="host-photo" type="url" inputMode="url" aria-label="Host photo link" className="min-w-0 flex-1" value={s.hostPhotoUrl ?? ""} onChange={(e) => set("hostPhotoUrl", e.target.value.trim() || null)} placeholder="https://… photo link" />
+                    <MediaPicker onPick={(url) => set("hostPhotoUrl", url)} />
+                    {s.hostPhotoUrl ? (
+                      <Button type="button" size="sm" variant="ghost" onClick={() => set("hostPhotoUrl", null)}>
+                        Remove photo
+                      </Button>
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-muted">Shown with the description beside the times, so visitors see who they&apos;ll meet. A square photo works best.</p>
+                </div>
               </div>
               <div>
                 <Label htmlFor="loc" hint="address, phone or video link">Location</Label>

@@ -35,10 +35,41 @@ const AREA_LABELS: Record<string, string> = {
   ai: "AI",
   mcp: "AI apps (MCP)",
 };
+/** The help index's sections, in the same groups (and order) as the menus. Areas not listed go under "More". */
+const SECTIONS: Record<KbAudience, [string, string[]][]> = {
+  account: [
+    ["Getting started", ["general", "dashboard"]],
+    ["Customers", ["contacts", "opportunities", "conversations", "calendars"]],
+    ["Sites", ["funnels"]],
+    ["Campaigns", ["broadcasts", "email_templates", "automations", "social", "meta_ads", "webinars", "reputation"]],
+    ["Sell & teach", ["payments", "courses", "community"]],
+    ["Workspace", ["onboarding", "project_studio", "library", "docs", "goals", "reporting"]],
+    ["Settings", ["settings", "team", "activity", "mcp"]],
+    ["Help", ["support"]],
+  ],
+  agency: [
+    ["Getting started", ["agency", "client_accounts", "plans", "templates"]],
+    ["Sell & deliver", ["client_delivery", "prospecting", "saas", "meta_ads", "team_workspace"]],
+    ["Insights", ["reporting", "activity"]],
+    ["Team", ["team"]],
+    ["Support", ["support"]],
+    ["Settings", ["ai", "billing", "email", "white_label"]],
+  ],
+  admin: [],
+};
+
+/** Articles (already in position order) split into the audience's sections; empty sections are left out. */
+export function helpSections(audience: KbAudience, articles: KbSearchResult[]): { label: string; articles: KbSearchResult[] }[] {
+  const out = SECTIONS[audience].map(([label, areas]) => ({ label, articles: articles.filter((a) => areas.includes(a.area)) }));
+  const known = new Set(SECTIONS[audience].flatMap(([, areas]) => areas));
+  out.push({ label: SECTIONS[audience].length ? "More" : "", articles: articles.filter((a) => !known.has(a.area)) });
+  return out.filter((s) => s.articles.length);
+}
+
 export const areaLabel = (area: string) => AREA_LABELS[area] ?? area.charAt(0).toUpperCase() + area.slice(1).replace(/_/g, " ");
 
 /**
- * The help center (docs/SUPPORT.md): search, then every article grouped by who it's for. `base` is where articles open
+ * The help center (docs/SUPPORT.md): search, then every article grouped by who it's for and by the menu's sections. `base` is where articles open
  * (/s/<id>/help, /agency/<id>/help or /admin/help/a).
  */
 export function HelpCenter({ base, query, results, audiences, actions, searchAction }: { base: string; query: string; results: KbSearchResult[]; audiences: KbAudience[]; actions?: ReactNode; searchAction: string }) {
@@ -86,19 +117,26 @@ function ArticleIndex({ base, results, audiences }: { base: string; results: KbS
         .map((audience) => (
           <section key={audience}>
             {audiences.length > 1 ? <h2 className="mb-3 text-sm font-semibold tracking-wide text-muted uppercase">{KB_AUDIENCE_LABELS[audience]}</h2> : null}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {results
-                .filter((r) => r.audience === audience)
-                .map((r) => (
-                  <Link key={r.id} href={`${base}/${r.slug}`} className="rounded-lg border border-line bg-surface p-4 transition hover:border-line-strong hover:bg-surface-muted">
-                    <div className="text-xs text-muted">{areaLabel(r.area)}</div>
-                    <div className="mt-0.5 font-medium text-ink">
-                      {r.title}
-                      {!r.published ? <Badge className="ml-2">Draft</Badge> : null}
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-sm text-muted">{r.summary}</p>
-                  </Link>
-                ))}
+            <div className="space-y-6">
+              {helpSections(
+                audience,
+                results.filter((r) => r.audience === audience),
+              ).map((section) => (
+                <div key={section.label || "all"}>
+                  {section.label ? <h3 className="mb-2 text-sm font-semibold text-ink">{section.label}</h3> : null}
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {section.articles.map((r) => (
+                      <Link key={r.id} href={`${base}/${r.slug}`} className="rounded-lg border border-line bg-surface p-4 transition hover:border-line-strong hover:bg-surface-muted">
+                        <div className="font-medium text-ink">
+                          {r.title}
+                          {!r.published ? <Badge className="ml-2">Draft</Badge> : null}
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-sm text-muted">{r.summary}</p>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           </section>
         ))}

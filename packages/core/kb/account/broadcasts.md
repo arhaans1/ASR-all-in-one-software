@@ -1,7 +1,7 @@
 ---
 title: Broadcasts
 summary: Send one email, or one approved WhatsApp template, to many contacts at once: pick the audience by tags, a smart list or contacts you ticked, send now or schedule, test first, A/B test subject lines and resend to people who didn't open.
-area: conversations
+area: broadcasts
 position: 100
 ---
 

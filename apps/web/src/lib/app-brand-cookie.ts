@@ -15,3 +15,18 @@ export function readAppBrandCookie(raw: string | undefined): string {
     return "";
   }
 }
+
+/** The agency or client account last open in this browser (`/agency/<id>` or `/s/<id>`), for My profile's way back. */
+export const LAST_WORKSPACE_COOKIE = "asr_last_ws";
+
+/** The remembered workspace's kind and id, or null for anything that isn't exactly one of the two paths. */
+export function readLastWorkspace(raw: string | undefined): { kind: "agency" | "s"; id: string; href: string } | null {
+  let v = raw ?? "";
+  try {
+    v = decodeURIComponent(v);
+  } catch {
+    return null;
+  }
+  const m = /^\/(agency|s)\/([0-9a-f-]{36})$/i.exec(v);
+  return m ? { kind: m[1] as "agency" | "s", id: m[2]!.toLowerCase(), href: v } : null;
+}

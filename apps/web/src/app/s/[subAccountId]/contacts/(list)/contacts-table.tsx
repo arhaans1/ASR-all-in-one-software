@@ -511,7 +511,7 @@ export function ContactsTable({
       ) : null}
 
       <div className={table.wrap}>
-        <table className={table.table}>
+        <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
             <tr>
               <th className="w-10 pl-4">
@@ -539,7 +539,7 @@ export function ContactsTable({
           <tbody>
             {rows.map((c) => (
               <tr key={c.id} className={cn(table.row, selected.has(c.id) && "bg-brand-soft/60")}>
-                <td className="w-10 pl-4">
+                <td className="w-10 pl-4" data-pick="">
                   <input
                     type="checkbox"
                     aria-label={`Select ${c.name}`}
@@ -548,7 +548,7 @@ export function ContactsTable({
                     className="size-4 accent-[var(--brand)]"
                   />
                 </td>
-                <td className={table.td}>
+                <td className={table.td} data-main="">
                   <div className="flex items-center gap-3">
                     <Avatar name={c.name} />
                     <div className="min-w-0">
@@ -562,16 +562,18 @@ export function ContactsTable({
                 {columns.map((col) => {
                   const v = c.cells[col.key];
                   return Array.isArray(v) ? (
-                    <td key={col.key} className={table.td}>
-                      <div className="flex flex-wrap gap-1">
-                        {v.slice(0, 3).map((tag) => (
-                          <Badge key={tag}>{tag}</Badge>
-                        ))}
-                        {v.length > 3 ? <Badge>+{v.length - 3}</Badge> : null}
-                      </div>
+                    <td key={col.key} className={table.td} data-label={col.label}>
+                      {v.length ? (
+                        <div className="inline-flex flex-wrap gap-1">
+                          {v.slice(0, 3).map((tag) => (
+                            <Badge key={tag}>{tag}</Badge>
+                          ))}
+                          {v.length > 3 ? <Badge>+{v.length - 3}</Badge> : null}
+                        </div>
+                      ) : null}
                     </td>
                   ) : (
-                    <td key={col.key} className={cn(table.td, "max-w-64 truncate text-muted")} title={v && v.length > 40 ? v : undefined}>
+                    <td key={col.key} className={cn(table.td, "max-w-64 truncate text-muted")} title={v && v.length > 40 ? v : undefined} data-label={col.label}>
                       {v}
                     </td>
                   );

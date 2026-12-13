@@ -1,4 +1,4 @@
-import { afterOrderOffers, confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, manageUrl, orderBooking, portalReturnPath, thankYouRef, withThankYouRef } from "@asr/core";
+import { afterOrderOffers, appointmentAfter, confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, manageUrl, orderBooking, portalReturnPath, thankYouRef, withBookedTime, withThankYouRef } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { CheckCircle2, Clock } from "lucide-react";
 import { headers } from "next/headers";
@@ -31,8 +31,11 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   // Bought from the member portal: straight back there, with access already granted.
   const portal = paid ? portalReturnPath(query.back, result.subAccountId) : null;
   if (portal) redirect(`${portal}?paid=1`);
-  // A paid booking: straight to the visitor's booking page (reschedule / cancel), now confirmed.
+  // A paid booking: booked on a funnel page, on to the funnel's next step (its thank-you page) with the booked time;
+  // otherwise straight to the visitor's booking page (reschedule / cancel), now confirmed.
   const booking = paid && order ? await withService(getDatabase(), (tx) => orderBooking(tx, order)) : null;
+  const after = booking ? await withService(getDatabase(), (tx) => appointmentAfter(tx, booking)).catch(() => null) : null;
+  if (after) redirect(withThankYouRef(withBookedTime(after.url, after), thankYouRef("o", order!)));
   if (booking) {
     const h = await headers();
     const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";

@@ -43,16 +43,27 @@ const LEVEL_LABEL = {
 };
 
 /** White-label shell for one client account: agency colour/logo, menu built from permissions. */
-/** The account sidebar's groups, in order; a module goes in the group its icon names (unknown ones end in Workspace). */
+/**
+ * The account sidebar's groups and, within each, the order of its items: the same for every account, whatever it has
+ * switched on (a module goes in the group its icon names; unknown ones end Workspace).
+ */
 const NAV_GROUPS = [
   { label: "", icons: ["dashboard"] },
   { label: "Customers", icons: ["contacts", "opportunities", "conversations", "calendars"] },
-  { label: "Marketing", icons: ["pages", "funnels", "forms", "broadcasts", "automations", "social", "meta_ads", "webinars", "reputation"] },
+  { label: "Sites", icons: ["pages", "funnels", "forms"] },
+  { label: "Campaigns", icons: ["broadcasts", "automations", "social", "meta_ads", "webinars", "reputation"] },
   { label: "Sell & teach", icons: ["payments", "courses", "community"] },
-  { label: "Workspace", icons: [] },
+  { label: "Workspace", icons: ["project_studio", "media", "docs", "reporting"] },
 ] as const satisfies readonly { label: string; icons: readonly NavIcon[] }[];
 function navGroupOf(icon: NavIcon): string {
   return NAV_GROUPS.find((g) => (g.icons as readonly NavIcon[]).includes(icon))?.label ?? "Workspace";
+}
+function navRank(icon: NavIcon): number {
+  for (const g of NAV_GROUPS) {
+    const i = (g.icons as readonly NavIcon[]).indexOf(icon);
+    if (i >= 0) return i;
+  }
+  return 99;
 }
 
 export default async function SubAccountLayout({
@@ -77,12 +88,8 @@ export default async function SubAccountLayout({
   const supportLoad = startLoading(asUser((tx) => supportCanChat(tx, ctx.agency.id, subAccountId)).catch(() => false));
   const base = `/s/${subAccountId}`;
   const visible = visibleModules(ctx.level, ctx.modules);
-  // The Library follows Project Studio (or Pages & websites, Conversations or Automations, the first one shown), else
-  // it ends the list (the client's people with only Client onboarding).
+  // The Library sits in Workspace, after Project Studio (NAV_GROUPS), for everyone who can use it.
   const library = canUseLibrary(ctx);
-  const mediaAfter = library
-    ? ["project_studio", "funnels", "conversations", "automations"].find((k) => visible.some((m) => m.key === k))
-    : undefined;
   const moduleItems: NavItem[] = [
         // The Dashboard's widgets follow the modules they can open (docs/REPORTING.md "Dashboard").
         ...(visible.length
@@ -148,20 +155,14 @@ export default async function SubAccountLayout({
                 },
               ]
             : []),
-          ...(m.key === mediaAfter
-            ? [
-                {
-                  href: `${base}/media`,
-                  label: "Library",
-                  icon: "media" as NavIcon,
-                },
-              ]
-            : []),
         ]),
-        ...(library && !mediaAfter ? [{ href: `${base}/media`, label: "Library", icon: "media" as NavIcon }] : []),
+        ...(library ? [{ href: `${base}/media`, label: "Library", icon: "media" as NavIcon }] : []),
   ];
   // Grouped like a modern CRM's sidebar; empty groups are dropped (someone with no modules yet sees no empty heading).
-  const sections: NavSection[] = NAV_GROUPS.map((g) => ({ label: g.label, items: moduleItems.filter((i) => navGroupOf(i.icon) === g.label) })).filter(
+  const sections: NavSection[] = NAV_GROUPS.map((g) => ({
+    label: g.label,
+    items: moduleItems.filter((i) => navGroupOf(i.icon) === g.label).sort((a, b) => navRank(a.icon) - navRank(b.icon)),
+  })).filter(
     (section) => section.items.length > 0,
   );
   // Modules the plan has locked: listed with an upgrade prompt (hidden ones aren't listed at all).
@@ -205,25 +206,16 @@ export default async function SubAccountLayout({
     });
   }
   if (canManage(ctx.level)) {
+    // One Settings item for all the account's settings tabs (account-settings-tabs.tsx); it stays lit on each of them.
     sections.push({
       label: "Manage",
       items: [
-        { href: `${base}/team`, label: "Team", icon: "team" },
-        { href: `${base}/profile`, label: "Settings", icon: "settings" },
-        { href: `${base}/settings/email`, label: "Email sending", icon: "email" },
-        { href: `${base}/settings/ai`, label: "AI", icon: "ai" },
-        {
-          href: `${base}/custom-values`,
-          label: "Custom values",
-          icon: "values",
-        },
+        { href: `${base}/profile`, label: "Settings", icon: "settings", also: [`${base}/settings`, `${base}/custom-values`, `${base}/team`] },
         { href: `${base}/activity`, label: "Activity", icon: "activity" },
       ],
     });
   }
-
-  // The help center (docs/SUPPORT.md), for everyone in the account.
-  sections.push({ label: "Help", items: [{ href: `${base}/help`, label: "Help", icon: "help" }] });
+  // Help articles are a link in the help chat and the user menu, not a menu item.
 
   // SaaS mode: paused for the client's own people (agency staff keep access), or about to be.
   const paused = isPaused(ctx.billing);
@@ -273,7 +265,12 @@ export default async function SubAccountLayout({
       }}
       currentHref={base}
       branding={ctx.agency.branding}
-      support={(await supportLoad()) ? { agencyId: ctx.agency.id, subAccountId, helpBase: `${base}/help` } : null}
+      support={
+        (await supportLoad())
+          ? // Agency people reach ASR's support team; the account's own people reach their agency (white-label).
+            { agencyId: ctx.agency.id, subAccountId, helpBase: `${base}/help`, who: ctx.agencyMember || ctx.level === "platform_admin" ? "ASR support" : `the ${ctx.agency.name} team` }
+          : null
+      }
     >
       {ctx.level !== "platform_admin" ? <RememberAppBrand value={appBrandQuery(agencyAppBrand(ctx.agency))} /> : null}
       {agencyLockedOut ? (

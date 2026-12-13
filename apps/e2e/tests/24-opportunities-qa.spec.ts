@@ -28,7 +28,12 @@ test("opportunities: Add deal shows the card at once, every stage fits on a wide
     await dialog.getByLabel("Deal name").fill(title);
     await dialog.getByLabel("Contact").selectOption({ label: "Anita" });
     await dialog.getByLabel("Value (₹)").fill("1200");
-    await dialog.getByRole("button", { name: "Add deal" }).click();
+    if (title === "Braces") await dialog.getByRole("button", { name: "Add deal" }).click();
+    else {
+      // Anita already has an open deal here (still being saved): the form says so and asks to add another anyway.
+      await expect(dialog.getByRole("alert")).toContainText("Anita already has an open deal in this pipeline: Braces");
+      await dialog.getByRole("button", { name: "Add anyway" }).click();
+    }
     await expect(dialog).toBeHidden({ timeout: 1000 });
     await expect(page.getByRole("region", { name: "New lead" }).getByText(title)).toBeVisible({ timeout: 1000 });
   }

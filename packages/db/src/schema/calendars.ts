@@ -78,6 +78,9 @@ export const calendars = pgTable(
     /** The pipeline whose open deal gets the booked team member (null: the contact's open deals on any pipeline). Foreign key in SQL. */
     leadPipelineId: uuid("lead_pipeline_id"),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /** The person shown on the public booking page (docs/CALENDARS.md "Booking page"): their name and an https photo. */
+    hostName: text("host_name"),
+    hostPhotoUrl: text("host_photo_url"),
     ...timestamps,
   },
   (t) => [
@@ -92,6 +95,7 @@ export const calendars = pgTable(
     check("calendars_distribution_check", sql`${t.distribution} in ('availability', 'equal')`),
     check("calendars_seats_check", sql`${t.seatsPerSlot} between 1 and 500 and (${t.seatsPerSlot} = 1 or ${t.kind} = 'single')`),
     check("calendars_assign_lead_check", sql`${t.assignLead} in ('always', 'if_unowned', 'off')`),
+    check("calendars_host_check", sql`(${t.hostName} is null or char_length(${t.hostName}) <= 120) and (${t.hostPhotoUrl} is null or (${t.hostPhotoUrl} ~* '^https://' and char_length(${t.hostPhotoUrl}) <= 1000))`),
     check("calendars_meeting_link_check", sql`${t.meetingLink} in ('none', 'google_meet', 'zoom')`),
     check(
       "calendars_numbers_check",
@@ -135,6 +139,8 @@ export const appointments = pgTable(
     remindersSent: text("reminders_sent").array().notNull().default(sql`'{}'::text[]`),
     /** The site the visitor booked on, for their manage link. */
     origin: text("origin"),
+    /** Paid bookings on a funnel page: the funnel's next step (on the site they booked on), where they go once paid. */
+    afterUrl: text("after_url"),
     rescheduledAt: timestamp("rescheduled_at", { withTimezone: true }),
     /** Paid bookings: the checkout order; the booking is "pending_payment" until it's paid. Foreign key in SQL (0201). */
     orderId: uuid("order_id"),

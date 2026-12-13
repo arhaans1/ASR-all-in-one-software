@@ -13,7 +13,7 @@ async function refund(page: Page, name: string, amount?: string) {
 
 test("GST credit notes: a refund of a GST order gets a credit note for its share of the invoice, a second one for the rest, numbered in their own series", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Credit");
-  await page.goto(`/s/${subAccountId}/profile`);
+  await page.goto(`/s/${subAccountId}/profile?tab=gst`);
   await page.getByLabel("GSTIN").fill("29ABCDE1234F1ZW");
   await page.getByLabel("Legal name").fill("Credit Clinic Private Limited");
   await page.locator("#gst-address").fill("12 MG Road, Bengaluru, Karnataka 560001");

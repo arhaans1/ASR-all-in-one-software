@@ -9,7 +9,9 @@ import {
   MEDIA_FOLDERS,
   MEDIA_IMPORT_MAX_FILES,
   mediaImportPath,
-  mediaImportStore,
+  fileStore,
+  storedFileUrl,
+  storeStorage,
   registerMediaUpload,
   UserFacingError,
   type MediaImportStore,
@@ -34,7 +36,7 @@ type Deps = { store?: () => MediaImportStore; download?: typeof downloadPublicFi
  * person (RLS, audit trigger). The same file added again is the same library item.
  */
 export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
-  const store = deps.store ?? (() => mediaImportStore());
+  const store = deps.store ?? (() => fileStore("media"));
   const download = deps.download ?? downloadPublicFile;
 
   tool(
@@ -72,14 +74,14 @@ export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
           const fileName = (item.name || got.name || `${kind.video ? "Video" : "Image"}.${kind.ext}`).slice(0, 200);
           const found = await ctx.as((tx) => findMediaByPath(tx, sub, path));
           if (found) {
-            results.push({ ok: true, existing: true, id: found.id, url: s.publicUrl(path), name: found.name, archived: !!found.deletedAt, source });
+            results.push({ ok: true, existing: true, id: found.id, url: storedFileUrl(s, { path, storage: found.storage }), name: found.name, archived: !!found.deletedAt, source });
             continue;
           }
           await s.put(path, got.data, kind.mime);
           let id: string;
           try {
             id = await ctx.as((tx) =>
-              registerMediaUpload(tx, a.scope, { path, name: fileName, mime: kind.mime, sizeBytes: got.data.length, width: kind.width, height: kind.height, folder: fileFolder, folderId: libraryFolder?.id ?? null, funnelId: funnel_id ?? null }),
+              registerMediaUpload(tx, a.scope, { path, storage: storeStorage(s), name: fileName, mime: kind.mime, sizeBytes: got.data.length, width: kind.width, height: kind.height, folder: fileFolder, folderId: libraryFolder?.id ?? null, funnelId: funnel_id ?? null }),
             );
           } catch (error) {
             // Refused by RLS (or anything else): the file must not stay in Storage without its library row.

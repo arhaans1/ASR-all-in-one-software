@@ -38,12 +38,14 @@ export default async function AgencyLayout({ children, params }: { children: Rea
   const pause = visit === "none" ? null : await pauseLoad();
   const base = `/agency/${agencyId}`;
   const owner_ = ctx.role !== "staff";
-  // Grouped like a SaaS admin: day-to-day work first, then selling and delivery, numbers, the team, and settings.
+  // AI settings and AI skills: only for people who can open them (the pages 404 otherwise).
+  const aiSettings = ctx.role === "platform_admin" || ctx.permissions.includes("ai_settings.manage");
+  // Grouped like a SaaS admin: day-to-day work first, then selling and delivery, numbers, the team, support and settings.
   const sections: NavSection[] = [
     {
       items: [
         { href: base, label: "Client accounts", icon: "clients", exact: true },
-        { href: `${base}/board`, label: "My board", icon: "projects" },
+        { href: `${base}/board`, label: "My board", icon: "board" },
         { href: `${base}/projects`, label: "Projects", icon: "projects" },
         { href: `${base}/chat`, label: "Team chat", icon: "conversations" },
       ],
@@ -62,8 +64,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       label: "Insights",
       items: [
         { href: `${base}/reports`, label: "Reports", icon: "reporting" },
-        { href: `${base}/revenue`, label: "SaaS income", icon: "payments" },
-        { href: `${base}/ai/spend`, label: "AI spend", icon: "usage" },
+        { href: `${base}/revenue`, label: "SaaS income", icon: "income" },
         { href: `${base}/activity`, label: "Activity", icon: "activity" },
       ],
     },
@@ -71,8 +72,15 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       label: "Team",
       items: [
         { href: `${base}/team`, label: "Team", icon: "team" },
-        { href: `${base}/roles`, label: "Roles", icon: "values" },
+        { href: `${base}/roles`, label: "Roles", icon: "roles" },
+      ],
+    },
+    {
+      label: "Support",
+      items: [
+        { href: `${base}/help/clients`, label: "Client tickets", icon: "tickets" },
         { href: `${base}/support`, label: "Support access", icon: "admin" },
+        { href: `${base}/help`, label: "Help", icon: "help" },
       ],
     },
     {
@@ -80,10 +88,14 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       items: [
         ...(owner_ ? [{ href: `${base}/settings`, label: "Agency settings", icon: "settings" as const }] : []),
         ...(owner_ ? [{ href: `${base}/email`, label: "Email sending", icon: "email" as const }] : []),
-        { href: `${base}/ai`, label: "AI settings", icon: "project_studio", exact: true },
+        // Lit on its sub-pages too (AI skills); AI spend, a longer path, lights its own item.
+        ...(aiSettings
+          ? [{ href: `${base}/ai`, label: "AI settings", icon: "ai" as const }]
+          : ctx.permissions.includes("ai_skills.manage")
+            ? [{ href: `${base}/ai/skills`, label: "AI skills", icon: "ai" as const }]
+            : []),
+        { href: `${base}/ai/spend`, label: "AI spend", icon: "spend" },
         { href: `${base}/usage`, label: "Plan & usage", icon: "usage" },
-        { href: `${base}/help/clients`, label: "Client tickets", icon: "help" as const },
-        { href: `${base}/help`, label: "Help", icon: "help" as const },
       ],
     },
   ];
@@ -93,7 +105,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       current={{ name: ctx.agency.name, subtitle: ROLE_LABEL[ctx.role] }}
       currentHref={base}
       branding={ctx.agency.branding}
-      support={(await canAskSupport) ? { agencyId, subAccountId: null, helpBase: `${base}/help` } : null}
+      support={(await canAskSupport) ? { agencyId, subAccountId: null, helpBase: `${base}/help`, who: "ASR support" } : null}
     >
       {ctx.role !== "platform_admin" ? <RememberAppBrand value={appBrandQuery(agencyAppBrand(ctx.agency))} /> : null}
       {visit === "open" ? (

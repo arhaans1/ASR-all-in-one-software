@@ -52,8 +52,8 @@ remove one at once. Disconnecting only affects you; teammates manage their own c
 
 Use this only for an app that can't sign in. An access key works in one client account and only on pages.
 
-1. Go to **Settings → AI** (**Manage** › **AI** in the sidebar).
-2. In **Connected AI apps (MCP)**, click **New connection**.
+1. Go to **Settings → AI** (**Manage** › **Settings**, **AI** tab).
+2. In **Connected AI apps (MCP)**, open **Advanced: connection links** and click **New connection**.
 3. Enter a **Name** (for example "Priya's Claude") and click **Create link**.
 4. Copy the link now ("Connection link created. Copy it now: it won't be shown again."). Anyone with the link can edit
    pages in this client account, so keep it secret.

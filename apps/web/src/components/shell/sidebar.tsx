@@ -7,21 +7,26 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useNavPending } from "../nav-feedback";
 import { cn } from "../ui/cn";
-import { NAV_ICONS, type NavSection } from "./icons";
+import { HELP_CHAT_EVENT } from "../support/help-chat-event";
+import { NAV_ICONS, type NavItem, type NavSection } from "./icons";
 
 function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?: () => void }) {
   const pathname = usePathname();
   // The clicked item lights up at once, before the (server-rendered) page arrives.
   const { pendingHref } = useNavPending();
   const pendingPath = pendingHref?.split("?")[0] ?? null;
-  const hit = (it: NavSection["items"][number], path: string) => !it.external && (it.exact ? path === it.href : path === it.href || path.startsWith(`${it.href}/`));
+  // How specifically an item matches a path (the length of the matching link or `also` path), or -1.
+  const under = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
+  const score = (it: NavItem, path: string) =>
+    it.external ? -1 : it.exact ? (path === it.href ? it.href.length : -1) : Math.max(-1, ...[it.href, ...(it.also ?? [])].map((h) => (under(path, h) ? h.length : -1)));
   // While a page is loading, the item being opened is lit (if the link is one of the menu's).
-  const at = pendingPath && sections.some((sec) => sec.items.some((it) => hit(it, pendingPath))) ? pendingPath : pathname;
+  const at = pendingPath && sections.some((sec) => sec.items.some((it) => score(it, pendingPath) >= 0)) ? pendingPath : pathname;
   // Only the most specific match is lit: on /admin/support, "Support inbox" and not also "Super admin" (/admin).
   const activeHref = sections
     .flatMap((sec) => sec.items)
-    .filter((it) => hit(it, at))
-    .reduce<string | null>((best, it) => (best === null || it.href.length > best.length ? it.href : best), null);
+    .map((it) => ({ href: it.href, s: score(it, at) }))
+    .filter((x) => x.s >= 0)
+    .reduce<{ href: string; s: number } | null>((best, x) => (best === null || x.s > best.s ? x : best), null)?.href ?? null;
   return (
     <nav className="flex flex-col gap-4 px-3">
       {sections.map((section, i) => (
@@ -97,9 +102,16 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
     const frame = requestAnimationFrame(() => centre(phoneNav.current));
     return () => cancelAnimationFrame(frame);
   }, [pathname, open]);
-  const content = (onNavigate?: () => void, navRef?: Ref<HTMLDivElement>) => (
+  // Opening the help chat from the phone menu closes the menu, so the chat isn't hidden behind it.
+  useEffect(() => {
+    const close = () => setOpen(false);
+    window.addEventListener(HELP_CHAT_EVENT, close);
+    return () => window.removeEventListener(HELP_CHAT_EVENT, close);
+  }, []);
+  // On a phone the menu's close button sits top right, so the switcher there stops short of it.
+  const content = (onNavigate?: () => void, navRef?: Ref<HTMLDivElement>, phone = false) => (
     <div className="flex h-full flex-col">
-      <div className="px-3 pt-3 pb-4">{top}</div>
+      <div className={cn("px-3 pt-3 pb-4", phone && "pr-12")}>{top}</div>
       <div ref={navRef} className="flex-1 overflow-y-auto overscroll-contain pb-4 [scrollbar-width:thin]">
         <NavList sections={sections} onNavigate={onNavigate} />
       </div>
@@ -126,7 +138,7 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
             <DialogPrimitive.Close className="absolute top-3 right-3 rounded-md p-1 text-muted hover:bg-surface-muted" aria-label="Close menu">
               <X className="size-4" />
             </DialogPrimitive.Close>
-            {content(() => setOpen(false), phoneNav)}
+            {content(() => setOpen(false), phoneNav, true)}
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>

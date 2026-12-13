@@ -77,6 +77,8 @@ test("Settings → AI: the agency's AI is used until the account adds its own (w
   await expect(inUse).toContainText("Your agency's AI");
 
   // An MCP connection link: shown once, then revoked by name.
+  // Connection links sit under Advanced (signing in from the app is the main way).
+  await page.getByText("Advanced: connection links").click();
   await page.getByRole("button", { name: "New connection" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name").fill("Priya's Claude");

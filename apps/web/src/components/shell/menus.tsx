@@ -10,7 +10,7 @@ import { InstallAppDialog, InstallAppMenuItem } from "./install-app";
 import { ThemeMenuItems } from "./theme-menu";
 
 export type SwitcherData = {
-  current: { name: string; subtitle: string; logoUrl?: string | null };
+  current: { name: string; subtitle: string; logoUrl?: string | null; logoUrlDark?: string | null };
   currentHref?: string;
   /** The "All workspaces" / "All accounts" link for their level; none for someone with a single client account. */
   home: { href: string; label: string } | null;
@@ -49,9 +49,15 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
       trigger={
         <button title={current.name} className="flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-surface-muted">
           {current.logoUrl ? (
-            <img src={current.logoUrl} alt="" className="size-8 shrink-0 rounded-md object-contain" />
+            // The dark-mode logo when one is uploaded; else the logo on a white tile in dark mode (globals.css [data-logo]).
+            <>
+              <img src={current.logoUrl} alt="" data-logo={current.logoUrlDark ? "light" : "only"} className="size-8 shrink-0 rounded-md object-contain" />
+              {current.logoUrlDark ? <img src={current.logoUrlDark} alt="" data-logo="dark" className="size-8 shrink-0 rounded-md object-contain" /> : null}
+            </>
+          ) : current.logoUrlDark ? (
+            <img src={current.logoUrlDark} alt="" className="size-8 shrink-0 rounded-md object-contain" />
           ) : (
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-brand text-sm font-semibold text-white">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-brand text-sm font-semibold text-on-brand">
               {current.name.slice(0, 1).toUpperCase()}
             </span>
           )}

@@ -36,7 +36,7 @@ A webinar page has five tabs: **Setup**, **Moments**, **Questions**, **Analytics
 - **Title** and **Description (registration page)**.
 - **Type**: **Evergreen (a recording that plays as if live)** or **Live (you stream at a set time)**.
 - **Registration**: **Closed (draft)** or **Open**.
-- **Video link**: for evergreen, a YouTube (unlisted is fine), Vimeo, Bunny, Google Drive (shared as "Anyone with the link") or .mp4 link; for live, your YouTube Live link. YouTube videos play in your own player, with no YouTube logo, links or suggested videos, and no skipping ahead.
+- **Video link**: for evergreen, a YouTube (unlisted is fine), Vimeo, Bunny, Google Drive (shared as "Anyone with the link") or .mp4 link; for live, your YouTube Live link. YouTube videos play in your own player, with no YouTube logo, links or suggested videos, and no skipping ahead. Google Drive and .mp4 videos also play in your own player and stay at the session's time with no skipping. If Google won't stream a Drive file (not shared publicly, or too many recent views), attendees see "The video can't play right now" and **Try again** rather than Drive's own player, which would start from 0:00 with a seek bar. For busy webinars use unlisted YouTube or Bunny.
 - **Length (minutes)**: 5 to 600.
 - **Time zone**.
 - **Live session** (live only): the date and time.
@@ -158,4 +158,5 @@ Questions and chat messages attendees send from the room show here, with the ses
 - **"This is an evergreen webinar; it runs by itself."** The host console is for live webinars only.
 - **Visitors see "Registration is closed for now."** Set **Registration** to **Open** and save.
 - **"That Google account has no YouTube channel."** Create a channel at youtube.com, then connect again.
+- **Attendees see "The video can't play right now"** (Google Drive video): in Google Drive, click **Share** and set **General access** to **Anyone with the link** (Viewer); the note under the video link says whether it's shared. If many people watched it recently, Google pauses downloads for up to a day: use unlisted YouTube or Bunny for busy webinars.
 - **Watch time is empty with Zoom or Meet**: watch time is only counted on the built-in webinar page. Attendance through the tracked join link is still recorded.

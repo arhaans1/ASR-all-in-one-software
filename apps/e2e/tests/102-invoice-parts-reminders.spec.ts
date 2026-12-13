@@ -5,7 +5,7 @@ const inDays = (n: number) => new Date(Date.now() + 5.5 * 3600_000 + n * 86_400_
 
 test("invoices: a payment schedule, a part payment, payment reminders and the Overdue badge", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Parts");
-  await page.goto(`/s/${subAccountId}/profile`);
+  await page.goto(`/s/${subAccountId}/profile?tab=gst`);
   await page.getByLabel("GSTIN").fill("29ABCDE1234F1ZW");
   await page.getByLabel("Legal name").fill("Parts Studio Private Limited");
   await page.locator("#gst-address").fill("12 MG Road, Bengaluru, Karnataka 560001");
