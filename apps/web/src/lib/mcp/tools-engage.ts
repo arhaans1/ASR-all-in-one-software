@@ -170,11 +170,11 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_appointment_status",
-    "Mark an appointment completed, no-show, cancelled or booked.",
-    { ...subArg, appointment_id: z.uuid(), status: z.enum(APPOINTMENT_STATUSES) },
-    async ({ sub_account_id, appointment_id, status }) => {
+    "Mark an appointment completed, no-show, cancelled or booked. A cancellation can carry an optional reason (saved on the booking, shown in the app and as {{appointment.cancel_reason}} in automations); any other status clears it. list_appointments returns it as cancelReason.",
+    { ...subArg, appointment_id: z.uuid(), status: z.enum(APPOINTMENT_STATUSES), reason: z.string().max(500).optional().describe("Why it was cancelled (status cancelled only)") },
+    async ({ sub_account_id, appointment_id, status, reason }) => {
       const a = await ctx.account(sub_account_id);
-      await ctx.as((tx) => setAppointmentStatus(tx, a.scope.subAccountId, appointment_id, status));
+      await ctx.as((tx) => setAppointmentStatus(tx, a.scope.subAccountId, appointment_id, status, reason));
       // Keep the connected Google / Outlook calendar in step, as the app does (adds or removes the event).
       return { ok: true, calendar_sync: await syncAppointment(appointment_id) };
     },
