@@ -26,7 +26,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     createCalendarQuick: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["calendar", input]), { calendarId: "c1", name: "Discovery call", created: true, bookingUrl: "/book/c1" }),
     embedCalendar: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["embed_calendar", input]), { sectionId: "b1", added: true }),
     listPageButtons: async () => [
-      { sectionId: "btn1", path: "href", label: "Join", where: "button element", href: "#popup:pp-x", action: { type: "popup", popupId: "pp-x", popupName: "Exit", onPage: true } },
+      { sectionId: "btn1", path: "href", label: "Join", where: "button element", href: "#popup:pp-x", action: { type: "popup", popupId: "pp-x", popupName: "Exit", popupKind: "message", onPage: true } },
       { sectionId: "hero", path: "ctaHref", label: "Next", where: "hero section", href: "https://x.test/p/s/thanks", action: { type: "step", stepName: "Thanks", pageId: "p2" } },
     ],
     setButtonAction: async (_tx: unknown, _s: string, input: unknown) => (
@@ -95,7 +95,7 @@ describe("MCP embed tools", () => {
   it("list_page_buttons and set_button_action use snake_case and map the action", async () => {
     const listed = await setup("user")("list_page_buttons")({ page_id: PAGE });
     expect(listed).toEqual([
-      { section_id: "btn1", path: "href", label: "Join", where: "button element", href: "#popup:pp-x", action: { type: "popup", popup_id: "pp-x", popup_name: "Exit", on_page: true } },
+      { section_id: "btn1", path: "href", label: "Join", where: "button element", href: "#popup:pp-x", action: { type: "popup", popup_id: "pp-x", popup_name: "Exit", popup_kind: "message", on_page: true } },
       { section_id: "hero", path: "ctaHref", label: "Next", where: "hero section", href: "https://x.test/p/s/thanks", action: { type: "step", step_name: "Thanks", page_id: "p2" } },
     ]);
     const out = await setup("user")("set_button_action")({ page_id: PAGE, buttons: [{ section_id: "btn1" }], action: { type: "popup", popup_id: "pp-x" } });

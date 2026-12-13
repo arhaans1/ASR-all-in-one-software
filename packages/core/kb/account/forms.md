@@ -153,6 +153,7 @@ A form's **Analytics** page shows, for the last 7, 30 or 90 days: **Views** (peo
 ## Use it from AI apps (MCP)
 
 - `list_forms`: the account's forms.
+- `export_csv` with `kind: "form_submissions"` and `form_id`: the same CSV as **Export submissions**, every answer as a column, in slices of up to 5,000 rows.
 - `get_form`: one form's fields, steps, tags, redirect, Meta event, scoring and disqualify rules, with each field's input name.
 - `create_form`: builds a form in one call; with a funnel it's listed under that funnel and wired into its automations.
 - `update_form`: changes fields or settings (including the theme and pop-up header).

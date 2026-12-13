@@ -828,6 +828,25 @@ the tool says so instead of reporting success. Ask the user before deleting.
 | `delete_project` | Deletes a project with its board, updates and notes. |
 | `delete_team_note` | Deletes one of the client account's team notes. |
 
+## Exports (the app's "Export CSV" buttons)
+
+`export_csv` gives the same file an Export button downloads, built by the same code (`apps/web/src/lib/csv-tables.ts`
+and the core row builders), read as the person (RLS), days and times in the account's time zone. The answer has `csv`
+(header first), `filename`, `total_rows` and `next_offset`: a big export comes in slices of `limit` rows (default 500,
+up to 5,000) from `offset`, each slice with the header; call again with `offset = next_offset` until it is null.
+
+| `kind` | Needs | Filters |
+|---|---|---|
+| `contacts` | Contacts and Export contacts | `query`, `tag`, `smart_list_id` (its filters, with `query` / `tag` on top), or ticked `contact_ids` (up to 5,000) |
+| `deals` | Opportunities and Export contacts | `pipeline_id`, `deal_status` |
+| `form_submissions` | Funnels | `form_id`; each submission's contact links to the app |
+| `object_records` | Contacts | `object_id`; the columns "Import CSV" reads |
+| `transactions` | Payments | `q`, `from`, `to`, `type`, `status`, `product_id`, `gateway` (as `list_transactions`) |
+| `appointments` | Calendars | `range` (`upcoming` default, `past`, `all`, `custom` with `from` / `to`), `calendar_ids`, `status` (comma-separated), `q` |
+
+Contacts and deals need "Export contacts" (`contacts.export`) because each row carries email and phone, as the deals
+download in the app does.
+
 ## Imports and the team's bookings
 
 Like **Contacts → Import** and **Opportunities → Import**: the AI app maps the spreadsheet's columns and sends up to
@@ -1147,8 +1166,8 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 |---|---|
 | `create_form_from_spec` | Creates a form from fields by kind and label (`full_name`, `email`, `phone` as WhatsApp, questions, hidden link fields such as `utm_campaign`), button text, tags and `submit_action` (`next_step`, the default on a funnel page, which adds the form to the funnel so it follows the steps; `message`; or `redirect`). With `embed` (`inline`, `popup`, `cta`) it also puts it on `page_id`. Returns `form_id`, where it sends people, input names and the editor link. |
 | `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`; on a page tree a button element is `{section_id: <node id>, path: "href"}`). `"all"` (the default) only takes over free buttons: ones with no link yet (empty or `#`), already opening this pop-up, or opening a pop-up the page doesn't have. Buttons that go somewhere else (a page, a section, another pop-up, a checkout) are left alone and listed in `skippedButtons`; name them in `buttons` to take them over. Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent: `changed` is `"created"` or `"updated"`, `updated` is `true` when it was already on the page, and `changes` lists what was done in words. |
-| `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. With `with_numbers` (and `days`, 1 to 90, default 30) each form pop-up also gets `numbers`: `views`, `visitors` (people who saw it) and `submissions`, the form's numbers wherever it shows. Read-only. |
-| `list_page_buttons` | Every button on a section page (draft) and what it does when clicked, as the builder's **When clicked** shows it: `section_id` and `path` (a section's `ctaHref`, `secondaryCtaHref`, `plans.<n>.ctaHref`; on a page tree a button element's node id with `href`), `label`, `where`, `href` and `action`: `none`, `popup` (`popup_id`, `popup_name`, `on_page`), `scroll` (`to`), `step` (`step_name`, `page_id`) or `link` (`url`). Read-only. |
+| `list_page_popups` | A page's pop-ups with their `href` (`#popup` for the first ("main"), `#popup:<id>` for the others) and `kind` (`form`, `calendar`, `order_form` or `message`). `opens` is false, with `problem` saying why, when one can't open on the live page: its form, calendar or product can't be found (deleted, or not visible to this person), its product is archived, or a message pop-up has no text; `note` flags a paused calendar. With `with_numbers` (and `days`, 1 to 90, default 30) each form pop-up also gets `numbers`: `views`, `visitors` (people who saw it) and `submissions`, the form's numbers wherever it shows. Read-only. |
+| `list_page_buttons` | Every button on a section page (draft) and what it does when clicked, as the builder's **When clicked** shows it: `section_id` and `path` (a section's `ctaHref`, `secondaryCtaHref`, `plans.<n>.ctaHref`; on a page tree a button element's node id with `href`), `label`, `where`, `href` and `action`: `none`, `popup` (`popup_id`, `popup_name`, `popup_kind`, `on_page`), `scroll` (`to`), `step` (`step_name`, `page_id`) or `link` (`url`). Read-only. |
 | `set_button_action` | Sets what the named `buttons` (`[{section_id, path}]` from `list_page_buttons`) do when clicked, on the draft: `popup` (`popup_id`, default the main one), `scroll` (`to`: a section type the page has, or `contact`), `step` (a page step of the page's funnel by name, page id or `"next"`), `link` (`url`: https, a `/path`, `tel:` or `mailto:`) or `none`. Refuses targets the page or funnel doesn't have, naming what it has. Returns `href`, `action` and `buttons`. |
 | `set_page_popups` | Replaces a page's pop-ups (up to 10; keep ids to keep them; one left out is removed). A pop-up shows a form (`form_id`), a booking calendar (`calendar_id`, a "Book a call" pop-up), a product's order form (`product_id`, a "Buy now" pop-up the buyer pays from) or, without any of those, a message (heading, text, image and a button). The main pop-up (`#popup`, the page's original one) is kept when it's left out; `remove_main: true` removes it. |
 | `get_page` (pop-ups) | Besides `content`, also returns `popup` (the main pop-up as stored) and `popups` (every pop-up with its `href`, as `list_page_popups` gives) at the top level. |
@@ -1180,6 +1199,7 @@ opt-ins, opt-in rate, sales and revenue.
 | `set_page_in_menu` | `website_id`, `page_id`, `in_menu`, optional `parent_item_id` and `label`. |
 | `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
+| `delete_funnels` | Deletes several funnels at once (admins); their pages, forms and automations stay. Ask first. |
 | `delete_website` | Deletes the site; its pages stay (in no website), or with `delete_pages` are deleted too (funnel steps are kept). Ask first. |
 | `duplicate_website` | A draft copy: "<name> (copy)" (or `name`) with a draft copy of each page ("<address>-copy"), its page folders, and its menu, footer and look pointing at the copies. No domain, not published; up to 100 pages. Returns `id`, `name`, `pages`, `url`. |
 | `delete_pages` | `page_ids` (up to 200): deletes them for good, like Delete on All pages. Pages that are a funnel step are skipped and listed in `skipped`; a page in a website leaves its menu first. Returns `deleted`, `skipped`. |

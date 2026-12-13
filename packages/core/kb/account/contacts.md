@@ -205,6 +205,7 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 ## Use it from AI apps (MCP)
 
 - `search_contacts`: find contacts by name, email or phone, by tag, or by field conditions.
+- `export_csv` with `kind: "contacts"`: the same CSV as **Export** (every custom field as a column), for a search, a tag, a smart list or ticked `contact_ids`. Needs Export contacts. Big exports come in slices of up to 5,000 rows.
 - `get_contact`: a contact's details, notes and deals.
 - `import_contacts`: import rows from a spreadsheet (up to 500 per call), skipping or updating contacts with the same email.
 - `fix_contact_phones`: preview or fix phone numbers saved without a country code (admins).

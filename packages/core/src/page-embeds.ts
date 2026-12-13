@@ -1,5 +1,5 @@
-import { funnels, funnelSteps, pages, type UserTx } from "@asr/db";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { funnels, funnelSteps, pages, products, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { createCalendar, getCalendar, listCalendars, updateCalendar } from "./calendars";
@@ -10,7 +10,7 @@ import { firstNextStep } from "./funnel-next-step";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { addFormToFunnel, syncFunnelFormRedirects } from "./funnels";
 import { MAIN_POPUP_ID, newPopupId, pagePopups, popupHref, withPagePopups, type PagePopupEntry, type PagePopupInput } from "./page-popups";
-import { popupIdFromHref } from "./page-popup-links";
+import { popupIdFromHref, popupKind, type PopupKind } from "./page-popup-links";
 import { blankSection, isHtmlPage, type PageContent, type StoredSection } from "./page-schema";
 import { getPage, savePageContent } from "./pages";
 import { updateNodeProps } from "./page-tree/ops";
@@ -328,7 +328,7 @@ export function wirePageButtons(content: PageContent, targets: ButtonTargets, hr
 /** What a button does when clicked, as the builder's "When clicked" shows it. */
 export type ButtonAction =
   | { type: "none" }
-  | { type: "popup"; popupId: string; popupName: string | null; onPage: boolean }
+  | { type: "popup"; popupId: string; popupName: string | null; popupKind: PopupKind | null; onPage: boolean }
   | { type: "scroll"; to: string }
   | { type: "step"; stepName: string; pageId: string | null }
   | { type: "link"; url: string };
@@ -342,7 +342,7 @@ export function describeButtonHref(href: string, popups: PagePopupEntry[], steps
   const popupId = popupIdFromHref(v);
   if (popupId) {
     const p = popups.find((x) => x.id === popupId);
-    return { type: "popup", popupId, popupName: p?.name ?? null, onPage: Boolean(p) };
+    return { type: "popup", popupId, popupName: p?.name ?? null, popupKind: p ? popupKind(p) : null, onPage: Boolean(p) };
   }
   const step = steps.find((s) => s.url && s.url === v);
   if (step) return { type: "step", stepName: step.name, pageId: step.pageId };
@@ -437,9 +437,38 @@ export async function setButtonAction(tx: UserTx, subAccountId: string, raw: z.i
 // ── Pop-ups ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** A page's pop-ups (the old single one first, as "main"). */
+/**
+ * A section page's pop-ups (the draft) with the link that opens each, what it shows (`kind`), and whether it can open
+ * on the live page: `opens` false with `problem` when its form, calendar or product can't be found (deleted, or not
+ * visible to this person), its product isn't active, or a message pop-up has no text. `note`: a paused calendar.
+ */
 export async function listPagePopups(tx: UserTx, subAccountId: string, pageId: string) {
   const page = await sectionPage(tx, subAccountId, pageId);
-  return pagePopups(page.content).map((p) => ({ ...p, href: popupHref(p.id) }));
+  return Promise.all(
+    pagePopups(page.content).map(async (p) => {
+      const kind = popupKind(p);
+      let problem: string | null = null;
+      let note: string | null = null;
+      if (kind === "form") {
+        if (!(await getForm(tx, subAccountId, p.formId!))) problem = "Its form can't be found (deleted, or not visible to you): choose another form or remove the pop-up.";
+      } else if (kind === "calendar") {
+        const cal = await getCalendar(tx, subAccountId, p.calendarId!);
+        if (!cal) problem = "Its calendar can't be found (deleted, or not visible to you): choose another calendar or remove the pop-up.";
+        else if (cal.status === "paused") note = "Its calendar is paused: visitors can't book until it's turned back on.";
+      } else if (kind === "order_form") {
+        const product = await getProduct(tx, subAccountId, p.productId!);
+        if (!product) problem = "Its product can't be found (deleted, or not visible to you): choose another product or remove the pop-up.";
+        else if (product.status !== "active") problem = "Its product is archived: the pop-up won't open until it's active again.";
+      } else if (!p.message?.heading && !p.message?.body) problem = "It has no heading or text.";
+      return { ...p, href: popupHref(p.id), kind, opens: !problem, ...(problem ? { problem } : {}), ...(note ? { note } : {}) };
+    }),
+  );
+}
+
+/** The account's products for the page editor's order forms and "Buy now" pop-ups, newest first, archived ones marked. */
+export async function embedProductChoices(tx: UserTx, subAccountId: string): Promise<{ id: string; name: string; archived?: boolean }[]> {
+  const rows = await tx.select({ id: products.id, name: products.name, status: products.status }).from(products).where(eq(products.subAccountId, subAccountId)).orderBy(desc(products.createdAt));
+  return rows.map((p) => ({ id: p.id, name: p.name, ...(p.status === "active" ? {} : { archived: true }) }));
 }
 
 /** How a pop-up's form did over the last `days` days (docs/FUNNELS.md "Pop-ups"): the form's numbers everywhere it shows. */

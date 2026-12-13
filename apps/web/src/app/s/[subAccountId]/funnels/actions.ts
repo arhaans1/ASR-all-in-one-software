@@ -8,6 +8,7 @@ import {
   copyFunnelToAccount,
   type FunnelCopyGap,
   deleteFunnel,
+  deleteFunnels,
   duplicateFunnel,
   funnelStepReferences,
   moveFunnelStep,
@@ -350,6 +351,16 @@ export async function copyFunnelRowAction(subAccountId: string, funnelId: string
     revalidatePath(base(target));
     const gaps = copy.gaps.map((g) => GAP_LABELS[g]);
     return `Copied as a draft: "${copy.name}" in the other account.${gaps.length ? ` Set ${gaps.join(", ")} again there.` : ""}`;
+  });
+}
+
+/** The Funnels list's bulk Delete: only the funnels go (their pages, forms and automations stay). */
+export async function deleteFunnelsAction(subAccountId: string, funnelIds: string[]): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    const n = await asUser((tx) => deleteFunnels(tx, subAccountId, funnelIds));
+    revalidatePath(base(subAccountId));
+    return n;
   });
 }
 
