@@ -138,6 +138,8 @@ Click **Open member portal** on the Courses or Community page to open your porta
 - Team access never starts automations, and you don't count as a student or member: you're left out of the Students and Members tabs, the student counts, Progress, the leaderboard, the portal's member directory and announcement emails.
 - Your profile shows in Contacts with the **Team** tag. A profile made just for you doesn't count against your plan's contact limit and isn't sent broadcasts. If you were already a contact with the same email, that contact is used and keeps working as before.
 - If you lose access to Courses and Community, or leave the account, your portal access as the team ends. A course you bought or were given yourself stays.
+- It's the same login as your account here: open the portal's address while you're signed in and you go straight in, with no second password. After you sign out of the portal, it shows **Continue as** with your email.
+- It never works the other way: your students and members don't get into your account or become team members.
 - To see what one student sees, use **Preview** on their row instead.
 
 ## Track progress

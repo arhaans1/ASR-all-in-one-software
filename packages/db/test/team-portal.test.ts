@@ -207,6 +207,34 @@ describe("team portal contacts", () => {
     expect(members.every((m) => m.status === "removed")).toBe(true);
   });
 
+  it("never the other way: a course or community member doesn't become someone on the team", async () => {
+    const before = await one<{ m: number; p: number }>(sql`select (select count(*)::int from memberships) as m, (select count(*)::int from profiles) as p`);
+    const [student] = [
+      ...(await t.admin.execute<{ id: string }>(
+        sql`insert into contacts (agency_id, sub_account_id, first_name, email) values (${agencyId}, ${subId}, 'Meera', 'meera@example.com') returning id`,
+      )),
+    ];
+    await t.admin.execute(sql`select app.grant_course(${liveCourse}, ${student!.id}, 'order')`);
+    await t.admin.execute(
+      sql`insert into community_members (agency_id, sub_account_id, community_id, contact_id)
+          select ${agencyId}, ${subId}, id, ${student!.id} from communities where sub_account_id = ${subId} and kind = 'general'`,
+    );
+    await withService(t.admin, (tx) => tx.execute(sql`select app.student_signed_in(${subId}, ${student!.id})`));
+    const after = await one<{ m: number; p: number }>(sql`select (select count(*)::int from memberships) as m, (select count(*)::int from profiles) as p`);
+    expect(after).toEqual(before);
+    expect(await one(sql`select team_user_id from contacts where id = ${student!.id}`)).toEqual({ team_user_id: null });
+    // Even with the same email as someone on the team without Courses or Community, a member stays just a member.
+    await t.admin.execute(sql`update contacts set email = null where id = ${student!.id}`);
+    const staffOnly = await t.createUser("staff.only@example.com");
+    await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId: subId, userId: staffOnly, role: "user", modules: ["contacts"] });
+    const [same] = [
+      ...(await t.admin.execute<{ id: string }>(
+        sql`insert into contacts (agency_id, sub_account_id, first_name, email) values (${agencyId}, ${subId}, 'Staff', 'staff.only@example.com') returning id`,
+      )),
+    ];
+    expect(await one(sql`select team_user_id from contacts where id = ${same!.id}`)).toEqual({ team_user_id: null });
+  });
+
   it("removing someone from the account unlinks them too", async () => {
     const c = (await teamContact(u.admin))!;
     await t.admin.execute(sql`delete from sub_account_members where user_id = ${u.admin} and sub_account_id = ${subId}`);

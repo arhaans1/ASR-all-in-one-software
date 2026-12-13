@@ -17,3 +17,11 @@ export async function openTeamPortal(tx: UserTx, subAccountId: string): Promise<
     throw error;
   }
 }
+
+/** Whether the signed-in person has their own portal profile here (Courses or Community), without making it yet. */
+export async function canOpenTeamPortal(tx: UserTx, subAccountId: string): Promise<boolean> {
+  const [row] = (await tx.execute<{ ok: boolean }>(
+    sql`select (app.can(${subAccountId}, 'courses.view') or app.can(${subAccountId}, 'community.view')) as ok`,
+  )) as unknown as { ok: boolean }[];
+  return row?.ok === true;
+}

@@ -76,6 +76,13 @@ complete is saved, as them.
   internal helpers (`app.user_can`, `app.team_portal_sync`) aren't callable from the app. The portal session is the
   same signed student session as an emailed link (`/s/<account>/open-portal` sets it after `app.team_portal_contact`
   passed for the signed-in person) and ends any preview in that browser.
+- The same login: opening the portal's address while signed in to the app (with Courses or Community there) signs them
+  straight in as their Team contact (`teamPortalLogin` in `apps/web/src/lib/team-portal.ts` reads the app session, never
+  redirecting, and sends them through `/s/<account>/open-portal`). After **Sign out** in the portal
+  (`?signedout=1`) the sign-in page shows **Continue as <email>** instead. No second password or sign-up. On a client's
+  own domain the app's session isn't sent, so there it's the button on the Courses or Community page, or the email link.
+- Never the other way: signing in to the portal (email link or Google) or being given a course or group never creates
+  an app user, a membership or a team link. Only a staff membership with Courses or Community links a contact.
 - Code: `openTeamPortal` (`packages/core/src/team-portal.ts`), `apps/web/src/app/s/[subAccountId]/open-portal/route.ts`,
   `OpenPortalButton`; tests in `packages/db/test/team-portal.test.ts`.
 

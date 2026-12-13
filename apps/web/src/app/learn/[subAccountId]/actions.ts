@@ -150,7 +150,8 @@ export async function exitPreviewAction(subAccountId: string): Promise<void> {
 
 export async function signOutAction(subAccountId: string): Promise<void> {
   (await cookies()).delete({ name: LEARN_COOKIE, path: `/learn/${subAccountId}` });
-  redirect(`/learn/${subAccountId}`);
+  // "signedout": the sign-in page doesn't sign a team member straight back in with their app login.
+  redirect(`/learn/${subAccountId}?signedout=1`);
 }
 
 async function member(subAccountId: string) {
