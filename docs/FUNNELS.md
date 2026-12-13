@@ -1244,14 +1244,25 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
 Saved parts of pages live in `global_sections`, with `kind`: `global` (a global section, above: every page holds a
 linked copy that changes with it) or `template` (a saved section: any page-tree node, from a whole section down to a
 row, column, element or block, kept under a name and copied onto pages with new ids; copies are the page's own, so
-nothing syncs). In the builder, a part's Advanced tab has **Save as template** and, for ready-made blocks, **Make
-global** (a global block shows **Detach** instead); the Saved panel lists both kinds, to drag onto the page or click to
+nothing syncs). In the builder, a part's Advanced tab has **Save as template** and **Make global** (a global
+part shows **Detach** instead, and the parts inside it say which global section they belong to); the Saved panel lists both kinds, to drag onto the page or click to
 add, with **Rename** (the pencil, or right-click) and **Delete** (asks first) on each. Deleting a template leaves its
 copies alone; deleting a global section makes every page's copy its own section (this page's too, at once). Templates
 are checked like a page's tree when saved and when read, and lose links to global sections. The global section
 functions only touch `kind = 'global'` rows and the template ones only templates. MCP: `save_section_template`,
 `list_section_templates`, `rename_section_template`, `delete_section_template`, `insert_node` with `template_id`
 (`packages/core/src/global-sections.ts`).
+
+Global sections made from the builder's own parts (a section, row, column or element, not a ready-made block) keep the
+node itself in their `global_sections` row (its native `type` tells it from a block's section body; `listGlobalNodes`,
+`createGlobalNode`). Each page holds a linked copy in its tree (`globalId` on the copy's top node) with its own node
+ids; the copy's name and per-device visibility stay the page's. On save (`savePageContent` → `syncGlobalNodes`) a copy
+that was edited becomes the global section (the builder sends the ones that differ from what it last saved, or, for a
+copy just added, from the global section; MCP tree changes send the copies they changed), and the other pages' drafts
+get it, keeping their ids where the parts line up; copies that weren't edited are brought up to date. Publishing a page
+updates the copies on the other pages' live versions, as with blocks. Deleting one unlinks every page's copy (draft and
+live). Global sections inside a part that's made global become its own parts. MCP: `make_node_global`, `insert_node`
+with `global_id`, and `list_global_sections` (these come with an `outline`).
 
 ## Speed (edge cache)
 

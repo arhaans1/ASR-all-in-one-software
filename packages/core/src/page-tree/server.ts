@@ -5,7 +5,7 @@ import type { UserTx } from "@asr/db";
 import { UserFacingError } from "../errors";
 import { isHtmlPage } from "../page-schema";
 import { getPage, savePageContent } from "../pages";
-import { readContentV2, TreeOpError, withTree } from "./ops";
+import { findNode, readContentV2, sameCopy, TreeOpError, withTree } from "./ops";
 import type { PageNode } from "./types";
 
 export type PageTree = {
@@ -74,6 +74,26 @@ export async function changePageTree<T extends { root: PageNode[] } | PageNode[]
     throw e;
   }
   const next = Array.isArray(result) ? result : result.root;
-  const root = await savePageTree(tx, subAccountId, pageId, next);
+  const root = await savePageTree(tx, subAccountId, pageId, next, { editedGlobals: editedCopies(page.content.root, next) });
   return { root, result };
+}
+
+/**
+ * The global sections whose copies on the page this change edited (a copy that differs from the one before it, by id);
+ * other copies, new ones included, are brought up to date from the global section when the page is saved.
+ */
+export function editedCopies(before: readonly PageNode[], after: readonly PageNode[]): string[] {
+  const edited = new Set<string>();
+  const visit = (nodes: readonly PageNode[]) => {
+    for (const n of nodes) {
+      if (!n.globalId) {
+        if (n.children) visit(n.children);
+        continue;
+      }
+      const old = findNode(before as PageNode[], n.id);
+      if (old?.globalId === n.globalId && !sameCopy(n, old)) edited.add(n.globalId);
+    }
+  };
+  visit(after);
+  return [...edited];
 }
