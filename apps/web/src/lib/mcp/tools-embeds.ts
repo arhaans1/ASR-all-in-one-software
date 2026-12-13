@@ -8,6 +8,7 @@ import {
   FIELD_KINDS,
   formInputNames,
   listPagePopups,
+  popupFormNumbers,
   POPUP_FREQUENCIES,
   POPUP_POSITIONS,
   POPUP_SIZES,
@@ -180,11 +181,16 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_page_popups",
-    'A section page\'s pop-ups (draft): id, name, form (or message), header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others).',
-    { ...subArg, page_id: z.uuid() },
-    async ({ sub_account_id, page_id }) => {
+    'A section page\'s pop-ups (draft): id, name, form (or message), header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others). With with_numbers, each form pop-up also gets numbers over the last `days` days (default 30): views (times its form was shown; a pop-up form loads when it opens), visitors (people who saw it) and submissions. These are the form\'s numbers wherever it shows.',
+    { ...subArg, page_id: z.uuid(), with_numbers: z.boolean().optional(), days: z.number().int().min(1).max(90).optional() },
+    async ({ sub_account_id, page_id, with_numbers, days }) => {
       const a = await funnelsAccess(sub_account_id);
-      return ctx.as((tx) => listPagePopups(tx, a.scope.subAccountId, page_id));
+      return ctx.as(async (tx) => {
+        const list = await listPagePopups(tx, a.scope.subAccountId, page_id);
+        if (!with_numbers) return list;
+        const numbers = await popupFormNumbers(tx, a.scope.subAccountId, list.flatMap((p) => (p.formId ? [p.formId] : [])), days ?? 30);
+        return list.map((p) => (p.formId ? { ...p, numbers: numbers[p.formId.toLowerCase()] ?? { views: 0, visitors: 0, submissions: 0 } } : p));
+      });
     },
     { readOnly: true },
   );
