@@ -9,6 +9,8 @@ import {
   createGlobalSection,
   createPage,
   createSubAccount,
+  deleteGlobalSection,
+  deleteSectionTemplate,
   emptyPage,
   getPage,
   getPageTree,
@@ -16,6 +18,8 @@ import {
   listGlobalSections,
   listSectionTemplates,
   publishPage,
+  renameGlobalSection,
+  renameSectionTemplate,
   saveSectionTemplate,
   sectionTemplateCopy,
   savePageContent,
@@ -134,5 +138,15 @@ describe("page tree in the database", () => {
     await expect(as((tx) => saveSectionTemplate(tx, scope, "Bad", { id: "z", type: "nope", props: {} }))).rejects.toThrow();
     expect(await as((tx) => listSectionTemplates(tx, subAccountId), stranger)).toEqual([]);
     await expect(as((tx) => saveSectionTemplate(tx, { ...scope, userId: stranger }, "Nope", row), stranger)).rejects.toThrow();
+
+    // Renamed and deleted as templates only: the global section tools don't touch them, nor strangers.
+    await as((tx) => renameSectionTemplate(tx, subAccountId, saved.id, "Two cols"));
+    expect((await as((tx) => listSectionTemplates(tx, subAccountId))).find((x) => x.id === saved.id)?.name).toBe("Two cols");
+    await expect(as((tx) => renameGlobalSection(tx, subAccountId, saved.id, "X"))).rejects.toThrow(/no longer exists/);
+    await expect(as((tx) => deleteGlobalSection(tx, subAccountId, saved.id))).rejects.toThrow(/no longer exists/);
+    await expect(as((tx) => deleteSectionTemplate(tx, subAccountId, saved.id), stranger)).rejects.toThrow(/no longer exists/);
+    await as((tx) => deleteSectionTemplate(tx, subAccountId, saved.id));
+    expect((await as((tx) => listSectionTemplates(tx, subAccountId))).some((x) => x.id === saved.id)).toBe(false);
+    await expect(as((tx) => deleteSectionTemplate(tx, subAccountId, saved.id))).rejects.toThrow(/no longer exists/);
   });
 });

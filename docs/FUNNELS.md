@@ -1238,8 +1238,12 @@ linked copy that changes with it) or `template` (a saved section: any page-tree 
 row, column, element or block, kept under a name and copied onto pages with new ids; copies are the page's own, so
 nothing syncs). In the builder, a part's Advanced tab has **Save as template** and, for ready-made blocks, **Make
 global** (a global block shows **Detach** instead); the Saved panel lists both kinds, to drag onto the page or click to
-add. Templates are checked like a page's tree when saved and when read, and lose links to global sections. MCP:
-`save_section_template`, `list_section_templates`, `insert_node` with `template_id` (`packages/core/src/global-sections.ts`).
+add, with **Rename** (the pencil, or right-click) and **Delete** (asks first) on each. Deleting a template leaves its
+copies alone; deleting a global section makes every page's copy its own section (this page's too, at once). Templates
+are checked like a page's tree when saved and when read, and lose links to global sections. The global section
+functions only touch `kind = 'global'` rows and the template ones only templates. MCP: `save_section_template`,
+`list_section_templates`, `rename_section_template`, `delete_section_template`, `insert_node` with `template_id`
+(`packages/core/src/global-sections.ts`).
 
 ## Speed (edge cache)
 

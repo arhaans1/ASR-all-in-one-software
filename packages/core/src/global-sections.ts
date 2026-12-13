@@ -108,7 +108,7 @@ export async function renameGlobalSection(tx: UserTx, subAccountId: string, id: 
   const rows = await tx
     .update(globalSections)
     .set({ name: nameInput.parse(name) })
-    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.id, id)))
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "global"), eq(globalSections.id, id)))
     .returning({ id: globalSections.id });
   if (!rows.length) throw new UserFacingError("That global section no longer exists.");
 }
@@ -116,7 +116,10 @@ export async function renameGlobalSection(tx: UserTx, subAccountId: string, id: 
 /** Deletes a global section. Pages keep their copies (draft and live), now their own. Returns how many pages used it. */
 export async function deleteGlobalSection(tx: UserTx, subAccountId: string, id: string): Promise<number> {
   if (!uuid.safeParse(id).success) throw new UserFacingError("That global section no longer exists.");
-  const rows = await tx.delete(globalSections).where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.id, id))).returning({ id: globalSections.id });
+  const rows = await tx
+    .delete(globalSections)
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "global"), eq(globalSections.id, id)))
+    .returning({ id: globalSections.id });
   if (!rows.length) throw new UserFacingError("That global section no longer exists.");
   const using = await tx
     .select({ id: pages.id, content: pages.content, publishedContent: pages.publishedContent })
@@ -293,4 +296,25 @@ export async function sectionTemplateCopy(tx: UserTx, subAccountId: string, id: 
     .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "template"), eq(globalSections.id, id)));
   if (!row) throw new UserFacingError("That saved section no longer exists.");
   return createNode(templateNode(row.section), { freshIds: true });
+}
+
+/** Renames a saved section (template). */
+export async function renameSectionTemplate(tx: UserTx, subAccountId: string, id: string, name: string): Promise<void> {
+  if (!uuid.safeParse(id).success) throw new UserFacingError("That saved section no longer exists.");
+  const rows = await tx
+    .update(globalSections)
+    .set({ name: nameInput.parse(name) })
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "template"), eq(globalSections.id, id)))
+    .returning({ id: globalSections.id });
+  if (!rows.length) throw new UserFacingError("That saved section no longer exists.");
+}
+
+/** Deletes a saved section (template). Pages that used it keep their copies: they were never linked. */
+export async function deleteSectionTemplate(tx: UserTx, subAccountId: string, id: string): Promise<void> {
+  if (!uuid.safeParse(id).success) throw new UserFacingError("That saved section no longer exists.");
+  const rows = await tx
+    .delete(globalSections)
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "template"), eq(globalSections.id, id)))
+    .returning({ id: globalSections.id });
+  if (!rows.length) throw new UserFacingError("That saved section no longer exists.");
 }
