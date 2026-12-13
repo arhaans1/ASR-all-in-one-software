@@ -1,6 +1,6 @@
 "use client";
 
-import { bookingPageSlots, seatsLeft, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
+import { bookingLengths, bookingPageSlots, seatsLeft, withLength, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { addToCalendarLinks, withBookedTime } from "@asr/core/booked-time";
 import { bookingPrefill, type BookingPrefill } from "@asr/core/booking-prefill";
 import { linkOnClientDomain } from "@asr/core/domain-links";
@@ -51,6 +51,9 @@ const inputCls =
   "w-full rounded-[min(var(--btn-r,0.75rem),0.875rem)] border border-[color:var(--page-border,color-mix(in_srgb,currentColor_16%,transparent))] bg-[color:var(--bk-input)] px-3.5 py-2.5 text-[16px] text-current outline-none placeholder:opacity-40 focus-visible:outline-none! focus:border-[color:var(--bp)] focus:ring-2 focus:ring-[color:var(--bp)]/25 sm:text-[15px]";
 const line = "border-[color:var(--page-border,color-mix(in_srgb,currentColor_12%,transparent))]";
 const muted = "text-[var(--page-muted,currentColor)] opacity-75";
+
+/** "30 min", "1 hour", "1 h 30 min". */
+const lengthLabel = (m: number) => (m < 60 ? `${m} min` : m % 60 === 0 ? `${m / 60} hour${m === 60 ? "" : "s"}` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
 /** The appointment's end. */
 const endOf = (cal: BookingCalendarData, start: Date) => new Date(start.getTime() + cal.durationMinutes * 60_000);
@@ -134,7 +137,7 @@ function Steps({ at }: { at: 0 | 1 | 2 }) {
  * stays in reach at the bottom of the screen. Container queries, so it fits any section or frame it's put in.
  */
 export function BookingWidget({
-  calendar,
+  calendar: base,
   preview = false,
   color = "#4f46e5",
   reschedule,
@@ -161,6 +164,11 @@ export function BookingWidget({
   /** On a dark page: translucent inputs instead of white ones. */
   dark?: boolean;
 }) {
+  // Lengths to choose from (docs/CALENDARS.md): the visitor picks one; the times, the end and the booking follow it.
+  // Moving a booking keeps its own length (the page passes the calendar with it).
+  const lengths = useMemo(() => (reschedule ? [base.durationMinutes] : bookingLengths(base)), [base, reschedule]);
+  const [length, setLength] = useState(base.durationMinutes);
+  const calendar = useMemo(() => withLength(base, lengths.includes(length) ? length : base.durationMinutes), [base, length, lengths]);
   const detectedTz = useViewerTimeZone(calendar.timezone);
   // The visitor can pick another time zone (searchable); times, the month and the confirmation follow it.
   const [chosenTz, setChosenTz] = useState<string | null>(null);
@@ -262,7 +270,7 @@ export function BookingWidget({
       const res = await fetch(`/api/book/${calendar.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep }),
+        body: JSON.stringify({ startsAt: slot.toISOString(), ...(calendar.durationMinutes !== base.durationMinutes ? { durationMinutes: calendar.durationMinutes } : {}), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string };
       // A paid calendar: never show "You're booked!" before they've paid.
@@ -328,7 +336,7 @@ export function BookingWidget({
       ) : null}
       <Title className="text-xl font-bold tracking-tight @2xl:text-2xl">{calendar.name}</Title>
       <ul className={cn("mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm @2xl:flex-col", muted)}>
-        <li className="inline-flex items-center gap-2"><Clock className="size-4 shrink-0" /> {calendar.durationMinutes} min</li>
+        <li className="inline-flex items-center gap-2"><Clock className="size-4 shrink-0" /> {lengthLabel(calendar.durationMinutes)}</li>
         {calendar.price ? <li className="inline-flex items-center gap-2 font-semibold">{calendar.price}</li> : null}
         {(calendar.seatsPerSlot ?? 1) > 1 ? <li className="inline-flex items-center gap-2"><Users className="size-4 shrink-0" /> Group: up to {calendar.seatsPerSlot} people</li> : null}
         {calendar.location ? <li className="inline-flex min-w-0 items-start gap-2"><MapPin className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0 break-words">{calendar.location}</span></li> : null}
@@ -342,6 +350,34 @@ export function BookingWidget({
       ) : null}
     </aside>
   ) : null;
+
+  // Lengths to choose from: one button per length, above the days.
+  const lengthPicker =
+    lengths.length > 1 ? (
+      <div className="mb-4" data-bk="lengths">
+        <p id="bk-lengths" className="mb-2 text-sm font-semibold">How long?</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-labelledby="bk-lengths">
+          {lengths.map((m) => {
+            const on = m === calendar.durationMinutes;
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={on}
+                onClick={() => {
+                  setLength(m);
+                  setSlot(null);
+                }}
+                className={cn("min-h-10 rounded-[min(var(--btn-r,0.75rem),0.875rem)] border px-4 text-sm font-semibold transition", on ? "text-white" : line)}
+                style={on ? { backgroundColor: color, borderColor: color } : undefined}
+              >
+                {lengthLabel(m)}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    ) : null;
 
   const frame = (step: 0 | 1, main: ReactNode) => (
     <div className="@container/bk w-full min-w-0 max-w-full text-left" style={style} data-booking-widget>
@@ -434,7 +470,15 @@ export function BookingWidget({
   }
 
   if (!day || !shownMonth) {
-    return frame(0, <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">No times are available right now. Please check back later.</p>);
+    return frame(
+      0,
+      <>
+        {lengthPicker}
+        <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">
+          {lengths.length > 1 ? "No times are available for this length right now. Try another length, or check back later." : "No times are available right now. Please check back later."}
+        </p>
+      </>,
+    );
   }
 
   // The month: Monday first; only days with open times can be picked.
@@ -456,7 +500,9 @@ export function BookingWidget({
   const navBtn = cn("grid size-10 place-items-center rounded-full border transition hover:border-[color:var(--bp)] disabled:pointer-events-none disabled:opacity-30", line);
   return frame(
     0,
-    <div className="grid min-w-0 gap-6 @xl:grid-cols-[minmax(0,1fr)_11rem]">
+    <>
+      {lengthPicker}
+      <div className="grid min-w-0 gap-6 @xl:grid-cols-[minmax(0,1fr)_11rem]">
       <div className="min-w-0">
         <div className="mb-3 flex items-center justify-between gap-2">
           <p className="text-base font-semibold">{monthName}</p>
@@ -529,6 +575,7 @@ export function BookingWidget({
           ))}
         </div>
       </div>
-    </div>,
+      </div>
+    </>,
   );
 }

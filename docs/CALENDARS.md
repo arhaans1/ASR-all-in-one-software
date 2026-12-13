@@ -109,6 +109,27 @@ A calendar can cap how many bookings visitors make on one day, for example "at m
   visitor would, so it follows the limit.
 - **Changing it.** Lowering the limit doesn't touch bookings already made; days over the new limit just take no more.
 
+## Lengths to choose from
+
+A calendar can let the visitor pick how long, for example a 30 or 60 minute consultation. Its **Appointment length**
+is the one chosen first; **Other lengths visitors can pick** (Booking rules) adds up to 4 more, in minutes (5 to 480),
+typed as "60, 90". The MCP connector sets them with `duration_options` on `create_calendar` / `update_calendar`
+(`[]` or `null` turns it off), and `list_calendars` returns them as `durationOptions`.
+
+- **The booking page.** It asks "How long?" above the dates; picking a length shows the times that length fits (its
+  start times, gaps and opening hours are the calendar's own) and books that length. The same goes for the embed,
+  Booking sections in pages and funnels, and `booking.js` forms with a `duration_minutes` field
+  (docs/CUSTOM-PAGES.md "Booking from your own design"). `GET /api/book/<calendar>/slots?duration=<minutes>` and MCP
+  `get_free_slots` / `get_calendar_slots` with `duration_minutes` list the times for one length; `lengths` lists them.
+- **How it's enforced.** The visitor's length travels with the booking (`durationMinutes` in the contact details), and
+  the database works out the end with `app.booking_duration` (migration 1001), which refuses any length the calendar
+  doesn't offer. `book_appointment`, `book_team_appointment` and `book_collective_appointment` all use it.
+- **After booking.** The booking keeps its own length: the visitor's manage link and the team's moves keep it, its
+  messages and calendar event show it, and the times around it are busy for its whole length.
+- **Limits.** Not for group calendars (more than 1 person per time): saving other lengths on one is refused, and
+  turning a calendar into a group one clears them. A paid calendar charges its product's price whatever the length,
+  so use a separate calendar for a different price. Booking for a contact in the app uses the calendar's own length.
+
 ## Booking questions
 
 Extra questions on the booking form, after name, email and phone (calendar → Settings →

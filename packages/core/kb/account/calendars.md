@@ -56,6 +56,7 @@ On that date these hours replace the weekly hours. Up to 4 ranges per date and 2
 | **Minimum notice** | How soon before a time someone can book it | 0 to 43,200 minutes (30 days) |
 | **Bookable up to** | How far ahead people can book | 1 to 365 days ahead |
 | **People per time** | 1 = one booking per time. More than 1 makes a group or class | 1 to 500 |
+| **Other lengths visitors can pick** | Lets the visitor choose how long, for example 30 or 60 minutes. Type the other lengths in minutes, like "60, 90"; the appointment length is chosen first. Not for group calendars | Up to 4 lengths, 5 to 480 minutes |
 | **Most bookings a day** | Once a day has this many bookings, the booking page shows no more times that day. Empty = no limit. You can still book over it yourself | 1 to 100 |
 | **Time zone** | The zone the hours are set in | |
 | **Days off** | Holidays and leave: no bookings on these dates | up to 200 dates |

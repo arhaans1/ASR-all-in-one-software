@@ -1,0 +1,2 @@
+ALTER TABLE "calendars" ADD COLUMN "duration_options" integer[];--> statement-breakpoint
+ALTER TABLE "calendars" ADD CONSTRAINT "calendars_duration_options_check" CHECK ("calendars"."duration_options" is null or (cardinality("calendars"."duration_options") between 1 and 4 and 5 <= all("calendars"."duration_options") and 480 >= all("calendars"."duration_options")));

@@ -42,6 +42,8 @@ type Settings = {
   seatsPerSlot: number;
   /** Most bookings a day on the booking page (null = no limit). */
   maxPerDay: number | null;
+  /** Lengths to choose from: other lengths visitors can pick, as typed ("60, 90"; empty = only the one). */
+  durationOptions: string;
   /** The person on the booking page: name and https photo. */
   hostName: string | null;
   hostPhotoUrl: string | null;
@@ -104,7 +106,8 @@ export function CalendarSettings({
   );
   const save = () =>
     start(async () => {
-      const res = await saveCalendarAction(subAccountId, calendarId, s);
+      // Group calendars don't offer other lengths (the field is hidden for them).
+      const res = await saveCalendarAction(subAccountId, calendarId, s.seatsPerSlot > 1 ? { ...s, durationOptions: "" } : s);
       if (!res.ok) return void toast.error(res.error);
       setDirty(false);
       toast.success("Calendar saved.");
@@ -252,6 +255,21 @@ export function CalendarSettings({
                     : "Set more than 1 for a group or class (one-person calendars only)."}
                 </p>
               </div>
+              {s.seatsPerSlot > 1 ? null : (
+                <div>
+                  <Label htmlFor="durationOptions" hint="optional">Other lengths visitors can pick</Label>
+                  <Input
+                    id="durationOptions"
+                    inputMode="numeric"
+                    placeholder="e.g. 60, 90"
+                    value={s.durationOptions}
+                    onChange={(e) => set("durationOptions", e.target.value)}
+                  />
+                  <p className="mt-1 text-xs text-muted">
+                    Minutes, separated by commas (up to 4). The booking page then asks how long, with {s.durationMinutes} min chosen first, and shows the times that fit.
+                  </p>
+                </div>
+              )}
               <div>
                 <Label htmlFor="maxPerDay" hint="empty = no limit">Most bookings a day</Label>
                 <Input

@@ -12,6 +12,8 @@ import {
   getCalendar,
   questionInputName,
   slotDays,
+  bookingLengths,
+  withLength,
   createHtmlPage,
   CUSTOM_PAGE_TOPICS,
   customPageGuide,
@@ -203,15 +205,20 @@ export function customPageTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "get_calendar_slots",
     "A calendar's open booking times, the same ones its booking page and booking.js forms offer, grouped by date in time_zone (default: the calendar's), plus its booking questions with the input name a custom booking form uses for each.",
-    { ...subArg, calendar_id: z.uuid(), time_zone: z.string().max(64).optional().describe("e.g. Asia/Kolkata"), days: z.number().int().min(1).max(366).optional().describe("Only the next N days") },
-    async ({ sub_account_id, calendar_id, time_zone, days }) => {
+    { ...subArg, calendar_id: z.uuid(), time_zone: z.string().max(64).optional().describe("e.g. Asia/Kolkata"), days: z.number().int().min(1).max(366).optional().describe("Only the next N days"),
+      duration_minutes: z.number().int().min(5).max(480).optional().describe("Lengths to choose from: the times for one of the calendar's lengths (default its own)") },
+    async ({ sub_account_id, calendar_id, time_zone, days, duration_minutes }) => {
       const cal = await bookingCalendar(sub_account_id, calendar_id);
       const tz = checkTimeZone(time_zone) ?? cal.timezone;
+      const lengths = bookingLengths(cal);
+      const length = duration_minutes ?? cal.durationMinutes;
+      if (!lengths.includes(length)) throw new UserFacingError(`This calendar offers ${lengths.join(", ")} minutes. Pass one of those as duration_minutes.`);
       return {
-        calendar: { id: cal.id, name: cal.name, durationMinutes: cal.durationMinutes, timeZone: cal.timezone, price: cal.price },
+        calendar: { id: cal.id, name: cal.name, durationMinutes: cal.durationMinutes, lengths, timeZone: cal.timezone, price: cal.price },
         questions: cal.bookingQuestions.map((q) => ({ id: q.id, label: q.label, kind: q.kind, required: q.required, options: q.options, input_name: questionInputName(q) })),
         timeZone: tz,
-        days: slotDays(cal, tz, { days }),
+        durationMinutes: length,
+        days: slotDays(withLength(cal, length), tz, { days }),
       };
     },
     { readOnly: true },

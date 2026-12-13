@@ -1,4 +1,4 @@
-import { availableSlots, collectiveAvailableSlots, teamAvailableSlots, ymdInZone, type AvailabilitySettings, type Busy, type WeeklyHours } from "./availability";
+import { availableSlots, bookingLengths, collectiveAvailableSlots, teamAvailableSlots, ymdInZone, type AvailabilitySettings, type Busy, type WeeklyHours } from "./availability";
 import type { BookingQuestion } from "@asr/db";
 import { questionInputName } from "./booking-prefill";
 import { normName } from "./input-names";
@@ -63,7 +63,13 @@ export function bookingAnswersByName(questions: Pick<BookingQuestion, "id" | "la
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** A starting `<form data-asr-booking>` for a calendar: contact inputs, its questions by input name and the time picker. */
-export function bookingFormSnippet(cal: { id: string; bookingQuestions: BookingQuestion[] }, origin: string): string {
+export function bookingFormSnippet(cal: { id: string; bookingQuestions: BookingQuestion[]; durationMinutes?: number; durationOptions?: number[] | null }, origin: string): string {
+  // Lengths to choose from: a select that reloads the times (booking.js) and books the length picked.
+  const lengths = cal.durationMinutes ? bookingLengths({ durationMinutes: cal.durationMinutes, durationOptions: cal.durationOptions }) : [];
+  const lengthPicker =
+    lengths.length > 1
+      ? [`  <label>How long?\n    <select name="duration_minutes">${lengths.map((m) => `<option value="${m}"${m === cal.durationMinutes ? " selected" : ""}>${m} min</option>`).join("")}</select>\n  </label>`]
+      : [];
   const qs = cal.bookingQuestions.map((q) => {
     const name = questionInputName(q);
     const req = q.required ? " required" : "";
@@ -75,6 +81,7 @@ export function bookingFormSnippet(cal: { id: string; bookingQuestions: BookingQ
   return [
     `<script src="${origin}/booking.js" defer></script>`,
     `<form data-asr-booking="${cal.id}">`,
+    ...lengthPicker,
     `  <div data-asr-slots></div>`,
     `  <div data-asr-hide-if-known>`,
     `    <input name="name" placeholder="Your name" required>`,

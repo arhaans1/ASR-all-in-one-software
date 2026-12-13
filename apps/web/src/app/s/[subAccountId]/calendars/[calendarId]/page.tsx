@@ -88,6 +88,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     productId: cal.productId,
     seatsPerSlot: cal.seatsPerSlot,
     maxPerDay: cal.maxPerDay,
+    durationOptions: (cal.durationOptions ?? []).join(", "),
     hostName: cal.hostName,
     hostPhotoUrl: cal.hostPhotoUrl,
   };
