@@ -545,6 +545,31 @@ export const contactSmartLists = pgTable(
   ],
 );
 
+/**
+ * Tags made ahead of time (Contacts › Tags › New tag; MCP create_tag), so they can be picked before any contact has
+ * them (docs/CONTACTS.md "Manage tags"). A tag on a contact is still plain text in contacts.tags; this list only adds
+ * tags no contact has yet. Renaming or deleting a tag updates it too.
+ */
+export const contactTags = pgTable(
+  "contact_tags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "contact_tags_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    uniqueIndex("contact_tags_name_key").on(t.subAccountId, sql`lower(${t.name})`),
+    check("contact_tags_name_check", sql`length(btrim(${t.name})) between 1 and 50`),
+  ],
+);
+
 /** A field on a custom object (stored in custom_objects.fields; same types as contact custom fields). */
 export type CustomObjectField = { key: string; label: string; type: string; options: string[] };
 
