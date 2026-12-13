@@ -254,6 +254,10 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   (`patches/postgres@3.4.9.patch`) remembers the answer per query text in each client, so later runs send the types with
   the query and take one. If a column's type changes while the app runs, a query using it can fail once before it asks
   again (migrations are additive, so this should not happen). When upgrading postgres.js, port the patch or drop it.
+- **No type lookup on each new connection.** postgres.js read the server's array types (a `pg_type` query) before the
+  first query of every connection, and connections close after 20 s unused, so a click after a pause paid one more round
+  trip. The same patch reads them once per pool and again after 10 minutes (for types added since);
+  `packages/db/test/connect-types.test.ts` counts the lookups.
 - **Each transaction sets its claims and role in one statement**: `withUser`, `withAnon` and `withService` use
   `set_config('role', ..., true)`, which is `SET LOCAL ROLE` (same permission check: only logins granted `app_service` can
   use it; `packages/db/test/role-helpers.test.ts`).
