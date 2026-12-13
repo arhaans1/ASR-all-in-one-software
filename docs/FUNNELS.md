@@ -57,6 +57,35 @@ Saving settings updates the linked webinar (time, length, offer button, host) an
 values. Changing the room or the WhatsApp channel **rebuilds the template's automations** (draft
 funnels only; a live funnel must be unpublished first).
 
+## Funnels list and folders
+
+The Funnels list (`funnels/page.tsx`, `listFunnelsOverview` in `packages/core/src/funnel-list.ts`) shows every funnel
+with its folder, steps, first page, domain and its last-30-day numbers: unique visitors across its pages, opt-ins made
+on them (forms, webinar sign-ups and bookings; each visitor once) and sales by those visitors afterwards (after
+refunds), in one query, read as the person (RLS). Search matches the name, a step page's name or address, or the
+domain; filters: status (live / draft) and type; sort: updated, name, visitors, sales.
+
+**Folders** (`asset_folders`, `packages/core/src/folders.ts`, migrations 0950–0951) organise the Funnels list
+(`kind` funnel → `funnels.folder_id`), the Websites list (website → `websites.folder_id`) and the pages inside one
+website (page, with `website_id` → `pages.site_folder_id`). One level for now (`parent_id` is kept for nesting later).
+A folder column only takes a folder of its kind (and a page only a folder of its own website; a page that leaves its
+site leaves the folder: trigger `app.asset_folder_ref_check`). Deleting a folder keeps what was in it: the folder
+columns are `ON DELETE SET NULL (column)`. Anyone with Pages & funnels reads them; `funnels.edit` changes them;
+moving a funnel writes `funnels`, which stays admin-only.
+
+## Websites
+
+A website (`websites`, `packages/core/src/websites.ts`) is a set of pages (`pages.website_id`) in folders with one
+menu (`nav`: items linking to a page of the account or an address, one level of sub-items, and an optional button),
+a footer (text, links, whether the menu repeats) and a look (`theme`), optionally on its own domain (`domain_id`;
+the domain's root opens the site's home page). The menu, footer and look are a draft; `publishWebsite` copies them to
+`published_chrome` (and publishes the site's pages with unpublished changes), which is all visitors ever see. The
+page renderer reads it with `getSiteChrome(tx, pageId, { base })` (withAnon → `app.page_site_chrome`): the site's
+published menu with each linked page's current address (only published pages; `base` is "" on the client's domain and
+`/p/<account>` on the app's address), the active item marked. A page in no site, or a site not published, gets null
+and renders exactly as before. Publishing a site, or a page joining or leaving one, marks the account's edge cache.
+Deleting a website keeps its pages (in no site); its page folders go with it.
+
 ## Editing the steps (Overview tab)
 
 Admins edit the steps on the funnel page (`funnel-steps.ts`; the same `funnel_steps` RLS as the rest of
@@ -1046,6 +1075,37 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   (`asr-tree`, after Tailwind's). It's made on the server (light pages put it in `<head>`), so the visitor's script
   doesn't carry the code that writes it, and the native elements' part (`tree-nodes.tsx`) is a separate chunk that only
   pages with native elements download. Published HTML has no editor attributes (`data-node-id` only in the editor).
+
+### The builder (editor)
+
+`apps/web/src/app/s/[subAccountId]/pages/[pageId]/builder/`. It opens instead of the classic section editor when
+`PAGE_BUILDER` is `all` or lists the client account's id (comma-separated); `?builder=new` / `?builder=classic` choose
+for one visit, and both editors link to each other. A page is saved as content v2 on its first change in the builder.
+
+- **Top bar:** back to Pages, the page switcher, Desktop / Tablet / Mobile (the canvas is that wide, so the page's own
+  breakpoints apply), zoom (Fit, 50–125 %), Undo / Redo, "Saved · just now", History (page versions), Preview, Save,
+  Publish / Update live, and More (page details & SEO, tracking code, A/B test, duplicate, global sections, the classic
+  editor, unpublish, delete).
+- **Left rail:** Add (the element library: Layout, Basic, Forms & booking, Advanced, and every section type as a block;
+  drag onto the page or click to add after the selection), Layers (the tree: click to select, drag to reorder, the eye
+  hides a part on the device being edited, double-click renames), Pages, Saved (global sections), Media (Library images
+  and videos), Theme (brand colour, light / dark, fonts) and AI (rewrite a ready-made section, write a new one, with the
+  account's AI connection; the canvas's "Ask AI" also fires a `asr:page-ai` window event with the page and node ids for
+  the AI chat).
+- **Canvas:** the page drawn by `PageRenderer` inside an iframe (the app's styles mirrored into it), with node ids on
+  every part. Hover outlines and tags (sections green, rows and columns blue, elements purple), and on the selected part
+  a toolbar: drag to move, select the part around it, duplicate, ask AI, delete. Text is edited in place. Drag and drop
+  is the builder's own (pointer events, no library): the innermost part under the pointer that takes the item, between
+  its children by their middles, else before / after it, climbing outwards; an element dropped at the top of the page
+  gets a section (and a row and column), and "2 columns" dropped into a new section's empty column take its row's place.
+- **Right panel:** the breadcrumb, then Content (per element; ready-made sections show their section settings),
+  Style (text, background and border, spacing and size) and Advanced (show on each device, the Layers name, anchor id,
+  classes, data- / aria- attributes). Style changes made with Tablet or Mobile chosen apply to that device only; a
+  tablet / phone icon marks a field a smaller screen changes, and Reset takes the bigger screen's value back.
+- **Saving and shortcuts:** every change saves about a second later (and before Preview, Publish and AI); Undo / Redo
+  keep 100 steps (typing in one field is one step). Ctrl/Cmd+Z, Shift+Z or Y, Ctrl/Cmd+D duplicate, Delete removes,
+  Ctrl/Cmd+C / V copy and paste (also between pages: the copy is kept in the browser), Esc selects the part around it,
+  Ctrl/Cmd+S saves.
 
 ## Speed (edge cache)
 
