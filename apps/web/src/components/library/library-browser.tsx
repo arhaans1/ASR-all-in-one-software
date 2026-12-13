@@ -58,6 +58,7 @@ import {
 } from "@/app/library-actions";
 import { Button, EmptyState, Input, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { useEdgeFade } from "@/components/ui/edge-fade";
 import { Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { putFile, uploadToLibrary, VIDEO_TYPES } from "@/lib/media-upload";
 import { thumbUrl } from "@/lib/thumb";
@@ -149,6 +150,7 @@ export function LibraryBrowser({
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const input = useRef<HTMLInputElement>(null);
   const tabStrip = useRef<HTMLDivElement>(null);
+  useEdgeFade(tabStrip);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("library-layout");
@@ -414,9 +416,10 @@ export function LibraryBrowser({
         </ViewLink>
       </div>
 
-      {/* Top tabs: the top-level folders. They scroll sideways when there are many; "+ Tab" stays in view. */}
+      {/* Top tabs: the top-level folders. They scroll sideways when there are many, with no scrollbar and the edge faded
+          while there are more that way (useEdgeFade); "+ Tab" stays in view. */}
       <nav className="flex items-end gap-1 border-b border-line" aria-label="Library folders">
-        <div ref={tabStrip} className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div ref={tabStrip} className="no-scrollbar flex min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden">
           {tabs.map((f) => {
             const active = !query && tab?.id === f.id && view.kind !== "archived" && view.kind !== "unfiled";
             return (
@@ -471,14 +474,15 @@ export function LibraryBrowser({
 
         <section className="min-w-0 space-y-4" aria-label={title}>
           <div className="flex flex-wrap items-center gap-2">
-            <nav aria-label="Folder path" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm">
+            {/* On phones the path has a line of its own, so the buttons don't squeeze it onto two lines. */}
+            <nav aria-label="Folder path" className="flex w-full min-w-0 flex-wrap items-center gap-1 text-sm sm:w-auto sm:flex-1">
               {query ? (
                 <span className="px-1.5 font-semibold text-ink">Search</span>
               ) : view.kind === "folder" ? (
                 trail.map((f, i) => (
                   <span key={f.id} className="flex items-center gap-1">
                     {i ? <ChevronRight className="size-3.5 text-subtle" aria-hidden /> : null}
-                    <ViewLink nav={nav} to={{ kind: "folder", id: f.id }} aria-current={i === trail.length - 1 ? "page" : undefined} className={cn("rounded-md px-1.5 py-0.5 hover:bg-surface-muted", i === trail.length - 1 ? "font-semibold text-ink" : "text-muted")}>
+                    <ViewLink nav={nav} to={{ kind: "folder", id: f.id }} aria-current={i === trail.length - 1 ? "page" : undefined} className={cn("rounded-md px-1.5 py-0.5 whitespace-nowrap hover:bg-surface-muted", i === trail.length - 1 ? "font-semibold text-ink" : "text-muted")}>
                       {f.name}
                     </ViewLink>
                     {i === trail.length - 1 && f.systemKey ? <Lock className="size-3.5 text-subtle" aria-label="A fixed folder from the agency" /> : null}
