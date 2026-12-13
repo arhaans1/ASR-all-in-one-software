@@ -127,3 +127,36 @@ export function youtubeId(raw: string | null | undefined): string | null {
 export function videoEndTrackable(raw: string | null | undefined): boolean {
   return !!youtubeId(raw) || videoEmbed(raw ?? "")?.kind === "video";
 }
+
+/** A YouTube video's own thumbnail (480×360, every video has one): "Use the video's thumbnail" (docs/COURSES.md "Thumbnails"). */
+export function youtubeThumbnail(raw: string | null | undefined): string | null {
+  const id = youtubeId(raw);
+  return id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : null;
+}
+
+/** A Vimeo link (vimeo.com/<id>, player.vimeo.com/video/<id>): its thumbnail comes from Vimeo's oEmbed. */
+export function isVimeoLink(raw: string | null | undefined): boolean {
+  try {
+    const u = new URL((raw ?? "").trim());
+    return u.protocol === "https:" && /^(www\.|player\.)?vimeo\.com$/.test(u.hostname) && /\/\d+/.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A Vimeo video's thumbnail from its public oEmbed (no key), or null: private videos, a timeout or anything that isn't an
+ * https image on Vimeo's own image host. Server side only (the caller checks the person first).
+ */
+export async function vimeoThumbnail(raw: string, fetchFn: typeof fetch = fetch): Promise<string | null> {
+  if (!isVimeoLink(raw)) return null;
+  try {
+    const res = await fetchFn(`https://vimeo.com/api/oembed.json?width=1280&url=${encodeURIComponent(raw.trim())}`, { signal: AbortSignal.timeout(5000), redirect: "error" });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { thumbnail_url?: unknown };
+    const url = typeof data.thumbnail_url === "string" ? data.thumbnail_url : "";
+    return /^https:\/\/i\.vimeocdn\.com\/[^\s"<>]{1,900}$/.test(url) ? url : null;
+  } catch {
+    return null;
+  }
+}

@@ -3970,6 +3970,20 @@
       "when": 1797169616719,
       "tag": "0946_portal_settings_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 567,
+      "version": "7",
+      "when": 1797169847198,
+      "tag": "0947_module_thumbnails",
+      "breakpoints": true
+    },
+    {
+      "idx": 568,
+      "version": "7",
+      "when": 1797169847199,
+      "tag": "0948_module_thumbnails_fns",
+      "breakpoints": true
     }
   ]
 }

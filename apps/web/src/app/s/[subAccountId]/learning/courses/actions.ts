@@ -28,7 +28,9 @@ import {
   updateCourse,
   updateLesson,
   updateModule,
+  UserFacingError,
 } from "@asr/core";
+import { vimeoThumbnail, youtubeThumbnail } from "@asr/core/course-video";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -40,6 +42,20 @@ const path = (sub: string, id?: string) => `/s/${sub}/learning/courses${id ? `/$
 async function scope(sub: string) {
   const ctx = await requireModule(sub, "courses");
   return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
+}
+
+/**
+ * "Use the video's thumbnail" (docs/COURSES.md "Thumbnails"): a YouTube video's own image, or a Vimeo video's from its
+ * public oEmbed. Nothing is saved here: the lesson form fills its thumbnail box.
+ */
+export async function videoThumbnailAction(sub: string, videoUrl: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    await scope(sub);
+    const url = String(videoUrl).slice(0, 1000);
+    const found = youtubeThumbnail(url) ?? (await vimeoThumbnail(url));
+    if (!found) throw new UserFacingError("We couldn't get a thumbnail for this video. Upload one or pick one from your Library.");
+    return found;
+  }, "videoThumbnail");
 }
 
 /** "Write questions with AI" (docs/COURSES.md "Quizzes"): questions from the lesson's title and notes; nothing is saved here. */
@@ -109,7 +125,7 @@ export async function deleteCourseAction(sub: string, courseId: string, _: Actio
 
 type Op =
   | { op: "addModule"; title: string }
-  | { op: "updateModule"; id: string; title: string; dripDays: number; dripOn?: string | null }
+  | { op: "updateModule"; id: string; title: string; dripDays: number; dripOn?: string | null; thumbnailUrl?: string }
   | { op: "deleteModule"; id: string }
   | { op: "move"; kind: "module" | "lesson"; id: string; direction: -1 | 1 }
   | { op: "addLesson"; moduleId: string; title: string }

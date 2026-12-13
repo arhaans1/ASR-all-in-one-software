@@ -140,11 +140,13 @@ export const moduleInput = z.object({
     }, "Pick a date")
     .nullable()
     .optional(),
+  /** An optional header image in the portal (docs/COURSES.md "Thumbnails"; "" removes it); left out keeps it. */
+  thumbnailUrl: httpsUrl.optional(),
 });
 
 export async function updateModule(tx: UserTx, subAccountId: string, moduleId: string, input: z.input<typeof moduleInput>) {
-  const { dripOn, ...d } = moduleInput.parse(input);
-  await tx.update(courseModules).set({ ...d, ...(dripOn === undefined ? {} : { dripOn }) }).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.id, moduleId))).catch(denied);
+  const { dripOn, thumbnailUrl, ...d } = moduleInput.parse(input);
+  await tx.update(courseModules).set({ ...d, ...(dripOn === undefined ? {} : { dripOn }), ...(thumbnailUrl === undefined ? {} : { thumbnailUrl: thumbnailUrl || null }) }).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.id, moduleId))).catch(denied);
 }
 
 export async function deleteModule(tx: UserTx, subAccountId: string, moduleId: string) {
@@ -567,7 +569,7 @@ export type StudentCourse = {
   /** Lessons with a video: marked by the student, completed when the video ends, or Mark as complete only after it ends. */
   video_completion: VideoCompletion;
   /** `open`: the student can watch it now (module unlocked and, with lessons in order, every lesson before it complete). */
-  modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; thumbnail_url: string | null; completed: boolean; open: boolean }[] }[];
+  modules: { id: string; title: string; thumbnail_url?: string | null; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; thumbnail_url: string | null; completed: boolean; open: boolean }[] }[];
 };
 export type StudentLesson = {
   id: string;
