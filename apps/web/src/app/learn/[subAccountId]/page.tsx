@@ -46,8 +46,9 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
     const brand = await brandFor(subAccountId);
     if (!brand) notFound();
     // Someone on the team uses their own app login here (docs/COURSES.md "Team in the portal"): straight in, unless
-    // they just signed out of the portal, when it's a button.
-    const team = await teamPortalLogin(subAccountId);
+    // they just signed out of the portal, when it's a button. Not on the account's portal domain: the app's login and
+    // its /s/… pages live on the app's own address (docs/COURSES.md "Portal domain").
+    const team = base ? await teamPortalLogin(subAccountId) : null;
     if (team && !sp.signedout) redirect(`/s/${subAccountId}/open-portal`);
     const color = brandColor({ branding: { primaryColor: brand.primaryColor ?? undefined } });
     return (
