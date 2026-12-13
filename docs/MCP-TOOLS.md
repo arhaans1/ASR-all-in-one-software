@@ -619,6 +619,23 @@ Read-only; needs Reporting, and counts only the deals the person can see (docs/R
 |---|---|
 | `get_pipeline_report` | One pipeline (`pipeline_id`, default the first; `pipelines` lists them all) over `days` 7, 30 (default) or 90: per stage `reached` / `reachedValue`, `movedOn`, `conversion` (moved on ÷ reached), `avgDays` and the open deals now (`openDeals`, `openValue`, rupees), plus `won`, and the report `url`. |
 
+## Broadcasts
+
+The Broadcasts pages' steps (docs/CONVERSATIONS.md "Broadcasts"), with the same checks: the Conversations module, and
+admins for creating, sending, cancelling and deleting (RLS). Code: `apps/web/src/lib/mcp/tools-broadcasts.ts`.
+
+| Tool | What it does |
+|---|---|
+| `get_broadcast` | One broadcast: name, channel, status, subject and message (or WhatsApp `template`), `audience`, `abTest` with each version's `results`, schedule, counts and up to 50 `failed` recipients; `designed` when it uses an email design; for email `stats` (`sent`, `delivered`, `opened`, `clicked`, `bounced`, `unsubscribed`). Per-email opens and clicks: `get_email_events` with `broadcast_id`. |
+| `create_broadcast` | A draft: `name`, and optionally `channel` (`email`, `whatsapp`), `subject`, `body` (plain text, merge fields), `email_template_id` (a saved design and its subject), `template` (WhatsApp: `name`, `language`, `params`, `header`, `url_buttons`), `audience` (`tags`, `exclude_tags`, and one of `smart_list_id` or `contact_ids`) and `ab_test` (`subject`, `body`, `test_percent` 10–50 or 100, `winner_by` opens / clicks, `wait_hours`). Returns `id`, `audience` (how many it would go to now) and `url`. Nothing is sent. |
+| `update_broadcast` | The same fields on a draft (or scheduled one not started); only what's passed changes (`audience` and `ab_test` are replaced whole; `body` alone goes back to plain text; `email_template_id: null` drops the design). |
+| `send_broadcast_test` | `to`: up to 3 addresses; merge fields filled from the first matching contact. |
+| `send_broadcast` | Now, or at `scheduled_at` (ISO, in the future). Returns `recipients`. Ask the user first. |
+| `cancel_broadcast` | Stops a scheduled or sending broadcast; what's sent stays sent. |
+| `resend_broadcast` | A new draft for those who didn't open (`who: not_opened`) or click (`not_clicked`) a sent email broadcast. |
+| `duplicate_broadcast` | A draft copy. |
+| `delete_broadcast` | Deletes it; sent messages stay in the conversations. |
+
 ## Conversation and email reports
 
 Read-only; needs Reporting, and counts only what the person can see in Conversations (docs/REPORTING.md "Conversations" and "Emails").

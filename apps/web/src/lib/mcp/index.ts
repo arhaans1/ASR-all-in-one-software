@@ -13,6 +13,7 @@ import { domainTools } from "./tools-domains";
 import { emailTools } from "./tools-email";
 import { agencyEmailTools } from "./tools-agency-email";
 import { emailSettingsTools } from "./tools-email-settings";
+import { broadcastTools } from "./tools-broadcasts";
 import { engageTools } from "./tools-engage";
 import { listTools } from "./tools-lists";
 import { lmsTools } from "./tools-lms";
@@ -84,6 +85,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   goalTools(tool, ctx);
   reputationTools(tool, ctx);
   engageTools(tool, ctx);
+  broadcastTools(tool, ctx);
   calendarTools(tool, ctx);
   emailTools(tool, ctx);
   emailSettingsTools(tool, ctx);
