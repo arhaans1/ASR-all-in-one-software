@@ -1267,7 +1267,7 @@ copy just added, from the global section; MCP tree changes send the copies they 
 get it, keeping their ids where the parts line up; copies that weren't edited are brought up to date. Publishing a page
 updates the copies on the other pages' live versions, as with blocks. Deleting one unlinks every page's copy (draft and
 live). Global sections inside a part that's made global become its own parts. MCP: `make_node_global`, `insert_node`
-with `global_id`, and `list_global_sections` (these come with an `outline`).
+with `global_id`, `update_node` with `detach`, and `list_global_sections` (these come with an `outline`).
 
 ## Speed (edge cache)
 

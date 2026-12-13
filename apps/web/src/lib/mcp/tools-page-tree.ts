@@ -51,13 +51,13 @@ function snippet(n: PageNode): string | null {
 }
 
 /** The tree in a few tokens: one line per node, indented. */
-export function treeOutline(root: PageNode[]): { id: string; type: string; label: string; depth: number; text?: string; hidden?: string[]; overrides?: string[] }[] {
+export function treeOutline(root: PageNode[]): { id: string; type: string; label: string; depth: number; text?: string; hidden?: string[]; overrides?: string[]; globalId?: string }[] {
   const out: ReturnType<typeof treeOutline> = [];
   walkTree(root, (n, _p, depth) => {
     const text = snippet(n);
     const hidden = n.hidden ? Object.keys(n.hidden) : [];
     const overrides = n.responsive ? Object.keys(n.responsive) : [];
-    out.push({ id: n.id, type: n.type, label: nodeLabel(n), depth, ...(text ? { text } : {}), ...(hidden.length ? { hidden } : {}), ...(overrides.length ? { overrides } : {}) });
+    out.push({ id: n.id, type: n.type, label: nodeLabel(n), depth, ...(text ? { text } : {}), ...(hidden.length ? { hidden } : {}), ...(overrides.length ? { overrides } : {}), ...(n.globalId ? { globalId: n.globalId } : {}) });
   });
   return out;
 }
@@ -257,7 +257,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_node",
-    'Change one node of a section page\'s draft. props: the props to change (style and attrs merge key by key; null removes a key). device: "tablet" or "mobile" makes the change on that device only (e.g. a smaller headline on phones); default desktop, which every device shows unless it changes it. replace: true sets the desktop props to exactly props. hidden: show or hide it per device, e.g. { mobile: true }. name: its name in Layers ("" resets). clear_overrides: per-device changes to drop, e.g. ["style.fontSize"] (with device). Publish the page to make it live.',
+    'Change one node of a section page\'s draft. props: the props to change (style and attrs merge key by key; null removes a key). device: "tablet" or "mobile" makes the change on that device only (e.g. a smaller headline on phones); default desktop, which every device shows unless it changes it. replace: true sets the desktop props to exactly props. hidden: show or hide it per device, e.g. { mobile: true }. name: its name in Layers ("" resets). detach: true makes a copy of a global section (a node with a globalId) the page\'s own, so it no longer changes with the others. clear_overrides: per-device changes to drop, e.g. ["style.fontSize"] (with device). Publish the page to make it live.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -268,10 +268,11 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       hidden: z.object({ desktop: z.boolean().optional(), tablet: z.boolean().optional(), mobile: z.boolean().optional() }).optional(),
       name: z.string().max(80).optional(),
       clear_overrides: z.array(z.string().max(60)).max(40).optional(),
+      detach: z.boolean().optional().describe("true: unlink this copy from its global section"),
     },
-    async ({ sub_account_id, page_id, node_id, props, device: d, replace, hidden, name, clear_overrides }) => {
+    async ({ sub_account_id, page_id, node_id, props, device: d, replace, hidden, name, clear_overrides, detach }) => {
       const sub = await writable(sub_account_id);
-      if (!props && !hidden && name === undefined && !clear_overrides?.length) throw new UserFacingError("Give props, hidden, name or clear_overrides to change.");
+      if (!props && !hidden && name === undefined && !clear_overrides?.length && !detach) throw new UserFacingError("Give props, hidden, name, clear_overrides or detach to change.");
       if (clear_overrides?.length && (d === undefined || d === "desktop")) throw new UserFacingError('clear_overrides needs device "tablet" or "mobile".');
       const { root, editorUrl } = await change(sub, page_id, (r) => {
         let next = r;
@@ -279,6 +280,13 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
         for (const key of clear_overrides ?? []) next = clearNodeOverride(next, node_id, d as "tablet" | "mobile", key);
         for (const [dev, v] of Object.entries(hidden ?? {})) if (typeof v === "boolean") next = setNodeHidden(next, node_id, dev as z.infer<typeof device>, v);
         if (name !== undefined) next = renameNode(next, node_id, name);
+        if (detach) {
+          // Unlinked before saving, so changes made in the same call stay this page's own.
+          next = structuredClone(next);
+          const n = findNode(next, node_id);
+          if (n && !n.globalId) throw new UserFacingError("That node isn't a copy of a global section (no globalId).");
+          if (n) delete n.globalId;
+        }
         if (!findNode(next, node_id)) throw new UserFacingError(`There's no node "${node_id}" on the page.`);
         return next;
       });

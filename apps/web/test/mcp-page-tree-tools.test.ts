@@ -151,6 +151,17 @@ describe("MCP page tree tools", () => {
     expect(texts(await headlineOf(pageId, section.nodeId as string))).toContain("Changed everywhere");
     expect((await headlineOf(other, first.nodeId as string)).globalId).toBe(globalId);
     await expect(call("insert_node", { page_id: other, global_id: "00000000-0000-4000-8000-000000000000" })).rejects.toThrow(/No global section/);
+
+    // A copy detached (with a change in the same call) is the page's own: the others don't follow it.
+    const outline = (await call("get_page_tree", { page_id: other, outline: true })).outline as { id: string; globalId?: string }[];
+    expect(outline.find((l) => l.id === first.nodeId)?.globalId).toBe(globalId);
+    const firstHeading = (first.inside as { id: string; type: string }[]).find((x) => x.type === "heading")!.id;
+    await call("update_node", { page_id: other, node_id: first.nodeId, detach: true });
+    await call("update_node", { page_id: other, node_id: firstHeading, props: { text: "Only here" } });
+    expect((await headlineOf(other, first.nodeId as string)).globalId).toBeUndefined();
+    expect(texts(await headlineOf(pageId, section.nodeId as string))).toContain("Changed everywhere");
+    expect(texts(await headlineOf(other, second.nodeId as string))).toContain("Changed everywhere");
+    await expect(call("update_node", { page_id: other, node_id: first.nodeId, detach: true })).rejects.toThrow(/isn't a copy/);
   });
 
   it("explains bad changes, and needs the funnels module and access to the page", async () => {
