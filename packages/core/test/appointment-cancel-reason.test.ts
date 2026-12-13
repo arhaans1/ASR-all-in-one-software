@@ -17,7 +17,7 @@ import {
   setWorkflowStatus,
 } from "../src";
 
-// Cancel reasons (0971/0972): saved with a cancellation, cleared when booked again, and {{appointment.cancel_reason}}
+// Cancel reasons (0973/0974): saved with a cancellation, cleared when booked again, and {{appointment.cancel_reason}}
 // in "Appointment cancelled" automations.
 let t: TestDb;
 let owner: string;
