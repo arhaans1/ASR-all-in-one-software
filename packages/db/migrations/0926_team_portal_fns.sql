@@ -462,6 +462,18 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION app.has_member_access(uuid, uuid) FROM public;
 --> statement-breakpoint
+-- The portal's members (0148's: the directory, the leaderboard, the main community's announcement emails), without
+-- the team's own access: a team member is one only with access of their own.
+CREATE OR REPLACE FUNCTION app.portal_members(p_sub_account_id uuid) RETURNS TABLE (contact_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT e.contact_id FROM public.course_enrollments e JOIN public.courses co ON co.id = e.course_id
+  WHERE e.sub_account_id = p_sub_account_id AND e.status = 'active' AND e.source <> 'team' AND co.status = 'published'
+  UNION
+  SELECT m.contact_id FROM public.community_members m JOIN public.communities x ON x.id = m.community_id
+  WHERE m.sub_account_id = p_sub_account_id AND m.status = 'active' AND m.source <> 'team' AND x.status = 'published'
+    AND (x.course_id IS NULL OR EXISTS (SELECT 1 FROM public.courses gc WHERE gc.id = x.course_id AND gc.status = 'published'));
+$$;
+--> statement-breakpoint
 -- 0152's, without team contacts unless they're also members in their own right.
 CREATE OR REPLACE FUNCTION app.community_audience(p_community_id uuid) RETURNS TABLE (contact_id uuid, email text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -477,8 +489,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
                    WHERE e.course_id = cm.course_id AND e.contact_id = c.id AND e.status = 'active' AND e.source <> 'team' AND co.status = 'published') END;
 $$;
 --> statement-breakpoint
--- 0150's, without team contacts (as Skool leaves admins off the leaderboard). The member counts at each level skip
--- them too; a team member looking still sees their own points.
+-- 0150's: members come from app.portal_members (above), so team access isn't ranked or counted; a team member
+-- looking still sees their own points.
 CREATE OR REPLACE FUNCTION app.student_leaderboard(p_sub_account_id uuid, p_contact_id uuid, p_period text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -486,8 +498,7 @@ DECLARE
   v jsonb;
 BEGIN
   IF NOT app.student_has_access(p_sub_account_id, p_contact_id) THEN RETURN NULL; END IF;
-  WITH m AS (SELECT pm.contact_id FROM app.portal_members(p_sub_account_id) pm
-             WHERE NOT EXISTS (SELECT 1 FROM public.contacts c WHERE c.id = pm.contact_id AND c.team_user_id IS NOT NULL)),
+  WITH m AS (SELECT pm.contact_id FROM app.portal_members(p_sub_account_id) pm),
   alltime AS (SELECT m.contact_id, coalesce(p.points, 0) AS pts FROM m LEFT JOIN app.community_points(p_sub_account_id, '-infinity') p ON p.contact_id = m.contact_id),
   period AS (SELECT m.contact_id, coalesce(p.points, 0) AS pts FROM m LEFT JOIN app.community_points(p_sub_account_id, v_since) p ON p.contact_id = m.contact_id),
   ranked AS (SELECT r.contact_id, r.pts, a.pts AS total, rank() OVER (ORDER BY r.pts DESC) AS rk FROM period r JOIN alltime a ON a.contact_id = r.contact_id),

@@ -160,6 +160,10 @@ describe("team portal contacts", () => {
     );
     expect(board.members).toBe(0);
     expect(board.me.points).toBe(0);
+    const dir = await withService(t.admin, async (tx) =>
+      (await tx.execute<{ d: { total: number; members: unknown[] } }>(sql`select app.student_members(${subId}, ${admin.id}, null, 50) as d`))[0]!.d,
+    );
+    expect(dir).toMatchObject({ total: 0, members: [] });
     const audience = await q(
       sql`select a.contact_id from communities cm, app.community_audience(cm.id) a where cm.sub_account_id = ${subId} and cm.kind = 'general'`,
     );
