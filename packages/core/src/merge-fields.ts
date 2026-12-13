@@ -92,6 +92,8 @@ export const STANDARD_CONTACT_TAGS: MergeTag[] = [
   { group: "Contact", label: "Phone", tag: "contact.phone" },
   { group: "Contact", label: "Company", tag: "contact.company_name" },
   { group: "Account", label: "Business name", tag: "location.name" },
+  { group: "Account", label: "Business phone", tag: "location.phone" },
+  { group: "Account", label: "Business address", tag: "location.address" },
   { group: "Account", label: "Agency name", tag: "agency.name" },
   { group: "Date", label: "Today", tag: "right_now.date" },
   { group: "Date", label: "Year", tag: "right_now.year" },

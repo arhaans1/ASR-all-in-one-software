@@ -194,6 +194,12 @@ export async function getManagedAppointment(tx: UserTx, token: string): Promise<
   };
 }
 
+/** A cancel reason as saved: trimmed, at most 500 characters, null when empty. */
+export function cancelReason(reason: string | null | undefined): string | null {
+  const t = (reason ?? "").trim().slice(0, 500);
+  return t || null;
+}
+
 const MANAGE_ERRORS: Record<string, string> = {
   gone: "This booking has already been cancelled or has passed.",
   off: "This booking can't be changed online. Please contact us directly.",
@@ -202,10 +208,12 @@ const MANAGE_ERRORS: Record<string, string> = {
   taken: "Someone just booked that time. Please pick another.",
 };
 
-export async function cancelManagedAppointment(tx: UserTx, token: string) {
+/** Cancels through the visitor's signed link; `reason` (optional, up to 500 characters) is saved on the booking. */
+export async function cancelManagedAppointment(tx: UserTx, token: string, reason?: string | null) {
   const id = verifyManageToken(token);
   if (!id) throw new UserFacingError("This link isn't valid.");
-  const [r] = await tx.execute<{ result: string }>(sql`select app.cancel_appointment_public(${id}::uuid) as result`);
+  const why = cancelReason(reason);
+  const [r] = await tx.execute<{ result: string }>(sql`select app.cancel_appointment_public(${id}::uuid, ${why}::text) as result`);
   if (r?.result !== "ok") throw new UserFacingError(MANAGE_ERRORS[r?.result ?? "gone"] ?? MANAGE_ERRORS.gone!);
   return id;
 }

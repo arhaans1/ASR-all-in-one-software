@@ -2,6 +2,7 @@
 
 import {
   bulkUpdateConversations,
+  getConversation,
   deleteConversationMessage,
   deleteConversations,
   setContactMessagesBlocked,
@@ -72,6 +73,10 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const path = (sub: string) => `/s/${sub}/conversations`;
 
+/** What "Send" did, and the thread's messages afterwards (so the sent message shows without a reload). */
+export type SendOutcome = { status: "sent" | "failed" | "noted" | "scheduled"; messages: ThreadMessage[] };
+type ThreadMessage = NonNullable<Awaited<ReturnType<typeof getConversation>>>["messages"][number];
+
 export async function sendMessageAction(
   subAccountId: string,
   conversationId: string,
@@ -93,15 +98,17 @@ export async function sendMessageAction(
     /** Email: add the sender's own signature under it. */
     signature?: boolean;
   },
-): Promise<DataResult<"sent" | "failed" | "noted" | "scheduled">> {
+): Promise<DataResult<SendOutcome>> {
   return runDataAction(async () => {
     const ctx = await requireModule(subAccountId, "conversations");
+    // The thread shows what was just sent straight away (no reload): its messages, read back as the person (RLS).
+    const thread = async () => (await asUser((tx) => getConversation(tx, subAccountId, conversationId)))?.messages ?? [];
     const queued = await asUser((tx) =>
       queueMessage(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, conversationId, { ...data, timezone: ctx.subAccount.timezone || "Asia/Kolkata" }),
     );
     if (data.sendAt && data.channel !== "note") {
       revalidatePath(path(subAccountId));
-      return "scheduled" as const;
+      return { status: "scheduled" as const, messages: await thread() };
     }
     if (queued?.attachments?.length) {
       // Read the files as the signed-in person (storage rules apply): bytes for email, short links for WhatsApp.
@@ -120,9 +127,9 @@ export async function sendMessageAction(
         }
       }
     }
-    const result = queued ? await withService(getDatabase(), (tx) => deliverMessage(tx, queued)) : "noted";
+    const status = queued ? await withService(getDatabase(), (tx) => deliverMessage(tx, queued)) : "noted";
     revalidatePath(path(subAccountId));
-    return result;
+    return { status, messages: await thread() };
   });
 }
 
