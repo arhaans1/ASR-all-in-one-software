@@ -109,5 +109,9 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   (model, effort, prompt caching, refusal fallback) and an append-only thread, thinking blocks passed back unchanged.
 - `apps/e2e/tests/231-build-with-ai-retry.spec.ts`: the provider fails (503 twice), the error stays after a reload, and
   "Try again" finishes the build from the saved message.
+- `apps/e2e/tests/232-build-with-ai-funnel.spec.ts`: a whole funnel from one message (`funnelScript`): the funnel, its
+  form and three custom HTML steps, the preview's step switcher, the funnel in Funnels, Publish asking first and going
+  live only after the person confirms, and the live funnel (the opt-in form leads to the thank-you step, which greets
+  the visitor by name).
 - `apps/e2e/tests/229-html-page-editor.spec.ts`: the custom HTML page editor (code view, click-to-edit, Find in code,
   history).
