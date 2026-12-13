@@ -190,12 +190,22 @@ Pay buttons in the portal open your normal checkout with the student's name and 
 
 Click **Open member portal** at the top of **Courses & Community** to open your portal in a new tab, signed in as you. Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
 
+- **Draft courses** show in your portal with a **Draft** badge, so you can check a course before you publish it. Your students never see drafts.
+
 - Team access never starts automations, and you don't count as a student or member: you're left out of the Students and Members tabs, the student counts, Progress, the leaderboard, the portal's member directory and announcement emails.
 - Your profile shows in Contacts with the **Team** tag. A profile made just for you doesn't count against your plan's contact limit and isn't sent broadcasts. If you were already a contact with the same email, that contact is used and keeps working as before.
 - If you lose access to Courses and Community, or leave the account, your portal access as the team ends. A course you bought or were given yourself stays.
 - It's the same login as your account here: open the portal's address while you're signed in and you go straight in, with no second password. After you sign out of the portal, it shows **Continue as** with your email.
 - It never works the other way: your students and members don't get into your account or become team members.
-- To see what one student sees, use **Preview** on their row instead.
+- To see what one student sees, use **Preview** on their row, or **View as** (below).
+
+## View as a member
+
+Click **View as** at the top of **Courses & Community** to see the member portal the way someone else does. It's read only: a bar at the bottom says you're previewing, nothing you do there is saved or sent, and **Exit preview** brings you back.
+
+- **Search members** by name or email, then click **View** next to the person.
+- **Preview as a new member who has nothing** shows what someone sees right after signing in, before they buy or join anything: your published courses locked with their prices, and the groups they can join. No contact is created.
+- A preview lasts 2 hours.
 
 ## Track progress
 
