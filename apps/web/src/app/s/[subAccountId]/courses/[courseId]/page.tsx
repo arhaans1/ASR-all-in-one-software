@@ -1,4 +1,4 @@
-import { ASSIGNMENT_STATUS_LABELS, canManage, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalOrigin } from "@asr/core";
+import { ASSIGNMENT_STATUS_LABELS, canManage, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalOrigin } from "@asr/core";
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,6 +15,8 @@ import { deleteCommentAction, deleteCourseAction, duplicateCourseAction, enrollA
 import { ContentEditor } from "./content-editor";
 import { plural } from "@/lib/plural";
 import { zoneTime } from "@/lib/zone-time";
+import { BlockedMembersCard } from "@/components/blocked-members-card";
+import { RemoveMemberButton } from "@/components/remove-member-button";
 
 export const metadata = { title: "Course" };
 const DATE: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
@@ -29,7 +31,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
       ? asUser(async (tx) => {
           const course = await getCourse(tx, subAccountId, courseId);
           if (!course) return null;
-          const [students, progress, quizResults, assignments, comments, commentCount, others] = await oneByOne(
+          const [students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked] = await oneByOne(
             () => tab === "students" ? listStudents(tx, courseId) : [],
             () => tab === "progress" ? courseProgress(tx, courseId) : null,
             () => tab === "quizzes" ? courseQuizResults(tx, courseId) : [],
@@ -37,8 +39,10 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             () => tab === "comments" ? listCourseComments(tx, courseId) : [],
             () => countCourseComments(tx, courseId),
             () => tab === "settings" || course.bundleCourseIds.length || course.inBundles.length ? listCourses(tx, subAccountId).then((all) => all.filter((c) => c.id !== courseId)) : [],
+            () => tab === "students" ? canRemoveMembers(tx, subAccountId) : false,
+            () => tab === "students" ? listBlockedMembers(tx, subAccountId) : [],
           );
-          return { course, students, progress, quizResults, assignments, comments, commentCount, others };
+          return { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked };
         })
       : Promise.resolve(null),
   );
@@ -46,7 +50,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { course, students, progress, quizResults, assignments, comments, commentCount, others } = data;
+  const { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked } = data;
   const included = course.bundleCourseIds.map((id) => others.find((c) => c.id === id)).filter((c) => c !== undefined);
   const hasQuizzes = course.modules.some((m) => m.lessons.some((l) => storedQuiz(l.quiz)));
   const hasAssignments = course.modules.some((m) => m.lessons.some((l) => storedAssignment(l.assignment)));
@@ -314,6 +318,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                         <ActionForm action={setEnrollmentAction.bind(null, subAccountId, courseId, s.id, s.status === "active" ? "revoked" : "active")}>
                           <SubmitButton variant="ghost" size="sm" aria-label={`${s.status === "active" ? "Remove access" : "Restore access"} for ${s.name}`}>{s.status === "active" ? "Remove access" : "Restore"}</SubmitButton>
                         </ActionForm>
+                        {canRemove && s.status === "active" ? <RemoveMemberButton subAccountId={subAccountId} contactId={s.contactId} name={s.name} back={`/s/${subAccountId}/courses/${courseId}`} /> : null}
                       </div>
                     </td>
                   </tr>
@@ -322,6 +327,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             </table>
           </div>
           <div className="space-y-6">
+            {canRemove ? <BlockedMembersCard subAccountId={subAccountId} blocked={blocked} timeZone={ctx.subAccount.timezone} back={`/s/${subAccountId}/courses/${courseId}`} /> : null}
             <Card>
               <CardHeader title="Add a student" description="Creates the contact if they're new." />
               <CardBody>

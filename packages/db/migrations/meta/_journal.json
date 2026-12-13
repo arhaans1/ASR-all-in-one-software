@@ -3816,6 +3816,20 @@
       "when": 1797071026877,
       "tag": "0926_team_portal_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 545,
+      "version": "7",
+      "when": 1797071027877,
+      "tag": "0927_member_block",
+      "breakpoints": true
+    },
+    {
+      "idx": 546,
+      "version": "7",
+      "when": 1797071028877,
+      "tag": "0928_member_block_fns",
+      "breakpoints": true
     }
   ]
 }

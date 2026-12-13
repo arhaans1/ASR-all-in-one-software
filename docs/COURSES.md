@@ -86,6 +86,33 @@ complete is saved, as them.
 - Code: `openTeamPortal` (`packages/core/src/team-portal.ts`), `apps/web/src/app/s/[subAccountId]/open-portal/route.ts`,
   `OpenPortalButton`; tests in `packages/db/test/team-portal.test.ts`.
 
+## Remove a member
+
+For someone who breaks the rules (abuse, spam): **Remove member** takes them out of every course and every community
+and group in the account in one confirm, whatever gave the access (a payment, the team, an automation, a bundle,
+joining a group), without a refund.
+
+- Where: the course's **Students** tab and the community's **Members** tab (a row's **Remove member**), the contact
+  page's **Courses and communities** card, and the MCP tools `remove_member`, `unblock_member`, `list_blocked_members`.
+- Who: people with **Edit courses and give access** and **Moderate the community** (`app.remove_member` checks both
+  with `app.can`; the buttons show only to them).
+- What it does (`app.remove_member`, 0928): every active `course_enrollments` row becomes `revoked` and every
+  `community_members` row `removed`, `paused_subscription_id` is cleared (a failed subscription paid again doesn't give
+  it back), join requests are deleted and a contact note says what was removed and that nothing was refunded. The
+  usual "access removed" automations run. Nothing is refunded, no subscription is cancelled (cancel it in Payments),
+  posts and comments stay, and the team's own access (source `team`) is never touched.
+- **Block from rejoining** (on by default in the dialog): sets `contacts.portal_blocked_at` / `portal_blocked_by`
+  (0927). The `member_access_guard` trigger then keeps any grant from giving access: for a signed-in person (the app,
+  the MCP connector) it's an error ("Unblock them first", SQLSTATE `P0B01`, shown by `runAction` and the MCP tools);
+  for everything else (payments, automations, bundles, a subscription paid again, joining a group) the row is kept
+  without access so the purchase stays on record and nothing fails. Join requests from a blocked contact are dropped.
+  A team member's own portal profile can't be blocked (change their access in Settings → Team).
+- **Unblock** (`app.unblock_member`): on the contact page, and in the **Blocked** card on the Students and Members tabs.
+  Nothing is given back by itself; the team, a purchase or an automation can give access again. A note is added.
+- Only the two functions change the block (the `contacts_block_guard` trigger refuses anything else).
+- Code: `packages/core/src/member-block.ts`, `apps/web/src/app/s/[subAccountId]/member-actions.ts`,
+  `RemoveMemberButton`, `BlockedMembersCard`; tests in `packages/db/test/member-block.test.ts`.
+
 ## Preview as member
 
 **Preview** on a student's row (course → Students) or a member's row (community → Members) opens the portal as that

@@ -158,6 +158,9 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `add_community_member` | `email` (and `name`): adds them (a contact is made if needed; a removed member comes back) and, unless `send_invite` is false, emails a 7-day sign-in link to the portal. `invite.status`: sent, blocked (a draft; `invite.reason`), no_access, invalid or failed. |
 | `send_portal_link` | `email` and `course_id` or `community_id`: emails a fresh 24-hour sign-in link to the student portal (the portal sign-in form's email). |
 | `set_community_member_status` | `member_id`, `status` (`removed` takes away access, posts stay; `active` brings them back). |
+| `remove_member` | `contact_id`, `block` (default false). Removes them from every course and community in the account whatever the source, no refund; `block` keeps purchases, automations and join requests from giving access back (docs/COURSES.md "Remove a member"). Destructive. |
+| `unblock_member` | `contact_id`. Unblocks; nothing is given back by itself. |
+| `list_blocked_members` | Who is blocked (name, email, when, by whom). Read-only. |
 | `get_community_post` | A post with its comments. |
 | `comment_on_community_post` | Comments as the team; the post's author gets the usual reply email if they want it. |
 | `delete_community_comment` | Deletes a comment (moderators, or your own). |

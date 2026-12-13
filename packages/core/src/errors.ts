@@ -25,3 +25,7 @@ export function isMissingFolder(error: unknown, constraint: string): boolean {
 }
 /** True when the database error has this SQLSTATE (e.g. "22023" raised by a function's own check). */
 export const hasPgCode = (error: unknown, code: string) => pgCode(error) === code;
+
+/** Raised when the team gives course or community access to someone who is blocked (docs/COURSES.md "Remove a member"). */
+export const MEMBER_BLOCKED_MESSAGE = "This person is blocked from your courses and community. Unblock them on their contact page first.";
+export const isMemberBlocked = (error: unknown) => pgCode(error) === "P0B01";
