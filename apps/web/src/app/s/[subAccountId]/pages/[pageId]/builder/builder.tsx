@@ -2,6 +2,7 @@
 
 import type { PagePlace, ResolvedSiteChrome } from "@asr/core";
 import { FORM_FONTS } from "@asr/core/form-theme";
+import { cleanPageTokens, PAGE_TOKEN_COLORS, PAGE_TOKEN_SIZES, type PageTokens } from "@asr/core/page-tokens";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
 import { clearNodeOverride, createFromCatalog, createNode, duplicateNode, findNode, globalCopies, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
@@ -1088,7 +1089,71 @@ function ThemePanel({ theme, brandColors, onTheme }: { theme: PageContent["theme
           <option key={f} value={f} />
         ))}
       </datalist>
+      <ThemeTokens tokens={theme.tokens} dark={theme.style === "dark"} onTokens={(tokens, key) => onTheme({ tokens }, `tokens.${key}`)} />
     </div>
+  );
+}
+
+const TOKEN_COLOR_LABELS: Record<(typeof PAGE_TOKEN_COLORS)[number], string> = {
+  background: "Background",
+  surface: "Cards and boxes",
+  text: "Text",
+  heading: "Headings",
+  muted: "Secondary text",
+  border: "Lines and borders",
+  accent2: "Button gradient to",
+  buttonText: "Button text",
+};
+
+/**
+ * The page's theme tokens (docs/FUNNELS.md "Funnel theme"): finer colours and corners on top of the brand colour and
+ * light / dark. Unset ones keep the page's own look; set_page_look and set_funnel_look change the same values.
+ */
+function ThemeTokens({ tokens, dark, onTokens }: { tokens: PageTokens | undefined; dark: boolean; onTokens: (tokens: PageTokens | undefined, key: string) => void }) {
+  const set = (key: keyof PageTokens, value: string | number | null) => {
+    const next: Record<string, unknown> = { ...(tokens ?? {}) };
+    if (value === null) delete next[key];
+    else next[key] = value;
+    onTokens(cleanPageTokens(next) ?? undefined, key);
+  };
+  const fallback = (key: (typeof PAGE_TOKEN_COLORS)[number]) => (key === "background" || key === "surface" ? (dark ? "#0f172a" : "#ffffff") : key === "buttonText" ? "#ffffff" : dark ? "#f1f5f9" : "#0f172a");
+  return (
+    <section aria-label="Colours and corners" className="space-y-2 border-t border-line pt-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted">Colours and corners</p>
+      {PAGE_TOKEN_COLORS.map((key) => {
+        const value = tokens?.[key];
+        return (
+          <div key={key} className="flex items-center gap-2">
+            <input id={`token-${key}`} type="color" value={value ?? fallback(key)} onChange={(e) => set(key, e.target.value)} className={cn("h-7 w-9 shrink-0 cursor-pointer rounded border border-line", !value && "opacity-40")} />
+            <label htmlFor={`token-${key}`} className="min-w-0 flex-1 truncate text-sm text-ink">{TOKEN_COLOR_LABELS[key]}</label>
+            {value ? (
+              <button type="button" onClick={() => set(key, null)} className="text-xs text-muted hover:text-ink" aria-label={`Clear ${TOKEN_COLOR_LABELS[key].toLowerCase()}`}>Clear</button>
+            ) : (
+              <span className="text-xs text-muted">Default</span>
+            )}
+          </div>
+        );
+      })}
+      {PAGE_TOKEN_SIZES.map((key) => {
+        const value = tokens?.[key];
+        const label = key === "radius" ? "Card corners" : "Button corners";
+        return (
+          <div key={key} className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label htmlFor={`token-${key}`} className="text-sm text-ink">{label}</label>
+              {value !== undefined ? (
+                <button type="button" onClick={() => set(key, null)} className="text-xs text-muted hover:text-ink" aria-label={`Clear ${label.toLowerCase()}`}>
+                  {value >= 40 ? "Pill" : `${value}px`} · Clear
+                </button>
+              ) : (
+                <span className="text-xs text-muted">Default</span>
+              )}
+            </div>
+            <input id={`token-${key}`} type="range" min={0} max={40} step={1} value={value ?? (key === "radius" ? 16 : 40)} onChange={(e) => set(key, Number(e.target.value))} className={cn("w-full", value === undefined && "opacity-40")} />
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
