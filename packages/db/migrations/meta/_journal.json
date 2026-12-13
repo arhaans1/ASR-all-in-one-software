@@ -4117,6 +4117,20 @@
       "when": 1797184775754,
       "tag": "0957_portal_slug_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 588,
+      "version": "7",
+      "when": 1797188810717,
+      "tag": "0977_calendar_max_per_day",
+      "breakpoints": true
+    },
+    {
+      "idx": 589,
+      "version": "7",
+      "when": 1797188825362,
+      "tag": "0978_calendar_max_per_day_fns",
+      "breakpoints": true
     }
   ]
 }

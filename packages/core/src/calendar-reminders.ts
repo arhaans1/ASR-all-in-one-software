@@ -9,10 +9,10 @@
 import type { UserTx } from "@asr/db";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { everyoneFreeAt, isSlotOpen, leaveOut, membersFreeAt, type Busy, type TeamMember } from "./availability";
+import { everyoneFreeAt, isSlotOpen, leaveOut, membersFreeAt, openOwnDay, type Busy, type TeamMember } from "./availability";
 import { DEFAULT_CONFIRM_BODY, DEFAULT_CONFIRM_SUBJECT, fillBooking, formatBookingParts, formatBookingTime, notificationsOn, parseNotifications, type CalendarNotifications, type NotificationTemplate } from "./calendar-notifications";
 import type { EmailPresentation } from "./email-layout";
-import { pgUuidArray, type PublicCalendar } from "./calendars";
+import { DAY_FULL, DAY_FULL_MESSAGE, pgUuidArray, type PublicCalendar } from "./calendars";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { UserFacingError } from "./errors";
 import { queueLimit } from "./plans";
@@ -262,6 +262,8 @@ export async function rescheduleManagedAppointment(
   if (!id) throw new UserFacingError("This link isn't valid.");
   const start = new Date(startsAt);
   if (Number.isNaN(start.getTime())) throw new UserFacingError("Pick a time.");
+  // Most bookings a day: this booking still counts on its own day, so moving within that day stays possible.
+  calendar = openOwnDay(calendar, own.startsAt);
   const notOwn = (list: Busy[]) => list.filter((b) => !(b.start.getTime() === own.startsAt.getTime() && b.end.getTime() === own.endsAt.getTime()));
   let members: string[] | null = null;
   if (calendar.kind === "round_robin") {
@@ -273,9 +275,17 @@ export async function rescheduleManagedAppointment(
     const left = leaveOut(calendar, busy, { start: own.startsAt, end: own.endsAt });
     if (!isSlotOpen(left.cal, left.busy, start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
   }
-  const [r] = await tx.execute<{ result: string }>(
-    sql`select app.reschedule_appointment_public(${id}::uuid, ${start.toISOString()}::timestamptz, ${members ? pgUuidArray(members) : sql`null::uuid[]`}) as result`,
-  );
+  // The visitor's move counts against the calendar's most bookings a day (the database checks it: app.appointment_day_limit).
+  await tx.execute(sql`select set_config('app.booking_limits', 'on', true)`);
+  let r: { result: string } | undefined;
+  try {
+    [r] = await tx.execute<{ result: string }>(
+      sql`select app.reschedule_appointment_public(${id}::uuid, ${start.toISOString()}::timestamptz, ${members ? pgUuidArray(members) : sql`null::uuid[]`}) as result`,
+    );
+  } catch (error) {
+    if ((error as { cause?: { code?: string } }).cause?.code === DAY_FULL) throw new UserFacingError(DAY_FULL_MESSAGE);
+    throw error;
+  }
   if (r?.result !== "ok") throw new UserFacingError(MANAGE_ERRORS[r?.result ?? "gone"] ?? MANAGE_ERRORS.gone!);
   return { id, start };
 }
