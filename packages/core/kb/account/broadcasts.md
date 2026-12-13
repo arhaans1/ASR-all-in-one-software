@@ -132,8 +132,11 @@ With your own mailbox there are no opens recorded, so everyone counts as "didn't
 ## Use it from AI apps (MCP)
 
 - `list_broadcasts`: email and WhatsApp broadcasts with their delivery counts.
-
-Creating and sending broadcasts is done in the app.
+- `get_broadcast`: one broadcast's content, audience, schedule and results (opens, clicks, bounces, unsubscribes and each A/B version).
+- `create_broadcast`, `update_broadcast`: write a draft: subject and message (or a saved email design), WhatsApp template, audience (tags, a smart list or picked contacts) and A/B test.
+- `send_broadcast_test`: send yourself a test.
+- `send_broadcast`: send now or schedule it. Your AI app should ask you before it sends.
+- `cancel_broadcast`, `resend_broadcast`, `duplicate_broadcast`, `delete_broadcast`: stop it, resend to people who didn't open or click, copy it, or delete it.
 
 ## Troubleshooting
 

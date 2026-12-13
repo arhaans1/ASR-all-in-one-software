@@ -3,7 +3,9 @@
 import { cancelManagedAppointment, getManagedAppointment, pushAppointment, rescheduleManagedAppointment } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { runDataAction, type DataResult } from "@/lib/actions";
+import { sendBookingMessagesNow } from "@/lib/booking-messages";
 import { loadBookingCalendar } from "@/lib/page-forms";
 
 /** The visitor cancels through their signed link (checked before any service call). */
@@ -13,6 +15,7 @@ export async function cancelBookingAction(token: string, reason?: string): Promi
     const id = await withService(db, (tx) => cancelManagedAppointment(tx, token, typeof reason === "string" ? reason : null));
     // Remove it from the connected Google / Outlook calendar (never fails the cancellation).
     await withService(db, (tx) => pushAppointment(tx, id));
+    after(() => sendBookingMessagesNow(id)); // the "cancelled" email, now
     revalidatePath(`/book/manage/${token}`);
     return null;
   });
@@ -33,8 +36,9 @@ export async function rescheduleBookingAction(token: string, startsAt: string): 
     const team = cal.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) }));
     const { id } = await withService(db, (tx) => rescheduleManagedAppointment(tx, token, startsAt, cal, toBusy(cal.busy), appt, team));
     await withService(db, (tx) => pushAppointment(tx, id, fetch, { moved: true }));
-    const after = await withService(db, (tx) => getManagedAppointment(tx, token));
+    const moved = await withService(db, (tx) => getManagedAppointment(tx, token));
+    after(() => sendBookingMessagesNow(id)); // the "rescheduled" email with the new time, now
     revalidatePath(`/book/manage/${token}`);
-    return { meetingUrl: after?.meetingUrl ?? appt.meetingUrl };
+    return { meetingUrl: moved?.meetingUrl ?? appt.meetingUrl };
   });
 }

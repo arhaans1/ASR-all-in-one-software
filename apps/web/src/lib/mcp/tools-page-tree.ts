@@ -1,5 +1,5 @@
 import "server-only";
-import { changePageTree, getPageTree, sectionSchema, SECTION_LABELS, UserFacingError } from "@asr/core";
+import { changePageTree, deleteSectionTemplate, getPageTree, listSectionTemplates, renameSectionTemplate, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
 import { CATALOG_CATEGORIES, ELEMENT_CATALOG, NODE_TYPE_LABELS, nodeLabel } from "@asr/core/page-tree/catalog";
 import { NATIVE_PROPS, nodeStyleSchema } from "@asr/core/page-tree/native";
 import {
@@ -144,7 +144,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "insert_node",
-    'Add to a section page\'s draft: a library element by key (element, e.g. "section", "columns-2", "headline", "button", "image", "form", "block:hero"; see list_element_types) or a node you describe (node: { type, props, children }, ids are made). parent_id: the section, row or column to put it in (null or left out: the top of the page; an element there is wrapped in a section, row and column). index: its place among the parent\'s children (0 = first; default the end). props given with element are applied on top of its defaults. Returns the new node\'s id and the page outline. Publish the page to make it live.',
+    'Add to a section page\'s draft: a library element by key (element, e.g. "section", "columns-2", "headline", "button", "image", "form", "block:hero"; see list_element_types) or a node you describe (node: { type, props, children }, ids are made). parent_id: the section, row or column to put it in (null or left out: the top of the page; an element there is wrapped in a section, row and column). index: its place among the parent\'s children (0 = first; default the end). template_id: a saved section (list_section_templates) instead, copied with new ids. props given with element are applied on top of its defaults. Returns the new node\'s id and the page outline. Publish the page to make it live.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -152,15 +152,17 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       index: z.number().int().min(0).optional(),
       element: z.string().max(60).optional(),
       node: nodeInput.optional(),
+      template_id: z.uuid().optional().describe("A saved section's id (list_section_templates)"),
       props: z.record(z.string(), z.unknown()).optional().describe("With element: props to set on the new node (style merges)"),
     },
-    async ({ sub_account_id, page_id, parent_id, index, element, node, props }) => {
+    async ({ sub_account_id, page_id, parent_id, index, element, node, template_id, props }) => {
       const sub = await writable(sub_account_id);
-      if (!!element === !!node) throw new UserFacingError("Give either element (a library key) or node.");
+      if ([element, node, template_id].filter(Boolean).length !== 1) throw new UserFacingError("Give one of element (a library key), node or template_id.");
       let made: PageNode;
       try {
-        made = element ? createFromCatalog(element) : createNode(node!, { freshIds: true });
+        made = template_id ? await ctx.as((tx) => sectionTemplateCopy(tx, sub, template_id)) : element ? createFromCatalog(element) : createNode(node!, { freshIds: true });
       } catch (e) {
+        if (e instanceof UserFacingError) throw e;
         throw new UserFacingError((e as Error).message);
       }
       if (props && element) made = updateNodeProps([made], made.id, props)[0]!;
@@ -172,6 +174,61 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       const top = locateNode(root, result.id)?.ancestors[0]?.id ?? result.id;
       return { ok: true, nodeId: result.id, ...(top !== result.id ? { wrappedIn: top } : {}), ...(inside.length ? { inside } : {}), outline: treeOutline(root), editorUrl };
     },
+  );
+
+  tool(
+    "list_section_templates",
+    "The account's saved sections (docs/FUNNELS.md \"Saved sections\"): parts of pages (sections, rows, columns, elements or ready-made blocks) saved under a name to copy onto pages with insert_node template_id. Copies are the page's own; to change a part on many pages at once use global sections (list_global_sections). Rename or delete one with rename_section_template / delete_section_template.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const sub = await writable(sub_account_id);
+      const list = await ctx.as((tx) => listSectionTemplates(tx, sub));
+      return list.map((t) => ({ id: t.id, name: t.name, type: t.type, label: t.label, outline: treeOutline([t.node]) }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "save_section_template",
+    "Save one part of a section page (node_id from get_page_tree: a section, row, column, element or block) as a saved section under a name, like Save as template in the page builder, to copy onto other pages later (insert_node template_id). The page itself doesn't change. Links to global sections inside it are dropped.",
+    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64), name: z.string().trim().min(1).max(80) },
+    async ({ sub_account_id, page_id, node_id, name }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const saved = await ctx.as(async (tx) => {
+        const page = await getPageTree(tx, a.scope.subAccountId, page_id);
+        if (!page) throw new UserFacingError("No page with that id.");
+        const n = findNode(page.content.root, node_id);
+        if (!n) throw new UserFacingError(`There's no node "${node_id}" on the page.`);
+        return saveSectionTemplate(tx, a.scope, name, n);
+      });
+      return { ok: true, templateId: saved.id, name: saved.name, type: saved.type };
+    },
+  );
+
+  tool(
+    "rename_section_template",
+    "Rename a saved section (list_section_templates).",
+    { ...subArg, template_id: z.uuid(), name: z.string().trim().min(1).max(80) },
+    async ({ sub_account_id, template_id, name }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      await ctx.as((tx) => renameSectionTemplate(tx, a.scope.subAccountId, template_id, name));
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "delete_section_template",
+    "Delete a saved section (list_section_templates). Pages it was added to keep their copies (they were never linked). Only when the user asks.",
+    { ...subArg, template_id: z.uuid() },
+    async ({ sub_account_id, template_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      await ctx.as((tx) => deleteSectionTemplate(tx, a.scope.subAccountId, template_id));
+      return { ok: true };
+    },
+    { destructive: true },
   );
 
   tool(

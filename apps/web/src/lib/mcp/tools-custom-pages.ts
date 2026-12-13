@@ -3,6 +3,9 @@ import { loadBookingCalendar } from "@/lib/page-forms";
 import { purgeAccountPages } from "@/lib/public-cache";
 import {
   addFunnelStep,
+  applyHtmlEdits,
+  htmlOutline,
+  searchHtml,
   bookingFormSnippet,
   canManage,
   checkTimeZone,
@@ -22,6 +25,7 @@ import {
   publishPage,
   saveHtmlPage,
   syncPageFunnels,
+  syncPageFunnelsQuietly,
   UserFacingError,
 } from "@asr/core";
 import { z } from "zod";
@@ -93,6 +97,10 @@ export function customPageTools(tool: ToolFn, ctx: McpCtx) {
         if (publish) {
           await publishPage(tx, sub, id);
           if (canManage(a.level)) await syncPageFunnels(tx, sub, id);
+          else if (forms.length) await syncPageFunnelsQuietly(tx, sub, id);
+        } else if (forms.length) {
+          // A form on a funnel step's page goes on to the funnel's next step.
+          await syncPageFunnelsQuietly(tx, sub, id);
         }
         const page = (await getPage(tx, sub, id))!;
         const { token, expiresAt } = pagePreviewToken(id, 24);
@@ -113,6 +121,72 @@ export function customPageTools(tool: ToolFn, ctx: McpCtx) {
       if (publish) purgeAccountPages(sub);
       return result;
     },
+  );
+
+  /** A custom HTML page of the account, read as the person (RLS). */
+  const htmlPage = async (sub_account_id: string | undefined, page_id: string) => {
+    const a = await ctx.account(sub_account_id);
+    requireModuleAccess(a, "funnels");
+    const sub = a.scope.subAccountId;
+    return ctx.as(async (tx) => {
+      const page = await getPage(tx, sub, page_id);
+      if (!page) throw new UserFacingError("No page with that id.");
+      if (!isHtmlPage(page.content)) throw new UserFacingError("That page is built from sections, not HTML: use get_page and update_section.");
+      return { sub, page, html: page.content.html as string };
+    });
+  };
+
+  tool(
+    "get_page_html",
+    "A custom HTML page's current draft. Without search: its outline (sections and headings) and the whole HTML (pages over 60,000 characters return the outline only; then search). With search: each place the text occurs with the HTML around it, to copy exact text for edit_page_html.",
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      search: z.string().min(1).max(500).optional().describe("Text to find (case-insensitive): returns each place it occurs with the HTML around it, instead of the whole page"),
+      around: z.number().int().min(50).max(3000).optional().describe("With search: characters of HTML to show around each match (default 400)"),
+    },
+    async ({ sub_account_id, page_id, search, around }) => {
+      const { page, html } = await htmlPage(sub_account_id, page_id);
+      const base = { id: page.id, title: page.title, slug: page.slug, length: html.length };
+      if (search) {
+        const matches = searchHtml(html, search, { around });
+        return { ...base, matches, ...(matches.length ? {} : { note: "Not found. Search for a shorter piece of visible text." }) };
+      }
+      const outline = htmlOutline(html);
+      return html.length > 60_000 ? { ...base, outline, note: "Long page: search for the part to change." } : { ...base, outline, html };
+    },
+    { readOnly: true, strict: true },
+  );
+
+  tool(
+    "edit_page_html",
+    "Change part of a custom HTML page's draft with exact find / replace edits, leaving the rest as it is: use it instead of resending the whole page with save_custom_page. Copy each find exactly from get_page_html (whitespace included). Forms in the page are synced as on save_custom_page (forms in the reply). The live page changes only when it's published.",
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      edits: z
+        .array(
+          z.object({
+            find: z.string().min(1).max(20_000).describe("Exact current HTML to replace (copied from get_page_html, whitespace included); must occur exactly once unless all is true"),
+            replace: z.string().max(200_000).describe("The new HTML in its place (empty removes it)"),
+            all: z.boolean().optional().describe("Replace every occurrence"),
+          }),
+        )
+        .min(1)
+        .max(40)
+        .describe("Applied in order; if any find doesn't match, nothing is saved"),
+    },
+    async ({ sub_account_id, page_id, edits }) => {
+      const { sub, page, html } = await htmlPage(sub_account_id, page_id);
+      const next = applyHtmlEdits(html, edits);
+      const saved = await ctx.as(async (tx) => {
+        const out = await saveHtmlPage(tx, sub, page.id, next.html);
+        if (out.forms.length) await syncPageFunnelsQuietly(tx, sub, page.id);
+        return out;
+      });
+      return { ok: true, page_id: page.id, replaced: next.replaced, length: next.html.length, ...(saved?.forms.length ? { forms: saved.forms } : {}) };
+    },
+    { strict: true },
   );
 
   /** The person's own read of the calendar (RLS), then its public booking data. */

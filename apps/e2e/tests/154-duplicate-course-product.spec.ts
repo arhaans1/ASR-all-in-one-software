@@ -60,8 +60,11 @@ test("duplicate a course (a draft copy with the same lessons, no students), a pr
   const pageUrl = page.url();
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Your page is live.")).toBeVisible();
-  await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Duplicate" }).click();
+  // The editor re-renders once the publish is saved, which can close a menu opened at that moment: open it again.
+  await expect(async () => {
+    if (!(await page.getByRole("menuitem", { name: "Duplicate" }).isVisible())) await page.getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Duplicate" }).click({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(page.getByText("Copy made. It's a draft until you publish it.")).toBeVisible();
   await expect.poll(() => page.url()).not.toBe(pageUrl);
   const pagesRows = await db<{ title: string; slug: string; published: boolean }[]>`

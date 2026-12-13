@@ -6,6 +6,8 @@ import {
   checkTrigger,
   checkWorkflowSteps,
   createWorkflow,
+  deleteEmailTemplate,
+  duplicateEmailTemplate,
   deleteScoreRule,
   designBody,
   emailSteps,
@@ -14,6 +16,7 @@ import {
   isHtmlDesign,
   listEmailTemplates,
   listScoreRules,
+  regenerateInboundKey,
   saveEmailTemplate,
   saveScoreRule,
   SCORE_EVENTS,
@@ -210,6 +213,36 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => saveEmailTemplate(tx, a.scope, { id: template_id, name: name ?? current.name, subject: subject ?? current.subject, design }));
       return { ok: true, id: template_id };
     },
+  );
+
+  /** The template library's check: Conversations or Automations turned on for this person (the database checks who may write). */
+  const sender = async (subAccountId?: string) => {
+    const a = await ctx.account(subAccountId);
+    if (!visibleModules(a.level, a.modules).some((m) => m.key === "conversations" || m.key === "automations")) throw new UserFacingError("Email templates need Conversations or Automations in this client account.");
+    return a;
+  };
+
+  tool(
+    "duplicate_email_template",
+    "Copy an email template (named \"<name> (copy)\"). Returns the copy's id.",
+    { ...subArg, template_id: z.uuid() },
+    async ({ sub_account_id, template_id }) => {
+      const a = await sender(sub_account_id);
+      const id = await ctx.as((tx) => duplicateEmailTemplate(tx, { ...a.scope, userId: ctx.userId }, template_id));
+      return { id, url: `${ctx.origin}/s/${a.scope.subAccountId}/broadcasts/templates/${id}` };
+    },
+  );
+
+  tool(
+    "delete_email_template",
+    "Delete an email template. Broadcasts and automation emails already made from it keep their own copy. Ask the user first.",
+    { ...subArg, template_id: z.uuid() },
+    async ({ sub_account_id, template_id }) => {
+      const a = await sender(sub_account_id);
+      await ctx.as((tx) => deleteEmailTemplate(tx, a.scope.subAccountId, template_id));
+      return { ok: true };
+    },
+    { destructive: true },
   );
 
   // ── Workflows (automations, email sequences) ──
