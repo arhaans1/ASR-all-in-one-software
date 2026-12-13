@@ -128,6 +128,8 @@ export async function sendBroadcastTest(
       agencyId: subAccounts.agencyId,
       agencyName: agencies.name,
       timezone: subAccounts.timezone,
+      phone: subAccounts.businessPhone,
+      address: subAccounts.businessAddress,
     })
     .from(subAccounts)
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
@@ -170,6 +172,8 @@ export async function sendBroadcastTest(
       : [],
     values: await listCustomValues(tx, scope.subAccountId),
     locationName: account.name,
+    locationPhone: account.phone,
+    locationAddress: account.address,
     agencyName: account.agencyName,
     timeZone: account.timezone,
   });

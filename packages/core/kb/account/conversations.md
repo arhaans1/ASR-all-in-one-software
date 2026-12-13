@@ -49,7 +49,7 @@ Threads are created automatically when a contact writes in, or when an automatio
    - **Internal note**: saved in the thread for your team only. Nothing is sent.
    Channels that can't be used for this contact are greyed out, and a channel with Do not disturb on shows "(Do not disturb)".
 3. For email, fill in the **Subject** (if you leave it empty, the email goes out with the subject "Message from us"). Press **Cc / Bcc** to add copies.
-4. Write your message in the box. Press **Send** (the paper plane) or Ctrl+Enter (Cmd+Enter on a Mac).
+4. Write your message in the box. Press **Send** (the paper plane) or Ctrl+Enter (Cmd+Enter on a Mac). The message shows in the thread straight away, without reloading the page.
 
 Each message in the thread shows its channel, who sent it, the time and a status for outgoing messages: a clock while sending, one tick for sent, two ticks for delivered, blue ticks for read (WhatsApp), and a red mark for failed with the reason underneath.
 

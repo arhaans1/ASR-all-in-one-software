@@ -7,6 +7,7 @@ import {
   renameCustomFieldGroup,
   ACTIVITY_KINDS,
   contactActivity,
+  dealHistory,
   type ActivityKind,
   finishManualActions,
   getSmartList,
@@ -774,6 +775,20 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       return Promise.all(ps.map(async (p) => ({ ...p, stages: await listStages(tx, sub, p.id) })));
     });
   }, { readOnly: true });
+
+  tool(
+    "get_deal_history",
+    "A deal's history, oldest first (like History in the deal window): when it was added and each change of stage, pipeline, value, owner and status, with who made it (null: an automation, an import or a form) and when.",
+    { ...subArg, opportunity_id: z.uuid() },
+    async ({ sub_account_id, opportunity_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const rows = await ctx.as((tx) => dealHistory(tx, sub, opportunity_id));
+      if (!rows.length) throw new UserFacingError("No deal with that id (or you can't see it).");
+      return rows.map((r) => ({ at: r.at, kind: r.kind, change: r.text, from: r.from, to: r.to, by: r.by }));
+    },
+    { readOnly: true },
+  );
 
   tool(
     "list_opportunities",

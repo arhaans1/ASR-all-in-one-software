@@ -1,5 +1,5 @@
 import { forms, funnels, funnelSteps, pages, withUser, type UserTx } from "@asr/db";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -11,6 +11,7 @@ import {
   getPageTree,
   createAgency,
   createCalendarQuick,
+  createForm,
   createFormForPage,
   createPage,
   createSubAccount,
@@ -28,6 +29,7 @@ import {
   pageContentSchema,
   pagePopups,
   pagePopupsSchema,
+  popupFormNumbers,
   popupHref,
   popupIdFromHref,
   setPagePopups,
@@ -238,5 +240,19 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     tree = await as((tx) => getPageTree(tx, subAccountId, page.id));
     expect(findNode(tree!.content.root, "btn1")!.props.href).toBe(all.popup!.href);
     expect(findNode(tree!.content.root, "cta1")!.props.ctaHref).toBe(all.popup!.href);
+  });
+
+  it("counts each pop-up form's openings, people and submissions in one go", async () => {
+    const a = await as((tx) => createForm(tx, scope(), "Exit pop-up"));
+    const b = await as((tx) => createForm(tx, scope(), "Quiet pop-up"));
+    const v = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    await t.admin.execute(sql`insert into form_visits (agency_id, sub_account_id, form_id, visitor_id, day, views)
+      values (${agencyId}, ${subAccountId}, ${a}, ${v(1)}, current_date, 3), (${agencyId}, ${subAccountId}, ${a}, ${v(2)}, current_date, 1),
+             (${agencyId}, ${subAccountId}, ${a}, ${v(3)}, current_date - 60, 5)`);
+    await t.admin.execute(sql`insert into form_submissions (agency_id, sub_account_id, form_id, answers) values (${agencyId}, ${subAccountId}, ${a}, '[]')`);
+    const n = await as((tx) => popupFormNumbers(tx, subAccountId, [a, b, a, "not-a-form"], 30));
+    expect(n).toEqual({ [a]: { views: 4, visitors: 2, submissions: 1 }, [b]: { views: 0, visitors: 0, submissions: 0 } });
+    expect((await as((tx) => popupFormNumbers(tx, subAccountId, [a], 90)))[a]).toEqual({ views: 9, visitors: 3, submissions: 1 });
+    expect(await as((tx) => popupFormNumbers(tx, subAccountId, []))).toEqual({});
   });
 });
