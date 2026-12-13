@@ -146,6 +146,7 @@ export * from "./course-ai";
 export * from "./contact-access";
 export * from "./lesson-comments";
 export * from "./community";
+export * from "./portal-settings";
 export * from "./community-polls";
 export * from "./community-events";
 export * from "./community-scheduled";

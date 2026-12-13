@@ -33,6 +33,7 @@
     "./page-links": "./src/page-links.ts",
     "./social-networks": "./src/social-networks.ts",
     "./fonts": "./src/fonts.ts",
+    "./portal-look": "./src/portal-look.ts",
     "./page-tokens": "./src/page-tokens.ts",
     "./ai-providers": "./src/ai-providers.ts",
     "./ai-gen/catalog": "./src/ai-gen/catalog.ts",
