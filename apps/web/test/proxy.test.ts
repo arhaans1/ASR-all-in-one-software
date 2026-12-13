@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The proxy's lookups, without a database: which pages are live, where old addresses moved, custom domains.
 const SUB = "11111111-2222-4333-8444-555555555555";
@@ -239,5 +239,69 @@ describe("proxy: an account's portal domain (docs/COURSES.md \"Portal domain\")"
   it("leaves the app's API alone there, and pages domains as before", async () => {
     expect((await get("https://learn.example.com/api/mcp")).headers.get("x-middleware-rewrite")).toBeNull();
     expect(told(await get("https://client.example.com/"))).toBeNull();
+  });
+});
+
+describe("proxy: the portal's address name, /learn/<slug> (docs/COURSES.md \"Portal address\")", () => {
+  const PLAIN = "99999999-2222-4333-8444-555555555555";
+  const routes: Record<string, { subAccountId: string | null; slug: string | null }> = {
+    "yoga-club": { subAccountId: SUB, slug: "yoga-club" },
+    [SUB]: { subAccountId: SUB, slug: "yoga-club" },
+    [PLAIN]: { subAccountId: PLAIN, slug: null },
+  };
+  const named = (res: Response) => res.headers.get("x-middleware-request-x-asr-portal-slug");
+  const page = (url: string, headers: Record<string, string> = {}) =>
+    proxy(new NextRequest(url, { headers: { host: new URL(url).host, accept: "text/html,application/xhtml+xml", ...headers } }));
+
+  beforeAll(() => {
+    process.env.APP_URL = "https://crm.example.test";
+    vi.stubGlobal("fetch", async (url: string) => {
+      const key = String(url).split("/api/portal-route/")[1] ?? "";
+      const route = routes[key] ?? { subAccountId: null, slug: null };
+      return new Response(JSON.stringify(route), { status: route.subAccountId ? 200 : 404, headers: { "content-type": "application/json" } });
+    });
+  });
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    delete process.env.APP_URL;
+  });
+
+  it("shows the account's portal at its name, and tells its pages the name", async () => {
+    for (const [path, to] of [
+      ["/learn/yoga-club", `/learn/${SUB}`],
+      ["/learn/yoga-club/c/abc?l=1", `/learn/${SUB}/c/abc?l=1`],
+      ["/learn/yoga-club/access/token", `/learn/${SUB}/access/token`],
+    ] as const) {
+      const res = await page(`https://crm.example.test${path}`);
+      expect(res.headers.get("x-middleware-rewrite"), path).toContain(to);
+      expect(named(res), path).toBe(`${SUB} yoga-club`);
+    }
+  });
+
+  it("leaves an unknown name to the app, and a visitor can't claim a name", async () => {
+    const res = await page("https://crm.example.test/learn/nobody-here");
+    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(named(res)).toBeNull();
+    expect(named(await page(`https://crm.example.test/learn/${PLAIN}`, { "x-asr-portal-slug": `${PLAIN} fake` }))).toBeNull();
+  });
+
+  it("sends old /learn/<account> page visits to the name, with the visitor's portal session", async () => {
+    const res = await page(`https://crm.example.test/learn/${SUB}/c/abc?l=1`, { cookie: "asr_learn=session-token; asr_learn_preview=preview-token" });
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://crm.example.test/learn/yoga-club/c/abc?l=1");
+    const cookies = res.headers.getSetCookie().join("\n");
+    expect(cookies).toContain("asr_learn=session-token; Path=/learn/yoga-club");
+    expect(cookies).toContain("asr_learn_preview=preview-token; Path=/learn/yoga-club");
+    expect(cookies).toMatch(/HttpOnly/i);
+  });
+
+  it("keeps old addresses as they are for app navigations, server actions, feeds, accounts without a name and the portal domain", async () => {
+    for (const headers of [{ rsc: "1" }, { "next-action": "abc" }, { accept: "text/calendar" }]) {
+      expect((await page(`https://crm.example.test/learn/${SUB}/calendar`, headers)).status, JSON.stringify(headers)).toBe(200);
+    }
+    expect((await page(`https://crm.example.test/learn/${PLAIN}`)).status).toBe(200);
+    const onDomain = await page(`https://learn.example.com/learn/${SUB}/access/token`);
+    expect(onDomain.status).toBe(200);
+    expect(onDomain.headers.get("x-middleware-request-x-asr-portal")).toBe(SUB);
   });
 });

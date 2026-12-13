@@ -46,7 +46,7 @@ import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
-import { portalBase, portalHome } from "@/lib/portal-base";
+import { portalBase, portalCookiePaths, portalHome } from "@/lib/portal-base";
 import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
 
 const recent = new Map<string, number[]>();
@@ -150,15 +150,18 @@ export async function deleteLessonCommentAction(subAccountId: string, courseId: 
 export async function exitPreviewAction(subAccountId: string): Promise<void> {
   const jar = await cookies();
   const back = jar.get(LEARN_PREVIEW_BACK_COOKIE)?.value ?? "";
-  jar.delete({ name: LEARN_PREVIEW_COOKIE, path: `/learn/${subAccountId}` });
-  jar.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path: `/learn/${subAccountId}` });
+  for (const path of portalCookiePaths(subAccountId, await portalBase(subAccountId))) {
+    jar.delete({ name: LEARN_PREVIEW_COOKIE, path });
+    jar.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path });
+  }
   redirect(/^\/s\/[0-9a-f-]{36}\/learning(\/(courses|community|members)(\/[0-9a-f-]{36})?)?(\?tab=[a-z]+)?$/i.test(back) && back.startsWith(`/s/${subAccountId}/`) ? back : `/s/${subAccountId}/learning/courses`);
 }
 
 export async function signOutAction(subAccountId: string): Promise<void> {
   const base = await portalBase(subAccountId);
-  // The session cookie is for the whole portal domain there (the access route), else for /learn/<account>.
-  (await cookies()).delete({ name: LEARN_COOKIE, path: base || "/" });
+  // The session cookie is for the whole portal domain there (the access route), else for /learn/<slug or account>.
+  const jar = await cookies();
+  for (const path of portalCookiePaths(subAccountId, base)) jar.delete({ name: LEARN_COOKIE, path });
   // "signedout": the sign-in page doesn't sign a team member straight back in with their app login.
   redirect(portalHome(base, "?signedout=1"));
 }

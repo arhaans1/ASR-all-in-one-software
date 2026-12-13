@@ -2,6 +2,7 @@ import { communities, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { memberPortalUrl } from "./portal-address";
 import type { TransportFactory } from "./messaging-providers";
 
 // Member chat (docs/COMMUNITY.md "Member chat"): portal members message each other one to one. Private to the two
@@ -78,7 +79,7 @@ export async function blockMember(tx: UserTx, sub: string, me: string, other: st
 export async function sendChatNotice(tx: UserTx, messageId: string, origin: string, deps: { transport?: TransportFactory } = {}) {
   const n = await one<{ sub_account_id: string; contact_id: string; email: string; from_contact_id: string; by: string; business: string }>(tx, sql`app.member_chat_notice(${messageId}::uuid)`);
   if (!n) return null;
-  const portal = `${origin}/learn/${n.sub_account_id}`;
+  const portal = await memberPortalUrl(tx, n.sub_account_id, origin);
   const subject = `${n.by} sent you a message`;
   const body = `${n.by} sent you a message in the ${n.business} community.\n\nRead and reply: ${portal}/chats/${n.from_contact_id}\n\nTo stop these emails, turn off reply emails in your profile: ${portal}/account\n\n${n.business}`;
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${n.sub_account_id}, ${n.contact_id}, ${subject}, ${body}) as id`);

@@ -1,12 +1,12 @@
 import { pageSlugRedirect, publishedPageKind, publishedPageLight, resolveDomain } from "@asr/core/domains";
-import { cachedFormMode, hasPersonalParams, HOME_ROUTE_SLUG, parsePageRoute, parseSiteRoute, type PageRoute, type SiteRoute } from "@asr/core/public-cache";
+import { cachedFormMode, hasPersonalParams, HOME_ROUTE_SLUG, parsePageRoute, parsePortalRoute, parseSiteRoute, PORTAL_SLUG, type PageRoute, type PortalRoute, type SiteRoute } from "@asr/core/public-cache";
 import { PAGE_VISIT_COOKIE, PAGE_VISIT_MAX_AGE, TRACKING_HEADER } from "@asr/core/tracking";
 import { domainRedirect, domainSettings, NOT_FOUND_PAGE_HEADER, redirectLocation } from "@asr/core/site-redirects";
 import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isCdnRequest, markClientDomain } from "@/lib/cdn-internal";
-import { AB_COOKIE, PORTAL_HEADER } from "@/lib/edge-routes";
+import { AB_COOKIE, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, PORTAL_HEADER, PORTAL_SLUG_HEADER } from "@/lib/edge-routes";
 import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { pageVisit, TRACKED_PAGE, withVisitCookies, type PageVisit } from "@/lib/tracker";
@@ -72,6 +72,49 @@ async function siteRoute(host: string, slugKey: string): Promise<SiteRoute | nul
   routeCache.set(key, { value, expires: Date.now() + 30_000 });
   return value;
 }
+// Which account a /learn/<slug or id> address belongs to (docs/COURSES.md "Portal address"), from an edge-cached answer.
+const portalRouteCache = new Map<string, { value: PortalRoute; expires: number }>();
+async function portalRouteFor(key: string): Promise<PortalRoute | null> {
+  const hit = portalRouteCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const origin = (process.env.APP_URL ?? "").replace(/\/+$/, "");
+  if (!/^https?:\/\//.test(origin)) return null;
+  const value = await fetch(`${origin}/api/portal-route/${key}`, { signal: AbortSignal.timeout(2500), headers: { accept: "application/json" } })
+    .then(async (res) => (res.ok || res.status === 404 ? parsePortalRoute(await res.json()) : null))
+    .catch(() => null);
+  if (!value) return null; // not remembered: the next visit asks again
+  if (portalRouteCache.size > 5000) portalRouteCache.clear();
+  portalRouteCache.set(key, { value, expires: Date.now() + 30_000 });
+  return value;
+}
+
+/** A page visit in the browser (not a React navigation, server action, prefetch or a calendar app's feed request). */
+const pageNavigation = (request: NextRequest) =>
+  (request.method === "GET" || request.method === "HEAD") &&
+  !request.headers.has("rsc") &&
+  !request.headers.has("next-action") &&
+  !request.headers.has("next-router-prefetch") &&
+  (request.headers.get("accept") ?? "").includes("text/html");
+
+/**
+ * An old /learn/<account>/… page visit for a portal that has an address name now: sent on to /learn/<slug>/…, with the
+ * visitor's portal session (and a team member's preview) carried to the new address, so nobody is signed out by it.
+ * Temporary (307): the address name can change again.
+ */
+function toPortalSlug(request: NextRequest, slug: string, rest: string) {
+  const url = request.nextUrl.clone();
+  url.pathname = `/learn/${slug}${rest}`;
+  const res = NextResponse.redirect(url, 307);
+  const keep = { httpOnly: true, secure: url.protocol === "https:", sameSite: "lax" as const, path: `/learn/${slug}` };
+  const session = request.cookies.get(LEARN_COOKIE)?.value;
+  if (session) res.cookies.set(LEARN_COOKIE, session, { ...keep, maxAge: 30 * 24 * 3600 });
+  for (const name of [LEARN_PREVIEW_COOKIE, LEARN_PREVIEW_BACK_COOKIE]) {
+    const value = request.cookies.get(name)?.value;
+    if (value) res.cookies.set(name, value, { ...keep, maxAge: 2 * 3600 });
+  }
+  return res;
+}
+
 /** A rewrite to a page from the edge cache: the visit's tracking goes in a short-lived cookie the page's tracker reads. */
 function cachedRewrite(request: NextRequest, pathname: string, visit: PageVisit) {
   const url = request.nextUrl.clone();
@@ -184,6 +227,8 @@ function portalRewrite(request: NextRequest, subAccountId: string) {
 
 const LEARN_PATH = /^\/learn\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/;
 
+const LEARN_SLUG_PATH = /^\/learn\/([a-z0-9-]{3,32})(\/.*)?$/;
+
 const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z0-9-]{1,64})$/;
 
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
@@ -193,7 +238,7 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/cdn/")) return isCdnRequest(request.headers) ? NextResponse.next() : new NextResponse("Not found", { status: 404 });
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/site-route|api\/page-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/api/font/css" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
+  const isPublicApi = /^\/(api\/site-route|api\/page-route|api\/portal-route|api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/vsl|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/api/thumb" || request.nextUrl.pathname === "/api/font" || request.nextUrl.pathname === "/api/font/css" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
   if (!isAppHost(host) && !isPublicApi) {
     const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
     const slugKey = path === "/" ? HOME_ROUTE_SLUG : path.slice(1);
@@ -303,9 +348,34 @@ export async function proxy(request: NextRequest) {
   if (learnPath) {
     const headers = new Headers(request.headers);
     headers.delete(PORTAL_HEADER);
+    headers.delete(PORTAL_SLUG_HEADER);
     if (!isAppHost(host)) {
       const site = await lookupDomain(host);
-      if (site?.purpose === "portal" && site.subAccountId === learnPath[1]) headers.set(PORTAL_HEADER, learnPath[1]!);
+      if (site?.purpose === "portal" && site.subAccountId === learnPath[1]) {
+        headers.set(PORTAL_HEADER, learnPath[1]!);
+        return NextResponse.next({ request: { headers } });
+      }
+    }
+    // An account with a portal address name (docs/COURSES.md "Portal address"): page visits go to /learn/<slug>/….
+    if (pageNavigation(request)) {
+      const route = await portalRouteFor(learnPath[1]!);
+      if (route && route.subAccountId === learnPath[1] && route.slug) return toPortalSlug(request, route.slug, p.slice(`/learn/${learnPath[1]}`.length));
+    }
+    return NextResponse.next({ request: { headers } });
+  }
+  // The portal at its address name, /learn/<slug>/…: the account's own /learn/<account>/… pages, told the name so their
+  // links keep it. An unknown name is left to the app (its "not found").
+  const learnSlug = LEARN_SLUG_PATH.exec(p);
+  if (learnSlug && PORTAL_SLUG.test(learnSlug[1]!)) {
+    const headers = new Headers(request.headers);
+    headers.delete(PORTAL_HEADER);
+    headers.delete(PORTAL_SLUG_HEADER);
+    const route = await portalRouteFor(learnSlug[1]!);
+    if (route?.subAccountId && route.slug === learnSlug[1]) {
+      const url = request.nextUrl.clone();
+      url.pathname = `/learn/${route.subAccountId}${learnSlug[2] ?? ""}`;
+      headers.set(PORTAL_SLUG_HEADER, `${route.subAccountId} ${route.slug}`);
+      return NextResponse.rewrite(url, { request: { headers } });
     }
     return NextResponse.next({ request: { headers } });
   }
@@ -318,7 +388,7 @@ export async function proxy(request: NextRequest) {
     const visit = pageVisit(request, host);
     return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
-  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/site-route|api\/page-route|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p === "/api/thumb" || p === "/api/font" || p === "/api/font/css" || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
+  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|credit-note|billing-details|doc|certificate|review|reviews|rate|chat|api\/site-route|api\/page-route|api\/portal-route|api\/chat|api\/hooks|api\/webinars|api\/vsl|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p === "/api/thumb" || p === "/api/font" || p === "/api/font/css" || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
   // Signed preview links (docs/FUNNELS.md "Preview links"): no sign-in; the page checks the link itself.
   if (/^\/preview\/[0-9a-f-]{36}\/[0-9a-f-]{36}(\/html)?$/i.test(p) && request.nextUrl.searchParams.has("pt")) return NextResponse.next();
   // Where the visit was going, for pages that send people on (the sign-in code page keeps it as `next`). Always set here,

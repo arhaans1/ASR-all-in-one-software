@@ -34,7 +34,7 @@ import {
   updateLesson,
   updateModule,
   libraryMediaUrl,
-  portalOrigin,
+  portalUrl,
   UserFacingError,
 } from "@asr/core";
 import { isImageUrl } from "@asr/core/lesson-images";
@@ -117,16 +117,16 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
   async function courseOut(tx: UserTx, sub: string, courseId: string) {
     const c = await getCourse(tx, sub, courseId);
     if (!c) throw new UserFacingError("No course with that id in this client account.");
-    // Portal links on the account's own domain once one is live, like the emails (portalOrigin).
-    const portal = await portalOrigin(tx, sub, ctx.origin);
+    // Portal links at the portal's own address, like the emails (docs/COURSES.md "Portal address").
+    const portal = await portalUrl(tx, sub, ctx.origin);
     return {
       id: c.id,
       title: c.title,
       status: c.status,
       coverImageUrl: c.coverImageUrl,
       adminUrl: `${ctx.origin}/s/${sub}/learning/courses/${c.id}`,
-      portalUrl: `${portal}/learn/${sub}/c/${c.id}`,
-      group: c.group ? { ...c.group, adminUrl: `${ctx.origin}/s/${sub}/learning/community/${c.group.id}`, portalUrl: `${portal}/learn/${sub}/community/${c.group.id}` } : null,
+      portalUrl: `${portal}/c/${c.id}`,
+      group: c.group ? { ...c.group, adminUrl: `${ctx.origin}/s/${sub}/learning/community/${c.group.id}`, portalUrl: `${portal}/community/${c.group.id}` } : null,
       modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, thumbnailUrl: m.thumbnailUrl, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, thumbnailUrl: l.thumbnailUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview })) })),
     };
   }
@@ -253,7 +253,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
   async function communityOut(tx: UserTx, sub: string, id: string) {
     const c = await getCommunity(tx, sub, id);
     if (!c) throw new UserFacingError("No community with that id in this client account.");
-    const portal = await portalOrigin(tx, sub, ctx.origin);
+    const portal = await portalUrl(tx, sub, ctx.origin);
     return {
       id: c.id,
       name: c.name,
@@ -263,7 +263,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       iconUrl: c.iconUrl,
       courseId: c.courseId,
       adminUrl: `${ctx.origin}/s/${sub}/learning/community/${c.id}`,
-      portalUrl: `${portal}/learn/${sub}/community/${c.id}`,
+      portalUrl: `${portal}/community/${c.id}`,
       channels: c.channels.map((ch) => ({ id: ch.id, name: ch.name, teamOnly: ch.teamOnly, emoji: ch.emoji })),
     };
   }
@@ -339,8 +339,8 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       requireModuleAccess(a, "community");
       const sub = a.scope.subAccountId;
-      const [list, portal] = await ctx.as(async (tx) => [await listCommunities(tx, sub), await portalOrigin(tx, sub, ctx.origin)] as const);
-      return list.map((c) => ({ ...c, portalUrl: `${portal}/learn/${sub}/community/${c.id}` }));
+      const [list, portal] = await ctx.as(async (tx) => [await listCommunities(tx, sub), await portalUrl(tx, sub, ctx.origin)] as const);
+      return list.map((c) => ({ ...c, portalUrl: `${portal}/community/${c.id}` }));
     },
     { readOnly: true },
   );

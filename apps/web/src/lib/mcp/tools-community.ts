@@ -43,7 +43,10 @@ import {
   sendReplyNotice,
   setMemberStatus,
   setPostPinned,
-  portalOrigin,
+  portalRouteTag,
+  portalSlug,
+  portalUrl,
+  setPortalSlug,
   UserFacingError,
   listCommunityRoles,
   setCommunityRole,
@@ -51,6 +54,7 @@ import {
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { emailPortalLink } from "@/lib/portal-link";
+import { purgePublicCache } from "@/lib/public-cache";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -348,8 +352,8 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
         return addMemberByEmail(tx, a.scope, community_id, { email, name });
       });
       const invite = send_invite ? await emailPortalLink(ctx.as, sub, email, { communityId: community_id }, { invite: true, origin: ctx.origin }) : null;
-      const portalUrl = invite?.portalUrl ?? `${await ctx.as((tx) => portalOrigin(tx, sub, ctx.origin))}/learn/${sub}`;
-      return { contactId, invite, portalUrl, url: `${adminUrl(sub, community_id)}?tab=members` };
+      const link = invite?.portalUrl ?? (await ctx.as((tx) => portalUrl(tx, sub, ctx.origin)));
+      return { contactId, invite, portalUrl: link, url: `${adminUrl(sub, community_id)}?tab=members` };
     },
   );
 
@@ -613,7 +617,22 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await portalAccount(sub_account_id);
-      return { settings: await ctx.as((tx) => getPortalSettings(tx, a.scope.subAccountId)), adminUrl: `${ctx.origin}/s/${a.scope.subAccountId}/learning/branding` };
+      const sub = a.scope.subAccountId;
+      const [settings, portalAddress, link] = await ctx.as(async (tx) => [await getPortalSettings(tx, sub), await portalSlug(tx, sub), await portalUrl(tx, sub, ctx.origin)] as const);
+      return { settings, portalAddress, portalUrl: link, adminUrl: `${ctx.origin}/s/${sub}/learning/branding` };
+    },
+  );
+
+  tool(
+    "set_portal_address",
+    "Set the member portal's address name (account admins; Courses & Community → Domain → Portal address): without its own domain the portal's link becomes <app address>/learn/<name> instead of a long code, and old links keep working. 3–32 lowercase letters, numbers and hyphens, unique across all accounts; \"\" goes back to the code. A live portal domain (add_domain with purpose portal) still comes first.",
+    { ...subArg, name: z.string().max(40) },
+    async ({ sub_account_id, name }) => {
+      const a = await portalAccount(sub_account_id, "Only account admins can change the portal's address.");
+      const sub = a.scope.subAccountId;
+      const { slug, old } = await ctx.as((tx) => setPortalSlug(tx, a.scope, name));
+      purgePublicCache([sub, ...(old ? [old] : []), ...(slug ? [slug] : [])].map(portalRouteTag));
+      return { portalAddress: slug, portalUrl: await ctx.as((tx) => portalUrl(tx, sub, ctx.origin)) };
     },
   );
 

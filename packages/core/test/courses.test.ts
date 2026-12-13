@@ -19,7 +19,10 @@ import {
   listStudents,
   moveItem,
   portalLinkMessage,
-  portalOrigin,
+  memberPortalUrl,
+  portalUrl,
+  setPortalSlug,
+  suggestPortalSlug,
   portalTarget,
   runDueWorkflows,
   saveWorkflow,
@@ -80,13 +83,24 @@ describe("courses", () => {
     expect(videoEmbed("http://insecure.example.com/x")).toBeNull();
   });
 
-  it("portal links go to the account's live domain, else the app's address", async () => {
-    expect(await as(owner, (tx) => portalOrigin(tx, subAccountId, "https://app.test"))).toBe("https://app.test");
-    const d = await as(owner, (tx) => addDomain(tx, { agencyId, subAccountId }, "learn.letsconceive.test"));
-    expect(await as(owner, (tx) => portalOrigin(tx, subAccountId, "https://app.test"))).toBe("https://app.test"); // pending
+  it("portal links go to the portal's own address (docs/COURSES.md \"Portal address\")", async () => {
+    const scope = { agencyId, subAccountId };
+    expect(await as(owner, (tx) => portalUrl(tx, subAccountId, "https://app.test/"))).toBe(`https://app.test/learn/${subAccountId}`);
+    expect(suggestPortalSlug("Let's Conceive — Naturally!")).toBe("let-s-conceive-naturally");
+    expect(suggestPortalSlug("Zé")).toBe("ze-club");
+    await expect(as(owner, (tx) => setPortalSlug(tx, scope, "No Spaces"))).rejects.toThrow("Use 3–32 lowercase letters");
+    expect(await as(owner, (tx) => setPortalSlug(tx, scope, "conceive"))).toEqual({ slug: "conceive", old: null });
+    expect(await as(owner, (tx) => portalUrl(tx, subAccountId, "https://app.test"))).toBe("https://app.test/learn/conceive");
+    expect(await server((tx) => memberPortalUrl(tx, subAccountId, "https://app.test"))).toBe("https://app.test/learn/conceive");
+    const d = await as(owner, (tx) => addDomain(tx, scope, "learn.letsconceive.test"));
+    expect(await as(owner, (tx) => portalUrl(tx, subAccountId, "https://app.test"))).toBe("https://app.test/learn/conceive"); // pending
     await t.admin.execute(sql`update domains set status = 'active' where id = ${d.id}`);
-    expect(await as(owner, (tx) => portalOrigin(tx, subAccountId, "https://app.test"))).toBe("https://learn.letsconceive.test");
+    expect(await as(owner, (tx) => portalUrl(tx, subAccountId, "https://app.test"))).toBe("https://learn.letsconceive.test/learn/conceive");
+    await t.admin.execute(sql`update domains set purpose = 'portal' where id = ${d.id}`);
+    expect(await as(owner, (tx) => portalUrl(tx, subAccountId, "https://app.test"))).toBe("https://learn.letsconceive.test");
     await t.admin.execute(sql`delete from domains where id = ${d.id}`);
+    expect(await as(owner, (tx) => setPortalSlug(tx, scope, ""))).toEqual({ slug: null, old: "conceive" });
+    expect(await as(owner, (tx) => portalUrl(tx, subAccountId, "https://app.test"))).toBe(`https://app.test/learn/${subAccountId}`);
   });
 
   it("builds a course, enrolls students, and the portal shows only what's unlocked", async () => {

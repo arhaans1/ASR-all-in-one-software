@@ -1,8 +1,9 @@
 "use server";
 
-import { addDomain, addDomainToVercel, checkDomainOnVercel, listDomains, removeDomain, removeDomainFromVercel, setDomainStatus, UserFacingError } from "@asr/core";
+import { addDomain, addDomainToVercel, checkDomainOnVercel, listDomains, portalRouteTag, removeDomain, removeDomainFromVercel, setDomainStatus, setPortalSlug, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
+import { purgePublicCache } from "@/lib/public-cache";
 import { asUser } from "@/lib/session";
 import { requireLearning } from "../access";
 
@@ -55,5 +56,20 @@ export async function removePortalDomainAction(subAccountId: string, domainId: s
     const removed = await asUser((tx) => removeDomain(tx, subAccountId, domainId));
     if (removed) await removeDomainFromVercel(removed.hostname);
     revalidatePath(path(subAccountId));
+  });
+}
+
+/**
+ * The portal's address name (docs/COURSES.md "Portal address"): <app address>/learn/<name> instead of the account's id;
+ * empty goes back to the id. The proxy's cached answers for the old name, the new one and the id are purged.
+ */
+export async function setPortalSlugAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await admin(subAccountId);
+    const { slug, old } = await asUser((tx) => setPortalSlug(tx, { agencyId: ctx.agency.id, subAccountId }, formText(form, "slug")));
+    purgePublicCache([subAccountId, ...(old ? [old] : []), ...(slug ? [slug] : [])].map(portalRouteTag));
+    revalidatePath(path(subAccountId));
+    revalidatePath(`/s/${subAccountId}/learning`);
+    return { message: slug ? `Saved. Your portal's link now ends with /learn/${slug}; old links keep working.` : "Saved. Your portal's link uses its code again." };
   });
 }

@@ -22,3 +22,13 @@ export const LEARN_COOKIE = "asr_learn";
  * from every other visit: the portal's pages then link to clean paths ("/courses…") instead of /learn/<account>/….
  */
 export const PORTAL_HEADER = "x-asr-portal";
+
+/**
+ * Set by the proxy on a visit to the portal at its address name, /learn/<slug> (docs/COURSES.md "Portal address"), as
+ * "<account id> <slug>", and removed from every other visit: the portal's pages then link to /learn/<slug>/….
+ */
+export const PORTAL_SLUG_HEADER = "x-asr-portal-slug";
+
+/** "Preview as member" (lib/learn.ts): the preview session and where "Exit preview" goes back to. */
+export const LEARN_PREVIEW_COOKIE = "asr_learn_preview";
+export const LEARN_PREVIEW_BACK_COOKIE = "asr_learn_preview_back";

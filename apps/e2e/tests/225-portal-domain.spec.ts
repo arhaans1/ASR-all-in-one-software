@@ -54,7 +54,7 @@ test("portal domain: the Domain tab connects it, and members use the portal at t
   await visitor.dispose();
 
   // A member asks for a sign-in link (on the app's address here: a test browser can't send the domain's own Origin with
-  // the form, which a real visit on the domain does) and opens it on the portal domain.
+  // the form, which a real visit on the domain does); the email links to the portal domain, where they open it.
   const asker = await browser.newPage();
   await asker.goto(`/learn/${subAccountId}`);
   const before = (await sentTo("ses")).length;
@@ -62,7 +62,8 @@ test("portal domain: the Domain tab connects it, and members use the portal at t
   await asker.getByRole("button", { name: "Email me a sign-in link" }).click();
   const link = await eventually(async () => {
     for (const m of (await sentTo("ses")).slice(before).map((r) => JSON.stringify(r.body).replace(/\\\//g, "/"))) {
-      const found = new RegExp(`https?:[^"\\s]*?/learn/${subAccountId}/access/[A-Za-z0-9._~-]+`).exec(m);
+      // The email links to the portal domain itself (docs/COURSES.md "Portal address"), at its root.
+      const found = new RegExp(`https://${host.replaceAll(".", "\\.")}/access/[A-Za-z0-9._~-]+`).exec(m);
       if (found && m.includes(email)) return found[0];
     }
     return null;

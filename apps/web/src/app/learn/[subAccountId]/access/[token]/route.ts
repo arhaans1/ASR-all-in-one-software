@@ -2,13 +2,14 @@ import { SESSION_TTL, signStudentToken, studentSignedIn, verifyStudentToken } fr
 import { getDatabase, withService } from "@asr/db";
 import { NextResponse } from "next/server";
 import { LEARN_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
-import { portalBase, portalHome } from "@/lib/portal-base";
+import { portalBase, portalCookiePaths, portalHome } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Sign-in link from the email: swaps the 24-hour link for a 30-day session cookie. On the account's portal domain
- * (docs/COURSES.md "Portal domain") the cookie is for the whole domain and they land on its home page.
+ * (docs/COURSES.md "Portal domain") the cookie is for the whole domain and they land on its home page; at its address name
+ * ("Portal address") it is for /learn/<slug>.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ subAccountId: string; token: string }> }) {
   const { subAccountId, token } = await params;
@@ -27,6 +28,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
     maxAge: SESSION_TTL / 1000,
   });
   // Signing in for real ends a team member's preview in this browser.
-  res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path: `/learn/${subAccountId}` });
+  for (const path of portalCookiePaths(subAccountId, base)) res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path });
   return res;
 }

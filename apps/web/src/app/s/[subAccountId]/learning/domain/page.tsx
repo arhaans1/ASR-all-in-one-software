@@ -1,4 +1,4 @@
-import { dnsRecordsFor, listDomains, portalBaseUrl, registrableDomain, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
+import { dnsRecordsFor, listDomains, portalSlug, portalUrl, registrableDomain, suggestPortalSlug, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
@@ -7,7 +7,7 @@ import { Badge, Card, CardBody, CardHeader, Field, formatDate, table } from "@/c
 import { requestOrigin } from "@/lib/actions";
 import { asUser } from "@/lib/session";
 import { requireLearning } from "../access";
-import { addPortalDomainAction, checkPortalDomainAction, removePortalDomainAction } from "./actions";
+import { addPortalDomainAction, checkPortalDomainAction, removePortalDomainAction, setPortalSlugAction } from "./actions";
 
 export const metadata = { title: "Domain · Courses & Community" };
 
@@ -38,7 +38,7 @@ export default async function LearningDomainPage({ params }: { params: Promise<{
   const ctx = await requireLearning(subAccountId);
   if (!ctx.manager) notFound();
   const origin = await requestOrigin();
-  const [domains, link] = await asUser(async (tx) => [await listDomains(tx, subAccountId), await portalBaseUrl(tx, subAccountId, origin)] as const);
+  const [domains, link, slug] = await asUser(async (tx) => [await listDomains(tx, subAccountId), await portalUrl(tx, subAccountId, origin), await portalSlug(tx, subAccountId)] as const);
   const d = domains.find((x) => x.purpose === "portal") ?? null;
   const status = d ? (STATUS[d.status as keyof typeof STATUS] ?? STATUS.pending) : null;
   const records = d && d.status !== "active" ? dnsRecordsFor(d.hostname, (d.verification as DnsRecord[] | null) ?? []) : [];
@@ -49,6 +49,31 @@ export default async function LearningDomainPage({ params }: { params: Promise<{
         <CardHeader title="Your portal's link" description="Share this with members. It opens the sign-in page, then their courses and community." />
         <CardBody>
           <CopyLink url={link} label="Member portal link" qrName="member-portal" />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Portal address"
+          description="Without your own domain, your portal's link ends with this name instead of a long code. Links you already shared keep working."
+        />
+        <CardBody>
+          <ActionForm action={setPortalSlugAction.bind(null, subAccountId)} className="flex max-w-xl flex-wrap items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <Field
+                label="Address name"
+                name="slug"
+                defaultValue={slug ?? suggestPortalSlug(ctx.subAccount.name)}
+                pattern="[a-z0-9][a-z0-9\-]{1,30}[a-z0-9]|"
+                maxLength={32}
+                autoComplete="off"
+                spellCheck={false}
+                hint={`${origin.replace(/^https?:\/\//, "")}/learn/…`}
+              />
+              <p className="mt-1 text-xs text-subtle">3–32 lowercase letters, numbers and hyphens. Leave it empty to use the code.</p>
+            </div>
+            <SubmitButton>{slug ? "Save" : "Use this address"}</SubmitButton>
+          </ActionForm>
         </CardBody>
       </Card>
 

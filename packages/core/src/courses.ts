@@ -7,6 +7,7 @@ import { deliverMessage, type QueuedMessage } from "./conversations";
 import { ASSIGNMENT_ANSWER_MAX, ASSIGNMENT_FEEDBACK_MAX, assignmentSchema, type AssignmentStatus, type StudentAssignment } from "./course-assignment";
 import { QUIZ_MAX_OPTIONS, QUIZ_MAX_QUESTIONS, quizSchema, type QuizResult, type StudentQuiz } from "./course-quiz";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { memberPortalUrl } from "./portal-address";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
 
@@ -471,7 +472,7 @@ export async function sendStudentLink(tx: UserTx, subAccountId: string, email: s
   if (!parsed.success) return "invalid";
   const [student] = await tx.execute<{ contact_id: string; first_name: string | null; business_name: string }>(sql`select * from app.student_lookup(${subAccountId}, ${parsed.data})`);
   if (!student) return "no_access";
-  const portal = `${origin}/learn/${subAccountId}`;
+  const portal = await memberPortalUrl(tx, subAccountId, origin);
   const link = `${portal}/access/${signStudentToken(subAccountId, student.contact_id, opts.invite ? INVITE_TTL : LINK_TTL)}`;
   const hi = `Hi ${student.first_name || "there"},`;
   const what = opts.invite?.trim().slice(0, 150);
@@ -505,40 +506,6 @@ export async function portalTarget(tx: UserTx, subAccountId: string, target: { c
   if (m.status !== "published") return { name: m.name, problem: `"${m.name}" is a draft, so members can't open it yet. Publish it, then send them a sign-in link.` };
   if (m.course_title && m.course_status !== "published") return { name: m.name, problem: `"${m.name}" is the group of the course "${m.course_title}", which is a draft, so members can't open it yet. Publish the course, then send them a sign-in link.` };
   return { name: m.name, problem: null };
-}
-
-/**
- * Where this account's student portal lives for links the team sends: on the account's own domain once one is live
- * (its portal domain first; `/learn/<account>` works on any of its domains), else `fallback` (the app's address). Read as the team member: domains
- * need Funnels access, so without it, or on any error, it's the fallback; both addresses work.
- */
-export async function portalOrigin(tx: UserTx, subAccountId: string, fallback: string): Promise<string> {
-  try {
-    // A savepoint, so a refused read never spoils the caller's transaction.
-    const [d] = await tx.transaction(async (sp) => (await sp.execute(sql`select hostname from public.domains where sub_account_id = ${subAccountId} and status = 'active' order by (purpose = 'portal') desc, created_at limit 1`)) as unknown as { hostname: string }[]);
-    return d && /^[a-z0-9.-]+$/.test(d.hostname) ? `https://${d.hostname}` : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-/**
- * The member portal's own link for the team to share: the account's portal domain once it's live (docs/COURSES.md
- * "Portal domain": the portal at the domain's root), else `<portalOrigin>/learn/<account>`. Read as the team member.
- */
-export async function portalBaseUrl(tx: UserTx, subAccountId: string, fallback: string): Promise<string> {
-  const origin = await portalOrigin(tx, subAccountId, fallback);
-  if (origin !== fallback) {
-    try {
-      const [d] = await tx.transaction(
-        async (sp) => (await sp.execute(sql`select 1 from public.domains where sub_account_id = ${subAccountId} and status = 'active' and purpose = 'portal' and hostname = ${origin.slice(8)}`)) as unknown as unknown[],
-      );
-      if (d) return origin;
-    } catch {
-      // As portalOrigin: the /learn address works on every domain.
-    }
-  }
-  return `${origin}/learn/${subAccountId}`;
 }
 
 /** The team-side message after adding someone or sending a link (never repeats the email: the list shows it). */

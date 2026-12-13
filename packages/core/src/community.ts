@@ -5,6 +5,7 @@ import { assertSendingReady } from "./broadcasts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { parsePollOptions } from "./community-polls";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { memberPortalUrl } from "./portal-address";
 import type { TransportFactory } from "./messaging-providers";
 import { descNullsLast } from "./sql-order";
 
@@ -573,7 +574,7 @@ export async function sendReplyNotice(tx: UserTx, commentId: string, origin: str
     sql`app.community_reply_notice(${commentId}::uuid)`,
   );
   if (!n) return null;
-  const portal = `${origin}/learn/${n.sub_account_id}`;
+  const portal = await memberPortalUrl(tx, n.sub_account_id, origin);
   const subject = `${n.by} replied to your post`;
   const body = `${n.by} replied to your post "${n.post.trim()}":\n\n${n.comment.trim()}\n\nRead and reply: ${portal}/community/${n.community_id}/p/${n.post_id}\n\nTo stop these emails, open your profile: ${portal}/account\n\n${n.business}`;
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${n.sub_account_id}, ${n.contact_id}, ${subject}, ${body}) as id`);
@@ -613,10 +614,10 @@ export async function markNotificationsRead(tx: UserTx, sub: string, contactId: 
   await tx.execute(sql`select app.student_mark_notifications_read(${sub}, ${contactId})`);
 }
 
-/** Where a notification leads in the portal. */
-export function notificationHref(sub: string, n: StudentNotification) {
-  if ((n.kind === "comment" || n.kind === "team_post" || n.kind === "mention") && n.community_id && n.post_id) return `/learn/${sub}/community/${n.community_id}/p/${n.post_id}`;
-  if ((n.kind === "lesson_reply" || n.kind === "assignment") && n.course_id && n.lesson_id) return `/learn/${sub}/c/${n.course_id}?l=${n.lesson_id}`;
-  if (n.kind === "event") return `/learn/${sub}/calendar`;
-  return `/learn/${sub}`;
+/** Where a notification leads in the portal; `base` is where the portal's pages live ("/learn/<account>", or "" on its domain). */
+export function notificationHref(base: string, n: StudentNotification) {
+  if ((n.kind === "comment" || n.kind === "team_post" || n.kind === "mention") && n.community_id && n.post_id) return `${base}/community/${n.community_id}/p/${n.post_id}`;
+  if ((n.kind === "lesson_reply" || n.kind === "assignment") && n.course_id && n.lesson_id) return `${base}/c/${n.course_id}?l=${n.lesson_id}`;
+  if (n.kind === "event") return `${base}/calendar`;
+  return base || "/";
 }

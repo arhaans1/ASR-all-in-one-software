@@ -1,4 +1,4 @@
-import { openTeamPortal, SESSION_TTL, signStudentToken, UserFacingError } from "@asr/core";
+import { openTeamPortal, portalSlug, SESSION_TTL, signStudentToken, UserFacingError } from "@asr/core";
 import { NextResponse } from "next/server";
 import { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
 import { asUser, requireSubAccount } from "@/lib/session";
@@ -13,24 +13,22 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   const { subAccountId } = await params;
   await requireSubAccount(subAccountId);
   let contactId: string;
+  let slug: string | null;
   try {
-    contactId = await asUser((tx) => openTeamPortal(tx, subAccountId));
+    [contactId, slug] = await asUser(async (tx) => [await openTeamPortal(tx, subAccountId), await portalSlug(tx, subAccountId)] as const);
   } catch (error) {
     if (error instanceof UserFacingError) return new NextResponse(error.message, { status: 403, headers: { "content-type": "text/plain; charset=utf-8" } });
     throw error;
   }
-  const home = new URL(`/learn/${subAccountId}`, request.url);
+  // The portal at its address name when it has one (docs/COURSES.md "Portal address"); signed in at both addresses.
+  const home = new URL(`/learn/${slug ?? subAccountId}`, request.url);
   const res = NextResponse.redirect(home);
-  const path = `/learn/${subAccountId}`;
-  res.cookies.set(LEARN_COOKIE, signStudentToken(subAccountId, contactId, SESSION_TTL), {
-    httpOnly: true,
-    secure: home.protocol === "https:",
-    sameSite: "lax",
-    path,
-    maxAge: SESSION_TTL / 1000,
-  });
-  // Their own portal, not a preview of someone else's.
-  res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path });
-  res.cookies.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path });
+  const token = signStudentToken(subAccountId, contactId, SESSION_TTL);
+  for (const path of new Set([`/learn/${subAccountId}`, home.pathname])) {
+    res.cookies.set(LEARN_COOKIE, token, { httpOnly: true, secure: home.protocol === "https:", sameSite: "lax", path, maxAge: SESSION_TTL / 1000 });
+    // Their own portal, not a preview of someone else's.
+    res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path });
+    res.cookies.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path });
+  }
   return res;
 }

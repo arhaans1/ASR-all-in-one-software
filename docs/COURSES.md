@@ -103,10 +103,38 @@ letsencrypt.org, and DNS can take up to 24 hours. The `/learn/<account>` link ke
   sign-out removes it there. A visit carrying `asr_learn` goes through the proxy (`NEEDS_PROXY` in next.config.ts and the
   proxy's matcher, kept equal by `test/edge-routes.test.ts`); without it, the CDN's rewrite for clients' domains sends
   `/` and `/<slug>` to the edge-cached `/cdn/site` copy, which answers a portal domain with a 307 to `/login`.
-- Links the team shares use `portalBaseUrl` (the portal domain once it's active, else `portalOrigin` + `/learn/<account>`).
-  Sign-in emails use `portalOrigin`, which now prefers the portal domain; their `/learn/<account>/access/…` link works there.
+- Links the team shares and the emails use the portal's address (below, "Portal address"): the portal domain first once it's
+  active; their `/access/…` sign-in link works there.
 - MCP: `add_domain` with `purpose: "portal"` (admins with Courses or Community; no `home_page_id` / `funnel_id`),
   `list_domains` returns each domain's `purpose`, `verify_domain` and `remove_domain` work for it too.
+
+## Portal address
+
+Without its own domain, the portal's link ends with a name instead of the account's id: `<app>/learn/<slug>`, like
+`/learn/smile-dental`. **Courses & Community → Domain → Portal address** (account admins; 0956/0957) sets it, suggested
+from the account's name; empty goes back to the id. Old `/learn/<account>` links keep working.
+
+- `portal_settings.slug`: 3–32 lowercase letters, numbers and hyphens (`portal_settings_slug_check`, so never an id),
+  unique across all accounts (`portal_settings_slug_key`; "That address is taken"). Written by account admins with
+  Courses or Community (`portal_settings_write`), with `setPortalSlug` (`packages/core/src/portal-address.ts`).
+- One address for every link (`app.portal_address_of`, for the server's own sends, `app_service`; `app.portal_address`, the
+  same for a team member with Courses or Community): the account's live portal domain (the portal at its root), else a
+  live site domain with `/learn/<slug>`, else the agency's own live app domain (`branding.appDomain` with
+  `appDomainStatus` active) with `/learn/<slug>`, else the app's address with `/learn/<slug>` (`<slug>` is the id while
+  there's none). In core: `portalUrl(tx, sub, appOrigin)` (as the team member) and `memberPortalUrl` (withService). Used by
+  sign-in links and invitations, reply and chat notices, event reminders, the Overview, Domain, community and course
+  pages' links, "Send sign-in link", and the MCP's `portalUrl`s.
+- Routing: `/learn/<slug>/…` is rewritten by the proxy to `/learn/<account>/…` with `x-asr-portal-slug: <account> <slug>`
+  on the request (removed from every other request), so `portalBase` gives `/learn/<slug>` and the pages' links keep the
+  name. A page visit (GET with `Accept: text/html`, not a React navigation, server action or prefetch) to an old
+  `/learn/<account>/…` of an account with a name gets a 307 to `/learn/<slug>/…`; the visitor's `asr_learn` session and a
+  preview's cookies are set again for the new path, so nobody is signed out. Calendar feeds and the portal domain are
+  left as they are. Which account a name belongs to comes from `app.portal_route(key)` (anon: the same as visiting the
+  address) through the edge-cached `/api/portal-route/<key>`, purged (`portal-route:<key>`) for the old name, the new one
+  and the id when the name changes.
+- Cookies: signing in at `/learn/<slug>` sets `asr_learn` for that path; "Open member portal" and "Preview as member" set
+  theirs for both `/learn/<account>` and `/learn/<slug>`; sign-out and "Exit preview" remove both.
+- MCP: `set_portal_address` (account admins), and `get_portal_branding` returns `portalAddress` and `portalUrl`.
 
 ## Team in the portal
 

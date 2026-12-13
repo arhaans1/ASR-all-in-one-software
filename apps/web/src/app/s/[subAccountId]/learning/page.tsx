@@ -1,4 +1,4 @@
-import { learningOverview, portalBaseUrl } from "@asr/core";
+import { learningOverview, portalUrl } from "@asr/core";
 import { CheckCircle2, Circle, Globe } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -16,7 +16,7 @@ export const metadata = { title: "Courses & Community" };
 export default async function LearningOverviewPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const origin = await requestOrigin();
-  const load = startLoading(asUser(async (tx) => [await learningOverview(tx, subAccountId), await portalBaseUrl(tx, subAccountId, origin)] as const));
+  const load = startLoading(asUser(async (tx) => [await learningOverview(tx, subAccountId), await portalUrl(tx, subAccountId, origin)] as const));
   const ctx = await requireLearning(subAccountId);
   const [o, portal] = await load();
   const base = `/s/${subAccountId}/learning`;

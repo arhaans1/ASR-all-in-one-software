@@ -4019,6 +4019,20 @@
       "when": 1797173544327,
       "tag": "0955_portal_domains_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 574,
+      "version": "7",
+      "when": 1797176225810,
+      "tag": "0956_portal_slug",
+      "breakpoints": true
+    },
+    {
+      "idx": 575,
+      "version": "7",
+      "when": 1797176226810,
+      "tag": "0957_portal_slug_fns",
+      "breakpoints": true
     }
   ]
 }
