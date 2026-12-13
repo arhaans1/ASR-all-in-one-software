@@ -2,6 +2,7 @@ import "server-only";
 import {
   addPagesToWebsite,
   copyWebsiteToAccount,
+  deletePages,
   canManage,
   createFolder,
   deletePage,
@@ -311,6 +312,16 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id);
       const copy = await ctx.as((tx) => duplicateWebsite(tx, a.scope, website_id, { name }));
       return { ...copy, url: websiteUrl(a.scope.subAccountId, copy.id) };
+    },
+  );
+
+  tool(
+    "delete_pages",
+    "Delete several pages for good (up to 200), like ticking them on All pages and choosing Delete: their live addresses stop working. Pages that are a funnel step are skipped (listed in `skipped`); a page in a website leaves its menu first. Only when the user clearly asks.",
+    { ...subArg, page_ids: z.array(z.uuid()).min(1).max(200) },
+    async ({ sub_account_id, page_ids }) => {
+      const a = await account(sub_account_id);
+      return ctx.as((tx) => deletePages(tx, a.scope.subAccountId, page_ids));
     },
   );
 

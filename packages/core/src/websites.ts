@@ -415,6 +415,28 @@ export async function removePageFromWebsite(tx: UserTx, subAccountId: string, we
   });
 }
 
+/**
+ * Deletes several pages for good (All pages and a website's Pages tab). Pages that are a funnel step are skipped (remove
+ * them from the funnel first, as with one page); a page in a website leaves its menu and home page first.
+ */
+export async function deletePages(tx: UserTx, subAccountId: string, pageIds: string[]): Promise<{ deleted: number; skipped: string[] }> {
+  const ids = z.array(z.string().uuid()).min(1, "Tick the pages first.").max(200, "Delete up to 200 pages at a time.").parse([...new Set(pageIds)]);
+  return guarded(async () => {
+    const rows = await tx
+      .select({ id: pages.id, title: pages.title, websiteId: pages.websiteId, step: sql<boolean>`exists (select 1 from public.funnel_steps s where s.page_id = public.pages.id)` })
+      .from(pages)
+      .where(and(eq(pages.subAccountId, subAccountId), inArray(pages.id, ids)));
+    const skipped = rows.filter((r) => r.step).map((r) => r.title);
+    const go = rows.filter((r) => !r.step);
+    for (const r of go) if (r.websiteId) await removePageFromWebsite(tx, subAccountId, r.websiteId, r.id);
+    const gone = go.length
+      ? await tx.delete(pages).where(and(eq(pages.subAccountId, subAccountId), inArray(pages.id, go.map((r) => r.id)))).returning({ id: pages.id })
+      : [];
+    if (go.length && !gone.length) throw new UserFacingError("Only people who can edit pages can delete them.");
+    return { deleted: gone.length, skipped };
+  });
+}
+
 /** Puts a page of the site in a folder of the site (null = top level). */
 export async function setPageFolder(tx: UserTx, subAccountId: string, pageId: string, folderId: string | null) {
   return guarded(async () => {
