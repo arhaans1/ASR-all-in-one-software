@@ -9,7 +9,7 @@ import { submitAssignmentAction } from "../../actions";
 const STATUS_STYLE = { submitted: "bg-black/5 text-black/70", approved: "bg-green-100 text-green-800", changes: "bg-amber-100 text-amber-900" } as const;
 
 /** The lesson's assignment for a student: the task, their answer and the team's review. */
-export function AssignmentCard({ subAccountId, courseId, lessonId, assignment, color }: { subAccountId: string; courseId: string; lessonId: string; assignment: StudentAssignment; color: string }) {
+export function AssignmentCard({ subAccountId, courseId, lessonId, assignment, color, team = "team" }: { subAccountId: string; courseId: string; lessonId: string; assignment: StudentAssignment; color: string; /** What the business calls its team, in a sentence (Branding). */ team?: string }) {
   const router = useRouter();
   const sub = assignment.submission;
   const canWrite = !sub || sub.status === "changes";
@@ -29,7 +29,7 @@ export function AssignmentCard({ subAccountId, courseId, lessonId, assignment, c
       {assignment.required && sub?.status !== "approved" ? <p className="text-sm text-black/60">Your answer needs to be approved to complete this lesson.</p> : null}
       {sub?.feedback ? (
         <div className="rounded-xl bg-black/[0.03] p-3 text-sm">
-          <p className="font-medium">{sub.status === "submitted" ? "Last feedback" : "Feedback from the team"}</p>
+          <p className="font-medium">{sub.status === "submitted" ? "Last feedback" : `Feedback from the ${team}`}</p>
           <p className="mt-1 whitespace-pre-wrap text-black/75">{sub.feedback}</p>
         </div>
       ) : null}
@@ -64,7 +64,7 @@ export function AssignmentCard({ subAccountId, courseId, lessonId, assignment, c
         <div className="space-y-1">
           <p className="text-sm font-medium">Your answer</p>
           <p className="rounded-xl border border-black/10 p-3 text-[15px] whitespace-pre-wrap text-black/80">{sub!.answer}</p>
-          {sub!.status === "submitted" ? <p className="text-sm text-black/55">Waiting for the team to review it.</p> : null}
+          {sub!.status === "submitted" ? <p className="text-sm text-black/55">Waiting for the {team} to review it.</p> : null}
         </div>
       )}
     </section>

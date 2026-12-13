@@ -1,4 +1,5 @@
 import type { StudentHome } from "@asr/core";
+import { portalWords } from "@asr/core/portal-words";
 import { Bell, BookOpen, Search, CalendarDays, LayoutGrid, MessageCircle, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
@@ -27,7 +28,7 @@ export async function PortalShell({ sub, tab, home, children, wide = false }: { 
     { key: "groups", label: "Groups", href: `${base}/groups`, icon: LayoutGrid },
     { key: "learning", label: "Learning", href: `${base}/learning`, icon: BookOpen },
     { key: "calendar", label: "Calendar", href: `${base}/calendar`, icon: CalendarDays },
-    { key: "members", label: home.branding?.memberAlias ?? "Members", href: `${base}/members`, icon: Users },
+    { key: "members", label: portalWords(home.branding).Members, href: `${base}/members`, icon: Users },
     // Member chat, once the team turns it on.
     ...(home.unread_chats != null ? [{ key: "chats" as const, label: "Chats", href: `${base}/chats`, icon: MessageCircle, badge: home.unread_chats }] : []),
     { key: "leaderboard", label: "Leaderboard", href: `${base}/leaderboard`, icon: Trophy },
