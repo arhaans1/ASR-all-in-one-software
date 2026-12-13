@@ -889,3 +889,29 @@ at `/account/notifications`.
 | `list_my_push_devices` | Your devices that get notifications: `id`, `label`, `added_at`, `last_notified_at`, plus `enabled_on_server` (whether push is set up) and `settings_url`. Read-only. |
 | `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
 | `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |
+
+## Folders and websites
+
+Anyone with Pages & funnels reads; people who can edit pages (`funnels.edit`) change folders and websites; moving
+funnels between folders is admin-only (docs/FUNNELS.md "Folders" and "Websites"). `list_funnels` takes `status`
+(live / draft), `folder_id` ("none" = in no folder), `search` (name, a step page's name or slug, or the domain) and
+`sort` (updated, name, visitors, sales, created), and returns each funnel's folder, steps, domain and 30-day visitors,
+opt-ins, opt-in rate, sales and revenue.
+
+| Tool | What it does |
+|---|---|
+| `list_folders` | `kind` funnel, website, or page (with `website_id`): the folders in order with how many items each holds. |
+| `create_folder` | `kind`, `name` (unique per list), `website_id` for page folders. Returns its id. |
+| `rename_folder` | `folder_id`, `name`. |
+| `delete_folder` | `folder_id`: the folder goes; what was in it stays, in no folder (`itemsKept`). Ask first. |
+| `move_to_folder` | `kind`, `ids`, `folder_id` (null = out of any folder). Pages move between folders of their own website only. |
+| `list_websites` | Websites with status, domain, page counts (live, with unpublished changes) and 30-day views; `search`, `folder_id`. |
+| `get_website` | A website's pages (folder, status, `inMenu`, `isHome`, views, live and editor links), page folders, `nav`, `footer`, `theme`, domain, and `menuOrFooterChangedSincePublish`. |
+| `create_website` | `name`, optional `domain_id`, `folder_id` and `page_ids` (added to the site and its menu; the first is the home page). |
+| `update_website` | `name`, `domain_id` (null disconnects; the domain's root opens the site's home page), `home_page_id`, `nav` (replaces the menu: `items` [{`label`, `page_id` or `href`, `children`}], one level of sub-items, and `cta`), `footer` (`text`, `links`, `show_menu`), `theme` (`primary_color`, `style`, `logo_url`, `font`), `folder_id`. Menu, footer and look are drafts until `publish_website`. |
+| `add_page_to_website` | `website_id`, `page_ids`, optional `folder_id`, `in_menu` (default true) and `menu_parent_id` (a menu item id from `get_website`, for a sub-item). |
+| `remove_page_from_website` | Takes a page out of the site and its menu; the page stays. |
+| `set_page_in_menu` | `website_id`, `page_id`, `in_menu`, optional `parent_item_id` and `label`. |
+| `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
+| `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
+| `delete_website` | Deletes the site; its pages stay (in no website). Ask first. |

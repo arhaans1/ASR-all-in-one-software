@@ -46,6 +46,7 @@ import { projectTools } from "./tools-projects";
 import { pushTools } from "./tools-push";
 import { prospectingTools } from "./tools-prospecting";
 import { settingsTools } from "./tools-settings";
+import { siteTools } from "./tools-sites";
 import { socialTools } from "./tools-social";
 import { studioTools } from "./tools-studio";
 import { whatsappTools } from "./tools-whatsapp";
@@ -94,6 +95,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   pageManageTools(tool, ctx);
   paidVslTools(tool, ctx);
   domainTools(tool, ctx);
+  siteTools(tool, ctx);
   mediaTools(tool, ctx);
   libraryTools(tool, ctx);
   funnelTypeTools(tool, ctx);
