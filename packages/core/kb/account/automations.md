@@ -160,7 +160,7 @@ Click **Add step** to add any of these. Inside an If / else branch you can add s
 - **Delete contact**: deletes the contact for good. It must be the last step.
 
 **Deals and appointments**
-- **Create deal**, **Move deal to stage**, **Set deal status** (open, won, lost, abandoned), **Update deal (name, value, owner)**, **Remove deal**
+- **Create deal**, **Move deal to stage**, **Set deal status** (open, won, lost, abandoned), **Update deal (name, value, owner)**, **Remove deal**. **Create deal** won't give a contact a second open deal in a pipeline unless the pipeline allows duplicate deals (**Edit pipeline**): it moves the contact's open deal forward to the step's stage instead, and fills in its value if it has none
 - **Update appointment status (showed, no-show, cancelled)**: marks their latest started appointment showed or no-show, or cancels their next one (no message is sent for the cancel).
 
 **Courses, communities and webinars**

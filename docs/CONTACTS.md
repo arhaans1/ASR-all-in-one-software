@@ -391,7 +391,8 @@ of 500.
 - If no contact is found, the row adds one, tagged as you choose, with source "Deal import". This needs the
   "Import contacts" permission and counts against the plan's contact limit. You can turn this off. A row without a
   deal name is named after the contact.
-- Same deal again (same contact, same name, same pipeline): skip the row, or update the deal. An update changes the
+- Same deal again (same contact, same name, same pipeline), or, when the pipeline doesn't allow duplicate deals, any
+  open deal of the contact there (see "Duplicate deals"): skip the row, or update the deal. An update changes the
   stage, status, value, currency and fields to what the file says; empty cells change nothing.
 - Bad rows are listed with their row number and can be downloaded with the original columns. The other rows still import.
 - Each deal is added the same way as one added by hand, so automations for new deals and status changes run.
@@ -406,6 +407,32 @@ of 500.
 The file opens in Excel and Google Sheets and imports back. Rows carry contact details, so it needs the
 "Export contacts" permission; without it the button is hidden and the link answers 403. It reads as the signed-in
 person (RLS). Logic in `packages/core/src/opportunity-csv.ts`.
+
+## Duplicate deals
+Each pipeline has **Allow duplicate deals** (Edit pipeline), **off by default** (column
+`pipelines.allow_duplicate_deals`, 0929). Off, a contact has at most one **open** deal in the pipeline; won, lost and
+abandoned deals don't count, so a returning customer gets a new deal once the last one is closed.
+- **Add deal** (and MCP `create_opportunity`) refuses a second one and names the deal the contact has ("This pipeline
+  allows one open deal per contact, so open that one instead."), with **Open that deal** and no **Add anyway**
+  (`DuplicateDealError.canAddAnyway`, code `duplicate_deal_only` from the action).
+- The **Create deal** automation step (`app.workflow_create_opportunity`, 0930) updates the contact's newest open deal
+  instead: it moves it forward to the step's stage (never back), and sets the step's value (or the value from the
+  run, 0920) only when the deal has none. Its name and owner stay. A per-contact advisory lock stops two runs at once
+  from both adding one. Forms, bookings and funnels reach deals through this step, **Move deal to stage** (which
+  already reuses the contact's deal) or the website-leads function (which already skipped contacts with an open deal).
+- **Import**: a row for a contact with an open deal updates that deal (or is skipped, as chosen) instead of adding
+  another; won, lost and abandoned rows are still added.
+- Setting a deal back to open (its panel, the list's bulk **Set status**, or editing it), or giving an open deal to
+  another contact, is refused when that contact already has an open deal here (`assertOneOpenDeal`).
+- Contacts **Add to pipeline** already skipped contacts with an open deal. Merging two contacts can still leave the
+  kept contact with two open deals.
+- Turning it **on** restores the earlier behaviour: a second open deal is added after **Add anyway** (MCP
+  `allow_duplicate: true`), and the Create deal step adds a new deal every time.
+- Turning it off doesn't merge or delete anything. Edit pipeline shows how many contacts have more than one open deal
+  in the pipeline (`contactsWithDuplicateOpenDeals`), to tidy up by hand.
+
+MCP: `set_pipeline_duplicate_deals` and `create_pipeline`'s `allow_duplicate_deals`; `list_pipelines` and every
+pipeline reply carry `allowDuplicateDeals`.
 
 ## Deals list view
 Opportunities has two views: **Board** (the kanban) and **List** (`?view=list`). The choice stays in the address when

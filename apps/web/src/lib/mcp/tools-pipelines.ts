@@ -1,5 +1,5 @@
 import "server-only";
-import { addStage, createPipeline, deletePipeline, deleteStage, listLostReasons, listPipelineSummaries, listStages, renamePipeline, renameStage, reorderStages, UserFacingError } from "@asr/core";
+import { addStage, createPipeline, deletePipeline, deleteStage, listLostReasons, listPipelineSummaries, listStages, renamePipeline, renameStage, reorderStages, setPipelineAllowDuplicates, UserFacingError } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -25,7 +25,7 @@ export function pipelineTools(tool: ToolFn, ctx: McpCtx) {
     const p = (await listPipelineSummaries(tx, sub)).find((x) => x.id === pipelineId);
     if (!p) throw new UserFacingError("That pipeline doesn't exist in this client account.");
     const stages = await listStages(tx, sub, pipelineId);
-    return { id: p.id, name: p.name, openDeals: p.openDeals, stages, url: `${ctx.origin}/s/${sub}/opportunities?pipeline=${p.id}` };
+    return { id: p.id, name: p.name, allowDuplicateDeals: p.allowDuplicateDeals ?? false, openDeals: p.openDeals, stages, url: `${ctx.origin}/s/${sub}/opportunities?pipeline=${p.id}` };
   }
 
   async function stagePipeline(tx: UserTx, sub: string, stageId: string) {
@@ -50,14 +50,19 @@ export function pipelineTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "create_pipeline",
     "Create a deal pipeline with its stages in order (default stages if none are given). Idempotent: if a pipeline with this name already exists it is returned unchanged (created: false). Returns the pipeline id, stage ids and board link.",
-    { ...subArg, name, stages: z.array(name).min(1).max(20).optional().describe("Stage names in order, e.g. [\"New lead\", \"Call booked\", \"Won\"]") },
-    async ({ sub_account_id, name: pipelineName, stages }) => {
+    {
+      ...subArg,
+      name,
+      stages: z.array(name).min(1).max(20).optional().describe("Stage names in order, e.g. [\"New lead\", \"Call booked\", \"Won\"]"),
+      allow_duplicate_deals: z.boolean().optional().describe("Let a contact have several open deals in this pipeline. Default false: one open deal per contact"),
+    },
+    async ({ sub_account_id, name: pipelineName, stages, allow_duplicate_deals }) => {
       const a = await admin(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const existing = (await listPipelineSummaries(tx, sub)).find((p) => same(p.name, pipelineName));
         if (existing) return { created: false, ...(await pipelineOut(tx, sub, existing.id)) };
-        const id = await createPipeline(tx, a.scope, { name: pipelineName, stages });
+        const id = await createPipeline(tx, a.scope, { name: pipelineName, stages, allowDuplicateDeals: allow_duplicate_deals });
         return { created: true, ...(await pipelineOut(tx, sub, id)) };
       });
     },
@@ -71,6 +76,19 @@ export function pipelineTools(tool: ToolFn, ctx: McpCtx) {
       const a = await admin(sub_account_id);
       return ctx.as(async (tx) => {
         await renamePipeline(tx, a.scope.subAccountId, pipeline_id, newName);
+        return pipelineOut(tx, a.scope.subAccountId, pipeline_id);
+      });
+    },
+  );
+
+  tool(
+    "set_pipeline_duplicate_deals",
+    "Turn \"Allow duplicate deals\" on or off for a pipeline. Off (the default): a contact has at most one open deal in it. create_opportunity then refuses and names that deal (use update_opportunity), and the Create deal automation step updates it instead of adding another. Won and lost deals don't count. Deals already there are left as they are.",
+    { ...subArg, pipeline_id: z.uuid(), allow: z.boolean().describe("true lets a contact have several open deals in this pipeline") },
+    async ({ sub_account_id, pipeline_id, allow }) => {
+      const a = await admin(sub_account_id);
+      return ctx.as(async (tx) => {
+        await setPipelineAllowDuplicates(tx, a.scope.subAccountId, pipeline_id, allow);
         return pipelineOut(tx, a.scope.subAccountId, pipeline_id);
       });
     },

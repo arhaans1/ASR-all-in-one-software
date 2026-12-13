@@ -3830,6 +3830,20 @@
       "when": 1797071028877,
       "tag": "0928_member_block_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 547,
+      "version": "7",
+      "when": 1797071029877,
+      "tag": "0929_pipeline_duplicate_deals",
+      "breakpoints": true
+    },
+    {
+      "idx": 548,
+      "version": "7",
+      "when": 1797071030877,
+      "tag": "0930_pipeline_duplicate_deals_fns",
+      "breakpoints": true
     }
   ]
 }

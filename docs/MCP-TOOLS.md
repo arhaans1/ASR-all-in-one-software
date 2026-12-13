@@ -27,7 +27,8 @@ Admin-only, with the Opportunities module (the same as the pipeline editor on th
 | Tool | What it does |
 |---|---|
 | `list_pipelines` | Pipelines with their stages (ids). |
-| `create_pipeline` | `name` and optional `stages` (names in order; up to 20; default stages if left out). If a pipeline with that name exists (any case) it is returned unchanged with `created: false`. |
+| `create_pipeline` | `name` and optional `stages` (names in order; up to 20; default stages if left out), optional `allow_duplicate_deals` (default false). If a pipeline with that name exists (any case) it is returned unchanged with `created: false`. |
+| `set_pipeline_duplicate_deals` | `pipeline_id`, `allow`. Off (the default): a contact has at most one open deal in the pipeline; `create_opportunity` is refused naming that deal, and the Create deal step updates it. Existing deals are left as they are. See docs/CONTACTS.md "Duplicate deals". |
 | `rename_pipeline` | New `name` for `pipeline_id`. |
 | `delete_pipeline` | Only a pipeline with no deals; never the last one. |
 | `add_pipeline_stage` | `pipeline_id`, `name`, optional 1-based `position` (past the end = last). A stage with the same name is reused (`created: false`) and moved to `position`. |
@@ -36,7 +37,7 @@ Admin-only, with the Opportunities module (the same as the pipeline editor on th
 | `delete_pipeline_stage` | `stage_id`; if it has deals, `move_deals_to_stage_id` (same pipeline) moves them first. A pipeline keeps at least one stage. |
 | `list_lost_reasons` | Reasons given for lost deals, most used first (`limit`, default 20). Any Opportunities user, read-only; pass one as `lost_reason` to `update_opportunity`. |
 
-Every pipeline reply is `{ id, name, openDeals, stages: [{ id, name, position }], url }`, where `url` is the
+Every pipeline reply is `{ id, name, allowDuplicateDeals, openDeals, stages: [{ id, name, position }], url }`, where `url` is the
 pipeline's board. Stage ids feed `create_opportunity` and the workflow steps `create_opportunity` and
 `move_opportunity`.
 
