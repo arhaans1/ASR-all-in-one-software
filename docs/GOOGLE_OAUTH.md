@@ -2,10 +2,17 @@
 
 One Google OAuth app, owned by ASR Media Pro, is used for:
 
-- **Your calendar** (Account → Your calendar) and booking-calendar sync: free/busy, and adding /
+- **Your calendar** (My profile → Calendar) and booking-calendar sync: free/busy, and adding /
   moving / removing the events we create, with **Google Meet links** for calendars set to
   "Google Meet". Scopes: `openid`, `email`, `calendar.events`, `calendar.freebusy`.
 - **Sign in with Google** (dashboard and student portal): `openid`, `email`, `profile`.
+
+**Until Google verifies this app, "Connect Google Calendar" on My profile → Calendar goes through
+Composio** (its managed Google app; set `COMPOSIO_API_KEY`, and `GOOGLE_CALENDAR_VIA_COMPOSIO=off` turns
+it off). Composio is the main path. Only when Composio refuses because of a setup problem on our side
+(a rejected key, a missing auth config) does the button fall back to this app (`googleDirectFallback`),
+and until verification that only works for the test users listed on the consent screen. A direct
+connection always wins over a Composio one.
 
 **Scopes in the current verification request: `openid`, `email`, `profile`, `calendar.events`,
 `calendar.freebusy`.** Nothing else.
@@ -71,7 +78,7 @@ usually in a few days to a few weeks. It needs:
 | Terms of service | Public link (recommended) |
 | Logo, app name, support email | As on the consent screen; the name must match the home page |
 | Scope justification | One or two sentences per scope, e.g. "calendar.events: create, move and delete the booking events (with Meet links) in the host's own calendar"; "calendar.freebusy: hide times the host is busy" |
-| Demo video | Unlisted YouTube video: the consent screen (with the app name and URL visible), then each scope in use (connect "Your calendar", book a slot, the event with its Meet link appearing in Google Calendar, a busy time hiding a slot) |
+| Demo video | Unlisted YouTube video: the consent screen (with the app name and URL visible), then each scope in use (connect Google under My profile → Calendar, book a slot, the event with its Meet link appearing in Google Calendar, a busy time hiding a slot) |
 | Contact | Developer contact emails that Google can reach |
 
 Submit from **Google Auth Platform → Verification center**.
