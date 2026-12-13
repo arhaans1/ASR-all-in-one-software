@@ -1,5 +1,5 @@
 import { canRemoveMembers, listBlockedMembers, listCommunities, listCourses, listPortalMembers, oneByOne, portalMemberFilters, type PortalMemberFilters } from "@asr/core";
-import { Users } from "lucide-react";
+import { Download, Users } from "lucide-react";
 import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { FormDialog } from "@/components/form-dialog";
 import { Button, EmptyState, Input, Label, Select, Textarea } from "@/components/ui";
@@ -24,7 +24,17 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
     role: one(sp.role),
     notStarted: one(sp.status) === "not-started" || undefined,
     inactive: one(sp.status) === "inactive" || undefined,
+    sort: one(sp.sort),
+    dir: one(sp.dir),
   });
+  // The filters as search params, for the sort links and the export.
+  const query = new URLSearchParams(
+    Object.entries({ q: filters.q, group: filters.group, course: filters.course, role: filters.role, status: one(sp.status) }).filter((e): e is [string, string] => !!e[1]),
+  ).toString();
+  const exportParams = new URLSearchParams(query);
+  if (filters.sort) exportParams.set("sort", filters.sort);
+  if (filters.dir) exportParams.set("dir", filters.dir);
+  const exportQuery = exportParams.toString();
   const load = startLoading(
     asUser((tx) =>
       oneByOne(
@@ -132,7 +142,18 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
         </div>
         <Button type="submit" variant="secondary">Filter</Button>
         {filtered ? <a href={base} className="px-2 py-2 text-sm text-muted hover:text-ink">Clear</a> : null}
-        <span className="ml-auto">{add}</span>
+        <span className="ml-auto flex items-center gap-2">
+          {list.total ? (
+            <a
+              href={`${base}/export?${exportQuery}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-xs hover:bg-surface-muted"
+              data-testid="members-export"
+            >
+              <Download className="size-4" aria-hidden /> Export CSV
+            </a>
+          ) : null}
+          {add}
+        </span>
       </form>
 
       {list.total === 0 ? (
@@ -143,7 +164,14 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
         <MembersTable
           subAccountId={subAccountId}
           timeZone={tz}
-          members={list.members.map((m) => ({ ...m, lastActive: m.lastActive?.toISOString() ?? null }))}
+          members={list.members.map((m) => ({
+            ...m,
+            lastActive: m.lastActive?.toISOString() ?? null,
+            stats: { ...m.stats, joinedAt: m.stats.joinedAt?.toISOString() ?? null, lastPostAt: m.stats.lastPostAt?.toISOString() ?? null },
+          }))}
+          sort={filters.sort ?? "lastActive"}
+          dir={filters.dir ?? (filters.sort === "name" ? "asc" : "desc")}
+          query={query}
           total={list.total}
           capped={list.capped}
           filtered={filtered}

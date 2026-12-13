@@ -1,4 +1,5 @@
 import { COMPLETION_BANDS, courseAnalytics, courseWatchReport, learningOverviewStats, lessonRetention } from "@asr/core";
+import { Download } from "lucide-react";
 import Link from "next/link";
 import { DailyBars, Heatmap, RankedBars, StatTile } from "@/components/charts";
 import { Card, CardBody, CardHeader, table } from "@/components/ui";
@@ -143,7 +144,16 @@ async function Courses({ subAccountId, base, courseId, lessonId }: { subAccountI
         </table>
       </div>
 
-      <h2 className="text-base font-semibold text-ink">{selected.title}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-ink">{selected.title}</h2>
+        <a
+          href={`${base}/export?course=${selected.id}`}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-xs hover:bg-surface-muted"
+          data-testid="lesson-progress-export"
+        >
+          <Download className="size-4" aria-hidden /> Export lesson progress
+        </a>
+      </div>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader title="How far students got" description="Students with access now, by share of lessons completed" />
