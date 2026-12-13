@@ -137,6 +137,9 @@ tracking shows they came from a Facebook or Instagram ad. ROAS compares revenue 
 - `get_meta_ads_report`: one client's ads report (spend, results, ROAS, by day and campaign) with the app's own leads and
   sales for the same dates.
 - `list_meta_ad_accounts`: the ad accounts linked to a client account, and the ones its connections can see.
+- `list_agency_meta_ad_accounts`: the ad accounts your agency's connection can see.
+- `link_client_meta_ad_account`, `unlink_client_meta_ad_account`: link one to a client account, or unlink it.
+- `disconnect_agency_meta`: removes your agency's Meta connection. Connecting is done in the app.
 
 ## Troubleshooting
 
