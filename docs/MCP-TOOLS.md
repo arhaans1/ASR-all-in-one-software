@@ -828,6 +828,25 @@ the tool says so instead of reporting success. Ask the user before deleting.
 | `delete_project` | Deletes a project with its board, updates and notes. |
 | `delete_team_note` | Deletes one of the client account's team notes. |
 
+## Exports (the app's "Export CSV" buttons)
+
+`export_csv` gives the same file an Export button downloads, built by the same code (`apps/web/src/lib/csv-tables.ts`
+and the core row builders), read as the person (RLS), days and times in the account's time zone. The answer has `csv`
+(header first), `filename`, `total_rows` and `next_offset`: a big export comes in slices of `limit` rows (default 500,
+up to 5,000) from `offset`, each slice with the header; call again with `offset = next_offset` until it is null.
+
+| `kind` | Needs | Filters |
+|---|---|---|
+| `contacts` | Contacts and Export contacts | `query`, `tag`, `smart_list_id` (its filters, with `query` / `tag` on top), or ticked `contact_ids` (up to 5,000) |
+| `deals` | Opportunities and Export contacts | `pipeline_id`, `deal_status` |
+| `form_submissions` | Funnels | `form_id`; each submission's contact links to the app |
+| `object_records` | Contacts | `object_id`; the columns "Import CSV" reads |
+| `transactions` | Payments | `q`, `from`, `to`, `type`, `status`, `product_id`, `gateway` (as `list_transactions`) |
+| `appointments` | Calendars | `range` (`upcoming` default, `past`, `all`, `custom` with `from` / `to`), `calendar_ids`, `status` (comma-separated), `q` |
+
+Contacts and deals need "Export contacts" (`contacts.export`) because each row carries email and phone, as the deals
+download in the app does.
+
 ## Imports and the team's bookings
 
 Like **Contacts → Import** and **Opportunities → Import**: the AI app maps the spreadsheet's columns and sends up to
