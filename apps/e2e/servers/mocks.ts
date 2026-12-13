@@ -22,8 +22,10 @@
  *   person's first message makes a custom HTML page with `create_website_page` (a sign-up form written as
  *   data-asr-form="auto"); a message that asks to change the headline edits it with `edit_page_html`; after a tool
  *   result it answers in text.
+ * - Anthropic's Messages API (Build with AI on a Claude key): the same script, streamed as Claude does, each answer
+ *   starting with a thinking block (empty text and a signature) that must come back unchanged in later requests.
  *
- * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai.
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|openai|anthropic.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac, createSign, randomBytes } from "node:crypto";
@@ -214,6 +216,64 @@ export function startMocks(port: number) {
     return json(res, 404, { message: `mock aws: ${host}${path}` });
   }
 
+  /** The Build with AI script (see the header): the tool call a person's message asks for, or null after a tool result. */
+  function buildScript(asked: string, priorToolResults: string[]): { name: string; args: Record<string, unknown> } {
+    if (/headline/i.test(asked)) {
+      // The page this build made: the id at the start of create_website_page's result.
+      const made = priorToolResults.find((t) => /^\{"id":"[0-9a-f-]{36}"/.test(t));
+      const pageId = made ? /^\{"id":"([0-9a-f-]{36})"/.exec(made)![1] : "00000000-0000-4000-8000-000000000000";
+      return { name: "edit_page_html", args: { page_id: pageId, edits: [{ find: "Morning yoga in Bandra", replace: "Evening yoga in Bandra" }] } };
+    }
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Sunrise Yoga</title></head><body>
+<h1>Morning yoga in Bandra</h1><p>A free trial class, Saturday at 7am.</p>
+<form data-asr-form="auto" data-asr-form-name="Yoga trial">
+<input name="first_name" placeholder="First name" required><input name="email" type="email" placeholder="Email" required>
+<button type="submit">Book my free class</button><div data-asr-success hidden>See you on the mat!</div>
+</form></body></html>`;
+    return { name: "create_website_page", args: { title: "Sunrise Yoga", slug: "sunrise-yoga", html } };
+  }
+
+  /** Anthropic's streamed Messages API, scripted for the Build with AI test (see the header). */
+  function anthropicChat(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
+    if (req.method !== "POST" || path !== "/v1/messages") return json(res, 404, { type: "error", error: { type: "not_found_error", message: `mock: ${path}` } });
+    type Block = { type: string; text?: string; content?: unknown; is_error?: boolean };
+    const body = JSON.parse(raw) as { model: string; messages: { role: string; content: string | Block[] }[] };
+    const blocks = (c: string | Block[]) => (typeof c === "string" ? [{ type: "text", text: c }] : c);
+    const last = body.messages.at(-1)!;
+    const lastBlocks = blocks(last.content);
+    const results = body.messages.flatMap((m) => blocks(m.content)).filter((b) => b.type === "tool_result").map((b) => (typeof b.content === "string" ? b.content : ""));
+    const events: [string, unknown][] = [];
+    const n = body.messages.length;
+    events.push(["message_start", { type: "message_start", message: { id: `msg_e2e_${n}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1500, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }]);
+    // Thinking first, as Claude's newer models answer (display omitted: empty text, a signature).
+    events.push(["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }]);
+    events.push(["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: `sig-e2e-${n}` } }]);
+    events.push(["content_block_stop", { type: "content_block_stop", index: 0 }]);
+    let stop = "end_turn";
+    if (lastBlocks.some((b) => b.type === "tool_result")) {
+      const failed = lastBlocks.find((b) => b.type === "tool_result" && b.is_error);
+      const reply = failed ? `That didn't work: ${String(failed.content).slice(0, 200)}` : "Done. Have a look at the preview.";
+      events.push(["content_block_start", { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } }]);
+      for (const part of reply.match(/.{1,12}/g) ?? []) events.push(["content_block_delta", { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: part } }]);
+      events.push(["content_block_stop", { type: "content_block_stop", index: 1 }]);
+    } else {
+      const asked = lastBlocks.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
+      const call = buildScript(asked, results);
+      events.push(["content_block_start", { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } }]);
+      events.push(["content_block_delta", { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "On it. " } }]);
+      events.push(["content_block_stop", { type: "content_block_stop", index: 1 }]);
+      events.push(["content_block_start", { type: "content_block_start", index: 2, content_block: { type: "tool_use", id: `toolu_e2e_${n}`, name: call.name, input: {} } }]);
+      const input = JSON.stringify(call.args);
+      for (let i = 0; i < input.length; i += 400) events.push(["content_block_delta", { type: "content_block_delta", index: 2, delta: { type: "input_json_delta", partial_json: input.slice(i, i + 400) } }]);
+      events.push(["content_block_stop", { type: "content_block_stop", index: 2 }]);
+      stop = "tool_use";
+    }
+    events.push(["message_delta", { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 90 } }]);
+    events.push(["message_stop", { type: "message_stop" }]);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join(""));
+  }
+
   /** OpenAI's streamed chat completions, scripted for the Build with AI test (see the header). */
   function openAiChat(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
     if (req.method !== "POST" || path !== "/v1/chat/completions") return json(res, 200, { object: "list", data: [] });
@@ -227,22 +287,8 @@ export function startMocks(port: number) {
       for (const part of reply.match(/.{1,12}/g) ?? []) out.push(chunk({ role: "assistant", content: part }));
       out.push(chunk({}, "stop"));
     } else {
-      const asked = text(last.content);
-      let call: { name: string; args: Record<string, unknown> };
-      if (/headline/i.test(asked)) {
-        // The page this build made: the id at the start of create_website_page's result.
-        const made = body.messages.find((m) => m.role === "tool" && /^\{"id":"[0-9a-f-]{36}"/.test(text(m.content)));
-        const pageId = made ? /^\{"id":"([0-9a-f-]{36})"/.exec(text(made.content))![1] : "00000000-0000-4000-8000-000000000000";
-        call = { name: "edit_page_html", args: { page_id: pageId, edits: [{ find: "Morning yoga in Bandra", replace: "Evening yoga in Bandra" }] } };
-      } else {
-        const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Sunrise Yoga</title></head><body>
-<h1>Morning yoga in Bandra</h1><p>A free trial class, Saturday at 7am.</p>
-<form data-asr-form="auto" data-asr-form-name="Yoga trial">
-<input name="first_name" placeholder="First name" required><input name="email" type="email" placeholder="Email" required>
-<button type="submit">Book my free class</button><div data-asr-success hidden>See you on the mat!</div>
-</form></body></html>`;
-        call = { name: "create_website_page", args: { title: "Sunrise Yoga", slug: "sunrise-yoga", html } };
-      }
+      const results = body.messages.filter((m) => m.role === "tool").map((m) => text(m.content));
+      const call = buildScript(text(last.content), results);
       out.push(chunk({ role: "assistant", content: "On it. " }));
       out.push(chunk({ tool_calls: [{ index: 0, id: `call_${randomBytes(4).toString("hex")}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } }] }));
       out.push(chunk({}, "tool_calls"));
@@ -388,7 +434,9 @@ export function startMocks(port: number) {
                         ? "ses"
                         : host === "api.openai.com"
                           ? "openai"
-                          : host.split(".")[0]!;
+                          : host === "api.anthropic.com"
+                            ? "anthropic"
+                            : host.split(".")[0]!;
         recorded.push({ service, method: req.method ?? "GET", path: `${path}${url.search}`, body: parse(raw), at: Date.now() });
         if (service === "razorpay") return razorpay(req, res, path, raw);
         if (service === "cashfree") return cashfree(req, res, path, raw);
@@ -403,6 +451,7 @@ export function startMocks(port: number) {
         if (service === "fcm") return json(res, path.endsWith("/gone") ? 410 : 201, {});
         if (host === "93.184.216.34") return prospectSite(res, path);
         if (service === "openai") return openAiChat(req, res, path, raw);
+        if (service === "anthropic") return anthropicChat(req, res, path, raw);
         return json(res, 400, { error: { message: `mock: ${host} isn't implemented` } });
       }
 
