@@ -210,6 +210,7 @@ A client account can link several WhatsApp (QR) numbers, like WAGHL's "unlimited
   - Removing a number keeps its threads and messages (their number links are cleared) and passes the default on.
 - MCP connector: `list_whatsapp_numbers`; `send_message` takes `whatsapp_number_id`. Automations: the "Send WhatsApp (QR)" step's `qrFrom` is `"auto"` (the routing above), `"owner"`, `"closer"` or a number's id.
 - **Worker:** unchanged. It already keeps one session per channel id and resumes every linked number after a restart.
+- **Alerts to a team member's own phone** (`sendTeamWhatsApp` in `packages/core/src/team-whatsapp.ts`, run withService): sends a text to the phone given (the team member's "WhatsApp number"; without a + code it gets the line's country) from the account's **default** number, straight through the worker. No message row is stored, so nothing shows in Conversations and no contact, thread, Do not disturb or automation is touched, and there's no fallback to another number. It returns `sent`, `failed` (the worker's error) or `skipped` (logged) when there's no valid number, the text is empty, the worker isn't configured, the account has no WhatsApp (QR) line, or the default isn't connected. Never throws.
 
 ## WhatsApp groups
 
