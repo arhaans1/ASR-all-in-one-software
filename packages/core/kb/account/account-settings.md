@@ -103,6 +103,14 @@ What happens: "Nobody can open it, its pages, forms and booking links stop worki
 - `update_brand_kit`: change the brand kit, including `business_name`, `privacy_url` and `terms_url`. Only the fields given change. Needs permission to change the account's settings.
 - `update_client_account`: rename the account or change its time zone (or, for agency staff, its kind).
 - `delete_client_account`: delete (archive) the account, restorable for 7 days (agency staff only).
+- `get_tax_profile` and `update_tax_profile`: read or change the GST tab (GSTIN, legal name, address, HSN/SAC, GST rate,
+  invoice prefix and whether buyers get their invoices by email). Only the fields given change.
+- `get_ai_settings`, `set_ai_model`, `delete_ai_key` and `revoke_ai_connection_link`: see the AI tab, change a key's
+  model, remove a key or turn off a connection link (admins). Keys are pasted in the app and never shown.
+- `list_my_alerts` and `dismiss_my_alert`: your alerts at the top of the page.
+- `get_my_profile`, `update_my_profile` and `set_my_theme`: your own name, phone, time zone and light or dark theme.
+- `list_my_connections`, `disconnect_my_calendar`, `disconnect_my_zoom` and `disconnect_my_ai_app`: see and disconnect
+  your own calendar, Zoom and AI apps. Connecting them happens in the app.
 
 ## Troubleshooting
 
