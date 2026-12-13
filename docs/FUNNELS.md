@@ -775,7 +775,10 @@ pop-ups load with the page (`loadPageForms`).
 In the editor's **Pop-ups** panel each form pop-up shows its form's **last 30 days** (people who saw it, submissions and
 the rate; `popupFormNumbers` in `page-embeds.ts`, from form analytics in docs/FORMS.md) and links to **Edit form** and
 **Form analytics** (both open in a new tab). A pop-up's form only loads when the pop-up opens, so "saw it" means it was
-opened. The numbers are the form's wherever it shows, so give each pop-up its own form to compare them.
+opened. The numbers are the form's wherever it shows, so give each pop-up its own form to compare them. **Preview**
+shows a pop-up over the page in the editor as it stands, unsaved changes included, with sending off (the form doesn't
+submit and its links don't leave the editor; `previewPagePopup` in `components/page/page-popups.tsx`). A form chosen
+since the last save loads once the page is saved.
 
 ## Create in place
 
