@@ -35,10 +35,6 @@ Each part of Settings has its own save button (**Save details**, **Save joining*
 
 Give the main community or any group a **Banner image** in **Settings** → **Details**: click **Upload** to add one from your device (it's saved in your Library too), **Add from Library** to pick one, or paste an https:// link. Click **Save details**. Members see it across the top of the community or group in the member portal. A wide image of about 1600 × 400 pixels works best; the sides may be trimmed on phones. Clear the link and save to remove it.
 
-### Banner image
-
-Give the main community or any group a **Banner image** in **Settings** → **Details**: click **Upload** to add one from your device (it's saved in your Library too), **Add from Library** to pick one, or paste an https:// link. Click **Save**. Members see it across the top of the community or group in the member portal. A wide image of about 1600 × 400 pixels works best; the sides may be trimmed on phones. Clear the link and save to remove it.
-
 Each space has the tabs **Feed**, **Events**, **Members** and (for admins) **Settings**. On wide screens, Settings lists its sections (Details, Joining, Posts, Who gets access, Channels and so on) on the left; click one to jump to it.
 
 ## Post to members (Feed)
