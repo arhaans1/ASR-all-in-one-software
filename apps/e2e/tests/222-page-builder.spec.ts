@@ -330,8 +330,7 @@ test("page builder: a section of the builder's own parts made global stays the s
     return h?.id === "h1" && (h.props.style as { fontSize?: number }).fontSize === 52;
   }, "page A's copy changed too, keeping its ids");
 
-  // Deleting the global section leaves each page its own copy.
-  await page.getByRole("button", { name: "Saved", exact: true }).click();
+  // Deleting the global section leaves each page its own copy (the Saved panel is still open).
   await page.getByRole("button", { name: "Delete Banner" }).click();
   await page.getByRole("group", { name: "Delete Banner?" }).getByRole("button", { name: "Delete" }).click();
   await eventually(async () => {
