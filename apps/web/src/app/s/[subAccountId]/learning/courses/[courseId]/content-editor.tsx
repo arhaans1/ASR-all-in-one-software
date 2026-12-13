@@ -327,7 +327,7 @@ function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }
         <div className="flex flex-wrap items-center gap-2">
           <Input id="lth" type="url" value={l.thumbnailUrl} disabled={!canEdit} placeholder="https://…" className="min-w-0 flex-1 basis-48" onChange={(e) => setL({ ...l, thumbnailUrl: e.target.value })} />
           {canEdit ? <ImageUploadButton folder="lms_banners" subAccountId={subAccountId} onUploaded={(url) => setL({ ...l, thumbnailUrl: url })} /> : null}
-          {canEdit ? <LibraryPicker kind="image" subAccountId={subAccountId} onPick={(f) => setL({ ...l, thumbnailUrl: f.url })} /> : null}
+          {canEdit ? <LibraryPicker kind="image" ariaLabel="Add a thumbnail from Library" subAccountId={subAccountId} onPick={(f) => setL({ ...l, thumbnailUrl: f.url })} /> : null}
         </div>
         {l.thumbnailUrl.startsWith("https://") ? (
           <div className="mt-2 flex items-center gap-3">

@@ -48,6 +48,7 @@ export function LibraryPicker({
   kind = "image",
   onPick,
   label = "Add from Library",
+  ariaLabel,
   subAccountId: subProp,
   disabled,
   className,
@@ -55,6 +56,8 @@ export function LibraryPicker({
   kind?: LibraryPickKind;
   onPick: (file: PickedFile) => void;
   label?: string;
+  /** A distinct name for screen readers when a form has more than one picker (the visible label stays). */
+  ariaLabel?: string;
   /** Defaults to the client account in the address (/s/<id>/…). */
   subAccountId?: string;
   disabled?: boolean;
@@ -113,7 +116,7 @@ export function LibraryPicker({
       title="Add from Library"
       description={`Pick ${text.what} from this account's Library.${kind !== "image" ? " Videos play in your own player on pages and in the member portal." : ""}`}
       trigger={
-        <Button type="button" size="sm" variant="secondary" disabled={disabled} className={cn("shrink-0", className)} data-library-picker={kind}>
+        <Button type="button" size="sm" variant="secondary" disabled={disabled} className={cn("shrink-0", className)} data-library-picker={kind} aria-label={ariaLabel}>
           {kind === "video" ? <Film /> : <Images />} {label}
         </Button>
       }
