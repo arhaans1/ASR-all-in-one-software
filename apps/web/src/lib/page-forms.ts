@@ -1,5 +1,5 @@
 import "server-only";
-import { accountPhoneCountry, popupFormIds, bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, publicReviews, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { accountPhoneCountry, popupCalendarIds, popupFormIds, bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, publicReviews, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
@@ -62,7 +62,8 @@ export async function loadBookingCalendar(calendarId: string): Promise<(PublicCa
 
 /** Calendars a page shows (only the page's own client's). */
 export async function loadPageCalendars(subAccountId: string, content: PageContent, extraIds: string[] = [], nextStepUrl: string | null = null): Promise<Record<string, BookingCalendarData>> {
-  const ids = new Set([...extraIds, ...content.sections.flatMap((s) => (s.type === "booking" && s.calendarId ? [s.calendarId] : []))]);
+  // Booking sections' calendars and "Book a call" pop-ups' (docs/FUNNELS.md "Pop-ups").
+  const ids = new Set([...extraIds, ...content.sections.flatMap((s) => (s.type === "booking" && s.calendarId ? [s.calendarId] : [])), ...popupCalendarIds(content)]);
   const loaded = await Promise.all([...ids].map((id) => loadBookingCalendar(id)));
   // On a funnel page, a booking goes on to the funnel's next step (PublishedPage.afterBooking).
   return Object.fromEntries(loaded.filter((c) => c !== null && c.subAccountId === subAccountId).map((c) => [c!.id, nextStepUrl ? { ...c!, nextStepUrl } : c!]));

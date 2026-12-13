@@ -228,7 +228,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_page_popups",
-    'A section page\'s pop-ups (draft): id, name, form (or message), header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others). With with_numbers, each form pop-up also gets numbers over the last `days` days (default 30): views (times its form was shown; a pop-up form loads when it opens), visitors (people who saw it) and submissions. These are the form\'s numbers wherever it shows.',
+    'A section page\'s pop-ups (draft): id, name, form (formId), booking calendar (calendarId) or message, header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others). With with_numbers, each form pop-up also gets numbers over the last `days` days (default 30): views (times its form was shown; a pop-up form loads when it opens), visitors (people who saw it) and submissions. These are the form\'s numbers wherever it shows.',
     { ...subArg, page_id: z.uuid(), with_numbers: z.boolean().optional(), days: z.number().int().min(1).max(90).optional() },
     async ({ sub_account_id, page_id, with_numbers, days }) => {
       const a = await funnelsAccess(sub_account_id);
@@ -244,7 +244,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_page_popups",
-    'Replace all of a section page\'s pop-ups (the draft). Pass each kept pop-up\'s id (list_page_popups); one without an id is new. Each shows a form (form_id) or, without one, a message (message: heading, body, image_url, cta_label, cta_href). Leave one out to remove it; buttons that opened it then go to the last section. The first, "main" pop-up ("#popup" links, the page\'s original pop-up) needs a form and is kept when left out; pass remove_main true to remove it.',
+    'Replace all of a section page\'s pop-ups (the draft). Pass each kept pop-up\'s id (list_page_popups); one without an id is new. Each shows a form (form_id), a booking calendar (calendar_id: a "Book a call" pop-up) or, without either, a message (message: heading, body, image_url, cta_label, cta_href). Leave one out to remove it; buttons that opened it then go to the last section. The first, "main" pop-up ("#popup" links, the page\'s original pop-up) needs a form and is kept when left out; pass remove_main true to remove it.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -254,6 +254,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
             id: z.string().max(30).optional(),
             name: z.string().min(1).max(80),
             form_id: z.uuid().nullable().optional(),
+            calendar_id: z.uuid().nullable().optional().describe("A booking calendar to show instead of a form (list_calendars)"),
             message: z
               .object({ heading: z.string().max(200).nullable().optional(), body: z.string().max(2000).nullable().optional(), image_url: z.string().max(1000).nullable().optional(), cta_label: z.string().max(80).nullable().optional(), cta_href: z.string().max(1000).nullable().optional() })
               .nullable()
@@ -270,6 +271,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
         ...(p.id ? { id: p.id } : {}),
         name: p.name,
         formId: p.form_id ?? null,
+        ...(p.calendar_id ? { calendarId: p.calendar_id } : {}),
         message: p.message ? { heading: p.message.heading ?? null, body: p.message.body ?? null, imageUrl: p.message.image_url ?? null, ctaLabel: p.message.cta_label ?? null, ctaHref: p.message.cta_href ?? null } : null,
       }));
       const saved = await ctx.as((tx) => setPagePopups(tx, a.scope.subAccountId, page_id, list, { removeMain: remove_main === true }));
@@ -306,11 +308,39 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "embed_calendar",
-    "Put a booking calendar on a section page (the draft): the booking section already showing it (or section_id) is updated, else one is added at placement. On a funnel page a booking goes on to the next step.",
-    { ...subArg, page_id: z.uuid(), calendar_id: z.uuid(), section_id: z.string().max(64).optional(), placement: placementArg, heading: z.string().max(200).nullable().optional(), subheading: z.string().max(500).nullable().optional() },
-    async ({ sub_account_id, page_id, calendar_id, section_id, placement: where, heading, subheading }) => {
+    'Put a booking calendar on a section page (the draft). mode inline (the default): the booking section already showing it (or section_id) is updated, else one is added at placement. mode popup: a "Book a call" pop-up showing the calendar (wide by default; popup_id to change one, else the one already showing it, else a new one; its href is "#popup:<id>"). mode cta: that pop-up, opened by the page\'s buttons (buttons "all", the default, takes only buttons with no link yet or a missing pop-up; or [{section_id, path}] as in embed_form). On a funnel page a booking goes on to the next step.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      calendar_id: z.uuid(),
+      mode: z.enum(["inline", "popup", "cta"]).optional(),
+      section_id: z.string().max(64).optional(),
+      placement: placementArg,
+      heading: z.string().max(200).nullable().optional(),
+      subheading: z.string().max(500).nullable().optional(),
+      popup_id: z.string().max(30).optional().describe("popup / cta: the pop-up to change (list_page_popups)"),
+      popup: popupArg.optional(),
+      buttons: z
+        .union([z.literal("all"), z.array(z.object({ section_id: z.string().max(64), path: z.string().max(40).optional() })).max(40)])
+        .optional()
+        .describe('cta: which buttons open it ("all" by default; see embed_form)'),
+    },
+    async ({ sub_account_id, page_id, calendar_id, mode, section_id, placement: where, heading, subheading, popup_id, popup, buttons }) => {
       const a = await funnelsAccess(sub_account_id);
-      const r = await ctx.as((tx) => embedCalendar(tx, a.scope, { pageId: page_id, calendarId: calendar_id, sectionId: section_id, placement: placement(where), heading, subheading }));
+      const r = await ctx.as((tx) =>
+        embedCalendar(tx, a.scope, {
+          pageId: page_id,
+          calendarId: calendar_id,
+          mode,
+          sectionId: section_id,
+          placement: placement(where),
+          heading,
+          subheading,
+          popupId: popup_id,
+          popup: toPopup(popup),
+          buttons: buttons === undefined || buttons === "all" ? buttons : buttons.map((b) => ({ sectionId: b.section_id, path: b.path })),
+        }),
+      );
       return { ...r, editor_url: editor(a.scope.subAccountId, page_id) };
     },
   );

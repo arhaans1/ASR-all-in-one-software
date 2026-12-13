@@ -25,7 +25,7 @@ import { usePageEmbeds } from "./embeds-context";
 import { FormDrawer } from "./form-drawer";
 
 /**
- * Every pop-up on the page (docs/FUNNELS.md "Pop-ups"): its form or message, header, when it opens by itself and how
+ * Every pop-up on the page (docs/FUNNELS.md "Pop-ups"): its form, booking calendar or message, header, when it opens by itself and how
  * often, size and position, and the link that opens it. Changes go into the editor's copy (`onChange`) and are saved
  * with the page; "Create new form" and "Use a form I have" go through the server and reload the page. Form pop-ups
  * show their form's last 30 days (people who saw it, submissions) and link to the form and its analytics. Preview
@@ -34,6 +34,7 @@ import { FormDrawer } from "./form-drawer";
 export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopupEntry[]; onChange: (list: PagePopupEntry[]) => void; usedHrefs: Set<string> }) {
   const embeds = usePageEmbeds();
   const forms = embeds?.info?.forms ?? [];
+  const calendars = embeds?.info?.calendars ?? [];
   const [openId, setOpenId] = useState<string | null>(popups.length === 1 ? popups[0]!.id : null);
   const [creating, setCreating] = useState(false);
   const [busy, start] = useTransition();
@@ -65,6 +66,15 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
     onChange([...popups, { id, name: "Message", formId: null, message: { heading: "Before you go…", body: "Write your message here.", ctaLabel: null, ctaHref: null, imageUrl: null }, trigger: "exit", frequency: "visit", size: "md", position: "center" }]);
     setOpenId(id);
   };
+  // "Book a call": a pop-up with one of the account's booking calendars (wide, opened from buttons).
+  const addCalendar = (calendarId: string) => {
+    const id = newPopupId();
+    const name = calendars.find((c) => c.id === calendarId)?.name.slice(0, 80) ?? "Book a call";
+    onChange([...popups, { id, name, formId: null, calendarId, message: null, heading: null, trigger: "click", frequency: "visit", size: "lg", position: "center" }]);
+    setOpenId(id);
+  };
+  const kindOf = (p: PagePopupEntry) =>
+    p.formId ? (forms.find((f) => f.id === p.formId)?.name ?? "Form") : p.calendarId ? `Calendar: ${calendars.find((c) => c.id === p.calendarId)?.name ?? "booking"}` : "Message";
 
   return (
     <div className="@container space-y-3" data-popups-panel>
@@ -78,7 +88,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
               <span className="min-w-0">
                 <span className="block truncate text-sm font-medium text-ink">{p.name}</span>
                 <span className="block truncate text-xs text-muted">
-                  {p.formId ? (forms.find((f) => f.id === p.formId)?.name ?? "Form") : "Message"} · {p.trigger === "click" ? "from buttons" : POPUP_TRIGGER_LABELS[p.trigger].toLowerCase()}
+                  {kindOf(p)} · {p.trigger === "click" ? "from buttons" : POPUP_TRIGGER_LABELS[p.trigger].toLowerCase()}
                   {usedHrefs.has(href) ? "" : p.trigger === "click" ? " · no button opens it yet" : ""}
                 </span>
                 {p.formId && numbers[p.formId] ? (
@@ -128,6 +138,25 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                       </div>
                     ) : null}
                   </div>
+                ) : p.calendarId ? (
+                  <div>
+                    <Label htmlFor={`pp-cal-${p.id}`}>Booking calendar</Label>
+                    <Select id={`pp-cal-${p.id}`} value={p.calendarId} onChange={(e) => e.target.value && set(p.id, { calendarId: e.target.value })}>
+                      {calendars.some((c) => c.id === p.calendarId) ? null : <option value={p.calendarId}>This calendar</option>}
+                      {calendars.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </Select>
+                    {embeds ? (
+                      <div className="mt-1.5 flex flex-wrap gap-3 text-xs">
+                        <a className="inline-flex items-center gap-1 font-medium text-brand hover:underline" href={`/s/${embeds.subAccountId}/calendars/${p.calendarId}`} target="_blank" rel="noreferrer">
+                          <ExternalLink className="size-3" /> Edit calendar
+                        </a>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : (
                   <div className="space-y-2">
                     <Input aria-label="Heading" placeholder="Heading" value={p.message?.heading ?? ""} onChange={(e) => set(p.id, { message: { ...p.message, heading: e.target.value || null } })} />
@@ -139,10 +168,10 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                     <Input aria-label="Image link" placeholder="Image (https link)" value={p.message?.imageUrl ?? ""} onChange={(e) => set(p.id, { message: { ...p.message, imageUrl: e.target.value.trim() || null } })} />
                   </div>
                 )}
-                {p.formId ? (
+                {p.formId || p.calendarId ? (
                   <div className="grid gap-3 @md:grid-cols-2">
                     <div>
-                      <Label htmlFor={`pp-heading-${p.id}`} hint="above the form">Heading</Label>
+                      <Label htmlFor={`pp-heading-${p.id}`} hint={p.calendarId ? "above the calendar" : "above the form"}>Heading</Label>
                       <Input id={`pp-heading-${p.id}`} value={p.heading ?? ""} onChange={(e) => set(p.id, { heading: e.target.value || null })} />
                     </div>
                     <div>
@@ -246,7 +275,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                     variant="secondary"
                     onClick={() => {
                       if (previewPagePopup(p)) return;
-                      toast.error(p.formId ? "Save the page first, then preview this form." : "Add a heading or text first.");
+                      toast.error(p.formId ? "Save the page first, then preview this form." : p.calendarId ? "Save the page first, then preview this calendar." : "Add a heading or text first.");
                     }}
                   >
                     <Eye /> Preview
@@ -274,6 +303,16 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
               {forms.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          {calendars.length ? (
+            <Select aria-label="Pop-up with a booking calendar" className="w-auto flex-1" value="" disabled={busy} onChange={(e) => e.target.value && addCalendar(e.target.value)}>
+              <option value="">Book a call: a calendar…</option>
+              {calendars.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
                 </option>
               ))}
             </Select>

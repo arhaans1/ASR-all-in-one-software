@@ -848,6 +848,16 @@ Two pop-ups never open by themselves at once, and one never opens by itself agai
 (remembered per pop-up: `asr_popup_<id>`, and for the main one `asr_popup_<form id>` as before). The forms of all
 pop-ups load with the page (`loadPageForms`).
 
+**Book a call pop-ups** show one of the account's booking calendars instead of a form (`calendarId`; a pop-up has a
+form or a calendar, never both, and the main pop-up keeps its form). In the Pop-ups panel pick it under **Book a call:
+a calendar…**; it opens from buttons, wide on computers (large: the calendar's details, month and times side by side;
+small or medium: one column), with no heading of its own unless one is set (the calendar shows its name), and **Edit
+calendar** opens the calendar in a new tab. Visitors book right in it: on a funnel page the booking goes on to the next
+step as in a booking section, and once booked it never opens by itself again on that browser. Its calendar loads with
+the page (`loadPageCalendars`, `popupCalendarIds`); the booking widget's chunk only downloads when it opens. Through
+MCP: `embed_calendar` with `mode` `popup` or `cta` (the page's free buttons open it), and `calendar_id` in
+`set_page_popups`.
+
 In the editor's **Pop-ups** panel each form pop-up shows its form's **last 30 days** (people who saw it, submissions and
 the rate; `popupFormNumbers` in `page-embeds.ts`, from form analytics in docs/FORMS.md) and links to **Edit form** and
 **Form analytics** (both open in a new tab). A pop-up's form only loads when the pop-up opens, so "saw it" means it was

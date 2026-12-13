@@ -116,4 +116,11 @@ describe("MCP embed tools", () => {
     expect(calls[2]).toEqual(["order", expect.objectContaining({ pageId: PAGE, product: { name: "Test", price: 9, currency: "INR", description: undefined } })]);
     expect(order).toMatchObject({ checkoutUrl: "https://crm.example.test/pay/pr1" });
   });
+
+  it("embed_calendar as a Book a call pop-up its buttons open; set_page_popups takes calendar_id", async () => {
+    await setup("user")("embed_calendar")({ page_id: PAGE, calendar_id: "c1", mode: "cta", popup: { name: "Book", size: "lg" }, buttons: [{ section_id: "s1" }] });
+    expect(calls[0]).toEqual(["embed_calendar", expect.objectContaining({ pageId: PAGE, calendarId: "c1", mode: "cta", popup: expect.objectContaining({ name: "Book", size: "lg" }), buttons: [{ sectionId: "s1", path: undefined }] })]);
+    await setup("admin")("set_page_popups")({ page_id: PAGE, popups: [{ name: "Call", calendar_id: "AAAAAAAA-2222-4333-8444-555555555555" }] });
+    expect(calls[1]).toEqual(["popups", PAGE, [expect.objectContaining({ name: "Call", formId: null, calendarId: "AAAAAAAA-2222-4333-8444-555555555555", message: null })], { removeMain: false }]);
+  });
 });

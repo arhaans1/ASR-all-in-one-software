@@ -6,9 +6,14 @@ import type { PagePopupEntry } from "@asr/core/page-popups";
 import { layerPopupHeader, popupHeaderLines } from "@asr/core/popup-header";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useCallback, useRef, type RefObject } from "react";
+import type { BookingCalendarData } from "../booking/booking-widget";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
+
+// "Book a call" pop-ups: the booking widget's own chunk (shared with booking sections), only when one opens.
+const BookingWidget = dynamic(() => import("../booking/booking-widget").then((m) => m.BookingWidget));
 
 /**
  * Shrinks the pop-up header's image so the whole pop-up fits the screen without scrolling (as far as an image of at
@@ -45,8 +50,9 @@ function useFitImage(active: boolean) {
   );
 }
 
-/** Width on computers (phones always get the full-width sheet). */
+/** Width on computers (phones always get the full-width sheet). A calendar needs more room: medium or large. */
 const SIZE = { sm: "sm:max-w-sm", md: "sm:max-w-md", lg: "sm:max-w-2xl" } as const;
+const CALENDAR_SIZE = { sm: "sm:max-w-2xl", md: "sm:max-w-2xl", lg: "sm:max-w-4xl" } as const;
 /** Where it sits on computers: centred, or in a bottom corner without a dark backdrop. */
 const POSITION = {
   center: "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2",
@@ -56,13 +62,15 @@ const POSITION = {
 
 /**
  * The pop-up itself (PopupProvider in page-popups.tsx opens it); its own chunk so pages without one don't load forms.
- * A form pop-up shows its header and the form; a message pop-up (no form) its heading, text, image and button.
+ * A form pop-up shows its header and the form; a calendar pop-up its header and the booking calendar; a message
+ * pop-up (no form or calendar) its heading, text, image and button.
  */
 export function PopupDialog({
   open,
   setOpen,
   popup,
   form,
+  calendar,
   color,
   pageLook,
   returnFocus,
@@ -73,6 +81,8 @@ export function PopupDialog({
   setOpen: (next: boolean) => void;
   popup: Pick<PagePopupEntry, "heading" | "subheading" | "image" | "kicker" | "price" | "offer"> & Partial<Pick<PagePopupEntry, "size" | "position" | "message">>;
   form: PublicFormData | undefined;
+  /** A "Book a call" pop-up's calendar (when it shows one instead of a form). */
+  calendar?: BookingCalendarData;
   color: string;
   pageLook?: PageLook;
   returnFocus: RefObject<HTMLElement | null>;
@@ -90,7 +100,7 @@ export function PopupDialog({
       form?.settings.popup,
     ),
   );
-  const message = !form ? (popup.message ?? null) : null;
+  const message = !form && !calendar ? (popup.message ?? null) : null;
   const corner = popup.position === "bottom_right" || popup.position === "bottom_left";
   const fitRef = useFitImage(Boolean(header?.image));
   const shell = look
@@ -128,7 +138,7 @@ export function PopupDialog({
             // Phones: a bottom sheet. Desktop: a centred dialog.
             "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-3xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] animate-slide-up",
             "sm:max-h-[90vh] sm:w-[calc(100vw-2rem)] sm:rounded-[var(--popup-r,1.5rem)] sm:p-7",
-            SIZE[popup.size ?? "md"],
+            (calendar ? CALENDAR_SIZE : SIZE)[popup.size ?? "md"],
             POSITION[popup.position ?? "center"],
           )}
         >
@@ -154,7 +164,7 @@ export function PopupDialog({
             </div>
           ) : (
             <>
-              <DialogPrimitive.Title style={titleFont} className="pr-8 text-xl font-bold tracking-tight">{message?.heading || (form ? "Your details" : "")}</DialogPrimitive.Title>
+              <DialogPrimitive.Title style={titleFont} className={cn("pr-8 text-xl font-bold tracking-tight", calendar && "sr-only")}>{message?.heading || (form ? "Your details" : calendar ? calendar.name : "")}</DialogPrimitive.Title>
               {popup.subheading ? (
                 <DialogPrimitive.Description id="popup-sub" className="mt-1 text-sm opacity-70">
                   {popup.subheading}
@@ -165,6 +175,10 @@ export function PopupDialog({
           {form ? (
             <div className={header ? "mt-4" : "mt-5"}>
               <PublicForm form={form} color={color} theme={look} onSuccess={onSent} preview={preview} />
+            </div>
+          ) : calendar ? (
+            <div className={header ? "mt-4" : "mt-2"}>
+              <BookingWidget calendar={calendar} color={color} preview={preview} surface="#ffffff" onBooked={onSent} />
             </div>
           ) : message ? (
             <PopupMessageBody message={message} color={color} titled={Boolean(header)} preview={preview} />

@@ -66,6 +66,8 @@ export const pagePopupSchema = z.object({
   name: z.string().trim().min(1, "Name the pop-up").max(80),
   /** The form it shows (one of the account's forms); null: a message pop-up (`message`). */
   formId: z.uuid().nullable(),
+  /** The booking calendar it shows instead of a form (one of the account's calendars): a "Book a call" pop-up. */
+  calendarId: z.uuid().nullable().optional(),
   message: popupMessageSchema.nullable().optional(),
   /** The header above the form (docs/FORMS.md "Pop-up header"); empty ones fall back to the form's own. */
   heading: optionalText(200),
@@ -96,7 +98,8 @@ export const pagePopupsSchema = z
     list.forEach((p, i) => {
       if (seen.has(p.id)) ctx.addIssue({ code: "custom", message: "Two pop-ups have the same id", path: [i, "id"] });
       seen.add(p.id);
-      if (!p.formId && !p.message?.heading && !p.message?.body) ctx.addIssue({ code: "custom", message: `"${p.name}": choose a form, or write a heading or text`, path: [i] });
+      if (p.formId && p.calendarId) ctx.addIssue({ code: "custom", message: `"${p.name}": show a form or a calendar, not both`, path: [i] });
+      if (!p.formId && !p.calendarId && !p.message?.heading && !p.message?.body) ctx.addIssue({ code: "custom", message: `"${p.name}": choose a form or a calendar, or write a heading or text`, path: [i] });
     });
   });
 
