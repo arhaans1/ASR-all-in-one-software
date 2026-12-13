@@ -43,6 +43,12 @@ vi.mock("@asr/core", async (importOriginal) => {
     declineJoinRequest: async (_tx: unknown, _sub: string, id: string) => void calls.push(["declineJoin", id]),
     removeMember: async (_tx: unknown, contact: string, opts: { block: boolean }) => (calls.push(["removeMember", contact, opts]), { courses: 2, communities: 1, blocked: opts.block }),
     unblockMember: async (_tx: unknown, contact: string) => (calls.push(["unblock", contact]), true),
+    rescheduleTeamPost: async (_tx: unknown, _sub: string, id: string, at: string) => (calls.push(["reschedule", id, at]), new Date("2026-12-22T04:30:00Z")),
+    postScheduledNow: async (_tx: unknown, _scope: unknown, id: string) => (calls.push(["postNow", id]), "post-9"),
+    removePostImage: async (_tx: unknown, _sub: string, id: string) => (calls.push(["removePostImage", id]), id === "p" ? `https://x.supabase.co/storage/v1/object/public/media/${SUB}/community/a.webp` : null),
+    announcePost: async (_tx: unknown, _sub: string, id: string, origin: string) => (calls.push(["announce", id, origin]), 12),
+    addContactsToGroup: async (_tx: unknown, scope: unknown, community: string, ids: string[]) => (calls.push(["toGroup", scope, community, ids]), ids.length),
+    giveCourseToContacts: async (_tx: unknown, scope: unknown, course: string, ids: string[]) => (calls.push(["giveCourse", scope, course, ids]), ids.length),
     updatePost: async (_tx: unknown, _sub: string, id: string, input: { imageUrl?: string | null }) => (calls.push(["updatePost", id, input]), input.imageUrl !== undefined ? "https://x.supabase.co/storage/v1/object/public/media/old.png" : null),
     removeCommunityImage: async (url: string | null) => void calls.push(["removeImage", url]),
     listBlockedMembers: async () => [{ contactId: "c1", name: "Asha Rao", email: "asha@x.test", blockedAt: new Date("2026-12-13T05:00:00Z"), blockedBy: "Owner" }],
@@ -150,6 +156,32 @@ describe("MCP community tools", () => {
     await setup()("delete_community_comment")({ comment_id: "k1" });
     expect(calls).toEqual([["comment", "p", "Welcome!"], ["notice", "k2", "https://crm.example.test"], ["deleteComment", "k1"]]);
   });
+  it("moves a scheduled post, posts one now, and removes a post's image (and its file only when there was one)", async () => {
+    expect(await setup()("reschedule_community_post")({ scheduled_id: "s", publish_at: "2026-12-22T10:00" })).toEqual({ scheduledId: "s", publishAt: "2026-12-22T04:30:00.000Z" });
+    expect(await setup()("post_scheduled_community_post_now")({ scheduled_id: "s" })).toEqual({ id: "post-9" });
+    expect(await setup()("remove_community_post_image")({ post_id: "p" })).toEqual({ removed: true });
+    expect(await setup()("remove_community_post_image")({ post_id: "q" })).toEqual({ removed: false });
+    expect(calls).toEqual([
+      ["reschedule", "s", "2026-12-22T10:00"],
+      ["postNow", "s"],
+      ["removePostImage", "p"],
+      ["removeImage", `https://x.supabase.co/storage/v1/object/public/media/${SUB}/community/a.webp`],
+      ["removePostImage", "q"],
+    ]);
+  });
+
+  it("emails a post to members, and adds contacts to a group or gives them a course", async () => {
+    expect(await setup()("email_community_post")({ post_id: "p" })).toEqual({ recipients: 12, url: `https://crm.example.test/s/${SUB}/broadcasts` });
+    expect(await setup()("add_contacts_to_group")({ community_id: COM, contact_ids: ["c1", "c2"] })).toEqual({ added: 2 });
+    expect(await setup(["community", "courses"])("give_course_to_contacts")({ course_id: "k", contact_ids: ["c1"] })).toEqual({ given: 1 });
+    await expect(setup(["community"])("give_course_to_contacts")({ course_id: "k", contact_ids: ["c1"] })).rejects.toThrow(/Courses/);
+    expect(calls).toEqual([
+      ["announce", "p", "https://crm.example.test"],
+      ["toGroup", { agencyId: "a", subAccountId: SUB }, COM, ["c1", "c2"]],
+      ["giveCourse", { agencyId: "a", subAccountId: SUB }, "k", ["c1"]],
+    ]);
+  });
+
   it("edits a post: text, image and channel by name, removing a replaced image", async () => {
     await setup()("update_community_post")({ post_id: "p", body: "Updated", channel: "announcements" });
     expect(calls[0]).toEqual(["updatePost", "p", { title: undefined, body: "Updated", imageUrl: undefined, channelId: CH }]);

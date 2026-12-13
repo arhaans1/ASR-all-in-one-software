@@ -10,7 +10,10 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | 1. Page tree: content v2 schema, ops, v1 → v2 upgrade, tree renderer for live pages | #623 | merged, live |
 | 5. MCP tools for the tree (`list_element_types`, `get_page_tree`, `insert_node`, `update_node`, `move_node`, `duplicate_node`, `remove_node`) | #623 | merged, live |
 | 2–3. The builder (editor) behind a per-account flag | #625 | merged, live |
-| 4. Saved sections: `global_sections.kind` `global` / `template`, the builder's Save for later, MCP `save_section_template`, `list_section_templates`, `insert_node template_id` | #627 | CI was running at handover; merge when green |
+| 4. Saved sections: `global_sections.kind` `global` / `template`, the builder's Save for later, MCP `save_section_template`, `list_section_templates`, `insert_node template_id`; the builder is the default editor | #627 | merged, live; PM's live test passed |
+| Pop-ups panel and "When clicked" on buttons in the builder | #661 | merged |
+| Rename and delete saved sections (Saved panel; MCP `rename_section_template`, `delete_section_template`) | #666 | merged |
+| Make global for the builder's own parts (sections, rows, columns, elements), kept in step across pages; MCP `make_node_global`, `insert_node global_id` | this PR | see its state on GitHub |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.
@@ -48,18 +51,11 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 
 ## Next
 
-1. **Merge #627** when its checks are green, then unsubscribe from its activity.
-2. **Make the builder the default.** The change was ready locally (in `git stash` on the session branch at handover); redo it if the stash is gone:
-   - `builderChosen` in `pages/[pageId]/page.tsx`:
-     - `?builder=classic` → classic, `?builder=new` → builder.
-     - Otherwise `PAGE_BUILDER` unset or `all` → builder, `off` → classic, a comma list → only those accounts get the builder.
-   - `apps/e2e/servers/env.ts`: set `PAGE_BUILDER: "off"` in `runtimeEnv`. The older specs drive the classic editor; spec 222 opens the builder with `?builder=new`.
-   - docs/FUNNELS.md "The builder (editor)": first paragraph updated to match.
-   - Rebuild e2e (`pnpm --filter @asr/e2e e2e:build`), run 222, and spot-check 02, 116 and 117. Then open a PR and merge it when green.
-3. **Live acceptance on crm.asrmediapro.com.** The PM runs the live builder tests on the Meta demo account and reports bugs back to W1; no login is needed in the session. Fix each reported bug in its own PR, with an e2e step in `222-page-builder.spec.ts` where it can be reproduced.
-4. **Say ALL DONE** with a summary once 1–3 are done.
+1. **Live acceptance on crm.asrmediapro.com.** The PM runs the live builder tests on the Meta demo account and reports bugs back to W1; no login is needed in the session. Fix each reported bug in its own PR, with an e2e step in `222-page-builder.spec.ts` where it can be reproduced. Ask the PM to live-test Make global on a builder section (two pages, edit one, the other follows; publish; delete unlinks).
+2. **Say ALL DONE** with a summary once the PM's live tests pass.
 
 ## Open notes / follow-ups
 - `content.popups`: switch to W4's `packages/core/src/page-popups.ts` schema once it lands (W4 owns that file).
 - The pages list and funnels screens are W3's. The builder links to the classic editor and back, but the list itself is unchanged.
+- Global sections of the builder's own parts: copies are matched by `globalId` on the copy's top node; edited copies are found by comparing with the last saved tree (`savedRoot` in `builder.tsx`, `editedCopies` in `page-tree/server.ts` for MCP). Two people editing copies of the same global section at the same time: the last save wins.
 - `make_section_global` on a v2 page works through the sections index (`createGlobalSection` updates `content.sections`, and the tree picks up `globalId` on its next read). The builder also sets `globalId` on the node itself right away.

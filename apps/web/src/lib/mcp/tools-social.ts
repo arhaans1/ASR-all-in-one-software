@@ -7,6 +7,15 @@ import {
   deleteSocialPost,
   getSocialPost,
   getSocialSettings,
+  importSocialPosts,
+  publishSocialPostNow,
+  removeSocialAccount,
+  rescheduleSocialPost,
+  retrySocialPost,
+  runSocialInsights,
+  saveSocialSettings,
+  SOCIAL_IMPORT_MAX_ROWS,
+  subscribeSocialWebhooks,
   listMedia,
   listLeadForms,
   listSocialAccounts,
@@ -32,7 +41,7 @@ import { subArg, type McpCtx, type ToolFn } from "./context";
 /**
  * The social planner (docs/SOCIAL.md): Facebook Pages and Instagram accounts connected in the app. Every change runs as
  * the connected person, so RLS and app.social_post_rules decide what they may do (approval when the account requires
- * it). Posts go out from the planner's publisher at their time; there's no "post now" here.
+ * it). Posts go out from the planner's publisher at their time; retry_social_post sends a failed one again at once.
  */
 
 const DAY = 86_400_000;
@@ -195,6 +204,120 @@ export function socialTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
     { destructive: true },
+  );
+
+  tool(
+    "reschedule_social_post",
+    "Move a post to another time without changing anything else (like dragging it on the planner's calendar): its status and approval stay. Published posts can't move; a scheduled one only to a time that hasn't passed.",
+    { ...subArg, post_id: z.uuid(), scheduled_at: when.describe("The new time, ISO date-time with offset, e.g. 2026-12-20T10:00:00+05:30") },
+    async ({ sub_account_id, post_id, scheduled_at }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const post = await ctx.as(async (tx) => {
+        await rescheduleSocialPost(tx, sub, post_id, scheduled_at);
+        return getSocialPost(tx, sub, post_id);
+      });
+      return view(post!, ctx.origin, sub);
+    },
+  );
+
+  tool(
+    "retry_social_post",
+    "Try a failed (or partly failed) post again now: the accounts it failed on are queued and published at once (the publisher carries on with anything slower, like videos). Accounts it already went out on aren't posted again. Ask the user first.",
+    { ...subArg, post_id: z.uuid() },
+    async ({ sub_account_id, post_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      await ctx.as((tx) => retrySocialPost(tx, sub, post_id));
+      // As "Try again" in the app: not lost if this fails, the post is scheduled for now and the publisher picks it up.
+      await publishSocialPostNow(ctx.service, post_id).catch(() => undefined);
+      const post = await ctx.as((tx) => getSocialPost(tx, sub, post_id));
+      return view(post!, ctx.origin, sub);
+    },
+  );
+
+  tool(
+    "remove_social_account",
+    "Disconnect a Facebook Page or Instagram account from the social planner (list_social_accounts). Posts already published stay on Facebook / Instagram; posts queued only for it go. Connecting it again happens in the app. Ask the user first.",
+    { ...subArg, account_id: z.uuid() },
+    async ({ sub_account_id, account_id }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => removeSocialAccount(tx, a.scope.subAccountId, account_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "update_social_settings",
+    "The social planner's settings (Social planner → Accounts → Settings): require_approval on means every post must be approved by someone who can approve posts before it's scheduled.",
+    { ...subArg, require_approval: z.boolean() },
+    async ({ sub_account_id, require_approval }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const settings = await ctx.as(async (tx) => {
+        await saveSocialSettings(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { requireApproval: require_approval });
+        return getSocialSettings(tx, sub);
+      });
+      return { requireApproval: settings.requireApproval };
+    },
+  );
+
+  tool(
+    "turn_on_social_comments",
+    "Turn on comments and messages for connected Facebook Pages (and their Instagram accounts), so they arrive in Conversations (\"Turn on comments and messages\" in the app). Leave account_ids out for every connected account. Needs permission to manage social accounts.",
+    { ...subArg, account_ids: z.array(z.uuid()).max(50).optional().describe("Connected accounts (list_social_accounts); empty = all") },
+    async ({ sub_account_id, account_ids }) => {
+      const a = await account(sub_account_id);
+      if (a.level !== "platform_admin" && !a.permissions?.includes("social.manage")) throw new UserFacingError("You don't have permission to manage social accounts.");
+      const r = await subscribeSocialWebhooks(ctx.service, a.scope.subAccountId, { accountIds: account_ids?.length ? account_ids : undefined });
+      if (!r.on && r.failed) throw new UserFacingError(`Facebook said: ${r.errors[0]?.slice(0, 200) ?? "it didn't work"}. Reconnect the account in the app and try again.`);
+      return { pagesOn: r.on, pagesFailed: r.failed, errors: r.errors.map((e) => e.slice(0, 200)) };
+    },
+  );
+
+  tool(
+    "refresh_social_insights",
+    "Read a published post's numbers (reach, likes, comments, shares) from Facebook / Instagram now, then return the post with them (\"Refresh numbers\" in the app; at most every 2 minutes per post).",
+    { ...subArg, post_id: z.uuid() },
+    async ({ sub_account_id, post_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      // Only someone who can see the post (RLS) can ask for its numbers.
+      const seen = await ctx.as((tx) => getSocialPost(tx, sub, post_id));
+      if (!seen) throw new UserFacingError("No social post with that id (list_social_posts shows them).");
+      const r = await runSocialInsights(ctx.service, { postId: post_id, limit: 10, subAccountId: sub });
+      const post = await ctx.as((tx) => getSocialPost(tx, sub, post_id));
+      return { ...view(post!, ctx.origin, sub), refreshed: r.posts, failed: r.failed, rateLimited: r.rateLimited };
+    },
+  );
+
+  tool(
+    "import_social_posts",
+    `Bulk upload: one post per row (up to ${SOCIAL_IMPORT_MAX_ROWS}), all to the same accounts, saved as drafts, sent for approval or scheduled (Social planner → Bulk upload in the app). Dates and times are in the client account's time zone. Rows with problems are reported by row number (the first row is 2, as under a CSV header) and the rest are still added.`,
+    {
+      ...subArg,
+      rows: z
+        .array(
+          z.object({
+            date: z.string().max(40).describe("2026-12-25 or 25/12/2026; empty = no time (drafts and approval only)"),
+            time: z.string().max(40).describe("e.g. 10:00 or 6:30 pm; empty when date is empty"),
+            text: z.string().max(5000),
+            first_comment: z.string().max(2200).nullable().optional(),
+            media: z.string().max(5000).nullable().optional().describe("Media library file names or links, separated by ; or |"),
+          }),
+        )
+        .min(1)
+        .max(SOCIAL_IMPORT_MAX_ROWS),
+      account_ids: z.array(z.uuid()).max(30).describe("Connected accounts to post to (list_social_accounts); needed unless action is draft"),
+      action: z.enum(["draft", "approval", "schedule"]).default("draft"),
+    },
+    async ({ sub_account_id, rows, account_ids, action }) => {
+      const a = await account(sub_account_id);
+      const input = { rows: rows.map((r) => ({ date: r.date, time: r.time, text: r.text, firstComment: r.first_comment ?? null, media: r.media ?? null })), accountIds: account_ids, action };
+      const result = await ctx.as((tx) => importSocialPosts(tx, a.scope, input, a.subAccount?.timezone || "Asia/Kolkata"));
+      return { ...result, url: `${ctx.origin}/s/${a.scope.subAccountId}/social` };
+    },
   );
 
   // ── RSS feeds (docs/SOCIAL.md "RSS feeds") ──

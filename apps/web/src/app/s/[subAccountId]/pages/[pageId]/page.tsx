@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalSections, listSectionTemplates, productChoices, siteFormPath, visibleModules, watchPageBookDelay, type BrandKit, type GlobalSection } from "@asr/core";
+import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalNodes, listGlobalSections, listSectionTemplates, productChoices, siteFormPath, visibleModules, watchPageBookDelay, type BrandKit, type GlobalSection } from "@asr/core";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
@@ -56,8 +56,9 @@ export default async function EditPage({ params, searchParams }: { params: Promi
           kit: (await getAccountBrandKit(tx, subAccountId)) as BrandKit | null,
           globals: await listGlobalSections(tx, subAccountId),
           templates: builder ? await listSectionTemplates(tx, subAccountId) : [],
+          globalNodes: builder ? await listGlobalNodes(tx, subAccountId) : [],
         }))
-      : Promise.resolve({ formList: [], calendarList: [], productList: [] as { id: string; name: string }[], kit: null as BrandKit | null, globals: [] as GlobalSection[], templates: [] }),
+      : Promise.resolve({ formList: [], calendarList: [], productList: [] as { id: string; name: string }[], kit: null as BrandKit | null, globals: [] as GlobalSection[], templates: [], globalNodes: [] }),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
@@ -131,6 +132,7 @@ export default async function EditPage({ params, searchParams }: { params: Promi
         bookDelay={bookDelay}
         globals={choices.globals.map((g) => ({ id: g.id, name: g.name, label: g.label, section: g.section, pageCount: g.pageCount }))}
         templates={choices.templates.map((t) => ({ id: t.id, name: t.name, label: t.label, node: t.node }))}
+        globalNodes={choices.globalNodes.map((g) => ({ id: g.id, name: g.name, label: g.label, node: g.node, pageCount: g.pageCount }))}
         classicHref={`/s/${subAccountId}/pages/${page.id}?builder=classic`}
       />
     );

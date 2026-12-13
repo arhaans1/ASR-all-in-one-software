@@ -6,6 +6,7 @@ import {
   blankSection,
   changePageTree,
   createAgency,
+  createGlobalNode,
   createGlobalSection,
   createPage,
   createSubAccount,
@@ -15,6 +16,7 @@ import {
   getPage,
   getPageTree,
   getPublishedPage,
+  listGlobalNodes,
   listGlobalSections,
   listSectionTemplates,
   publishPage,
@@ -26,7 +28,8 @@ import {
   savePageTree,
   type StoredSection,
 } from "../src";
-import { createFromCatalog, findNode, insertNode, updateNodeProps } from "../src/page-tree/ops";
+import { createFromCatalog, createNode, findNode, insertNode, updateNodeProps } from "../src/page-tree/ops";
+import type { PageNode } from "../src/page-tree/types";
 
 /** docs/FUNNELS.md "Page builder": content v2 stored, published and read, as the signed-in person (RLS). */
 describe("page tree in the database", () => {
@@ -109,6 +112,61 @@ describe("page tree in the database", () => {
     const block = findNode(tb!.content.root, "cta1")!;
     expect(block.props.heading).toBe("Synced");
     expect(tb!.content.root[0]!.type).toBe("section");
+  });
+
+  it("makes the builder's own parts global and keeps their copies in step across pages", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    // Page a: a section with a headline, made a global section.
+    const a = await as((tx) => createPage(tx, scope, { title: "Na", content: emptyPage() }));
+    const { root: ra } = await as((tx) =>
+      changePageTree(tx, subAccountId, a.id, (r) => {
+        const section = createFromCatalog("section");
+        const next = insertNode([], { parentId: null, node: section }).root;
+        void r;
+        return insertNode(next, { parentId: section.children![0]!.children![0]!.id, node: { ...createFromCatalog("headline"), props: { text: "Hello" } } }).root;
+      }),
+    );
+    const sectionA = ra[0]!;
+    const headA = sectionA.children![0]!.children![0]!.children![0]!;
+    const globalId = await as((tx) => createGlobalNode(tx, scope, a.id, sectionA.id, "Header"));
+    expect(findNode((await as((tx) => getPageTree(tx, subAccountId, a.id)))!.content.root, sectionA.id)!.globalId).toBe(globalId);
+    const listed = await as((tx) => listGlobalNodes(tx, subAccountId));
+    expect(listed.map((g) => [g.name, g.type, g.pageCount])).toEqual([["Header", "section", 1]]);
+    expect((await as((tx) => listGlobalSections(tx, subAccountId))).some((g) => g.id === globalId)).toBe(false);
+    await expect(as((tx) => createGlobalNode(tx, scope, a.id, headA.id, "Inner"))).rejects.toThrow(/already part of a global section/);
+
+    // Page b gets a linked copy (its own ids), hidden on phones, and is published.
+    const b = await as((tx) => createPage(tx, scope, { title: "Nb", content: emptyPage() }));
+    const copy = { ...createNode(listed[0]!.node, { freshIds: true }), globalId, hidden: { mobile: true } };
+    await as((tx) => changePageTree(tx, subAccountId, b.id, () => [copy]));
+    await as((tx) => publishPage(tx, subAccountId, b.id));
+    const headB = copy.children![0]!.children![0]!.children![0]!.id;
+
+    // Editing the headline on page a changes page b's draft, keeping b's ids and its own visibility; b's live
+    // version changes once page a is published.
+    await as((tx) => changePageTree(tx, subAccountId, a.id, (r) => updateNodeProps(r, headA.id, { text: "Hello everyone" })));
+    const tb = (await as((tx) => getPageTree(tx, subAccountId, b.id)))!.content.root;
+    expect(findNode(tb, headB)!.props.text).toBe("Hello everyone");
+    expect(tb[0]!.id).toBe(copy.id);
+    expect(tb[0]!.hidden).toEqual({ mobile: true });
+    const liveBefore = await t.admin.select({ c: pages.publishedContent }).from(pages).where(eq(pages.id, b.id));
+    expect(JSON.stringify(liveBefore[0]!.c)).not.toContain("Hello everyone");
+    await as((tx) => publishPage(tx, subAccountId, a.id));
+    const liveAfter = await t.admin.select({ c: pages.publishedContent }).from(pages).where(eq(pages.id, b.id));
+    expect(findNode((liveAfter[0]!.c as { root: PageNode[] }).root, headB)!.props.text).toBe("Hello everyone");
+    // Page a's own visibility didn't change.
+    expect((await as((tx) => getPageTree(tx, subAccountId, a.id)))!.content.root[0]!.hidden).toBeUndefined();
+
+    // Deleting it leaves every copy as the page's own.
+    expect(await as((tx) => deleteGlobalSection(tx, subAccountId, globalId))).toBe(2);
+    for (const id of [a.id, b.id]) {
+      const [row] = await t.admin.select({ c: pages.content, l: pages.publishedContent }).from(pages).where(eq(pages.id, id));
+      expect(JSON.stringify(row!.c)).not.toContain(globalId);
+      expect(JSON.stringify(row!.l)).not.toContain(globalId);
+    }
+    expect(findNode((await as((tx) => getPageTree(tx, subAccountId, b.id)))!.content.root, headB)!.props.text).toBe("Hello everyone");
+    // Strangers can't make one.
+    await expect(as((tx) => createGlobalNode(tx, { ...scope, userId: stranger }, a.id, sectionA.id, "Nope"), stranger)).rejects.toThrow();
   });
 
   it("refuses invalid trees with a message, and strangers can't read or save", async () => {

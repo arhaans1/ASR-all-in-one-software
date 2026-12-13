@@ -11,6 +11,7 @@ export default async function LearningLayout({ children, params }: { children: R
     ...(ctx.courses ? [{ path: "/courses", label: "Courses" }] : []),
     ...(ctx.community ? [{ path: "/community", label: "Community" }] : []),
     { path: "/members", label: "Members & access" },
+    { path: "/analytics", label: "Analytics" },
     ...(ctx.manager ? [{ path: "/branding", label: "Branding" }, { path: "/domain", label: "Domain" }] : []),
     ...(ctx.manager && ctx.community ? [{ path: "/settings", label: "Settings" }] : []),
   ];

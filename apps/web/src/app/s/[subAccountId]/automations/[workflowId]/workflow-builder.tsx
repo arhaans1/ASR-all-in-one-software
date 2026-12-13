@@ -1,5 +1,6 @@
 "use client";
 
+import { LEVEL_POINTS } from "@asr/core/community-levels";
 import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, elseIfTest, emailEventSource, emailSteps, MAX_ELSE_IF, type ElseIfBranch, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL, type SendWindow, notifyRecipients, type NotifyRecipient } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, ChevronRight, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
@@ -276,6 +277,12 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             ? { type, courseId: null, moduleNumber: null }
           : type === "quiz_submitted"
             ? { type, courseId: null, result: null }
+          : type === "member_inactive"
+            ? { type, courseId: null, days: 7 }
+          : type === "lesson_watched"
+            ? { type, courseId: null, percent: 50 }
+          : type === "level_reached"
+            ? { type, level: 2 }
           : isCourseTrigger(type)
             ? { type, courseId: null }
           : type === "community_access_granted" || type === "community_access_removed"
@@ -458,6 +465,37 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 </div>
               ) : null}
               {trigger.type === "quiz_submitted" ? <p className="text-xs text-muted sm:col-span-2">Each time a student hands in a lesson quiz. Steps can use {"{{quiz.score}}"} (percent), {"{{quiz.result}}"}, {"{{quiz.lesson}}"} and {"{{quiz.course}}"}.</p> : null}
+              {trigger.type === "member_inactive" ? (
+                <>
+                  {refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any member")}
+                  <div>
+                    <Label htmlFor="trig-inactive-days" hint="1 to 365">Inactive for (days)</Label>
+                    <Input id="trig-inactive-days" type="number" min={1} max={365} className="w-28" value={trigger.days} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, days: Math.max(1, Math.min(365, Math.round(Number(e.target.value) || 1))) }); touch(); }} />
+                  </div>
+                  <p className="w-full text-xs text-muted">Runs for a member (with access to the course, or any member) who hasn&apos;t opened the member portal, finished a lesson or watched a video for that many days. Someone who never signed in counts from when they got access. Once per quiet spell: if they come back and go quiet again, it runs again. Team members and previews never count. Checked every few minutes.</p>
+                </>
+              ) : null}
+              {trigger.type === "lesson_watched" ? (
+                <>
+                  {refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course")}
+                  <div>
+                    <Label htmlFor="trig-watch-pct" hint="1 to 100">Watched at least (%)</Label>
+                    <Input id="trig-watch-pct" type="number" min={1} max={100} className="w-28" value={trigger.percent} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, percent: Math.max(1, Math.min(100, Math.round(Number(e.target.value) || 1))) }); touch(); }} />
+                  </div>
+                  <p className="w-full text-xs text-muted">Runs when a member has watched that share of a lesson&apos;s video (parts they actually played, not skipped), once per lesson. Videos on lessons from the Library, YouTube, Vimeo and the rest all count. Team members and previews never count.</p>
+                </>
+              ) : null}
+              {trigger.type === "level_reached" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-level" hint="2 to 9">Level</Label>
+                    <Select id="trig-level" value={String(trigger.level)} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, level: Number(e.target.value) }); touch(); }}>
+                      {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>Level {n} ({LEVEL_POINTS[n - 1]} points)</option>)}
+                    </Select>
+                  </div>
+                  <p className="w-full text-xs text-muted">Runs when a member&apos;s community points reach this level: a post is 2 points, a comment 1, a like on their post 1 and a finished lesson 1. Once per member. Only levels reached while the automation is on count. Checked every few minutes.</p>
+                </>
+              ) : null}
               {trigger.type === "community_access_granted" || trigger.type === "community_access_removed" ? refSelect("Community", trigger.communityId, options.communities, (v) => setTrigger({ ...trigger, communityId: v }), "Any community") : null}
               {trigger.type === "module_completed" ? (
                 <>
