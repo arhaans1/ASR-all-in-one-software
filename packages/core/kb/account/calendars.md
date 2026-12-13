@@ -232,10 +232,15 @@ Each calendar's settings page also has an **Appointments** card with the next 90
 1. Click **Book appointment** on the Calendars page (or in the Appointments card on a contact's page).
 2. Pick the **Calendar** and the **Contact**. On a round robin calendar, pick who it's **With**.
 3. Set the **Date** and **Time** (in the account's time zone) and optional notes.
-4. Untick **Send them the booking confirmation** if you don't want it sent.
-5. Click **Book**.
+4. To book a series (weekly sessions, for example), pick how often in **Repeat** (every week, 2 weeks, 4 weeks or month) and how many **Bookings in all** (2 to 12).
+5. Untick **Send them the booking confirmation** if you don't want it sent.
+6. Click **Book**.
 
 Booking hours, notice and the booking window don't apply here, and paused calendars can be booked. Paid calendars take no payment this way. A clash with another booking is still refused. Reminders, the "Appointment booked" automation, the Google / Outlook event and the meeting link work as for any booking, and the contact gets a note.
+
+### Repeat bookings
+
+Each booking in a series is at the same time of day. A booking on the 31st moves to the last day of shorter months. If any one of them clashes with another booking, nothing is booked and you're told which one clashed. The confirmation goes out once, for the first booking. Every booking still gets its own reminders, Google / Outlook event and meeting link. The "Appointment booked" automation starts once for the series. Each booking can be moved or cancelled on its own afterwards.
 
 ## How it connects
 

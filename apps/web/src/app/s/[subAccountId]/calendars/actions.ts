@@ -127,7 +127,8 @@ export async function bookAppointmentAction(subAccountId: string, _: ActionState
     const date = formText(form, "date");
     const time = formText(form, "time");
     if (!isYmd(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new UserFacingError("Pick a date and time.");
-    const { appointmentId, calendarName } = await asUser((tx) =>
+    const every = formText(form, "repeatEvery");
+    const { appointmentIds, calendarName } = await asUser((tx) =>
       bookAppointmentForContact(tx, { subAccountId, userId: ctx.userId }, {
         calendarId: formText(form, "calendarId"),
         contactId: formText(form, "contactId"),
@@ -135,12 +136,15 @@ export async function bookAppointmentAction(subAccountId: string, _: ActionState
         hostUserId: formText(form, "hostUserId") || null,
         notes: formText(form, "notes"),
         sendConfirmation: form.get("sendConfirmation") === "on",
+        repeat: every ? { every: every as never, times: Number(formText(form, "repeatTimes")) } : null,
       }),
     );
-    // Add it to the connected Google / Outlook calendar (and make the Meet or Zoom link when the calendar asks for one).
-    await withService(getDatabase(), (tx) => pushAppointment(tx, appointmentId)).catch((e) => console.error("calendar sync failed", e instanceof Error ? e.message : "error"));
+    // Add them to the connected Google / Outlook calendar (and make the Meet or Zoom link when the calendar asks for one).
+    for (const id of appointmentIds) {
+      await withService(getDatabase(), (tx) => pushAppointment(tx, id)).catch((e) => console.error("calendar sync failed", e instanceof Error ? e.message : "error"));
+    }
     revalidatePath(base(subAccountId));
     revalidatePath(`/s/${subAccountId}/contacts/${formText(form, "contactId")}`);
-    return { message: `Booked "${calendarName}".` };
+    return { message: appointmentIds.length > 1 ? `Booked "${calendarName}" ${appointmentIds.length} times.` : `Booked "${calendarName}".` };
   });
 }
