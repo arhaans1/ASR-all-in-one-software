@@ -346,6 +346,25 @@ really watched for the set time → the booking calendar with qualifying questio
   `get_vsl_watch_progress`; `list_funnels` (type `paid_vsl_call`), `publish_funnel` and `delete_funnel` work as for
   every funnel.
 
+## Videos for VSLs and webinars
+
+A paid VSL's video (the funnel's **Video link**, and a VSL watch section's own link) and an evergreen webinar's video
+take a video from the Library (MP4 or MOV, up to 50 MB, the Supabase file limit; the field's **Add from Library** button
+picks one), or a
+YouTube (unlisted) or Vimeo link. Google Drive links are refused when saved (`assertNoNewDriveVideo` in
+`drive-video.ts`, called by `instantiateFunnelTemplate`, `saveFunnelSettings`, `savePageContent` for `vsl_watch`
+sections and `updateWebinar`, so the app, MCP and imports all get the same message, `NO_DRIVE_VIDEO`): Google limits
+how often a Drive file can be streamed ("too many users have viewed or downloaded this file"), and a busy VSL or
+webinar then gets stuck for everyone.
+
+- **Videos already saved** as Drive links keep playing as before (the Drive fallback in the locked player stays) and
+  saving the same link again is allowed, so nothing breaks. They're flagged instead: a warning under the field
+  ("This Drive video still plays for now; replace it soon"), the paid VSL checklist's video item ("Replace the Google
+  Drive video") and the Funnels list's health note for live funnels.
+- **Longer videos** than 50 MB go on YouTube (unlisted) or Vimeo.
+- Course lessons and ordinary page Video sections still take Drive links (there the Drive player is an acceptable
+  fallback); see docs/COURSES.md.
+
 ## Checkout on your domain
 
 A funnel's checkout looks and lives like the rest of the funnel:

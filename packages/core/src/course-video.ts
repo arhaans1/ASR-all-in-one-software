@@ -27,6 +27,25 @@ export function driveFileId(raw: string | null | undefined): string | null {
 }
 
 /**
+ * Any Google Drive link (a file, a folder or a download link). Paid VSLs and webinars don't take these any more
+ * (docs/FUNNELS.md "Videos for VSLs and webinars"): Google throttles popular files ("too many users have viewed or
+ * downloaded this file"), so viewers get stuck. Course lessons and page videos still do.
+ */
+export function isGoogleDriveLink(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  try {
+    const host = new URL(raw.trim()).hostname.toLowerCase();
+    return host === "drive.google.com" || host === "drive.usercontent.google.com" || (host === "docs.google.com" && /^\/file\//.test(new URL(raw.trim()).pathname));
+  } catch {
+    return false;
+  }
+}
+
+/** Why a new Google Drive link is refused for a VSL or webinar video, and what to use instead. */
+export const NO_DRIVE_VIDEO =
+  "Google Drive videos aren't supported for VSLs and webinars: Google limits how often a file can be played, so viewers get stuck. Upload the video to the Library, or use a YouTube (unlisted) or Vimeo link.";
+
+/**
  * A public Drive file streamed straight from Google into the browser's own video player (no Drive frame, no
  * pop-out button, no outbound link). `confirm=t` skips Drive's "can't scan this large file for viruses" page.
  * The file must be shared as "Anyone with the link".
