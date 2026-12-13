@@ -19,7 +19,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     getSubAccountAccess: async () => ({ level: "agency_admin", modules: ["funnels"], features: {}, agency: { id: "a" }, subAccount: { id: SUB } }),
     getPage: async (_tx: unknown, _sub: string, id: string) => (id === PAGE ? { id, title: "Home", slug: "home", content: { html } } : null),
     readPageDrafts: async (_tx: unknown, _sub: string, ids: string[]) => new Map(ids.map((id) => [id, { title: "Home", slug: "home", content: { html } }])),
-    saveHtmlPage: async (_tx: unknown, sub: string, id: string, next: string) => void (saved.push([sub, id, next]), (html = next)),
+    saveHtmlPage: async (_tx: unknown, sub: string, id: string, next: string) => (saved.push([sub, id, next]), (html = next), { html: next, forms: [] }),
   };
 });
 

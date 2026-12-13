@@ -211,6 +211,16 @@ It reads as the signed-in person: without the Conversations module there is noth
 and `emailTable` in `packages/core/src/email-report.ts`. MCP: `get_email_report` (docs/MCP-TOOLS.md "Conversation
 and email reports").
 
+### Email events
+
+The same emails one at a time, for the AI connector (`get_email_events`; GHL's per-contact and per-campaign email
+stats): who each went to, when, and whether it was delivered, opened (when), clicked (when), bounced (with the reason
+from `error`, "Bounced: …") or failed. Filter by contact, broadcast (through `broadcast_recipients.message_id`) or
+automation (`messages.workflow_id`), by event, over 1–365 days, up to 500 at a time, newest first; `totals` count every
+email that matches. Same rules as the report: as the signed-in person, so without the Conversations module (or for a
+contact out of their scope) there is nothing; the client's own mailbox or SMTP server isn't tracked. Code:
+`emailEvents` in `packages/core/src/email-report.ts`.
+
 ## Custom reports
 
 Reporting → **Custom reports** (GoHighLevel's custom report builder): build a report, see it as you go, save it for

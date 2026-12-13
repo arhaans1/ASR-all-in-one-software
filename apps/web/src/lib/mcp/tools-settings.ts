@@ -54,13 +54,23 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
     return { name: a.name, primaryColor: brand.primaryColor ?? DEFAULT_BRAND_COLOR, logoUrl: brand.logoUrl, logoUrlDark: brand.logoUrlDark, emailLogo: emailLogoPreview(brand.logoUrl, brand.logoUrlDark, ctx.origin), metaBusinessId: onboarding.metaBusinessId, welcomeVideoUrl: onboarding.welcomeVideoUrl, metaInstructions: onboarding.metaInstructions, metaVideoUrl: onboarding.metaVideoUrl, url: settingsUrl(a.id) };
   };
   const settingsUrl = (agencyId: string) => `${ctx.origin}/agency/${agencyId}/settings`;
+  /** Menu links belong to the agency: pass agency_id, or any of its client accounts' sub_account_id (like every other tool). */
+  const menuArg = {
+    agency_id: z.uuid().optional().describe("Agency id; or pass sub_account_id instead"),
+    sub_account_id: z.uuid().optional().describe("Any client account of the agency (from list_workspaces); used when agency_id is left out"),
+  };
+  const menuAgency = async (agencyId: string | undefined, subAccountId: string | undefined) => {
+    const id = agencyId ?? (await ctx.account(subAccountId)).scope.agencyId;
+    await agency(id);
+    return id;
+  };
 
   tool(
     "list_menu_links",
     "The agency's custom menu links: extra links in its client accounts' sidebars (label, https link with optional {{account.id}} / {{account.name}}, opened in a new tab or inside the app, and which client accounts; null = all), in menu order.",
-    { agency_id: z.uuid() },
-    async ({ agency_id }) => {
-      await agency(agency_id);
+    { ...menuArg },
+    async ({ agency_id: agencyArg, sub_account_id }) => {
+      const agency_id = await menuAgency(agencyArg, sub_account_id);
       return { links: await ctx.as((tx) => listMenuLinks(tx, agency_id)), limit: MENU_LINK_LIMIT, url: settingsUrl(agency_id) };
     },
     { readOnly: true },
@@ -70,15 +80,15 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
     "save_menu_link",
     `Add a custom menu link to the agency's client accounts (up to ${MENU_LINK_LIMIT}), or change one (link_id; send every field again). Agency owners only. open_in: new_tab (default) or embed (inside the app; the site must allow framing). sub_account_ids: the client accounts that show it; leave out for all.`,
     {
-      agency_id: z.uuid(),
+      ...menuArg,
       link_id: z.uuid().optional(),
       label: z.string().min(1).max(40),
       url: z.string().max(2000).describe("https:// link; {{account.id}} and {{account.name}} are filled in per client account"),
       open_in: z.enum(["new_tab", "embed"]).default("new_tab"),
       sub_account_ids: z.array(z.uuid()).min(1).max(500).optional(),
     },
-    async ({ agency_id, link_id, label, url, open_in, sub_account_ids }) => {
-      await agency(agency_id);
+    async ({ agency_id: agencyArg, sub_account_id, link_id, label, url, open_in, sub_account_ids }) => {
+      const agency_id = await menuAgency(agencyArg, sub_account_id);
       const input = { label, url, openIn: open_in, subAccountIds: sub_account_ids ?? null };
       const id = await ctx.as(async (tx) => {
         if (!link_id) return createMenuLink(tx, agency_id, input);
@@ -92,9 +102,9 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "move_menu_link",
     "Move a custom menu link up or down the menu. Agency owners only.",
-    { agency_id: z.uuid(), link_id: z.uuid(), direction: z.enum(["up", "down"]) },
-    async ({ agency_id, link_id, direction }) => {
-      await agency(agency_id);
+    { ...menuArg, link_id: z.uuid(), direction: z.enum(["up", "down"]) },
+    async ({ agency_id: agencyArg, sub_account_id, link_id, direction }) => {
+      const agency_id = await menuAgency(agencyArg, sub_account_id);
       await ctx.as((tx) => moveMenuLink(tx, agency_id, link_id, direction));
       return { ok: true };
     },
@@ -103,9 +113,9 @@ export function settingsTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "delete_menu_link",
     "Remove a custom menu link from every client account. Agency owners only. Ask the user first.",
-    { agency_id: z.uuid(), link_id: z.uuid() },
-    async ({ agency_id, link_id }) => {
-      await agency(agency_id);
+    { ...menuArg, link_id: z.uuid() },
+    async ({ agency_id: agencyArg, sub_account_id, link_id }) => {
+      const agency_id = await menuAgency(agencyArg, sub_account_id);
       await ctx.as((tx) => deleteMenuLink(tx, agency_id, link_id));
       return { ok: true };
     },

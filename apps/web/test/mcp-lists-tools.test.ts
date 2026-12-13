@@ -41,6 +41,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     tagUses: async () => [{ kind: "automation", id: "w", name: "Welcome" }],
     renameTag: async (_tx: unknown, sub: string, from: string, to: string) => (calls.push(["renameTag", sub, from, to]), { contacts: 3, uses: 1 }),
     deleteTag: async (_tx: unknown, sub: string, tag: string) => (calls.push(["deleteTag", sub, tag]), 3),
+    createTag: async (_tx: unknown, scope: { subAccountId: string; userId: string }, name: string) => (calls.push(["createTag", scope.subAccountId, scope.userId, name]), { tag: name, created: true }),
     saveChatWidget: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["saveChat", real.chatWidgetInput.parse(input)]), CHAT),
   };
 });
@@ -167,6 +168,14 @@ describe("MCP tag tools", () => {
     expect(calls).toEqual([["renameTag", SUB, "vip", "VIP"], ["deleteTag", SUB, "old"]]);
     await expect(setup("user")("rename_tag")({ from: "a", to: "b" })).rejects.toThrow(/Only admins/);
     await expect(setup("user")("delete_tag")({ tag: "a" })).rejects.toThrow(/Only admins/);
+  });
+
+  it("create_tag adds a tag for anyone with Contacts; update_tag renames it for admins only", async () => {
+    expect(await setup("user")("create_tag")({ name: "Webinar 2027" })).toEqual({ tag: "Webinar 2027", created: true });
+    expect(await setup()("update_tag")({ tag: "Webinar 2027", name: "Webinar Jan" })).toEqual({ contacts: 3, uses: 1 });
+    expect(calls).toEqual([["createTag", SUB, "u", "Webinar 2027"], ["renameTag", SUB, "Webinar 2027", "Webinar Jan"]]);
+    await expect(setup("user")("update_tag")({ tag: "a", name: "b" })).rejects.toThrow(/Only admins/);
+    await expect(setup("admin", ["automations"])("create_tag")({ name: "x" })).rejects.toThrow(/Contacts isn't turned on/);
   });
 });
 

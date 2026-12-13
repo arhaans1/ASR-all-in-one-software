@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalSections, productChoices, siteFormPath, visibleModules, watchPageBookDelay, type BrandKit, type GlobalSection } from "@asr/core";
+import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalSections, listSectionTemplates, productChoices, siteFormPath, visibleModules, watchPageBookDelay, type BrandKit, type GlobalSection } from "@asr/core";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
@@ -16,11 +16,16 @@ import { PageBuilder } from "./builder/builder";
  * The page builder (docs/FUNNELS.md "Page builder") or the classic section editor. `?builder=new` / `?builder=classic`
  * choose for one visit; otherwise PAGE_BUILDER decides: "all", "off", or a comma-separated list of client account ids.
  */
+/**
+ * Which editor opens (docs/FUNNELS.md "The builder (editor)"): the builder, unless `?builder=classic`, or `PAGE_BUILDER`
+ * is "off" (everyone gets the classic editor) or lists client account ids (only those get the builder).
+ */
 function builderChosen(subAccountId: string, choice: string | string[] | undefined): boolean {
   if (choice === "classic") return false;
   if (choice === "new") return true;
   const flag = (process.env.PAGE_BUILDER ?? "").trim();
-  if (flag === "all") return true;
+  if (!flag || flag === "all") return true;
+  if (flag === "off") return false;
   return flag.split(",").map((s) => s.trim()).includes(subAccountId);
 }
 
@@ -50,8 +55,9 @@ export default async function EditPage({ params, searchParams }: { params: Promi
           productList: await productChoices(tx, subAccountId),
           kit: (await getAccountBrandKit(tx, subAccountId)) as BrandKit | null,
           globals: await listGlobalSections(tx, subAccountId),
+          templates: builder ? await listSectionTemplates(tx, subAccountId) : [],
         }))
-      : Promise.resolve({ formList: [], calendarList: [], productList: [] as { id: string; name: string }[], kit: null as BrandKit | null, globals: [] as GlobalSection[] }),
+      : Promise.resolve({ formList: [], calendarList: [], productList: [] as { id: string; name: string }[], kit: null as BrandKit | null, globals: [] as GlobalSection[], templates: [] }),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
@@ -124,6 +130,7 @@ export default async function EditPage({ params, searchParams }: { params: Promi
         brandColors={choices.kit?.colors ?? []}
         bookDelay={bookDelay}
         globals={choices.globals.map((g) => ({ id: g.id, name: g.name, label: g.label, section: g.section, pageCount: g.pageCount }))}
+        templates={choices.templates.map((t) => ({ id: t.id, name: t.name, label: t.label, node: t.node }))}
         classicHref={`/s/${subAccountId}/pages/${page.id}?builder=classic`}
       />
     );

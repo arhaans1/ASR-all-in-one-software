@@ -1,6 +1,6 @@
 {
-  "id": "b04e853a-70c0-4338-8109-1e874699533d",
-  "prevId": "9f3363b2-9538-4606-ac62-6f700eca87a2",
+  "id": "522be642-2b27-449d-a62b-75945925ca0d",
+  "prevId": "4cd35444-344c-48f4-984f-903de50b937d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2269,6 +2269,120 @@
         "contact_smart_lists_name_check": {
           "name": "contact_smart_lists_name_check",
           "value": "length(btrim(\"contact_smart_lists\".\"name\")) between 1 and 80"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.contact_tags": {
+      "name": "contact_tags",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "contact_tags_name_key": {
+          "name": "contact_tags_name_key",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "contact_tags_created_by_profiles_id_fk": {
+          "name": "contact_tags_created_by_profiles_id_fk",
+          "tableFrom": "contact_tags",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "contact_tags_sub_account_fk": {
+          "name": "contact_tags_sub_account_fk",
+          "tableFrom": "contact_tags",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "contact_tags_name_check": {
+          "name": "contact_tags_name_check",
+          "value": "length(btrim(\"contact_tags\".\"name\")) between 1 and 50"
         }
       },
       "isRLSEnabled": false
@@ -6185,6 +6299,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'global'"
+        },
         "section": {
           "name": "section",
           "type": "jsonb",
@@ -6272,6 +6393,10 @@
         "global_sections_name_check": {
           "name": "global_sections_name_check",
           "value": "char_length(btrim(\"global_sections\".\"name\")) between 1 and 80"
+        },
+        "global_sections_kind_check": {
+          "name": "global_sections_kind_check",
+          "value": "\"global_sections\".\"kind\" in ('global', 'template')"
         },
         "global_sections_section_check": {
           "name": "global_sections_section_check",

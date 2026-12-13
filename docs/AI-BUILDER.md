@@ -42,8 +42,8 @@ chat on the left, a live preview of every step or page on the right, version his
   and one from Claude Code or ChatGPT make the same records the same way. They run as the signed-in person with their
   verified claims (row-level security, "log in as" included) and only in the build's own client account
   (`sub_account_id` is filled in; the model can't choose another). Arguments are checked with the tools' own schemas.
-  Two tools are the builder's own: `get_page_html` (the outline and HTML of a custom page, or each place a text occurs)
-  and `edit_page_html` (exact find / replace edits, all or none), so a re-prompt changes only what it should. Before a
+  `get_page_html` (the outline and HTML of a custom page, or each place a text occurs) and `edit_page_html` (exact
+  find / replace edits, all or none) let a re-prompt change only what it should; outside AIs use the same two. Before a
   tool first changes a page, its draft is kept as the version's `before`; pages, forms, calendars, products and funnels
   it creates are recorded as the version's `assets`.
   Forms in the HTML (`<form data-asr-form="auto">`) are created or updated from their inputs when the page is saved

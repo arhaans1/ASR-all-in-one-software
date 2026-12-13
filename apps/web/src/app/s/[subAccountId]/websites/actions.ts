@@ -1,0 +1,231 @@
+"use server";
+
+import {
+  addPagesToWebsite,
+  createFolder,
+  createWebsite,
+  createWebsitePage,
+  deleteFolder,
+  deletePage,
+  deleteWebsite,
+  duplicatePage,
+  moveToFolder,
+  publishPage,
+  publishWebsite,
+  removePageFromWebsite,
+  renameFolder,
+  savePageQuickSettings,
+  setPageFolder,
+  setPageInMenu,
+  unpublishWebsite,
+  updateWebsite,
+  UserFacingError,
+  type FolderKind,
+  type updateWebsiteInput,
+} from "@asr/core";
+import { revalidatePath } from "next/cache";
+import type { z } from "zod";
+import { runDataAction, type DataResult } from "@/lib/actions";
+import { purgeAccountPages } from "@/lib/public-cache";
+import { asUser, requireModule } from "@/lib/session";
+
+/**
+ * Websites (docs/FUNNELS.md "Websites"). Anyone who can edit pages (`funnels.edit`, checked by row-level security)
+ * changes websites, their menus and their pages; everyone with Pages & websites sees them.
+ */
+const base = (subAccountId: string) => `/s/${subAccountId}/websites`;
+
+async function scopeFor(subAccountId: string) {
+  const ctx = await requireModule(subAccountId, "funnels");
+  return { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+}
+
+function refresh(subAccountId: string, websiteId?: string) {
+  revalidatePath(base(subAccountId));
+  if (websiteId) revalidatePath(`${base(subAccountId)}/${websiteId}`);
+}
+
+export async function createWebsiteAction(subAccountId: string, input: { name: string; domainId?: string | null; folderId?: string | null }): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const id = await asUser((tx) => createWebsite(tx, scope, input));
+    refresh(subAccountId);
+    return id;
+  });
+}
+
+export async function updateWebsiteAction(subAccountId: string, websiteId: string, input: z.input<typeof updateWebsiteInput>): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => updateWebsite(tx, subAccountId, websiteId, input));
+    // The domain and home page are live at once (the domain's root opens the home page).
+    if (input.domainId !== undefined || input.homePageId !== undefined) purgeAccountPages(subAccountId);
+    refresh(subAccountId, websiteId);
+    return null;
+  });
+}
+
+export async function publishWebsiteAction(subAccountId: string, websiteId: string, pages = true): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const r = await asUser((tx) => publishWebsite(tx, subAccountId, websiteId, { pages }));
+    // Every page of the site shows the menu and footer, so all of them change.
+    purgeAccountPages(subAccountId);
+    refresh(subAccountId, websiteId);
+    return r.published;
+  });
+}
+
+export async function unpublishWebsiteAction(subAccountId: string, websiteId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => unpublishWebsite(tx, subAccountId, websiteId));
+    purgeAccountPages(subAccountId);
+    refresh(subAccountId, websiteId);
+    return null;
+  });
+}
+
+export async function deleteWebsiteAction(subAccountId: string, websiteId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => deleteWebsite(tx, subAccountId, websiteId));
+    purgeAccountPages(subAccountId);
+    refresh(subAccountId);
+    return null;
+  });
+}
+
+// Folders (website folders on the list; page folders inside a website).
+
+export async function createSiteFolderAction(subAccountId: string, kind: FolderKind, name: string, websiteId?: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const id = await asUser((tx) => createFolder(tx, scope, { kind, name, websiteId: websiteId ?? null }));
+    refresh(subAccountId, websiteId);
+    return id;
+  });
+}
+
+export async function renameSiteFolderAction(subAccountId: string, kind: FolderKind, folderId: string, name: string, websiteId?: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => renameFolder(tx, subAccountId, folderId, name));
+    refresh(subAccountId, websiteId);
+    return null;
+  });
+}
+
+export async function deleteSiteFolderAction(subAccountId: string, kind: FolderKind, folderId: string, websiteId?: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => deleteFolder(tx, subAccountId, folderId));
+    refresh(subAccountId, websiteId);
+    return null;
+  });
+}
+
+export async function moveWebsitesToFolderAction(subAccountId: string, ids: string[], folderId: string | null): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const n = await asUser((tx) => moveToFolder(tx, subAccountId, "website", ids, folderId));
+    refresh(subAccountId);
+    return n;
+  });
+}
+
+// Pages of a website.
+
+export async function addWebsitePageAction(
+  subAccountId: string,
+  websiteId: string,
+  input: { title: string; slug?: string; folderId?: string | null; inMenu?: boolean; menuParentId?: string | null },
+): Promise<DataResult<{ id: string; slug: string }>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const page = await asUser((tx) => createWebsitePage(tx, scope, websiteId, input));
+    refresh(subAccountId, websiteId);
+    return page;
+  });
+}
+
+export async function addExistingPagesAction(subAccountId: string, websiteId: string, pageIds: string[], opts: { folderId?: string | null; inMenu?: boolean }): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const ids = await asUser((tx) => addPagesToWebsite(tx, subAccountId, websiteId, pageIds, opts));
+    purgeAccountPages(subAccountId);
+    refresh(subAccountId, websiteId);
+    return ids.length;
+  });
+}
+
+export async function setPageInMenuAction(subAccountId: string, websiteId: string, pageId: string, on: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => setPageInMenu(tx, subAccountId, websiteId, pageId, on));
+    refresh(subAccountId, websiteId);
+    return null;
+  });
+}
+
+export async function setPageFolderAction(subAccountId: string, websiteId: string, pageId: string, folderId: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => setPageFolder(tx, subAccountId, pageId, folderId));
+    refresh(subAccountId, websiteId);
+    return null;
+  });
+}
+
+export async function removeWebsitePageAction(subAccountId: string, websiteId: string, pageId: string, alsoDelete: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser(async (tx) => {
+      await removePageFromWebsite(tx, subAccountId, websiteId, pageId);
+      if (alsoDelete) await deletePage(tx, subAccountId, pageId);
+    });
+    purgeAccountPages(subAccountId);
+    refresh(subAccountId, websiteId);
+    return null;
+  });
+}
+
+export async function duplicateWebsitePageAction(subAccountId: string, websiteId: string, pageId: string, folderId: string | null): Promise<DataResult<{ id: string; slug: string }>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const copy = await asUser(async (tx) => {
+      const c = await duplicatePage(tx, scope, pageId);
+      await addPagesToWebsite(tx, subAccountId, websiteId, [c.id], { folderId, inMenu: false });
+      return c;
+    });
+    refresh(subAccountId, websiteId);
+    return copy;
+  });
+}
+
+export async function publishWebsitePageAction(subAccountId: string, websiteId: string, pageId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => publishPage(tx, subAccountId, pageId));
+    purgeAccountPages(subAccountId);
+    refresh(subAccountId, websiteId);
+    return null;
+  });
+}
+
+/** The pencil (address only) and the gear (quick settings) on a website's page rows. */
+export async function savePageSettingsAction(
+  subAccountId: string,
+  websiteId: string,
+  pageId: string,
+  input: { title?: string; slug?: string; seoTitle?: string; seoDescription?: string; seoImage?: string | null; noindex?: boolean; headCode?: string; bodyCode?: string },
+): Promise<DataResult<{ changed: string[]; previousSlug: string | null }>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    if (input.title !== undefined && !input.title.trim()) throw new UserFacingError("Give the page a name.");
+    const r = await asUser((tx) => savePageQuickSettings(tx, subAccountId, pageId, input));
+    if (r.changed.includes("address") || r.changed.includes("name")) purgeAccountPages(subAccountId);
+    refresh(subAccountId, websiteId);
+    return r;
+  });
+}
