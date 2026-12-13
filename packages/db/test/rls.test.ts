@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withAnon, withService, withUser } from "../src/client";
 import {
@@ -120,7 +120,8 @@ describe("agency isolation", () => {
     const subs = await as(ids.ownerA, (tx) => tx.select({ id: subAccounts.id }).from(subAccounts));
     expect(subs.map((r) => r.id).sort()).toEqual([ids.subA1, ids.subA2].sort());
 
-    const names = await as(ids.ownerA, (tx) => tx.select({ n: contacts.firstName }).from(contacts));
+    // Team members' own portal contacts (docs/COURSES.md "Team in the portal") aren't part of this.
+    const names = await as(ids.ownerA, (tx) => tx.select({ n: contacts.firstName }).from(contacts).where(isNull(contacts.teamUserId)));
     expect(names.map((r) => r.n).sort()).toEqual(["Asha", "Ravi"]);
   });
 
@@ -163,7 +164,7 @@ describe("sub-account users", () => {
   it("see only their own sub-account", async () => {
     const subs = await as(ids.clientUser, (tx) => tx.select({ id: subAccounts.id }).from(subAccounts));
     expect(subs.map((r) => r.id)).toEqual([ids.subA1]);
-    const names = await as(ids.clientUser, (tx) => tx.select({ n: contacts.firstName }).from(contacts));
+    const names = await as(ids.clientUser, (tx) => tx.select({ n: contacts.firstName }).from(contacts).where(isNull(contacts.teamUserId)));
     expect(names.map((r) => r.n)).toEqual(["Asha"]);
   });
 
@@ -1991,7 +1992,7 @@ describe("community", () => {
     // The admin approves: a member of the group.
     const [ok] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(approve));
     expect(ok!.id).toBe(who!.id);
-    const [m] = await t.admin.select().from(communityMembers).where(eq(communityMembers.communityId, grp!.id));
+    const [m] = await t.admin.select().from(communityMembers).where(and(eq(communityMembers.communityId, grp!.id), eq(communityMembers.contactId, who!.id)));
     expect(m).toMatchObject({ contactId: who!.id, status: "active", source: "join" });
     const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_join_requests'`);
     expect(audit!.n).toBe(2);

@@ -1,4 +1,5 @@
-import { subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
+import { contacts, subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
+import { eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -6,13 +7,13 @@ import {
   connectEmailChannel,
   createAgency,
   createBroadcast,
-  createContact,
   createSubAccount,
   emailDesignSchema,
   parseTestAddresses,
   saveBroadcast,
   saveEmailSettings,
   sendBroadcastTest,
+  updateContact,
   type MailMessage,
   type TransportFactory,
 } from "../src";
@@ -70,8 +71,10 @@ describe("broadcast test emails", () => {
     expect(mails.at(-1)).toMatchObject({ to: "owner@example.com", subject: "[Test] Diwali smiles, friend!", from: '"Smile" <hi@smile.in>' });
     expect(mails.at(-1)!.text).toContain("Hi there, 20% off at Smile Dental.");
 
-    // A team member who is also a contact: their own fields; both team members get it.
-    await as(owner, (tx) => createContact(tx, { agencyId, subAccountId, userId: owner }, { firstName: "Sam", email: "sam@example.com" }));
+    // A team member who is also a contact (their own portal profile, docs/COURSES.md "Team in the portal"): their own
+    // fields; both team members get it.
+    const [samContact] = await as(owner, (tx) => tx.select({ id: contacts.id }).from(contacts).where(eq(contacts.email, "sam@example.com")));
+    await as(owner, (tx) => updateContact(tx, subAccountId, samContact!.id, { firstName: "Sam", email: "sam@example.com" }));
     const before = mails.length;
     expect(await test(owner, id, "SAM@example.com, owner@example.com")).toEqual({ sent: ["sam@example.com", "owner@example.com"] });
     expect(mails.slice(before).map((m) => [m.to, m.subject])).toEqual([

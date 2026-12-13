@@ -1,5 +1,5 @@
 import { communities, communityChannels, communityComments, communityJoinRequests, communityMembers, communityPollVotes, communityPosts, contacts, courses, products, profiles, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { assertSendingReady } from "./broadcasts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
@@ -28,7 +28,7 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
       kind: communities.kind,
       courseId: communities.courseId,
       courseTitle: sql<string | null>`(select title from ${courses} co where co.id = communities.course_id)`,
-      members: sql<number>`(select count(*)::int from ${communityMembers} m where m.community_id = communities.id and m.status = 'active')`,
+      members: sql<number>`(select count(*)::int from ${communityMembers} m where m.community_id = communities.id and m.status = 'active' and m.source <> 'team')`,
       posts: sql<number>`(select count(*)::int from ${communityPosts} p where p.community_id = communities.id)`,
     })
     .from(communities)
@@ -319,7 +319,8 @@ export async function listMembers(tx: UserTx, communityId: string) {
     })
     .from(communityMembers)
     .innerJoin(contacts, eq(contacts.id, communityMembers.contactId))
-    .where(eq(communityMembers.communityId, communityId))
+    // The team's own access (docs/COURSES.md "Team in the portal") isn't a member.
+    .where(and(eq(communityMembers.communityId, communityId), ne(communityMembers.source, "team")))
     .orderBy(desc(communityMembers.joinedAt))
     .limit(1000);
 }
@@ -334,7 +335,11 @@ export async function addMemberByEmail(tx: UserTx, scope: Scope, communityId: st
   await tx
     .insert(communityMembers)
     .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId, contactId: contact!.id })
-    .onConflictDoUpdate({ target: [communityMembers.communityId, communityMembers.contactId], set: { status: "active" } });
+    .onConflictDoUpdate({
+      target: [communityMembers.communityId, communityMembers.contactId],
+      // Added by the team: it stays if the person leaves the team.
+      set: { status: "active", source: sql`case when "community_members"."source" = 'team' then 'manual' else "community_members"."source" end` },
+    });
   return contact!.id;
 }
 

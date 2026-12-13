@@ -47,6 +47,45 @@ pages are never linked.
   and lays it over `student_home`'s agency branding. An unknown account's portal is a 404.
 - MCP: `get_brand_kit` returns `businessName`, `privacyUrl` / `termsUrl`; `update_brand_kit` takes `business_name`, `privacy_url` / `terms_url`.
 
+## Team in the portal
+
+Everyone on the team with **Courses** or **Community** in a client account (`courses.view` or `community.view`) has their
+own identity in that account's member portal: a contact linked to them (`contacts.team_user_id`, 0925/0926), tagged
+**Team**, with every course (drafts too) and the main community and every group. **Open member portal** on the Courses
+and Community pages opens the portal in a new tab, signed in as them. It isn't a preview: what they post, like or
+complete is saved, as them.
+
+- Linked automatically: a client-account member when their membership, role or permissions change (and, once, for
+  everyone already on the team when 0926 was applied); an agency-wide person the first time they press **Open member
+  portal** (`app.team_portal_contact`). The contact with their email is used if there is one (it keeps its tags and
+  history), else a new one is made (source `team`). One person, one portal contact per account (unique index).
+- Their access has source `team` (enrollments and community memberships). It's given again for every new course and
+  group (triggers on `courses` and `communities`). Losing Courses and Community there (or leaving the account) unlinks
+  the contact, takes off the **Team** tag and ends only the `team` access: a course they bought, were given by an
+  automation or added to by hand stays. Buying or being given a course they had as the team makes it theirs (`grant_course`
+  and the team's Add student / Add member turn `team` into that source).
+- Not members: team access never starts automations (`contact_created` for a new team contact, the **Team** tag, course
+  and community access, course opened, lessons and modules completed, quizzes, portal sign-in), isn't counted on the
+  Students and Members tabs, course and community counts or Progress, and stays off the leaderboard and announcement
+  emails and out of the portal's member directory unless they also have access of their own (`app.portal_members`,
+  `app.has_member_access`).
+- A contact made only for the team (source `team`, still linked) doesn't count against the plan's contact limit
+  (`app.agency_usage`) and isn't sent broadcasts (`app.start_broadcast`). It shows in Contacts with the **Team** tag. A
+  contact that was already there and was linked by email keeps counting and receiving as before.
+- Only `app.team_portal_sync` links a contact to a person (a trigger refuses anything else, `contacts_team_guard`); the
+  internal helpers (`app.user_can`, `app.team_portal_sync`) aren't callable from the app. The portal session is the
+  same signed student session as an emailed link (`/s/<account>/open-portal` sets it after `app.team_portal_contact`
+  passed for the signed-in person) and ends any preview in that browser.
+- The same login: opening the portal's address while signed in to the app (with Courses or Community there) signs them
+  straight in as their Team contact (`teamPortalLogin` in `apps/web/src/lib/team-portal.ts` reads the app session, never
+  redirecting, and sends them through `/s/<account>/open-portal`). After **Sign out** in the portal
+  (`?signedout=1`) the sign-in page shows **Continue as <email>** instead. No second password or sign-up. On a client's
+  own domain the app's session isn't sent, so there it's the button on the Courses or Community page, or the email link.
+- Never the other way: signing in to the portal (email link or Google) or being given a course or group never creates
+  an app user, a membership or a team link. Only a staff membership with Courses or Community links a contact.
+- Code: `openTeamPortal` (`packages/core/src/team-portal.ts`), `apps/web/src/app/s/[subAccountId]/open-portal/route.ts`,
+  `OpenPortalButton`; tests in `packages/db/test/team-portal.test.ts`.
+
 ## Preview as member
 
 **Preview** on a student's row (course → Students) or a member's row (community → Members) opens the portal as that

@@ -3,9 +3,10 @@ import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Users } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { portalTx, portalViewer } from "@/lib/learn";
+import { teamPortalLogin } from "@/lib/team-portal";
 import { Feed } from "./_ui/feed";
 import { brandFor, portalFor } from "./_ui/load";
 import { brandColor, LegalLinks, PaidBanner, PortalShell } from "./_ui/shell";
@@ -30,7 +31,7 @@ const GOOGLE_MESSAGES: Record<string, string> = {
   off: "Google sign-in isn't available right now. Use the email link below.",
 };
 
-export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string }> }) {
+export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; signedout?: string }> }) {
   const { subAccountId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
   const viewer = await portalViewer(subAccountId);
@@ -40,6 +41,10 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   if (!portal) {
     const brand = await brandFor(subAccountId);
     if (!brand) notFound();
+    // Someone on the team uses their own app login here (docs/COURSES.md "Team in the portal"): straight in, unless
+    // they just signed out of the portal, when it's a button.
+    const team = await teamPortalLogin(subAccountId);
+    if (team && !sp.signedout) redirect(`/s/${subAccountId}/open-portal`);
     const color = brandColor({ branding: { primaryColor: brand.primaryColor ?? undefined } });
     return (
       <main className="flex min-h-screen flex-col items-center justify-center bg-[#f6f6f8] px-4 py-10 text-[#0b0b10]" style={{ "--brand": color } as CSSProperties}>
@@ -61,6 +66,11 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             <p role="alert" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
               {sp.google === "noaccess" ? `${sp.email && /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(sp.email) ? sp.email : "That Google account"} ${GOOGLE_MESSAGES.noaccess}` : GOOGLE_MESSAGES[sp.google]}
             </p>
+          ) : null}
+          {team ? (
+            <a href={`/s/${subAccountId}/open-portal`} data-testid="team-portal-continue" className="mt-5 flex h-11 w-full items-center justify-center rounded-xl text-[15px] font-medium text-white" style={{ backgroundColor: color }}>
+              Continue as {team.email ?? "team member"}
+            </a>
           ) : null}
           <a href={`/learn/${subAccountId}/google`} className="mt-5 flex h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#dadce0] bg-white text-[15px] font-medium text-[#3c4043] hover:bg-[#f8f9fa]">
             <svg viewBox="0 0 48 48" className="size-[18px]" aria-hidden="true">

@@ -66,7 +66,8 @@ afterAll(async () => {
 
 describe("data scope", () => {
   it("a member with 'assigned' sees only their own contacts, conversations and messages", async () => {
-    const names = async (who: string) => (await as(who, (tx) => tx.select({ n: contacts.firstName }).from(contacts))).map((r) => r.n).sort();
+    // Leaving out the team's own portal profiles (docs/COURSES.md "Team in the portal").
+    const names = async (who: string) => (await as(who, (tx) => tx.select({ n: contacts.firstName }).from(contacts).where(isNull(contacts.teamUserId)))).map((r) => r.n).sort();
     expect(await names(u.member)).toEqual(["Mine", "Theirs"]); // scope "all" by default
     await t.admin.update(memberships).set({ dataScope: "assigned" }).where(eq(memberships.id, (await membershipOf(u.member, subA)).id));
     expect(await names(u.member)).toEqual(["Mine"]);

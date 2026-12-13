@@ -93,6 +93,12 @@ export const contacts = pgTable(
     /** Lead score (docs/CONTACTS.md "Lead score"): points added or taken by automations or the team; can go below 0. */
     leadScore: integer("lead_score").notNull().default(0),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /**
+     * Someone on the team (docs/COURSES.md "Team in the portal"): their own member-portal identity in this account, with
+     * every course and the community. Set only by `app.team_portal_sync` (a trigger refuses anything else); null again
+     * when they lose Courses and Community here. Their access never starts automations or counts as a member.
+     */
+    teamUserId: uuid("team_user_id").references(() => profiles.id, { onDelete: "set null" }),
     /** Set when the contact unsubscribes from marketing email (broadcasts and automation emails skip them). */
     unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
     /** Email deliverability: "bounced" (hard bounce) or "complained" (marked as spam) stop all email to them. */
@@ -125,6 +131,8 @@ export const contacts = pgTable(
     check("contacts_wa_group_check", sql`${t.waGroupJid} is null or (${t.waGroupJid} ~ '^[0-9]+(-[0-9]+)?@g\\.us$' and ${t.phone} is null and ${t.email} is null)`),
     check("contacts_wa_group_channel_check", sql`${t.waGroupChannelId} is null or ${t.waGroupJid} is not null`),
     uniqueIndex("contacts_wa_group_key").on(t.subAccountId, t.waGroupJid).where(sql`${t.waGroupJid} is not null`),
+    uniqueIndex("contacts_team_user_key").on(t.subAccountId, t.teamUserId).where(sql`${t.teamUserId} is not null`),
+    index("contacts_team_user_idx").on(t.teamUserId).where(sql`${t.teamUserId} is not null`),
     check("contacts_dnd_channels_check", sql`${t.dndChannels} <@ array['email', 'whatsapp']::text[]`),
     index("contacts_sub_account_created_idx").on(t.subAccountId, t.createdAt.desc()),
     index("contacts_search_idx").using("gin", t.search),
