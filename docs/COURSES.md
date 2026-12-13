@@ -391,7 +391,7 @@ person: Courses module). MCP: `get_course_progress` (with quiz results; docs/MCP
 
 ## Unlock at a level
 
-GHL / Skool-style gamification: course **Settings → Unlock at a community level** (Off, or level 2 to 9). Members of
+GHL / Skool-style gamification: course **Settings → Who gets this course → At a community level** (Off, or level 2 to 9). Members of
 the portal whose all-time community level (docs/COMMUNITY.md "Points and levels": posts, comments, likes on their
 posts and finished lessons) has reached it open the course themselves, free:
 
@@ -763,18 +763,44 @@ never edited.
 - The AI connector lists, answers and removes comments: `list_lesson_comments`, `reply_lesson_comment`,
   `delete_lesson_comment` (docs/MCP-TOOLS.md "Lesson comments").
 
+## Who gets a course
+
+Course → Settings starts with **Who gets this course**: every way members get it, in one place (Courses & Community
+Phase 6e). A line at the top sums it up ("Members get it: Cohort A: everyone in it, 7 days after joining · at
+community level 3 · buy now"), or says **Private: only people you add, buyers through a link and automations get it**.
+
+- **Everyone in a group**: the groups that give it (below), each **straight away**, **days after joining** (1-365, from
+  when the member joined that group) or **on a date** (midnight in the account's time zone), or **Unlocks at a level**
+  or **Buy now (shows the price)** in that group.
+- **At a community level**: the course's own unlock level ("Unlock at a level" below), saved with **Save level**.
+- **Buy now**: the active products that sell the course, with their buy page; without one, a link to create a product.
+- **Private**: **Make private** (with a confirmation) stops every group and the level from giving, showing or unlocking
+  it (`makeCoursePrivate`, as the person; it checks afterwards that RLS let every row go). People who got it only
+  through a group lose it; everyone else keeps it.
+- People the team adds on the Students tab, buyers through a payment link, subscriptions and automations always get it.
+
+Scheduled group access: `community_course_access.after_days` / `opens_on` (migration 0996, `included` only, checked).
+`app.group_course_opens_at` works out when it opens for a member; joining the group or setting the rule gives it to
+members it has already opened for, and the jobs tick's `app.run_group_course_schedule` (`runGroupCourseSchedule`) gives
+it to the rest as their day comes: members who reached it in the last 7 days and don't have the course, never back to
+someone the team took it from after it opened. Another group counts for "keep it when leaving a group" only once it
+has opened for the member. Members who already have it keep it when the opening moves later. The portal's group page
+shows "Opens in N days" / "Opens on 3 Feb" (`opens_at` in `app.student_group_courses`). Migration 0997 (additive).
+MCP: `set_group_course` takes `mode` `after_days` with `after_days`, or `on_date` with `opens_on`; `make_course_private`.
+
 ## Courses in a group
 
 A group can give courses to its members. On the group's page (Courses & Community → Community → the group →
-**Courses in this group**), or from the course's Settings tab (**Groups that give this course**), pick how each course
-comes with the group:
+**Courses in this group**), or from the course's **Who gets this course** card, pick how each course comes with the
+group:
 
-- **Everyone in the group gets it**: every active member of the group is enrolled while they are in the group, with
-  source `group`. Leaving or being removed from the group takes away only that access: a course they bought, were added
-  to by the team, got from an automation, a bundle or another group that gives it stays.
+- **Everyone in the group** (straight away, days after joining, or on a date; "Who gets a course" above): every active
+  member of the group is enrolled while they are in the group, with source `group`. Leaving or being removed from the
+  group takes away only that access: a course they bought, were added to by the team, got from an automation, a bundle
+  or another group that gives it stays.
 - **Unlocks at level N** (2 to 9): members of the group get it when they reach that community level (the same unlock as
   a course's own "Unlock at a community level").
-- **Paid (shows the price)**: the course shows in the group with its price, and members buy it as usual.
+- **Buy now (shows the price)**: the course shows in the group with its price, and members buy it as usual.
 
 The group's own course (the one the group was made for) can't be added. Members see the courses on the group's page in
 the portal under **Courses in this group**: "Open" when they have it, "Unlocks at level N", or the price. Team members

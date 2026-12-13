@@ -22,11 +22,17 @@ test("unlock at a level: the course shows points to go, then an Unlock button th
   const vipId = /courses\/([0-9a-f-]{36})/.exec(page.url())![1]!;
   await page.getByRole("main").getByRole("link", { name: "Settings" }).click();
   await page.getByLabel("Visibility").selectOption("published");
-  await page.getByLabel("Unlock at a community level").selectOption("2");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Course saved.")).toBeVisible();
+  // The level is in "Who gets this course", with every other way in.
+  const access = page.getByTestId("course-access");
+  await expect(access.getByTestId("course-access-summary")).toContainText("Private: only people you add");
+  await access.getByLabel("Unlock at a community level").selectOption("2");
+  await access.getByRole("button", { name: "Save level" }).click();
+  await expect(page.getByText("Saved. Members open the course themselves at level 2.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Unlock at a community level")).toHaveValue("2");
+  await expect(page.getByTestId("course-access-summary")).toContainText("at community level 2");
 
   const student = await browser.newPage();
   await studentSignIn(student, subAccountId, email);

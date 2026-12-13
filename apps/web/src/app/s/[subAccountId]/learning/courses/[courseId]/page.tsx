@@ -1,4 +1,4 @@
-import { ASSIGNMENT_STATUS_LABELS, canManage, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl } from "@asr/core";
+import { ASSIGNMENT_STATUS_LABELS, canManage, courseProducts, groupCourseRuleText, formatMoney, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl } from "@asr/core";
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -12,7 +12,7 @@ import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseGroupAction } from "../../community/actions";
-import { deleteCommentAction, deleteCourseAction, duplicateCourseAction, enrollAction, replyCommentAction, reviewAssignmentAction, setBundleAction, previewStudentAction, setEnrollmentAction, studentLinkAction, updateCourseAction } from "../actions";
+import { deleteCommentAction, deleteCourseAction, duplicateCourseAction, enrollAction, makePrivateAction, replyCommentAction, reviewAssignmentAction, setBundleAction, setUnlockLevelAction, previewStudentAction, setEnrollmentAction, studentLinkAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 import { plural } from "@/lib/plural";
 import { zoneTime } from "@/lib/zone-time";
@@ -33,7 +33,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
       ? asUser(async (tx) => {
           const course = await getCourse(tx, subAccountId, courseId);
           if (!course) return null;
-          const [students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable] = await oneByOne(
+          const [students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers] = await oneByOne(
             () => tab === "students" ? listStudents(tx, courseId) : [],
             () => tab === "progress" ? courseProgress(tx, courseId) : null,
             () => tab === "quizzes" ? courseQuizResults(tx, courseId) : [],
@@ -46,8 +46,9 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             () => tab === "settings" ? listCommunities(tx, subAccountId).then((all) => all.filter((g) => g.kind === "group" && g.courseId !== courseId)).catch(() => []) : [],
             () => tab === "settings" ? listCourseGroups(tx, courseId).catch(() => []) : [],
             () => tab === "content" ? listImportableLessons(tx, subAccountId, courseId) : [],
+            () => tab === "settings" ? courseProducts(tx, subAccountId, courseId).catch(() => []) : [],
           );
-          return { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable };
+          return { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers };
         })
       : Promise.resolve(null),
   );
@@ -55,7 +56,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable } = data;
+  const { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers } = data;
   const included = course.bundleCourseIds.map((id) => others.find((c) => c.id === id)).filter((c) => c !== undefined);
   const hasQuizzes = course.modules.some((m) => m.lessons.some((l) => storedQuiz(l.quiz)));
   const hasAssignments = course.modules.some((m) => m.lessons.some((l) => storedAssignment(l.assignment)));
@@ -359,6 +360,80 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
 
       {tab === "settings" && manager ? (
         <div className="grid max-w-3xl gap-6">
+          <Card data-testid="course-access">
+            <CardHeader title="Who gets this course" description="Every way members get it, in one place. People you add on the Students tab, buyers and automations always get it." />
+            <CardBody className="space-y-5">
+              <p className="rounded-lg bg-canvas px-3 py-2 text-sm" data-testid="course-access-summary">
+                {givenBy.length || course.unlockLevel || sellers.length ? (
+                  <>
+                    <span className="font-medium text-ink">Members get it: </span>
+                    {[
+                      ...givenBy.map((g) => `${g.communityName}: ${groupCourseRuleText(g).replace(/^Everyone in the group/, "everyone in it").replace(/^Unlocks/, "unlocks").replace(/^Buy now/, "buy now")}`),
+                      ...(course.unlockLevel ? [`at community level ${course.unlockLevel}`] : []),
+                      ...(sellers.length ? ["buy now"] : []),
+                    ].join(" · ")}
+                  </>
+                ) : (
+                  <><span className="font-medium text-ink">Private: </span>only people you add, buyers through a link and automations get it.</>
+                )}
+              </p>
+              <section className="space-y-2">
+                <h3 className="text-sm font-medium text-ink">Everyone in a group</h3>
+                <p className="text-xs text-muted">{GROUP_COURSES_HELP}</p>
+                {groups.length ? (
+                  <div className="rounded-lg border border-line" data-testid="course-groups">
+                    <ul className="divide-y divide-line">
+                      {givenBy.length === 0 ? <li className="px-5 py-3 text-sm text-muted">No group gives this course yet.</li> : null}
+                      {givenBy.map((a) => (
+                        <GroupCourseRow key={a.communityId} subAccountId={subAccountId} communityId={a.communityId} courseId={courseId} title={a.communityName} rule={a.rule} level={a.level} afterDays={a.afterDays} opensOn={a.opensOn} />
+                      ))}
+                    </ul>
+                    <AddGroupCourse subAccountId={subAccountId} courseId={courseId} options={groups.filter((g) => !givenBy.some((a) => a.communityId === g.id)).map((g) => ({ id: g.id, label: g.status === "published" ? g.name : `${g.name} (draft)` }))} />
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted">Create a group in your community first (Courses &amp; Community → Community).</p>
+                )}
+              </section>
+              <section className="space-y-2">
+                <h3 className="text-sm font-medium text-ink">At a community level</h3>
+                <ActionForm action={setUnlockLevelAction.bind(null, subAccountId, courseId)} className="flex flex-wrap items-center gap-2">
+                  <Select id="unlockLevel" name="unlockLevel" defaultValue={course.unlockLevel ? String(course.unlockLevel) : ""} aria-label="Unlock at a community level" className="h-9 w-auto">
+                    <option value="">Off</option>
+                    {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+                      <option key={n} value={n}>Level {n} ({LEVEL_POINTS[n - 1]!.toLocaleString("en-IN")} points)</option>
+                    ))}
+                  </Select>
+                  <SubmitButton variant="secondary" size="sm">Save level</SubmitButton>
+                </ActionForm>
+                <p className="text-xs text-muted">Members who reach this level in your community (points for posts, comments, likes and finished lessons) open the course themselves, free. It can still be sold.</p>
+              </section>
+              <section className="space-y-2">
+                <h3 className="text-sm font-medium text-ink">Buy now</h3>
+                {sellers.length ? (
+                  <ul className="space-y-1 text-sm">
+                    {sellers.map((p) => (
+                      <li key={p.id} className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-ink">{p.name}</span>
+                        <span className="text-muted">{formatMoney(p.amount, p.currency)}</span>
+                        <a href={`/pay/${p.id}`} target="_blank" rel="noreferrer" className="text-brand hover:underline">Open buy page</a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted">No product sells this course yet. <Link href={`/s/${subAccountId}/payments`} className="text-brand hover:underline">Create a product</Link> and pick this course under &ldquo;Gives access to course&rdquo;.</p>
+                )}
+              </section>
+              {givenBy.length || course.unlockLevel ? (
+                <section className="space-y-2 border-t border-line pt-4">
+                  <h3 className="text-sm font-medium text-ink">Private</h3>
+                  <ActionForm action={makePrivateAction.bind(null, subAccountId, courseId)} className="flex flex-wrap items-center gap-3">
+                    <p className="flex-1 text-xs text-muted">Stop every group and level from giving, showing or unlocking it. People who got it only through a group lose it; everyone else keeps it.</p>
+                    <SubmitButton variant="secondary" size="sm" confirm="Make this course private? Groups stop giving it and no level opens it. People who got it only through a group lose it.">Make private</SubmitButton>
+                  </ActionForm>
+                </section>
+              ) : null}
+            </CardBody>
+          </Card>
           <Card>
             <CardHeader title="Details" />
             <CardBody>
@@ -406,16 +481,6 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                     ))}
                   </Select>
                   <p className="mt-1 text-xs text-muted">A video lesson counts as complete once members have really watched this much of it. Skipping ahead doesn&apos;t count.</p>
-                </div>
-                <div>
-                  <Label htmlFor="unlockLevel">Unlock at a community level</Label>
-                  <Select id="unlockLevel" name="unlockLevel" defaultValue={course.unlockLevel ? String(course.unlockLevel) : ""}>
-                    <option value="">Off (bought or added only)</option>
-                    {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                      <option key={n} value={n}>Level {n} ({LEVEL_POINTS[n - 1]!.toLocaleString("en-IN")} points)</option>
-                    ))}
-                  </Select>
-                  <p className="mt-1 text-xs text-muted">Members who reach this level in your community (points for posts, comments, likes and finished lessons) open the course themselves, free. It can still be sold.</p>
                 </div>
                 <fieldset className="space-y-3 rounded-lg border border-line p-4">
                   <legend className="px-1 text-sm font-medium text-ink">Certificate of completion</legend>
@@ -474,18 +539,6 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
               )}
             </CardBody>
           </Card>
-          {groups.length ? (
-            <Card data-testid="course-groups">
-              <CardHeader title="Groups that give this course" description={GROUP_COURSES_HELP} />
-              <ul className="divide-y divide-line">
-                {givenBy.length === 0 ? <li className="px-5 py-3 text-sm text-muted">No group gives this course yet.</li> : null}
-                {givenBy.map((a) => (
-                  <GroupCourseRow key={a.communityId} subAccountId={subAccountId} communityId={a.communityId} courseId={courseId} title={a.communityName} mode={a.mode} level={a.level} />
-                ))}
-              </ul>
-              <AddGroupCourse subAccountId={subAccountId} courseId={courseId} options={groups.filter((g) => !givenBy.some((a) => a.communityId === g.id)).map((g) => ({ id: g.id, label: g.status === "published" ? g.name : `${g.name} (draft)` }))} />
-            </Card>
-          ) : null}
           <Card>
             <CardHeader title="Delete course" description="Removes all modules, lessons, enrollments and progress. Its discussion group stays, unlinked." />
             <CardBody>

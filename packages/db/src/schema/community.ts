@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { broadcasts } from "./broadcasts";
 import { contacts } from "./crm";
 import { courses } from "./courses";
@@ -494,6 +494,10 @@ export const communityCourseAccess = pgTable(
     courseId: uuid("course_id").notNull(),
     mode: text("mode").notNull().default("included"),
     level: integer("level"),
+    /** `included` only: members get it this many days after joining the group (docs/COURSES.md "Who gets a course"). */
+    afterDays: integer("after_days"),
+    /** `included` only: members get it on this date (midnight in the account's time zone). */
+    opensOn: date("opens_on"),
     position: integer("position").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -505,6 +509,10 @@ export const communityCourseAccess = pgTable(
     foreignKey({ name: "community_course_access_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
     check("community_course_access_mode_check", sql`${t.mode} in ('included', 'level', 'paid')`),
     check("community_course_access_level_check", sql`(${t.mode} = 'level') = (${t.level} is not null) and (${t.level} is null or ${t.level} between 2 and 9)`),
+    check(
+      "community_course_access_schedule_check",
+      sql`(${t.afterDays} is null or (${t.mode} = 'included' and ${t.afterDays} between 1 and 365)) and (${t.opensOn} is null or ${t.mode} = 'included') and (${t.afterDays} is null or ${t.opensOn} is null)`,
+    ),
     index("community_course_access_course_idx").on(t.courseId),
   ],
 );

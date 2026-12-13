@@ -126,6 +126,12 @@ export async function updateCourse(tx: UserTx, subAccountId: string, courseId: s
     .catch(denied);
 }
 
+/** Members open the course themselves at this community level (2-9), or not (null); docs/COURSES.md "Who gets a course". */
+export async function setCourseUnlockLevel(tx: UserTx, subAccountId: string, courseId: string, level: number | null) {
+  const v = courseDetailsInput.shape.unlockLevel.parse(level);
+  await tx.update(courses).set({ unlockLevel: v ?? null }).where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId))).catch(denied);
+}
+
 export async function deleteCourse(tx: UserTx, subAccountId: string, courseId: string) {
   await tx.delete(courses).where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId))).catch(denied);
 }

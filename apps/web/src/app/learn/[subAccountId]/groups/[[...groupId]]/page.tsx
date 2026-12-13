@@ -86,7 +86,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                   <ul className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
                     {groupCourses.map((c) => {
                       const price = c.mode === "paid" && !c.has_access ? fromPrice(space.courses.find((x) => x.id === c.id)?.offers ?? []) : null;
-                      const note = c.has_access ? "Open" : c.mode === "level" ? `Unlocks at level ${c.level}` : (price ?? "Locked");
+                      const note = c.has_access ? "Open" : c.mode === "level" ? `Unlocks at level ${c.level}` : c.opens_at ? opensNote(c.opens_at) : (price ?? "Locked");
                       return (
                         <li key={c.id} className="w-44 shrink-0">
                           <Link href={`${base}/c/${c.id}`} className="flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5 hover:shadow-md">
@@ -120,4 +120,14 @@ export default async function Groups({ params, searchParams }: { params: Promise
       </div>
     </PortalShell>
   );
+}
+
+/** "Opens tomorrow", "Opens in 5 days" or "Opens on 3 Feb" for a course the group gives later. */
+function opensNote(iso: string) {
+  const at = new Date(iso);
+  const days = Math.ceil((at.getTime() - Date.now()) / 86_400_000);
+  if (days <= 0) return "Opening soon";
+  if (days === 1) return "Opens tomorrow";
+  if (days <= 14) return `Opens in ${days} days`;
+  return `Opens on ${at.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`;
 }

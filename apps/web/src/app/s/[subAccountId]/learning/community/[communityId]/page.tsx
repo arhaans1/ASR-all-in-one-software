@@ -479,7 +479,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               <ul className="divide-y divide-line">
                 {groupCourses.length === 0 ? <li className="px-5 py-3 text-sm text-muted">This group doesn&apos;t give any other course yet.</li> : null}
                 {groupCourses.map((g) => (
-                  <GroupCourseRow key={g.courseId} subAccountId={subAccountId} communityId={communityId} courseId={g.courseId} title={g.courseTitle} hint={g.courseStatus === "published" ? undefined : "Draft: members see it once you publish it"} mode={g.mode} level={g.level} />
+                  <GroupCourseRow key={g.courseId} subAccountId={subAccountId} communityId={communityId} courseId={g.courseId} title={g.courseTitle} hint={g.courseStatus === "published" ? undefined : "Draft: members see it once you publish it"} rule={g.rule} level={g.level} afterDays={g.afterDays} opensOn={g.opensOn} />
                 ))}
               </ul>
               <AddGroupCourse subAccountId={subAccountId} communityId={communityId} options={courses.filter((x) => x.id !== c.courseId && !groupCourses.some((g) => g.courseId === x.id)).map((x) => ({ id: x.id, label: x.status === "published" ? x.title : `${x.title} (draft)` }))} />

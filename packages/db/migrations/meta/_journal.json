@@ -4159,6 +4159,20 @@
       "when": 1797186235088,
       "tag": "0995_module_unlock_notices_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 594,
+      "version": "7",
+      "when": 1797186942621,
+      "tag": "0996_course_access_schedule",
+      "breakpoints": true
+    },
+    {
+      "idx": 595,
+      "version": "7",
+      "when": 1797186943621,
+      "tag": "0997_course_access_schedule_fns",
+      "breakpoints": true
     }
   ]
 }
