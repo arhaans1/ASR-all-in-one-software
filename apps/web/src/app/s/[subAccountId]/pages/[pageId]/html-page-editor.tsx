@@ -18,7 +18,7 @@ import { deletePageAction, duplicatePageAction, publishPageAction, saveHtmlPageA
 export function HtmlPageEditor({
   subAccountId,
   pageId,
-  initial,
+  initial: stored,
   published,
   liveUrl,
   formAction,
@@ -34,6 +34,9 @@ export function HtmlPageEditor({
   title: string;
   slug: string;
 }) {
+  // The code box works in "\n" line breaks (a textarea's value and selection always do); pages pasted into a form were
+  // stored with "\r\n", which put "Find in code" a character off per line.
+  const initial = useMemo(() => stored.replace(/\r\n?/g, "\n"), [stored]);
   const [html, setHtml] = useState(initial);
   const [saved, setSaved] = useState(initial);
   const [preview, setPreview] = useState(initial);
