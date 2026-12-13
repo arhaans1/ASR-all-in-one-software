@@ -14,14 +14,19 @@ test("live webinar host console: go live, chat and Q&A with an attendee, banner,
   const webinarId = /webinars\/([0-9a-f-]{36})/.exec(page.url())![1]!;
   const base = `/s/${subAccountId}/webinars/${webinarId}`;
 
-  // Live, tomorrow at 7 pm, open for registration. Vimeo's player counts a viewer as joined on arrival.
+  // Live, tomorrow at 7 pm, open for registration, with the host's YouTube live link. A channel page is refused.
   await page.getByLabel("Type").selectOption("live");
   await page.getByLabel("Registration", { exact: true }).selectOption("published");
-  await page.getByLabel(/^Video link/).fill("https://vimeo.com/76979871");
+  await page.getByLabel(/^YouTube live link/).fill("https://www.youtube.com/@smileclinic/live");
+  await expect(page.getByText("That's your channel's page, not the stream.")).toBeVisible();
+  await page.getByLabel(/^YouTube live link/).fill("https://www.youtube.com/live/aqz-KE-bpKQ");
+  await page.getByRole("button", { name: "How do I get this link?" }).click();
+  await expect(page.getByRole("dialog").getByText("Do it a day early.")).toBeVisible();
+  await page.keyboard.press("Escape");
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   await page.getByLabel("Live session").fill(`${tomorrow}T19:00`);
   await page.getByRole("button", { name: "Save", exact: true }).first().click();
-  await expect.poll(async () => (await db`select kind, status, starts_at is not null s from webinars where id = ${webinarId}`)[0]).toMatchObject({ kind: "live", status: "published", s: true });
+  await expect.poll(async () => (await db`select kind, status, starts_at is not null s, video_url from webinars where id = ${webinarId}`)[0]).toMatchObject({ kind: "live", status: "published", s: true, video_url: "https://www.youtube.com/live/aqz-KE-bpKQ" });
 
   // Moments to push: an offer, a poll and a handout.
   await page.goto(`${base}?tab=moments`);
@@ -37,6 +42,8 @@ test("live webinar host console: go live, chat and Q&A with an attendee, banner,
   await expect(page.getByLabel('Time of poll "Where are you watching from? (2 options, 60s)"')).toBeVisible();
   await page.getByRole("button", { name: "Save", exact: true }).first().click();
   await expect.poll(async () => (await db`select jsonb_array_length(interactions) n from webinars where id = ${webinarId}`)[0]!.n).toBe(3);
+  // CI's headless browser can't play YouTube; Vimeo's player counts a viewer as joined on arrival, so the room uses it from here.
+  await db`update webinars set video_url = 'https://vimeo.com/76979871' where id = ${webinarId}`;
 
   // An attendee saves a seat and waits in the room.
   const v = await browser.newPage();
