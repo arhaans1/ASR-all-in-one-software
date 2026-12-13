@@ -66,7 +66,7 @@ export function stageWorkflow(key: string, name: string, on: "order_paid" | "app
   };
 }
 
-export const notify = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "notify_team", to: "admins", emails: "", subject, body });
+export const notify = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "notify_team", to: "admins", userIds: [], emails: "", channel: "email", includeLead: false, subject, body });
 
 /**
  * Attendance is tracked on the linked webinar: in our room, and with Zoom or Meet through the tracked
