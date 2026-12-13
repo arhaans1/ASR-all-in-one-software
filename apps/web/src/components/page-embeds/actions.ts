@@ -117,18 +117,32 @@ export async function formPopupAction(
   });
 }
 
-/** Creates a booking calendar and puts it on the page (`sectionId`: that booking section, else a new one). */
+/** A "Book a call" pop-up with one of the account's calendars, opened by `buttons` (a button's "When clicked"). */
+export async function calendarPopupAction(subAccountId: string, pageId: string, input: { calendarId: string; buttons: ButtonTargets }): Promise<DataResult<{ popupHref: string | null }>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const placed = await asUser((tx) => embedCalendar(tx, scope, { pageId, calendarId: input.calendarId, mode: "cta", buttons: input.buttons }));
+    revalidatePath(editorPath(subAccountId, pageId));
+    return { popupHref: placed.popup?.href ?? null };
+  });
+}
+
+/**
+ * Creates a booking calendar and puts it on the page: `sectionId` (that booking section, else a new one), or with
+ * `popupButtons` a "Book a call" pop-up those buttons open.
+ */
 export async function createCalendarInPlaceAction(
   subAccountId: string,
   pageId: string,
-  input: { name: string; durationMinutes: number; location?: string | null; confirmationMessage?: string | null; weeklyHours?: Record<string, { start: string; end: string }[]>; sectionId?: string },
+  input: { name: string; durationMinutes: number; location?: string | null; confirmationMessage?: string | null; weeklyHours?: Record<string, { start: string; end: string }[]>; sectionId?: string; popupButtons?: ButtonTargets },
 ): Promise<DataResult<{ calendarId: string; created: boolean }>> {
   return runDataAction(async () => {
     const scope = await scopeFor(subAccountId);
     await requireModule(subAccountId, "calendars");
     const out = await asUser(async (tx) => {
       const cal = await createCalendarQuick(tx, scope, { name: input.name, durationMinutes: input.durationMinutes, location: input.location, confirmationMessage: input.confirmationMessage, weeklyHours: input.weeklyHours, reuse: false });
-      await embedCalendar(tx, scope, { pageId, calendarId: cal.calendarId, sectionId: input.sectionId });
+      if (input.popupButtons) await embedCalendar(tx, scope, { pageId, calendarId: cal.calendarId, mode: "cta", buttons: input.popupButtons });
+      else await embedCalendar(tx, scope, { pageId, calendarId: cal.calendarId, sectionId: input.sectionId });
       return { calendarId: cal.calendarId, created: cal.created };
     });
     revalidatePath(editorPath(subAccountId, pageId));
