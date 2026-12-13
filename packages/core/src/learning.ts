@@ -99,6 +99,8 @@ export type PortalMember = {
   blocked: boolean;
   courses: PortalMemberCourse[];
   groups: PortalMemberGroup[];
+  /** Where they were made a moderator or admin by hand (docs/COMMUNITY.md "Roles and moderation"). */
+  roles: { communityId: string; name: string; role: string }[];
   /** Average share of lessons done across their courses with lessons (0-1); null without any. */
   progress: number | null;
   lastActive: Date | null;
@@ -108,7 +110,7 @@ export const portalMemberFilters = z.object({
   q: z.string().trim().max(200).optional().catch(undefined),
   group: z.uuid().optional().catch(undefined),
   course: z.uuid().optional().catch(undefined),
-  role: z.enum(["member", "team"]).optional().catch(undefined),
+  role: z.enum(["member", "team", "moderator"]).optional().catch(undefined),
   /** Has course access but hasn't finished a lesson yet. */
   notStarted: z.boolean().optional().catch(undefined),
   /** Not seen in a course and no post or comment in 30 days. */
@@ -145,6 +147,16 @@ export async function listPortalMembers(tx: UserTx, subAccountId: string, filter
       limit 20000
     `),
   );
+  // Without the community module RLS shows no roles.
+  const roled = rows<{ contact_id: string; community_id: string; name: string; role: string }>(
+    await tx.execute(sql`
+      select r.contact_id, r.community_id, x.name, r.role
+      from community_roles r join communities x on x.id = r.community_id
+      where r.sub_account_id = ${subAccountId}
+      order by x.kind, x.name
+      limit 5000
+    `),
+  );
   const ids = [...new Set([...enrolled.map((e) => e.contact_id), ...grouped.map((g) => g.contact_id)])];
   if (!ids.length) return { members: [], total: 0, capped: false };
   const people = rows<{ id: string; name: string; email: string | null; team: boolean; blocked: boolean; posted_at: string | null }>(
@@ -173,6 +185,7 @@ export async function listPortalMembers(tx: UserTx, subAccountId: string, filter
       blocked: p.blocked,
       courses: mine.map((e) => ({ id: e.course_id, title: e.title, source: e.source, done: Math.min(e.done, e.total), total: e.total })),
       groups: grouped.filter((g) => g.contact_id === p.id).map((g) => ({ id: g.community_id, name: g.name, kind: g.kind, source: g.source })),
+      roles: roled.filter((r) => r.contact_id === p.id).map((r) => ({ communityId: r.community_id, name: r.name, role: r.role })),
       progress: withLessons.length ? withLessons.reduce((s, e) => s + Math.min(e.done / e.total, 1), 0) / withLessons.length : null,
       lastActive: seen.length ? new Date(Math.max(...seen)) : null,
     };
@@ -182,7 +195,7 @@ export async function listPortalMembers(tx: UserTx, subAccountId: string, filter
     .filter((m) => !q || m.name.toLowerCase().includes(q) || (m.email ?? "").toLowerCase().includes(q))
     .filter((m) => !filters.group || m.groups.some((g) => g.id === filters.group))
     .filter((m) => !filters.course || m.courses.some((c) => c.id === filters.course))
-    .filter((m) => !filters.role || (filters.role === "team") === m.team)
+    .filter((m) => !filters.role || (filters.role === "moderator" ? m.roles.length > 0 : (filters.role === "team") === m.team))
     .filter((m) => !filters.notStarted || (m.courses.some((c) => c.total > 0) && m.courses.every((c) => c.done === 0)))
     .filter((m) => !filters.inactive || !m.lastActive || m.lastActive.getTime() < monthAgo)
     .sort((a, b) => (b.lastActive?.getTime() ?? 0) - (a.lastActive?.getTime() ?? 0) || a.name.localeCompare(b.name));
