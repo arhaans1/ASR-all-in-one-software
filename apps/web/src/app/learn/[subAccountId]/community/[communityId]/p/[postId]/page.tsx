@@ -14,6 +14,7 @@ import { deleteOwnAction, likeAction, memberCommentAction } from "../../../../ac
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
+import { portalBase, portalHome } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
@@ -21,12 +22,13 @@ const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
 
 export default async function MemberPost({ params }: { params: Promise<{ subAccountId: string; communityId: string; postId: string }> }) {
   const { subAccountId, communityId, postId } = await params;
+  const base = await portalBase(subAccountId);
   const { contactId, home, space, color } = await requirePortal(subAccountId);
   const post = await portalTx((tx) => communityPost(tx, subAccountId, contactId, postId));
   if (!post || post.community_id !== communityId) notFound();
   const [poll, roles] = await portalTx(async (tx) => [(await studentPolls(tx, subAccountId, contactId, [post.id])).get(post.id), await studentCommunityRoles(tx, subAccountId, contactId, communityId)] as const);
   const general = space.general?.id === communityId;
-  const back = general ? `/learn/${subAccountId}` : `/learn/${subAccountId}/groups/${communityId}`;
+  const back = general ? portalHome(base) : `${base}/groups/${communityId}`;
   const badge = (author: { team: boolean; contact_id?: string }) => <RoleBadge role={authorRole(author, roles.roles)} color={color} teamLabel={home.branding?.teamAlias} />;
   const me = (home.student.first_name ?? home.student.email ?? "You").trim() || "You";
   return (

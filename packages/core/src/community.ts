@@ -5,6 +5,7 @@ import { assertSendingReady } from "./broadcasts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { parsePollOptions } from "./community-polls";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { memberPortalUrl } from "./portal-address";
 import type { TransportFactory } from "./messaging-providers";
 import { descNullsLast } from "./sql-order";
 
@@ -28,6 +29,7 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
       kind: communities.kind,
       courseId: communities.courseId,
       coverImageUrl: communities.coverImageUrl,
+      iconUrl: communities.iconUrl,
       memberChat: communities.memberChat,
       postApproval: communities.postApproval,
       courseTitle: sql<string | null>`(select title from ${courses} co where co.id = communities.course_id)`,
@@ -131,11 +133,26 @@ export async function createCommunity(tx: UserTx, scope: Scope, communityName: s
 /** A banner image link: "" removes it. */
 const coverUrl = z.string().trim().max(1000).refine((v) => v === "" || /^https:\/\/[^\s"<>]+$/.test(v), "Use a full https:// link for the banner");
 
-export async function updateCommunity(tx: UserTx, subAccountId: string, id: string, input: { name: string; description: string; /** Left out keeps it (the page publishes with setCommunityStatus). */ status?: "draft" | "published"; /** Left out keeps it. */ coverImageUrl?: string }) {
+/** A group icon link (docs/COMMUNITY.md "Group icon"): "" removes it. */
+const iconUrl = z.string().trim().max(1000).refine((v) => v === "" || /^https:\/\/[^\s"<>]+$/.test(v), "Use a full https:// link for the icon");
+
+export async function updateCommunity(
+  tx: UserTx,
+  subAccountId: string,
+  id: string,
+  input: { name: string; description: string; /** Left out keeps it (the page publishes with setCommunityStatus). */ status?: "draft" | "published"; /** Left out keeps it. */ coverImageUrl?: string; /** Left out keeps it. */ iconUrl?: string },
+) {
   const cover = input.coverImageUrl === undefined ? undefined : coverUrl.parse(input.coverImageUrl) || null;
+  const icon = input.iconUrl === undefined ? undefined : iconUrl.parse(input.iconUrl) || null;
   await tx
     .update(communities)
-    .set({ name: name.parse(input.name), description: input.description.trim().slice(0, 2000) || null, ...(input.status !== undefined ? { status: z.enum(["draft", "published"]).parse(input.status) } : {}), ...(cover !== undefined ? { coverImageUrl: cover } : {}) })
+    .set({
+      name: name.parse(input.name),
+      description: input.description.trim().slice(0, 2000) || null,
+      ...(input.status !== undefined ? { status: z.enum(["draft", "published"]).parse(input.status) } : {}),
+      ...(cover !== undefined ? { coverImageUrl: cover } : {}),
+      ...(icon !== undefined ? { iconUrl: icon } : {}),
+    })
     .where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, id)))
     .catch(denied);
 }
@@ -157,8 +174,16 @@ export async function deleteCommunity(tx: UserTx, subAccountId: string, id: stri
   await tx.delete(communities).where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, id))).catch(denied);
 }
 
-export async function saveChannel(tx: UserTx, scope: Omit<Scope, "userId">, communityId: string, input: { id?: string; name: string; teamOnly: boolean }) {
-  const values = { name: z.string().trim().min(1).max(60).parse(input.name), teamOnly: input.teamOnly };
+/** One emoji (with its modifiers) before a channel's name, or "" for none (docs/COMMUNITY.md "Channels"). */
+export const channelEmoji = z
+  .string()
+  .trim()
+  .max(16, "Pick one emoji")
+  .refine((v) => v === "" || (/^\p{Extended_Pictographic}/u.test(v) && [...new Intl.Segmenter().segment(v)].length === 1), "Pick one emoji");
+
+export async function saveChannel(tx: UserTx, scope: Omit<Scope, "userId">, communityId: string, input: { id?: string; name: string; teamOnly: boolean; /** Left out keeps it; "" removes it. */ emoji?: string }) {
+  const emoji = input.emoji === undefined ? undefined : channelEmoji.parse(input.emoji) || null;
+  const values = { name: z.string().trim().min(1).max(60).parse(input.name), teamOnly: input.teamOnly, ...(emoji !== undefined ? { emoji } : {}) };
   if (input.id) {
     await tx.update(communityChannels).set(values).where(and(eq(communityChannels.subAccountId, scope.subAccountId), eq(communityChannels.id, input.id))).catch(denied);
   } else {
@@ -301,6 +326,31 @@ export async function addTeamComment(tx: UserTx, scope: Scope, postId: string, b
   return row!.id;
 }
 
+/**
+ * Edits a post's title, text, image or channel (moderators, account admins, or the team member who wrote it; RLS).
+ * Only what's passed changes; imageUrl "" or null removes the image. Returns the image address it replaced, if any,
+ * so the caller can remove a member-uploaded file (removeCommunityImage).
+ */
+export async function updatePost(tx: UserTx, subAccountId: string, postId: string, input: { title?: string; body?: string; imageUrl?: string | null; channelId?: string }) {
+  const [before] = await tx.select({ communityId: communityPosts.communityId, imageUrl: communityPosts.imageUrl }).from(communityPosts).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId)));
+  if (!before) throw new UserFacingError("No post with that id (list_community_posts shows them).");
+  if (input.channelId) {
+    const [ch] = await tx.select({ id: communityChannels.id }).from(communityChannels).where(and(eq(communityChannels.communityId, before.communityId), eq(communityChannels.id, input.channelId)));
+    if (!ch) throw new UserFacingError("That channel isn't in this post's community.");
+  }
+  const imageUrl = input.imageUrl === undefined ? undefined : postImageUrl(input.imageUrl);
+  const set = {
+    ...(input.title === undefined ? {} : { title: input.title.trim().slice(0, 200) || null }),
+    ...(input.body === undefined ? {} : { body: text(10_000).parse(input.body) }),
+    ...(imageUrl === undefined ? {} : { imageUrl }),
+    ...(input.channelId ? { channelId: input.channelId } : {}),
+  };
+  if (!Object.keys(set).length) return null;
+  const done = await tx.update(communityPosts).set(set).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId))).returning({ id: communityPosts.id });
+  if (!done.length) throw new UserFacingError("Only moderators, account admins or the post's writer can edit it.");
+  return imageUrl !== undefined && before.imageUrl && before.imageUrl !== imageUrl ? before.imageUrl : null;
+}
+
 export async function setPostPinned(tx: UserTx, subAccountId: string, postId: string, pinned: boolean) {
   const rows = await tx.update(communityPosts).set({ pinned }).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId))).returning({ id: communityPosts.id });
   if (!rows.length) throw new UserFacingError("Only admins can pin posts.");
@@ -382,7 +432,7 @@ export async function setMemberStatus(tx: UserTx, subAccountId: string, memberId
 
 type Author = { name: string; team: boolean; contact_id?: string };
 export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; liked: boolean; mine: boolean; author: Author };
-export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null }; channels: { id: string; name: string; team_only: boolean }[]; posts: FeedPost[] };
+export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null; icon_url?: string | null }; channels: { id: string; name: string; team_only: boolean; emoji?: string | null }[]; posts: FeedPost[] };
 export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; comments: { id: string; body: string; created_at: string; mine: boolean; author: Author }[] };
 
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;
@@ -400,8 +450,8 @@ export type AccessOffer = {
   trial_days: number | null;
 };
 export type StudentSpace = {
-  general: { id: string; name: string; description: string | null; access: boolean; members: number } | null;
-  groups: { id: string; name: string; description: string | null; cover_image_url: string | null; course_id: string | null; members: number; access: boolean; offers: AccessOffer[] }[];
+  general: { id: string; name: string; description: string | null; icon_url?: string | null; access: boolean; members: number } | null;
+  groups: { id: string; name: string; description: string | null; cover_image_url: string | null; icon_url?: string | null; course_id: string | null; members: number; access: boolean; offers: AccessOffer[] }[];
   /** status: "draft" only for the team's own enrollment (docs/COURSES.md "Team in the portal"; shown with a Draft badge). */
   courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; access: boolean; group_id: string | null; lessons: number; completed: number; offers: AccessOffer[] }[];
 };
@@ -524,12 +574,12 @@ export async function sendReplyNotice(tx: UserTx, commentId: string, origin: str
     sql`app.community_reply_notice(${commentId}::uuid)`,
   );
   if (!n) return null;
-  const portal = `${origin}/learn/${n.sub_account_id}`;
+  const portal = await memberPortalUrl(tx, n.sub_account_id, origin);
   const subject = `${n.by} replied to your post`;
   const body = `${n.by} replied to your post "${n.post.trim()}":\n\n${n.comment.trim()}\n\nRead and reply: ${portal}/community/${n.community_id}/p/${n.post_id}\n\nTo stop these emails, open your profile: ${portal}/account\n\n${n.business}`;
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${n.sub_account_id}, ${n.contact_id}, ${subject}, ${body}) as id`);
   if (!row?.id) return null;
-  const q: QueuedMessage = { messageId: row.id, subAccountId: n.sub_account_id, channel: "email", to: n.email, subject, body };
+  const q: QueuedMessage = { messageId: row.id, subAccountId: n.sub_account_id, channel: "email", to: n.email, subject, body, portal: true };
   await deliverMessage(tx, q, deps);
   return row.id;
 }
@@ -564,10 +614,10 @@ export async function markNotificationsRead(tx: UserTx, sub: string, contactId: 
   await tx.execute(sql`select app.student_mark_notifications_read(${sub}, ${contactId})`);
 }
 
-/** Where a notification leads in the portal. */
-export function notificationHref(sub: string, n: StudentNotification) {
-  if ((n.kind === "comment" || n.kind === "team_post" || n.kind === "mention") && n.community_id && n.post_id) return `/learn/${sub}/community/${n.community_id}/p/${n.post_id}`;
-  if ((n.kind === "lesson_reply" || n.kind === "assignment") && n.course_id && n.lesson_id) return `/learn/${sub}/c/${n.course_id}?l=${n.lesson_id}`;
-  if (n.kind === "event") return `/learn/${sub}/calendar`;
-  return `/learn/${sub}`;
+/** Where a notification leads in the portal; `base` is where the portal's pages live ("/learn/<account>", or "" on its domain). */
+export function notificationHref(base: string, n: StudentNotification) {
+  if ((n.kind === "comment" || n.kind === "team_post" || n.kind === "mention") && n.community_id && n.post_id) return `${base}/community/${n.community_id}/p/${n.post_id}`;
+  if ((n.kind === "lesson_reply" || n.kind === "assignment") && n.course_id && n.lesson_id) return `${base}/c/${n.course_id}?l=${n.lesson_id}`;
+  if (n.kind === "event") return `${base}/calendar`;
+  return base || "/";
 }

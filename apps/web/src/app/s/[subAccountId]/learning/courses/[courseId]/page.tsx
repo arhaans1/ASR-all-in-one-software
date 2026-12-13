@@ -1,4 +1,4 @@
-import { ASSIGNMENT_STATUS_LABELS, canManage, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalOrigin } from "@asr/core";
+import { ASSIGNMENT_STATUS_LABELS, canManage, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl } from "@asr/core";
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -351,7 +351,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             </Card>
             <Card>
               <CardHeader title="Student portal" description="Where students sign in: they enter their email and get a sign-in link. Preview in the list shows the portal as that student sees it." />
-              <CardBody><CopyLink url={`${await asUser(async (tx) => portalOrigin(tx, subAccountId, await requestOrigin()))}/learn/${subAccountId}`} qrName="Course portal" /></CardBody>
+              <CardBody><CopyLink url={await asUser(async (tx) => portalUrl(tx, subAccountId, await requestOrigin()))} qrName="Course portal" /></CardBody>
             </Card>
           </div>
         </div>

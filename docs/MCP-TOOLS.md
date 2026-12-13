@@ -89,7 +89,7 @@ Admin-only, with the Courses or Community module (the same as the course builder
 | `duplicate_course` | `course_id`: a draft copy with every module and lesson (docs/DUPLICATE.md), returned like `create_course`. |
 | `list_courses`, `get_course` | Unchanged. |
 | `enroll_student` | Also emails the student a 7-day sign-in link to the portal unless `send_invite` is false; returns `invite` (status and reason, as for `add_community_member`). |
-| `create_community` | `name`, `description`, `cover_image_url` (the banner across the top in the member portal; https, e.g. from `upload_media` or `pick_library_media`; `""` removes it), `status`, `channels`, `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
+| `create_community` | `name`, `description`, `cover_image_url` (the banner across the top in the member portal; https, e.g. from `upload_media` or `pick_library_media`; `""` removes it), `icon_url` (a square icon beside the name in the portal, about 280 × 280; `""` removes it), `status`, `channels` (each `name`, `team_only`, `emoji`: one emoji shown instead of `#`, `""` removes it), `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
 | `update_community` | `community_id` and only what changes. |
 | `list_communities` | Communities and course groups with counts (`members` without the team, `team`: the team's own portal access), banner (`coverImageUrl`) and portal links. |
 
@@ -153,6 +153,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 |---|---|
 | `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
 | `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
+| `update_community_post` | Edits a post (moderators, account admins, or the team member who wrote it): `title` (`""` removes it), `body`, `image_url` (`""` removes it) or `channel` (id or name, same community). Only what's passed changes; a member's uploaded image that's replaced is removed from storage. Members aren't notified. |
 | `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
 | `pin_community_post` | Pins or unpins a post. |
 | `list_community_events` | Upcoming (default) or past events. |
@@ -341,11 +342,11 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 
 | Tool | What it does |
 |---|---|
-| `add_domain` | `hostname` (e.g. offers.example.com; a pasted link is fine), optional `home_page_id` or `funnel_id` for the root. A domain already in this account is returned and checked again (`created: false`). |
+| `add_domain` | `hostname` (e.g. offers.example.com; a pasted link is fine), optional `home_page_id` or `funnel_id` for the root. `purpose: "portal"` (e.g. learn.example.com) serves the member portal at the domain instead (one per account, no home page; admins with Courses or Community; docs/COURSES.md "Portal domain"). A domain already in this account is returned and checked again (`created: false`). |
 | `verify_domain` | `domain_id` or `hostname`: checks now. `status` active means DNS is in place; `ssl` active means HTTPS answers. |
 | `remove_domain` | `domain_id` or `hostname` (admins): disconnects the domain and releases it at the host; its redirects, robots.txt and site settings go with it, and pages stay at their app links. Only when the user clearly asks. |
 | `attach_domain` | What opens at the root: `home_page_id` (null clears it) or `funnel_id` (its first page). Other published pages open at `https://<domain>/<slug>`. |
-| `list_domains` | Every connected domain with its status and the records still needed. |
+| `list_domains` | Every connected domain with its status, `purpose` (`site` or `portal`) and the records still needed. |
 | `list_redirects` | `domain_id` or `hostname`: its URL redirects (`hiddenByPage` marks one a published page at the same address overrides), its own robots.txt, what `/robots.txt` serves, and the sitemap link. |
 | `add_redirect` | `path` (the old address, e.g. `/old-offer`; a pasted link is cut to its address), `target` (a path on the domain or a full link), optional `permanent` (default true = 301; false = 302). Saving the same address again changes its target. |
 | `remove_redirect` | `redirect_id` from `list_redirects`. |
@@ -377,6 +378,30 @@ domain, else the shared fallback address.
 | `remove_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES; sending falls back to the shared address. |
 | `send_test_email` | `to`: one test email with the saved settings; returns the from address used. Only when the user asks. |
 | `get_messaging_channels` | Email (built-in or SMTP, from address, domains), WhatsApp API (phone, setup, registration), WhatsApp (QR) numbers, mailbox (IMAP) and chat widget, each with `status` connected / needs_attention / pending / not_connected. No secrets. |
+| `update_email_reply_settings` | Any of `enabled` (replies come back into Conversations), `forward_to` (an address that gets a copy of each reply; "" for none), `create_contacts` (replies from unknown senders become contacts). Returns the reply settings (`inbound` in `get_email_settings`). |
+
+### Channels, WhatsApp numbers and templates
+
+Like **Conversations → Channels** and **Conversations → Templates** (Conversations in the plan). Connecting a channel
+needs a password, an API token or a phone scan, so it stays in the app; these tools look after what is connected.
+
+| Tool | What to pass |
+| --- | --- |
+| `disconnect_channel` | `channel`: `email` (own SMTP), `whatsapp` (the API number; for admins it is released from ASR's app first, as in the app), `imap` (the mailbox) or `chat` (the widget). Past messages stay. Ask the user first. |
+| `retry_whatsapp_registration` | Admins. Optional `pin` (the number's 6-digit two-step PIN). Registers the API number with Meta again; returns `registered` and Meta's `reason`. |
+| `remove_whatsapp_number` | `whatsapp_number_id` (`list_whatsapp_numbers`): the number's owner or an admin. Logs the phone out and removes the number; past messages stay. |
+| `set_default_whatsapp_number` | Admins. `whatsapp_number_id`: the number messages and automations send from when none is picked. |
+| `set_whatsapp_number_owner` | Admins. `whatsapp_number_id`, `owner_user_id` (`list_account_people`) or null for a shared number. |
+| `list_whatsapp_groups` | `whatsapp_number_id`: the groups that linked number is in, fresh from WhatsApp, with `on` (for this number) and the group's contact. |
+| `save_whatsapp_groups` | `whatsapp_number_id`, `groups` (`jid`, `name`): exactly these groups are on; the number's others are turned off. Returns `on` and `off`. |
+| `turn_off_whatsapp_group` | `contact_id` of the group: nothing more is sent to it or recorded from it. |
+| `update_whatsapp_template` | Admins. `template_id` and any of the `create_whatsapp_template` fields; only those change. `submit` (default true) sends it to Meta again; approved templates can't be edited at Meta. |
+| `delete_whatsapp_template` | Admins. `template_id`: deleted at Meta, then here. Automations and broadcasts that send it stop working. |
+| `set_whatsapp_business_account` | Admins. `waba_id`: the WhatsApp Business Account the templates live in; the connected token must open it. Returns its name. |
+| `create_whatsapp_template_folder` / `update_whatsapp_template_folder` / `delete_whatsapp_template_folder` | Admins. `name`, `parent_id` (null: the top). Update renames and / or moves (with everything in it); delete moves what was in it up a level. Only in the app; nothing changes at Meta. |
+| `move_whatsapp_templates` | Admins. `template_ids`, `folder_id` (null: the top level). |
+| `duplicate_email_template` / `delete_email_template` | `template_id` (Conversations or Automations). Emails already made from a deleted template keep their own copy. |
+| `regenerate_workflow_webhook` | `workflow_id` of an automation with the "Inbound webhook" trigger: a new URL; the old one stops at once. Keep it private. |
 
 ### Agency email sending and branded sign-in emails
 
@@ -626,6 +651,23 @@ Read-only; needs Reporting, and counts only the deals the person can see (docs/R
 |---|---|
 | `get_pipeline_report` | One pipeline (`pipeline_id`, default the first; `pipelines` lists them all) over `days` 7, 30 (default) or 90: per stage `reached` / `reachedValue`, `movedOn`, `conversion` (moved on ÷ reached), `avgDays` and the open deals now (`openDeals`, `openValue`, rupees), plus `won`, and the report `url`. |
 
+## Broadcasts
+
+The Broadcasts pages' steps (docs/CONVERSATIONS.md "Broadcasts"), with the same checks: the Conversations module, and
+admins for creating, sending, cancelling and deleting (RLS). Code: `apps/web/src/lib/mcp/tools-broadcasts.ts`.
+
+| Tool | What it does |
+|---|---|
+| `get_broadcast` | One broadcast: name, channel, status, subject and message (or WhatsApp `template`), `audience`, `abTest` with each version's `results`, schedule, counts and up to 50 `failed` recipients; `designed` when it uses an email design; for email `stats` (`sent`, `delivered`, `opened`, `clicked`, `bounced`, `unsubscribed`). Per-email opens and clicks: `get_email_events` with `broadcast_id`. |
+| `create_broadcast` | A draft: `name`, and optionally `channel` (`email`, `whatsapp`), `subject`, `body` (plain text, merge fields), `email_template_id` (a saved design and its subject), `template` (WhatsApp: `name`, `language`, `params`, `header`, `url_buttons`), `audience` (`tags`, `exclude_tags`, and one of `smart_list_id` or `contact_ids`) and `ab_test` (`subject`, `body`, `test_percent` 10–50 or 100, `winner_by` opens / clicks, `wait_hours`). Returns `id`, `audience` (how many it would go to now) and `url`. Nothing is sent. |
+| `update_broadcast` | The same fields on a draft (or scheduled one not started); only what's passed changes (`audience` and `ab_test` are replaced whole; `body` alone goes back to plain text; `email_template_id: null` drops the design). |
+| `send_broadcast_test` | `to`: up to 3 addresses; merge fields filled from the first matching contact. |
+| `send_broadcast` | Now, or at `scheduled_at` (ISO, in the future). Returns `recipients`. Ask the user first. |
+| `cancel_broadcast` | Stops a scheduled or sending broadcast; what's sent stays sent. |
+| `resend_broadcast` | A new draft for those who didn't open (`who: not_opened`) or click (`not_clicked`) a sent email broadcast. |
+| `duplicate_broadcast` | A draft copy. |
+| `delete_broadcast` | Deletes it; sent messages stay in the conversations. |
+
 ## Conversation and email reports
 
 Read-only; needs Reporting, and counts only what the person can see in Conversations (docs/REPORTING.md "Conversations" and "Emails").
@@ -736,6 +778,10 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
 | `set_course_order` | Sets the whole order at once (every module, each with all its lesson ids); a lesson listed under another module moves there. |
 | `duplicate_lesson` | Copies a lesson right below it as "… (copy)" (not students' progress). |
+| `create_module` | Adds one module at the end of a course: `title`, drip (`drip_days`, or a `drip_on` date) and an optional module image (`thumbnail_url`, or `thumbnail_library_file_id` from the Library). Returns its id and the course outline. |
+| `update_module` | Changes one module by id: rename (`title`), drip (`drip_days`, `drip_on`; null goes back to drip days) or module image (`thumbnail_url`, `""` removes it, or `thumbnail_library_file_id`). Only what's passed changes. |
+| `create_lesson` | Adds one lesson at the end of a module: `title`, video (`video_url`, or `video_library_file_id` for a Library video), text (`body`), thumbnail (`thumbnail_url` or `thumbnail_library_file_id`), `attachments`, `images`, `quiz`, `assignment`, `free_preview`. |
+| `update_lesson` | Changes one lesson by id with the same fields as `create_lesson`, including a rename (`title`); `""` removes a video or thumbnail, null removes a quiz or assignment. Only what's passed changes. A Library id and a link for the same field are refused together. |
 | `import_lesson` | Copies a lesson from another course in the account to the end of a module. |
 | `set_bundle_courses` | Makes `bundle_id` a bundle of `course_ids` in order (replaces the list; empty makes it a normal course). Students get added courses at once and lose removed ones unless something else gives them access. |
 | `set_student_access` | `revoked` takes a student's access away (progress kept), `active` gives it back; `enrollment_id` from `get_course`'s students. |
@@ -759,6 +805,20 @@ the tool says so instead of reporting success. Ask the user before deleting.
 | `delete_custom_report` | Deletes a saved custom report (its author or an admin). |
 | `delete_project` | Deletes a project with its board, updates and notes. |
 | `delete_team_note` | Deletes one of the client account's team notes. |
+
+## Imports and the team's bookings
+
+Like **Contacts → Import** and **Opportunities → Import**: the AI app maps the spreadsheet's columns and sends up to
+500 rows per call (one batch of the import wizard); call again with the next rows. Bad rows come back by line
+(`first_line` is the sheet line of the first row, default 2) and the rest still import. Ask the user before importing.
+
+| Tool | What it does |
+|---|---|
+| `import_contacts` | `rows` of `first_name`, `last_name`, `full_name`, `email`, `phone`, `company_name`, `source`, `tags` (comma-separated), `custom` (by key). `on_duplicate` `skip` / `update` (fills in empty values and adds tags), `add_tags` on every row. Contacts in the plan. |
+| `import_opportunities` | `pipeline_id`, `rows` of `title`, `stage` (by name; empty = first), `status`, `value`, `currency`, `lost_reason`, contact fields and deal `custom`. Contacts found by email then phone; `create_contacts` (needs Import contacts) adds missing ones. `on_duplicate` for a contact's deal of the same name. |
+| `fix_contact_phones` | Admins. `apply: false` (default) previews how many phones without a country code become +91…; `apply: true` changes them. |
+| `book_appointment_for_contact` | Needs Book and move appointments. `calendar_id`, `contact_id`, `starts_at` (ISO with offset), `host_user_id` (round robin), `notes`, `send_confirmation`. Not held to booking hours, notice or a paused calendar, no payment; a clash is refused. Added to the connected Google / Outlook calendar (`calendar_sync`). |
+| `disconnect_calendar_sync` | `calendar_id`: removes the calendar's own Google / Outlook connection. |
 
 ## Contact extras
 
@@ -807,7 +867,9 @@ never hand out keys they don't hold. Nobody changes their own access.
 | Tool | What it does |
 |---|---|
 | `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
-| `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. |
+| `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. Also `portalAddress` (its /learn/<name>, or null) and `portalUrl` (the link members use). |
+| `list_portal_links` | The portal's share links (Courses & Community → Overview → Share links): its own link, then each published course, live group and upcoming event (with `startsAt`). Signed-out visitors sign in, then land on that page. |
+| `set_portal_address` | The portal's address name (account admins; Courses & Community → Domain → Portal address): `<app>/learn/<name>` instead of the account's id, old links keep working. 3–32 lowercase letters, numbers and hyphens, unique; `""` goes back to the id. A live portal domain still comes first. |
 | `set_portal_branding` | Change the portal's Branding (account admins); only what's passed changes, `""` or null clears a field. Images are https (sizes in the tool description), colours `#rrggbb`, theme `light` / `dark` / `system`, one of the ten fonts. |
 | `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `level`, `paid`) and `level`. |
 | `set_group_course` | Sets how a group gives a course (`mode` `included`, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |

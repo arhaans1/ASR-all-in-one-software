@@ -1,4 +1,4 @@
-import { accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalOrigin } from "@asr/core";
+import { accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -394,7 +394,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 </ActionForm>
               </CardBody>
             </Card>
-            <Card><CardHeader title="Where members sign in" description="Preview in the list shows the portal as that member sees it." /><CardBody><CopyLink url={`${await asUser(async (tx) => portalOrigin(tx, subAccountId, await requestOrigin()))}/learn/${subAccountId}`} /></CardBody></Card>
+            <Card><CardHeader title="Where members sign in" description="Preview in the list shows the portal as that member sees it." /><CardBody><CopyLink url={await asUser(async (tx) => portalUrl(tx, subAccountId, await requestOrigin()))} /></CardBody></Card>
           </div>
         </div>
       ) : null}
@@ -430,6 +430,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   <Label htmlFor="community-cover" hint="optional: shown across the top of the community in the member portal. A wide image (about 1600 × 400) works best.">Banner image</Label>
                   <MediaUrlInput kind="image" upload="lms_banners" id="community-cover" name="coverImageUrl" defaultValue={c.coverImageUrl ?? ""} placeholder="https://…" />
                   {c.coverImageUrl ? <div className="mt-2 aspect-[4/1] max-w-md rounded-lg border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(c.coverImageUrl)})` }} role="img" aria-label="Current banner" /> : null}
+                </div>
+                <div>
+                  <Label htmlFor="community-icon" hint="optional: a square image beside the name in the member portal. 280 × 280 works best.">Icon</Label>
+                  <MediaUrlInput kind="image" upload="lms_banners" id="community-icon" name="iconUrl" defaultValue={c.iconUrl ?? ""} placeholder="https://…" />
+                  {c.iconUrl ? <div className="mt-2 size-14 rounded-xl border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(c.iconUrl)})` }} role="img" aria-label="Current icon" /> : null}
                 </div>
                 <p className="text-xs text-muted">{c.status === "published" ? "Live: members see it in the portal. Unpublish at the top of the page hides it." : "Draft: members can't see it yet. Click Publish at the top of the page when it's ready."}</p>
                 <SubmitButton>Save details</SubmitButton>
@@ -545,11 +550,12 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             )}
           </Card>
           <Card className="relative"><span id="channels" aria-hidden className="pointer-events-none absolute -top-6" />
-            <CardHeader title="Channels" description="“Team only” channels: only your team starts posts; members can still comment and like." />
+            <CardHeader title="Channels" description="Give a channel an emoji to show before its name (or leave # ). “Team only” channels: only your team starts posts; members can still comment and like." />
             <ul className="divide-y divide-line">
               {c.channels.map((x) => (
                 <li key={x.id} className="flex flex-wrap items-center gap-2 px-5 py-2">
                   <ActionForm action={saveChannelAction.bind(null, subAccountId, communityId, x.id)} className="flex flex-1 flex-wrap items-center gap-2">
+                    <Input name="emoji" defaultValue={x.emoji ?? ""} aria-label={`Emoji for ${x.name}`} placeholder="#" maxLength={16} className="h-8 w-12 text-center" />
                     <Input name="name" defaultValue={x.name} aria-label="Channel name" className="h-8 max-w-56" />
                     <label className="flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" name="teamOnly" defaultChecked={x.teamOnly} className="accent-brand" /> Team only</label>
                     <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
@@ -560,6 +566,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             </ul>
             <CardBody>
               <ActionForm action={saveChannelAction.bind(null, subAccountId, communityId, null)} resetOnSuccess className="flex flex-wrap items-center gap-2">
+                <Input name="emoji" placeholder="#" maxLength={16} aria-label="New channel emoji" className="h-8 w-12 text-center" />
                 <Input name="name" placeholder="New channel" required aria-label="New channel name" className="h-8 max-w-56" />
                 <label className="flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" name="teamOnly" className="accent-brand" /> Team only</label>
                 <SubmitButton size="sm">Add channel</SubmitButton>

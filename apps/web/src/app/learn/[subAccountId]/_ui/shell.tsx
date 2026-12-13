@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { signOutAction } from "../actions";
 import { TabRow } from "./tab-scroll";
+import { portalBase, portalHome } from "@/lib/portal-base";
 
 export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile";
 
@@ -17,18 +18,19 @@ export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
  * Calendar, Members, Chats when member chat is on, Leaderboard, Profile). Mobile first: the tabs sit in one row that scrolls sideways on
  * small screens.
  */
-export function PortalShell({ sub, tab, home, children, wide = false }: { sub: string; tab: PortalTab; home: StudentHome; children: ReactNode; wide?: boolean }) {
+export async function PortalShell({ sub, tab, home, children, wide = false }: { sub: string; tab: PortalTab; home: StudentHome; children: ReactNode; wide?: boolean }) {
+  const base = await portalBase(sub);
   const color = brandColor(home);
   const tabs: { key: PortalTab; label: string; href: string; icon: typeof BookOpen; badge?: number }[] = [
-    { key: "community", label: "Community", href: `/learn/${sub}`, icon: MessagesSquare },
-    { key: "groups", label: "Groups", href: `/learn/${sub}/groups`, icon: LayoutGrid },
-    { key: "learning", label: "Learning", href: `/learn/${sub}/learning`, icon: BookOpen },
-    { key: "calendar", label: "Calendar", href: `/learn/${sub}/calendar`, icon: CalendarDays },
-    { key: "members", label: home.branding?.memberAlias ?? "Members", href: `/learn/${sub}/members`, icon: Users },
+    { key: "community", label: "Community", href: portalHome(base), icon: MessagesSquare },
+    { key: "groups", label: "Groups", href: `${base}/groups`, icon: LayoutGrid },
+    { key: "learning", label: "Learning", href: `${base}/learning`, icon: BookOpen },
+    { key: "calendar", label: "Calendar", href: `${base}/calendar`, icon: CalendarDays },
+    { key: "members", label: home.branding?.memberAlias ?? "Members", href: `${base}/members`, icon: Users },
     // Member chat, once the team turns it on.
-    ...(home.unread_chats != null ? [{ key: "chats" as const, label: "Chats", href: `/learn/${sub}/chats`, icon: MessageCircle, badge: home.unread_chats }] : []),
-    { key: "leaderboard", label: "Leaderboard", href: `/learn/${sub}/leaderboard`, icon: Trophy },
-    { key: "profile", label: "Profile", href: `/learn/${sub}/account`, icon: UserRound },
+    ...(home.unread_chats != null ? [{ key: "chats" as const, label: "Chats", href: `${base}/chats`, icon: MessageCircle, badge: home.unread_chats }] : []),
+    { key: "leaderboard", label: "Leaderboard", href: `${base}/leaderboard`, icon: Trophy },
+    { key: "profile", label: "Profile", href: `${base}/account`, icon: UserRound },
   ];
   const initial = (home.student?.first_name ?? home.student?.email ?? "?").trim().charAt(0).toUpperCase();
   return (
@@ -45,7 +47,7 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
           )}
           <p className="min-w-0 truncate font-semibold">{home.business_name}</p>
           <div className="ml-auto flex items-center gap-3">
-            <Link href={`/learn/${sub}/notifications`} prefetch={false} aria-label={home.unread_notifications ? `Notifications, ${home.unread_notifications} new` : "Notifications"} className="relative flex size-8 items-center justify-center rounded-full text-black/60 hover:bg-black/5 hover:text-black">
+            <Link href={`${base}/notifications`} prefetch={false} aria-label={home.unread_notifications ? `Notifications, ${home.unread_notifications} new` : "Notifications"} className="relative flex size-8 items-center justify-center rounded-full text-black/60 hover:bg-black/5 hover:text-black">
               <Bell className="size-5" aria-hidden="true" />
               {home.unread_notifications ? (
                 <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white" style={{ backgroundColor: color }}>
@@ -56,7 +58,7 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
             <form action={signOutAction.bind(null, sub)}>
               <button className="text-sm text-black/50 hover:text-black">Sign out</button>
             </form>
-            <Link href={`/learn/${sub}/account`} aria-label="Your profile" className="flex size-8 items-center justify-center rounded-full bg-black/5 text-sm font-semibold">
+            <Link href={`${base}/account`} aria-label="Your profile" className="flex size-8 items-center justify-center rounded-full bg-black/5 text-sm font-semibold">
               {initial}
             </Link>
           </div>

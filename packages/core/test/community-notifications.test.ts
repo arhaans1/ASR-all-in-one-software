@@ -80,9 +80,9 @@ describe("in-portal notifications", () => {
     expect(byKind.comment).toMatchObject({ by: "Asha R", title: "Day 1", text: "Good luck!" });
     expect(byKind.lesson_reply).toMatchObject({ by: "Dr. Nivetha", title: "Week 1: food" });
     expect(byKind.team_post).toMatchObject({ by: "Dr. Nivetha", title: "Live call Friday" });
-    expect(notificationHref(subAccountId, byKind.comment!)).toBe(`/learn/${subAccountId}/community/${generalId}/p/${post}`);
-    expect(notificationHref(subAccountId, byKind.lesson_reply!)).toBe(`/learn/${subAccountId}/c/${courseId}?l=${lessonId}`);
-    expect(notificationHref(subAccountId, byKind.event!)).toBe(`/learn/${subAccountId}/calendar`);
+    expect(notificationHref(`/learn/${subAccountId}`, byKind.comment!)).toBe(`/learn/${subAccountId}/community/${generalId}/p/${post}`);
+    expect(notificationHref(`/learn/${subAccountId}`, byKind.lesson_reply!)).toBe(`/learn/${subAccountId}/c/${courseId}?l=${lessonId}`);
+    expect(notificationHref(`/learn/${subAccountId}`, byKind.event!)).toBe(`/learn/${subAccountId}/calendar`);
     expect(JSON.stringify(mine)).not.toContain("asha@example.com");
 
     // Asha sees the team post and the event, not Priya's replies.

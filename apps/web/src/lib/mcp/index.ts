@@ -15,6 +15,7 @@ import { domainTools } from "./tools-domains";
 import { emailTools } from "./tools-email";
 import { agencyEmailTools } from "./tools-agency-email";
 import { emailSettingsTools } from "./tools-email-settings";
+import { broadcastTools } from "./tools-broadcasts";
 import { engageTools } from "./tools-engage";
 import { listTools } from "./tools-lists";
 import { lmsTools } from "./tools-lms";
@@ -55,6 +56,8 @@ import { siteTools } from "./tools-sites";
 import { socialTools } from "./tools-social";
 import { studioTools } from "./tools-studio";
 import { whatsappTools } from "./tools-whatsapp";
+import { importTools } from "./tools-imports";
+import { channelTools } from "./tools-channels";
 import { workspaceTools } from "./tools-workspace";
 
 export type { McpIdentity } from "./context";
@@ -87,6 +90,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   goalTools(tool, ctx);
   reputationTools(tool, ctx);
   engageTools(tool, ctx);
+  broadcastTools(tool, ctx);
   calendarTools(tool, ctx);
   emailTools(tool, ctx);
   emailSettingsTools(tool, ctx);
@@ -131,6 +135,8 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   projectTools(tool, ctx);
   studioTools(tool, ctx);
   whatsappTools(tool, ctx);
+  importTools(tool, ctx);
+  channelTools(tool, ctx);
   metaAdsTools(tool, ctx);
   pushTools(tool, ctx);
   accountExtraTools(tool, ctx);

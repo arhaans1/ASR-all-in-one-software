@@ -18,6 +18,7 @@ Courses and your community share one menu item, **Courses & Community**, with th
 - **Community**: the main community and your groups, and recent activity.
 - **Members & access**: everyone in the portal in one list, with their groups, courses, progress, when they were last active and whether they're a member or on your team.
 - **Branding** (account admins): the member portal's name, logos, images, colours, theme, font and words (see "Brand your portal" below).
+- **Domain** (account admins): the portal's link, a short address name for it (see "Choose your portal's address"), and your own domain for it, like learn.yourbusiness.com (see "Use your own domain" below).
 - **Settings** (account admins): member chat, which spaces check members' posts first, and how points and levels work.
 
 You see the tabs your access allows: with only Community you don't see **Courses**, and with only Courses you don't see **Community** or **Settings**. Old links to the Courses or Community pages (in emails, bookmarks or older help articles) open the same page in the new area.
@@ -205,6 +206,47 @@ Open **Courses & Community → Branding** (account admins) to make the portal lo
 
 Each image can be uploaded or picked from your Library. Use https image links.
 
+Emails the portal sends to members (sign-in links, reply and chat notices, event reminders) use the portal name, logo and brand colour too. Your other emails keep your usual email logo and business name.
+
+## Choose your portal's address
+
+Without your own domain, your portal's link ends with a long code. Give it a short name instead, like **/learn/smile-dental**: open **Courses & Community → Domain**, type the name under **Portal address** (a suggestion from your business name is filled in) and click **Use this address**.
+
+- Use 3–32 lowercase letters, numbers and hyphens. Each name can belong to one account only: if it's taken, try another.
+- Links you already shared keep working: they open the new address, and members stay signed in.
+- Sign-in emails, reminders and the links on **Overview** use the new address straight away.
+- If your agency has its own app address, the portal link uses it. A connected portal domain (below) always comes first.
+- Clear the box and save to go back to the code.
+
+## Share a course, group or event
+
+Open **Courses & Community → Overview** and scroll to **Share links**. Every published course, live group and upcoming event has its own link:
+
+- **Copy link** to paste it into an email, a WhatsApp message or a post.
+- The **QR code** button shows a code to print on flyers, posters or slides. Download it as **PNG** (for print) or **SVG**.
+- Someone who isn't signed in sees your sign-in page first, then lands on that course, group or event. With an email link or Google, it works the same.
+- A group's link shows who can join it: anyone, by request, or members only. People who aren't in a members-only group see it locked (with a way to buy it, if it's sold).
+- An event's link opens the **Calendar** with that event highlighted.
+
+The portal's own link (with its QR code) is at the top of **Overview** and on the **Domain** tab.
+
+## Use your own domain
+
+Your portal can open at your own address, like **learn.yourbusiness.com**, instead of the app's link. Open **Courses & Community → Domain** (account admins):
+
+1. Type the domain under **Portal domain** and click **Connect domain**.
+2. Add the DNS record shown (copy each part with its button) where you manage your domain's DNS, for example GoDaddy, Hostinger or Cloudflare.
+3. Click **Check now**. When it says **Connected**, your portal opens at that address, and the link at the top of the tab (and on **Overview**) uses it.
+
+Good to know:
+
+- Use a subdomain (learn.yourbusiness.com), so your website stays where it is. Each account can have one portal domain.
+- On **Cloudflare**, set the record's proxy status to **DNS only** (the grey cloud), or the portal won't load.
+- If your domain has **CAA** records, add one that allows **letsencrypt.org**, or the secure (https) certificate can't be issued.
+- DNS changes usually show up in minutes, but can take up to 24 hours.
+- The old portal link keeps working, and sign-in links in emails go to your domain once it's connected.
+- **Remove** disconnects it: the portal goes back to its usual link. The domain also shows in Pages & websites → Domains, marked for the portal.
+
 ## Open the portal as yourself
 
 Click **Open member portal** at the top of **Courses & Community** to open your portal in a new tab, signed in as you. Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
@@ -248,9 +290,16 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - `enroll_student`: give someone access to a course by email.
 - `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
 - `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change).
+- `add_domain` with `purpose: "portal"`, then `verify_domain`: connect the portal's own domain (`list_domains` shows each domain's purpose).
+- `list_portal_links`: the portal's link and the share links for each course, group and upcoming event.
+- `set_portal_address`: give the portal a short address name (/learn/<name>); `get_portal_branding` shows it and the portal's link.
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
 ## Troubleshooting
+
+- **"This account already has a portal domain. Remove it first to use another one."** Each account can have one portal domain. Remove the old one on the **Domain** tab first.
+- **"That address is taken. Try another one."** Another account already uses that portal address name. Pick a different one on the **Domain** tab.
+- **The portal domain stays on "Waiting for DNS"**: check the record's name and value, turn off Cloudflare's proxy (DNS only) and wait; DNS can take up to 24 hours.
 
 - **A student can't sign in**: they need access to a published course or group, and to use the same email you gave access to. The sign-in link works for a day; they can ask for a new one.
 - **Students can't see the course**: set **Visibility** to **Published**. Also check whether a module is still dripping ("Opens on ...") or **Lessons in order** is on.

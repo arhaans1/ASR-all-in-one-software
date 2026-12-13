@@ -76,7 +76,7 @@ export async function publishCommunityAction(sub: string, id: string, publish: b
 export async function updateCommunityAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await scope(sub);
-    await asUser((tx) => updateCommunity(tx, sub, id, { name: formText(form, "name"), description: formText(form, "description"), ...(form.has("status") ? { status: formText(form, "status") === "published" ? ("published" as const) : ("draft" as const) } : {}), ...(form.has("coverImageUrl") ? { coverImageUrl: formText(form, "coverImageUrl") } : {}) }));
+    await asUser((tx) => updateCommunity(tx, sub, id, { name: formText(form, "name"), description: formText(form, "description"), ...(form.has("status") ? { status: formText(form, "status") === "published" ? ("published" as const) : ("draft" as const) } : {}), ...(form.has("coverImageUrl") ? { coverImageUrl: formText(form, "coverImageUrl") } : {}), ...(form.has("iconUrl") ? { iconUrl: formText(form, "iconUrl") } : {}) }));
     revalidatePath(path(sub, id));
     return { message: "Saved." };
   });
@@ -94,7 +94,7 @@ export async function deleteCommunityAction(sub: string, id: string, _: ActionSt
 export async function saveChannelAction(sub: string, id: string, channelId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    await asUser((tx) => saveChannel(tx, { agencyId: s.agencyId, subAccountId: sub }, id, { id: channelId ?? undefined, name: formText(form, "name"), teamOnly: form.get("teamOnly") === "on" }));
+    await asUser((tx) => saveChannel(tx, { agencyId: s.agencyId, subAccountId: sub }, id, { id: channelId ?? undefined, name: formText(form, "name"), teamOnly: form.get("teamOnly") === "on", ...(form.has("emoji") ? { emoji: formText(form, "emoji") } : {}) }));
     revalidatePath(path(sub, id));
   });
 }
