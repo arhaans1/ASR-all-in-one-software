@@ -37,6 +37,14 @@ test("Websites: create a site, add pages with a sub-item, quick actions, menu to
   expect(site!.status).toBe("published");
   expect(site!.published_chrome.nav.items.map((i) => i.label)).toEqual(["Home", "About", "Programs", "Contact"]);
   expect(site!.published_chrome.nav.items[2]!.children.map((c) => c.label)).toEqual(["1:1 Coaching"]);
+  // A visitor sees the site's menu and footer on its pages (the renderer: docs/FUNNELS.md "Websites").
+  const visitor = await page.context().browser()!.newPage();
+  await visitor.goto(`/p/${subAccountId}/about`);
+  const header = visitor.locator("[data-site-header]");
+  await expect(header.getByRole("link", { name: "About" })).toHaveAttribute("aria-current", "page");
+  await expect(header.getByRole("link", { name: "Contact" })).toHaveAttribute("href", `/p/${subAccountId}/contact`);
+  await expect(visitor.locator("[data-site-footer]")).toBeVisible();
+  await visitor.close();
 
   // Pencil: change About's address inline; the old one redirects.
   const about = table.locator('tr[data-site-page="About"]');
