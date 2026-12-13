@@ -152,7 +152,8 @@ export function LegacyRefundDialog({ o, action }: any) {
                           hint={`empty = all ${formatMoney(o.amount - o.refundedAmount, o.currency)}`}
                         />
                         <Field label="Reason" name="reason" maxLength={500} hint="optional, saved on the contact" />
-                        <Checkbox name="revokeAccess" label="Also remove the course and community access this order gave (full refunds only)" />
+                        {/* Since then, on purpose: ticked by default (full refunds remove the access unless unticked). */}
+                        <Checkbox name="revokeAccess" defaultChecked label="Also remove the course and community access this order gave (full refunds only)" />
                       </FormDialog>
   );
 }
