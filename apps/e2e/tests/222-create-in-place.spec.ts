@@ -94,7 +94,9 @@ test("pages: a calendar and a ₹9 product made from their sections' settings", 
     const [row] = await db`select content -> 'sections' -> 0 ->> 'calendarId' as c from pages where id = ${pageId}`;
     return row?.c === calendar.id ? true : undefined;
   }, "the calendar in its section");
-  await page.keyboard.press("Escape");
+  // The editor reloads with the calendar in the section (the drawer's settings sheet closes with it).
+  await expect(section("Book a time").getByText("Discovery call")).toBeVisible({ timeout: 20_000 });
+  if (await page.getByRole("dialog", { name: /settings/ }).isVisible()) await page.keyboard.press("Escape");
 
   await section("Get instant access").getByRole("button", { name: "Links, images & items" }).click();
   await page.getByRole("dialog", { name: /settings/ }).getByRole("button", { name: "Create new product" }).click();
