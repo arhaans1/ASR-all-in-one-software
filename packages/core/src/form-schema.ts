@@ -214,6 +214,13 @@ export const formSettingsSchema = z.object({
   /** The form's own CSS (docs/FORMS.md "Design"), applied to the built-in form; selectors start with .asr-form. */
   customCss: z.string().max(MAX_FORM_CSS).catch("").default(""),
   scoring: scoringSchema.default(DEFAULT_SCORING),
+  /**
+   * After a submission, a redirect to one of this account's pages carries a signed contact link (asr_c), so that page
+   * can greet the person by name and book them without asking again (docs/CUSTOM-PAGES.md "The visitor's name on the
+   * next page"). On for forms made from a custom page's HTML (data-asr-form); off otherwise, so other forms' addresses
+   * stay as they are.
+   */
+  contactLink: z.boolean().catch(false).default(false),
   /** The form's look (docs/FORMS.md "Design"): colours, font, corners, or "Match page". */
   theme: formThemeSchema.catch(DEFAULT_FORM_THEME).default(DEFAULT_FORM_THEME),
   /** The header above the form in a pop-up (docs/FORMS.md "Pop-up header"); pages and buttons can override it. */
@@ -251,6 +258,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   layout: "steps",
   customCss: "",
   scoring: DEFAULT_SCORING,
+  contactLink: false,
   theme: DEFAULT_FORM_THEME,
   popup: {},
   phoneCountry: null,

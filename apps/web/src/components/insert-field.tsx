@@ -39,6 +39,7 @@ export function automationMergeFields({ contactFields = [], customValues = [] }:
         { tag: "{{appointment.meeting_location}}", label: "Meeting link or location" },
         { tag: "{{appointment.calendar_name}}", label: "Calendar name" },
         { tag: "{{appointment.host_name}}", label: "Who they're meeting" },
+        { tag: "{{appointment.cancel_reason}}", label: "Cancel reason" },
       ],
     },
     {

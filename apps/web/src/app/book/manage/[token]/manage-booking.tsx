@@ -25,6 +25,7 @@ export function ManageBooking({ token, appt, calendar, color }: { token: string;
   const [cancelled, setCancelled] = useState(appt.status === "cancelled");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
   const viewerTz = useViewerTimeZone(appt.timezone);
   const when = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: viewerTz }).format(new Date(appt.startsAt));
 
@@ -32,7 +33,7 @@ export function ManageBooking({ token, appt, calendar, color }: { token: string;
     setBusy(true);
     setError(null);
     try {
-      const r = await cancelBookingAction(token);
+      const r = await cancelBookingAction(token, reason);
       if (r.ok) {
         setCancelled(true);
         setMode("view");
@@ -73,11 +74,23 @@ export function ManageBooking({ token, appt, calendar, color }: { token: string;
             <p className="font-medium">Pick a new time</p>
             <button type="button" onClick={() => setMode("view")} className="text-sm text-black/60 hover:text-black">Keep current time</button>
           </div>
-          <BookingWidget calendar={calendar} color={color} info={false} reschedule={(startsAt) => rescheduleBookingAction(token, startsAt).then((r) => (r.ok ? { ok: true as const } : { error: r.error }))} />
+          <BookingWidget calendar={calendar} color={color} info={false} reschedule={(startsAt) => rescheduleBookingAction(token, startsAt).then((r) => (r.ok ? { ok: true as const, meetingUrl: r.data.meetingUrl } : { error: r.error }))} />
         </div>
       ) : mode === "confirm-cancel" ? (
         <div className="space-y-3 rounded-2xl border border-red-200 bg-red-50 p-4">
           <p className="text-[15px] font-medium">Cancel this booking?</p>
+          <div>
+            <label htmlFor="cancel-reason" className="text-sm text-black/70">Reason (optional)</label>
+            <textarea
+              id="cancel-reason"
+              rows={3}
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Let us know why, if you like."
+              className="mt-1 w-full rounded-xl border border-black/15 bg-white px-3 py-2 text-[15px] outline-none focus:border-black/40"
+            />
+          </div>
           {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={cancel} disabled={busy} className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">

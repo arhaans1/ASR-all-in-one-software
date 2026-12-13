@@ -229,12 +229,13 @@ describe("the visitor's manage link", () => {
     await runAppointmentReminders(server, deps);
     expect(mails.map((m) => m.to)).toEqual(["arjun@example.com"]); // a fresh confirmation for the new time
 
-    await server((tx) => cancelManagedAppointment(tx, token));
+    await server((tx) => cancelManagedAppointment(tx, token, "  Something came up at work.  "));
     expect((await server((tx) => getManagedAppointment(tx, token)))!).toMatchObject({ status: "cancelled", canCancel: false, canReschedule: false });
+    expect((await t.admin.select({ r: appointments.cancelReason }).from(appointments).where(eq(appointments.id, id)))[0]!.r).toBe("Something came up at work.");
     await expect(server((tx) => cancelManagedAppointment(tx, token))).rejects.toThrow("already been cancelled");
     const [contact] = (await as(owner, (tx) => listContacts(tx, subAccountId, { q: "arjun" }))).rows;
     const notes = await t.admin.execute<{ body: string }>(sql`select body from contact_notes where contact_id = ${contact!.id} order by created_at`);
-    expect(notes.map((n) => n.body)).toEqual([expect.stringMatching(/^Booked/), expect.stringMatching(/^Moved "Consultation" from .* using their booking link\.$/), expect.stringMatching(/^Cancelled "Consultation"/)]);
+    expect(notes.map((n) => n.body)).toEqual([expect.stringMatching(/^Booked/), expect.stringMatching(/^Moved "Consultation" from .* using their booking link\.$/), expect.stringMatching(/^Cancelled "Consultation"[^]*using their booking link\.\nReason: Something came up at work\.$/)]);
   });
 
   it("follows the calendar's rules: no cancelling or moving when turned off or too close to the start", async () => {

@@ -71,6 +71,7 @@ test("Google Calendar: a host connects their own calendar; its busy times block 
   await expect(visitor.getByText("You're booked!")).toBeVisible();
   const meet = visitor.getByRole("link", { name: "Join with Google Meet" });
   await expect(meet).toHaveAttribute("href", /^https:\/\/meet\.google\.com\/[a-z0-9]{3}-[a-z0-9]{4}-[a-z0-9]{3}$/);
+  const manageHref = (await visitor.getByRole("link", { name: /Reschedule or cancel/ }).getAttribute("href"))!;
 
   const [appt] = await db`select a.id, a.starts_at, a.ends_at, a.external_event_id, a.meeting_url from appointments a join contacts c on c.id = a.contact_id where a.calendar_id = ${calendarId} and c.email = ${email}`;
   expect(appt!.external_event_id).toBeTruthy();
@@ -101,11 +102,33 @@ test("Google Calendar: a host connects their own calendar; its busy times block 
     })
     .toBe(+at(120));
 
-  // Staff cancel it in the app: the event is removed from Google Calendar.
+  // The visitor moves it from their link: the confirmation's Join button and add-to-calendar links keep the Meet link.
+  const meetUrl = event.hangoutLink!;
+  await visitor.goto(manageHref);
+  await visitor.getByRole("button", { name: "Reschedule" }).click();
+  await nextDay(visitor);
+  await visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).first().click();
+  await visitor.getByRole("button", { name: "Move my booking here" }).click();
+  await expect(visitor.getByText("Your booking has moved")).toBeVisible();
+  const moved = visitor.getByRole("status");
+  await expect(moved.getByRole("link", { name: "Join with Google Meet" })).toHaveAttribute("href", meetUrl);
+  for (const name of ["Add to Google Calendar", "Add to Outlook"]) {
+    const link = new URL((await moved.getByRole("link", { name }).getAttribute("href"))!);
+    expect(link.searchParams.get("location")).toBe(meetUrl);
+    expect(link.searchParams.get("details") ?? link.searchParams.get("body")).toContain(`Join: ${meetUrl}`);
+  }
+  const ics = decodeURIComponent((await moved.getByRole("link", { name: "Download for Apple Calendar (.ics)" }).getAttribute("href"))!);
+  expect(ics).toContain(`LOCATION:${meetUrl}`);
+  expect(ics).toContain(`URL:${meetUrl}`);
+
+  // Staff cancel it in the app, with a reason: the event is removed from Google Calendar.
   await page.goto(`/s/${subAccountId}/calendars?tab=list&q=Kavya`);
   await page.getByRole("row", { name: /Kavya Rao/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Cancel appointment" }).click();
+  await page.getByRole("dialog").getByLabel("Reason (optional)").fill("Host is unwell");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel appointment" }).click();
   await expect(page.getByText("Appointment updated.")).toBeVisible();
+  expect((await db`select cancel_reason from appointments where id = ${appt!.id}`)[0]!.cancel_reason).toBe("Host is unwell");
   await expect.poll(async () => (await google()).events.find((e) => e.id === event.id)!.status).toBe("cancelled");
   expect((await db`select external_event_id from appointments where id = ${appt!.id}`)[0]!.external_event_id).toBeNull();
 

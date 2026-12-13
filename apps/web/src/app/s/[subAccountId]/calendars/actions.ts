@@ -64,10 +64,10 @@ export async function deleteCalendarAction(subAccountId: string, calendarId: str
   redirect(base(subAccountId));
 }
 
-export async function setAppointmentStatusAction(subAccountId: string, appointmentId: string, status: AppointmentStatus): Promise<DataResult<null>> {
+export async function setAppointmentStatusAction(subAccountId: string, appointmentId: string, status: AppointmentStatus, reason?: string): Promise<DataResult<null>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "calendars");
-    await asUser((tx) => setAppointmentStatus(tx, subAccountId, appointmentId, status));
+    await asUser((tx) => setAppointmentStatus(tx, subAccountId, appointmentId, status, typeof reason === "string" ? reason : null));
     // Keep the connected Google / Outlook calendar in step (adds or removes the event).
     await withService(getDatabase(), (tx) => pushAppointment(tx, appointmentId));
     revalidatePath(base(subAccountId));
