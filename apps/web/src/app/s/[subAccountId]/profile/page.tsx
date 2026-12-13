@@ -106,6 +106,15 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
         <CardBody>
           <ActionForm action={saveBrandKitAction.bind(null, subAccountId)} className="space-y-4">
             <fieldset disabled={!canEdit} className="space-y-4">
+              <Field
+                label="Business name"
+                name="businessName"
+                defaultValue={kit.businessName ?? ""}
+                maxLength={120}
+                placeholder={ctx.subAccount.name}
+                hint="The name your students see on the portal's sign-in page and browser tab. Left empty, the account's name is used."
+                autoComplete="organization"
+              />
               <div>
                 <Field
                   label="Colours"

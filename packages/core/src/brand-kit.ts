@@ -13,6 +13,8 @@ export type BrandKit = {
   font: "sans" | "serif";
   tagline: string | null;
   voice: string | null;
+  /** The business's public name (student portal sign-in and tab); null = the client account's name. */
+  businessName: string | null;
   logoUrl: string | null;
   /** Optional logo for dark backgrounds (emails in dark mode). */
   logoUrlDark: string | null;
@@ -53,6 +55,15 @@ export const brandKitInput = z.object({
   font: z.enum(["sans", "serif"]),
   tagline: optionalText(200, "The tagline"),
   voice: optionalText(1000, "The tone of voice"),
+  /** Left out: unchanged. Empty: removed (the account's name is used). */
+  businessName: z
+    .string()
+    .trim()
+    .max(120, "The business name can be up to 120 characters.")
+    .transform((v) => v || null)
+    .nullable()
+    .transform((v) => v ?? null)
+    .optional(),
   /** Left out: unchanged. Empty: removed. */
   privacyUrl: legalUrl("The privacy policy link").optional(),
   termsUrl: legalUrl("The terms link").optional(),
@@ -74,6 +85,7 @@ export async function getAccountBrandKit(tx: UserTx, subAccountId: string): Prom
     font: row?.kit?.font === "serif" ? "serif" : "sans",
     tagline: row?.kit?.tagline ?? null,
     voice: row?.kit?.voice ?? null,
+    businessName: row?.kit?.businessName ?? null,
     logoUrl: row?.logoUrl ?? null,
     logoUrlDark: row?.logoUrlDark ?? null,
     privacyUrl: row?.kit?.privacyUrl ?? null,
@@ -96,7 +108,11 @@ export async function brandPageTheme(tx: UserTx, subAccountId: string): Promise<
 /** Saves the whole kit (settings.edit, by row-level security). */
 export async function saveBrandKit(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: BrandKitInput): Promise<void> {
   const v = brandKitInput.parse(input);
-  const legal = { ...(v.privacyUrl !== undefined ? { privacyUrl: v.privacyUrl } : {}), ...(v.termsUrl !== undefined ? { termsUrl: v.termsUrl } : {}) };
+  const legal = {
+    ...(v.privacyUrl !== undefined ? { privacyUrl: v.privacyUrl } : {}),
+    ...(v.termsUrl !== undefined ? { termsUrl: v.termsUrl } : {}),
+    ...(v.businessName !== undefined ? { businessName: v.businessName } : {}),
+  };
   try {
     await tx
       .insert(brandKits)

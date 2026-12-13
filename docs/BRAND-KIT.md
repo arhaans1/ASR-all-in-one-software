@@ -5,6 +5,7 @@ Each client account has its own brand kit (GHL's "Brand boards"), in **Settings 
 
 | | What it holds | Where it's used |
 | --- | --- | --- |
+| Business name | Up to 120 characters; empty = the client account's name (0922) | The student portal's sign-in page ("Sign in to <business>"), header and browser tab; the AI writers and MCP `get_brand_kit` (`businessName`) / `update_brand_kit` (`business_name`) |
 | Colours | Up to 8 `#rrggbb`, the main colour first | New blank pages start in the main colour; new forms (Forms → New form) save it as their colour; the page editor shows every kit colour next to its colour picker (click one to use it); the AI page writer and connected AI apps get them |
 | Page font | Modern (sans) or Classic (serif) | New blank pages and AI-written pages |
 | Tagline | Up to 200 characters | The AI writers and MCP `get_brand_kit` |
