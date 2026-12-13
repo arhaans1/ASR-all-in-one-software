@@ -221,6 +221,30 @@ export const whatsappQrAuth = pgTable(
 export type TemplateButton = { type: "QUICK_REPLY" | "URL" | "PHONE_NUMBER"; text: string; url?: string; phone?: string; example?: string };
 
 /**
+ * Folders on the WhatsApp templates page: they only organise templates in the app (nothing changes at Meta), nest 5 levels
+ * at most (app.wa_template_folder_check), like the Automations folders. A template in no folder is at the top level.
+ */
+export const whatsappTemplateFolders = pgTable(
+  "whatsapp_template_folders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    parentId: uuid("parent_id"),
+    name: text("name").notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "whatsapp_template_folders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("whatsapp_template_folders_id_sub_account_key").on(t.id, t.subAccountId),
+    foreignKey({ name: "whatsapp_template_folders_parent_fk", columns: [t.parentId, t.subAccountId], foreignColumns: [t.id, t.subAccountId] }),
+    check("whatsapp_template_folders_name_check", sql`char_length(${t.name}) between 1 and 40 and ${t.name} = btrim(${t.name})`),
+    check("whatsapp_template_folders_parent_check", sql`${t.parentId} is null or ${t.parentId} <> ${t.id}`),
+    uniqueIndex("whatsapp_template_folders_name_key").on(t.subAccountId, sql`coalesce(${t.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`, sql`lower(${t.name})`),
+  ],
+);
+
+/**
  * WhatsApp message templates (official Cloud API) for a client's WhatsApp Business Account.
  * Written in the app and submitted to Meta, or brought in by a Refresh from Meta. Meta's review
  * result (status, rejection reason) is only set by the server (app.wa_template_* functions).
@@ -246,6 +270,8 @@ export const whatsappTemplates = pgTable(
     rejectionReason: text("rejection_reason"),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** Its folder on the templates page (null: the top level). Moved with app.wa_template_set_folder. */
+    folderId: uuid("folder_id"),
     ...timestamps,
   },
   (t) => [
@@ -254,6 +280,8 @@ export const whatsappTemplates = pgTable(
     check("whatsapp_templates_status_check", sql`${t.status} in ('draft', 'pending', 'approved', 'rejected', 'paused', 'disabled')`),
     check("whatsapp_templates_category_check", sql`${t.category} in ('MARKETING', 'UTILITY', 'AUTHENTICATION')`),
     check("whatsapp_templates_name_check", sql`${t.name} ~ '^[a-z0-9_]+$' and length(${t.name}) <= 512`),
+    foreignKey({ name: "whatsapp_templates_folder_fk", columns: [t.folderId, t.subAccountId], foreignColumns: [whatsappTemplateFolders.id, whatsappTemplateFolders.subAccountId] }),
+    index("whatsapp_templates_folder_idx").on(t.subAccountId, t.folderId),
   ],
 );
 

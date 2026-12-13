@@ -3,10 +3,15 @@
 import {
   canManage,
   checkWhatsAppBusinessAccount,
+  createTemplateFolder,
   deleteTemplate,
+  deleteTemplateFolder,
   deleteTemplateAtMeta,
   getTemplate,
+  moveTemplateFolder,
+  moveTemplatesIntoFolder,
   refreshTemplates,
+  renameTemplateFolder,
   saveTemplateDraft,
   setWhatsAppBusinessAccount,
   submitTemplate,
@@ -27,10 +32,10 @@ async function requireAdmin(subAccountId: string) {
   return ctx;
 }
 
-export async function saveTemplateAction(subAccountId: string, id: string | null, data: TemplateInput, submit: boolean): Promise<DataResult<{ id: string; status: string }>> {
+export async function saveTemplateAction(subAccountId: string, id: string | null, data: TemplateInput, submit: boolean, folderId: string | null = null): Promise<DataResult<{ id: string; status: string }>> {
   return runDataAction(async () => {
     const ctx = await requireAdmin(subAccountId);
-    const savedId = await asUser((tx) => saveTemplateDraft(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, id, data));
+    const savedId = await asUser((tx) => saveTemplateDraft(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, id, data, id ? null : folderId));
     let status = "draft";
     if (submit) {
       const t = await asUser((tx) => getTemplate(tx, subAccountId, savedId));
@@ -72,5 +77,55 @@ export async function setWabaAction(subAccountId: string, _: ActionState, form: 
     revalidatePath(`/s/${subAccountId}/conversations/channels`);
     revalidatePath(base(subAccountId));
     return { message: `Linked to ${name}.` };
+  });
+}
+
+// ── Folders (only in the app; nothing changes at Meta) ──────────────
+
+/** "New folder" on the templates page: inside the folder being shown (null: at the top). */
+export async function createTemplateFolderAction(subAccountId: string, parentId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireAdmin(subAccountId);
+    await asUser((tx) => createTemplateFolder(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), parentId));
+    revalidatePath(base(subAccountId));
+  });
+}
+
+export async function renameTemplateFolderAction(subAccountId: string, folderId: string, name: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAdmin(subAccountId);
+    await asUser((tx) => renameTemplateFolder(tx, subAccountId, folderId, name));
+    revalidatePath(base(subAccountId));
+    return null;
+  });
+}
+
+/** Puts a folder (and everything in it) inside another one, or at the top (null). */
+export async function moveTemplateFolderAction(subAccountId: string, folderId: string, parentId: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAdmin(subAccountId);
+    await asUser((tx) => moveTemplateFolder(tx, subAccountId, folderId, parentId));
+    revalidatePath(base(subAccountId));
+    return null;
+  });
+}
+
+/** Deletes a folder; what was in it moves up a level. Returns how many templates moved. */
+export async function deleteTemplateFolderAction(subAccountId: string, folderId: string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireAdmin(subAccountId);
+    const moved = await asUser((tx) => deleteTemplateFolder(tx, subAccountId, folderId));
+    revalidatePath(base(subAccountId));
+    return moved;
+  });
+}
+
+/** "Move to" and drag and drop: templates into a folder (null: the top level). */
+export async function moveTemplatesAction(subAccountId: string, templateIds: string[], folderId: string | null): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireAdmin(subAccountId);
+    const moved = await asUser((tx) => moveTemplatesIntoFolder(tx, subAccountId, templateIds, folderId));
+    revalidatePath(base(subAccountId));
+    return moved;
   });
 }

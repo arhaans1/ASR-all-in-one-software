@@ -330,7 +330,7 @@ step before each one. The runner reads it with `app.workflow_send_window` (migra
 
 | Tool | What it does |
 |---|---|
-| `list_whatsapp_templates` | Every template with its review status (`draft`, `pending` = in review, `approved`, `rejected` with the reason, `paused`, `disabled`), variables and the automation step that sends it. `refresh: true` (admins) first brings in every template and status from Meta. `approved_only` narrows the list. |
+| `list_whatsapp_templates` | Every template with its review status (`draft`, `pending` = in review, `approved`, `rejected` with the reason, `paused`, `disabled`), variables and the automation step that sends it. `refresh: true` (admins) first brings in every template and status from Meta. `approved_only` narrows the list. Each template has `folder_id` and `folder` (its path on the templates page, e.g. `"Offers / Diwali"`; null = the top level), and `folders` lists every folder with its counts; `folder` (a path, case ignored) narrows to that folder and its subfolders, `""` to templates in no folder. Folders only organise the app; nothing changes at Meta. |
 | `get_whatsapp_template` | One template, with the same details. |
 | `create_whatsapp_template` | Saves the template as a draft (RLS: admins), then submits it to Meta through the client's connected WhatsApp Business Account (`submit: false` keeps the draft). If Meta refuses it, the reply carries `submit_error` and the draft stays to fix in the app. |
 

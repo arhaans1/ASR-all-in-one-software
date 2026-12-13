@@ -178,6 +178,7 @@ export * from "./whatsapp-qr";
 export * from "./whatsapp-groups";
 export * from "./push";
 export * from "./whatsapp-templates";
+export * from "./whatsapp-template-folders";
 export * from "./whatsapp-template-schema";
 export * from "./preferences";
 export * from "./dashboard";

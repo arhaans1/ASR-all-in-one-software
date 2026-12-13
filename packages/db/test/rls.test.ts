@@ -2421,6 +2421,43 @@ describe("whatsapp templates", () => {
     expect(await pgError(as(ids.clientUser, (tx) => tx.delete(whatsappTemplates).where(eq(whatsappTemplates.id, tpl!.id))))).toBeUndefined();
     expect(await t.admin.select({ id: whatsappTemplates.id }).from(whatsappTemplates)).toHaveLength(1); // users can't delete
   });
+
+  it("template folders: read with the templates, written by account admins; any template moves only through app.wa_template_set_folder", async () => {
+    const { whatsappTemplateFolders, whatsappTemplates } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const move = (user: string, sub: string, tpl: string, folder: string | null) =>
+      as(user, (tx) => tx.execute<{ n: number }>(sql`select app.wa_template_set_folder(${sub}::uuid, ${`{${tpl}}`}::uuid[], ${folder}::uuid) as n`));
+    // The client user has only "contacts": no folders for them, and they can't add one.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(whatsappTemplateFolders).values({ ...base, name: "Nope" })))).toBe("42501");
+    const [top] = await as(ids.clientAdmin, (tx) => tx.insert(whatsappTemplateFolders).values({ ...base, name: "Offers" }).returning());
+    const [sub] = await as(ids.clientAdmin, (tx) => tx.insert(whatsappTemplateFolders).values({ ...base, parentId: top!.id, name: "Diwali" }).returning());
+    expect(await as(ids.clientUser, (tx) => tx.select().from(whatsappTemplateFolders))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(whatsappTemplateFolders))).toEqual([]);
+    expect((await as(ids.ownerA, (tx) => tx.select().from(whatsappTemplateFolders))).map((f) => f.name).sort()).toEqual(["Diwali", "Offers"]);
+    // Not inside itself (or its own subfolder), and never under another account's folder.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(whatsappTemplateFolders).set({ parentId: sub!.id }).where(eq(whatsappTemplateFolders.id, top!.id))))).toBe("22023");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(whatsappTemplateFolders).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, parentId: top!.id, name: "Elsewhere" })))).toBe("23503");
+
+    // The approved template from the test above: its row stays read-only, folder included; the function moves it.
+    const [tpl] = await t.admin.select().from(whatsappTemplates).where(eq(whatsappTemplates.subAccountId, ids.subA1));
+    expect(tpl).toMatchObject({ status: "approved", folderId: null });
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(whatsappTemplates).set({ folderId: sub!.id }).where(eq(whatsappTemplates.id, tpl!.id))))).toBe("42501");
+    expect(await pgError(move(ids.clientUser, ids.subA1, tpl!.id, sub!.id))).toBe("42501");
+    expect(await pgError(move(ids.ownerB, ids.subA1, tpl!.id, sub!.id))).toBe("42501");
+    const [moved] = await move(ids.clientAdmin, ids.subA1, tpl!.id, sub!.id);
+    expect(Number(moved!.n)).toBe(1);
+    expect((await t.admin.select().from(whatsappTemplates).where(eq(whatsappTemplates.id, tpl!.id)))[0]).toMatchObject({ folderId: sub!.id, status: "approved", metaId: "77", body: "Hi {{1}}" });
+    // Another account's id or folder does nothing / is refused.
+    const [none] = await move(ids.ownerA, ids.subA2, tpl!.id, null);
+    expect(Number(none!.n)).toBe(0);
+    const [other] = await as(ids.ownerA, (tx) => tx.insert(whatsappTemplateFolders).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Other account" }).returning());
+    expect(await pgError(move(ids.ownerA, ids.subA1, tpl!.id, other!.id))).toBe("22023");
+    // A folder with templates in it can't simply be deleted (the app moves them up first).
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(whatsappTemplateFolders).where(eq(whatsappTemplateFolders.id, sub!.id))))).toBe("23503");
+    await move(ids.clientAdmin, ids.subA1, tpl!.id, null);
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(whatsappTemplateFolders).where(eq(whatsappTemplateFolders.id, sub!.id)).returning({ id: whatsappTemplateFolders.id }))).toHaveLength(1);
+    await t.admin.delete(whatsappTemplateFolders).where(sql`id in (${top!.id}, ${other!.id})`);
+  });
 });
 
 describe("email templates", () => {

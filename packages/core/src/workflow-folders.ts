@@ -56,7 +56,11 @@ export async function listWorkflowFolders(tx: UserTx, subAccountId: string): Pro
       .where(and(eq(workflows.subAccountId, subAccountId), sql`${workflows.folderId} is not null`))
       .groupBy(workflows.folderId),
   ]);
-  const direct = new Map(counts.map((c) => [c.folderId!, c.n]));
+  return folderCounts(rows, new Map(counts.map((c) => [c.folderId!, c.n]))).sort(byName);
+}
+
+/** Folders with what's directly in each (count) and in it with all its subfolders (total), from the direct counts. */
+export function folderCounts<F extends { id: string; parentId: string | null }>(rows: F[], direct: Map<string, number>): (F & { count: number; total: number })[] {
   const children = new Map<string | null, string[]>();
   for (const r of rows) children.set(r.parentId, [...(children.get(r.parentId) ?? []), r.id]);
   const totals = new Map<string, number>();
@@ -68,7 +72,7 @@ export async function listWorkflowFolders(tx: UserTx, subAccountId: string): Pro
     totals.set(id, n);
     return n;
   };
-  return rows.map((r) => ({ ...r, count: direct.get(r.id) ?? 0, total: total(r.id) })).sort(byName);
+  return rows.map((r) => ({ ...r, count: direct.get(r.id) ?? 0, total: total(r.id) }));
 }
 
 /** The folders from the top down to this one (breadcrumbs); empty when it isn't in the list. */
@@ -146,8 +150,8 @@ export async function moveWorkflowFolder(tx: UserTx, subAccountId: string, folde
   });
 }
 
-/** A free name among a folder's siblings: "Webinar", else "Webinar (2)", "Webinar (3)" ... */
-function freeName(name: string, taken: Set<string>): string {
+/** A free name among a folder's siblings: "Webinar", else "Webinar (2)", "Webinar (3)" ... (also WhatsApp template folders) */
+export function freeFolderName(name: string, taken: Set<string>): string {
   if (!taken.has(name.toLowerCase())) return name;
   for (let i = 2; ; i++) {
     const suffix = ` (${i})`;
@@ -170,7 +174,7 @@ export async function deleteWorkflowFolder(tx: UserTx, subAccountId: string, fol
     const taken = new Set(siblings.filter((s) => s.id !== folderId).map((s) => s.name.toLowerCase()));
     const kids = await tx.select({ id: workflowFolders.id, name: workflowFolders.name }).from(workflowFolders).where(and(eq(workflowFolders.subAccountId, subAccountId), eq(workflowFolders.parentId, folderId)));
     for (const k of kids.sort(byName)) {
-      const name = freeName(k.name, taken);
+      const name = freeFolderName(k.name, taken);
       taken.add(name.toLowerCase());
       await tx.update(workflowFolders).set({ parentId: folder.parentId, name }).where(and(eq(workflowFolders.subAccountId, subAccountId), eq(workflowFolders.id, k.id)));
     }
