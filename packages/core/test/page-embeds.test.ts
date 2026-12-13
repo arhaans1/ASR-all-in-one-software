@@ -1,4 +1,4 @@
-import { forms, funnels, funnelSteps, pages, withUser, type UserTx } from "@asr/db";
+import { forms, funnels, funnelSteps, pages, withAnon, withUser, type UserTx } from "@asr/db";
 import { asc, eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -32,6 +32,9 @@ import {
   pagePopups,
   pagePopupsSchema,
   popupCalendarIds,
+  popupProductIds,
+  publishedPageLight,
+  publishPage,
   popupFormNumbers,
   freeButton,
   deleteProduct,
@@ -365,13 +368,45 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     expect((await as((tx) => listPagePopups(tx, subAccountId, page.id))).length).toBe(1);
 
     // Checks: a form or a calendar, not both; only the account's own calendars.
-    expect(() => pagePopupsSchema.parse([{ id: "pp-abcd", name: "Both", formId: FORM_ID, calendarId: cal.calendarId }])).toThrow(/not both/);
-    expect(() => pagePopupsSchema.parse([{ id: "pp-abcd", name: "None", formId: null }])).toThrow(/a form or a calendar/);
+    expect(() => pagePopupsSchema.parse([{ id: "pp-abcd", name: "Both", formId: FORM_ID, calendarId: cal.calendarId }])).toThrow(/not more/);
+    expect(() => pagePopupsSchema.parse([{ id: "pp-abcd", name: "None", formId: null }])).toThrow(/a form, a calendar or an order form/);
     await expect(as((tx) => setPagePopups(tx, subAccountId, page.id, [{ name: "Other", formId: null, calendarId: FORM_ID }]))).rejects.toThrow(/no calendar with that id/);
     const kept = await as((tx) => setPagePopups(tx, subAccountId, page.id, [{ id: made.popup!.id, name: "Call", formId: null, calendarId: cal.calendarId }]));
     expect(kept).toMatchObject([{ id: made.popup!.id, calendarId: cal.calendarId }]);
     saved = (await as((tx) => getPage(tx, subAccountId, page.id)))!;
     expect(pagePopups(saved.content)[0]).toMatchObject({ name: "Call", calendarId: cal.calendarId });
+  });
+
+  it("a Buy now pop-up shows a product's order form, and the page's free buttons can open it", async () => {
+    const page = await as((tx) =>
+      createPage(tx, scope(), { title: "Buy page", content: { ...emptyPage(), sections: [{ ...blankSection("cta"), id: "b1", ctaHref: "" } as StoredSection, { ...blankSection("cta"), id: "b2", ctaHref: "#form" } as StoredSection] } }),
+    );
+    const made = await as((tx) => embedOrderForm(tx, scope(), { pageId: page.id, product: { name: "Masterclass", price: 699 }, mode: "cta" }));
+    expect(made).toMatchObject({ mode: "cta", productCreated: true, added: true, sectionId: null, buttons: [{ sectionId: "b1", path: "ctaHref" }], skippedButtons: [{ sectionId: "b2" }] });
+    expect(made.popup).toMatchObject({ id: expect.stringMatching(/^pp-/), name: "Masterclass", formId: null, calendarId: null, productId: made.productId, href: expect.stringMatching(/^#popup:pp-/) });
+    let saved = (await as((tx) => getPage(tx, subAccountId, page.id)))!;
+    expect(saved.content.sections.find((s) => s.id === "b1")).toMatchObject({ ctaHref: made.popup!.href });
+    expect(saved.content.sections.some((s) => s.type === "checkout")).toBe(false);
+    expect(popupProductIds(saved.content)).toEqual([made.productId]);
+    // Again with the same product: that pop-up is updated, not added twice.
+    const again = await as((tx) => embedOrderForm(tx, scope(), { pageId: page.id, productId: made.productId, mode: "popup", heading: "Join today" }));
+    expect(again).toMatchObject({ added: false, productCreated: false, popup: { id: made.popup!.id, heading: "Join today" } });
+    expect((await as((tx) => listPagePopups(tx, subAccountId, page.id))).length).toBe(1);
+    // The main pop-up shows a form: an order form goes in another one.
+    await expect(as((tx) => embedOrderForm(tx, scope(), { pageId: page.id, productId: made.productId, mode: "popup", popupId: "main" }))).rejects.toThrow(/no pop-up with that id|main pop-up/);
+
+    // Checks: one of form, calendar or order form; only the account's own products.
+    expect(() => pagePopupsSchema.parse([{ id: "pp-abcd", name: "Both", formId: FORM_ID, productId: made.productId }])).toThrow(/not more/);
+    await expect(as((tx) => setPagePopups(tx, subAccountId, page.id, [{ name: "Other", formId: null, productId: FORM_ID }]))).rejects.toThrow(/no product with that id/);
+    await as((tx) => setPagePopups(tx, subAccountId, page.id, [{ id: made.popup!.id, name: "Buy", formId: null, productId: made.productId }]));
+    saved = (await as((tx) => getPage(tx, subAccountId, page.id)))!;
+    expect(pagePopups(saved.content)[0]).toMatchObject({ name: "Buy", productId: made.productId });
+    // Its checkout is rendered by the app on the server: the published page isn't a light one.
+    await as((tx) => publishPage(tx, subAccountId, page.id));
+    expect(await withAnon(t.admin, (tx) => publishedPageLight(tx, subAccountId, saved.slug))).toBe(false);
+    await as((tx) => setPagePopups(tx, subAccountId, page.id, []));
+    await as((tx) => publishPage(tx, subAccountId, page.id));
+    expect(await withAnon(t.admin, (tx) => publishedPageLight(tx, subAccountId, saved.slug))).toBe(true);
   });
 
   it("cta with every button leaves a hero button that opens a different pop-up", async () => {

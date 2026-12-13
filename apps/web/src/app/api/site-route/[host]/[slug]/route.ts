@@ -1,4 +1,4 @@
-import { domainCacheTag, getPublishedPage, HOME_ROUTE_SLUG, isRouteHost, isRouteSlug, pageAbRunning, PUBLIC_PAGE_REVALIDATE, resolveDomain, siteCacheTag, type SiteRoute } from "@asr/core";
+import { domainCacheTag, getPublishedPage, HOME_ROUTE_SLUG, isRouteHost, isRouteSlug, pageAbRunning, popupProductIds, PUBLIC_PAGE_REVALIDATE, resolveDomain, siteCacheTag, type SiteRoute } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
 import { tagPublicRender } from "@/lib/public-cache";
 
@@ -32,7 +32,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
     const html = !!page.content.html;
     // A paid video's watch page checks each buyer's link; a running split test picks each visitor's version.
     const personal = !html && (page.content.sections ?? []).some((s) => s.type === "vsl_watch");
-    const light = !html && process.env.PAGE_LITE !== "off" && !(page.content.sections ?? []).some((s) => s.type === "checkout");
+    const light = !html && process.env.PAGE_LITE !== "off" && !(page.content.sections ?? []).some((s) => s.type === "checkout") && !popupProductIds(page.content).length;
     return { subAccountId: site.subAccountId, slug, kind: html ? "html" : "sections", dynamic: personal || (await pageAbRunning(tx, page.id)), ...(light ? { light } : {}) };
   });
   await tagPublicRender([domainCacheTag(host), ...(route.subAccountId ? [siteCacheTag(route.subAccountId)] : [])], route.kind ? PUBLIC_PAGE_REVALIDATE : 300);

@@ -160,12 +160,16 @@ export async function orderFormInPlaceAction(
     bump?: { productId: string | null; headline?: string | null };
     upsell?: { productId: string | null; headline?: string | null };
     sectionId?: string;
+    /** A "Buy now" pop-up these buttons open, instead of an order form section. */
+    popupButtons?: ButtonTargets;
   },
 ): Promise<DataResult<{ productId: string }>> {
   return runDataAction(async () => {
     const scope = await scopeFor(subAccountId);
     await requireModule(subAccountId, "payments");
-    const out = await asUser((tx) => embedOrderForm(tx, scope, { pageId, ...input, product: input.product ? { ...input.product, currency: "INR" } : undefined }));
+    const { popupButtons, ...rest } = input;
+    const place = popupButtons ? { mode: "cta" as const, buttons: popupButtons, sectionId: undefined } : {};
+    const out = await asUser((tx) => embedOrderForm(tx, scope, { pageId, ...rest, ...place, product: rest.product ? { ...rest.product, currency: "INR" } : undefined }));
     revalidatePath(editorPath(subAccountId, pageId));
     return { productId: out.productId };
   });

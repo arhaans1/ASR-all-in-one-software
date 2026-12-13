@@ -7,7 +7,7 @@ import { layerPopupHeader, popupHeaderLines } from "@asr/core/popup-header";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useRef, type RefObject } from "react";
+import { useCallback, useRef, type ReactNode, type RefObject } from "react";
 import type { BookingCalendarData } from "../booking/booking-widget";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
@@ -53,6 +53,8 @@ function useFitImage(active: boolean) {
 /** Width on computers (phones always get the full-width sheet). A calendar needs more room: medium or large. */
 const SIZE = { sm: "sm:max-w-sm", md: "sm:max-w-md", lg: "sm:max-w-2xl" } as const;
 const CALENDAR_SIZE = { sm: "sm:max-w-2xl", md: "sm:max-w-2xl", lg: "sm:max-w-4xl" } as const;
+/** An order form (its own card of at most 28rem) needs a little more than a form. */
+const CHECKOUT_SIZE = { sm: "sm:max-w-md", md: "sm:max-w-lg", lg: "sm:max-w-xl" } as const;
 /** Where it sits on computers: centred, or in a bottom corner without a dark backdrop. */
 const POSITION = {
   center: "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2",
@@ -62,8 +64,8 @@ const POSITION = {
 
 /**
  * The pop-up itself (PopupProvider in page-popups.tsx opens it); its own chunk so pages without one don't load forms.
- * A form pop-up shows its header and the form; a calendar pop-up its header and the booking calendar; a message
- * pop-up (no form or calendar) its heading, text, image and button.
+ * A form pop-up shows its header and the form; a calendar pop-up its header and the booking calendar; an order form
+ * pop-up its header and the product's checkout; a message pop-up (none of those) its heading, text, image and button.
  */
 export function PopupDialog({
   open,
@@ -71,6 +73,7 @@ export function PopupDialog({
   popup,
   form,
   calendar,
+  checkout,
   color,
   pageLook,
   returnFocus,
@@ -79,15 +82,17 @@ export function PopupDialog({
 }: {
   open: boolean;
   setOpen: (next: boolean) => void;
-  popup: Pick<PagePopupEntry, "heading" | "subheading" | "image" | "kicker" | "price" | "offer"> & Partial<Pick<PagePopupEntry, "size" | "position" | "message">>;
+  popup: Pick<PagePopupEntry, "heading" | "subheading" | "image" | "kicker" | "price" | "offer"> & Partial<Pick<PagePopupEntry, "name" | "size" | "position" | "message">>;
   form: PublicFormData | undefined;
   /** A "Book a call" pop-up's calendar (when it shows one instead of a form). */
   calendar?: BookingCalendarData;
+  /** A "Buy now" pop-up's order form: the product's checkout, rendered on the server (lib/page-checkouts.tsx). */
+  checkout?: ReactNode;
   color: string;
   pageLook?: PageLook;
   returnFocus: RefObject<HTMLElement | null>;
   onSent: () => void;
-  /** The editor's preview: the form doesn't send and links don't leave the editor. */
+  /** The editor's preview: the form doesn't send, the order form can't be used and links don't leave the editor. */
   preview?: boolean;
 }) {
   // The pop-up takes the form's background and text colour (white with dark text for a form without a theme).
@@ -100,7 +105,7 @@ export function PopupDialog({
       form?.settings.popup,
     ),
   );
-  const message = !form && !calendar ? (popup.message ?? null) : null;
+  const message = !form && !calendar && !checkout ? (popup.message ?? null) : null;
   const corner = popup.position === "bottom_right" || popup.position === "bottom_left";
   const fitRef = useFitImage(Boolean(header?.image));
   const shell = look
@@ -138,7 +143,7 @@ export function PopupDialog({
             // Phones: a bottom sheet. Desktop: a centred dialog.
             "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-3xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] animate-slide-up",
             "sm:max-h-[90vh] sm:w-[calc(100vw-2rem)] sm:rounded-[var(--popup-r,1.5rem)] sm:p-7",
-            (calendar ? CALENDAR_SIZE : SIZE)[popup.size ?? "md"],
+            (calendar ? CALENDAR_SIZE : checkout ? CHECKOUT_SIZE : SIZE)[popup.size ?? "md"],
             POSITION[popup.position ?? "center"],
           )}
         >
@@ -164,7 +169,9 @@ export function PopupDialog({
             </div>
           ) : (
             <>
-              <DialogPrimitive.Title style={titleFont} className={cn("pr-8 text-xl font-bold tracking-tight", calendar && "sr-only")}>{message?.heading || (form ? "Your details" : calendar ? calendar.name : "")}</DialogPrimitive.Title>
+              <DialogPrimitive.Title style={titleFont} className={cn("pr-8 text-xl font-bold tracking-tight", (calendar || checkout) && "sr-only")}>
+                {message?.heading || (form ? "Your details" : calendar ? calendar.name : checkout ? popup.name || "Order form" : "")}
+              </DialogPrimitive.Title>
               {popup.subheading ? (
                 <DialogPrimitive.Description id="popup-sub" className="mt-1 text-sm opacity-70">
                   {popup.subheading}
@@ -179,6 +186,17 @@ export function PopupDialog({
           ) : calendar ? (
             <div className={header ? "mt-4" : "mt-2"}>
               <BookingWidget calendar={calendar} color={color} preview={preview} surface="#ffffff" onBooked={onSent} />
+            </div>
+          ) : checkout ? (
+            // The checkout's card sits on the pop-up itself: no second shadow or ring.
+            <div data-popup-checkout="" className={cn(header ? "mt-4" : "mt-2", "[&_[data-checkout-panel]]:p-0 [&_[data-checkout-panel]]:shadow-none [&_[data-checkout-panel]]:ring-0")}>
+              {preview ? (
+                <div inert className="pointer-events-none select-none">
+                  {checkout}
+                </div>
+              ) : (
+                checkout
+              )}
             </div>
           ) : message ? (
             <PopupMessageBody message={message} color={color} titled={Boolean(header)} preview={preview} />
