@@ -131,6 +131,14 @@ In the portal, students see:
 
 Pay buttons in the portal open your normal checkout with the student's name and email filled in, and bring them back to the portal after paying.
 
+## Open the portal as yourself
+
+Click **Open member portal** on the Courses or Community page to open your portal in a new tab, signed in as you. Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
+
+- Team access never starts automations, and you don't count as a student or member: you're left out of the Students and Members tabs, the student counts, Progress, the leaderboard and announcement emails.
+- If you lose access to Courses and Community, or leave the account, your portal access as the team ends. A course you bought or were given yourself stays.
+- To see what one student sees, use **Preview** on their row instead.
+
 ## Track progress
 
 - **Progress** tab: students with access now, how many **Started**, how many **Finished**, the **Average progress**, and **By lesson**: how many students finished each lesson, in course order, so a big drop shows where students stop.

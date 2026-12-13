@@ -1,0 +1,199 @@
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { withService, withUser, type UserTx } from "../src/client";
+import { subAccountMembers, subAccounts } from "../src/schema";
+import { createTestDb, type TestDb } from "./helpers";
+
+/**
+ * Team members in the member portal (0925/0926, docs/COURSES.md "Team in the portal"): people with Courses or Community
+ * in a client account get their own portal contact there, with every course and the community, which never starts
+ * automations and doesn't count as a member.
+ */
+
+let t: TestDb;
+const u = {} as Record<"owner" | "admin" | "user" | "outsider", string>;
+let agencyId: string;
+let subId: string;
+let draftCourse: string;
+let liveCourse: string;
+
+const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
+const q = async <T = Record<string, unknown>>(query: ReturnType<typeof sql>) => [...(await t.admin.execute(query))] as T[];
+const one = async <T = Record<string, unknown>>(query: ReturnType<typeof sql>) => (await q<T>(query))[0];
+
+async function pgError(p: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await p;
+    return undefined;
+  } catch (e) {
+    const err = e as { code?: string; cause?: { code?: string } };
+    return err.cause?.code ?? err.code ?? "unknown";
+  }
+}
+
+const teamContact = (userId: string) =>
+  one<{ id: string; tags: string[]; email: string | null; first_name: string | null; source: string | null }>(
+    sql`select id, tags, email, first_name, source from contacts where sub_account_id = ${subId} and team_user_id = ${userId}`,
+  );
+const enrollments = (contactId: string) =>
+  q<{ course_id: string; status: string; source: string }>(
+    sql`select course_id, status, source from course_enrollments where contact_id = ${contactId} order by course_id`,
+  );
+const runs = (contactId: string) => one<{ n: number }>(sql`select count(*)::int as n from workflow_enrollments where contact_id = ${contactId}`);
+
+beforeAll(async () => {
+  t = await createTestDb();
+  u.owner = await t.createUser("owner@example.com");
+  u.admin = await t.createUser("Client.Admin@example.com");
+  u.user = await t.createUser("helper@example.com");
+  u.outsider = await t.createUser("outsider@example.com");
+  agencyId = await as(u.owner, async (tx) => {
+    const r = await tx.execute<{ id: string }>(sql`select app.create_agency('Agency', 'agency') as id`);
+    return r[0]!.id;
+  });
+  subId = await as(u.owner, async (tx) => {
+    const [row] = await tx.insert(subAccounts).values({ agencyId, name: "Client" }).returning();
+    return row!.id;
+  });
+  draftCourse = (await one<{ id: string }>(sql`insert into courses (agency_id, sub_account_id, title) values (${agencyId}, ${subId}, 'Draft course') returning id`))!.id;
+  liveCourse = (await one<{ id: string }>(
+    sql`insert into courses (agency_id, sub_account_id, title, status) values (${agencyId}, ${subId}, 'Live course', 'published') returning id`,
+  ))!.id;
+  // Automations that would start if team access counted.
+  for (const type of ["contact_created", "course_access_granted", "community_access_granted", "tag_added", "portal_login", "lesson_completed", "course_started"]) {
+    await t.admin.execute(
+      sql`insert into workflows (agency_id, sub_account_id, name, status, trigger, steps)
+          values (${agencyId}, ${subId}, ${type}, 'active', ${JSON.stringify({ type })}::jsonb, '[{"id":"a","type":"add_tag","tag":"x"}]'::jsonb)`,
+    );
+  }
+});
+
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+describe("team portal contacts", () => {
+  it("an account admin gets a Team contact with every course (drafts too) and the community, and no automations", async () => {
+    await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId: subId, userId: u.admin, role: "admin" });
+    const c = await teamContact(u.admin);
+    expect(c).toBeDefined();
+    expect(c!.tags).toEqual(["Team"]);
+    expect(c!.email).toBe("client.admin@example.com");
+    expect(c!.source).toBe("team");
+    const e = await enrollments(c!.id);
+    expect(e.map((x) => x.course_id).sort()).toEqual([draftCourse, liveCourse].sort());
+    expect(e.every((x) => x.status === "active" && x.source === "team")).toBe(true);
+    const general = await one<{ source: string; status: string }>(
+      sql`select m.source, m.status from community_members m join communities cm on cm.id = m.community_id where cm.sub_account_id = ${subId} and cm.kind = 'general' and m.contact_id = ${c!.id}`,
+    );
+    expect(general).toEqual({ source: "team", status: "active" });
+    // Course groups follow their course, also as the team.
+    const groups = await q<{ source: string }>(
+      sql`select m.source from community_members m join communities cm on cm.id = m.community_id where cm.course_id is not null and m.contact_id = ${c!.id}`,
+    );
+    expect(groups.length).toBe(2);
+    expect(groups.every((g) => g.source === "team")).toBe(true);
+    expect((await runs(c!.id))!.n).toBe(0);
+  });
+
+  it("someone without Courses or Community gets none; adding the module links them, using their existing contact", async () => {
+    const [existing] = [
+      ...(await t.admin.execute<{ id: string }>(
+        sql`insert into contacts (agency_id, sub_account_id, first_name, email, tags) values (${agencyId}, ${subId}, 'Help', 'HELPER@example.com', '{Lead}') returning id`,
+      )),
+    ];
+    await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId: subId, userId: u.user, role: "user", modules: ["contacts"] });
+    expect(await teamContact(u.user)).toBeUndefined();
+    const before = (await runs(existing!.id))!.n;
+    await t.admin.execute(
+      sql`update sub_account_members set modules = '{contacts,community}' where user_id = ${u.user} and sub_account_id = ${subId}`,
+    );
+    const c = await teamContact(u.user);
+    expect(c!.id).toBe(existing!.id);
+    expect(c!.tags).toEqual(["Lead", "Team"]);
+    expect((await enrollments(c!.id)).length).toBe(2);
+    expect((await runs(existing!.id))!.n).toBe(before);
+  });
+
+  it("new courses and groups come with the team's access", async () => {
+    const course = (await one<{ id: string }>(sql`insert into courses (agency_id, sub_account_id, title) values (${agencyId}, ${subId}, 'Third') returning id`))!.id;
+    const group = (await one<{ id: string }>(
+      sql`insert into communities (agency_id, sub_account_id, name) values (${agencyId}, ${subId}, 'Mastermind') returning id`,
+    ))!.id;
+    const c = (await teamContact(u.admin))!;
+    expect((await enrollments(c.id)).find((e) => e.course_id === course)).toMatchObject({ status: "active", source: "team" });
+    const m = await one(sql`select source, status from community_members where community_id = ${group} and contact_id = ${c.id}`);
+    expect(m).toEqual({ source: "team", status: "active" });
+    expect((await runs(c.id))!.n).toBe(0);
+  });
+
+  it("nobody can link a contact to a person by hand", async () => {
+    const c = (await one<{ id: string }>(sql`select id from contacts where sub_account_id = ${subId} and team_user_id is null limit 1`)) ??
+      (await one<{ id: string }>(sql`insert into contacts (agency_id, sub_account_id, first_name) values (${agencyId}, ${subId}, 'X') returning id`))!;
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`update contacts set team_user_id = ${u.owner} where id = ${c.id}`)))).toBe("42501");
+    expect(
+      await pgError(
+        as(u.owner, (tx) =>
+          tx.execute(sql`insert into contacts (agency_id, sub_account_id, first_name, team_user_id) values (${agencyId}, ${subId}, 'Y', ${u.owner})`),
+        ),
+      ),
+    ).toBe("42501");
+    // The internal helpers aren't callable from the app.
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select app.team_portal_sync(${subId}, ${u.owner}, true)`)))).toBe("42501");
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select app.user_can(${subId}, ${u.owner}, 'courses.view')`)))).toBe("42501");
+  });
+
+  it("agency people get theirs when they open the portal; outsiders are refused", async () => {
+    expect(await teamContact(u.owner)).toBeUndefined();
+    const id = await as(u.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.team_portal_contact(${subId}) as id`))[0]!.id);
+    expect((await teamContact(u.owner))!.id).toBe(id);
+    // Opening it again is the same contact.
+    const again = await as(u.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.team_portal_contact(${subId}) as id`))[0]!.id);
+    expect(again).toBe(id);
+    expect(await pgError(as(u.outsider, (tx) => tx.execute(sql`select app.team_portal_contact(${subId})`)))).toBe("42501");
+  });
+
+  it("team contacts stay off the leaderboard, out of announcement emails, and don't start portal-login automations", async () => {
+    const admin = (await teamContact(u.admin))!;
+    const board = await withService(t.admin, async (tx) =>
+      (await tx.execute<{ b: { members: number; me: { points: number } } }>(sql`select app.student_leaderboard(${subId}, ${admin.id}, 'all') as b`))[0]!.b,
+    );
+    expect(board.members).toBe(0);
+    expect(board.me.points).toBe(0);
+    const audience = await q(
+      sql`select a.contact_id from communities cm, app.community_audience(cm.id) a where cm.sub_account_id = ${subId} and cm.kind = 'general'`,
+    );
+    expect(audience).toEqual([]);
+    await withService(t.admin, (tx) => tx.execute(sql`select app.student_signed_in(${subId}, ${admin.id})`));
+    expect((await runs(admin.id))!.n).toBe(0);
+  });
+
+  it("losing access unlinks the contact and ends only the team's access; a purchase stays", async () => {
+    const c = (await teamContact(u.user))!;
+    // A payment for a course they had as the team makes it their own.
+    await t.admin.execute(sql`select app.grant_course(${liveCourse}, ${c.id}, 'order')`);
+    await t.admin.execute(sql`update sub_account_members set modules = '{contacts}' where user_id = ${u.user} and sub_account_id = ${subId}`);
+    expect(await teamContact(u.user)).toBeUndefined();
+    const after = await one<{ team_user_id: string | null; tags: string[] }>(sql`select team_user_id, tags from contacts where id = ${c.id}`);
+    expect(after).toEqual({ team_user_id: null, tags: ["Lead"] });
+    const e = await enrollments(c.id);
+    expect(e.find((x) => x.course_id === liveCourse)).toMatchObject({ status: "active", source: "order" });
+    expect(e.filter((x) => x.course_id !== liveCourse).every((x) => x.status === "revoked")).toBe(true);
+    const members = await q<{ status: string; source: string }>(
+      sql`select m.status, m.source from community_members m join communities cm on cm.id = m.community_id where m.contact_id = ${c.id} and cm.course_id is null`,
+    );
+    expect(members.every((m) => m.status === "removed")).toBe(true);
+  });
+
+  it("removing someone from the account unlinks them too", async () => {
+    const c = (await teamContact(u.admin))!;
+    await t.admin.execute(sql`delete from sub_account_members where user_id = ${u.admin} and sub_account_id = ${subId}`);
+    expect(await teamContact(u.admin)).toBeUndefined();
+    expect((await enrollments(c.id)).every((e) => e.status === "revoked")).toBe(true);
+    // Adding them back links the same contact again.
+    await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId: subId, userId: u.admin, role: "admin" });
+    expect((await teamContact(u.admin))!.id).toBe(c.id);
+    expect((await enrollments(c.id)).every((e) => e.status === "active" && e.source === "team")).toBe(true);
+    expect((await runs(c.id))!.n).toBe(0);
+  });
+});

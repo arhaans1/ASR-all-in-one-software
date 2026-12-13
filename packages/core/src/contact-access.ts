@@ -91,7 +91,7 @@ export async function enrollContact(tx: UserTx, scope: Scope, courseId: string, 
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, courseId: id, contactId, source: "manual" })
       .onConflictDoUpdate({
         target: [courseEnrollments.courseId, courseEnrollments.contactId],
-        set: { status: "active", source: sql`case when "course_enrollments"."source" = 'bundle' then 'manual' else "course_enrollments"."source" end` },
+        set: { status: "active", source: sql`case when "course_enrollments"."source" in ('bundle', 'team') then 'manual' else "course_enrollments"."source" end` },
       });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to courses here.");
@@ -108,7 +108,11 @@ export async function addContactToCommunity(tx: UserTx, scope: Scope, communityI
     await tx
       .insert(communityMembers)
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId: id, contactId })
-      .onConflictDoUpdate({ target: [communityMembers.communityId, communityMembers.contactId], set: { status: "active" } });
+      .onConflictDoUpdate({
+        target: [communityMembers.communityId, communityMembers.contactId],
+        // Added by the team: it stays if the person leaves the team (docs/COURSES.md "Team in the portal").
+        set: { status: "active", source: sql`case when "community_members"."source" = 'team' then 'manual' else "community_members"."source" end` },
+      });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to the community here.");
     if ((error as { cause?: { code?: string } }).cause?.code === "23503") throw new UserFacingError("Pick a community and contact from this account.");

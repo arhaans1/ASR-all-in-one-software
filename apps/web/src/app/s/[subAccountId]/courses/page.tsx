@@ -3,6 +3,7 @@ import { Globe, GraduationCap, Layers, PlayCircle, Users } from "lucide-react";
 import Link from "next/link";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
+import { OpenPortalButton } from "@/components/open-portal-button";
 import { Badge, EmptyState, Field, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -27,7 +28,16 @@ export default async function CoursesPage({ params }: { params: Promise<{ subAcc
   ) : null;
   return (
     <>
-      <PageHeader title="Courses" description="Online courses with a student portal. Students sign in with a link sent from your email account." actions={create} />
+      <PageHeader
+        title="Courses"
+        description="Online courses with a student portal. Students sign in with a link sent from your email account."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <OpenPortalButton subAccountId={subAccountId} />
+            {create}
+          </div>
+        }
+      />
       {list.length ? (
         <div className="mb-6 flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 shadow-xs sm:flex-row sm:items-center">
           <div className="flex items-center gap-3 sm:w-56 sm:shrink-0">

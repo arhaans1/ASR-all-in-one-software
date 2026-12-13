@@ -3788,6 +3788,20 @@
       "when": 1797071020877,
       "tag": "0922_brand_kit_business_name",
       "breakpoints": true
+    },
+    {
+      "idx": 541,
+      "version": "7",
+      "when": 1797071025877,
+      "tag": "0925_team_portal",
+      "breakpoints": true
+    },
+    {
+      "idx": 542,
+      "version": "7",
+      "when": 1797071026877,
+      "tag": "0926_team_portal_fns",
+      "breakpoints": true
     }
   ]
 }

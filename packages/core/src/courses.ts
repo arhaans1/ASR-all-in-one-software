@@ -1,5 +1,5 @@
 import { assignmentSubmissions, communities, contacts, courseBundleItems, courseCertificates, courseEnrollments, courseLessons, courseModules, courses, lessonProgress, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { contactDisplayName } from "./contacts";
@@ -27,7 +27,7 @@ export async function listCourses(tx: UserTx, subAccountId: string) {
       status: courses.status,
       coverImageUrl: courses.coverImageUrl,
       lessons: sql<number>`(select count(*)::int from ${courseLessons} l where l.course_id = courses.id)`,
-      students: sql<number>`(select count(*)::int from ${courseEnrollments} e where e.course_id = courses.id and e.status = 'active')`,
+      students: sql<number>`(select count(*)::int from ${courseEnrollments} e where e.course_id = courses.id and e.status = 'active' and e.source <> 'team')`,
       /** Courses this one includes when it's a bundle (0 = a normal course). */
       bundleCourses: sql<number>`(select count(*)::int from ${courseBundleItems} b where b.bundle_id = courses.id)`,
     })
@@ -217,7 +217,8 @@ export async function listStudents(tx: UserTx, courseId: string) {
     })
     .from(courseEnrollments)
     .innerJoin(contacts, eq(contacts.id, courseEnrollments.contactId))
-    .where(eq(courseEnrollments.courseId, courseId))
+    // The team's own access (docs/COURSES.md "Team in the portal") isn't a student.
+    .where(and(eq(courseEnrollments.courseId, courseId), ne(courseEnrollments.source, "team")))
     .orderBy(desc(courseEnrollments.enrolledAt))
     .limit(500);
 }
@@ -238,7 +239,7 @@ export type CourseProgress = {
 
 export async function courseProgress(tx: UserTx, courseId: string): Promise<CourseProgress> {
   const lessons = (await tx.execute<{ id: string; title: string; module_title: string; done: number }>(sql`
-    with e as (select id from course_enrollments where course_id = ${courseId} and status = 'active')
+    with e as (select id from course_enrollments where course_id = ${courseId} and status = 'active' and source <> 'team')
     select l.id, l.title, m.title as module_title,
       (select count(*)::int from lesson_progress p join e on e.id = p.enrollment_id where p.lesson_id = l.id) as done
     from course_lessons l join course_modules m on m.id = l.module_id
@@ -246,7 +247,7 @@ export async function courseProgress(tx: UserTx, courseId: string): Promise<Cour
     order by m.position, m.created_at, l.position, l.created_at
   `)) as unknown as { id: string; title: string; module_title: string; done: number }[];
   const [t] = (await tx.execute<{ students: number; started: number; finished: number; average: number | null }>(sql`
-    with e as (select id from course_enrollments where course_id = ${courseId} and status = 'active'),
+    with e as (select id from course_enrollments where course_id = ${courseId} and status = 'active' and source <> 'team'),
     n as (select count(*)::int as lessons from course_lessons where course_id = ${courseId}),
     per as (select e.id, (select count(*) from lesson_progress p join course_lessons l on l.id = p.lesson_id
         where p.enrollment_id = e.id and l.course_id = ${courseId})::int as done from e)
@@ -281,8 +282,8 @@ export async function enrollByEmail(tx: UserTx, scope: Scope, courseId: string, 
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, courseId, contactId: contact!.id, source: "manual" })
       .onConflictDoUpdate({
         target: [courseEnrollments.courseId, courseEnrollments.contactId],
-        // Added by the team: it stays even if a bundle that also gave it is lost later.
-        set: { status: "active", source: sql`case when "course_enrollments"."source" = 'bundle' then 'manual' else "course_enrollments"."source" end` },
+        // Added by the team: it stays even if a bundle that also gave it is lost later, or the person leaves the team.
+        set: { status: "active", source: sql`case when "course_enrollments"."source" in ('bundle', 'team') then 'manual' else "course_enrollments"."source" end` },
       });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to courses here.");

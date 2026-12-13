@@ -2,6 +2,7 @@ import { canManage, ensureGeneralCommunity, listCommunities, recentCommunityActi
 import { BookOpen, Globe, Hash, MessageSquare, Users } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
+import { OpenPortalButton } from "@/components/open-portal-button";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardHeader, EmptyState, Field, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -35,7 +36,16 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
   ) : null;
   return (
     <>
-      <PageHeader title="Community" description="Your members' space in the student portal: the main community for everyone with access, plus groups. Each course has its own group." actions={create} />
+      <PageHeader
+        title="Community"
+        description="Your members' space in the student portal: the main community for everyone with access, plus groups. Each course has its own group."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <OpenPortalButton subAccountId={subAccountId} />
+            {create}
+          </div>
+        }
+      />
       {list.length === 0 ? (
         <EmptyState icon={Users} title="No community yet" action={create}>Give members a place to share progress, ask questions and celebrate wins.</EmptyState>
       ) : (

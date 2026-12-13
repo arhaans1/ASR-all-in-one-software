@@ -131,6 +131,10 @@ Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015, 8015 and 33015 all-time poi
 
 A bell in the portal shows new notifications from the last 30 days: comments on their post, replies under their lesson questions, team posts in their spaces, new events, assignment reviews and mentions. When someone comments on a member's post, the author also gets an email (at most one every 30 minutes, unless they turned reply emails off).
 
+## Open the portal as yourself
+
+**Open member portal** at the top of the Community page opens your community in a new tab, signed in as you. Everyone on your team with Courses or Community has their own portal profile, with the main community and every group. Your posts there are saved as you. Team profiles don't count as members, aren't on the leaderboard and don't get announcement emails. See [Courses](/help/courses) for more.
+
 ## Moderation
 
 Moderators (and admins) can delete any post or comment in the Feed, on a post's page or in **Recent activity**, and **Remove image** from a post (the text stays). Members can delete their own posts and comments.
