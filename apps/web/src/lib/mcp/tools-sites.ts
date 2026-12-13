@@ -412,7 +412,7 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
 
   // Website pages' quick actions (the Pages tab of a website, docs/FUNNELS.md "Websites").
   tool(
-    "create_website_page",
+    "create_page_in_website",
     "Add a new blank page (brand kit colour and font, a draft) to a website, optionally in one of its page folders and in its menu (in_menu, default true; under the menu item menu_parent_id from get_website for a sub-item, e.g. \"1:1 Coaching\" under \"Programs\"). Fill it with the page tools, then publish_website or publish_page.",
     { ...subArg, website_id: z.uuid(), title: z.string().min(1).max(120), slug: z.string().max(64).optional().describe("Web address; made from the title when left out"), folder_id: z.uuid().nullable().optional(), in_menu: z.boolean().default(true), menu_parent_id: z.string().max(40).optional() },
     async ({ sub_account_id, website_id, title, slug, folder_id, in_menu, menu_parent_id }) => {
