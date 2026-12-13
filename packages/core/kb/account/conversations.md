@@ -154,6 +154,8 @@ To stop someone reaching your inbox (spam or abuse), open their conversation, cl
 - New messages from them on WhatsApp, email, website chat, Facebook and Instagram (DMs, story replies and comments) are dropped: they don't show in Conversations, raise no unread count or notification, and start no automations or AI replies. They aren't kept, so unblocking doesn't bring them back.
 - Their conversation leaves the inbox. Earlier messages stay, and you can still send to them from their contact page.
 - Nothing is sent to them, and nothing changes on Facebook, Instagram or WhatsApp: they aren't blocked there.
+- WhatsApp groups: blocking a person doesn't hide what they write in a group. To stop a whole group, block the group's contact.
+- If the same phone number is on two contacts, WhatsApp messages go to the older one, so block that one too (or merge them).
 - Their later messages don't create a new contact. One exception: if they write to a different Facebook Page or Instagram account you've connected for the first time, that may create a new contact; block that one too.
 - **Conversations → Blocked** lists everyone blocked, with **Unblock contact**. You can also unblock from the conversation or their contact page.
 

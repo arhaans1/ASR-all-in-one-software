@@ -76,3 +76,91 @@ END $$;
 REVOKE ALL ON FUNCTION app.set_contact_messages_blocked(uuid, boolean) FROM public;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.set_contact_messages_blocked(uuid, boolean) TO authenticated;
+
+--> statement-breakpoint
+
+-- WhatsApp: a blocked contact's message must not change their conversation either (review on #609). Same bodies as
+-- 0264 / 0913 with one early return after the contact is found. CREATE OR REPLACE keeps the grants (app_service only).
+CREATE OR REPLACE FUNCTION app.record_inbound_message(p_channel_id uuid, p_from text, p_name text, p_body text, p_provider_message_id text)
+RETURNS uuid
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  ch record;
+  v_digits text := regexp_replace(coalesce(p_from, ''), '\D', '', 'g');
+  v_contact uuid;
+  v_conv uuid;
+  v_id uuid;
+  v_qr uuid;
+  v_owner uuid;
+BEGIN
+  SELECT * INTO ch FROM public.messaging_channels WHERE id = p_channel_id;
+  IF NOT FOUND OR length(v_digits) < 7 THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT 1 FROM public.messages m WHERE m.channel = ch.kind AND m.provider_message_id = p_provider_message_id) THEN RETURN NULL; END IF;
+
+  SELECT c.id INTO v_contact FROM public.contacts c
+  WHERE c.sub_account_id = ch.sub_account_id AND regexp_replace(coalesce(c.phone, ''), '\D', '', 'g') = v_digits
+  ORDER BY c.created_at LIMIT 1;
+  IF v_contact IS NULL THEN
+    v_contact := app.upsert_public_contact(ch.agency_id, ch.sub_account_id,
+      jsonb_build_object('phone', '+' || v_digits, 'first_name', split_part(coalesce(p_name, ''), ' ', 1),
+        'last_name', nullif(substr(coalesce(p_name, ''), length(split_part(coalesce(p_name, ''), ' ', 1)) + 2), '')),
+      '{}', 'WhatsApp');
+  END IF;
+  -- Blocked (0935): stop before the conversation is touched (channel, assignee); the trigger stays as the backstop.
+  IF EXISTS (SELECT 1 FROM public.contacts k WHERE k.id = v_contact AND k.messages_blocked_at IS NOT NULL) THEN RETURN NULL; END IF;
+
+  IF ch.kind = 'whatsapp_qr' THEN
+    v_qr := ch.id;
+    IF ch.owner_user_id IS NOT NULL AND app.can_host_for(ch.sub_account_id, ch.owner_user_id) THEN v_owner := ch.owner_user_id; END IF;
+  END IF;
+  INSERT INTO public.conversations (agency_id, sub_account_id, contact_id, whatsapp_qr_channel_id, assigned_user_id)
+  VALUES (ch.agency_id, ch.sub_account_id, v_contact, v_qr, v_owner)
+  ON CONFLICT (contact_id) DO UPDATE SET
+    status = public.conversations.status,
+    whatsapp_qr_channel_id = coalesce(excluded.whatsapp_qr_channel_id, public.conversations.whatsapp_qr_channel_id),
+    assigned_user_id = coalesce(excluded.assigned_user_id, public.conversations.assigned_user_id)
+  RETURNING id INTO v_conv;
+  INSERT INTO public.messages (agency_id, sub_account_id, conversation_id, direction, channel, body, status, provider_message_id, messaging_channel_id)
+  VALUES (ch.agency_id, ch.sub_account_id, v_conv, 'inbound', ch.kind, left(coalesce(p_body, ''), 10000), 'received', left(p_provider_message_id, 300), ch.id)
+  ON CONFLICT (channel, provider_message_id) DO NOTHING
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END;
+$$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app.wa_group_inbound(p_channel_id uuid, p_group_jid text, p_from text, p_name text, p_body text, p_provider_message_id text)
+RETURNS uuid
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  ch record;
+  v_contact uuid;
+  v_conv uuid;
+  v_id uuid;
+  v_digits text := regexp_replace(coalesce(p_from, ''), '\D', '', 'g');
+  v_who text;
+BEGIN
+  SELECT * INTO ch FROM public.messaging_channels WHERE id = p_channel_id AND kind = 'whatsapp_qr';
+  IF NOT FOUND OR coalesce(p_provider_message_id, '') = '' THEN RETURN NULL; END IF;
+  SELECT c.id INTO v_contact FROM public.contacts c
+  WHERE c.sub_account_id = ch.sub_account_id AND c.wa_group_jid = p_group_jid AND c.wa_group_channel_id = ch.id;
+  IF v_contact IS NULL THEN RETURN NULL; END IF;
+  -- Blocked (0935): stop before the conversation is touched (channel, assignee); the trigger stays as the backstop.
+  IF EXISTS (SELECT 1 FROM public.contacts k WHERE k.id = v_contact AND k.messages_blocked_at IS NOT NULL) THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT 1 FROM public.messages m WHERE m.channel = 'whatsapp_qr' AND m.provider_message_id = p_provider_message_id) THEN RETURN NULL; END IF;
+
+  v_who := nullif(trim(left(coalesce(p_name, ''), 80)), '');
+  IF length(v_digits) BETWEEN 7 AND 15 THEN
+    v_who := coalesce(v_who || ' (+' || v_digits || ')', '+' || v_digits);
+  END IF;
+  INSERT INTO public.conversations (agency_id, sub_account_id, contact_id, whatsapp_qr_channel_id)
+  VALUES (ch.agency_id, ch.sub_account_id, v_contact, ch.id)
+  ON CONFLICT (contact_id) DO UPDATE SET status = public.conversations.status, whatsapp_qr_channel_id = excluded.whatsapp_qr_channel_id
+  RETURNING id INTO v_conv;
+  INSERT INTO public.messages (agency_id, sub_account_id, conversation_id, direction, channel, body, status, provider_message_id, messaging_channel_id)
+  VALUES (ch.agency_id, ch.sub_account_id, v_conv, 'inbound', 'whatsapp_qr',
+    left(coalesce(v_who || ': ', '') || coalesce(p_body, ''), 10000), 'received', left(p_provider_message_id, 300), ch.id)
+  ON CONFLICT (channel, provider_message_id) DO NOTHING
+  RETURNING id INTO v_id;
+  RETURN v_id;
+END;
+$$;

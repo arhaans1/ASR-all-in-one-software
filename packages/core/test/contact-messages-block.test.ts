@@ -125,6 +125,28 @@ describe("blocking a contact's messages", () => {
     expect((await t.admin.select().from(messages).where(and(eq(messages.conversationId, c!.id), eq(messages.direction, "note")))).length).toBe(1);
   });
 
+  it("WhatsApp (QR): a blocked contact's message changes nothing on their conversation; a blocked group drops the whole group", async () => {
+    const [{ id: qrId }] = (await t.admin.insert(messagingChannels).values({ agencyId, subAccountId, kind: "whatsapp_qr", address: "+919000000001", encryptedSecret: "x", ownerUserId: owner }).returning({ id: messagingChannels.id })) as [{ id: string }];
+    const before = (await conv(asha))!;
+    const wa = (fn: "record_inbound_message" | "wa_group_inbound", ...args: string[]) =>
+      server(async (tx) => (await tx.execute<{ id: string | null }>(fn === "record_inbound_message"
+        ? sql`select app.record_inbound_message(${qrId}::uuid, ${args[0]}, 'Asha Rao', ${args[1]}, ${args[2]}) as id`
+        : sql`select app.wa_group_inbound(${qrId}::uuid, ${args[0]}, ${args[1]}, 'Asha', ${args[2]}, ${args[3]}) as id`))[0]!.id);
+    expect(await wa("record_inbound_message", "919876543210", "WhatsApp while blocked", "wamid.1")).toBeNull();
+    const after = (await conv(asha))!;
+    expect([after.whatsappQrChannelId, after.assignedUserId, after.updatedAt]).toEqual([before.whatsappQrChannelId, before.assignedUserId, before.updatedAt]);
+    expect(before.whatsappQrChannelId).toBeNull();
+
+    const [group] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Spam group", waGroupJid: "120363000000000001@g.us", waGroupChannelId: qrId }).returning({ id: contacts.id });
+    expect(await wa("wa_group_inbound", "120363000000000001@g.us", "919876543210", "Hi group", "wamid.g1")).toBeTruthy();
+    expect(await as(owner, (tx) => setContactMessagesBlocked(tx, group!.id, true))).toBe(true);
+    const g = (await conv(group!.id))!;
+    expect(await wa("wa_group_inbound", "120363000000000001@g.us", "919876543210", "Hi again", "wamid.g2")).toBeNull();
+    expect((await conv(group!.id))!.updatedAt).toEqual(g.updatedAt);
+    expect(await inbound(group!.id)).toEqual(["Asha (+919876543210): Hi group"]);
+    await as(owner, (tx) => setContactMessagesBlocked(tx, group!.id, false));
+  });
+
   it("unblocks: later messages arrive as usual; what was sent while blocked isn't brought back", async () => {
     expect(await as(owner, (tx) => setContactMessagesBlocked(tx, asha, false))).toBe(true);
     const [row] = await t.admin.select().from(contacts).where(eq(contacts.id, asha));

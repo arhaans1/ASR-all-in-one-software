@@ -300,9 +300,14 @@ the app. It's in a thread's ⋯ menu and on the contact page (**Block contact**)
     A blocked contact's chat session starts at that moment, so it never shows them the earlier thread.
   - Facebook and Instagram DMs, story replies and comments: `social_record_inbound` stops as for a duplicate and starts
     no comment / DM / story automations.
-  - WhatsApp (Cloud API, QR numbers and groups): the same trigger drops the row, so `record_inbound_message` returns
-    NULL as for a duplicate. Any new inbound path that doesn't write to `messages` must check
-    `contacts.messages_blocked_at` itself.
+  - WhatsApp (Cloud API, QR numbers and groups): `record_inbound_message` and `wa_group_inbound` return NULL as for a
+    duplicate as soon as the contact is found blocked, before the conversation upsert, so the conversation's QR
+    number and assignee don't change either (the trigger stays as the backstop). Any new inbound path that doesn't
+    write to `messages` must check `contacts.messages_blocked_at` itself.
+  - WhatsApp edge cases: the phone number matches the oldest contact with that number, so if a newer duplicate contact
+    is blocked but the older one isn't, their messages land on the older one (block that one, or merge them). In a
+    WhatsApp group, blocking a person doesn't hide their group messages; only blocking the group's contact drops the
+    whole group.
 - **No new contact:** the blocked contact keeps their phone, email and Facebook / Instagram identity, so their later
   messages match them and are dropped instead of creating someone new. Limit: Facebook and Instagram identities are per
   connected Page or Instagram account; if the same person writes to a different connected Page for the first time, that
