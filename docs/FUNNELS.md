@@ -877,7 +877,8 @@ In the editor:
   `#checkout`, `#pricing`…: the first section of that type at the page's top level carries the anchor. On a builder page
   a form, booking calendar or order form placed inside a section has none, so the page's script finds the first one
   shown (never one in a pop-up) and scrolls to it, on click and on arriving with that `#…` (`scrollFallbackTarget` in
-  `components/page/page-popups.tsx`).
+  `components/page/page-popups.tsx`). Through MCP, `list_page_buttons` shows each button's "When clicked" and
+  `set_button_action` sets it (core `listPageButtons`, `setButtonAction` in `page-embeds.ts`).
 - Form, booking calendar and order form sections have **Create new form / calendar / product** under their picker.
   Once one is chosen, a link next to it opens it in a new tab: **Edit form**, **Edit calendar**, or **See checkout**
   (the product's checkout page).
