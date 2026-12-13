@@ -208,7 +208,7 @@ export async function importOpportunities(
   const result: DealImportResult = { created: 0, updated: 0, skipped: 0, contactsCreated: 0, errors: [] };
 
   const [pipeline] = await tx
-    .select({ id: pipelines.id, name: pipelines.name })
+    .select({ id: pipelines.id, name: pipelines.name, allowDuplicates: pipelines.allowDuplicateDeals })
     .from(pipelines)
     .where(and(eq(pipelines.subAccountId, scope.subAccountId), eq(pipelines.id, opts.pipelineId)));
   if (!pipeline) throw new UserFacingError("That pipeline doesn't exist here.");
@@ -339,12 +339,14 @@ export async function importOpportunities(
     if (adding > 0) await assertWithinLimit(tx, scope.agencyId, "contacts", adding);
   }
 
-  // Deals already in this pipeline for those contacts, by contact and lower-cased name.
+  // Deals already in this pipeline for those contacts, by contact and lower-cased name; and each contact's newest open
+  // deal, which an open row updates (or skips) whatever its name when the pipeline doesn't allow duplicate deals.
   const existingDeals = new Map<string, string>();
+  const openDeal = new Map<string, string>();
   const dealKey = (contactId: string, title: string) => `${contactId}\u0000${title.toLowerCase()}`;
   if (found.length) {
     const deals = await tx
-      .select({ id: opportunities.id, contactId: opportunities.contactId, title: opportunities.title })
+      .select({ id: opportunities.id, contactId: opportunities.contactId, title: opportunities.title, status: opportunities.status })
       .from(opportunities)
       .where(
         and(
@@ -354,7 +356,10 @@ export async function importOpportunities(
         ),
       )
       .orderBy(desc(opportunities.updatedAt));
-    for (const d of deals) if (!existingDeals.has(dealKey(d.contactId, d.title))) existingDeals.set(dealKey(d.contactId, d.title), d.id);
+    for (const d of deals) {
+      if (!existingDeals.has(dealKey(d.contactId, d.title))) existingDeals.set(dealKey(d.contactId, d.title), d.id);
+      if (d.status === "open" && !openDeal.has(d.contactId)) openDeal.set(d.contactId, d.id);
+    }
   }
 
   for (const p of prepared) {
@@ -383,7 +388,9 @@ export async function importOpportunities(
     }
 
     const title = p.title ?? contact.name;
-    const existingId = existingDeals.get(dealKey(contact.id, title));
+    const existingId =
+      existingDeals.get(dealKey(contact.id, title)) ??
+      (!pipeline.allowDuplicates && (p.status ?? "open") === "open" ? openDeal.get(contact.id) : undefined);
     if (existingId) {
       if (opts.onDuplicate === "skip") {
         result.skipped++;
@@ -422,6 +429,7 @@ export async function importOpportunities(
       })
       .returning({ id: opportunities.id });
     existingDeals.set(dealKey(contact.id, title), deal!.id);
+    if (status === "open" && !openDeal.has(contact.id)) openDeal.set(contact.id, deal!.id);
     result.created++;
   }
   return result;

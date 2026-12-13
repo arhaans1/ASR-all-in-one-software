@@ -1,5 +1,5 @@
 import { contactNotes, contacts, opportunities, pipelineStages, pipelines, products, profiles, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { CustomFieldChanges } from "./contacts";
 import { isForeignKeyViolation, UserFacingError } from "./errors";
@@ -19,7 +19,7 @@ export const opportunityStatusInput = z.enum(["open", "won", "lost", "abandoned"
 
 export async function listPipelines(tx: UserTx, subAccountId: string) {
   return tx
-    .select({ id: pipelines.id, name: pipelines.name })
+    .select({ id: pipelines.id, name: pipelines.name, allowDuplicateDeals: pipelines.allowDuplicateDeals })
     .from(pipelines)
     .where(eq(pipelines.subAccountId, subAccountId))
     .orderBy(asc(pipelines.createdAt));
@@ -189,19 +189,62 @@ export async function loadBoard(
 /** Code of the error createOpportunity throws when the contact already has an open deal in the pipeline. */
 export const DUPLICATE_DEAL = "duplicate_deal";
 
-/** "Already has an open deal here": the newest one (to open it) and how many there are. */
+/**
+ * "Already has an open deal here": the newest one (to open it) and how many there are. `canAddAnyway` is false when the
+ * pipeline doesn't allow duplicate deals (docs/CONTACTS.md "Duplicate deals"): then the only way on is that deal.
+ */
 export class DuplicateDealError extends UserFacingError {
   constructor(
     readonly existing: { id: string; title: string; stageName: string },
     readonly count: number,
+    readonly canAddAnyway = true,
   ) {
-    super(
+    const has =
       count > 1
-        ? `This contact already has ${count} open deals in this pipeline, the newest “${existing.title}” (${existing.stageName}). Open it, or add another anyway.`
-        : `This contact already has an open deal in this pipeline: “${existing.title}” (${existing.stageName}). Open it, or add another anyway.`,
+        ? `This contact already has ${count} open deals in this pipeline, the newest “${existing.title}” (${existing.stageName}).`
+        : `This contact already has an open deal in this pipeline: “${existing.title}” (${existing.stageName}).`;
+    super(
+      canAddAnyway ? `${has} Open it, or add another anyway.` : `${has} This pipeline allows one open deal per contact, so open that one instead.`,
       DUPLICATE_DEAL,
     );
   }
+}
+
+/** Whether the pipeline allows more than one open deal per contact (off unless turned on in Edit pipeline). */
+export async function pipelineAllowsDuplicates(tx: UserTx, subAccountId: string, pipelineId: string): Promise<boolean> {
+  const [p] = await tx
+    .select({ allow: pipelines.allowDuplicateDeals })
+    .from(pipelines)
+    .where(and(eq(pipelines.subAccountId, subAccountId), eq(pipelines.id, pipelineId)));
+  return p?.allow ?? false;
+}
+
+/**
+ * After deals were set back to open (or moved to another contact): refuses (UserFacingError, so nothing is saved) when
+ * one of them now sits beside another open deal of the same contact in a pipeline that doesn't allow duplicate deals.
+ */
+export async function assertOneOpenDeal(tx: UserTx, subAccountId: string, ids: string[]) {
+  if (!ids.length) return;
+  const [clash] = await tx.execute<{ title: string }>(sql`
+    select o.title from opportunities o join pipelines p on p.id = o.pipeline_id
+     where o.sub_account_id = ${subAccountId} and o.id = any(${`{${ids.join(",")}}`}::uuid[]) and o.status = 'open' and not p.allow_duplicate_deals
+       and exists (select 1 from opportunities x where x.pipeline_id = o.pipeline_id and x.contact_id = o.contact_id
+                   and x.status = 'open' and x.id <> o.id)
+     limit 1`);
+  if (clash) {
+    throw new UserFacingError(
+      `“${clash.title}” can't be open: its contact already has an open deal in this pipeline, which allows one open deal per contact.`,
+    );
+  }
+}
+
+/** Ids among `ids` whose deal isn't open now (so setting them to open reopens them). */
+async function notOpen(tx: UserTx, subAccountId: string, ids: string[]) {
+  const rows = await tx
+    .select({ id: opportunities.id })
+    .from(opportunities)
+    .where(and(eq(opportunities.subAccountId, subAccountId), inArray(opportunities.id, ids), ne(opportunities.status, "open")));
+  return rows.map((r) => r.id);
 }
 
 /** The contact's open deals in a pipeline, newest first (at most 20), with their stage. Only deals the person can see (RLS). */
@@ -224,8 +267,9 @@ export async function openDealsOfContact(tx: UserTx, subAccountId: string, pipel
 
 /**
  * Adds a deal as the person (RLS). When the contact already has an open deal in the pipeline it throws a
- * DuplicateDealError (code "duplicate_deal": the form shows it with "Add anyway") unless `allowDuplicate`. A value of 0
- * with a `productId` takes the product's price and currency (when the person can see the product).
+ * DuplicateDealError (code "duplicate_deal"). In a pipeline that allows duplicate deals the form shows it with "Add
+ * anyway" and `allowDuplicate` adds it all the same; otherwise (the default) it's always refused. A value of 0 with a
+ * `productId` takes the product's price and currency (when the person can see the product).
  */
 export async function createOpportunity(
   tx: UserTx,
@@ -235,9 +279,10 @@ export async function createOpportunity(
   opts: { allowDuplicate?: boolean } = {},
 ) {
   const { productId, ...data } = opportunityInput.parse(input);
-  if (!opts.allowDuplicate) {
+  const allowed = await pipelineAllowsDuplicates(tx, scope.subAccountId, data.pipelineId);
+  if (!allowed || !opts.allowDuplicate) {
     const open = await openDealsOfContact(tx, scope.subAccountId, data.pipelineId, data.contactId);
-    if (open.length) throw new DuplicateDealError(open[0]!, open.length);
+    if (open.length) throw new DuplicateDealError(open[0]!, open.length, allowed);
   }
   if (productId && data.value <= 0) {
     const [p] = await tx
@@ -302,11 +347,13 @@ export async function setOpportunityStatus(
   lostReason?: string,
 ) {
   const parsed = opportunityStatusInput.parse(status);
+  const reopened = parsed === "open" ? await notOpen(tx, subAccountId, [opportunityId]) : [];
   const rows = await tx
     .update(opportunities)
     .set({ status: parsed, lostReason: parsed === "lost" ? (lostReason?.trim() || null) : null })
     .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, opportunityId)))
     .returning({ id: opportunities.id });
+  await assertOneOpenDeal(tx, subAccountId, reopened);
   return rows.length > 0;
 }
 
@@ -357,6 +404,7 @@ export async function bulkUpdateOpportunities(
 ): Promise<number> {
   const list = bulkIds(ids);
   const c = dealBulkChange.parse(change);
+  const reopened = c.status === "open" ? await notOpen(tx, subAccountId, list) : [];
   try {
     const rows = await tx
       .update(opportunities)
@@ -367,6 +415,7 @@ export async function bulkUpdateOpportunities(
       .where(and(eq(opportunities.subAccountId, subAccountId), inArray(opportunities.id, list)))
       .returning({ id: opportunities.id });
     if (rows.length === 0) throw new UserFacingError("Those deals no longer exist, or you can't change them.");
+    await assertOneOpenDeal(tx, subAccountId, reopened);
     return rows.length;
   } catch (error) {
     if (isForeignKeyViolation(error)) throw new UserFacingError("That stage isn't in these deals' pipeline.");

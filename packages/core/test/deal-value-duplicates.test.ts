@@ -10,19 +10,25 @@ import {
   createPipeline,
   createSubAccount,
   createWorkflow,
+  bulkUpdateOpportunities,
+  contactsWithDuplicateOpenDeals,
   dealProductOptions,
   DUPLICATE_DEAL,
   DuplicateDealError,
   funnelListHealth,
+  importOpportunities,
   listFunnels,
   runDueWorkflows,
   saveWorkflow,
+  setOpportunityStatus,
+  setPipelineAllowDuplicates,
   setWorkflowStatus,
+  updateOpportunity,
   type WorkflowStep,
   type WorkflowTrigger,
 } from "../src";
 
-// Opportunities: "already has an open deal here" when adding one, deal values from a product's price (Add deal and
+// Opportunities: "already has an open deal here" when adding one, the pipeline's "Allow duplicate deals" setting, deal values from a product's price (Add deal and
 // automations, 0920), and the funnels list's "Live, needs attention".
 let t: TestDb;
 let owner: string;
@@ -43,8 +49,8 @@ afterAll(async () => {
   await t?.cleanup();
 });
 
-async function pipeline(name: string) {
-  const id = await as((tx) => createPipeline(tx, { agencyId, subAccountId }, { name, stages: ["New", "Won"] }));
+async function pipeline(name: string, allowDuplicateDeals = false) {
+  const id = await as((tx) => createPipeline(tx, { agencyId, subAccountId }, { name, stages: ["New", "Won"], allowDuplicateDeals }));
   const [stage] = await t.admin.select({ id: pipelineStages.id }).from(pipelineStages).where(eq(pipelineStages.pipelineId, id)).orderBy(asc(pipelineStages.position));
   return { id, stageId: stage!.id };
 }
@@ -56,9 +62,9 @@ async function product(name: string, amount: number, extra: Partial<typeof produ
 const dealsOf = (contactId: string) =>
   t.admin.select({ title: opportunities.title, value: opportunities.value, currency: opportunities.currency }).from(opportunities).where(eq(opportunities.contactId, contactId)).orderBy(asc(opportunities.createdAt));
 
-describe("Add deal: a second open deal for the contact in the pipeline", () => {
+describe("Add deal: a second open deal for the contact in a pipeline that allows duplicates", () => {
   it("is refused with the existing deal (code duplicate_deal) unless asked for; other pipelines and closed deals don't count", async () => {
-    const sales = await pipeline("Sales");
+    const sales = await pipeline("Sales", true);
     const other = await pipeline("Renewals");
     const c = await contact("Asha");
     const first = await as((tx) => createOpportunity(tx, scope(), { pipelineId: sales.id, stageId: sales.stageId, contactId: c, title: "Braces" }));
@@ -89,7 +95,7 @@ describe("Add deal: a second open deal for the contact in the pipeline", () => {
 
 describe("Add deal: the value from a product", () => {
   it("a value of 0 takes the product's price and currency; a value typed in wins; the picker lists active products", async () => {
-    const sales = await pipeline("Products");
+    const sales = await pipeline("Products", true);
     const course = await product("Course", 249_900, { currency: "USD" });
     await product("Old course", 99_900, { status: "archived" });
     const c = await contact("Chitra");
@@ -105,16 +111,99 @@ describe("Add deal: the value from a product", () => {
   });
 });
 
+describe("Allow duplicate deals off (the default): one open deal per contact in the pipeline", () => {
+  it("Add deal refuses a second one even when asked, with no Add anyway; turning the setting on allows it", async () => {
+    const p = await pipeline("One each");
+    expect(await t.admin.select({ allow: sql<boolean>`allow_duplicate_deals` }).from(sql`pipelines`).where(sql`id = ${p.id}`)).toEqual([{ allow: false }]);
+    const c = await contact("Kavya");
+    const first = await as((tx) => createOpportunity(tx, scope(), { pipelineId: p.id, stageId: p.stageId, contactId: c, title: "Braces" }));
+    const err = (await as((tx) => createOpportunity(tx, scope(), { pipelineId: p.id, stageId: p.stageId, contactId: c, title: "Again" }, undefined, { allowDuplicate: true })).catch((e: unknown) => e)) as DuplicateDealError;
+    expect(err).toBeInstanceOf(DuplicateDealError);
+    expect(err.canAddAnyway).toBe(false);
+    expect(err.existing.id).toBe(first.id);
+    expect(err.message).toBe("This contact already has an open deal in this pipeline: “Braces” (New). This pipeline allows one open deal per contact, so open that one instead.");
+
+    await as((tx) => setPipelineAllowDuplicates(tx, subAccountId, p.id, true));
+    await as((tx) => createOpportunity(tx, scope(), { pipelineId: p.id, stageId: p.stageId, contactId: c, title: "Separate sale" }, undefined, { allowDuplicate: true }));
+    expect(await as((tx) => contactsWithDuplicateOpenDeals(tx, subAccountId, p.id))).toBe(1);
+    // Turning it off again keeps both (nothing is merged or deleted) and the count shows them.
+    await as((tx) => setPipelineAllowDuplicates(tx, subAccountId, p.id, false));
+    expect((await dealsOf(c)).map((d) => d.title)).toEqual(["Braces", "Separate sale"]);
+    expect(await as((tx) => contactsWithDuplicateOpenDeals(tx, subAccountId, p.id))).toBe(1);
+  });
+
+  it("a won or lost deal can't be reopened (one at a time, in bulk or by editing) beside another open one; alone it can", async () => {
+    const p = await pipeline("Reopen");
+    const c = await contact("Lata");
+    const old = await as((tx) => createOpportunity(tx, scope(), { pipelineId: p.id, stageId: p.stageId, contactId: c, title: "Old" }));
+    await as((tx) => setOpportunityStatus(tx, subAccountId, old.id, "lost", "Budget"));
+    const current = await as((tx) => createOpportunity(tx, scope(), { pipelineId: p.id, stageId: p.stageId, contactId: c, title: "Current" }));
+
+    const msg = "“Old” can't be open: its contact already has an open deal in this pipeline, which allows one open deal per contact.";
+    await expect(as((tx) => setOpportunityStatus(tx, subAccountId, old.id, "open"))).rejects.toThrow(msg);
+    await expect(as((tx) => bulkUpdateOpportunities(tx, subAccountId, [old.id], { status: "open" }))).rejects.toThrow(msg);
+    await expect(as((tx) => updateOpportunity(tx, subAccountId, old.id, { title: "Old", value: 0, contactId: c, status: "open" }))).rejects.toThrow(msg);
+    // Giving an open deal to a contact who has one is refused too.
+    const d = await contact("Meera");
+    const other = await as((tx) => createOpportunity(tx, scope(), { pipelineId: p.id, stageId: p.stageId, contactId: d, title: "Meera's" }));
+    await expect(as((tx) => updateOpportunity(tx, subAccountId, other.id, { title: "Meera's", value: 0, contactId: c, status: "open" }))).rejects.toThrow(/can't be open/);
+    expect((await dealsOf(c)).map((x) => x.title)).toEqual(["Old", "Current"]);
+
+    // Once the other one is won, the old one reopens; editing an open deal's other details is fine.
+    await as((tx) => setOpportunityStatus(tx, subAccountId, current.id, "won"));
+    expect(await as((tx) => setOpportunityStatus(tx, subAccountId, old.id, "open"))).toBe(true);
+    await as((tx) => updateOpportunity(tx, subAccountId, old.id, { title: "Old, renamed", value: 10, contactId: c, status: "open" }));
+  });
+
+  it("the Create deal step updates the contact's open deal: forward to its stage, a value only when it has none", async () => {
+    const p = await pipeline("Step reuses");
+    const [, won] = await t.admin.select({ id: pipelineStages.id }).from(pipelineStages).where(eq(pipelineStages.pipelineId, p.id)).orderBy(asc(pipelineStages.position));
+    const c = await contact("Nisha");
+    const existing = await as((tx) => createOpportunity(tx, scope(), { pipelineId: p.id, stageId: p.stageId, contactId: c, title: "From the form" }));
+    const step = (stageId: string, value: number): WorkflowStep[] => [{ id: "d", type: "create_opportunity", pipelineId: p.id, stageId, title: "{{contact.first_name}}", value }];
+    const tag = { type: "tag_added", tag: "never" } as WorkflowTrigger;
+    await runWorkflow(`Reuse ${randomUUID().slice(0, 4)}`, tag, step(won!.id, 500), c);
+    const rows = () => t.admin.select({ id: opportunities.id, stageId: opportunities.stageId, value: opportunities.value, title: opportunities.title }).from(opportunities).where(eq(opportunities.contactId, c));
+    expect(await rows()).toEqual([{ id: existing.id, stageId: won!.id, value: "500.00", title: "From the form" }]);
+    // Again, to the earlier stage with another value: stays where it is with its value.
+    await runWorkflow(`Reuse ${randomUUID().slice(0, 4)}`, tag, step(p.stageId, 900), c);
+    expect(await rows()).toEqual([{ id: existing.id, stageId: won!.id, value: "500.00", title: "From the form" }]);
+
+    // A pipeline that allows duplicates gets a new deal each time, as before.
+    const many = await pipeline("Step adds", true);
+    await runWorkflow(`Adds ${randomUUID().slice(0, 4)}`, tag, [{ id: "d", type: "create_opportunity", pipelineId: many.id, stageId: many.stageId, title: "{{contact.first_name}}", value: 0 }], c);
+    await runWorkflow(`Adds ${randomUUID().slice(0, 4)}`, tag, [{ id: "d", type: "create_opportunity", pipelineId: many.id, stageId: many.stageId, title: "{{contact.first_name}}", value: 0 }], c);
+    expect((await rows()).length).toBe(3);
+  });
+
+  it("a CSV import updates the contact's open deal instead of adding a second one", async () => {
+    const p = await pipeline("Imported");
+    const email = `omana-${randomUUID().slice(0, 6)}@example.com`;
+    const [row] = await as((tx) => createContact(tx, scope(), { firstName: "Omana", email })).then((r) => [r]);
+    const existing = await as((tx) => createOpportunity(tx, scope(), { pipelineId: p.id, stageId: p.stageId, contactId: row!.id, title: "Website lead" }));
+    // "Skip duplicates" (the default) leaves it; "Update" fills in the file's values and keeps the deal's name.
+    const rows = [{ line: 2, title: "Spreadsheet deal", email, value: "4000" }];
+    expect(await as((tx) => importOpportunities(tx, scope(), rows, { pipelineId: p.id }))).toMatchObject({ created: 0, skipped: 1 });
+    expect(await as((tx) => importOpportunities(tx, scope(), rows, { pipelineId: p.id, onDuplicate: "update" }))).toMatchObject({ created: 0, updated: 1 });
+    expect(await dealsOf(row!.id)).toEqual([{ title: "Website lead", value: "4000.00", currency: "INR" }]);
+    // A won row is history, not a second open deal: it's added.
+    await as((tx) => importOpportunities(tx, scope(), [{ line: 3, title: "Last year", email, status: "won" }], { pipelineId: p.id }));
+    expect((await dealsOf(row!.id)).map((d) => d.title)).toEqual(["Website lead", "Last year"]);
+    expect(existing.id).toBeTruthy();
+  });
+});
+
+async function runWorkflow(name: string, trigger: WorkflowTrigger, steps: WorkflowStep[], contactId: string, before?: (workflowId: string) => Promise<void>) {
+  const wf = await as((tx) => createWorkflow(tx, scope(), name));
+  await as((tx) => saveWorkflow(tx, subAccountId, wf, { name, trigger, steps }));
+  await before?.(wf);
+  await as((tx) => setWorkflowStatus(tx, subAccountId, wf, "active"));
+  await t.admin.execute(sql`insert into workflow_enrollments (agency_id, sub_account_id, workflow_id, contact_id) values (${agencyId}, ${subAccountId}, ${wf}, ${contactId})`);
+  await runDueWorkflows(run);
+  return wf;
+}
+
 describe("automations: a deal made with no value gets one (0920)", () => {
-  async function runWorkflow(name: string, trigger: WorkflowTrigger, steps: WorkflowStep[], contactId: string, before?: (workflowId: string) => Promise<void>) {
-    const wf = await as((tx) => createWorkflow(tx, scope(), name));
-    await as((tx) => saveWorkflow(tx, subAccountId, wf, { name, trigger, steps }));
-    await before?.(wf);
-    await as((tx) => setWorkflowStatus(tx, subAccountId, wf, "active"));
-    await t.admin.execute(sql`insert into workflow_enrollments (agency_id, sub_account_id, workflow_id, contact_id) values (${agencyId}, ${subAccountId}, ${wf}, ${contactId})`);
-    await runDueWorkflows(run);
-    return wf;
-  }
   const create = (p: { id: string; stageId: string }, value = 0): WorkflowStep[] => [{ id: "d", type: "create_opportunity", pipelineId: p.id, stageId: p.stageId, title: "{{contact.first_name}}", value }];
 
   it("Payment received: the paid order's amount", async () => {

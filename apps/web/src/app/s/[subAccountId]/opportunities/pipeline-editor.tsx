@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Button, buttonClass, cn, Field, Input, Label, Select, Textarea } from "@/components/ui";
+import { Button, buttonClass, Checkbox, cn, Field, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import {
   addStageAction,
@@ -18,10 +18,11 @@ import {
   renamePipelineAction,
   renameStageAction,
   reorderStagesAction,
+  setPipelineDuplicatesAction,
 } from "./actions";
 
 type Stage = { id: string; name: string; deals: number };
-type Pipeline = { id: string; name: string; openDeals: number };
+type Pipeline = { id: string; name: string; openDeals: number; allowDuplicateDeals?: boolean };
 
 const DEFAULT_STAGES = "New lead\nContacted\nQualified\nProposal sent\nNegotiation";
 
@@ -181,13 +182,19 @@ export function PipelineEditor({
   pipeline,
   stages,
   canDelete,
+  duplicateContacts = 0,
 }: {
   subAccountId: string;
   pipeline: Pipeline;
   stages: Stage[];
   canDelete: boolean;
+  /** Contacts with more than one open deal in this pipeline (from before the setting, or while it was on). */
+  duplicateContacts?: number;
 }) {
   const [items, setItems] = useState(stages);
+  const [allowDupes, setAllowDupes] = useState(pipeline.allowDuplicateDeals ?? false);
+  useEffect(() => setAllowDupes(pipeline.allowDuplicateDeals ?? false), [pipeline.allowDuplicateDeals]);
+  const [savingDupes, startDupes] = useTransition();
   const [, startTransition] = useTransition();
   useEffect(() => setItems(stages), [stages]);
   const sensors = useSensors(
@@ -215,7 +222,7 @@ export function PipelineEditor({
     <Dialog
       wide
       title="Edit pipeline"
-      description="Rename it, and add, rename, reorder or remove stages."
+      description="Rename it, add, rename, reorder or remove stages, and choose whether a contact can have more than one open deal."
       trigger={
         <button className={buttonClass("secondary")}>
           <Settings2 /> Edit pipeline
@@ -245,6 +252,36 @@ export function PipelineEditor({
               <Plus /> Add stage
             </SubmitButton>
           </ActionForm>
+        </div>
+
+        <div className="space-y-1">
+          <Checkbox
+            label="Allow duplicate deals"
+            checked={allowDupes}
+            disabled={savingDupes}
+            onChange={(e) => {
+              const allow = e.currentTarget.checked;
+              setAllowDupes(allow);
+              startDupes(async () => {
+                const r = await setPipelineDuplicatesAction(subAccountId, pipeline.id, allow);
+                if (r?.error) {
+                  setAllowDupes(!allow);
+                  toast.error(r.error);
+                } else toast.success(r?.message ?? "Saved.");
+              });
+            }}
+          />
+          <p className="text-xs text-muted">
+            {allowDupes
+              ? "A contact can have more than one open deal here. Adding a deal for a contact who already has one asks first."
+              : "Off: a contact has one open deal here. Forms, bookings, funnels and automations update that deal instead of adding another. Won or lost deals don't count."}
+          </p>
+          {duplicateContacts > 0 ? (
+            <p className="text-xs text-warning" data-duplicate-contacts>
+              {duplicateContacts === 1 ? "1 contact has" : `${duplicateContacts} contacts have`} more than one open deal in this pipeline. They stay as
+              they are: mark the extra ones won, lost or abandoned, or delete them.
+            </p>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger/20 bg-danger/5 p-4">

@@ -55,7 +55,7 @@ beforeAll(async () => {
   await as(owner, (tx) => createContact(tx, scope, { firstName: "Old" }));
   await t.admin.execute(sql`update contacts set created_at = now() - interval '100 days' where first_name = 'Old'`);
 
-  pipelineId = await as(owner, (tx) => createPipeline(tx, scope, { name: "Leads", stages: ["New", "Consult"] }));
+  pipelineId = await as(owner, (tx) => createPipeline(tx, scope, { name: "Leads", stages: ["New", "Consult"], allowDuplicateDeals: true }));
   const [s1, s2] = await as(owner, (tx) => listStages(tx, subAccountId, pipelineId));
   await as(owner, (tx) => createOpportunity(tx, scope, { pipelineId, stageId: s1!.id, contactId: asha.id, title: "Implant", value: 50000 }));
   const won = await as(owner, (tx) => createOpportunity(tx, scope, { pipelineId, stageId: s2!.id, contactId: asha.id, title: "Braces", value: 30000 }, undefined, { allowDuplicate: true }));

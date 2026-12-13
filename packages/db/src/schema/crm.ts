@@ -369,6 +369,8 @@ export const pipelines = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     ...tenantColumns,
     name: text("name").notNull(),
+    // Off: one contact has at most one open deal in this pipeline (docs/CONTACTS.md "Duplicate deals").
+    allowDuplicateDeals: boolean("allow_duplicate_deals").notNull().default(false),
     ...timestamps,
   },
   (t) => [

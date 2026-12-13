@@ -3,6 +3,7 @@ import { and, asc, count, eq, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray, type CustomFieldChanges } from "./contacts";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { assertOneOpenDeal } from "./opportunities";
 import { DEFAULT_PIPELINE_STAGES } from "./tenancy";
 
 const name = (what: string) => z.string().trim().min(1, `Give the ${what} a name`).max(60, `Keep the ${what} name under 60 characters`);
@@ -23,7 +24,7 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export type PipelineSummary = { id: string; name: string; openDeals: number; stageCount: number };
+export type PipelineSummary = { id: string; name: string; allowDuplicateDeals?: boolean; openDeals: number; stageCount: number };
 
 /** Pipelines with how many stages and open deals each has. */
 export async function listPipelineSummaries(tx: UserTx, subAccountId: string): Promise<PipelineSummary[]> {
@@ -31,6 +32,7 @@ export async function listPipelineSummaries(tx: UserTx, subAccountId: string): P
     .select({
       id: pipelines.id,
       name: pipelines.name,
+      allowDuplicateDeals: pipelines.allowDuplicateDeals,
       openDeals: sql<number>`(select count(*)::int from ${opportunities} o where o.pipeline_id = pipelines.id and o.status = 'open')`,
       stageCount: sql<number>`(select count(*)::int from ${pipelineStages} s where s.pipeline_id = pipelines.id)`,
     })
@@ -72,7 +74,7 @@ export async function listPipelinesWithStages(tx: UserTx, subAccountId: string):
 export async function createPipeline(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string },
-  input: { name: string; stages?: string[] },
+  input: { name: string; stages?: string[]; allowDuplicateDeals?: boolean },
 ): Promise<string> {
   const pipelineName = name("pipeline").parse(input.name);
   const stageNames = z
@@ -82,7 +84,7 @@ export async function createPipeline(
     .refine((list) => new Set(list.map((n) => n.toLowerCase())).size === list.length, "Give each stage a different name")
     .parse(input.stages ?? DEFAULT_PIPELINE_STAGES);
   return guarded(async () => {
-    const [p] = await tx.insert(pipelines).values({ ...scope, name: pipelineName }).returning({ id: pipelines.id });
+    const [p] = await tx.insert(pipelines).values({ ...scope, name: pipelineName, allowDuplicateDeals: input.allowDuplicateDeals === true }).returning({ id: pipelines.id });
     await tx
       .insert(pipelineStages)
       .values(stageNames.map((n, position) => ({ ...scope, pipelineId: p!.id, name: n, position })));
@@ -100,6 +102,31 @@ export async function renamePipeline(tx: UserTx, subAccountId: string, pipelineI
       .returning({ id: pipelines.id });
     if (rows.length === 0) throw new UserFacingError(MANAGE_ONLY);
   });
+}
+
+/**
+ * Turns "Allow duplicate deals" on or off for a pipeline (docs/CONTACTS.md "Duplicate deals"). Off: one contact has at
+ * most one open deal in it. Deals already there are left as they are.
+ */
+export async function setPipelineAllowDuplicates(tx: UserTx, subAccountId: string, pipelineId: string, allow: boolean) {
+  await guarded(async () => {
+    const rows = await tx
+      .update(pipelines)
+      .set({ allowDuplicateDeals: allow })
+      .where(and(eq(pipelines.subAccountId, subAccountId), eq(pipelines.id, pipelineId)))
+      .returning({ id: pipelines.id });
+    if (rows.length === 0) throw new UserFacingError(MANAGE_ONLY);
+  });
+}
+
+/** How many contacts have more than one open deal in the pipeline (to tidy up by hand; deals the person can see). */
+export async function contactsWithDuplicateOpenDeals(tx: UserTx, subAccountId: string, pipelineId: string): Promise<number> {
+  const [row] = await tx.execute<{ n: number }>(sql`
+    select count(*)::int as n from (
+      select contact_id from opportunities
+       where sub_account_id = ${subAccountId} and pipeline_id = ${pipelineId} and status = 'open'
+       group by contact_id having count(*) > 1) d`);
+  return row?.n ?? 0;
 }
 
 /** Deletes a pipeline that has no deals (deals would be lost), and never the last one. */
@@ -247,6 +274,11 @@ export async function updateOpportunity(
   custom?: CustomFieldChanges,
 ) {
   const data = opportunityUpdateInput.parse(input);
+  // Reopening it or giving it to another contact mustn't make a second open deal (docs/CONTACTS.md "Duplicate deals").
+  const [before] = await tx
+    .select({ status: opportunities.status, contactId: opportunities.contactId })
+    .from(opportunities)
+    .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, opportunityId)));
   const rows = await tx
     .update(opportunities)
     .set({
@@ -262,6 +294,9 @@ export async function updateOpportunity(
     .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, opportunityId)))
     .returning({ id: opportunities.id });
   if (rows.length === 0) throw new UserFacingError("That deal no longer exists.");
+  if (data.status === "open" && before && (before.status !== "open" || before.contactId !== data.contactId)) {
+    await assertOneOpenDeal(tx, subAccountId, [opportunityId]);
+  }
 }
 
 export async function deleteOpportunity(tx: UserTx, subAccountId: string, opportunityId: string) {
