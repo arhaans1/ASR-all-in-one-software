@@ -36,6 +36,8 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
   const forms = embeds?.info?.forms ?? [];
   const calendars = embeds?.info?.calendars ?? [];
   const products = embeds?.info?.products ?? [];
+  // The account's forms, calendars and products have loaded (until then nothing is flagged as missing).
+  const loaded = Boolean(embeds?.info);
   const [openId, setOpenId] = useState<string | null>(popups.length === 1 ? popups[0]!.id : null);
   const [creating, setCreating] = useState(false);
   const [busy, start] = useTransition();
@@ -151,6 +153,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                         </a>
                       </div>
                     ) : null}
+                    <WontOpen what="form" missing={loaded && !forms.some((f) => f.id === p.formId)} />
                   </div>
                 ) : p.calendarId ? (
                   <div>
@@ -170,6 +173,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                         </a>
                       </div>
                     ) : null}
+                    <WontOpen what="calendar" missing={loaded && !calendars.some((c) => c.id === p.calendarId)} />
                   </div>
                 ) : p.productId ? (
                   <div>
@@ -189,6 +193,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                         </a>
                       </div>
                     ) : null}
+                    <WontOpen what="product" missing={loaded && !products.some((x) => x.id === p.productId)} archived={products.find((x) => x.id === p.productId)?.archived} />
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -350,10 +355,10 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
               ))}
             </Select>
           ) : null}
-          {products.length ? (
+          {products.some((x) => !x.archived) ? (
             <Select aria-label="Pop-up with an order form" className="w-auto flex-1" value="" disabled={busy} onChange={(e) => e.target.value && addProduct(e.target.value)}>
               <option value="">Buy now: an order form…</option>
-              {products.map((x) => (
+              {products.filter((x) => !x.archived).map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.name}
                 </option>
@@ -365,6 +370,16 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
       ) : null}
       <FormDrawer open={creating} onOpenChange={setCreating} title="New pop-up form" embed={{ mode: "popup" }} />
     </div>
+  );
+}
+
+/** Under a pop-up's form, calendar or product: why it won't open on the live page (deleted, or an archived product). */
+function WontOpen({ what, missing, archived }: { what: string; missing: boolean; archived?: boolean }) {
+  if (!missing && !archived) return null;
+  return (
+    <p role="alert" className="mt-1.5 text-xs font-medium text-danger" data-popup-problem>
+      {missing ? `This ${what} can't be found (deleted?), so the pop-up won't open. Choose another or remove the pop-up.` : `This ${what} is archived, so the pop-up won't open until it's active again.`}
+    </p>
   );
 }
 

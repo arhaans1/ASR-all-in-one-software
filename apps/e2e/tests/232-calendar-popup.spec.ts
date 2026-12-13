@@ -77,9 +77,13 @@ test("pages: a button's When clicked opens a Book a call pop-up with an existing
   await page.goto(`/s/${subAccountId}/pages/${pageId}`);
   const open = async (heading: string) => {
     const section = page.locator("div.group\\/section").filter({ has: page.getByRole("heading", { name: heading }) });
-    await section.getByRole("button", { name: "Links, images & items" }).click();
     const settings = page.getByRole("dialog", { name: /settings/ });
-    await settings.getByLabel("Button link: when clicked").selectOption("popup");
+    // The editor refreshes after a pop-up is made, which can close a dialog opened just before; open it again.
+    await expect(async () => {
+      if (!(await settings.isVisible())) await section.getByRole("button", { name: "Links, images & items" }).click();
+      await settings.getByLabel("Button link: when clicked").selectOption("popup", { timeout: 5_000 });
+      await expect(settings.getByRole("button", { name: "Book a call: new calendar" })).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 45_000 });
     return settings;
   };
 
@@ -94,6 +98,7 @@ test("pages: a button's When clicked opens a Book a call pop-up with an existing
 
   // A new calendar, made in the drawer.
   await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
   settings = await open("Second offer");
   await settings.getByRole("button", { name: "Book a call: new calendar" }).click();
   const drawer = page.getByRole("dialog", { name: "Create a new calendar" });
