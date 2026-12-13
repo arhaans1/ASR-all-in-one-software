@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Filter, Globe, Rocket, Search, X } from "lucide-react";
+import { ExternalLink, Filter, Globe, Rocket, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { QrButton } from "@/components/qr-code";
 import { Badge, Button, formatDate, Input, Label, Select, table } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
-import { addExistingPagesAction, publishPagesAction } from "../websites/actions";
+import { addExistingPagesAction, deletePagesAction, publishPagesAction } from "../websites/actions";
+import { deletedPagesText } from "../websites/[websiteId]/website-forms";
 
 export type ListedPage = {
   id: string;
@@ -52,14 +53,15 @@ export function AllPages({
   const [busy, start] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [siteId, setSiteId] = useState("");
   const [inMenu, setInMenu] = useState(true);
   const toggle = (id: string) => setSelected((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set(s).add(id)));
-  const run = (fn: () => Promise<{ ok?: boolean; error?: string; data?: number }>, done: (n: number) => string, after?: () => void) =>
+  const run = <T,>(fn: () => Promise<{ ok?: boolean; error?: string; data?: T }>, done: (d: T) => string, after?: () => void) =>
     start(async () => {
       const res = await fn();
       if (!res.ok) return void toast.error(res.error ?? "Something went wrong.");
-      toast.success(done(res.data ?? 0));
+      toast.success(done(res.data as T));
       setSelected(new Set());
       after?.();
       router.refresh();
@@ -122,6 +124,9 @@ export function AllPages({
             onClick={() => run(() => publishPagesAction(subAccountId, picked.map((p) => p.id)), (n) => `${n} page${n === 1 ? "" : "s"} published.`)}
           >
             <Rocket /> Publish
+          </Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDeleting(true)}>
+            <Trash2 /> Delete…
           </Button>
           <button type="button" className="ml-auto inline-flex items-center gap-1 text-muted hover:text-ink" onClick={() => setSelected(new Set())}>
             <X className="size-4" /> Clear
@@ -216,6 +221,21 @@ export function AllPages({
         </section>
       ))}
 
+      <Dialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={`Delete ${picked.length} page${picked.length === 1 ? "" : "s"}?`}
+        description="They're deleted for good and their addresses stop working. Pages that are a funnel step are kept: remove them from the funnel first."
+      >
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={() => setDeleting(false)}>
+            Cancel
+          </Button>
+          <Button variant="danger" disabled={busy} onClick={() => run(() => deletePagesAction(subAccountId, picked.map((p) => p.id)), deletedPagesText, () => setDeleting(false))}>
+            Delete pages
+          </Button>
+        </div>
+      </Dialog>
       <Dialog open={adding} onOpenChange={setAdding} title={`Add ${picked.length} page${picked.length === 1 ? "" : "s"} to a website`} description="Pages already in another website move to this one. Funnel steps stay in their funnel too.">
         {sites.length === 0 ? (
           <p className="text-sm text-muted">

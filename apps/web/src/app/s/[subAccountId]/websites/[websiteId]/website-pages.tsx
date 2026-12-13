@@ -21,8 +21,9 @@ import {
   setPageInMenuAction,
   updateWebsiteAction,
   websitePagesBulkAction,
+  deletePagesAction,
 } from "../actions";
-import { useRun } from "./website-forms";
+import { deletedPagesText, useRun } from "./website-forms";
 
 export type SitePage = {
   id: string;
@@ -91,6 +92,7 @@ export function WebsitePages({
   const [deleteFor, setDeleteFor] = useState<SitePage | null>(null);
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkDelete, setBulkDelete] = useState(false);
   const [folderDialog, setFolderDialog] = useState<{ mode: "new" } | { mode: "rename"; folder: FolderRow } | null>(null);
   const { busy, run } = useRun();
 
@@ -260,6 +262,9 @@ export function WebsitePages({
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => bulk({ kind: "remove" }, (n) => `${pl(n)} taken out of the website. The pages are kept.`)}>
               <Unlink /> Remove from website
             </Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setBulkDelete(true)}>
+              <Trash2 /> Delete…
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>
               Clear
             </Button>
@@ -364,6 +369,26 @@ export function WebsitePages({
       <Sheet open={!!settingsFor} onOpenChange={(o) => !o && setSettingsFor(null)} title={settingsFor ? `Quick settings: ${settingsFor.title}` : "Quick settings"} description="Saved at once. Search and share details and code go live when the page is published.">
         {settingsFor ? <PageSettingsForm key={settingsFor.id} subAccountId={subAccountId} websiteId={websiteId} page={settingsFor} canCode={canCode} onSaved={() => setSettingsFor(null)} /> : null}
       </Sheet>
+
+      <Dialog
+        open={bulkDelete}
+        onOpenChange={setBulkDelete}
+        title={`Delete ${pl(ticked.length)}?`}
+        description="They're deleted for good and their addresses stop working. Pages that are a funnel step are kept: remove them from the funnel first. To keep pages and only take them out of this website, use Remove from website instead."
+      >
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={() => setBulkDelete(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={() => run(() => deletePagesAction(subAccountId, ticked.map((p) => p.id), websiteId), deletedPagesText, () => (setBulkDelete(false), setPicked(new Set())))}
+          >
+            Delete pages
+          </Button>
+        </div>
+      </Dialog>
 
       <Dialog open={!!deleteFor} onOpenChange={(o) => !o && setDeleteFor(null)} title={`Delete "${deleteFor?.title ?? ""}"?`} description="The page is deleted for good and its address stops working. To keep the page and only take it out of this website, use Remove from website instead.">
         <div className="flex flex-wrap justify-end gap-2">

@@ -105,7 +105,7 @@ out without `funnels.custom_code` there; the toast lists them as things to set a
   duplicate, move to a folder, remove from the website or delete the page. "Add page" makes a blank page
   (`createWebsitePage`) or adds pages that are in no website and no funnel. People who can change pages can tick pages
   (or every page shown) for **Publish**, **Move to folder** or **Remove from website** (`websitePagesBulkAction`; the
-  pages are kept).
+  pages are kept), or **Delete…** (below).
 - **Navigation**: the menu editor (drag to reorder, indent for one level of sub-items, links to a page of the site or
   any address, a button, the footer's text and links) with a live preview of the header and footer. "Save draft"
   keeps it as a draft; "Save and publish" puts it on every page. That publishes the menu and footer only: a page with its
@@ -128,7 +128,7 @@ website", with one search over page names, addresses and funnel or website names
 websites, Unassigned). A funnel's group says when some of its steps aren't pages ("4 pages of 5 steps (Checkout isn't
 a page)"; `pageFunnels` returns `steps` and `nonPageSteps`). People who can change pages (admins) can tick pages (or a
 whole group) and **Add to website…** (`addPagesToWebsite`, optionally into the menu; pages in another site move) or
-**Publish** them (`publishPagesAction`). Domains, Tracking, New page and New HTML page stay on this page.
+**Publish** them (`publishPagesAction`) or **Delete…** them (`deletePages`, MCP `delete_pages`, after a confirmation: up to 200, deleted for good; pages that are a funnel step are kept and named in the toast; a page in a website leaves its menu and home page first). Domains, Tracking, New page and New HTML page stay on this page.
 
 ## Steps tab
 
