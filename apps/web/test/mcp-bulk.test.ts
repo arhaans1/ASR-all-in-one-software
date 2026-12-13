@@ -36,8 +36,13 @@ vi.mock("@asr/core", async (importOriginal) => {
     bulkEnrollDealContacts: record("bulkEnrollDealContacts", { added: 1, contacts: 3 }),
     bulkDeleteOpportunities: record("bulkDeleteOpportunities", 1),
     bulkUpdateConversations: record("bulkUpdateConversations", 2),
+    addPeopleToPortal: record("addPeopleToPortal", { contactIds: [C1, C2], created: 1 }),
   };
 });
+const linksTo: string[] = [];
+vi.mock("@/lib/portal-link", () => ({
+  emailPortalSignIn: async (_sub: string, email: string) => (linksTo.push(email), "sent"),
+}));
 
 const { bulkTools } = await import("../src/lib/mcp/tools-bulk");
 
@@ -57,6 +62,7 @@ const called = (name: string) => calls.filter((c) => c.name === name);
 
 beforeEach(() => {
   calls.length = 0;
+  linksTo.length = 0;
   level = "admin";
   modules = ["contacts", "opportunities", "conversations"];
 });
@@ -135,5 +141,37 @@ describe("deal and inbox bulk tools", () => {
       [SUB, [C1], { action: "assign", userId: null }],
       [SUB, [C1, C2], { action: "close" }],
     ]);
+  });
+});
+
+describe("Members & access tools", () => {
+  const COURSE = "99999999-2222-4333-8444-555555555551";
+  const GROUP = "99999999-2222-4333-8444-555555555552";
+
+  it("adds people once each by lowercased email, and sends links only when asked", async () => {
+    modules = ["courses", "community"];
+    const add = setup()("add_people_to_portal");
+    const people = [{ email: "Asha@Example.com", name: "Asha K" }, { email: "asha@example.com" }, { email: "ravi@example.com" }];
+    const r = await add({ sub_account_id: SUB, people, course_id: COURSE, community_id: GROUP, send_links: false });
+    expect(called("addPeopleToPortal")[0]!.args).toEqual([
+      { agencyId: AG, subAccountId: SUB },
+      [
+        { email: "asha@example.com", name: "Asha K" },
+        { email: "ravi@example.com", name: "" },
+      ],
+      { courseId: COURSE, communityId: GROUP },
+    ]);
+    expect(r).toMatchObject({ added: 2, newContacts: 1, linksSent: null });
+    expect(linksTo).toEqual([]);
+    await add({ sub_account_id: SUB, people, course_id: COURSE, send_links: true });
+    expect(linksTo).toEqual(["asha@example.com", "ravi@example.com"]);
+  });
+
+  it("needs a target and the module for it", async () => {
+    modules = ["community"];
+    const add = setup()("add_people_to_portal");
+    await expect(add({ sub_account_id: SUB, people: [{ email: "a@b.co" }], send_links: false })).rejects.toThrow(/course_id/);
+    await expect(add({ sub_account_id: SUB, people: [{ email: "a@b.co" }], course_id: COURSE, send_links: false })).rejects.toThrow(/Courses/);
+    expect(called("addPeopleToPortal")).toHaveLength(0);
   });
 });

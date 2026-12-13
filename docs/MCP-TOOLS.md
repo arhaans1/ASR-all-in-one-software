@@ -1227,7 +1227,7 @@ One call saves a whole HTML page and the forms written in it, for any AI buildin
 
 `create_website_page` and `update_website_page` sync forms the same way and return `forms` when the page has any.
 
-## Bulk actions (Contacts, Deals and the Inbox)
+## Bulk actions (Contacts, Deals, the Inbox and Members & access)
 
 The same core functions and module checks as the bulk bars in the app, as the person (RLS). Contact tools take
 `contact_ids` (up to 5,000) or a `tag` and / or `smart_list_id` (every matching contact, like "Select all matching"),
@@ -1245,3 +1245,4 @@ not both.
 | `bulk_assign_deal_owner` / `bulk_tag_deal_contacts` / `bulk_add_deal_contacts_to_automation` | Owner (or null), a tag on the deals' contacts (`remove` to take it off), or an automation for them (each contact once). |
 | `bulk_delete_deals` | Deletes the deals; the contacts stay. Destructive. |
 | `bulk_update_conversations` | Up to 200 `conversation_ids`: `read`, `unread`, `close`, `reopen`, `star`, `unstar` or `assign` (with `user_id`, null for nobody). |
+| `add_people_to_portal` | Courses & Community › Members & access › Add people: up to 500 `people` (`email`, `name`) given a `course_id` and / or `community_id`; new contacts are added. `send_links` emails sign-in links (at most 100). Needs Courses or Community for what's given. |

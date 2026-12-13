@@ -13,13 +13,17 @@ import {
   bulkUpdateConversations,
   bulkUpdateOpportunities,
   CONVERSATION_BULK_MAX,
+  addPeopleToPortal,
   createBroadcastForContacts,
+  emailPortalLinkLimit,
   getSmartList,
+  LEARNING_BULK_MAX,
   matchingContactIds,
   UserFacingError,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
+import { emailPortalSignIn } from "@/lib/portal-link";
 import { requireModuleAccess } from "./access";
 import type { McpCtx, ToolFn } from "./context";
 
@@ -240,6 +244,50 @@ export function bulkTools(tool: ToolFn, ctx: McpCtx) {
       if (action === "assign" && user_id === undefined) throw new UserFacingError("Pass user_id (or null for nobody) to assign.");
       const input = action === "assign" ? { action, userId: user_id ?? null } : { action };
       return { updated: await ctx.as((tx) => bulkUpdateConversations(tx, a.scope.subAccountId, conversation_ids, input)) };
+    },
+  );
+
+  // ── Courses & Community › Members & access ──
+
+  /** A course needs Courses, a group needs Community, as on the Members page. */
+  const learningAccount = async (sub: string | undefined, target: { course_id?: string; community_id?: string }) => {
+    const a = await ctx.account(sub);
+    if (target.course_id) requireModuleAccess(a, "courses");
+    if (target.community_id) requireModuleAccess(a, "community");
+    return a;
+  };
+
+  tool(
+    "add_people_to_portal",
+    `Courses & Community › Members & access › Add people: up to ${LEARNING_BULK_MAX} people by email (a contact is added for anyone new), given a course and / or a group (community_id: the main community or a group). send_links emails each a sign-in link to the member portal (at most ${emailPortalLinkLimit} at a time; ask the user first). For one person with a welcome email, enroll_student or add_community_member; existing contacts: give_course_to_contacts or add_contacts_to_group.`,
+    {
+      ...subArg,
+      people: z
+        .array(z.object({ email: z.email(), name: z.string().trim().max(200).optional() }))
+        .min(1)
+        .max(LEARNING_BULK_MAX),
+      course_id: z.uuid().optional(),
+      community_id: z.uuid().optional().describe("The main community or a group (list_communities)"),
+      send_links: z.boolean().default(false),
+    },
+    async ({ sub_account_id, people: list, course_id, community_id, send_links }) => {
+      if (!course_id && !community_id) throw new UserFacingError("Pass a course_id and / or community_id.");
+      if (send_links && list.length > emailPortalLinkLimit) throw new UserFacingError(`Send sign-in links to at most ${emailPortalLinkLimit} people at a time.`);
+      const a = await learningAccount(sub_account_id, { course_id, community_id });
+      const sub = a.scope.subAccountId;
+      const byEmail = new Map<string, string>();
+      for (const p of list) {
+        const email = p.email.trim().toLowerCase();
+        if (!byEmail.get(email)) byEmail.set(email, p.name ?? "");
+      }
+      const unique = [...byEmail].map(([email, name]) => ({ email, name }));
+      const r = await ctx.as((tx) => addPeopleToPortal(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, unique, { courseId: course_id ?? null, communityId: community_id ?? null }));
+      let linksSent: number | null = null;
+      if (send_links) {
+        linksSent = 0;
+        for (const p of unique) if ((await emailPortalSignIn(sub, p.email, ctx.origin)) === "sent") linksSent++;
+      }
+      return { added: r.contactIds.length, newContacts: r.created, contactIds: r.contactIds, linksSent };
     },
   );
 }
