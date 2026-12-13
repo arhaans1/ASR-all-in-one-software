@@ -23,7 +23,7 @@ function slots(id,o){o=o||{};return j(O+'/api/book/'+encodeURIComponent(id)+'/sl
 function tracking(){var t=w.asrTracking,o={};if(t&&typeof t.get==='function'){try{o=t.get()||{}}catch(e){o={}}}o.event_source_url=String(location.href).slice(0,1000);if(!o.event_id)o.event_id='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);return o}
 function book(id,data){var b={};for(var k in data)b[k]=data[k];if(tok&&!b.contact_token)b.contact_token=tok;if(!b.tracking)b.tracking=tracking();
 return j(O+'/api/book/'+encodeURIComponent(id),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(w.fbq&&b.tracking.event_id){try{w.fbq('track','Schedule',{},{eventID:b.tracking.event_id})}catch(e){}}return r})}
-var me=null;function contact(){if(!tok)return Promise.resolve(null);if(!me)me=j(O+'/api/contact-link?t='+encodeURIComponent(tok)).catch(function(){return null});return me}
+var me=null;function contact(){if(!tok)return Promise.resolve(null);if(!me)me=j(O+'/api/forms/contact-link?t='+encodeURIComponent(tok)).catch(function(){return null});return me}
 w.asrBooking={slots:slots,book:book,contact:contact};
 function fmt(iso,opt){try{return new Intl.DateTimeFormat(undefined,opt).format(new Date(iso))}catch(e){return iso}}
 function day(ymd){return fmt(ymd+'T12:00:00Z',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})}

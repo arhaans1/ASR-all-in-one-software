@@ -1,0 +1,35 @@
+import { canManage, listDomains, listFolders, listWebsites } from "@asr/core";
+import { PageHeader } from "@/components/ui";
+import { asUser, requireModule, startLoading } from "@/lib/session";
+import { WebsitesBrowser } from "./websites-browser";
+
+export const metadata = { title: "Websites" };
+
+/**
+ * The Websites list (docs/FUNNELS.md "Websites"; mockup 04): folders, search, each site's domain, pages and views over
+ * 30 days. Everything loads once; switching folders and searching happen in the browser.
+ */
+export default async function WebsitesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+  const { subAccountId } = await params;
+  const data = startLoading(
+    asUser(async (tx) => {
+      const [sites, folders, domains] = await Promise.all([listWebsites(tx, subAccountId), listFolders(tx, subAccountId, "website").catch(() => []), listDomains(tx, subAccountId).catch(() => [])]);
+      return { sites, folders, domains };
+    }),
+  );
+  const ctx = await requireModule(subAccountId, "funnels");
+  const { sites, folders, domains } = await data();
+  const used = new Set(sites.map((s) => s.domain).filter(Boolean));
+  return (
+    <>
+      <PageHeader title="Websites" description="Multi-page sites with a shared menu and footer, on your own domain." />
+      <WebsitesBrowser
+        subAccountId={subAccountId}
+        edit={canManage(ctx.level)}
+        websites={sites.map((s) => ({ ...s, updatedAt: s.updatedAt.toISOString() }))}
+        folders={folders.map((f) => ({ id: f.id, name: f.name, count: f.count }))}
+        domains={domains.filter((d) => !used.has(d.hostname)).map((d) => ({ id: d.id, hostname: d.hostname }))}
+      />
+    </>
+  );
+}
