@@ -1,4 +1,4 @@
-import { memberships, type UserTx } from "@asr/db";
+import { memberships, subAccounts, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { guarded } from "./permissions";
@@ -53,6 +53,26 @@ export async function updateSubAccount(tx: UserTx, subAccountId: string, input: 
   const d = subAccountEditInput.parse(input);
   await guarded(() => tx.execute(sql`select app.update_sub_account(${subAccountId}::uuid, ${d.name}, ${d.timezone}, ${d.kind ?? null})`));
   if (d.management) await setSubAccountManagement(tx, subAccountId, d.management);
+}
+
+/** Settings → Account: the business's phone and address, for {{location.phone}} / {{location.address}} (docs/CUSTOM-VALUES.md). */
+export const accountBusinessInput = z.object({
+  phone: z.string().trim().max(40, "Keep the business phone under 40 characters").default(""),
+  address: z.string().trim().max(500, "Keep the business address under 500 characters").default(""),
+});
+export type AccountBusiness = { phone: string | null; address: string | null };
+
+/** The account's business phone and address (anyone who can open the account reads its row; RLS). */
+export async function getAccountBusiness(tx: UserTx, subAccountId: string): Promise<AccountBusiness> {
+  const [row] = await tx.select({ phone: subAccounts.businessPhone, address: subAccounts.businessAddress }).from(subAccounts).where(eq(subAccounts.id, subAccountId));
+  return { phone: row?.phone ?? null, address: row?.address ?? null };
+}
+
+/** settings.edit: set (or clear, with "") the business phone and address. */
+export async function setAccountBusiness(tx: UserTx, subAccountId: string, input: z.input<typeof accountBusinessInput>): Promise<AccountBusiness> {
+  const d = accountBusinessInput.parse(input);
+  await guarded(() => tx.execute(sql`select app.set_sub_account_business(${subAccountId}::uuid, ${d.phone}, ${d.address})`));
+  return { phone: d.phone || null, address: d.address || null };
 }
 
 /**

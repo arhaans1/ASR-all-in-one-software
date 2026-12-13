@@ -4,6 +4,7 @@ import Link from "next/link";
 import { requirePortal } from "../_ui/load";
 import { fromPrice } from "../_ui/locked";
 import { PaidBanner, PortalShell } from "../_ui/shell";
+import { DraftBadge } from "../_ui/draft-badge";
 import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,11 @@ export default async function Learning({ params, searchParams }: { params: Promi
     <PortalShell sub={sub} tab="learning" home={home}>
       <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-5">
         <PaidBanner show={sp.paid === "1"} what="your course" />
+        {home.branding?.coverUrl ? (
+          // Branding → Cover (1600×500), across the top of the courses.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={home.branding.coverUrl} alt="" data-testid="portal-cover" className="aspect-[16/5] w-full rounded-2xl object-cover shadow-sm ring-1 ring-black/5" />
+        ) : null}
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Learning</h1>
           <p className="mt-0.5 text-sm text-black/55">
@@ -57,6 +63,7 @@ export default async function Learning({ params, searchParams }: { params: Promi
                     </span>
                   )}
                   {bundle ? <span className="absolute top-3 left-3 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">Bundle · {bundle} courses</span> : null}
+                  {c.status === "draft" ? <DraftBadge className={`absolute left-3 ${bundle ? "top-10" : "top-3"}`} /> : null}
                 </div>
                 <div className="flex flex-1 flex-col p-4">
                   <p className="leading-snug font-semibold">{c.title}</p>
@@ -65,7 +72,7 @@ export default async function Learning({ params, searchParams }: { params: Promi
                     {c.access && !bundle ? (
                       <>
                         <div className="flex items-center gap-2">
-                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/5"><div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} /></div>
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/5"><div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: home.branding?.accentColor ?? color }} /></div>
                           <span className="text-xs font-semibold text-black/60 tabular-nums">{pct}%</span>
                         </div>
                         <p className="mt-1.5 flex items-center justify-between text-xs text-black/50">
