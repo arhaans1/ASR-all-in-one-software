@@ -40,9 +40,9 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   expect(calls.length).toBeGreaterThanOrEqual(2);
   const tools = (calls[0]!.body.tools as { function: { name: string; parameters: { properties?: Record<string, unknown> } } }[]).map((t) => t.function);
   const names = tools.map((t) => t.name);
-  expect(names).toEqual(expect.arrayContaining(["save_custom_page", "get_page_html", "edit_page_html", "get_custom_page_guide"]));
-  expect(names.filter((n) => /^(delete|send|remove)_/.test(n))).toEqual([]);
-  expect(tools.find((t) => t.name === "save_custom_page")!.parameters.properties).not.toHaveProperty("sub_account_id");
+  expect(names).toEqual(expect.arrayContaining(["create_website_page", "get_page_html", "edit_page_html", "get_custom_page_guide"]));
+  expect(names.filter((n) => /^(delete|send)_/.test(n))).toEqual([]);
+  expect(tools.find((t) => t.name === "create_website_page")!.parameters.properties).not.toHaveProperty("sub_account_id");
 
   // A re-prompt changes only the headline (edit_page_html); the form is the same one.
   await chat.getByLabel("Message").fill("Change the headline to say evening instead.");

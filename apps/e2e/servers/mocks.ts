@@ -19,7 +19,7 @@
  *   (`{ busy }`) or moves an event as its owner would in Google Calendar (`{ move: { id, start, end } }`).
  *
  * - OpenAI's chat API (Build with AI, docs/AI-BUILDER.md): a scripted assistant that streams like the real one. A
- *   person's first message makes a custom HTML page with `save_custom_page` (a sign-up form written as
+ *   person's first message makes a custom HTML page with `create_website_page` (a sign-up form written as
  *   data-asr-form="auto"); a message that asks to change the headline edits it with `edit_page_html`; after a tool
  *   result it answers in text.
  *
@@ -230,7 +230,7 @@ export function startMocks(port: number) {
       const asked = text(last.content);
       let call: { name: string; args: Record<string, unknown> };
       if (/headline/i.test(asked)) {
-        // The page this build made: the id at the start of save_custom_page's result.
+        // The page this build made: the id at the start of create_website_page's result.
         const made = body.messages.find((m) => m.role === "tool" && /^\{"id":"[0-9a-f-]{36}"/.test(text(m.content)));
         const pageId = made ? /^\{"id":"([0-9a-f-]{36})"/.exec(text(made.content))![1] : "00000000-0000-4000-8000-000000000000";
         call = { name: "edit_page_html", args: { page_id: pageId, edits: [{ find: "Morning yoga in Bandra", replace: "Evening yoga in Bandra" }] } };
@@ -241,7 +241,7 @@ export function startMocks(port: number) {
 <input name="first_name" placeholder="First name" required><input name="email" type="email" placeholder="Email" required>
 <button type="submit">Book my free class</button><div data-asr-success hidden>See you on the mat!</div>
 </form></body></html>`;
-        call = { name: "save_custom_page", args: { title: "Sunrise Yoga", slug: "sunrise-yoga", html } };
+        call = { name: "create_website_page", args: { title: "Sunrise Yoga", slug: "sunrise-yoga", html } };
       }
       out.push(chunk({ role: "assistant", content: "On it. " }));
       out.push(chunk({ tool_calls: [{ index: 0, id: `call_${randomBytes(4).toString("hex")}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } }] }));
