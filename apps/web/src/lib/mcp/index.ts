@@ -27,6 +27,7 @@ import { contactExtraTools } from "./tools-contact-extras";
 import { roleTools } from "./tools-roles";
 import { documentExtraTools } from "./tools-document-extras";
 import { editTools } from "./tools-edits";
+import { embedTools } from "./tools-embeds";
 import { mediaTools } from "./tools-media";
 import { metaAdsTools } from "./tools-meta-ads";
 import { moreTools } from "./tools-more";
@@ -110,6 +111,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   roleTools(tool, ctx);
   documentExtraTools(tool, ctx);
   editTools(tool, ctx);
+  embedTools(tool, ctx);
   moreTools(tool, ctx);
   webinarManageTools(tool, ctx);
   lmsTools(tool, ctx);

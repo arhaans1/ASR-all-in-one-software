@@ -1,5 +1,5 @@
 import "server-only";
-import { accountPhoneCountry, bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, publicReviews, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { accountPhoneCountry, popupFormIds, bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, publicReviews, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
@@ -8,7 +8,8 @@ import type { PageReviews } from "@/components/page/page-renderer";
 /** Loads the forms a page shows, keeping only forms that belong to the page's client account. */
 export async function loadPageForms(subAccountId: string, content: PageContent, extraIds: string[] = []): Promise<Record<string, PublicFormData>> {
   const ids = new Set([...extraIds, ...content.sections.flatMap((s) => (s.type === "form" && s.formId ? [s.formId] : []))]);
-  if (content.popup?.formId) ids.add(content.popup.formId);
+  // Every pop-up's form (docs/FUNNELS.md "Pop-ups"): the main one and the others.
+  for (const id of popupFormIds(content)) ids.add(id);
   if (ids.size === 0) return {};
   // One query for all of them (the page editor offers every form of the account).
   const forms = await withAnon(getDatabase(), (tx) => getPublicForms(tx, [...ids]));

@@ -2,130 +2,13 @@
 
 import { videoEmbed } from "@asr/core/course-video";
 import { FileVideo } from "@/components/video/file-video";
-import { countdownRedirect, evergreenMinutes, POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
-import type { PageLook } from "@asr/core/form-theme";
-import type { PagePopup } from "@asr/core/page-schema";
-import dynamic from "next/dynamic";
+import { countdownRedirect, evergreenMinutes, safeHref, timeLeft } from "@asr/core/page-links";
 import { PlayCircle } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { PublicFormData } from "../forms/public-form";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "../ui/cn";
 
-// The dialog (with the form, its theme and header rules) downloads only on pages that have a pop-up. A closed
-// pop-up renders nothing, so it isn't server-rendered: hydration (and so every button on the page) doesn't wait for
-// this chunk, which PopupProvider starts downloading as soon as the page is interactive.
-const loadPopupDialog = () => import("./popup-dialog");
-const PopupDialog = dynamic(() => loadPopupDialog().then((m) => m.PopupDialog), { ssr: false });
-
-/** Opens the page's popup form (no-op when the page has none). */
-export const PopupContext = createContext<{ open: () => void; enabled: boolean }>({ open: () => {}, enabled: false });
-export const usePopup = () => useContext(PopupContext);
-
-/**
- * A page's popup form. Any link to "#popup" opens it: a centred dialog on desktop and a bottom
- * sheet on phones. Radix handles the focus trap, Esc to close, scroll lock and returning focus.
- * Submitting follows the form's own settings (tags, then its redirect, e.g. to the next funnel step).
- */
-export function PopupProvider({
-  popup,
-  form,
-  color,
-  editing,
-  pageLook,
-  children,
-}: {
-  popup: PagePopup | null | undefined;
-  form: PublicFormData | undefined;
-  color: string;
-  editing: boolean;
-  /** The page's look, for a form whose theme has "Match page" on. */
-  pageLook?: PageLook;
-  children: ReactNode;
-}) {
-  const [open, setOpenState] = useState(false);
-  const enabled = Boolean(popup && form) && !editing;
-  // Opened from our own buttons (not a Radix trigger), so remember what to give focus back to.
-  const returnFocus = useRef<HTMLElement | null>(null);
-  const setOpen = (next: boolean) => {
-    if (next) returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setOpenState(next);
-  };
-
-  // Plain links to "#popup" (e.g. inside text) open it too, as does arriving on "…#popup".
-  useEffect(() => {
-    if (!enabled) return;
-    void loadPopupDialog();
-    if (window.location.hash === POPUP_HREF) setOpenState(true);
-    const onClick = (e: MouseEvent) => {
-      const a = (e.target as Element | null)?.closest?.("a[href]");
-      if (a?.getAttribute("href") === POPUP_HREF) {
-        e.preventDefault();
-        returnFocus.current = a as HTMLElement;
-        setOpenState(true);
-      }
-    };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, [enabled]);
-
-  // Opening by itself (docs/FUNNELS.md "Pop-up triggers"): timer, scroll depth or exit intent, as often as set.
-  const auto = popup?.autoOpen && popup.autoOpen !== "off" ? popup.autoOpen : null;
-  const autoKey = popup?.formId ? `asr_popup_${popup.formId}` : null;
-  useEffect(() => {
-    if (!enabled || !auto || !autoKey) return;
-    const repeat = popup?.autoRepeat ?? "visit";
-    try {
-      if (localStorage.getItem(`${autoKey}_sent`)) return;
-      if (repeat === "visit" && sessionStorage.getItem(autoKey)) return;
-      if (repeat === "week" && Date.now() - Number(localStorage.getItem(autoKey) ?? 0) < 7 * 86_400_000) return;
-    } catch {
-      // Storage blocked (private mode): open it, as for a first visit.
-    }
-    let done = false;
-    const show = () => {
-      if (done || document.querySelector("[data-asr-popup-shell]")) return;
-      done = true;
-      try {
-        sessionStorage.setItem(autoKey, "1");
-        localStorage.setItem(autoKey, String(Date.now()));
-      } catch {}
-      setOpen(true);
-      cleanup();
-    };
-    const timer = auto === "delay" ? window.setTimeout(show, (popup?.autoDelay ?? 10) * 1000) : undefined;
-    const onScroll = () => {
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      if (max <= 0 || (window.scrollY / max) * 100 >= (popup?.autoScroll ?? 50)) show();
-    };
-    const onLeave = (e: MouseEvent) => {
-      if (!e.relatedTarget && e.clientY <= 0) show();
-    };
-    if (auto === "scroll") window.addEventListener("scroll", onScroll, { passive: true });
-    if (auto === "exit") document.documentElement.addEventListener("mouseout", onLeave);
-    function cleanup() {
-      if (timer) window.clearTimeout(timer);
-      window.removeEventListener("scroll", onScroll);
-      document.documentElement.removeEventListener("mouseout", onLeave);
-    }
-    return cleanup;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, auto, autoKey, popup?.autoDelay, popup?.autoScroll, popup?.autoRepeat]);
-  const sent = () => {
-    if (!autoKey) return;
-    try {
-      localStorage.setItem(`${autoKey}_sent`, "1");
-    } catch {}
-  };
-
-  return (
-    <PopupContext.Provider value={{ open: () => setOpen(true), enabled }}>
-      {children}
-      {enabled ? (
-        <PopupDialog open={open} setOpen={setOpen} popup={popup!} form={form!} color={color} pageLook={pageLook} returnFocus={returnFocus} onSent={sent} />
-      ) : null}
-    </PopupContext.Provider>
-  );
-}
+// The page's pop-ups (docs/FUNNELS.md "Pop-ups") live in page-popups.tsx.
+export { PopupContext, PopupProvider, usePopup } from "./page-popups";
 
 /**
  * A video (unlisted YouTube works) in a clean frame. The optional button appears once the video

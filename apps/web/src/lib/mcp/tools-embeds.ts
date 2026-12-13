@@ -1,0 +1,298 @@
+import "server-only";
+import {
+  createCalendarQuick,
+  createFormForPage,
+  embedCalendar,
+  embedForm,
+  embedOrderForm,
+  FIELD_KINDS,
+  formInputNames,
+  listPagePopups,
+  POPUP_FREQUENCIES,
+  POPUP_POSITIONS,
+  POPUP_SIZES,
+  POPUP_TRIGGERS,
+  setPagePopups,
+  UserFacingError,
+  type FormSpecField,
+  type PagePopupInput,
+} from "@asr/core";
+import { z } from "zod";
+import { requireModuleAccess } from "./access";
+import { subArg, type McpCtx, type ToolFn } from "./context";
+
+/**
+ * Forms, pop-ups, calendars and order forms made and placed on a page in one go (docs/MCP-TOOLS.md "Forms, pop-ups,
+ * calendars and order forms on pages"; core: page-embeds.ts, page-popups.ts). The same functions as the page builder's
+ * "Create new form / calendar / order form" drawers and "Build with AI". Each runs as the signed-in person (RLS).
+ */
+
+const fieldArg = z.object({
+  kind: z
+    .enum(FIELD_KINDS)
+    .describe("Contact fields: full_name, first_name, last_name, email, phone (WhatsApp), company. Questions: text, textarea, select, radio, checkboxes (need options), date, number, consent. hidden: filled from a link parameter (param), e.g. utm_campaign. custom: a contact custom field (custom_field_key)."),
+  label: z.string().max(300).optional(),
+  required: z.boolean().optional(),
+  placeholder: z.string().max(200).optional(),
+  options: z.array(z.string().min(1).max(200)).max(50).optional(),
+  param: z.string().max(60).optional().describe("kind hidden: the link parameter"),
+  custom_field_key: z.string().max(80).optional().describe("kind custom: the contact custom field's key (list_custom_fields)"),
+});
+
+const submitArg = z
+  .discriminatedUnion("type", [
+    z.object({ type: z.literal("next_step") }),
+    z.object({ type: z.literal("message"), message: z.string().max(1000).optional() }),
+    z.object({ type: z.literal("redirect"), url: z.string().max(500).describe("A full https:// link") }),
+  ])
+  .optional()
+  .describe('After the form is sent: next_step (the page\'s next funnel step; the default when page_id is a funnel page, and it keeps following the steps when they\'re reordered), message (stay and show a thank-you message) or redirect (a link)');
+
+const placementArg = z
+  .object({ position: z.number().int().min(0).max(100).optional().describe("0 = top"), after_section_id: z.string().max(64).optional() })
+  .optional()
+  .describe("Where a new section goes (default: at the end, above the footer)");
+
+const popupArg = z.object({
+  name: z.string().min(1).max(80).optional().describe("For your team (\"Exit offer\"); visitors don't see it"),
+  heading: z.string().max(200).nullable().optional().describe("The title above the form"),
+  subheading: z.string().max(500).nullable().optional(),
+  image: z.string().max(1000).nullable().optional().describe("https image above the form"),
+  kicker: z.string().max(120).nullable().optional(),
+  price: z.string().max(40).nullable().optional(),
+  offer: z.string().max(160).nullable().optional(),
+  trigger: z.enum(POPUP_TRIGGERS).optional().describe("click (default: only from buttons and links), delay, scroll or exit (exit intent, computers only)"),
+  delay_seconds: z.number().int().min(1).max(300).optional(),
+  scroll_percent: z.number().int().min(10).max(100).optional(),
+  frequency: z.enum(POPUP_FREQUENCIES).optional().describe("How often it opens by itself: visit (default), week or always"),
+  size: z.enum(POPUP_SIZES).optional().describe("Width on computers: sm, md (default) or lg"),
+  position: z.enum(POPUP_POSITIONS).optional().describe("On computers: center (default), bottom_right or bottom_left (no dark backdrop). Phones always get a sheet from the bottom"),
+});
+type PopupArg = z.infer<typeof popupArg>;
+
+const toPopup = (p: PopupArg | undefined): Partial<PagePopupInput> => {
+  if (!p) return {};
+  const out: Record<string, unknown> = {
+    name: p.name,
+    heading: p.heading,
+    subheading: p.subheading,
+    image: p.image,
+    kicker: p.kicker,
+    price: p.price,
+    offer: p.offer,
+    trigger: p.trigger,
+    delaySeconds: p.delay_seconds,
+    scrollPercent: p.scroll_percent,
+    frequency: p.frequency,
+    size: p.size,
+    position: p.position,
+  };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as Partial<PagePopupInput>;
+};
+
+const placement = (p: { position?: number; after_section_id?: string } | undefined) => (p ? { position: p.position, afterSectionId: p.after_section_id } : undefined);
+
+export function embedTools(tool: ToolFn, ctx: McpCtx) {
+  const editor = (sub: string, pageId: string) => `${ctx.origin}/s/${sub}/pages/${pageId}`;
+  async function funnelsAccess(subAccountId: string | undefined) {
+    const a = await ctx.account(subAccountId);
+    requireModuleAccess(a, "funnels");
+    return a;
+  }
+
+  tool(
+    "create_form_from_spec",
+    'Create a form for a page in one call: fields by kind and label, the button text, tags, and what happens after it\'s sent (submit_action). With page_id on a funnel page, people go to the funnel\'s next step by default and the form is added to the funnel. The form is listed under Forms. To show it on the page, call embed_form next (or pass embed here). Example: Name, Email, WhatsApp = [{"kind":"full_name","required":true},{"kind":"email","required":true},{"kind":"phone","label":"WhatsApp number","required":true}]. UTMs and the visitor\'s tracking are saved automatically.',
+    {
+      ...subArg,
+      name: z.string().min(1).max(120),
+      fields: z.array(fieldArg).min(1).max(60),
+      submit_label: z.string().min(1).max(60).optional(),
+      success_message: z.string().max(1000).optional(),
+      tags: z.array(z.string().min(1).max(50)).max(20).optional().describe("Added to the contact on every submission"),
+      page_id: z.uuid().optional().describe("The page it's for (decides the next step)"),
+      submit_action: submitArg,
+      embed: z.enum(["inline", "popup", "cta"]).optional().describe("Also put it on page_id: inline (a form section), popup, or cta (a pop-up that the page's buttons open)"),
+      popup: popupArg.optional(),
+    },
+    async ({ sub_account_id, name, fields, submit_label, success_message, tags, page_id, submit_action, embed, popup }) => {
+      const a = await funnelsAccess(sub_account_id);
+      if (embed && !page_id) throw new UserFacingError("Give page_id to put the form on a page.");
+      const result = await ctx.as(async (tx) => {
+        const spec: FormSpecField[] = fields.map((f) => ({ kind: f.kind, label: f.label, required: f.required, placeholder: f.placeholder, options: f.options, param: f.param, customFieldKey: f.custom_field_key }));
+        const settings = { ...(submit_label ? { submitLabel: submit_label } : {}), ...(success_message ? { successMessage: success_message } : {}), ...(tags ? { tags } : {}), ...(page_id ? { theme: { matchPage: true } } : {}) };
+        const made = await createFormForPage(tx, a.scope, { name, fields: spec, settings, submitAction: submit_action, pageId: page_id ?? null });
+        const placed = embed && page_id ? await embedForm(tx, a.scope, { pageId: page_id, formId: made.form.id, mode: embed, popup: toPopup(popup) }) : null;
+        return { made, placed };
+      });
+      const { made, placed } = result;
+      return {
+        form_id: made.form.id,
+        name: made.form.name,
+        after_submit: made.redirectUrl ? { redirect_url: made.redirectUrl, next_step: made.nextStep } : { message: made.form.settings.successMessage },
+        follows_funnel: made.followsFunnel,
+        ...(made.note ? { note: made.note } : {}),
+        input_names: formInputNames(made.form.fields).map((f) => ({ id: f.id, kind: f.kind, label: f.label, input_name: f.inputName })),
+        form_url: `${ctx.origin}/s/${a.scope.subAccountId}/forms/${made.form.id}`,
+        ...(placed ? { placed: { mode: placed.mode, section_id: placed.sectionId, popup: placed.popup ? { id: placed.popup.id, href: placed.popup.href } : null, buttons: placed.buttons, changed: placed.changed }, editor_url: editor(a.scope.subAccountId, placed.pageId) } : {}),
+      };
+    },
+  );
+
+  tool(
+    "embed_form",
+    'Put an existing form on a section page (the draft; publish_page makes it live): mode inline (a form section; section_id to fill an existing one, else a new one at placement), popup (a pop-up), or cta (a pop-up the page\'s buttons open: buttons "all" or [{section_id, path}] where path is ctaHref, secondaryCtaHref or plans.<n>.ctaHref). A page can have up to 10 pop-ups: the first is opened by "#popup" links, the others by "#popup:<id>". Idempotent: a form already on the page that way is updated, not added again. On a funnel page the form then sends people to the next step unless it has its own redirect.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      form_id: z.uuid(),
+      mode: z.enum(["inline", "popup", "cta"]),
+      section_id: z.string().max(64).optional(),
+      placement: placementArg,
+      heading: z.string().max(200).nullable().optional(),
+      subheading: z.string().max(500).nullable().optional(),
+      popup_id: z.string().max(30).optional().describe("popup / cta: the pop-up to change (list_page_popups)"),
+      popup: popupArg.optional(),
+      buttons: z
+        .union([z.literal("all"), z.array(z.object({ section_id: z.string().max(64), path: z.string().max(40).optional() })).max(40)])
+        .optional()
+        .describe('cta: which buttons open it ("all" by default: every button except the menu\'s and footer\'s)'),
+    },
+    async ({ sub_account_id, page_id, form_id, mode, section_id, placement: where, heading, subheading, popup_id, popup, buttons }) => {
+      const a = await funnelsAccess(sub_account_id);
+      const r = await ctx.as((tx) =>
+        embedForm(tx, a.scope, {
+          pageId: page_id,
+          formId: form_id,
+          mode,
+          sectionId: section_id,
+          placement: placement(where),
+          heading,
+          subheading,
+          popupId: popup_id,
+          popup: toPopup(popup),
+          buttons: buttons === undefined || buttons === "all" ? buttons : buttons.map((b) => ({ sectionId: b.section_id, path: b.path })),
+        }),
+      );
+      return { ...r, editor_url: editor(a.scope.subAccountId, page_id) };
+    },
+  );
+
+  tool(
+    "list_page_popups",
+    'A section page\'s pop-ups (draft): id, name, form (or message), header, when it opens by itself, how often, size, position, and href (the link that opens it: "#popup" for the first, "#popup:<id>" for the others).',
+    { ...subArg, page_id: z.uuid() },
+    async ({ sub_account_id, page_id }) => {
+      const a = await funnelsAccess(sub_account_id);
+      return ctx.as((tx) => listPagePopups(tx, a.scope.subAccountId, page_id));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_page_popups",
+    'Replace all of a section page\'s pop-ups (the draft). Pass each kept pop-up\'s id (list_page_popups); one without an id is new. Each shows a form (form_id) or, without one, a message (message: heading, body, image_url, cta_label, cta_href). Leave one out to remove it; buttons that opened it then go to the last section. The first, "main" pop-up ("#popup" links) needs a form.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      popups: z
+        .array(
+          popupArg.extend({
+            id: z.string().max(30).optional(),
+            name: z.string().min(1).max(80),
+            form_id: z.uuid().nullable().optional(),
+            message: z
+              .object({ heading: z.string().max(200).nullable().optional(), body: z.string().max(2000).nullable().optional(), image_url: z.string().max(1000).nullable().optional(), cta_label: z.string().max(80).nullable().optional(), cta_href: z.string().max(1000).nullable().optional() })
+              .nullable()
+              .optional(),
+          }),
+        )
+        .max(10),
+    },
+    async ({ sub_account_id, page_id, popups }) => {
+      const a = await funnelsAccess(sub_account_id);
+      const list = popups.map((p) => ({
+        ...toPopup(p),
+        ...(p.id ? { id: p.id } : {}),
+        name: p.name,
+        formId: p.form_id ?? null,
+        message: p.message ? { heading: p.message.heading ?? null, body: p.message.body ?? null, imageUrl: p.message.image_url ?? null, ctaLabel: p.message.cta_label ?? null, ctaHref: p.message.cta_href ?? null } : null,
+      }));
+      const saved = await ctx.as((tx) => setPagePopups(tx, a.scope.subAccountId, page_id, list));
+      return { popups: saved, editor_url: editor(a.scope.subAccountId, page_id) };
+    },
+  );
+
+  tool(
+    "create_calendar_quick",
+    "Create a booking calendar in one step: name, length, open hours (Monday to Friday by default, in the account's time zone), location and confirmation message. Reuses a calendar with the same name. On a funnel page a booking goes on to the next step by itself. Use create_calendar for teams, questions and messages. Then embed_calendar puts it on a page.",
+    {
+      ...subArg,
+      name: z.string().min(1).max(120),
+      duration_minutes: z.number().int().min(5).max(480).default(30),
+      description: z.string().max(1000).nullable().optional(),
+      location: z.string().max(500).nullable().optional(),
+      confirmation_message: z.string().max(1000).nullable().optional(),
+      meeting_link: z.enum(["none", "google_meet", "zoom"]).optional(),
+      weekly_hours: z.record(z.string(), z.array(z.object({ start: z.string(), end: z.string() }))).optional().describe('e.g. {"mon":[{"start":"10:00","end":"18:00"}]}; a day left out is closed'),
+      timezone: z.string().optional(),
+      page_id: z.uuid().optional().describe("Also put it on this page (a booking section)"),
+    },
+    async ({ sub_account_id, name, duration_minutes, description, location, confirmation_message, meeting_link, weekly_hours, timezone, page_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "calendars", { admin: "Only admins can create calendars." });
+      const r = await ctx.as(async (tx) => {
+        const cal = await createCalendarQuick(tx, { ...a.scope, timezone: a.subAccount?.timezone ?? undefined }, { name, durationMinutes: duration_minutes, description, location, confirmationMessage: confirmation_message, meetingLink: meeting_link, weeklyHours: weekly_hours, timezone });
+        const placed = page_id ? await embedCalendar(tx, a.scope, { pageId: page_id, calendarId: cal.calendarId }) : null;
+        return { ...cal, bookingUrl: `${ctx.origin}${cal.bookingUrl}`, ...(placed ? { placed } : {}) };
+      });
+      return r;
+    },
+  );
+
+  tool(
+    "embed_calendar",
+    "Put a booking calendar on a section page (the draft): the booking section already showing it (or section_id) is updated, else one is added at placement. On a funnel page a booking goes on to the next step.",
+    { ...subArg, page_id: z.uuid(), calendar_id: z.uuid(), section_id: z.string().max(64).optional(), placement: placementArg, heading: z.string().max(200).nullable().optional(), subheading: z.string().max(500).nullable().optional() },
+    async ({ sub_account_id, page_id, calendar_id, section_id, placement: where, heading, subheading }) => {
+      const a = await funnelsAccess(sub_account_id);
+      const r = await ctx.as((tx) => embedCalendar(tx, a.scope, { pageId: page_id, calendarId: calendar_id, sectionId: section_id, placement: placement(where), heading, subheading }));
+      return { ...r, editor_url: editor(a.scope.subAccountId, page_id) };
+    },
+  );
+
+  tool(
+    "embed_order_form",
+    "Put an order form (checkout) on a section page (the draft): an existing product (product_id) or a new one-time product (product: name, price in rupees, currency, description), with an optional order bump and upsell (other products' ids). Visitors pay right on the page with the account's payment gateway; nothing is charged by this tool.",
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      product_id: z.uuid().optional(),
+      product: z.object({ name: z.string().min(1).max(200), price: z.number().min(1).max(1_000_000), currency: z.string().max(3).optional(), description: z.string().max(2000).nullable().optional() }).optional(),
+      bump: z.object({ product_id: z.uuid().nullable(), headline: z.string().max(200).nullable().optional(), description: z.string().max(1000).nullable().optional() }).optional(),
+      upsell: z.object({ product_id: z.uuid().nullable(), headline: z.string().max(200).nullable().optional(), downsell_product_id: z.uuid().nullable().optional() }).optional(),
+      section_id: z.string().max(64).optional(),
+      placement: placementArg,
+      heading: z.string().max(200).nullable().optional(),
+      subheading: z.string().max(500).nullable().optional(),
+    },
+    async ({ sub_account_id, page_id, product_id, product, bump, upsell, section_id, placement: where, heading, subheading }) => {
+      const a = await funnelsAccess(sub_account_id);
+      requireModuleAccess(a, "payments", { admin: "Only admins can add products." });
+      const r = await ctx.as((tx) =>
+        embedOrderForm(tx, a.scope, {
+          pageId: page_id,
+          productId: product_id,
+          product: product ? { name: product.name, price: product.price, currency: (product.currency?.toUpperCase() ?? "INR") as "INR", description: product.description } : undefined,
+          bump: bump ? { productId: bump.product_id, headline: bump.headline, description: bump.description } : undefined,
+          upsell: upsell ? { productId: upsell.product_id, headline: upsell.headline, downsellProductId: upsell.downsell_product_id } : undefined,
+          sectionId: section_id,
+          placement: placement(where),
+          heading,
+          subheading,
+        }),
+      );
+      return { ...r, checkoutUrl: `${ctx.origin}${r.checkoutUrl}`, editor_url: editor(a.scope.subAccountId, page_id) };
+    },
+  );
+}
