@@ -1,5 +1,5 @@
 import { markNotificationsRead, notificationHref, studentNotifications, type StudentNotification } from "@asr/core";
-import { AtSign, Bell, CalendarDays, ClipboardPen, GraduationCap, Megaphone, MessageCircle } from "lucide-react";
+import { AtSign, Bell, CalendarDays, ClipboardPen, GraduationCap, LockOpen, Megaphone, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
@@ -9,7 +9,7 @@ import { portalBase } from "@/lib/portal-base";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Notifications", robots: { index: false } };
 
-const ICON = { comment: MessageCircle, lesson_reply: GraduationCap, team_post: Megaphone, event: CalendarDays, mention: AtSign, assignment: ClipboardPen } as const;
+const ICON = { comment: MessageCircle, lesson_reply: GraduationCap, team_post: Megaphone, event: CalendarDays, mention: AtSign, assignment: ClipboardPen, unlock: LockOpen } as const;
 
 function line(n: StudentNotification) {
   switch (n.kind) {
@@ -25,6 +25,8 @@ function line(n: StudentNotification) {
       return <><b>{n.by}</b> mentioned you in <b>{n.title}</b></>;
     case "assignment":
       return n.status === "approved" ? <>Your assignment on <b>{n.title}</b> was approved</> : <>Your assignment on <b>{n.title}</b> needs changes</>;
+    case "unlock":
+      return <>A new module is open in {n.course}: <b>{n.title}</b></>;
   }
 }
 

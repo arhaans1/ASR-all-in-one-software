@@ -79,6 +79,9 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" name="notifyAnnouncements" defaultChecked={profile.notify_announcements} className="size-4" /> {home.business_name} posts an announcement
               </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="notifyUnlocks" defaultChecked={profile.notify_unlocks ?? true} className="size-4" /> a new module of my course opens
+              </label>
             </fieldset>
             <p className="text-xs text-black/50">Other members see your first name, last initial, level, and what you write here. Never your email.</p>
             <SubmitButton size="sm">Save</SubmitButton>

@@ -40,8 +40,7 @@ import {
   studentUnlockCourse,
   toggleLike,
   votePoll,
-  UserFacingError,
-} from "@asr/core";
+  UserFacingError, studentSaveNotifyUnlocks } from "@asr/core";
 import type { QuizResult } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { cookies, headers } from "next/headers";
@@ -278,14 +277,15 @@ async function notifyReply(commentId: string) {
 export async function saveProfileAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   return runAction(async () => {
-    await withService(getDatabase(), (tx) =>
-      saveStudentProfile(tx, subAccountId, contactId, {
+    await withService(getDatabase(), async (tx) => {
+      await saveStudentProfile(tx, subAccountId, contactId, {
         bio: String(form.get("bio") ?? ""),
         link: String(form.get("link") ?? ""),
         notifyReplies: form.get("notifyReplies") === "on",
         notifyAnnouncements: form.get("notifyAnnouncements") === "on",
-      }),
-    );
+      });
+      await studentSaveNotifyUnlocks(tx, subAccountId, contactId, form.get("notifyUnlocks") === "on");
+    });
     revalidatePath(`/learn/${subAccountId}`, "layout");
     return { message: "Saved." };
   }, "saveMemberProfile");

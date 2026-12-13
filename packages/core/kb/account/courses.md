@@ -117,6 +117,7 @@ On the **Settings** tab:
 
 - **Details**: **Course name**, **Description**, **Cover image link** and **Visibility** (**Draft (hidden from students)** or **Published**).
 - **Lessons in order**: each lesson opens once the one before it is complete (with a required quiz or assignment, once that is passed or approved).
+- **Email members when a module opens** (on by default): when a module opens for a member on its drip schedule, they get an email "New in [course]: [module]" with a link to the course, once per module. They also see it under the bell in the portal, and can turn the email off in **My account**.
 - **Lessons with a video**: **Students mark them complete** (default), **Complete when the video ends**, or **Watch to the end, then mark complete**. This works for YouTube videos, video files and Google Drive videos; other players behave as "Students mark them complete".
 - **Complete at a share watched**: a video lesson counts as complete once a member has really watched that much of it, like **90%** (suggested). Skipping ahead doesn't count, and a required quiz or assignment still has to be passed. Off by default.
 - **Students can comment under lessons** (on by default).

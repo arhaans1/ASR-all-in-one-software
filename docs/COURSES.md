@@ -362,6 +362,25 @@ it again; turning the setting off opens everything that has dripped.
 - AI connector: `create_course` takes `lessons_in_order`, and modules take `drip_on: "YYYY-MM-DD"` (null goes back to
   `drip_days`).
 
+### When a module opens
+
+When a module opens for a member by drip (days after enrolling, or on its date), the member hears about it:
+
+- **Bell**: "A new module is open in <course>: <module>" for 30 days, linking to the course (`'unlock'` items in
+  `app.student_notifications`; worked out from enrolments and drip, nothing stored).
+- **Email** from the client's own email, once per member and module: "New in <course>: <module>" with the number of
+  lessons and a link to the course on the portal's address. The jobs tick (`runModuleUnlockEmails` in
+  `packages/core/src/module-unlocks.ts`) asks `app.module_unlocks_due` for modules that opened in the last 2 days, and
+  records each send with `app.module_unlock_mark` in `module_unlock_notices` (team-readable, written only by the jobs
+  runner). Modules open from the start (drip 0, or a date before the member enrolled) and modules without lessons
+  never count. Only for published courses, members with an email who haven't unsubscribed, aren't blocked from the
+  portal and aren't team members.
+- Members turn the email off in **My account** ("Email me when a new module of my course opens";
+  `member_profiles.notify_unlocks`, `app.student_save_notify_unlocks`, audited). The team turns it off per course:
+  Settings → **Email members when a module opens** (`courses.unlock_emails`, on by default; MCP `unlock_emails`).
+- No push: push notifications are for team members' devices only, so members get the bell and the email.
+- Migrations 0994 (table and columns) and 0995 (RLS, functions; additive).
+
 ## Progress
 
 The course's **Progress** tab (GHL's course analytics): students with access now, how many **started** (finished at

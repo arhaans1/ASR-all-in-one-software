@@ -94,6 +94,8 @@ export const courseDetailsInput = z.object({
   commentsEnabled: z.boolean().optional(),
   /** Each lesson opens once the ones before it are complete (docs/COURSES.md "Drip"). */
   lessonsInOrder: z.boolean().optional(),
+  /** Email members when a module opens for them by drip (docs/COURSES.md "When a module opens"). */
+  unlockEmails: z.boolean().optional(),
   /** How lessons with a video are completed (docs/COURSES.md "Completing with the video"). */
   videoCompletion: z.enum(VIDEO_COMPLETION).optional(),
   /** A video lesson is complete once this share of it has been watched (50-100); null turns it off (docs/COURSES.md "Watch time"). */
@@ -115,6 +117,7 @@ export async function updateCourse(tx: UserTx, subAccountId: string, courseId: s
       ...(d.certificateSigner === undefined ? {} : { certificateSigner: d.certificateSigner || null }),
       ...(d.commentsEnabled === undefined ? {} : { commentsEnabled: d.commentsEnabled }),
       ...(d.lessonsInOrder === undefined ? {} : { lessonsInOrder: d.lessonsInOrder }),
+      ...(d.unlockEmails === undefined ? {} : { unlockEmails: d.unlockEmails }),
       ...(d.videoCompletion === undefined ? {} : { videoCompletion: d.videoCompletion }),
       ...(d.unlockLevel === undefined ? {} : { unlockLevel: d.unlockLevel }),
       ...(d.completeAtPercent === undefined ? {} : { completeAtPercent: d.completeAtPercent }),

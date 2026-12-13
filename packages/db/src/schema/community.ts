@@ -317,6 +317,8 @@ export const memberProfiles = pgTable(
     link: text("link"),
     notifyReplies: boolean("notify_replies").notNull().default(true),
     notifyAnnouncements: boolean("notify_announcements").notNull().default(true),
+    /** Email me when a new module of my course opens (docs/COURSES.md "When a module opens"). */
+    notifyUnlocks: boolean("notify_unlocks").notNull().default(true),
     lastReplyEmailAt: timestamp("last_reply_email_at", { withTimezone: true }),
     /** When the member last opened their notifications (the bell); newer ones count as unread. */
     notificationsSeenAt: timestamp("notifications_seen_at", { withTimezone: true }),

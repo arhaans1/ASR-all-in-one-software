@@ -4145,6 +4145,20 @@
       "when": 1797178801642,
       "tag": "0993_portal_search_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 592,
+      "version": "7",
+      "when": 1797186234088,
+      "tag": "0994_module_unlock_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 593,
+      "version": "7",
+      "when": 1797186235088,
+      "tag": "0995_module_unlock_notices_fns",
+      "breakpoints": true
     }
   ]
 }

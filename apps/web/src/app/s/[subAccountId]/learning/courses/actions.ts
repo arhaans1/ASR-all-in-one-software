@@ -105,6 +105,7 @@ export async function updateCourseAction(sub: string, courseId: string, _: Actio
         certificateSigner: formText(form, "certificateSigner"),
         commentsEnabled: form.get("commentsEnabled") === "on",
         lessonsInOrder: form.get("lessonsInOrder") === "on",
+        unlockEmails: form.get("unlockEmails") === "on",
         videoCompletion: (["manual", "auto", "required"] as const).find((v) => v === formText(form, "videoCompletion")) ?? "manual",
         unlockLevel: formText(form, "unlockLevel") ? Number(formText(form, "unlockLevel")) : null,
         completeAtPercent: formText(form, "completeAtPercent") ? Number(formText(form, "completeAtPercent")) : null,

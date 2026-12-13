@@ -1867,6 +1867,36 @@ describe("community", () => {
     expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from public.community_event_reminders`))).toEqual([]);
   });
 
+  it("module unlock notices: the team reads them; only the jobs runner finds and records them", async () => {
+    const { courses, courseModules, courseLessons, courseEnrollments } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Drip course", status: "published" }).returning());
+    expect(course!.unlockEmails).toBe(true);
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 2", position: 0, dripDays: 7 }).returning());
+    await as(ids.clientAdmin, (tx) => tx.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Week 2 lesson" }));
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Uma", email: "uma@example.com" }).returning());
+    const [enr] = await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: course!.id, contactId: stu!.id }).returning());
+    await t.admin.execute(sql`update public.course_enrollments set enrolled_at = now() - interval '7 days 1 hour' where id = ${enr!.id}`);
+    for (const q of [sql`select * from app.module_unlocks_due(10)`, sql`select app.module_unlock_mark(${enr!.id}, ${m!.id})`, sql`select app.student_save_notify_unlocks(${ids.subA1}, ${stu!.id}, false)`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    const due = await service((tx) => tx.execute<{ enrollment_id: string }>(sql`select * from app.module_unlocks_due(500)`));
+    expect(due.map((r) => r.enrollment_id)).toContain(enr!.id);
+    expect(await service((tx) => tx.execute(sql`select app.module_unlock_mark(${enr!.id}, ${m!.id}) as ok`))).toEqual([{ ok: true }]);
+    expect(await as(ids.clientAdmin, (tx) => tx.execute(sql`select module_id from public.module_unlock_notices where enrollment_id = ${enr!.id}`))).toEqual([{ module_id: m!.id }]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.module_unlock_notices (agency_id, sub_account_id, enrollment_id, module_id) values (${ids.agencyA}, ${ids.subA1}, ${enr!.id}, ${m!.id})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`delete from public.module_unlock_notices`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select * from public.module_unlock_notices`)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from public.module_unlock_notices`))).toEqual([]);
+    // Deleting the course removes its notices (audited).
+    await as(ids.clientAdmin, (tx) => tx.delete(courses).where(eq(courses.id, course!.id)));
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'module_unlock_notices' and action = 'delete'`);
+    expect(audit!.n).toBe(1);
+  });
+
   it("scheduled community posts: the team's own account only, posted as yourself, only the jobs runner posts them", async () => {
     const { communities, communityChannels, communityScheduledPosts, subAccountMembers } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
