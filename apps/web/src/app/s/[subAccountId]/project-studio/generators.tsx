@@ -1,6 +1,7 @@
 "use client";
 
 import type { CamInputs, JobKind } from "@asr/core";
+import type { LibraryPickKind } from "@asr/core/library-client";
 import { Boxes, FileText, Image as ImageIcon, Images, LayoutTemplate, Mail, Megaphone, MonitorPlay, Settings2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,6 +10,7 @@ import { toast } from "sonner";
 import { saveCamInputsAction, startJobAction } from "@/app/generator-actions";
 import { Badge, Button, Card, Input, Label, Select, Textarea } from "@/components/ui";
 import { Sheet } from "@/components/ui/overlay";
+import { LibraryPicker } from "@/components/library-picker";
 
 type Job = { id: string; kind: string; status: string; costUsd: string; itemId: string | null; funnelId: string | null; error: string | null; createdAt: string };
 type CopyKind = "sales_copy" | "ad_copy" | "nurture" | "page_build";
@@ -60,12 +62,24 @@ export function Generators({
     colorsText: inputs.brandColors.join(", "),
   });
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
-  const field = (k: keyof typeof f, label: string, opts: { area?: boolean; hint?: string } = {}) => (
+  /** `pick`: "Add from Library" beside it (a box with one address per line gets the file's address on a new line). */
+  const field = (k: keyof typeof f, label: string, opts: { area?: boolean; hint?: string; pick?: LibraryPickKind } = {}) => (
     <div>
       <Label htmlFor={`cam-${k}`} hint={opts.hint}>
         {label}
       </Label>
-      {opts.area ? <Textarea id={`cam-${k}`} rows={3} value={String(f[k] ?? "")} onChange={(e) => set(k, e.target.value)} /> : <Input id={`cam-${k}`} value={String(f[k] ?? "")} onChange={(e) => set(k, e.target.value)} />}
+      <div className={opts.pick ? "flex items-start gap-2" : undefined}>
+        {opts.area ? <Textarea id={`cam-${k}`} rows={3} className={opts.pick ? "min-w-0 flex-1" : undefined} value={String(f[k] ?? "")} onChange={(e) => set(k, e.target.value)} /> : <Input id={`cam-${k}`} className={opts.pick ? "min-w-0 flex-1" : undefined} value={String(f[k] ?? "")} onChange={(e) => set(k, e.target.value)} />}
+        {opts.pick ? (
+          <LibraryPicker
+            kind={opts.pick}
+            onPick={(file) => {
+              const now = String(f[k] ?? "").trim();
+              set(k, opts.area && now ? `${now}\n${file.url}` : file.url);
+            }}
+          />
+        ) : null}
+      </div>
     </div>
   );
   const save = () =>
@@ -220,14 +234,14 @@ export function Generators({
           {field("buyerNotes", "Buyer notes", { area: true })}
           <div className="grid gap-3 sm:grid-cols-2">
             {field("nextProgramme", "Next programme (for \"why so cheap\")")}
-            {field("vslUrl", "VSL (unlisted YouTube URL)")}
+            {field("vslUrl", "VSL (unlisted YouTube URL or a Library video)", { pick: "video" })}
             {field("whatsappGroupLink", "WhatsApp group link")}
             {field("lmsLoginLink", "Course / community login link")}
-            {field("logoUrl", "Logo URL (transparent PNG)")}
+            {field("logoUrl", "Logo URL (transparent PNG)", { pick: "image" })}
             {field("colorsText", "Brand colours", { hint: "#hex, comma-separated" })}
             {field("fonts", "Fonts")}
           </div>
-          {field("photosText", "Coach photo URLs, one per line", { area: true })}
+          {field("photosText", "Coach photo URLs, one per line", { area: true, pick: "image" })}
           <div className="flex justify-end">
             <Button disabled={busy} onClick={save}>
               Save inputs

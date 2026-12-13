@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, Clock, ClipboardPen, Eye, ListChecks, Loader2, Plus
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { LibraryPicker } from "@/components/library-picker";
 import { Button, Card, Input, Label, Select, Textarea } from "@/components/ui";
 import { Sheet } from "@/components/ui/overlay";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
@@ -113,8 +114,11 @@ function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }
     <div className="space-y-4">
       <div><Label htmlFor="lt">Title</Label><Input id="lt" value={l.title} disabled={!canEdit} onChange={(e) => setL({ ...l, title: e.target.value })} /></div>
       <div>
-        <Label htmlFor="lv" hint="YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4">Video link</Label>
-        <Input id="lv" value={l.videoUrl} disabled={!canEdit} placeholder="https://youtu.be/…" onChange={(e) => setL({ ...l, videoUrl: e.target.value })} />
+        <Label htmlFor="lv" hint="YouTube, Vimeo, Bunny, Loom, Google Drive, .mp4, or a video from the Library">Video link</Label>
+        <div className="flex items-center gap-2">
+          <Input id="lv" value={l.videoUrl} disabled={!canEdit} placeholder="https://youtu.be/…" className="min-w-0 flex-1" onChange={(e) => setL({ ...l, videoUrl: e.target.value })} />
+          {canEdit ? <LibraryPicker kind="video" subAccountId={subAccountId} onPick={(f) => setL({ ...l, videoUrl: f.url })} /> : null}
+        </div>
         {l.videoUrl && !(embed?.kind === "video" && embed.provider === "Google Drive") ? <p className="mt-1 text-xs text-muted">{embed?.kind === "iframe" ? (embed.provider === "YouTube" ? "✓ Plays in your own player (no YouTube logo, links or suggestions). Unlisted videos work." : `✓ ${embed.provider} video will play in the lesson`) : embed?.kind === "video" ? "✓ Video file" : embed ? "Shown as a link (we can't embed this site)" : "Use a full https:// link"}</p> : null}
         <VideoLinkCheck url={l.videoUrl} />
         {embed && embed.kind !== "link" ? <div className="mt-2 overflow-hidden rounded-lg border border-line"><WrappedPlayer url={l.videoUrl} title={l.title} /></div> : null}

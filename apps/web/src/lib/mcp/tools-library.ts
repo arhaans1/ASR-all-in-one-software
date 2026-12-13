@@ -21,6 +21,7 @@ import {
   listLibraryFilesPage,
   listLibraryFolders,
   listLibraryNatives,
+  pickLibraryMedia,
   searchLibraryFiles,
   libraryNativeHref,
   MEDIA_IMPORT_MAX_FILES,
@@ -142,6 +143,33 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
         nextCursor: page.next,
         url: `${ctx.origin}/s/${sub}/media${folder ? `?f=${folder.id}` : "?f=unfiled"}`,
       };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "pick_library_media",
+    "Images and/or videos in a client account's Library to put in a media field (\"Add from Library\" in the app): a course cover, lesson video, Paid VSL or webinar video, page image or video, pop-up image and so on. Only live files with a public address (they show and play on published pages and in the member portal); never private documents. Put a file's url in the field's link (e.g. update_course cover_image_url, a lesson's video_url, update_paid_vsl_funnel video_url, a page section's imageUrl / videoUrl). kind: image, video or media (either). path: one folder (or Unfiled); search: by name in every folder. Newest first, 60 at a time (nextCursor).",
+    {
+      ...subArg,
+      kind: z.enum(["image", "video", "media"]).default("media"),
+      path: pathArg.optional(),
+      search: z.string().max(100).optional().describe("Words in the file name, in every folder."),
+      cursor: z.string().max(200).optional().describe("nextCursor from the previous call."),
+    },
+    async ({ sub_account_id, kind, path, search, cursor }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const folders = await ctx.as((tx) => listLibraryFolders(tx, sub));
+      const paths = libraryPaths(folders);
+      let folderId: string | null | undefined;
+      if (path?.trim() && !search?.trim()) {
+        const folder = path.trim().toLowerCase() === "unfiled" ? null : findLibraryFolder(folders, path);
+        if (!folder && path.trim().toLowerCase() !== "unfiled") throw new UserFacingError(`There's no folder "${path}". Call list_library without path to see the folders.`);
+        folderId = folder?.id ?? null;
+      }
+      const page = await ctx.as((tx) => pickLibraryMedia(tx, sub, { kind, folderId, query: search, before: cursor }));
+      return { kind, files: page.files.map((f) => fileOut(f, paths)), nextCursor: page.next };
     },
     { readOnly: true },
   );

@@ -664,7 +664,10 @@ export function PageEditor({
               </div>
               <div>
                 <Label htmlFor="popup-image" hint="https link, a transparent PNG works best">Image (bundle or collage)</Label>
-                <Input id="popup-image" type="url" placeholder="https://…" value={content.popup.image ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, image: e.target.value.trim() || null } })} />
+                <div className="flex items-center gap-1">
+                  <Input id="popup-image" type="url" placeholder="https://…" value={content.popup.image ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, image: e.target.value.trim() || null } })} />
+                  <MediaPicker onPick={(url) => change({ ...content, popup: { ...content.popup!, image: url } })} />
+                </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
