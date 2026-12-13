@@ -44,6 +44,7 @@ export function AppointmentList({ rows, subAccountId, showContact = true, viewer
                       {a.assignedName ? ` · with ${a.assignedName}` : ""}
                       {a.notes ? ` · ${a.notes}` : ""}
                     </p>
+                    {a.status === "cancelled" && a.cancelReason ? <p className="text-xs text-muted">Cancel reason: {a.cancelReason}</p> : null}
                     {a.answers.length ? (
                       <details className="mt-0.5 text-xs text-muted">
                         <summary className="cursor-pointer select-none hover:text-ink">Answers ({a.answers.length})</summary>

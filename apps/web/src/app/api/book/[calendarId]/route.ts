@@ -1,6 +1,10 @@
-import { bookAppointment, bookingPrice, externalBusy, getManagedAppointment, manageToken, manageUrl, memberExternalBusy, pushAppointment, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError } from "@asr/core";
+import { bookingAnswersByName, contactLinkPerson, getPublicCalendar, isAccountPage, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
+import { after } from "next/server";
 import { ZodError } from "zod";
+import { bookingContext, finishFreeBooking, placeBooking } from "@/lib/booking";
+import { sendBookingMessagesNow } from "@/lib/booking-messages";
+import { corsPreflight, PUBLIC_CORS } from "@/lib/cors";
 import { requestTracking } from "@/lib/tracker";
 
 export const dynamic = "force-dynamic";
@@ -15,11 +19,20 @@ function tooMany(key: string) {
   return recent.length > 6;
 }
 
+/** Booking forms in a page's own design call this from any address, sandboxed website pages included (booking.js). */
+export const OPTIONS = corsPreflight;
+
 /**
- * Public booking endpoint (booking page, embeds and page sections). A paid calendar holds the slot and answers with
- * the checkout link (`checkoutUrl`); the booking is confirmed when the payment is.
+ * Public booking endpoint (booking page, embeds, page sections and booking.js forms). A paid calendar holds the slot and
+ * answers with the checkout link (`checkoutUrl`); the booking is confirmed when the payment is.
  */
-export async function POST(request: Request, { params }: { params: Promise<{ calendarId: string }> }) {
+export async function POST(request: Request, ctx: { params: Promise<{ calendarId: string }> }) {
+  const res = await book(request, ctx);
+  for (const [k, v] of Object.entries(PUBLIC_CORS)) res.headers.set(k, v);
+  return res;
+}
+
+async function book(request: Request, { params }: { params: Promise<{ calendarId: string }> }) {
   const { calendarId } = await params;
   const text = await request.text();
   if (text.length > 20_000) return Response.json({ error: "Too much data." }, { status: 413 });
@@ -35,26 +48,29 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
   const tracking = requestTracking(request, body.tracking);
   try {
     const db = getDatabase();
-    const start = new Date(String(body.startsAt ?? ""));
-    const around = [new Date(start.getTime() - 86_400_000), new Date(start.getTime() + 86_400_000)] as const;
-    const [extra, memberBusy, price] = Number.isNaN(start.getTime())
-      ? [[], new Map(), null]
-      : await withService(db, (tx) => Promise.all([externalBusy(tx, calendarId, ...around), memberExternalBusy(tx, calendarId, ...around), bookingPrice(tx, calendarId)]));
-    const { appointmentId } = await withAnon(db, (tx) =>
-      bookAppointment(
-        tx,
-        calendarId,
-        {
-          startsAt: String(body.startsAt ?? ""),
-          name: String(body.name ?? ""),
-          email: String(body.email ?? ""),
-          phone: String(body.phone ?? ""),
-          notes: String(body.notes ?? ""),
-          answers: body.answers && typeof body.answers === "object" && !Array.isArray(body.answers) ? Object.fromEntries(Object.entries(body.answers as Record<string, unknown>).slice(0, 20).map(([k, v]) => [k, String(v ?? "")])) : {},
-        },
-        extra,
-        memberBusy,
-      ),
+    // booking.js (docs/CUSTOM-PAGES.md "Booking from your own design"): answers by the page's input names, and a
+    // contact link from the form before (asr_c) books that contact without asking their details again.
+    const cal = await withAnon(db, (tx) => getPublicCalendar(tx, calendarId));
+    const link = verifyContactLinkToken(body.contact_token);
+    const known = link && cal && link.subAccountId === cal.subAccountId ? await withService(db, (tx) => contactLinkPerson(tx, link.contactId, link.subAccountId)).catch(() => null) : null;
+    const given = (k: string) => (typeof body[k] === "string" ? (body[k] as string).trim() : "");
+    const name = given("name") || [known?.firstName, known?.lastName].filter(Boolean).join(" ");
+    const email = given("email") || (given("phone") ? "" : (known?.email ?? ""));
+    const phone = given("phone") || (given("email") ? "" : (known?.phone ?? ""));
+    const rawAnswers = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers) ? (body.answers as Record<string, unknown>) : {};
+    const context = await bookingContext(calendarId, String(body.startsAt ?? ""));
+    const price = context.price;
+    const { appointmentId } = await placeBooking(
+      calendarId,
+      {
+        startsAt: String(body.startsAt ?? ""),
+        name,
+        email,
+        phone,
+        notes: String(body.notes ?? ""),
+        answers: bookingAnswersByName(cal?.bookingQuestions ?? [], rawAnswers),
+      },
+      context,
     );
     // Remember the site for the visitor's cancel / reschedule link, and add it to the connected
     // Google / Outlook calendar (neither fails the booking).
@@ -77,20 +93,30 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
       const checkoutUrl = await startBookingCheckout((fn) => withService(db, fn), {
         appointmentId,
         productId: price.productId,
-        customer: { name: String(body.name ?? ""), email: String(body.email ?? ""), phone: String(body.phone ?? "") },
+        customer: { name, email, phone },
         origin,
         cancelUrl,
         tracking,
       });
       return Response.json({ ok: true, checkoutUrl, eventId: tracking.event_id });
     }
-    const meetingUrl = await withService(db, async (tx) => {
-      await setAppointmentOrigin(tx, appointmentId, origin).catch((e) => console.error("origin not saved", e));
-      await saveConversionTracking(tx, "appointment", appointmentId, tracking).catch((e) => console.error("tracking not saved", e));
-      await pushAppointment(tx, appointmentId); // also makes the Google Meet link when the calendar asks for one
-      return (await getManagedAppointment(tx, manageToken(appointmentId)))?.meetingUrl ?? null;
-    });
-    return Response.json({ ok: true, manageUrl: manageUrl(origin, appointmentId), meetingUrl, eventId: tracking.event_id });
+    const { manageUrl, meetingUrl } = await finishFreeBooking(appointmentId, origin, tracking);
+    // The confirmation email goes out now (with the Meet link made above), not at the next jobs tick.
+    after(() => sendBookingMessagesNow(appointmentId));
+    // booking.js: the page to go to next (data-asr-redirect, else the calendar's page after booking), on this account's
+    // own pages only, with the contact link passed on.
+    const nextUrl = typeof body.next === "string" && body.next.length < 2000 ? body.next : null;
+    let redirectUrl: string | null = null;
+    if (nextUrl && cal && (await withAnon(db, (tx) => isAccountPage(tx, nextUrl, cal.subAccountId)))) redirectUrl = nextUrl;
+    else if (typeof body.next === "string" && cal?.redirectUrl?.startsWith("https://")) redirectUrl = cal.redirectUrl;
+    if (redirectUrl && link && known) {
+      try {
+        const u = new URL(redirectUrl);
+        u.searchParams.set(CONTACT_LINK_PARAM, String(body.contact_token));
+        redirectUrl = u.toString();
+      } catch {}
+    }
+    return Response.json({ ok: true, manageUrl, meetingUrl, eventId: tracking.event_id, ...(redirectUrl ? { redirectUrl } : {}) });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 409 });

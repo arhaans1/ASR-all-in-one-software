@@ -494,6 +494,34 @@ export const dealStageMoves = pgTable(
 );
 
 /**
+ * A deal's other changes for its History (docs/CONTACTS.md "Deal history"): value, owner and status, with who and
+ * when. Written only by the app.opportunity_change trigger (stage moves are in deal_stage_moves). Old and new values are
+ * kept as text: the amount, the owner's profile id, or the status.
+ */
+export const dealChanges = pgTable(
+  "deal_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    opportunityId: uuid("opportunity_id").notNull().references(() => opportunities.id, { onDelete: "cascade" }),
+    /** "value", "owner" or "status". */
+    field: text("field").notNull(),
+    oldValue: text("old_value"),
+    newValue: text("new_value"),
+    changedBy: uuid("changed_by").references(() => profiles.id, { onDelete: "set null" }),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "deal_changes_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    index("deal_changes_opportunity_idx").on(t.opportunityId, t.changedAt),
+  ],
+);
+
+/**
  * Account-wide reusable values (support email, booking link, office hours…), inserted into
  * messages and pages as {{custom_values.<key>}}. Change once, updates everywhere.
  */
@@ -542,6 +570,31 @@ export const contactSmartLists = pgTable(
     index("contact_smart_lists_sub_account_idx").on(t.subAccountId, t.position),
     uniqueIndex("contact_smart_lists_name_key").on(t.subAccountId, sql`lower(${t.name})`),
     check("contact_smart_lists_name_check", sql`length(btrim(${t.name})) between 1 and 80`),
+  ],
+);
+
+/**
+ * Tags made ahead of time (Contacts › Tags › New tag; MCP create_tag), so they can be picked before any contact has
+ * them (docs/CONTACTS.md "Manage tags"). A tag on a contact is still plain text in contacts.tags; this list only adds
+ * tags no contact has yet. Renaming or deleting a tag updates it too.
+ */
+export const contactTags = pgTable(
+  "contact_tags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "contact_tags_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    uniqueIndex("contact_tags_name_key").on(t.subAccountId, sql`lower(${t.name})`),
+    check("contact_tags_name_check", sql`length(btrim(${t.name})) between 1 and 50`),
   ],
 );
 

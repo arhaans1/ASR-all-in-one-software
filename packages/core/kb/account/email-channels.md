@@ -134,6 +134,7 @@ How it works once connected:
 There are no MCP tools for email settings, domains or mailboxes; set those up in the app. Related tools:
 - `send_message` with `channel: "email"` sends an email from a contact's thread.
 - `get_email_report`: sent, delivered, opened, clicked, bounced, failed and unsubscribed over 7, 30 or 90 days.
+- `get_email_events`: each email with its opens, clicks and bounces, for one contact, broadcast or automation.
 
 ## Troubleshooting
 

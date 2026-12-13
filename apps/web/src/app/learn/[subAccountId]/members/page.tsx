@@ -24,7 +24,7 @@ export default async function Members({ params, searchParams }: { params: Promis
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h1 className="text-xl font-bold">
-            Members <span className="text-base font-normal text-black/50">{dir?.total ?? 0}</span>
+            {portal.home.branding?.memberAlias ?? "Members"} <span className="text-base font-normal text-black/50">{dir?.total ?? 0}</span>
           </h1>
           <form className="relative w-full sm:w-64" role="search">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-black/40" aria-hidden="true" />

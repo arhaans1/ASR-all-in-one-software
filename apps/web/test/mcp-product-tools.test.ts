@@ -31,6 +31,7 @@ vi.mock("@asr/core", async (importOriginal) => {
       products = products.map((p) => (p.id === id ? { ...toRow(id, input), status: p.status } : p));
     },
     setProductStatus: async (_tx: unknown, _s: string, id: string, status: string) => void calls.push(["status", id, status]),
+    deleteProduct: async (_tx: unknown, _s: string, id: string) => (calls.push(["delete", id]), { id, name: "Test ₹9" }),
     setProductAccess: async (_tx: unknown, _s: string, id: string, input: unknown) => void calls.push(["access", id, input]),
   };
 });
@@ -114,6 +115,13 @@ describe("MCP product tools", () => {
     await setup("admin")("update_product")({ product_id: "p-new", price: 5999 });
     expect(calls[0]![2]).not.toHaveProperty("saasPlanId");
     await expect(create({ name: "Other", price: 10, saas_plan_id: "66666666-4444-4444-8444-000000000bad" })).rejects.toThrow("Only the agency's own account can sell client plans.");
+  });
+
+  it("delete_product deletes as an admin and returns what went", async () => {
+    const id = "77777777-4444-4444-8444-444444444444";
+    expect(await setup("admin")("delete_product")({ product_id: id })).toEqual({ deleted: true, id, name: "Test ₹9" });
+    expect(calls).toEqual([["delete", id]]);
+    await expect(setup("user")("delete_product")({ product_id: id })).rejects.toThrow(/Only admins/);
   });
 
   it("defaults to Razorpay when nothing is connected; admin-only with Payments", async () => {

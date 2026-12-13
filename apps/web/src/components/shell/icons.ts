@@ -1,4 +1,5 @@
 import {
+  Globe,
   LifeBuoy,
   Inbox,
   AtSign,
@@ -62,6 +63,7 @@ export const NAV_ICONS = {
   pages: FileText,
   forms: ClipboardList,
   funnels: Filter,
+  websites: Globe,
   calendars: CalendarDays,
   payments: CreditCard,
   conversations: MessagesSquare,

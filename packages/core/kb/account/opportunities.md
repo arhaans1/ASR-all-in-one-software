@@ -76,6 +76,10 @@ Each stage column shows its deals and their total value.
 
 A deal's panel has a **Records** section listing custom object records linked to it. Use **Link a record** to add one, or the unlink icon to remove it. See [Companies and custom objects](/help/companies-and-custom-objects).
 
+### History
+
+A deal's panel has a **History** section, newest first: when the deal was added (in which pipeline and stage), each move to another stage or pipeline, and each change of **value**, **owner** or **status** (Open, Won, Lost, Abandoned). Each line shows the time and who made the change, or **Automatic** when an automation, an import or a form made it. For example: "Stage: New lead → Qualified", "Value: ₹1,200 → ₹5,000". The same moves and changes show in the contact's **Activity** ("Deal moved: …", "Deal updated: …").
+
 ### Delete a deal
 
 In the deal's panel, click **Delete deal** and confirm. "This deletes the deal and its card for good. It can't be undone. To keep it on record, set its status to Lost or Abandoned instead."
@@ -179,6 +183,7 @@ Click **Export** to download the deals of the pipeline and status on screen as a
 - `import_opportunities`: import deals into a pipeline from spreadsheet rows (up to 500 per call), adding missing contacts if you can import contacts.
 - `create_opportunity`: add a deal for a contact in a stage. It's refused when the contact already has an open deal in that pipeline (naming that deal); `allow_duplicate: true` adds it anyway only in a pipeline that allows duplicate deals. With `product_id` and no value, the deal takes the product's price.
 - `update_opportunity`: move a deal and/or mark it won, lost (with a reason) or abandoned.
+- `get_deal_history`: a deal's history: when it was added and each stage, value, owner and status change, with when and who.
 - `create_pipeline`, `rename_pipeline`, `delete_pipeline`: manage pipelines. `set_pipeline_duplicate_deals` turns **Allow duplicate deals** on or off.
 - `add_pipeline_stage`, `rename_pipeline_stage`, `reorder_pipeline_stages`, `delete_pipeline_stage`: manage stages.
 

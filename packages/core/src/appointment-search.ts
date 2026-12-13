@@ -64,6 +64,7 @@ export async function searchAppointments(tx: UserTx, subAccountId: string, s: Ap
       endsAt: appointments.endsAt,
       status: appointments.status,
       notes: appointments.notes,
+      cancelReason: appointments.cancelReason,
       answers: appointments.answers,
       source: appointments.source,
       createdAt: appointments.createdAt,
@@ -104,7 +105,7 @@ export function appointmentsCsvRows(rows: AppointmentSearchRow[], tz: string) {
   const time = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const stamp = (d: Date) => `${date.format(d)} ${time.format(d)}`;
   return [
-    ["Date", "Start", "End", "Time zone", "Contact", "Email", "Phone", "Calendar", "Assigned to", "Status", "Meeting link", "Source", "Notes", "Created"],
+    ["Date", "Start", "End", "Time zone", "Contact", "Email", "Phone", "Calendar", "Assigned to", "Status", "Meeting link", "Source", "Notes", "Cancel reason", "Created"],
     ...rows.map((r) => [
       date.format(r.startsAt),
       time.format(r.startsAt),
@@ -119,6 +120,7 @@ export function appointmentsCsvRows(rows: AppointmentSearchRow[], tz: string) {
       r.meetingUrl ?? "",
       r.source,
       r.notes ?? "",
+      r.cancelReason ?? "",
       stamp(r.createdAt),
     ]),
   ];

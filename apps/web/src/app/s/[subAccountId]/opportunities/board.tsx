@@ -25,6 +25,7 @@ import { Avatar, Badge, Button, buttonClass, cn, Field, formatMoney, Input, Labe
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DealHistory } from "./deal-history";
 import { DealRecords } from "./deal-records";
 import { useSetBoardTotals } from "./board-totals";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
@@ -711,6 +712,7 @@ export function Board({
               <SubmitButton className="w-full">Save deal</SubmitButton>
             </ActionForm>
             {access.contacts ? <DealRecords key={`records-${selected.id}`} subAccountId={subAccountId} dealId={selected.id} /> : null}
+            <DealHistory key={`history-${selected.id}`} subAccountId={subAccountId} dealId={selected.id} />
             <div className="border-t border-line pt-4">
               <ConfirmDialog
                 trigger={

@@ -135,7 +135,7 @@ function providerName(p: AiProvider) {
   return AI_PROVIDERS[p].label;
 }
 
-function rethrowProviderError(provider: AiProvider, error: unknown): never {
+export function rethrowProviderError(provider: AiProvider, error: unknown): never {
   const status = (error as { status?: number }).status;
   const name = providerName(provider);
   if (status === 401 || status === 403) throw new UserFacingError(`${name} rejected the API key. Check it in Settings → AI.`);

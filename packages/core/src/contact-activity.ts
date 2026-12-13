@@ -18,6 +18,7 @@ import {
 } from "@asr/db";
 import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { CALL_OUTCOMES, callDuration, type CallOutcome } from "./contact-calls";
+import { dealHistory } from "./deal-history";
 
 /**
  * The contact's Activity timeline (docs/CONTACTS.md "Activity"; GoHighLevel's contact Activity tab): messages, calls,
@@ -148,6 +149,19 @@ export async function contactActivity(
       const value = Number(o.value) > 0 ? ` · ${rupees(Math.round(Number(o.value) * 100))}` : "";
       items.push({ id: `${o.id}:new`, kind: "deal", at: o.at, title: `Deal added: ${o.title}${value}`, detail: null, by: null, href: "/opportunities" });
       if (o.wonAt) items.push({ id: `${o.id}:won`, kind: "deal", at: o.wonAt, title: `Deal won: ${o.title}${value}`, detail: null, by: null, href: "/opportunities" });
+    }
+    // Stage and pipeline moves, value and owner changes, and lost / reopened (docs/CONTACTS.md "Deal history").
+    // Being added and being won are shown above already.
+    const titles = new Map(rows.map((o) => [o.id, o.title]));
+    for (const h of await dealHistory(tx, subAccountId, [...titles.keys()])) {
+      if (h.kind === "created" || (h.kind === "status" && h.to === "Won")) continue;
+      const title = titles.get(h.dealId)!;
+      const line =
+        h.kind === "stage" ? `Deal moved: ${title} · ${h.from} → ${h.to}`
+        : h.kind === "pipeline" ? `Deal moved: ${title} · ${h.to}`
+        : h.kind === "status" ? (h.to === "Open" ? `Deal reopened: ${title}` : `Deal ${h.to?.toLowerCase()}: ${title}`)
+        : `Deal updated: ${title} · ${h.text}`;
+      items.push({ id: h.id, kind: "deal", at: h.at, title: line, detail: null, by: h.by, href: "/opportunities" });
     }
   }
   if (want("payment")) {
