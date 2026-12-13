@@ -1,4 +1,4 @@
-import { availableMergeTags, buildMergeContext, canManage, contactDisplayName, listCustomFields, listCustomValues, newestContact } from "@asr/core";
+import { availableMergeTags, buildMergeContext, getAccountBusiness, canManage, contactDisplayName, listCustomFields, listCustomValues, newestContact } from "@asr/core";
 import { Braces } from "lucide-react";
 import { notFound } from "next/navigation";
 import { CopyText } from "@/components/copy-text";
@@ -32,11 +32,12 @@ export default async function CustomValuesPage({ params }: { params: Promise<{ s
       values: await listCustomValues(tx, subAccountId),
       fields: await listCustomFields(tx, subAccountId),
       sample: await newestContact(tx, subAccountId),
+      business: await getAccountBusiness(tx, subAccountId),
     })),
   );
   const ctx = await requireSubAccount(subAccountId);
   if (!canManage(ctx.level)) notFound();
-  const { values, fields, sample } = await load();
+  const { values, fields, sample, business } = await load();
   const groups = new Map<string, typeof values>();
   for (const v of values) groups.set(v.folder ?? "", [...(groups.get(v.folder ?? "") ?? []), v]);
 
@@ -113,6 +114,8 @@ export default async function CustomValuesPage({ params }: { params: Promise<{ s
           contactFields: fields,
           values,
           locationName: ctx.subAccount.name,
+          locationPhone: business.phone,
+          locationAddress: business.address,
           agencyName: ctx.agency.name,
           timeZone: ctx.subAccount.timezone,
         })}

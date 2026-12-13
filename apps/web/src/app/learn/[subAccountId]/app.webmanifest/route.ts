@@ -5,9 +5,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ subAcco
   const { subAccountId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) return new Response("Not found", { status: 404 });
   const base = `/learn/${subAccountId}`;
-  // The business's own name on the installed app (docs/COURSES.md "Portal branding").
-  const name = (await brandFor(subAccountId))?.businessName?.trim() || "My courses";
-  return manifestResponse(
-    manifest({ id: base, name, shortName: name.length <= 12 ? name : "Courses", description: "Your courses and communities", startUrl: base, scope: base, icon: "learn" }),
-  );
+  // The business's own name, app icon (Branding, square 512×512) and colour on the installed app (docs/COURSES.md "Portal branding").
+  const brand = await brandFor(subAccountId);
+  const name = brand?.businessName?.trim() || "My courses";
+  const body = manifest({ id: base, name, shortName: name.length <= 12 ? name : "Courses", description: brand?.tagline || "Your courses and communities", startUrl: base, scope: base, icon: "learn" });
+  return manifestResponse({
+    ...body,
+    ...(brand?.brandColor ? { theme_color: brand.brandColor } : {}),
+    ...(brand?.defaultTheme === "dark" ? { background_color: "#0e0f13" } : {}),
+    ...(brand?.iconUrl ? { icons: [{ src: brand.iconUrl, sizes: "512x512", purpose: "any" }, { src: brand.iconUrl, sizes: "192x192", purpose: "any" }] } : {}),
+  });
 }

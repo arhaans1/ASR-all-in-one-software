@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withAnon, withService, withUser } from "../src/client";
 import {
@@ -3728,6 +3728,42 @@ describe("account time zones for the runners", () => {
   });
 });
 
+describe("business phone and address (Settings → Account; {{location.phone}} / {{location.address}})", () => {
+  it("people who can change settings set them; the runners read them with app_service; pages get them only when they use them", async () => {
+    const set = (userId: string, phone: string, address: string) => as(userId, (tx) => tx.execute(sql`select app.set_sub_account_business(${ids.subA1}::uuid, ${phone}, ${address})`));
+    await set(ids.clientAdmin, " +91 98765 43210 ", "12 MG Road, Bengaluru");
+    const [row] = await t.admin.select({ phone: subAccounts.businessPhone, address: subAccounts.businessAddress }).from(subAccounts).where(eq(subAccounts.id, ids.subA1));
+    expect(row).toEqual({ phone: "+91 98765 43210", address: "12 MG Road, Bengaluru" });
+    // Everyone in the account reads them with the account; only settings.edit changes them; other agencies can't.
+    expect(await as(ids.clientUser, (tx) => tx.select({ phone: subAccounts.businessPhone }).from(subAccounts).where(eq(subAccounts.id, ids.subA1)))).toEqual([{ phone: "+91 98765 43210" }]);
+    expect(await pgError(set(ids.clientUser, "1", "x"))).toBe("42501");
+    expect(await pgError(set(ids.ownerB, "1", "x"))).toBe("42501");
+    expect(await pgError(set(ids.clientAdmin, "1".repeat(41), "x"))).toBe("22023");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.set_sub_account_business(${ids.subA1}::uuid, '1', 'x')`)))).toBe("42501");
+    // The runners' read is for the server only.
+    const fn = "app.account_merge_details(uuid[])";
+    for (const role of ["anon", "authenticated"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+    }
+    const details = await withService(t.admin, (tx) => tx.execute(sql`select * from app.account_merge_details(${`{${ids.subA1}}`}::uuid[])`));
+    expect(details).toEqual([{ id: ids.subA1, timezone: "Asia/Kolkata", name: expect.any(String), business_phone: "+91 98765 43210", business_address: "12 MG Road, Bengaluru" }]);
+    // A published page gets them only when it uses {{location.phone}} / {{location.address}}.
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const content = (text: string) => ({ sections: [{ id: "s1", type: "text", props: { text } }] });
+    const [uses] = await t.admin.insert(pages).values({ ...base, title: "Contact us", slug: "contact-business", content: content("x"), publishedContent: content("Call {{location.phone}}"), publishedAt: new Date() }).returning();
+    const [plainPage] = await t.admin.insert(pages).values({ ...base, title: "Plain", slug: "plain-business", content: content("x"), publishedContent: content("Hello"), publishedAt: new Date() }).returning();
+    const values = async (id: string) => (await withAnon(t.admin, (tx) => tx.execute<{ v: { location: { phone: string | null; address: string | null } } | null }>(sql`select app.published_page_values(${id}::uuid) as v`)))[0]!.v;
+    expect((await values(uses!.id))!.location).toEqual({ phone: "+91 98765 43210", address: null });
+    expect((await values(plainPage!.id))!.location).toEqual({ phone: null, address: null });
+    // Empty clears.
+    await set(ids.clientAdmin, "", "");
+    const [cleared] = await t.admin.select({ phone: subAccounts.businessPhone, address: subAccounts.businessAddress }).from(subAccounts).where(eq(subAccounts.id, ids.subA1));
+    expect(cleared).toEqual({ phone: null, address: null });
+    await t.admin.delete(pages).where(inArray(pages.id, [uses!.id, plainPage!.id]));
+  });
+});
+
 describe("client billing details", () => {
   it("only the server reads and saves the billing details form; bad GSTIN, PAN or state are refused", async () => {
     for (const fn of ["app.billing_details_form(uuid)", "app.billing_details_submit(uuid, jsonb)"]) {
@@ -5541,6 +5577,46 @@ describe("goals", () => {
     const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "deal_stage_moves"), eq(auditLog.entityId, seen[0]!.id)));
     expect(audits.map((a) => a.action)).toEqual(["delete"]);
   });
+
+  it("deal value, owner and status changes are written by the database with who made them, and read with the Opportunities module", async () => {
+    const { dealChanges, opportunities, pipelines, pipelineStages, contacts } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [pipe] = await t.admin.insert(pipelines).values({ ...base, name: "Changes pipe" }).returning();
+    const [s1] = await t.admin.insert(pipelineStages).values({ ...base, pipelineId: pipe!.id, name: "New", position: 0 }).returning();
+    const [c] = await t.admin.insert(contacts).values({ ...base, firstName: "Changer" }).returning();
+    const [o] = await as(ids.clientAdmin, (tx) => tx.insert(opportunities).values({ ...base, pipelineId: pipe!.id, stageId: s1!.id, contactId: c!.id, title: "Changing deal", value: "1000" }).returning());
+    // Adding the deal and changing other fields (title) write nothing here.
+    await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ title: "Renamed" }).where(eq(opportunities.id, o!.id)));
+    await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ value: "2500.50", ownerUserId: ids.clientAdmin }).where(eq(opportunities.id, o!.id)));
+    await as(ids.ownerA, (tx) => tx.update(opportunities).set({ status: "lost" }).where(eq(opportunities.id, o!.id)));
+    // A change made by the server (an automation): no person.
+    await t.admin.update(opportunities).set({ status: "open" }).where(eq(opportunities.id, o!.id));
+    const mine = (userId: string) => as(userId, (tx) => tx.select().from(dealChanges).where(eq(dealChanges.opportunityId, o!.id)).orderBy(dealChanges.changedAt));
+    const seen = await mine(ids.clientAdmin);
+    expect(seen.map((r) => [r.field, r.oldValue, r.newValue, r.changedBy])).toEqual(expect.arrayContaining([
+      ["value", "1000.00", "2500.50", ids.clientAdmin],
+      ["owner", null, ids.clientAdmin, ids.clientAdmin],
+      ["status", "open", "lost", ids.ownerA],
+      ["status", "lost", "open", null],
+    ]));
+    expect(seen).toHaveLength(4);
+    // Nobody writes it by hand.
+    const row = { ...base, opportunityId: o!.id, field: "value", oldValue: "1", newValue: "2" };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(dealChanges).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(dealChanges).set({ newValue: "0" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(dealChanges)))).toBe("42501");
+    // Without Opportunities, from another agency, signed out: nothing.
+    const plain = await t.createUser("changes-plain@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: plain, role: "user", modules: ["contacts"] }));
+    expect(await mine(plain)).toEqual([]);
+    expect(await mine(ids.ownerB)).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(dealChanges)))).toBe("42501");
+    // Deleting the deal removes its history (audited).
+    await as(ids.clientAdmin, (tx) => tx.delete(opportunities).where(eq(opportunities.id, o!.id)));
+    expect(await t.admin.select().from(dealChanges).where(eq(dealChanges.opportunityId, o!.id))).toEqual([]);
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "deal_changes"), eq(auditLog.entityId, seen[0]!.id)));
+    expect(audits.map((a) => a.action)).toEqual(["delete"]);
+  });
 });
 
 describe("conversation AI (docs/CONVERSATIONS.md \"AI replies\")", () => {
@@ -6839,5 +6915,44 @@ describe("folders and websites (asset_folders, websites; docs/FUNNELS.md \"Folde
     expect(audits.map((a) => a.action).sort()).toEqual(["delete", "insert", "update", "update"]);
     await t.admin.delete(pages).where(eq(pages.id, p!.id));
     await t.admin.delete(funnels).where(eq(funnels.id, f!.id));
+  });
+});
+
+describe("portal branding (portal_settings, docs/COURSES.md \"Portal branding\")", () => {
+  it("Courses or Community reads, account admins write, other agencies and visitors see nothing; app.portal_look is the server's only", async () => {
+    const { portalSettings } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const sam = subAccountMembers;
+    try {
+      // The admin saves; one row per account.
+      const [row] = await as(ids.clientAdmin, (tx) => tx.insert(portalSettings).values({ ...base, portalName: "Academy", brandColor: "#112233", memberAlias: "Students" }).returning());
+      expect(row!.defaultTheme).toBe("light");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(portalSettings).values({ ...base, portalName: "Twice" })))).toBe("23505");
+      // Bad values never land: http images, other colours, themes or fonts, long text.
+      for (const bad of [{ logoUrl: "http://x.test/a.png" }, { brandColor: "#ABCDEF" }, { defaultTheme: "blue" }, { font: "Comic Sans" }, { memberAlias: "x".repeat(41) }]) {
+        expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(portalSettings).set(bad).where(eq(portalSettings.id, row!.id))))).toBe("23514");
+      }
+      // A member with Courses reads but can't write; with neither module, nothing.
+      expect(await as(ids.clientUser, (tx) => tx.select().from(portalSettings))).toEqual([]);
+      await t.admin.update(sam).set({ modules: ["contacts", "courses"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      expect((await as(ids.clientUser, (tx) => tx.select().from(portalSettings))).map((r) => r.portalName)).toEqual(["Academy"]);
+      expect(await as(ids.clientUser, (tx) => tx.update(portalSettings).set({ portalName: "Mine" }).where(eq(portalSettings.id, row!.id)).returning())).toEqual([]);
+      expect(await as(ids.clientUser, (tx) => tx.delete(portalSettings).where(eq(portalSettings.id, row!.id)).returning())).toEqual([]);
+      // Another agency and visitors: nothing, and no writes into this account.
+      expect(await as(ids.ownerB, (tx) => tx.select().from(portalSettings))).toEqual([]);
+      expect(await pgError(as(ids.ownerB, (tx) => tx.insert(portalSettings).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, portalName: "x" })))).toBe("42501");
+      expect(await withAnon(t.admin, (tx) => tx.select().from(portalSettings)).catch(() => [])).toEqual([]);
+      // The look: the server only, with the saved name and colour, and the brand kit's when "fallback only".
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.portal_look(${ids.subA1}::uuid)`)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.portal_look(${ids.subA1}::uuid)`)))).toBe("42501");
+      const look = await withService(t.admin, (tx) => tx.execute<{ l: { name: string; brand_color: string; member_alias: string; default_theme: string } }>(sql`select app.portal_look(${ids.subA1}::uuid) as l`));
+      expect(look[0]!.l).toMatchObject({ name: "Academy", brand_color: "#112233", member_alias: "Students", default_theme: "light" });
+      const plain = await withService(t.admin, (tx) => tx.execute<{ l: { name: string; member_alias: string | null } }>(sql`select app.portal_look(${ids.subA1}::uuid, true) as l`));
+      expect(plain[0]!.l.name).not.toBe("Academy");
+      expect(plain[0]!.l.member_alias).toBeNull();
+    } finally {
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      await t.admin.delete(portalSettings).where(eq(portalSettings.subAccountId, ids.subA1));
+    }
   });
 });

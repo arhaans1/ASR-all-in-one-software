@@ -15,6 +15,13 @@ vi.mock("@asr/core", async (importOriginal) => {
       calls.push(["embed", input]),
       { pageId: input.pageId, formId: "form-1", mode: input.mode, sectionId: null, popup: { id: "pp-abcd1234", href: "#popup:pp-abcd1234" }, buttons: [{ sectionId: "s1", path: "ctaHref", label: "Go" }], changed: ["added"], redirectUrl: null, funnel: null, followsFunnel: false }
     ),
+    listPagePopups: async () => [
+      { id: "main", name: "Guide", formId: "AAAAAAAA-2222-4333-8444-555555555555", href: "#popup" },
+      { id: "pp-msg00001", name: "Exit", formId: null, href: "#popup:pp-msg00001" },
+    ],
+    popupFormNumbers: async (_tx: unknown, _s: string, ids: string[], days: number) => (
+      calls.push(["numbers", ids, days]), { "aaaaaaaa-2222-4333-8444-555555555555": { views: 12, visitors: 9, submissions: 3 } }
+    ),
     setPagePopups: async (_tx: unknown, _s: string, pageId: string, list: unknown) => (calls.push(["popups", pageId, list]), []),
     createCalendarQuick: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["calendar", input]), { calendarId: "c1", name: "Discovery call", created: true, bookingUrl: "/book/c1" }),
     embedCalendar: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["embed_calendar", input]), { sectionId: "b1", added: true }),
@@ -64,6 +71,16 @@ describe("MCP embed tools", () => {
     await setup("admin")("set_page_popups")({ page_id: PAGE, popups: [{ name: "Exit", trigger: "exit", message: { heading: "Wait", cta_label: "Claim", cta_href: "/offer" } }] });
     expect(calls[1]).toEqual(["popups", PAGE, [{ name: "Exit", trigger: "exit", formId: null, message: { heading: "Wait", body: null, imageUrl: null, ctaLabel: "Claim", ctaHref: "/offer" } }]]);
     await expect(setup("admin", ["contacts"])("embed_form")({ page_id: PAGE, form_id: "form-1", mode: "inline" })).rejects.toThrow(/isn't turned on/);
+  });
+
+  it("list_page_popups adds each form pop-up's numbers only when asked", async () => {
+    const plain = (await setup("user")("list_page_popups")({ page_id: PAGE })) as Record<string, unknown>[];
+    expect(plain[0]).not.toHaveProperty("numbers");
+    expect(calls).toEqual([]);
+    const out = (await setup("user")("list_page_popups")({ page_id: PAGE, with_numbers: true, days: 7 })) as Record<string, unknown>[];
+    expect(calls).toEqual([["numbers", ["AAAAAAAA-2222-4333-8444-555555555555"], 7]]);
+    expect(out[0]).toMatchObject({ numbers: { views: 12, visitors: 9, submissions: 3 } });
+    expect(out[1]).not.toHaveProperty("numbers");
   });
 
   it("create_calendar_quick and embed_order_form", async () => {
