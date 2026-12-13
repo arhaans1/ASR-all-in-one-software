@@ -1,11 +1,11 @@
 import "server-only";
-import { extendSupportGrant, getAgencyAccess, getMyProfileDetails, grantSupport, listPlatformStaff, listSupportGrants, revokeSupportGrant, saveMyProfile, UserFacingError } from "@asr/core";
+import { extendSupportGrant, getAgencyAccess, grantSupport, listPlatformStaff, listSupportGrants, revokeSupportGrant, UserFacingError } from "@asr/core";
 import { z } from "zod";
 import type { McpCtx, ToolFn } from "./context";
 
 /**
- * The agency's Support access page (giving ASR's support staff time-limited access, docs/HIERARCHY.md) and the person's own
- * My profile, as tools. app.grant_support and friends check the agency role; the profile is the person's own row only.
+ * The agency's Support access page (giving ASR's support staff time-limited access, docs/HIERARCHY.md) as tools.
+ * app.grant_support and friends check the agency role.
  */
 export function supportAccessTools(tool: ToolFn, ctx: McpCtx) {
   const agency = async (agencyId: string) => {
@@ -62,23 +62,4 @@ export function supportAccessTools(tool: ToolFn, ctx: McpCtx) {
     { destructive: true },
   );
 
-  tool(
-    "get_my_profile",
-    "Your own profile (My profile): name, sign-in email, phone and time zone.",
-    {},
-    async () => ctx.as((tx) => getMyProfileDetails(tx, ctx.userId)),
-    { readOnly: true },
-  );
-
-  tool(
-    "update_my_profile",
-    "Change your own name, phone or time zone (an IANA zone like Asia/Kolkata; empty clears phone or time zone). Fields left out keep their value. The sign-in email and password change in the app only.",
-    { full_name: z.string().max(100).optional(), phone: z.string().max(30).optional(), time_zone: z.string().max(64).optional() },
-    async ({ full_name, phone, time_zone }) =>
-      ctx.as(async (tx) => {
-        const cur = await getMyProfileDetails(tx, ctx.userId);
-        await saveMyProfile(tx, ctx.userId, { fullName: full_name ?? cur.fullName, phone: phone ?? cur.phone, timeZone: time_zone ?? cur.timeZone });
-        return getMyProfileDetails(tx, ctx.userId);
-      }),
-  );
 }

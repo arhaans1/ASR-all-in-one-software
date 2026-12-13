@@ -1,14 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The agency's Support access page and My profile as MCP tools, with the core functions replaced: members of the agency
-// only, the grant's fields passed through, and fields left out of a profile change kept.
+// The agency's Support access page as MCP tools, with the core functions replaced: members of the agency
+// only, and the grant's fields passed through.
 vi.mock("server-only", () => ({}));
 const AG = "11111111-2222-4333-8444-555555555555";
 const OTHER = "22222222-2222-4333-8444-555555555555";
 const STAFF = "44444444-2222-4333-8444-555555555559";
 const U1 = "44444444-2222-4333-8444-555555555551";
 const calls: { name: string; args: unknown[] }[] = [];
-let profile = { fullName: "Asha", email: "a@example.test", phone: "+91 98765 43210", timeZone: "Asia/Kolkata" };
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
@@ -21,11 +20,6 @@ vi.mock("@asr/core", async (importOriginal) => {
     grantSupport: async (_tx: unknown, a: string, i: unknown) => (calls.push({ name: "grantSupport", args: [a, i] }), "g2"),
     extendSupportGrant: async (_tx: unknown, ...a: unknown[]) => void calls.push({ name: "extendSupportGrant", args: a }),
     revokeSupportGrant: async (_tx: unknown, ...a: unknown[]) => void calls.push({ name: "revokeSupportGrant", args: a }),
-    getMyProfileDetails: async () => profile,
-    saveMyProfile: async (_tx: unknown, u: string, i: typeof profile) => {
-      calls.push({ name: "saveMyProfile", args: [u, i] });
-      profile = { ...profile, ...i };
-    },
   };
 });
 
@@ -42,7 +36,6 @@ const called = (name: string) => calls.filter((c) => c.name === name);
 
 beforeEach(() => {
   calls.length = 0;
-  profile = { fullName: "Asha", email: "a@example.test", phone: "+91 98765 43210", timeZone: "Asia/Kolkata" };
 });
 
 describe("support access tools", () => {
@@ -68,13 +61,5 @@ describe("support access tools", () => {
     expect(called("extendSupportGrant")[0]!.args).toEqual(["g2", 24]);
     await t("revoke_support_access")({ agency_id: AG, grant_id: "g2" });
     expect(called("revokeSupportGrant")[0]!.args).toEqual(["g2"]);
-  });
-});
-
-describe("my profile tools", () => {
-  it("changes only the fields given", async () => {
-    const r = (await setup()("update_my_profile")({ time_zone: "Europe/London" })) as typeof profile;
-    expect(called("saveMyProfile")[0]!.args).toEqual([U1, { fullName: "Asha", phone: "+91 98765 43210", timeZone: "Europe/London" }]);
-    expect(r.timeZone).toBe("Europe/London");
   });
 });

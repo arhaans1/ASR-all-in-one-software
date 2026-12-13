@@ -1249,14 +1249,13 @@ call runs as you; the database checks the role again.
 | `send_platform_test_email` | Sends a platform email test to your own address. |
 | `get_support_ai` / `set_support_ai` / `clear_support_ai` | The help chat's AI on ASR's desk: provider, model and the key's last 4 characters (never the key). Without `api_key`, `set_support_ai` changes the model only. |
 
-## Support access and My profile
+## Support access
 
 | Tool | What it does |
 |---|---|
 | `list_support_access` | An agency's support grants and the platform owner's visits (status active, expired or revoked), and the ASR staff it can give access to (`staff`). |
 | `grant_support_access` | Agency owners and admins: `staff_user_id`, `hours` (1 to 720, default 24), optional `sub_account_id` (one client account only) and `reason`. |
 | `extend_support_access` / `revoke_support_access` | `grant_id`: more `hours` from now, or end it now (also ends an owner visit). |
-| `get_my_profile` / `update_my_profile` | Your own name, phone and time zone (`full_name`, `phone`, `time_zone`; fields left out stay). The email and password change in the app only. |
 
 ## Invoices, old versions and learning analytics (reads)
 
