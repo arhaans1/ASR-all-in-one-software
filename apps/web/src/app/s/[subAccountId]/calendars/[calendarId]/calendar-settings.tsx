@@ -323,7 +323,7 @@ export function CalendarSettings({
                     ? (meetNote ?? "The link is made in the host's Google Calendar and added to the event, the booking confirmation page and messages ({{meeting_link}}).")
                     : s.meetingLink === "zoom"
                       ? (zoomNote ?? "The meeting is made in the host's own Zoom account; the join link goes on the confirmation page, in messages ({{meeting_link}}) and the calendar event. Only the host sees the start link.")
-                      : "Hosts connect Google or Zoom under Account → Your calendar."}
+                      : "Hosts connect Google or Zoom under My profile → Calendar."}
                 </p>
               </div>
               <div>

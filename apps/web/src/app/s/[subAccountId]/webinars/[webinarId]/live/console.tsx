@@ -7,7 +7,6 @@ import { BarChart3, EyeOff, FileText, Highlighter, Loader2, Megaphone, MicOff, P
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { CopyText } from "@/components/copy-text";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -36,9 +35,8 @@ type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
  * banner), chat with pin / highlight / hide / mute, Q&A with public or private answers, and the
  * live count. Your stream is your YouTube Live; attendees see it in the wrapped player.
  */
-type YouTubeStatus = { connected: boolean; channel: string | null; live: { watchUrl: string; studioUrl: string; ingestionAddress: string; rtmpsAddress: string | null; streamKey: string } | null; status: { stream: string; health: string | null } | null } | null;
 
-export function HostConsole({ load, act, copy, youtube, timeZone }: { timeZone?: string | null; load: () => Promise<Result<ConsoleData | null>>; act: (a: HostAction) => Promise<Result<string | null>>; copy: (s: ActionState) => Promise<ActionState>; youtube: () => Promise<Result<YouTubeStatus>> }) {
+export function HostConsole({ load, act, copy, timeZone }: { timeZone?: string | null; load: () => Promise<Result<ConsoleData | null>>; act: (a: HostAction) => Promise<Result<string | null>>; copy: (s: ActionState) => Promise<ActionState> }) {
   const [data, setData] = useState<ConsoleData | null>(null);
   const [pending, start] = useTransition();
   const [tab, setTab] = useState<"chat" | "qa">("chat");
@@ -126,7 +124,7 @@ export function HostConsole({ load, act, copy, youtube, timeZone }: { timeZone?:
       </Card>
       {s.status === "idle" ? (
         <p className="rounded-lg border border-line bg-surface-muted px-4 py-3 text-sm text-muted">
-          Start your stream on YouTube Live first (unlisted is fine; OBS, StreamYard or the YouTube app all work), paste its link in Setup, then press <b>Go live</b>. Attendees wait in the room until you do.
+          Start your stream on YouTube first (YouTube Studio → Create → Go live → Webcam; unlisted is fine), paste its link as the YouTube live link in Setup, then press <b>Go live</b>. Attendees wait in the room until you do.
         </p>
       ) : null}
 
@@ -228,7 +226,6 @@ export function HostConsole({ load, act, copy, youtube, timeZone }: { timeZone?:
 
         {/* On screen */}
         <div className="space-y-4">
-          <YouTubePanel load={youtube} live={live} />
           <Card>
             <CardHeader title="Banner" description="A line of text above the video." />
             <CardBody className="space-y-2">
@@ -326,43 +323,5 @@ function Icon({ label, on, onClick, children }: { label: string; on?: boolean; o
     <button type="button" aria-label={label} title={label} onClick={onClick} className={cn("rounded-md p-1.5 hover:bg-surface-muted [&_svg]:size-3.5", on ? "text-brand" : "text-muted")}>
       {children}
     </button>
-  );
-}
-
-/** Your YouTube stream: is YouTube receiving it, and the RTMP address and key for OBS / StreamYard. */
-function YouTubePanel({ load, live }: { load: () => Promise<Result<YouTubeStatus>>; live: boolean }) {
-  const [yt, setYt] = useState<YouTubeStatus>(null);
-  const [showKey, setShowKey] = useState(false);
-  useEffect(() => {
-    const get = () => void load().then((r) => r.ok && setYt(r.data));
-    get();
-    const id = setInterval(get, live ? 15_000 : 30_000);
-    return () => clearInterval(id);
-  }, [load, live]);
-  if (!yt?.live) return null;
-  const receiving = yt.status?.stream === "active";
-  return (
-    <Card>
-      <CardHeader title="Your YouTube stream" description={yt.channel ? `On ${yt.channel}` : undefined} />
-      <CardBody className="space-y-2 text-sm">
-        <p className={cn("flex items-center gap-2 font-medium", receiving ? "text-success" : "text-warning")}>
-          <span className={cn("size-2 rounded-full", receiving ? "bg-success" : "bg-warning")} />
-          {yt.status ? (receiving ? `YouTube is receiving your stream${yt.status.health ? ` (${yt.status.health})` : ""}` : "Not receiving yet — start streaming from OBS / StreamYard") : "Checking…"}
-        </p>
-        <div>
-          <p className="text-xs text-muted">Server (RTMP)</p>
-          <div className="flex items-center gap-1"><code className="min-w-0 flex-1 truncate font-mono text-xs">{yt.live.ingestionAddress}</code><CopyText text={yt.live.ingestionAddress} /></div>
-        </div>
-        <div>
-          <p className="text-xs text-muted">Stream key</p>
-          <div className="flex items-center gap-1">
-            <code className="min-w-0 flex-1 truncate font-mono text-xs">{showKey ? yt.live.streamKey : "••••-••••-••••-••••"}</code>
-            <button type="button" className="text-xs text-brand hover:underline" onClick={() => setShowKey(!showKey)}>{showKey ? "Hide" : "Show"}</button>
-            <CopyText text={yt.live.streamKey} />
-          </div>
-        </div>
-        <a href={yt.live.studioUrl} target="_blank" rel="noreferrer" className="inline-block text-brand hover:underline">Open in YouTube Studio</a>
-      </CardBody>
-    </Card>
   );
 }
