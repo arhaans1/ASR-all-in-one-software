@@ -17,7 +17,7 @@ export type WorkflowRecipe = {
 const email = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "send_email", subject, body });
 const wait = (id: string, amount: number, unit: "minutes" | "hours" | "days"): WorkflowStep => ({ id, type: "wait", amount, unit });
 const task = (id: string, title: string, body = ""): WorkflowStep => ({ id, type: "create_task", title, body, dueAmount: 1, dueUnit: "days", assignTo: "owner", userId: "" });
-const notify = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "notify_team", to: "admins", emails: "", subject, body });
+const notify = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "notify_team", to: "admins", userIds: [], emails: "", channel: "email", includeLead: false, subject, body });
 const review = (id: string): WorkflowStep => ({ id, type: "request_review", channel: "email" });
 
 export const WORKFLOW_RECIPES: WorkflowRecipe[] = [

@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Notification": [
+      {
+        "matcher": "permission_prompt|idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -n \"$ASR_PM_WEBHOOK_URL\" ] && [ -n \"$ASR_PM_WEBHOOK_SECRET\" ]; then curl -s -m 10 -X POST \"$ASR_PM_WEBHOOK_URL\" -H \"Authorization: Bearer $ASR_PM_WEBHOOK_SECRET\" -H 'Content-Type: application/json' --data-binary @- >/dev/null 2>&1; fi; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

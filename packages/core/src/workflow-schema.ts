@@ -1,6 +1,15 @@
 import { WEEKDAYS, type Weekday } from "./availability";
 import { emailDesignSchema } from "./email-design";
 import { DATE_FORMATS, FORMATTER_ACTIONS, type FormatterAction } from "./formatter";
+
+/** Who "Notify team" can tell (any mix). */
+export const NOTIFY_RECIPIENTS = ["admins", "host", "owner", "members", "emails"] as const;
+export type NotifyRecipient = (typeof NOTIFY_RECIPIENTS)[number];
+/** The step's recipients: the new list (empty while nobody is ticked), else the older single choice. */
+export function notifyRecipients(s: { to: "admins" | "emails"; recipients?: NotifyRecipient[] }): NotifyRecipient[] {
+  return s.recipients ? [...new Set(s.recipients)] : [s.to];
+}
+
 export { DATE_FORMATS, FORMATTER_ACTIONS, type DateFormat, type FormatterAction } from "./formatter";
 import { CUSTOM_EVENT_NAME, defaultActionSource, isValidMetaEventName, META_ACTION_SOURCES, META_IDENTITY_KEYS, type MetaActionSource, type MetaIdentityKey } from "./meta-event-schema";
 import { z } from "zod";
@@ -708,12 +717,21 @@ const simpleSteps = [
   }),
   /** Adds a note to the contact (merge fields work). */
   z.object({ id, type: z.literal("add_note"), body: z.string().trim().min(1, "Write the note").max(5000) }),
-  /** Emails the account's admins (or listed addresses) with merge fields, e.g. "New hot lead". */
+  /**
+   * Tells the team (docs/AUTOMATIONS.md "Notify team"), e.g. "New hot lead". `recipients` is any mix of the account's
+   * admins, the appointment's host, the contact's owner, chosen team members (`userIds`) and typed `emails`; older steps
+   * only have `to` (admins or emails), which still works. Each person gets one message.
+   */
   z.object({
     id,
     type: z.literal("notify_team"),
     to: z.enum(["admins", "emails"]).default("admins"),
+    recipients: z.array(z.enum(NOTIFY_RECIPIENTS)).max(NOTIFY_RECIPIENTS.length).optional(),
+    userIds: z.array(z.string().uuid()).max(20).default([]),
     emails: z.string().trim().max(1000).default(""),
+    channel: z.enum(["email", "whatsapp", "both"]).default("email"),
+    /** Adds the contact's name, email and phone, their latest form answers and the appointment (when there is one). */
+    includeLead: z.boolean().default(false),
     subject: z.string().trim().min(1, "Add a subject").max(200),
     body: z.string().trim().min(1, "Write the message").max(5000),
   }),
@@ -1038,7 +1056,7 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
     case "manual_action":
       return { id: stepId, type, kind: "call", title: "Call {{contact.first_name | the lead}}", instructions: "", assignTo: "owner", userId: "" };
     case "notify_team":
-      return { id: stepId, type, to: "admins", emails: "", subject: "New lead: {{contact.name}}", body: "{{contact.name}} ({{contact.phone}}, {{contact.email}}) just took a step in your funnel." };
+      return { id: stepId, type, to: "admins", recipients: ["admins"], userIds: [], emails: "", channel: "email", includeLead: false, subject: "New lead: {{contact.name}}", body: "{{contact.name}} ({{contact.phone}}, {{contact.email}}) just took a step in your funnel." };
     case "grant_course":
       return { id: stepId, type, courseId: "" };
     case "grant_community":

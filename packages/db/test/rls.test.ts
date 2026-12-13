@@ -6719,3 +6719,16 @@ describe("deleting messages and conversations (app.delete_conversation_message, 
     expect((await t.admin.select().from(conversations).where(eq(conversations.id, convId))).length).toBe(1);
   });
 });
+
+describe("notify team step (app.workflow_notify_people, app.workflow_notify_context)", () => {
+  it("only the automations runner (app_service) finds the people to tell and the appointment / form behind a run", async () => {
+    for (const fn of ["app.workflow_notify_people(uuid, text[], uuid[])", "app.workflow_notify_context(uuid)"]) {
+      for (const role of ["anon", "authenticated", "public"]) {
+        const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect(r[0]!.ok).toBe(false);
+      }
+      const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
+      expect(s[0]!.ok).toBe(true);
+    }
+  });
+});
