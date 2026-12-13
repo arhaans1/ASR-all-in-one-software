@@ -4,6 +4,7 @@ import {
   chatEmbedCode,
   contactFilterSchema,
   createSmartList,
+  createTag,
   createTriggerLink,
   deleteTag,
   findDuplicateGroups,
@@ -168,6 +169,26 @@ export function listTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "create_tag",
+    "Add a tag to the account's tag list before any contact has it (needs \"Edit contacts\"), so it can be picked in automations, forms and smart lists. If the tag already exists (any case) nothing changes and created is false. Use tag_contacts to put it on contacts.",
+    { ...subArg, name: z.string().min(1).max(50) },
+    async ({ sub_account_id, name }) => {
+      const a = await contactsAccount(sub_account_id);
+      return ctx.as((tx) => createTag(tx, { ...a.scope, userId: ctx.userId }, name));
+    },
+  );
+
+  tool(
+    "update_tag",
+    "Rename a tag everywhere (admins only): the same as rename_tag, with the tag and its new name. Renaming into a tag that exists merges the two. Returns how many contacts and other items changed.",
+    { ...subArg, tag: z.string().min(1).max(50), name: z.string().min(1).max(50) },
+    async ({ sub_account_id, tag, name }) => {
+      const a = await tagAdmin(sub_account_id);
+      return ctx.as((tx) => renameTag(tx, a.scope.subAccountId, tag, name));
+    },
+  );
+
+  tool(
     "rename_tag",
     "Rename a tag on every contact and wherever it's used (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars), admins only. Renaming into a tag that exists merges the two. \"Tag added\" automations don't start for it. Returns how many contacts and other items changed.",
     { ...subArg, from: z.string().min(1).max(50), to: z.string().min(1).max(50) },
@@ -179,7 +200,7 @@ export function listTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "delete_tag",
-    "Take a tag off every contact (admins). What else uses it (get_tag_uses) stays as it is, and \"Tag removed\" automations don't start. Ask the user first.",
+    "Delete a tag: take it off every contact and out of the tag list (admins). What else uses it (get_tag_uses) stays as it is, and \"Tag removed\" automations don't start. Ask the user first.",
     { ...subArg, tag: z.string().min(1).max(50) },
     async ({ sub_account_id, tag }) => {
       const a = await tagAdmin(sub_account_id);

@@ -21,8 +21,9 @@ Your personal settings (your name, calendar, email signature, password and two-s
 
 1. Change the **Name** (2 to 100 characters).
 2. Change the **Time zone**: start typing and pick one from the list, for example `Asia/Kolkata`.
-3. Agency staff who can create client accounts also see **Kind**: **Client business** or **Our own workspace** (the agency's internal account).
-4. Click **Save**. You see "Saved."
+3. Fill in the **Business phone** and **Business address** (optional). They fill the merge fields `{{location.phone}}` and `{{location.address}}` in messages, emails, automations, documents and published pages. Leave a box empty to clear it.
+4. Agency staff who can create client accounts also see **Kind**: **Client business** or **Our own workspace** (the agency's internal account).
+5. Click **Save**. You see "Saved."
 
 The time zone is used in many places: calendars, reports and scheduled sends, Dashboard times, task due times, `{{right_now.*}}` merge fields (today's date and so on), the Activity log, and dates in exports.
 
@@ -102,6 +103,7 @@ What happens: "Nobody can open it, its pages, forms and booking links stop worki
 - `set_email_logo`: set or remove the logo on emails (`variant` `light`, the default) or the dark-mode logo (`variant` `dark`), from an https image link (`upload_media` gives one); `null` removes it. Needs permission to change the account's settings.
 - `update_brand_kit`: change the brand kit, including `business_name`, `privacy_url` and `terms_url`. Only the fields given change. Needs permission to change the account's settings.
 - `update_client_account`: rename the account or change its time zone (or, for agency staff, its kind).
+- `update_business_details`: set the business phone and address (`{{location.phone}}`, `{{location.address}}`); an empty value clears one. `get_workspace` shows them. Needs permission to change the account's settings.
 - `delete_client_account`: delete (archive) the account, restorable for 7 days (agency staff only).
 - `get_tax_profile` and `update_tax_profile`: read or change the GST tab (GSTIN, legal name, address, HSN/SAC, GST rate,
   invoice prefix and whether buyers get their invoices by email). Only the fields given change.

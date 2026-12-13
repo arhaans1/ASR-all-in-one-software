@@ -3977,6 +3977,104 @@
       "when": 1797171805805,
       "tag": "0946_portal_settings_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 568,
+      "version": "7",
+      "when": 1797171869274,
+      "tag": "0947_module_thumbnails",
+      "breakpoints": true
+    },
+    {
+      "idx": 569,
+      "version": "7",
+      "when": 1797171869275,
+      "tag": "0948_module_thumbnails_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 570,
+      "version": "7",
+      "when": 1797176094167,
+      "tag": "0971_crm_history_business",
+      "breakpoints": true
+    },
+    {
+      "idx": 571,
+      "version": "7",
+      "when": 1797176094168,
+      "tag": "0972_crm_history_business_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 572,
+      "version": "7",
+      "when": 1797177390492,
+      "tag": "0970_ai_build",
+      "breakpoints": true
+    },
+    {
+      "idx": 573,
+      "version": "7",
+      "when": 1797177405378,
+      "tag": "0971_ai_build_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 574,
+      "version": "7",
+      "when": 1797177419800,
+      "tag": "0972_contact_links_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 575,
+      "version": "7",
+      "when": 1797178789108,
+      "tag": "0973_appointment_cancel_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 576,
+      "version": "7",
+      "when": 1797178796632,
+      "tag": "0974_appointment_cancel_reason_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 577,
+      "version": "7",
+      "when": 1797178796732,
+      "tag": "0952_default_websites",
+      "breakpoints": true
+    },
+    {
+      "idx": 578,
+      "version": "7",
+      "when": 1797181649760,
+      "tag": "0975_saved_section_templates",
+      "breakpoints": true
+    },
+    {
+      "idx": 579,
+      "version": "7",
+      "when": 1797183007514,
+      "tag": "0976_booking_change_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 580,
+      "version": "7",
+      "when": 1797184769753,
+      "tag": "0973_contact_tags",
+      "breakpoints": true
+    },
+    {
+      "idx": 581,
+      "version": "7",
+      "when": 1797184769754,
+      "tag": "0974_contact_tags_fns",
+      "breakpoints": true
     }
   ]
 }

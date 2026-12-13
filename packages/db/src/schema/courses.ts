@@ -62,6 +62,8 @@ export const courseModules = pgTable(
     dripDays: integer("drip_days").notNull().default(0),
     /** Opens on this date instead (midnight in the account's time zone), whenever the student enrolled. */
     dripOn: date("drip_on"),
+    /** Optional image shown as the module's header in the portal (docs/COURSES.md "Module images"); 1280×720. */
+    thumbnailUrl: text("thumbnail_url"),
     ...timestamps,
   },
   (t) => [
@@ -69,6 +71,7 @@ export const courseModules = pgTable(
     foreignKey({ name: "course_modules_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
     unique("course_modules_id_course_key").on(t.id, t.courseId),
     check("course_modules_drip_check", sql`${t.dripDays} between 0 and 3650`),
+    check("course_modules_thumbnail_check", sql`${t.thumbnailUrl} is null or (${t.thumbnailUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.thumbnailUrl}) <= 1000)`),
     index("course_modules_course_idx").on(t.courseId, t.position),
   ],
 );

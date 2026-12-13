@@ -11,7 +11,7 @@ import { sendPlatformEmail } from "./platform-email";
 import { fillDesign, isHtmlDesign, renderEmailText } from "./email-design";
 import { cleanDesign, designBody } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { accountTimeZones } from "./custom-values";
+import { accountMergeDetails, locationMergeFields, type AccountMergeDetails } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { newInboundKey } from "./inbound-webhook";
 import { planOf, queueLimit } from "./plans";
@@ -400,6 +400,9 @@ type Claimed = {
   plan: string;
   contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; tags: string[]; custom_fields: Record<string, unknown>; unsubscribed?: boolean; dnd?: string[] };
   location_name: string;
+  /** Business phone and address (app.account_merge_details), added before running. */
+  location_phone?: string | null;
+  location_address?: string | null;
   custom_values: Record<string, string>;
 };
 
@@ -508,12 +511,12 @@ function mergeContext(e: Claimed, timeZone?: string): MergeContext {
   return {
     contact: { id: e.contact_id, first_name: c.first_name ?? "", last_name: c.last_name ?? "", name, email: c.email ?? "", phone: c.phone ?? "", company_name: c.company_name ?? "", ...Object.fromEntries(Object.entries(c.custom_fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v ?? "")])) },
     custom_values: e.custom_values ?? {},
-    location: { name: e.location_name },
+    location: locationMergeFields(e.location_name, e.location_phone, e.location_address),
     timeZone,
   };
 }
 
-type AppointmentRow = { starts_at: string; timezone: string | null; calendar: string | null; location: string | null; meeting_url: string | null; host_name: string | null };
+type AppointmentRow = { starts_at: string; timezone: string | null; calendar: string | null; location: string | null; meeting_url: string | null; host_name: string | null; cancel_reason?: string | null };
 
 /** {{appointment.start_time}} ("Mon, 7 Dec 2026, 10:30 am (Asia/Kolkata)"), meeting_location (the online link, else the calendar's location), … */
 export function appointmentMergeFields(a: AppointmentRow | null): Record<string, string> {
@@ -525,6 +528,7 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
     meeting_link: a.meeting_url ?? "",
     calendar_name: a.calendar ?? "",
     host_name: a.host_name ?? "",
+    cancel_reason: a.cancel_reason ?? "",
   };
 }
 
@@ -1618,7 +1622,9 @@ export async function runDueWorkflows(run: Runner, deps: RunDeps = {}, limit = 5
       : [],
   );
   const results = { claimed: due.length, completed: 0, waiting: 0, failed: 0 };
-  const zones = await accountTimeZones(run, due.map((e) => e.sub_account_id)).catch(() => new Map<string, string>());
+  const accounts = await accountMergeDetails(run, due.map((e) => e.sub_account_id)).catch(() => new Map<string, AccountMergeDetails>());
+  const zones = new Map([...accounts].map(([id, a]) => [id, a.timezone]));
+  for (const e of due) Object.assign(e, { location_phone: accounts.get(e.sub_account_id)?.phone, location_address: accounts.get(e.sub_account_id)?.address });
   for (const e of due) {
     const r = await runEnrollment(run, e, deps, zones.get(e.sub_account_id), testIds.has(e.id)).catch((error) => {
       console.error("workflow run crashed", error);
