@@ -4236,6 +4236,13 @@
       "when": 1797199020000,
       "tag": "1003_community_invites_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 607,
+      "version": "7",
+      "when": 1797199100000,
+      "tag": "1004_member_invite",
+      "breakpoints": true
     }
   ]
 }

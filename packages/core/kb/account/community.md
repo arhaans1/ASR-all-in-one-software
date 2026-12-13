@@ -94,7 +94,7 @@ Share a link that lets people straight into the main community or a group, even 
 - **Works until**: the last day it works,
 - **Most joins**: it stops after that many people.
 
-Copy the link and share it anywhere. Someone who isn't a member yet enters their name and email and gets a sign-in link by email that opens the space. A member who is signed in clicks **Join**. Each link shows how many people joined by it. **Turn off** pauses a link (people who joined stay), and **Delete** removes it for good.
+Copy the link, or download its QR code, and share it anywhere. Someone who isn't a member yet enters their name and email and gets a sign-in link by email that opens the space. A member who is signed in clicks **Join**. Each link shows how many people joined by it and the latest few names, and the **Members** tab shows which link each person joined by (for example "invite: Launch webinar"). **Turn off** pauses a link (people who joined stay), and **Delete** removes it for good.
 
 People your team removed from the space or blocked can't join with a link. A course's group has no invite links, because it comes with its course. Only admins can make and change invite links.
 

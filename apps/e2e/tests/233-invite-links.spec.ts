@@ -3,7 +3,7 @@ import { db, eventually, newWorkspace, sentTo, unique } from "./helpers";
 
 // Invite links (docs/COURSES.md "Invite links"): the team makes a link to a group whose joining is closed; a signed-out
 // visitor opens it, joins with name and email, and the sign-in link they get by email opens the group. The link counts
-// the join; once turned off it says it no longer works.
+// the join and shows who joined by it (so does the Members tab); once turned off it says it no longer works.
 test("invite links: a signed-out visitor joins a closed group by link", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "InviteLinks");
 
@@ -57,6 +57,10 @@ test("invite links: a signed-out visitor joins a closed group by link", async ({
   // The team sees the join, and turning the link off stops it.
   await page.reload();
   await expect(card).toContainText("1 of 10 used");
+  await expect(card).toContainText("Latest: Ravi");
+  await page.goto(`/s/${subAccountId}/learning/community/${groupId}?tab=members`);
+  await expect(page.getByText(`${email} · invite: Launch webinar`)).toBeVisible();
+  await page.goto(`/s/${subAccountId}/learning/community/${groupId}?tab=settings`);
   await card.getByRole("button", { name: "Turn off" }).click();
   await expect(card.getByRole("button", { name: "Turn on" })).toBeVisible();
   const other = await (await browser.newContext()).newPage();
