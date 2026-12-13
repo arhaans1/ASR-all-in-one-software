@@ -29,6 +29,7 @@ import {
   registerLibraryDocument,
   renameLibraryFile,
   saveLibraryTemplate,
+  searchLibraryFiles,
   sniffLibraryDocument,
   startAgencyDelivery,
   templateKey,
@@ -249,6 +250,27 @@ describe("Library: folders and files", () => {
     await as((tx) => renameLibraryFile(tx, sub, id, " Guide v2 "));
     expect(await as((tx) => listLibraryFiles(tx, sub, { folderId: strategy.id }))).toEqual([expect.objectContaining({ id, name: "Guide v2" })]);
     await expect(as((tx) => moveLibraryFiles(tx, sub, [crypto.randomUUID()], null))).rejects.toThrow("couldn't be moved");
+  });
+
+  it("search finds files in every folder by the words of their name (dashes count as spaces), their tags and their type", async () => {
+    const e2e = await as((tx) => createLibraryFolder(tx, scope(), { parentId: null, name: "E2E search" }));
+    const inner = await as((tx) => createLibraryFolder(tx, scope(), { parentId: e2e.id, name: "Banners" }));
+    await t.admin.execute(sql`
+      insert into media_assets (agency_id, sub_account_id, folder, folder_id, bucket, name, path, mime, size_bytes, created_by, tags)
+      values
+        (${agencyId}, ${sub}, 'other', ${e2e.id}, 'media', 'sample-lesson-video.mp4', ${sub} || '/other/a.mp4', 'video/mp4', 100, ${owner}, '{}'),
+        (${agencyId}, ${sub}, 'other', ${inner.id}, 'media', 'course-banner-1600x900.png', ${sub} || '/other/b.png', 'image/png', 100, ${owner}, '{headline}'),
+        (${agencyId}, ${sub}, 'other', null, 'media', 'Unfiled_Banner_v2.png', ${sub} || '/other/c.png', 'image/png', 100, ${owner}, '{}')`);
+    const names = async (q: string) => (await as((tx) => searchLibraryFiles(tx, sub, q))).map((f) => f.name).sort();
+    expect(await names("lesson video")).toEqual(["sample-lesson-video.mp4"]);
+    expect(await names("banner")).toEqual(["Unfiled_Banner_v2.png", "course-banner-1600x900.png"]);
+    expect(await names("course banner")).toEqual(["course-banner-1600x900.png"]);
+    expect(await names("headline")).toEqual(["course-banner-1600x900.png"]);
+    expect(await names("video")).toEqual(["sample-lesson-video.mp4"]);
+    expect(await names("1600x900.png")).toEqual(["course-banner-1600x900.png"]);
+    expect(await names("banner video")).toEqual([]);
+    expect(await names("100%")).toEqual([]);
+    expect(await names("  ")).toEqual([]);
   });
 
   it("pages a folder's files newest first, with no file skipped or repeated when several share the same moment", async () => {
