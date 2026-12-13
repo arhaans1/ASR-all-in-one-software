@@ -2890,10 +2890,10 @@ describe("built-in email (SES)", () => {
 
   it("app domains: the sign-in page and email hook only see active ones of live agencies", async () => {
     const { agencies } = await import("../src/schema");
-    const [a] = await t.admin.insert(agencies).values({ name: "Dom Co", slug: "dom-co", branding: { appDomain: "app.dom-co.example", appDomainStatus: "pending" } }).returning({ id: agencies.id });
+    const [a] = await t.admin.insert(agencies).values({ name: "Dom Co", slug: "dom-co", branding: { appDomain: "app.dom-co.example", appDomainStatus: "pending" } as { appDomain: string } }).returning({ id: agencies.id });
     const look = () => withAnon(t.admin, (tx) => tx.execute<{ agency_id: string }>(sql`select * from app.resolve_app_domain('APP.dom-co.example')`));
     expect(await look()).toEqual([]);
-    await t.admin.update(agencies).set({ branding: { appDomain: "app.dom-co.example", appDomainStatus: "active" } }).where(eq(agencies.id, a!.id));
+    await t.admin.update(agencies).set({ branding: { appDomain: "app.dom-co.example", appDomainStatus: "active" } as { appDomain: string } }).where(eq(agencies.id, a!.id));
     expect(await look()).toMatchObject([{ agency_id: a!.id }]);
     await t.admin.update(agencies).set({ deletedAt: new Date() }).where(eq(agencies.id, a!.id));
     expect(await look()).toEqual([]);
