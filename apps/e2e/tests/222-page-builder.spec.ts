@@ -228,4 +228,33 @@ test("page builder: a message pop-up opened by a button", async ({ page }) => {
     const btn = c.root && find(c.root, (n) => n.type === "button");
     return !!c.popups?.length && btn?.props.href === `#popup:${c.popups[0]!.id}`;
   }, "the pop-up saved and the button opens it");
+
+  // A second button gets a new form pop-up made in place (Create new form): the server points that button at it and
+  // leaves the first one on the message pop-up.
+  await page.locator('[data-element="button"]').click();
+  await expect(canvas.locator('[data-node-type="button"]')).toHaveCount(2);
+  const first = find((await storedRoot(pageId)).root!, (n) => n.type === "button")!.id;
+  const second = canvas.locator(`[data-node-type="button"]:not([data-node-id="${first}"])`);
+  const secondId = await second.getAttribute("data-node-id");
+  await second.click();
+  await page.getByRole("tab", { name: "content" }).click();
+  await page.locator('[id^="click-"][id$="-href"]').selectOption("popup");
+  await page.getByRole("button", { name: "Create new form" }).click();
+  const drawer = page.getByRole("dialog", { name: "New pop-up form" });
+  await drawer.getByLabel("Form name").fill("Builder pop-up");
+  await drawer.getByRole("button", { name: "Save form" }).click();
+  await expect(drawer).toBeHidden({ timeout: 20_000 });
+  const form = await eventually(async () => (await db`select id from forms where sub_account_id = ${subAccountId} and name = 'Builder pop-up'`)[0], "the form");
+  await eventually(async () => {
+    const [row] = await db<{ content: { popups?: { id: string; formId?: string }[]; root?: Node[] } }[]>`select content from pages where id = ${pageId}`;
+    const c = row!.content;
+    const formPopup = c.popups?.find((p) => p.formId === form.id);
+    const message = c.popups?.find((p) => !p.formId);
+    const b1 = c.root && find(c.root, (n) => n.id === first);
+    const b2 = c.root && find(c.root, (n) => n.id === secondId);
+    return !!formPopup && !!message && b1?.props.href === `#popup:${message.id}` && b2?.props.href === `#popup:${formPopup.id}`;
+  }, "the new form pop-up saved and the second button opens it");
+  // The builder reloads with it: two pop-up cards.
+  await page.getByRole("button", { name: "Pop-ups" }).click();
+  await expect(page.locator("[data-popup-card]")).toHaveCount(2);
 });
