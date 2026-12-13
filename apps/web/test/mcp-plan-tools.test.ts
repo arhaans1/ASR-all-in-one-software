@@ -47,6 +47,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     }),
     resolveOnboarding: async (_tx: unknown, id: string) => void calls.push({ name: "resolveOnboarding", args: [id] }),
     resolveUpgradeRequest: async (_tx: unknown, id: string) => void calls.push({ name: "resolveUpgradeRequest", args: [id] }),
+    listAgencySuperadminKeys: async () => [{ key: "funnels.custom_code", enabled: false }],
+    setAgencySuperadminKey: async (_tx: unknown, ...a: unknown[]) => void calls.push({ name: "setAgencySuperadminKey", args: a }),
     requestUpgrade: async (_tx: unknown, ...a: unknown[]) => (calls.push({ name: "requestUpgrade", args: a }), REQ),
   };
 });
@@ -133,5 +135,16 @@ describe("MCP client plans", () => {
     expect(await t("request_upgrade")({ sub_account_id: SUB, feature: "social" })).toEqual({ requestId: REQ, feature: "social" });
     expect(calls.find((c) => c.name === "requestUpgrade")!.args).toEqual([SUB, "social"]);
     await expect(t("request_upgrade")({ sub_account_id: SUB, feature: "courses" })).rejects.toThrow(/already included/);
+  });
+
+  it("shows an agency's super-admin-only permissions with labels, and only the owner switches them", async () => {
+    const t = setup();
+    expect(await t("list_agency_superadmin_keys")({ agency_id: AG })).toEqual({ keys: [{ key: "funnels.custom_code", enabled: false, label: "Custom JS/CSS on pages" }] });
+    await expect(t("list_agency_superadmin_keys")({ agency_id: OTHER })).rejects.toThrow();
+    await expect(t("set_agency_superadmin_key")({ agency_id: AG, key: "funnels.custom_code", on: true })).rejects.toThrow(/platform owner/);
+    owner = true;
+    await t("set_agency_superadmin_key")({ agency_id: OTHER, key: "funnels.custom_code", on: true });
+    expect(calls.find((c) => c.name === "setAgencySuperadminKey")!.args).toEqual([OTHER, "funnels.custom_code", true]);
+    owner = false;
   });
 });
