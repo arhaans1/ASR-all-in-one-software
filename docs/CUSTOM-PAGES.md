@@ -178,7 +178,8 @@ in). The visitor goes to the matching outcome's page (docs/FORMS.md "Scored surv
 
 `get_custom_page_guide` gives an outside AI the rules (all of this file, short); `save_custom_page` saves a whole page
 (new, or `page_id`), syncs its forms, can add it to a funnel (`funnel_id`, `position`) and publish it, and returns the
-forms, a preview link and the live address (docs/MCP-TOOLS.md "Custom pages").
+forms, a preview link and the live address (docs/MCP-TOOLS.md "Custom pages"). To change part of a page later,
+`get_page_html` (with `search`) and `edit_page_html` (exact find / replace) change only that part.
 
 ### Editing in the preview
 

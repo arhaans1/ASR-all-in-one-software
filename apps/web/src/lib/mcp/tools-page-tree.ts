@@ -1,5 +1,5 @@
 import "server-only";
-import { changePageTree, getPageTree, listSectionTemplates, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
+import { changePageTree, deleteSectionTemplate, getPageTree, listSectionTemplates, renameSectionTemplate, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
 import { CATALOG_CATEGORIES, ELEMENT_CATALOG, NODE_TYPE_LABELS, nodeLabel } from "@asr/core/page-tree/catalog";
 import { NATIVE_PROPS, nodeStyleSchema } from "@asr/core/page-tree/native";
 import {
@@ -178,7 +178,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_section_templates",
-    "The account's saved sections (docs/FUNNELS.md \"Saved sections\"): parts of pages (sections, rows, columns, elements or ready-made blocks) saved under a name to copy onto pages with insert_node template_id. Copies are the page's own; to change a part on many pages at once use global sections (list_global_sections). Rename or delete one with rename_global_section / delete_global_section.",
+    "The account's saved sections (docs/FUNNELS.md \"Saved sections\"): parts of pages (sections, rows, columns, elements or ready-made blocks) saved under a name to copy onto pages with insert_node template_id. Copies are the page's own; to change a part on many pages at once use global sections (list_global_sections). Rename or delete one with rename_section_template / delete_section_template.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const sub = await writable(sub_account_id);
@@ -204,6 +204,31 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       });
       return { ok: true, templateId: saved.id, name: saved.name, type: saved.type };
     },
+  );
+
+  tool(
+    "rename_section_template",
+    "Rename a saved section (list_section_templates).",
+    { ...subArg, template_id: z.uuid(), name: z.string().trim().min(1).max(80) },
+    async ({ sub_account_id, template_id, name }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      await ctx.as((tx) => renameSectionTemplate(tx, a.scope.subAccountId, template_id, name));
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "delete_section_template",
+    "Delete a saved section (list_section_templates). Pages it was added to keep their copies (they were never linked). Only when the user asks.",
+    { ...subArg, template_id: z.uuid() },
+    async ({ sub_account_id, template_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      await ctx.as((tx) => deleteSectionTemplate(tx, a.scope.subAccountId, template_id));
+      return { ok: true };
+    },
+    { destructive: true },
   );
 
   tool(

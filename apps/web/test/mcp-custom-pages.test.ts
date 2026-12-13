@@ -6,14 +6,15 @@ vi.mock("server-only", () => ({}));
 process.env.APP_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
 vi.mock("@/lib/public-cache", () => ({ purgeAccountPages: () => void calls.push("purge") }));
 const calls: string[] = [];
+let savedHtml = "";
 const FORMS = [{ formId: "f1", name: "Quiz", created: true, updated: false, fields: [], warnings: [] }];
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
-  const page = (id: string, html = true) => ({ id, title: "Quiz", slug: "quiz", publishedAt: calls.includes(`publish:${id}`) ? new Date() : null, content: html ? { html: "<p>x</p>", sections: [] } : { sections: [] } });
+  const page = (id: string, html = true) => ({ id, title: "Quiz", slug: "quiz", publishedAt: calls.includes(`publish:${id}`) ? new Date() : null, content: html ? { html: '<main><h1>Free class</h1><p>Join us</p><p>Join us</p></main>', sections: [] } : { sections: [] } });
   return {
     ...real,
     getPage: async (_tx: unknown, _s: string, id: string) => (id === "missing" ? null : page(id, id !== SECTIONS)),
-    saveHtmlPage: async (_tx: unknown, _s: string, id: string) => (calls.push(`save:${id}`), { html: "<p>x</p>", forms: FORMS }),
+    saveHtmlPage: async (_tx: unknown, _s: string, id: string, html: string) => (calls.push(`save:${id}`), (savedHtml = html), { html, forms: FORMS }),
     createHtmlPage: async (_tx: unknown, _scope: unknown, input: { title: string; slug?: string }) => (calls.push(`create:${input.title}:${input.slug ?? ""}`), { id: NEW, slug: "quiz", html: "<p>x</p>", forms: FORMS }),
     getFunnel: async () => ({ steps: [{ id: "s1" }, { id: "s2" }] }),
     addFunnelStep: async (_tx: unknown, _scope: unknown, funnelId: string, input: { pageId: string; name: string; afterStepId: string | null }) => (calls.push(`step:${funnelId}:${input.pageId}:${input.name}:${input.afterStepId}`), { id: "s3", pageId: input.pageId }),
@@ -45,7 +46,7 @@ function setup(level = "admin") {
 }
 
 describe("MCP custom pages", () => {
-  beforeEach(() => void (calls.length = 0));
+  beforeEach(() => void ((calls.length = 0), (savedHtml = "")));
 
   it("creates a page as a funnel step, publishes it and returns its forms and links", async () => {
     const out = (await setup().get("save_custom_page")!({ sub_account_id: SUB, title: "Quiz", html: "<p>x</p>", funnel_id: FUNNEL, step_name: "Assessment", position: 1, publish: true })) as Record<string, unknown>;
@@ -66,6 +67,27 @@ describe("MCP custom pages", () => {
     await expect(run({ page_id: PAGE, title: "x", html: "<p>x</p>" })).rejects.toThrow(/only the HTML/);
     await expect(run({ title: "x", funnel_id: FUNNEL, html: "<p>x</p>" })).rejects.toThrow(/Only admins/);
     await expect(run({ page_id: SECTIONS, html: "<p>x</p>" })).rejects.toThrow(/built from sections/);
+    expect(calls).toEqual([]);
+  });
+
+  it("reads a custom page's HTML whole or around a search, and edits only what's asked", async () => {
+    const tools = setup("user");
+    const whole = (await tools.get("get_page_html")!({ sub_account_id: SUB, page_id: PAGE })) as Record<string, unknown>;
+    expect(whole).toMatchObject({ id: PAGE, html: expect.stringContaining("<h1>Free class</h1>"), outline: expect.any(Array) });
+    const found = (await tools.get("get_page_html")!({ sub_account_id: SUB, page_id: PAGE, search: "free CLASS" })) as { matches: { snippet: string }[] };
+    expect(found.matches).toHaveLength(1);
+    expect(found).not.toHaveProperty("html");
+
+    const out = await tools.get("edit_page_html")!({ sub_account_id: SUB, page_id: PAGE, edits: [{ find: "Free class", replace: "Free masterclass" }, { find: "Join us", replace: "Save my seat", all: true }] });
+    expect(out).toMatchObject({ ok: true, page_id: PAGE, replaced: 3, forms: FORMS });
+    expect(savedHtml).toBe("<main><h1>Free masterclass</h1><p>Save my seat</p><p>Save my seat</p></main>");
+
+    // All or none: an ambiguous or missing find saves nothing.
+    calls.length = 0;
+    await expect(tools.get("edit_page_html")!({ sub_account_id: SUB, page_id: PAGE, edits: [{ find: "Free class", replace: "x" }, { find: "Join us", replace: "y" }] })).rejects.toThrow();
+    await expect(tools.get("edit_page_html")!({ sub_account_id: SUB, page_id: PAGE, edits: [{ find: "Nowhere", replace: "y" }] })).rejects.toThrow();
+    await expect(tools.get("edit_page_html")!({ sub_account_id: SUB, page_id: SECTIONS, edits: [{ find: "a", replace: "b" }] })).rejects.toThrow(/built from sections/);
+    await expect(tools.get("get_page_html")!({ sub_account_id: SUB, page_id: "missing" })).rejects.toThrow(/No page/);
     expect(calls).toEqual([]);
   });
 

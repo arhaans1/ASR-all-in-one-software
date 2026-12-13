@@ -12,6 +12,8 @@ const SECTIONS: Record<CustomPageTopic, string> = {
 - One complete HTML document (<!doctype html> … </html>), inline <style> and <script>, mobile first. Images: https links
   (upload_media / pick_library_media give you some). No build step, no frameworks that need one.
 - Save it with save_custom_page (or create_website_page / update_website_page). It's a draft until published.
+- To change part of an existing page, use edit_page_html with small exact find / replace edits (get_page_html with
+  search finds the exact current text) instead of sending the whole page again.
 - Scripts run sandboxed on the app's own address (no cookies, no top-window access); on the account's own domain the
   page is served as written.
 - Don't add the Meta Pixel or other tracking base code: the account's tracking settings add it (set_tracking).

@@ -135,14 +135,14 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
         ...(made.note ? { note: made.note } : {}),
         input_names: formInputNames(made.form.fields).map((f) => ({ id: f.id, kind: f.kind, label: f.label, input_name: f.inputName })),
         form_url: `${ctx.origin}/s/${a.scope.subAccountId}/forms/${made.form.id}`,
-        ...(placed ? { placed: { mode: placed.mode, section_id: placed.sectionId, popup: placed.popup ? { id: placed.popup.id, href: placed.popup.href } : null, buttons: placed.buttons, skipped_buttons: placed.skippedButtons, changed: placed.changed, changes: placed.changes }, editor_url: editor(a.scope.subAccountId, placed.pageId) } : {}),
+        ...(placed ? { placed: { mode: placed.mode, section_id: placed.sectionId, popup: placed.popup ? { id: placed.popup.id, href: placed.popup.href } : null, buttons: placed.buttons, skipped_buttons: placed.skippedButtons, changed: placed.changed, updated: placed.updated, changes: placed.changes }, editor_url: editor(a.scope.subAccountId, placed.pageId) } : {}),
       };
     },
   );
 
   tool(
     "embed_form",
-    'Put an existing form on a section page (the draft; publish_page makes it live): mode inline (a form section; section_id to fill an existing one, else a new one at placement), popup (a pop-up), or cta (a pop-up the page\'s buttons open: buttons "all" or [{section_id, path}] where path is ctaHref, secondaryCtaHref or plans.<n>.ctaHref; on a page tree the node id of a button element with path href). A page can have up to 10 pop-ups: the first is opened by "#popup" links, the others by "#popup:<id>". Idempotent: a form already on the page that way is updated, not added again; changed is "created" or "updated" and changes lists what was done in words. With buttons "all", buttons that already go somewhere else are left alone (skippedButtons). On a funnel page the form then sends people to the next step unless it has its own redirect.',
+    'Put an existing form on a section page (the draft; publish_page makes it live): mode inline (a form section; section_id to fill an existing one, else a new one at placement), popup (a pop-up), or cta (a pop-up the page\'s buttons open: buttons "all" or [{section_id, path}] where path is ctaHref, secondaryCtaHref or plans.<n>.ctaHref; on a page tree the node id of a button element with path href). A page can have up to 10 pop-ups: the first is opened by "#popup" links, the others by "#popup:<id>". Idempotent: a form already on the page that way is updated, not added again; changed is "created" or "updated", updated is true when it was already there, and changes lists what was done in words. With buttons "all", buttons that already go somewhere else are left alone (skippedButtons). On a funnel page the form then sends people to the next step unless it has its own redirect.',
     {
       ...subArg,
       page_id: z.uuid(),

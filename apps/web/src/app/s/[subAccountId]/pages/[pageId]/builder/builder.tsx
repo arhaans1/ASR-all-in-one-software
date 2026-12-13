@@ -4,6 +4,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
 import { clearNodeOverride, createFromCatalog, duplicateNode, findNode, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, sectionsOf } from "@asr/core/page-tree/walk";
@@ -14,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type 
 import { toast } from "sonner";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
+import { PageEmbedsProvider, PopupsPanel, sectionHrefs } from "@/components/page-embeds";
 import { EditContext, type FieldPath } from "@/components/page/editable";
 import { PageRenderer, type PageReviews } from "@/components/page/page-renderer";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -24,7 +26,7 @@ import { createGlobalSectionAction, duplicatePageAction, newSectionAction, publi
 import { GlobalSectionsDialog } from "../global-sections";
 import { PageDetailsDialog, DeletePageDialog } from "../page-dialogs";
 import { SectionSettings } from "../section-settings";
-import { builderPagesAction, saveTemplateAction, saveTreeAction, type TemplateItem } from "./actions";
+import { builderPagesAction, deleteSavedAction, renameSavedAction, saveTemplateAction, saveTreeAction, type TemplateItem } from "./actions";
 import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
 import { DEVICE_ICONS } from "./fields";
 import { Inspector, type InspectorTab } from "./inspector";
@@ -419,6 +421,45 @@ export function PageBuilder({
       },
       null,
     );
+  const renameSaved = async (item: SavedItem, name: string) => {
+    const res = await renameSavedAction(subAccountId, item.kind, item.id, name);
+    if (!res.ok) {
+      toast.error(res.error);
+      return false;
+    }
+    if (item.kind === "global") setGlobals((list) => list.map((g) => (g.id === item.id ? { ...g, name } : g)));
+    else setTemplates((list) => list.map((t) => (t.id === item.id ? { ...t, name } : t)).sort((a, b) => a.name.localeCompare(b.name)));
+    return true;
+  };
+  const deleteSaved = async (item: SavedItem) => {
+    const res = await deleteSavedAction(subAccountId, item.kind, item.id);
+    if (!res.ok) {
+      toast.error(res.error);
+      return false;
+    }
+    if (item.kind === "template") {
+      setTemplates((list) => list.filter((t) => t.id !== item.id));
+      toast.success(`Deleted "${item.name}".`);
+      return true;
+    }
+    setGlobals((list) => list.filter((g) => g.id !== item.id));
+    // This page's copies are its own now (the server did the same to the saved draft).
+    change(
+      (r) => {
+        const next = structuredClone(r);
+        const unlink = (nodes: PageNode[]) =>
+          nodes.forEach((n) => {
+            if (n.globalId === item.id) delete n.globalId;
+            if (n.children) unlink(n.children);
+          });
+        unlink(next);
+        return next;
+      },
+      null,
+    );
+    toast.success(res.data ? `Deleted "${item.name}". ${res.data === 1 ? "The page" : `${res.data} pages`} using it keep their copy.` : `Deleted "${item.name}".`);
+    return true;
+  };
   const saveFor = (node: PageNode) => ({
     onTemplate: async (name: string) => {
       const res = await saveTemplateAction(subAccountId, name, node);
@@ -499,7 +540,14 @@ export function PageBuilder({
   const theme = content.theme;
   const setTheme = (patch: Partial<PageContent["theme"]>, key: string) => changeContent({ ...latest.current, theme: { ...latest.current.theme, ...patch } }, `theme.${key}`);
 
+  // "Create in place" (forms, calendars, order forms, pop-ups made from the editor; docs/FUNNELS.md): the server changes
+  // the saved page, so pending edits are saved first, and the page reloads afterwards.
+  const saveFirst = async () => save === "saved" || (await flush());
+  const popups = pagePopups(content);
+  const blockList = content.sections.map((s) => ({ id: s.id, type: s.type }));
+
   return (
+    <PageEmbedsProvider subAccountId={subAccountId} pageId={pageId} saveFirst={saveFirst} popups={popups} sections={blockList}>
     <div className="fixed inset-0 z-40 flex flex-col bg-canvas text-ink" data-page-builder>
       {/* Top bar */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-2">
@@ -647,6 +695,8 @@ export function PageBuilder({
                 items={savedItems}
                 onPointerDown={(item, e) => startDrag({ kind: "node", node: item.node, label: item.name }, e, false)}
                 onAdd={(item) => insertNear(item.node, { keepGlobal: item.kind === "global" })}
+                onRename={renameSaved}
+                onDelete={deleteSaved}
                 onManage={() => setManageGlobals(true)}
               />
             ) : rail === "media" ? (
@@ -664,6 +714,11 @@ export function PageBuilder({
                   insertNear(n);
                 }}
               />
+            ) : rail === "popups" ? (
+              <div className="space-y-3 p-3">
+                <p className="text-xs text-muted">Forms or messages that open over the page: from a button (its &ldquo;When clicked&rdquo;), after a few seconds, on scroll or when the visitor is about to leave.</p>
+                <PopupsPanel popups={popups} onChange={(list) => changeContent(applyPagePopups(latest.current, list) as Tree, "popups")} usedHrefs={sectionHrefs(content.sections)} />
+              </div>
             ) : rail === "theme" ? (
               <ThemePanel theme={theme} brandColors={brandColors} onTheme={setTheme} />
             ) : (
@@ -801,6 +856,7 @@ export function PageBuilder({
         }}
       />
     </div>
+    </PageEmbedsProvider>
   );
 }
 
