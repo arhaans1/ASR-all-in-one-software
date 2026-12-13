@@ -1284,7 +1284,8 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   the AI chat).
 - **Canvas:** the page drawn by `PageRenderer` inside an iframe (the app's styles mirrored into it), with node ids on
   every part. Hover outlines and tags (sections green, rows and columns blue, elements purple), and on the selected part
-  a toolbar: drag to move, select the part around it, duplicate, ask AI, delete. Text is edited in place. Drag and drop
+  a toolbar above it: drag to move, select the part around it, duplicate, ask AI, delete (a grey strip above the page,
+  in the editor only, leaves room for it, so it never covers the first headline). Text is edited in place. Drag and drop
   is the builder's own (pointer events, no library): the innermost part under the pointer that takes the item, between
   its children by their middles, else before / after it, climbing outwards; an element dropped at the top of the page
   gets a section (and a row and column), and "2 columns" dropped into a new section's empty column take its row's place.
