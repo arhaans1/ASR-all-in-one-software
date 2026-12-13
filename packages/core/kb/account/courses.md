@@ -111,6 +111,17 @@ In a lesson, click **Add assignment** and write **What should students do?** (up
 - Review answers on the **Assignments** tab (waiting answers first): **Approve**, or **Ask for changes** with feedback the student sees, then **Save review**. Students can hand in again only after you ask for changes. Approved answers are locked.
 - Students get a notification in the portal's bell when you review their answer.
 
+## Choose who gets a course
+
+On the course's **Settings** tab, **Who gets this course** shows every way members get it in one place. The line at the top sums it up, or says **Private** when only people you add, buyers through a link and automations get it.
+
+- **Everyone in a group**: pick a group under **Add to a group…** and how it gives the course: **Everyone in the group, straight away**, **Everyone in the group, days after joining** (enter the days, 1 to 365), **Everyone in the group, on a date**, **Unlocks at a level**, or **Buy now (shows the price)**. Click **Add**, or **Save** on a group already listed. Choose **Not in this group** and **Save** to stop.
+- **At a community level**: members who reach that level open the course themselves, free. Click **Save level**.
+- **Buy now**: the products that sell this course, with a link to their buy page. To sell it, create a product in **Payments** and pick the course under **Gives access to course**.
+- **Make private**: stops every group and level from giving, showing or unlocking the course. People who got it only through a group lose it; everyone else keeps it.
+
+People you add on the **Students** tab always get the course, whatever you choose here. With "days after joining" or "on a date", members see "Opens in 5 days" or "Opens on 3 Feb" on the group's page until it opens. Members who already have the course keep it if you move the opening later.
+
 ## Course settings
 
 On the **Settings** tab:
@@ -122,7 +133,6 @@ On the **Settings** tab:
 - **Complete at a share watched**: a video lesson counts as complete once a member has really watched that much of it, like **90%** (suggested). Skipping ahead doesn't count, and a required quiz or assignment still has to be passed. Off by default.
 - **Students can comment under lessons** (on by default).
 - **Certificate of completion**: **Give students a certificate when they finish every lesson**, with an optional **Signed by** line (for example "Dr. Nivetha, Founder"; without it the business name is used).
-- **Unlock at a community level**: **Off (bought or added only)**, or level 2 to 9. Members who reach that level in your community (points for posts, comments, likes and finished lessons) open the course themselves, free. It can still be sold.
 - **Bundle**: tick other courses to sell them together (below).
 - **Discussion group**: the course's group in your community. If the course has none, **Create its group**.
 - **Delete course**: removes all modules, lessons, enrolments and progress. Its discussion group stays, unlinked. This can't be undone.
@@ -146,11 +156,11 @@ A bundle sells several courses as one. Make a course (with or without its own le
 
 ### Courses in a group
 
-A group can give courses to its members. Open the group (Courses & Community → **Community** → the group) and go to **Courses in this group**, or open a course's **Settings** tab and use **Groups that give this course**. For each course pick:
+A group can give courses to its members. Open the group (Courses & Community → **Community** → the group) and go to **Courses in this group**, or open a course's **Settings** tab and use **Who gets this course**. For each course pick:
 
-- **Everyone in the group gets it**: members get the course while they're in the group. Leaving the group takes away only what the group gave; a course they bought or got another way stays.
-- **Unlocks at level N**: members get it when they reach that level in the community (2 to 9).
-- **Paid (shows the price)**: the course shows in the group with its price.
+- **Everyone in the group, straight away**, **days after joining** or **on a date**: members get the course while they're in the group (from that day). Leaving the group takes away only what the group gave; a course they bought or got another way stays.
+- **Unlocks at a level**: members get it when they reach that level in the community (2 to 9).
+- **Buy now (shows the price)**: the course shows in the group with its price.
 
 Choose the empty option and click **Save** to stop the group giving the course. Members see these on the group's page in the portal under **Courses in this group**.
 
@@ -161,7 +171,7 @@ Students get a course in any of these ways:
 - **Buying a product** that gives the course (Payments, a product's **Access**). See [Payments](/help/payments).
 - An automation's **Give course access** step. See [Automations](/help/automations).
 - **Add a student** on the course's **Students** tab: enter **Name** and **Email** and click **Give access**. The contact is created if they're new.
-- Reaching the course's community level, if **Unlock at a community level** is on.
+- Reaching the course's community level, if one is set under **Who gets this course** → **At a community level**.
 - Being in a group that gives the course (see Courses in a group).
 
 On the **Students** tab, each student shows their progress, when they joined and when they were last seen. **Remove access** closes the course for them (and its group, unless they were added to the group by hand); **Restore access** gives it back.
@@ -209,7 +219,7 @@ Open **Courses & Community → Branding** (account admins) to make the portal lo
 - **Brand colour** (buttons, tabs, badges) and **Accent colour** (progress bars): tick **Use my own colour**, otherwise your brand kit's colours are used.
 - **Theme**: Light, Dark, or **Follow the member's device**.
 - **Font**: one of ten Google Fonts, or the app's own.
-- **What you call members** (e.g. Students) and **What you call your team** (e.g. Coaches): the Members tab and the badge on your team's posts.
+- **What you call members** (e.g. Students) and **What you call your team** (e.g. Coaches): used across the portal, including the Members tab, member counts, search, chats, joining notes and the badge on your team's posts and replies. Enter them as plurals; the portal uses the singular where it means one person (a "Coach" badge, "Already a student?").
 
 Each image can be uploaded or picked from your Library. Use https image links.
 
