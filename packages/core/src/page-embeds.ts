@@ -12,6 +12,9 @@ import { addFormToFunnel, syncFunnelFormRedirects } from "./funnels";
 import { MAIN_POPUP_ID, newPopupId, pagePopups, popupHref, withPagePopups, type PagePopupEntry, type PagePopupInput } from "./page-popups";
 import { blankSection, isHtmlPage, type PageContent, type StoredSection } from "./page-schema";
 import { getPage, savePageContent } from "./pages";
+import { updateNodeProps } from "./page-tree/ops";
+import type { PageNode } from "./page-tree/types";
+import { walkTree } from "./page-tree/walk";
 import { createProduct, CURRENCIES, getProduct, listPaymentAccounts, setOrderBump, setProductOffers } from "./payments";
 import { PROVIDER_KEYS, type ProviderKey } from "./payment-provider-base";
 import { listCustomFields } from "./custom-fields";
@@ -249,6 +252,34 @@ export function wireButtons(sections: StoredSection[], targets: ButtonTargets, h
   return { sections: next, wired };
 }
 
+/**
+ * Points buttons at a link on any page: on a page tree (content v2), targets that are button elements get the link
+ * (`props.href`), and "all" includes every button element; the rest go to the sections (blocks) as in `wireButtons`,
+ * which a v2 save folds back into the tree.
+ */
+export function wirePageButtons(content: PageContent, targets: ButtonTargets, href: string): { content: PageContent; wired: { sectionId: string; path: string; label: string }[] } {
+  const root = content.root;
+  if (!root?.length) {
+    const r = wireButtons(content.sections, targets, href);
+    return { content: { ...content, sections: r.sections }, wired: r.wired };
+  }
+  const buttons: PageNode[] = [];
+  walkTree(root, (n) => {
+    if (n.type === "button") buttons.push(n);
+  });
+  const isButton = (id: string) => buttons.some((b) => b.id === id);
+  const chosen = targets === "all" ? buttons : buttons.filter((b) => targets.some((t) => t.sectionId === b.id));
+  let nextRoot = root;
+  const wired: { sectionId: string; path: string; label: string }[] = [];
+  for (const b of chosen) {
+    nextRoot = updateNodeProps(nextRoot, b.id, { href });
+    wired.push({ sectionId: b.id, path: "href", label: String(b.props.label ?? "Button") });
+  }
+  const rest = targets === "all" ? "all" : targets.filter((t) => !isButton(t.sectionId));
+  const r = rest === "all" || rest.length ? wireButtons(content.sections, rest, href) : { sections: content.sections, wired: [] };
+  return { content: { ...content, root: nextRoot, sections: r.sections }, wired: [...wired, ...r.wired] };
+}
+
 // ── Pop-ups ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** A page's pop-ups (the old single one first, as "main"). */
@@ -342,8 +373,8 @@ export async function embedForm(tx: UserTx, scope: Scope, raw: EmbedFormInput) {
     popup = { ...(pagePopups(content).find((p) => p.id === id) as PagePopupEntry), href: popupHref(id) };
     changed.push(current ? `updated the pop-up "${popup.name}"` : `added the pop-up "${popup.name}" (${popup.href})`);
     if (input.mode === "cta") {
-      const result = wireButtons(content.sections, input.buttons ?? "all", popup.href);
-      content = { ...content, sections: result.sections };
+      const result = wirePageButtons(content, input.buttons ?? "all", popup.href);
+      content = result.content;
       wired = result.wired;
       changed.push(wired.length ? `${wired.length} button${wired.length === 1 ? "" : "s"} open it` : "no buttons were found to open it");
     }

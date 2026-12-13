@@ -141,7 +141,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "embed_form",
-    'Put an existing form on a section page (the draft; publish_page makes it live): mode inline (a form section; section_id to fill an existing one, else a new one at placement), popup (a pop-up), or cta (a pop-up the page\'s buttons open: buttons "all" or [{section_id, path}] where path is ctaHref, secondaryCtaHref or plans.<n>.ctaHref). A page can have up to 10 pop-ups: the first is opened by "#popup" links, the others by "#popup:<id>". Idempotent: a form already on the page that way is updated, not added again. On a funnel page the form then sends people to the next step unless it has its own redirect.',
+    'Put an existing form on a section page (the draft; publish_page makes it live): mode inline (a form section; section_id to fill an existing one, else a new one at placement), popup (a pop-up), or cta (a pop-up the page\'s buttons open: buttons "all" or [{section_id, path}] where path is ctaHref, secondaryCtaHref or plans.<n>.ctaHref; on a page tree the node id of a button element with path href). A page can have up to 10 pop-ups: the first is opened by "#popup" links, the others by "#popup:<id>". Idempotent: a form already on the page that way is updated, not added again. On a funnel page the form then sends people to the next step unless it has its own redirect.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -156,7 +156,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       buttons: z
         .union([z.literal("all"), z.array(z.object({ section_id: z.string().max(64), path: z.string().max(40).optional() })).max(40)])
         .optional()
-        .describe('cta: which buttons open it ("all" by default: every button except the menu\'s and footer\'s)'),
+        .describe('cta: which buttons open it ("all" by default: every button except the menu\'s and footer\'s, and on a page tree every button element)'),
     },
     async ({ sub_account_id, page_id, form_id, mode, section_id, placement: where, heading, subheading, popup_id, popup, buttons }) => {
       const a = await funnelsAccess(sub_account_id);
