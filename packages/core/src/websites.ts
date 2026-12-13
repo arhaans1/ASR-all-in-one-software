@@ -255,7 +255,7 @@ export async function getWebsite(tx: UserTx, subAccountId: string, websiteId: st
     headCode: r.headCode ?? "",
     bodyCode: r.bodyCode ?? "",
   }));
-  const chromeChanged = w.status === "published" && JSON.stringify(chromeOf(w.name, w)) !== JSON.stringify(w.publishedChrome);
+  const chromeChanged = w.status === "published" && !sameJson(chromeOf(w.name, w), w.publishedChrome);
   return {
     ...w,
     status: w.status as "draft" | "published",
@@ -279,6 +279,21 @@ export function navPageIds(nav: SiteNav): string[] {
   }
   if (nav.cta?.pageId) out.push(nav.cta.pageId);
   return out;
+}
+
+/**
+ * Equal JSON whatever the key order: jsonb stores an object's keys in its own order, so the published menu read back
+ * never matches JSON.stringify of the draft key for key. Keys holding undefined count as missing (as in JSON).
+ */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((x, i) => sameJson(x, (b as unknown[])[i]));
+  const keys = (o: object) => Object.keys(o).filter((k) => (o as Record<string, unknown>)[k] !== undefined);
+  const ka = keys(a as object);
+  const kb = keys(b as object);
+  return ka.length === kb.length && ka.every((k) => sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
 const chromeOf = (name: string, w: { nav: unknown; footer: unknown; theme: unknown }): SiteChrome => ({
@@ -486,11 +501,18 @@ export async function pageWebsites(tx: UserTx, subAccountId: string): Promise<Ma
 }
 
 /** Which funnel each page is a step of (for lists): page id → { id, name }. */
-export async function pageFunnels(tx: UserTx, subAccountId: string): Promise<Map<string, { id: string; name: string }>> {
-  const rows = await tx.execute<{ page_id: string; id: string; name: string }>(sql`
-    select distinct on (s.page_id) s.page_id, f.id, f.name from public.funnel_steps s join public.funnels f on f.id = s.funnel_id
+/**
+ * The funnel each page is a step of (its first, if several), with how many steps the funnel has and the names of those
+ * that aren't pages (checkout and link steps), so All pages can say why a funnel of 5 steps lists 4 pages.
+ */
+export async function pageFunnels(tx: UserTx, subAccountId: string): Promise<Map<string, { id: string; name: string; steps: number; nonPageSteps: string[] }>> {
+  const rows = await tx.execute<{ page_id: string; id: string; name: string; steps: number; non_page: string[] | null }>(sql`
+    select distinct on (s.page_id) s.page_id, f.id, f.name,
+      (select count(*)::int from public.funnel_steps a where a.funnel_id = f.id) as steps,
+      (select array_agg(a.name order by a.position) from public.funnel_steps a where a.funnel_id = f.id and a.page_id is null) as non_page
+    from public.funnel_steps s join public.funnels f on f.id = s.funnel_id
     where s.sub_account_id = ${subAccountId} and s.page_id is not null order by s.page_id, s.position`);
-  return new Map(rows.map((r) => [r.page_id, { id: r.id, name: r.name }]));
+  return new Map(rows.map((r) => [r.page_id, { id: r.id, name: r.name, steps: Number(r.steps), nonPageSteps: r.non_page ?? [] }]));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

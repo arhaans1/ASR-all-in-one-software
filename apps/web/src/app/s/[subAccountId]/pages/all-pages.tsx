@@ -14,11 +14,17 @@ export type ListedPage = {
   publishedAt: string | null;
   hasUnpublishedChanges: boolean;
   isHtml: boolean;
-  funnel: { id: string; name: string } | null;
+  funnel: { id: string; name: string; steps?: number; nonPageSteps?: string[] } | null;
   website: { id: string; name: string } | null;
 };
 
-type Group = { key: string; kind: "funnel" | "website" | "none"; name: string; href: string | null; pages: ListedPage[] };
+/** "Checkout isn't a page" / "Checkout and Offer aren't pages": why a funnel lists fewer pages than it has steps. */
+function nonPageNote(names: string[]): string {
+  const list = names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `${list} ${names.length === 1 ? "isn't a page" : "aren't pages"}`;
+}
+
+type Group = { key: string; kind: "funnel" | "website" | "none"; name: string; href: string | null; funnel?: ListedPage["funnel"]; pages: ListedPage[] };
 
 /**
  * All pages (docs/FUNNELS.md "All pages"): every page of the account grouped by the funnel it's a step of, the website
@@ -33,7 +39,7 @@ export function AllPages({ subAccountId, pages, origin }: { subAccountId: string
     const by = new Map<string, Group>();
     for (const p of hits) {
       const g: Omit<Group, "pages"> = p.funnel
-        ? { key: `f:${p.funnel.id}`, kind: "funnel", name: p.funnel.name, href: `/s/${subAccountId}/funnels/${p.funnel.id}` }
+        ? { key: `f:${p.funnel.id}`, kind: "funnel", name: p.funnel.name, href: `/s/${subAccountId}/funnels/${p.funnel.id}`, funnel: p.funnel }
         : p.website
           ? { key: `w:${p.website.id}`, kind: "website", name: p.website.name, href: `/s/${subAccountId}/websites/${p.website.id}` }
           : { key: "none", kind: "none", name: "Not in a funnel or website", href: null };
@@ -82,7 +88,10 @@ export function AllPages({ subAccountId, pages, origin }: { subAccountId: string
             ) : (
               <span className="font-medium text-ink">{g.name}</span>
             )}
-            <span className="text-xs text-muted">· {g.pages.length}</span>
+            <span className="text-xs text-muted" data-group-count>
+              · {g.pages.length} {g.pages.length === 1 ? "page" : "pages"}
+              {g.funnel?.steps && g.funnel.nonPageSteps?.length ? ` of ${g.funnel.steps} steps (${nonPageNote(g.funnel.nonPageSteps)})` : ""}
+            </span>
           </div>
           <table className={table.table}>
             <thead className={table.head}>

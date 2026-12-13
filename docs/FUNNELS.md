@@ -99,7 +99,10 @@ search (name or domain), pages and 30-day views. A website has six tabs:
   (`createWebsitePage`) or adds pages that are in no website and no funnel.
 - **Navigation**: the menu editor (drag to reorder, indent for one level of sub-items, links to a page of the site or
   any address, a button, the footer's text and links) with a live preview of the header and footer. "Save draft"
-  keeps it as a draft; "Save and publish" puts it on every page.
+  keeps it as a draft; "Save and publish" puts it on every page. That publishes the menu and footer only: a page with its
+  own unpublished edits keeps them, and the toast and the site's header badge say so ("1 page has unpublished changes";
+  "Menu changes not published" when only the menu waits). The menu's draft and published copy are compared as JSON
+  values, not as text, since jsonb reorders keys (`sameJson`).
 - **Stats** (`websiteStats`: views and visitors per day and per page), **Tracking** (the account's dataset and code,
   and which pages have their own code), **Settings** (name, home page, logo, colour, light or dark, delete) and
   **Domain** (connect, switch or disconnect one of the account's domains).
@@ -113,7 +116,8 @@ nothing changed for visitors.
 The Pages & websites item in the sidebar is now **All pages** (`/s/<account>/pages`): every page of the account,
 grouped by the funnel it's a step of (`pageFunnels`), the website it's in (`pageWebsites`), or "Not in a funnel or
 website", with one search over page names, addresses and funnel or website names and a filter (In funnels, In
-websites, Unassigned). Domains, Tracking, New page and New HTML page stay on this page.
+websites, Unassigned). A funnel's group says when some of its steps aren't pages ("4 pages of 5 steps (Checkout isn't
+a page)"; `pageFunnels` returns `steps` and `nonPageSteps`). Domains, Tracking, New page and New HTML page stay on this page.
 
 ## Steps tab
 
