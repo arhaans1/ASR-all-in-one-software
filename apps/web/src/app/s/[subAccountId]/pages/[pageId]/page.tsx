@@ -7,7 +7,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { requestOrigin } from "@/lib/actions";
-import { readContentV2 } from "@asr/core/page-tree/ops";
+import { readContentV2, treeStamp } from "@asr/core/page-tree/ops";
 import { HtmlPageEditor } from "./html-page-editor";
 import { PageEditor } from "./page-editor";
 import { PageBuilder } from "./builder/builder";
@@ -110,12 +110,14 @@ export default async function EditPage({ params, searchParams }: { params: Promi
   ]);
 
   if (builder) {
+    const initialTree = readContentV2(page.content);
     return (
       <PageBuilder
         key={page.updatedAt.toISOString()}
         subAccountId={subAccountId}
         pageId={page.id}
-        initial={readContentV2(page.content)}
+        initial={initialTree}
+        stamp={treeStamp(initialTree.root)}
         businessName={ctx.subAccount.name}
         published={{ at: page.publishedAt?.toISOString() ?? null, inSync }}
         liveUrl={liveUrl}

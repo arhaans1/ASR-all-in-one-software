@@ -26,14 +26,14 @@ import { createGlobalSectionAction, duplicatePageAction, newSectionAction, publi
 import { GlobalSectionsDialog } from "../global-sections";
 import { PageDetailsDialog, DeletePageDialog } from "../page-dialogs";
 import { SectionSettings } from "../section-settings";
-import { builderPagesAction, createGlobalNodeAction, deleteSavedAction, renameSavedAction, saveTemplateAction, saveTreeAction, type GlobalNodeItem, type TemplateItem } from "./actions";
+import { builderPagesAction, createGlobalNodeAction, deleteSavedAction, pageStampAction, renameSavedAction, saveTemplateAction, saveTreeAction, type GlobalNodeItem, type TemplateItem } from "./actions";
 import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
 import { DEVICE_ICONS } from "./fields";
 import { Inspector, type InspectorTab } from "./inspector";
 import { AddPanel, LayersPanel, MediaPanel, PagesPanel, RAIL_TABS, SavedPanel, type RailTab, type SavedItem } from "./left-rail";
 import { accepts, dropItem, isWithin, pasteNode, pathTo, type DragItem, type DropTarget } from "./tree-edit";
 
-type SaveState = "saved" | "dirty" | "saving" | "error";
+type SaveState = "saved" | "dirty" | "saving" | "error" | "conflict";
 type Tree = PageContent & { version: 2; root: PageNode[] };
 type DragState = { item: DragItem; x: number; y: number; target: DropTarget | null; indicator: DropIndicator | null; layer: { id: string; where: "before" | "after" | "inside" } | null };
 
@@ -82,6 +82,7 @@ export function PageBuilder({
   globals: initialGlobals = [],
   templates: initialTemplates = [],
   globalNodes: initialGlobalNodes = [],
+  stamp,
   bookDelay: initialBookDelay = null,
   classicHref,
 }: {
@@ -106,6 +107,8 @@ export function PageBuilder({
   templates?: TemplateItem[];
   /** Global sections made from the builder's own parts (sections, rows, columns, elements). */
   globalNodes?: GlobalNodeItem[];
+  /** The page tree's fingerprint as loaded (treeStamp): saves are refused if the page changed elsewhere since. */
+  stamp?: string | null;
   bookDelay?: { funnelId: string; funnelName: string; minutes: number } | null;
   /** The classic (section) editor for this page. */
   classicHref: string;
@@ -141,6 +144,10 @@ export function PageBuilder({
   const editedGlobals = useRef(new Set<string>());
   /** The page's tree as the server holds it: copies of global sections changed since then were edited here. */
   const savedRoot = useRef(initial.root);
+  /** The stored tree's fingerprint as of the last load or save; `force` saves over a change made elsewhere. */
+  const baseStamp = useRef(stamp ?? undefined);
+  const conflict = useRef(false);
+  const force = useRef(false);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 20_000);
@@ -152,6 +159,11 @@ export function PageBuilder({
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+    // The page changed elsewhere: nothing is saved until the person chooses (the banner).
+    if (conflict.current && !force.current) {
+      setSave("conflict");
+      return false;
+    }
     setSave("saving");
     const sent = latest.current;
     // Copies of the builder's own global sections that differ from what was saved (or, new here, from the global
@@ -161,12 +173,21 @@ export function PageBuilder({
       const before = findNode(savedRoot.current, c.id) ?? globalNodesRef.current.find((g) => g.id === c.globalId)?.node;
       if (before && !sameCopy(c, before)) edited.add(c.globalId!);
     }
-    const res = await saveTreeAction(subAccountId, pageId, sent, [...edited]);
+    const forced = force.current;
+    force.current = false;
+    const res = await saveTreeAction(subAccountId, pageId, sent, [...edited], { base: baseStamp.current, force: forced });
     if (!res.ok) {
       setSave("error");
       toast.error(res.error);
       return false;
     }
+    if (res.data.conflict) {
+      conflict.current = true;
+      setSave("conflict");
+      return false;
+    }
+    conflict.current = false;
+    if (res.data.stamp) baseStamp.current = res.data.stamp;
     setSave((s) => (s === "saving" ? "saved" : s));
     setSavedAt(Date.now());
     // Global sections someone changed on another page came back current: show them (unless edited since, when the next
@@ -179,6 +200,37 @@ export function PageBuilder({
     } else savedRoot.current = sent.root;
     return true;
   }, [subAccountId, pageId]);
+
+  /** Shows the page as stored now (the builder reloads with it); changes made here since the last save are dropped. */
+  const reloadLatest = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    conflict.current = false;
+    setSave("saved");
+    router.refresh();
+  }, [router]);
+  /** Saves this version over the change made elsewhere. */
+  const keepMine = useCallback(() => {
+    force.current = true;
+    conflict.current = false;
+    void flush();
+  }, [flush]);
+  /** Asks for the stored tree's fingerprint again after a change made on the server for this page (Make global). */
+  const restamp = useCallback(async () => {
+    const res = await pageStampAction(subAccountId, pageId);
+    if (res.ok && res.data) baseStamp.current = res.data;
+  }, [subAccountId, pageId]);
+
+  // Something else changed this page and says so (e.g. the AI chat): show it, unless there are changes here to save.
+  useEffect(() => {
+    const onChanged = (e: Event) => {
+      if ((e as CustomEvent<{ pageId?: string }>).detail?.pageId !== pageId) return;
+      if (save === "saved") router.refresh();
+      else conflict.current = true;
+    };
+    window.addEventListener("asr:page-changed", onChanged);
+    return () => window.removeEventListener("asr:page-changed", onChanged);
+  }, [pageId, save, router]);
 
   const apply = useCallback(
     (next: Tree) => {
@@ -194,7 +246,7 @@ export function PageBuilder({
 
   useEffect(() => {
     const onLeave = (e: BeforeUnloadEvent) => {
-      if (save === "dirty" || save === "saving") e.preventDefault();
+      if (save === "dirty" || save === "saving" || save === "conflict") e.preventDefault();
     };
     window.addEventListener("beforeunload", onLeave);
     return () => window.removeEventListener("beforeunload", onLeave);
@@ -470,6 +522,7 @@ export function PageBuilder({
     }
     setGlobals((list) => list.filter((g) => g.id !== item.id));
     setGlobalNodes((list) => list.filter((g) => g.id !== item.id));
+    await restamp();
     // This page's copies are its own now (the server did the same to the saved draft).
     change(
       (r) => {
@@ -507,6 +560,7 @@ export function PageBuilder({
           toast.error(res.error);
           return false;
         }
+        await restamp();
         const saved = findNode(latest.current.root, node.id) ?? node;
         setGlobalNodes((list) => [...list, { id: res.data, name, label: nodeLabel(saved), node: saved, pageCount: 1 }]);
         // Inner links went into this one on the server; the copy's own is set here.
@@ -530,6 +584,7 @@ export function PageBuilder({
         toast.error(res.error);
         return false;
       }
+      await restamp();
       const { id: _id, globalId: _g, hideOn: _h, ...section } = sectionFromNode(node) as StoredSection;
       setGlobals((list) => [...list, { id: res.data, name, label: nodeLabel(node), section: section as GlobalSectionItem["section"], pageCount: 1 }]);
       setGlobalId(node.id, res.data);
@@ -700,6 +755,15 @@ export function PageBuilder({
           </DropdownMenu>
         </div>
       </header>
+      {save === "conflict" ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-warning/40 bg-warning/10 px-3 py-2 text-sm text-ink">
+          <span className="min-w-0 flex-1">
+            This page was changed somewhere else since you opened it (another tab, a teammate or the AI). Your latest changes aren&apos;t saved yet.
+          </span>
+          <Button size="sm" variant="secondary" onClick={reloadLatest}>Load the latest</Button>
+          <Button size="sm" onClick={keepMine}>Keep my version</Button>
+        </div>
+      ) : null}
 
       <div className="flex min-h-0 flex-1">
         {/* Left rail */}
@@ -930,6 +994,7 @@ function SaveStatus({ state, at }: { state: SaveState; at: string }) {
     dirty: { text: "Editing…", cls: "text-muted", icon: null },
     saving: { text: "Saving…", cls: "text-muted", icon: <Loader2 className="size-3.5 animate-spin" /> },
     error: { text: "Not saved", cls: "text-danger", icon: null },
+    conflict: { text: "Not saved: changed elsewhere", cls: "text-danger", icon: null },
   }[state];
   return (
     <span role="status" className={cn("ml-2 hidden items-center gap-1 text-xs font-medium whitespace-nowrap sm:inline-flex", map.cls)} data-save-status>

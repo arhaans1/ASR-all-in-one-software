@@ -13,7 +13,9 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | 4. Saved sections: `global_sections.kind` `global` / `template`, the builder's Save for later, MCP `save_section_template`, `list_section_templates`, `insert_node template_id`; the builder is the default editor | #627 | merged, live; PM's live test passed |
 | Pop-ups panel and "When clicked" on buttons in the builder | #661 | merged |
 | Rename and delete saved sections (Saved panel; MCP `rename_section_template`, `delete_section_template`) | #666 | merged |
-| Make global for the builder's own parts (sections, rows, columns, elements), kept in step across pages; MCP `make_node_global`, `insert_node global_id` | this PR | see its state on GitHub |
+| Make global for the builder's own parts (sections, rows, columns, elements), kept in step across pages; MCP `make_node_global`, `insert_node global_id` | #678 | merged |
+| MCP `update_node detach`; `globalId` in the outline | #681 | merged |
+| Changed-elsewhere protection: saves refused when the page changed since it was loaded, with Load the latest / Keep my version; `asr:page-changed` | this PR | see its state on GitHub |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.
@@ -43,7 +45,7 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 - **Own editor, not Puck.** Puck 0.24 depends on `@puckeditor/cli: "latest"`, which breaks the 7-day version rule, and it pulls in happy-dom. The builder's drag and drop is pointer-based (no library), and the editor, MCP and AI all share the ops in `@asr/core/page-tree/ops`.
 - **Canvas.** An iframe (`srcDoc`) with a React portal; the app's stylesheets are mirrored into it. The desktop canvas is 1280 px (tablet 820, mobile 390), scaled to fit. The overlay (outlines, toolbar, drop marks) lives inside the iframe and is counter-scaled by 1/zoom, and it is ignored and hidden while dragging.
 - **Per-device styles.** Diffs go in `responsive.tablet` / `responsive.mobile` (tablet ≤ 1023 px, mobile ≤ 767 px). Hiding per device is `hidden`.
-- **For W2 (AI chat).** The builder's AI panel has a `#builder-ai-slot` div. The canvas's "Ask AI" button fires the window event `asr:page-ai` with `{ subAccountId, pageId, nodeId }`.
+- **For W2 (AI chat).** The builder's AI panel has a `#builder-ai-slot` div. The canvas's "Ask AI" button fires the window event `asr:page-ai` with `{ subAccountId, pageId, nodeId }`. After the chat changes the open page, fire `asr:page-changed` with `{ pageId }` so the builder shows it (it reloads when nothing is unsaved; otherwise the person chooses).
 - **Migration numbers.** No reserved ranges: right before creating a migration, fetch main and take the next unused number and journal slot; if main moves before the merge, renumber to the next free one again. Duplicate numbers already on main (0970–0974) stay as they are.
 
 ### Measured

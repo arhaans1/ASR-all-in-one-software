@@ -1,6 +1,6 @@
 "use server";
 
-import { createGlobalNode, deleteGlobalSection, deleteSectionTemplate, listPages, renameGlobalSection, renameSectionTemplate, savePageContent, saveSectionTemplate, type PageContent } from "@asr/core";
+import { createGlobalNode, deleteGlobalSection, deleteSectionTemplate, listPages, pageTreeStamp, renameGlobalSection, renameSectionTemplate, savePageContent, saveSectionTemplate, type PageContent } from "@asr/core";
 import type { PageNode } from "@asr/core/page-tree/types";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -8,14 +8,37 @@ import { asUser, requireModule } from "@/lib/session";
 /**
  * Saves the page builder's draft (docs/FUNNELS.md "Page builder"), as the person (RLS). `editedGlobals`: the global
  * sections changed here; copies of others changed elsewhere come back in `root` when they were stale.
+ * `base`: the tree's fingerprint (treeStamp) when the builder last read or saved it. If the stored page changed since
+ * (another tab, a teammate, MCP or the AI), nothing is saved and `conflict` is true, unless `force`. `stamp` is the
+ * saved tree's fingerprint, the base for the next save.
  */
-export async function saveTreeAction(subAccountId: string, pageId: string, content: PageContent, editedGlobals: string[] = []): Promise<DataResult<{ root: PageNode[] | null }>> {
+export async function saveTreeAction(
+  subAccountId: string,
+  pageId: string,
+  content: PageContent,
+  editedGlobals: string[] = [],
+  opts: { base?: string; force?: boolean } = {},
+): Promise<DataResult<{ root: PageNode[] | null; stamp: string | null; conflict?: true }>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "funnels");
     // The page's tracking code is saved from its own screen; the editor's copy may be stale.
     const { headCode: _h, bodyCode: _b, ...rest } = content;
-    const saved = await asUser((tx) => savePageContent(tx, subAccountId, pageId, rest, { editedGlobals: editedGlobals.slice(0, 40) }));
-    return { root: saved.root ?? null };
+    return asUser(async (tx) => {
+      if (opts.base && !opts.force) {
+        const now = await pageTreeStamp(tx, subAccountId, pageId);
+        if (now && now !== opts.base) return { root: null, stamp: null, conflict: true as const };
+      }
+      const saved = await savePageContent(tx, subAccountId, pageId, rest, { editedGlobals: editedGlobals.slice(0, 40) });
+      return { root: saved.root ?? null, stamp: await pageTreeStamp(tx, subAccountId, pageId) };
+    });
+  });
+}
+
+/** The stored page tree's fingerprint (after a change made on the server, such as Make global). */
+export async function pageStampAction(subAccountId: string, pageId: string): Promise<DataResult<string | null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "funnels");
+    return asUser((tx) => pageTreeStamp(tx, subAccountId, pageId));
   });
 }
 

@@ -18,6 +18,7 @@ import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageC
 import { slugify } from "./tenancy";
 import type { PageNode } from "./page-tree/types";
 import { sectionsOf } from "./page-tree/walk";
+import { readContentV2, treeStamp } from "./page-tree/ops";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { watchPageBookDelay } from "./page-book-delay";
 import { appOrigin } from "./trigger-links";
@@ -466,4 +467,14 @@ export async function submitSiteForm(tx: UserTx, pageId: string, raw: Record<str
     if (code === "22023") throw new UserFacingError("Please enter your email or phone number.");
     throw error;
   }
+}
+
+/**
+ * The fingerprint of a section page's tree as stored (`treeStamp`), for editors to tell whether it changed elsewhere since
+ * they read it; null for a missing or HTML page.
+ */
+export async function pageTreeStamp(tx: UserTx, subAccountId: string, pageId: string): Promise<string | null> {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (!page || isHtmlPage(page.content)) return null;
+  return treeStamp(readContentV2(page.content).root);
 }

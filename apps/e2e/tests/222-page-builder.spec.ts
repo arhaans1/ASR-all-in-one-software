@@ -339,3 +339,47 @@ test("page builder: a section of the builder's own parts made global stays the s
     return !!a && !!b && !a.globalId && !b.globalId && b.type === "section";
   }, "both copies unlinked");
 });
+
+test("page builder: a page changed elsewhere isn't overwritten without asking", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderConflict");
+  const root: Node[] = [
+    { id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "h1", type: "heading", props: { text: "Original", level: 2, style: { fontSize: 40 } } }] }] }] },
+  ];
+  const pageId = await newPage(page, subAccountId, "Busy page", "busy-page", []);
+  await db`update pages set content = content || ${db.json({ version: 2, root, sections: [] } as never)}::jsonb where id = ${pageId}`;
+  const elsewhere = (text: string) => db`update pages set content = jsonb_set(content, '{root,0,children,0,children,0,children,0,props,text}', ${db.json(text as never)}::jsonb) where id = ${pageId}`;
+  const heading = async () => find((await storedRoot(pageId)).root!, (n) => n.id === "h1")!;
+
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await expect(canvas.getByRole("heading", { name: "Original" })).toBeVisible();
+  // Another tab changes the headline; a change here then isn't saved over it.
+  await elsewhere("From another tab");
+  await canvas.getByRole("heading", { name: "Original" }).click();
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.locator('[id^="s-"][id$="-fontSize"]').fill("48");
+  const banner = page.getByRole("alert").filter({ hasText: "changed somewhere else" });
+  await expect(banner).toBeVisible();
+  expect((await heading()).props.text).toBe("From another tab");
+  // Keep my version: this tab's page is saved over it.
+  await banner.getByRole("button", { name: "Keep my version" }).click();
+  await expect(banner).toBeHidden();
+  await eventually(async () => {
+    const h = await heading();
+    return h.props.text === "Original" && (h.props.style as { fontSize?: number }).fontSize === 48;
+  }, "this tab's version saved");
+  // Changed elsewhere again; Load the latest shows it, dropping the change made here.
+  await elsewhere("The latest");
+  await page.locator('[id^="s-"][id$="-fontSize"]').fill("30");
+  await expect(banner).toBeVisible();
+  await banner.getByRole("button", { name: "Load the latest" }).click();
+  await expect(canvas.getByRole("heading", { name: "The latest" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  expect((await heading()).props.style).toEqual({ fontSize: 48 });
+  // Changes after that save as usual.
+  await canvas.getByRole("heading", { name: "The latest" }).click();
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.locator('[id^="s-"][id$="-fontSize"]').fill("36");
+  await eventually(async () => ((await heading()).props.style as { fontSize?: number }).fontSize === 36, "saved after loading the latest");
+  await expect(banner).toBeHidden();
+});
