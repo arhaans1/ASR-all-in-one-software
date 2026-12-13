@@ -117,7 +117,7 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
   };
 
   tool(
-    "get_ai_settings",
+    "get_agency_ai_settings",
     "The agency's AI settings (people with the AI settings permission): which providers have a key saved (never the key) and the model client accounts use with it, which provider and model each job type uses (routing), " +
       "the price per model in US dollars (per million tokens; per image by quality), and every client account with whether it may use the agency's keys, its monthly cap and its spend this month.",
     { agency_id: z.uuid() },

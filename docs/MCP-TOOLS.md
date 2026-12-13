@@ -894,7 +894,7 @@ is done there too.
 
 | Tool | What it does |
 |---|---|
-| `get_ai_settings` | The agency's AI keys (provider and model only, never the key), routing per job type, prices, and each client account's agency-AI switch, monthly cap and spend this month. People with the AI settings permission. |
+| `get_agency_ai_settings` | The agency's AI keys (provider and model only, never the key), routing per job type, prices, and each client account's agency-AI switch, monthly cap and spend this month. People with the AI settings permission. |
 | `set_ai_key_model` | The model client accounts use with one of the agency's keys (`null`: the provider's default). |
 | `remove_ai_key` | Removes the agency's key for one provider. |
 | `set_ai_routing` | The provider and model a job type (`copy`, `page_build`, `image`, `vision_qa`) uses. |

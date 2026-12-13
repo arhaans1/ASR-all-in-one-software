@@ -127,11 +127,11 @@ describe("MCP agency extra tools", () => {
   });
 
   it("shows AI settings without key details, to people with the AI settings permission", async () => {
-    const out = (await setup()("get_ai_settings")({ agency_id: AG })) as { keys: unknown[]; accounts: unknown[] };
+    const out = (await setup()("get_agency_ai_settings")({ agency_id: AG })) as { keys: unknown[]; accounts: unknown[] };
     expect(out.keys).toEqual([{ provider: "anthropic", model: null }]);
     expect(JSON.stringify(out)).not.toContain("ab12");
     expect(out.accounts[0]).toMatchObject({ id: SUB, usesAgencyAi: true, monthlyCapUsd: 20, spendThisMonthUsd: 5 });
-    await expect(setup("staff", [])("get_ai_settings")({ agency_id: AG })).rejects.toThrow(/AI settings permission/);
+    await expect(setup("staff", [])("get_agency_ai_settings")({ agency_id: AG })).rejects.toThrow(/AI settings permission/);
   });
 
   it("changes AI routing, prices, caps and agency AI per client account", async () => {

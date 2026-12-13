@@ -141,7 +141,7 @@ job, at the price in force at the time of the call.
 
 ## Use it from AI apps (MCP)
 
-- `get_ai_settings`: which providers have a key (never the key), routing, prices, and each client account's agency AI,
+- `get_agency_ai_settings`: which providers have a key (never the key), routing, prices, and each client account's agency AI,
   cap and spend this month.
 - `set_ai_routing`, `set_ai_price`, `set_ai_key_model`: which model each job uses, your prices, and the model client
   accounts use with a key.
