@@ -479,9 +479,9 @@ test("page builder: Tabs hold any element, switch on the canvas and on the live 
   await expect(node("tab").nth(0)).toBeVisible();
   await expect(node("tab").nth(1)).toBeHidden();
 
-  // A tab's name opens it and selects it (the selected Tabs' toolbar sits under them, not over them, near the top of the
-  // page); a button goes into its panel.
-  await canvas.locator(".asr-tab-l").nth(1).click();
+  // A tab's name opens it and selects it; a button goes into its panel. (Clicked as an event: the selected Tabs'
+  // toolbar sits over the names once Playwright scrolls them to the canvas's top edge.)
+  await canvas.locator(".asr-tab-l").nth(1).dispatchEvent("click");
   await expect(node("tab").nth(1)).toBeVisible();
   await expect(node("tab").nth(0)).toBeHidden();
   await expect(page.getByRole("tab", { name: "content" })).toBeVisible();

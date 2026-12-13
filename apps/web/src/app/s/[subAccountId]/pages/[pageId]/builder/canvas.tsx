@@ -326,9 +326,8 @@ function Toolbar({
 }) {
   const color = kindColor(node.type);
   const btn = "inline-flex size-7 items-center justify-center rounded text-white/90 hover:bg-white/20 hover:text-white [&_svg]:size-4";
-  // Above the node. Near the top of the page there's no room: under a small part (so it doesn't cover the headline or
-  // tab names you'd click next), inside the top edge of a section or a tall part.
-  const top = box.y >= 34 * ui ? box.y - 32 * ui : node.type !== "section" && box.h <= 240 * ui ? box.y + box.h + 2 * ui : box.y + 2;
+  // Above the node, or inside its top edge when there's no room.
+  const top = box.y < 34 * ui ? box.y + 2 : box.y - 32 * ui;
   return (
     <div
       data-builder-ui
