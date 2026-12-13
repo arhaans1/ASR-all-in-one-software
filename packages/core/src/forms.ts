@@ -1,3 +1,4 @@
+import { withContactLink } from "./contact-links";
 import { countryFromTimeZone, DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
 import { formSubmissions, forms, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -475,17 +476,19 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
   );
   // The contact the response went to: only for the server (the checkout hand-off), never sent to the browser.
   const contactId = saved?.id ?? null;
+  // With contactLink on, the next page of this account gets a signed contact link (asr_c), so it can greet them by name (contact-links.ts).
+  const link = async (url: string | null) => (form.settings.contactLink ? withContactLink(tx, url, contactId, form.subAccountId) : url);
   if (disqualified) {
     const d = form.settings.disqualify;
-    return { disqualified, successMessage: d.message, redirectUrl: d.redirectUrl ? safeHref(d.redirectUrl) : null, contactId };
+    return { disqualified, successMessage: d.message, redirectUrl: await link(d.redirectUrl ? safeHref(d.redirectUrl) : null), contactId };
   }
   if (score !== null) {
     const label = outcome?.label ?? "";
     // {{score}} and {{outcome}} in the redirect pass them on, e.g. to a booking page (?assess_score={{score}}&assess_tier={{outcome}}).
     const redirect = outcome?.redirectUrl || form.settings.redirectUrl;
-    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null, score, outcome: outcome?.label ?? null, contactId };
+    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: await link(redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null), score, outcome: outcome?.label ?? null, contactId };
   }
-  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null, contactId };
+  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: await link(form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null), contactId };
 }
 
 export const newFieldId = () => randomUUID().slice(0, 8);

@@ -1,0 +1,96 @@
+# Build with AI
+
+A chat that builds funnels, websites and pages with the client account's own AI connection (docs/AI-CONNECTION.md):
+chat on the left, a live preview of every step or page on the right, version history, publish when happy.
+
+## How it works
+
+- **Chat client** (`packages/core/src/ai-chat.ts`): `createChatClient(credential).chat({ system, messages, tools, onText })`
+  for Claude (Anthropic SDK, streaming, prompt caching, `output_config.effort: medium`, the server-side refusal fallback on
+  the models in `CLAUDE_WITH_FALLBACK`) and ChatGPT, Grok and OpenRouter (OpenAI-compatible API, streaming tool calls).
+  Messages are provider-neutral (`AiChatMessage`); Claude's own answer blocks (thinking included) are kept in `raw` and
+  passed back unchanged while the same model continues the thread, and dropped for any other model.
+- **Agent loop** (`packages/core/src/ai-builder/agent.ts`, `runBuildLoop`): the model answers, calls tools one after
+  another, reads their results and continues until it's done, at most 25 tool calls per message. A request stops starting
+  new model calls after its deadline and the next request continues the same turn, so a long build never outlives the
+  server's time limit. Every message is saved as it happens.
+- **Sessions** (`packages/core/src/ai-builder/sessions.ts`, migrations 0941 / 0942):
+  - `ai_build_sessions`: title, target (`funnel` | `website` | `page` and its id, set once something exists), mode
+    (`html`: whole custom HTML pages, the default; `blocks`: editor sections), provider and model, status, newest version.
+  - `ai_build_messages`: the thread in order (`seq`), per person's message (`turn`): `user` `{ text, images?, selection? }`,
+    `assistant` `{ text, toolCalls, raw? }`, `tool` `{ results: [{ id, name, content, isError?, summary?, meta? }] }`, with
+    tokens. Written once.
+  - `ai_build_checkpoints`: after each turn that changed something, version N with the drafts of every page the build has
+    touched (`pages[].content`), the draft a page had before the build first touched it (`pages[].before`, once), and the
+    records the turn created (`assets`: forms, calendars, pages, funnels, products). Written once.
+  - RLS: the account's people with the Funnels module (like page writing with AI); the tools themselves check their own
+    rules (funnels and steps: admins). Audited.
+- **A message** (`packages/core/src/ai-builder/turn.ts`, `runBuildTurn`; route `POST /api/ai-build/<account>/<build>/turn`,
+  server-sent events): refuses while the build is still running (6 minutes after the last activity, a stuck run counts as
+  stopped), checks the plan and the AI key (`prepareAiRequest`), saves the person's message with a short context note
+  for the model only (`buildContextNote`: the account, the target, the build's pages, the brand kit), runs the agent with
+  the system prompt (`prompts.ts`: custom HTML by default, how to wire forms, pop-ups, calendars, checkout and funnels),
+  then saves a version of every page the turn changed, sets the build's target the first time (its funnel, else its
+  page, else "website") and records usage. Events: `text` (streamed), `assistant`, `tool_start`, `tool_end` (with
+  `meta.pageId`, `funnelId`, `formId`…, so the preview follows), `status`, `version`, `done` (`stop`: `done`,
+  `tool_limit`, `time`, `refusal`, `max_tokens`) or `error`. After `time` or `tool_limit` the browser sends
+  `{ continue: true }` (no new message from the person). `GET /api/ai-build/<account>/<build>` returns the session,
+  the thread (tool results summarised), the versions and the pages.
+- **Tools** (`apps/web/src/lib/ai-builder/tools.ts`, `buildTools`): the app's own MCP tools for pages, funnels and steps,
+  forms, custom fields, calendars, products, tracking and media (the list in `ALLOWED`: nothing that deletes, sends
+  messages or changes account settings), registered through the same functions as the MCP server, so a build in the app
+  and one from Claude Code or ChatGPT make the same records the same way. They run as the signed-in person with their
+  verified claims (row-level security, "log in as" included) and only in the build's own client account
+  (`sub_account_id` is filled in; the model can't choose another). Arguments are checked with the tools' own schemas.
+  Two tools are the builder's own: `get_page_html` (the outline and HTML of a custom page, or each place a text occurs)
+  and `edit_page_html` (exact find / replace edits, all or none), so a re-prompt changes only what it should. Before a
+  tool first changes a page, its draft is kept as the version's `before`; pages, forms, calendars, products and funnels
+  it creates are recorded as the version's `assets`.
+  Forms in the HTML (`<form data-asr-form="auto">`) are created or updated from their inputs when the page is saved
+  (`syncHtmlForms`, docs/CUSTOM-PAGES.md "Forms from your HTML"), and new forms are recorded as assets too. Booking
+  from the page's own design (`data-asr-booking`, `get_calendar_slots`, `get_booking_form_snippet`) and the visitor's
+  name on the next page (`data-asr-contact`) are in the prompt and the custom page guide (`get_custom_page_guide`).
+- **Builder blocks**: on accounts with the page builder (`PAGE_BUILDER`, `apps/web/src/lib/page-builder-flag.ts`), a
+  blocks build gets the page tree tools (`list_element_types`, `get_page_tree`, `insert_node`, `update_node`,
+  `move_node`, `duplicate_node`, `remove_node`; docs/MCP-TOOLS.md "Page builder") and the prompt's tree mode, so its pages
+  open in the drag-and-drop editor. Other accounts' blocks builds use typed sections (`create_page`, `update_section`).
+- **Publishing**: `publish_funnel` and `publish_page` take `person_confirmed: true` and are refused unless the request is a
+  new message from the person and the assistant's previous message asked about going live. The prompt tells the model to
+  say exactly what will go live and ask first.
+- **Restoring** (`restoreBuildCheckpoint`): every page the build touched gets its draft from that version (version 0: as
+  before the build), through the page's own version history (a "restore" version is kept first, so a restore can be
+  undone). Live pages change when published. Records created after that version are listed, never deleted silently: the
+  person decides, and forms or calendars with submissions or bookings are named.
+- **Usage**: each request counts against the plan's AI limit (`assertWithinMeter`) and records its tokens with
+  `recordAiUsage` (feature `ai_build`). The provider bills whoever owns the key.
+
+## The builder screen
+
+`/s/<account>/build` starts a build (describe it; custom HTML by default, or builder blocks) and lists earlier ones;
+`/s/<account>/build/<build>` is the builder (`apps/web/src/components/ai-builder/builder.tsx`), full screen:
+
+- **Chat** (left, 450px): the thread with each tool call as a card (what it did, a link to the record), the assistant's
+  text streamed as it's written, suggestion chips, attachments (images from the Library or uploaded to it; text
+  documents such as a brief go into the message), the AI picker (the account's own keys; "Default AI" is the newest key,
+  else the agency's), Stop, and per message that changed something "Undo this change" (restores the version before it)
+  and "Compare with previous" (the previewed custom page before and after, side by side). A message that runs out of
+  time continues by itself.
+- **Select**: click an element in the preview; the chip sends the element (its label, CSS path and HTML) with the next
+  message, and the model changes only that element. Custom HTML pages only (blocks pages follow with the page tree).
+- **Preview** (right): the draft of each funnel step in order (else each page of the build), through a signed preview
+  address (`lib/ai-builder/state.ts` `previewSrc`, 6 hours), in the same sandbox as the published page. It switches to
+  and reloads the page a tool just changed, keeping the scroll position; pop-ups and forms work as on the live page
+  (submissions are real). Desktop, tablet and phone widths. A checkout step shows its checkout.
+- **Preview bridge** (`lib/ai-builder/bridge.ts`): `/preview/<account>/<page>/html?pt=…&bridge=1` adds a small script to
+  the sandboxed page that reports the scroll position and, while Select is on, outlines and sends the clicked element.
+  The builder only accepts messages from its own iframe.
+- **Top bar**: the target (funnel, page or website, linked), the version (vN) with the history panel and Restore (v0:
+  before the build), Open in editor, Share preview (a 24-hour link anyone can open) and Publish, which asks in the chat:
+  the assistant says what will go live and publishes only after the person confirms.
+- **Build with AI buttons**: `components/ai-builder/build-with-ai-button.tsx` (`BuildWithAiButton`, optional target and
+  first message) for the Funnels and Pages lists, a funnel and the page editor.
+
+## MCP
+
+`list_ai_build_sessions`, `get_ai_build_session`, `restore_ai_checkpoint` (docs/MCP-TOOLS.md "Build with AI"). The build
+tools themselves are the ordinary MCP tools, so any AI can do the same build from outside.

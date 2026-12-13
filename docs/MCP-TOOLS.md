@@ -901,6 +901,17 @@ at `/account/notifications`.
 | `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
 | `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |
 
+## Build with AI (docs/AI-BUILDER.md)
+
+The app's Build with AI chat builds funnels, websites and pages with the same tools listed in this file, so an outside AI
+can do the same build. These read its chats and go back to their versions (Funnels module).
+
+| Tool | What it does |
+|---|---|
+| `list_ai_build_sessions` | Build with AI chats, newest first: title, target (funnel / website / page and id), newest version, link to open it. `target_id` narrows to one target. Read-only. |
+| `get_ai_build_session` | One chat: its thread (messages, the tools the AI called with a short result; `full_results` for everything) and its versions (pages held, records created). Read-only. |
+| `restore_ai_checkpoint` | Puts every page the build touched back as it was at `version` (0: before the build). Current drafts are kept in each page's own history; live pages change on publish. Records made later are listed, not deleted. |
+
 ## Forms, pop-ups, calendars and order forms on pages
 
 Made and placed on a section page in one go, without leaving the page (docs/FUNNELS.md "Pop-ups" and "Create in
@@ -964,3 +975,16 @@ block).
 
 Styles take hex colours (`#16a34a`) or `brand` (the page's main colour), sizes in px, and padding / margin as
 `[top, right, bottom, left]`.
+
+## Custom pages (docs/CUSTOM-PAGES.md "Forms from your HTML")
+
+One call saves a whole HTML page and the forms written in it, for any AI building outside the app (Funnels module).
+
+| Tool | What it does |
+|---|---|
+| `get_custom_page_guide` | How to build a custom page for ASR: forms in your own design (`data-asr-form="auto"`), steps, scores and outcomes, pop-ups, booking and checkout links, funnels, tracking, publishing. `topic` returns one part. Read-only. |
+| `save_custom_page` | Creates (title, slug) or updates (`page_id`) a website / custom HTML page. Its `<form data-asr-form>` forms are created or updated from their inputs (`forms` in the reply: each input's field and contact field, warnings); `funnel_id` (+ `step_name`, `position`) adds a new page to a funnel (admins); `publish: true` makes it live (only when the person asked). Returns a 24-hour preview link, the editor and live addresses. |
+| `get_calendar_slots` | A calendar's open times by date (`time_zone`, `days`) and its booking questions with each one's `input_name`, as booking.js forms see them. Read-only. |
+| `get_booking_form_snippet` | A starting `<form data-asr-booking>` for a calendar (time picker, contact inputs, its questions) and the booking.js tag, plus the plain embed address. Read-only. |
+
+`create_website_page` and `update_website_page` sync forms the same way and return `forms` when the page has any.

@@ -47,6 +47,8 @@ export const formSpecSettingsSchema = z
     saveAnswers: z.boolean(),
     saveFirstStep: z.boolean(),
     validateLeads: z.boolean(),
+    /** The next page gets a signed contact link (asr_c) so it can use the person's name (docs/CUSTOM-PAGES.md). */
+    contactLink: z.boolean(),
     primaryColor: z.string().trim().max(20).nullable(),
     /** The country phone fields start on (docs/FORMS.md "Phone country"); null: the account's country, else the visitor's. */
     phoneCountry: z
