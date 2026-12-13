@@ -386,6 +386,8 @@ export type SaveFor = {
   onTemplate: (name: string) => Promise<boolean>;
   onGlobal: (name: string) => Promise<boolean>;
   onDetach: () => void;
+  /** The global section this part sits in (a copy of the builder's own parts), if any. */
+  inGlobal?: string | null;
 };
 
 function SaveForLater({ node, saved }: { node: PageNode; saved: SaveFor }) {
@@ -400,6 +402,12 @@ function SaveForLater({ node, saved }: { node: PageNode; saved: SaveFor }) {
       setBusy(false);
     }
   };
+  if (saved.inGlobal)
+    return (
+      <Group title="Saved section">
+        <p className="text-xs text-muted">This is part of the global section &ldquo;{saved.inGlobal}&rdquo;: changes here change it on every page that uses it.</p>
+      </Group>
+    );
   if (node.globalId)
     return (
       <Group title="Saved section">
@@ -418,11 +426,9 @@ function SaveForLater({ node, saved }: { node: PageNode; saved: SaveFor }) {
         <button type="button" disabled={busy} onClick={() => run(saved.onTemplate)} className="rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface-muted disabled:opacity-50">
           Save as template
         </button>
-        {isBlockType(node.type) ? (
-          <button type="button" disabled={busy} onClick={() => run(saved.onGlobal)} className="rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface-muted disabled:opacity-50">
-            Make global
-          </button>
-        ) : null}
+        <button type="button" disabled={busy} onClick={() => run(saved.onGlobal)} className="rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface-muted disabled:opacity-50">
+          Make global
+        </button>
       </div>
       <p className="mt-1.5 text-xs text-muted">Templates are copied onto pages from Saved. A global section stays the same on every page that uses it.</p>
     </Group>

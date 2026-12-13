@@ -282,3 +282,61 @@ test("page builder: a message pop-up opened by a button", async ({ page }) => {
   await page.getByRole("button", { name: "Pop-ups" }).click();
   await expect(page.locator("[data-popup-card]")).toHaveCount(2);
 });
+
+test("page builder: a section of the builder's own parts made global stays the same on every page", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderGlobal");
+  const root: Node[] = [
+    { id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "h1", type: "heading", props: { text: "Shared banner", level: 2, style: { fontSize: 40 } } }] }] }] },
+  ];
+  const pageA = await newPage(page, subAccountId, "Page A", "page-a", []);
+  await db`update pages set content = content || ${db.json({ version: 2, root, sections: [] } as never)}::jsonb where id = ${pageA}`;
+  const pageB = await newPage(page, subAccountId, "Page B", "page-b", []);
+
+  // Make the section global on page A.
+  await page.goto(`/s/${subAccountId}/pages/${pageA}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await expect(canvas.getByRole("heading", { name: "Shared banner" })).toBeVisible();
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await page.locator('[data-layer-id="s1"]').click();
+  await page.getByRole("tab", { name: "advanced" }).click();
+  await page.locator('[id$="-saved-name"]').fill("Banner");
+  await page.getByRole("button", { name: "Make global" }).click();
+  await expect(page.getByText("This is a global section")).toBeVisible();
+  let globalId = "";
+  await eventually(async () => {
+    const [g] = await db<{ id: string }[]>`select id from global_sections where sub_account_id = ${subAccountId} and name = 'Banner' and kind = 'global'`;
+    globalId = g?.id ?? "";
+    return !!g && ((await storedRoot(pageA)).root?.[0] as Node & { globalId?: string }).globalId === g.id;
+  }, "the section linked to its new global section");
+  // Its parts say so, and can't be made global on their own.
+  await canvas.getByRole("heading", { name: "Shared banner" }).click();
+  await page.getByRole("tab", { name: "advanced" }).click();
+  await expect(page.getByText("This is part of the global section “Banner”")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Make global" })).toBeHidden();
+
+  // Added to page B from Saved, then changed there: page A's draft follows.
+  await page.goto(`/s/${subAccountId}/pages/${pageB}?builder=new`);
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await page.getByRole("button", { name: "Saved", exact: true }).click();
+  await page.getByRole("button", { name: /^Banner/ }).click();
+  const canvasB = page.frameLocator('iframe[title="Page canvas"]');
+  await expect(canvasB.getByRole("heading", { name: "Shared banner" })).toBeVisible();
+  await eventually(async () => ((await storedRoot(pageB)).root?.[0] as (Node & { globalId?: string }) | undefined)?.globalId === globalId, "a linked copy added to page B");
+  await canvasB.getByRole("heading", { name: "Shared banner" }).click();
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.locator('[id^="s-"][id$="-fontSize"]').fill("52");
+  await eventually(async () => {
+    const h = find((await storedRoot(pageA)).root!, (n) => n.type === "heading");
+    return h?.id === "h1" && (h.props.style as { fontSize?: number }).fontSize === 52;
+  }, "page A's copy changed too, keeping its ids");
+
+  // Deleting the global section leaves each page its own copy.
+  await page.getByRole("button", { name: "Saved", exact: true }).click();
+  await page.getByRole("button", { name: "Delete Banner" }).click();
+  await page.getByRole("group", { name: "Delete Banner?" }).getByRole("button", { name: "Delete" }).click();
+  await eventually(async () => {
+    const a = (await storedRoot(pageA)).root?.[0] as (Node & { globalId?: string }) | undefined;
+    const b = (await storedRoot(pageB)).root?.[0] as (Node & { globalId?: string }) | undefined;
+    return !!a && !!b && !a.globalId && !b.globalId && b.type === "section";
+  }, "both copies unlinked");
+});
