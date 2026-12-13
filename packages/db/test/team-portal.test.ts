@@ -168,6 +168,24 @@ describe("team portal contacts", () => {
     expect((await runs(admin.id))!.n).toBe(0);
   });
 
+  it("profiles made only for the team don't count against the plan and aren't sent broadcasts; a linked customer still is", async () => {
+    const admin = (await teamContact(u.admin))!;
+    const owner = (await teamContact(u.owner))!;
+    const linked = (await teamContact(u.user))!; // their contact was there before (source isn't "team")
+    const total = (await one<{ n: number }>(sql`select count(*)::int as n from contacts where agency_id = ${agencyId}`))!.n;
+    const usage = await as(u.owner, async (tx) => (await tx.execute<{ u: { contacts: number } }>(sql`select app.agency_usage(${agencyId}, now()) as u`))[0]!.u);
+    expect(Number(usage.contacts)).toBe(total - 2);
+
+    const b = (await one<{ id: string }>(
+      sql`insert into broadcasts (agency_id, sub_account_id, name, subject, body) values (${agencyId}, ${subId}, 'News', 'Hi', 'Hello') returning id`,
+    ))!.id;
+    await as(u.owner, (tx) => tx.execute(sql`select app.start_broadcast(${b}, 'https://app.test', null, null)`));
+    const to = (await q<{ contact_id: string }>(sql`select contact_id from broadcast_recipients where broadcast_id = ${b}`)).map((r) => r.contact_id);
+    expect(to).toContain(linked.id);
+    expect(to).not.toContain(admin.id);
+    expect(to).not.toContain(owner.id);
+  });
+
   it("losing access unlinks the contact and ends only the team's access; a purchase stays", async () => {
     const c = (await teamContact(u.user))!;
     // A payment for a course they had as the team makes it their own.

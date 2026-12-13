@@ -47,6 +47,8 @@ BEGIN
   RETURN NEW;
 END $$;
 --> statement-breakpoint
+REVOKE ALL ON FUNCTION app.contacts_team_guard() FROM public;
+--> statement-breakpoint
 CREATE TRIGGER contacts_team_guard BEFORE INSERT OR UPDATE OF team_user_id ON public.contacts
 FOR EACH ROW EXECUTE FUNCTION app.contacts_team_guard();
 --> statement-breakpoint
@@ -68,6 +70,8 @@ BEGIN
   PERFORM app.team_contact_revoke(NEW.id);
   RETURN NULL;
 END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.on_contact_team_unlinked() FROM public;
 --> statement-breakpoint
 CREATE TRIGGER contacts_team_unlinked AFTER UPDATE OF team_user_id ON public.contacts
 FOR EACH ROW WHEN (OLD.team_user_id IS NOT NULL AND NEW.team_user_id IS NULL) EXECUTE FUNCTION app.on_contact_team_unlinked();
@@ -200,6 +204,8 @@ BEGIN
   RETURN NULL;
 END $$;
 --> statement-breakpoint
+REVOKE ALL ON FUNCTION app.on_membership_team_sync() FROM public;
+--> statement-breakpoint
 CREATE TRIGGER team_portal_sync AFTER INSERT OR UPDATE OF role_id, status, sub_account_id OR DELETE ON public.memberships
 FOR EACH ROW EXECUTE FUNCTION app.on_membership_team_sync();
 --> statement-breakpoint
@@ -213,6 +219,8 @@ BEGIN
   IF FOUND THEN PERFORM app.team_sync_membership(m.id, m.user_id, m.agency_id, m.sub_account_id); END IF;
   RETURN NULL;
 END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.on_membership_override_team_sync() FROM public;
 --> statement-breakpoint
 CREATE TRIGGER team_portal_sync AFTER INSERT OR UPDATE OR DELETE ON public.membership_overrides
 FOR EACH ROW EXECUTE FUNCTION app.on_membership_override_team_sync();
@@ -230,6 +238,8 @@ BEGIN
   END LOOP;
   RETURN NULL;
 END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.on_role_permission_team_sync() FROM public;
 --> statement-breakpoint
 CREATE TRIGGER team_portal_sync_insert AFTER INSERT ON public.role_permissions
 FOR EACH ROW WHEN (NEW.permission_key IN ('courses.view', 'community.view')) EXECUTE FUNCTION app.on_role_permission_team_sync();
@@ -249,6 +259,8 @@ BEGIN
   RETURN NULL;
 END $$;
 --> statement-breakpoint
+REVOKE ALL ON FUNCTION app.on_course_team_access() FROM public;
+--> statement-breakpoint
 CREATE TRIGGER team_course_access AFTER INSERT ON public.courses FOR EACH ROW EXECUTE FUNCTION app.on_course_team_access();
 --> statement-breakpoint
 
@@ -261,6 +273,8 @@ BEGIN
   ON CONFLICT (community_id, contact_id) DO NOTHING;
   RETURN NULL;
 END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.on_community_team_access() FROM public;
 --> statement-breakpoint
 CREATE TRIGGER team_community_access AFTER INSERT ON public.communities FOR EACH ROW WHEN (NEW.course_id IS NULL)
 EXECUTE FUNCTION app.on_community_team_access();
@@ -492,6 +506,99 @@ BEGIN
   ) INTO v;
   RETURN v;
 END; $$;
+--> statement-breakpoint
+
+-- ── Profiles made only for the team aren't customers ──────────────────────────────────────────────────────────────
+
+-- A contact made by app.team_portal_sync (source 'team', still linked) doesn't count against the plan's contact limit
+-- (0300's agency_usage) and isn't sent broadcasts (0378's start_broadcast). A contact that was there before and was
+-- linked by email keeps counting and receiving as it did.
+CREATE OR REPLACE FUNCTION app.agency_usage(p_agency_id uuid, p_since timestamp with time zone)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE result jsonb;
+BEGIN
+  IF NOT (app.is_agency_member(p_agency_id) OR app.has_sub_account_in_agency(p_agency_id) OR app.is_platform_admin()) THEN
+    RAISE EXCEPTION 'not allowed' USING ERRCODE = '42501';
+  END IF;
+  SELECT jsonb_build_object(
+    'plan', (SELECT plan FROM public.agencies WHERE id = p_agency_id),
+    'sub_accounts', (SELECT count(*) FROM public.sub_accounts WHERE agency_id = p_agency_id AND deleted_at IS NULL),
+    -- Profiles made only for the team's portal access (0926) don't count.
+    'contacts', (SELECT count(*) FROM public.contacts WHERE agency_id = p_agency_id AND NOT (team_user_id IS NOT NULL AND source IS NOT DISTINCT FROM 'team')),
+    'seats', (SELECT count(*) FROM (
+                SELECT user_id FROM public.agency_members WHERE agency_id = p_agency_id
+                UNION SELECT user_id FROM public.sub_account_members WHERE agency_id = p_agency_id) u),
+    'pending_invites', (SELECT count(*) FROM public.invitations
+                        WHERE agency_id = p_agency_id AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()),
+    'metered', coalesce((SELECT jsonb_object_agg(meter, total) FROM (
+                SELECT meter, sum(quantity) AS total FROM public.usage_events
+                WHERE agency_id = p_agency_id AND occurred_at >= p_since GROUP BY meter) m), '{}'::jsonb)
+  ) INTO result;
+  RETURN result;
+END;
+$function$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION app.start_broadcast(p_broadcast_id uuid, p_origin text, p_scheduled_at timestamp with time zone, p_contact_ids uuid[])
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  b record;
+  v_tags text[];
+  v_exclude text[];
+  v_count int;
+  v_ab jsonb;
+  v_test int;
+  v_split boolean := false;
+BEGIN
+  SELECT * INTO b FROM public.broadcasts WHERE id = p_broadcast_id FOR UPDATE;
+  IF NOT FOUND OR NOT app.can_manage_sub_account(b.sub_account_id) THEN RAISE EXCEPTION 'not allowed' USING ERRCODE = '42501'; END IF;
+  IF b.status NOT IN ('draft', 'scheduled') THEN RAISE EXCEPTION 'already sent' USING ERRCODE = '22023'; END IF;
+  IF b.channel = 'email' AND (length(trim(b.subject)) = 0 OR length(trim(b.body)) = 0) THEN RAISE EXCEPTION 'subject and body required' USING ERRCODE = '22023'; END IF;
+  IF b.channel = 'whatsapp' AND coalesce(b.template ->> 'name', '') = '' THEN RAISE EXCEPTION 'template required' USING ERRCODE = '22023'; END IF;
+  IF p_contact_ids IS NOT NULL AND cardinality(p_contact_ids) > 200000 THEN RAISE EXCEPTION 'too many contacts' USING ERRCODE = '22023'; END IF;
+  v_tags := ARRAY(SELECT lower(jsonb_array_elements_text(coalesce(b.audience -> 'tags', '[]'::jsonb))));
+  v_exclude := ARRAY(SELECT lower(jsonb_array_elements_text(coalesce(b.audience -> 'excludeTags', '[]'::jsonb))));
+  DELETE FROM public.broadcast_recipients WHERE broadcast_id = b.id;
+  INSERT INTO public.broadcast_recipients (agency_id, sub_account_id, broadcast_id, contact_id, email)
+  SELECT b.agency_id, b.sub_account_id, b.id, c.id, CASE WHEN b.channel = 'email' THEN lower(c.email) ELSE c.phone END
+  FROM public.contacts c
+  WHERE c.sub_account_id = b.sub_account_id
+    AND (p_contact_ids IS NULL OR c.id = ANY (p_contact_ids))
+    AND CASE WHEN b.channel = 'email' THEN c.email IS NOT NULL AND c.unsubscribed_at IS NULL
+             ELSE length(regexp_replace(coalesce(c.phone, ''), '\D', '', 'g')) >= 8 END
+    AND (cardinality(v_tags) = 0 OR EXISTS (SELECT 1 FROM unnest(c.tags) t WHERE lower(t) = ANY (v_tags)))
+    AND NOT EXISTS (SELECT 1 FROM unnest(c.tags) t WHERE lower(t) = ANY (v_exclude))
+    -- Profiles made only for the team's portal access (0926) aren't an audience.
+    AND NOT (c.team_user_id IS NOT NULL AND c.source IS NOT DISTINCT FROM 'team')
+  ON CONFLICT (broadcast_id, contact_id) DO NOTHING;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  -- A/B test: a random testPercent of the recipients get A or B (half each); the rest wait ('held') for the winner.
+  v_ab := CASE WHEN b.channel = 'email' THEN b.ab_test END;
+  IF v_ab IS NOT NULL AND v_count >= 2 THEN
+    v_test := least(v_count, greatest(2, v_count * least(greatest(coalesce((v_ab ->> 'testPercent')::int, 20), 10), 100) / 100));
+    WITH ranked AS (SELECT r.id, row_number() OVER (ORDER BY random()) AS n FROM public.broadcast_recipients r WHERE r.broadcast_id = b.id)
+    UPDATE public.broadcast_recipients r SET
+      variant = CASE WHEN ranked.n <= v_test THEN CASE WHEN ranked.n % 2 = 1 THEN 'a' ELSE 'b' END END,
+      status = CASE WHEN ranked.n <= v_test THEN 'queued' ELSE 'held' END
+    FROM ranked WHERE r.id = ranked.id;
+    v_split := true;
+  END IF;
+  UPDATE public.broadcasts SET
+    status = CASE WHEN p_scheduled_at IS NOT NULL AND p_scheduled_at > now() THEN 'scheduled' ELSE 'sending' END,
+    scheduled_at = p_scheduled_at, origin = left(p_origin, 200), recipients = v_count, sent_count = 0, failed_count = 0,
+    started_at = CASE WHEN p_scheduled_at IS NOT NULL AND p_scheduled_at > now() THEN NULL ELSE now() END,
+    ab_winner = NULL,
+    ab_decide_at = CASE WHEN v_split AND (p_scheduled_at IS NULL OR p_scheduled_at <= now()) THEN now() + make_interval(hours => app.broadcast_ab_wait_hours(v_ab)) END
+  WHERE id = b.id;
+  RETURN v_count;
+END; $function$;
 --> statement-breakpoint
 
 -- ── Backfill: today's client-account members with Courses or Community ───────────────────────────────────────────

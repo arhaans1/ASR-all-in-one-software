@@ -1,5 +1,5 @@
 import { agencyMembers, auditLog, contacts, impersonationSessions, platformAdmins, subAccountMembers, supportGrants, withUser, type UserTx } from "@asr/db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -33,7 +33,8 @@ let subB: string;
 const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
 const viewingAs = <T>(target: string, sessionId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: target, imp: sessionId }, fn);
 const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: Error & { cause?: Error }) => e.cause?.message ?? e.message);
-const contactCount = (userId: string) => as(userId, async (tx) => (await tx.select().from(contacts)).length);
+// Leaving out the team's own portal profiles (docs/COURSES.md "Team in the portal").
+const contactCount = (userId: string) => as(userId, async (tx) => (await tx.select().from(contacts).where(isNull(contacts.teamUserId))).length);
 
 beforeAll(async () => {
   t = await createTestDb();

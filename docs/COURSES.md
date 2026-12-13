@@ -68,6 +68,9 @@ complete is saved, as them.
   and community access, course opened, lessons and modules completed, quizzes, portal sign-in), isn't counted on the
   Students and Members tabs, course and community counts or Progress, and stays off the leaderboard and announcement
   emails unless they also have access of their own (`app.has_member_access`).
+- A contact made only for the team (source `team`, still linked) doesn't count against the plan's contact limit
+  (`app.agency_usage`) and isn't sent broadcasts (`app.start_broadcast`). It shows in Contacts with the **Team** tag. A
+  contact that was already there and was linked by email keeps counting and receiving as before.
 - Only `app.team_portal_sync` links a contact to a person (a trigger refuses anything else, `contacts_team_guard`); the
   internal helpers (`app.user_can`, `app.team_portal_sync`) aren't callable from the app. The portal session is the
   same signed student session as an emailed link (`/s/<account>/open-portal` sets it after `app.team_portal_contact`
