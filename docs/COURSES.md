@@ -1,8 +1,9 @@
 # Courses
 
 Courses live in each client account (**Courses** in the sidebar, module key `courses`). Students open them in the
-student portal at `/learn/<account>` after signing in with an emailed link. Videos are links (unlisted YouTube, Vimeo,
-Bunny, Loom, Google Drive or an .mp4); nothing is uploaded.
+student portal at `/learn/<account>` after signing in with an emailed link. Videos are video files from the Library (the
+lesson's **Add from Library**) or links (unlisted YouTube, Vimeo, Bunny, Loom, Google Drive or an .mp4); the new-course
+dialog says both.
 
 - **Content**: modules hold lessons. A module can unlock some days after the student enrols ("drip").
 - **Access**: an enrolment comes from a payment for a product linked to the course, an automation's "Give course

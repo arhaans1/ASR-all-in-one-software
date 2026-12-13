@@ -12,6 +12,7 @@ import { cn } from "@/components/ui/cn";
 import { EmailImageField } from "./email-image-field";
 import { ProductFields } from "./email-product-fields";
 import { EmailTemplateBar } from "./email-template-bar";
+import { InsertFieldMenu, rememberTextField, type MergeFieldGroup } from "./insert-field";
 
 /** "block 2 (text)": names a block for its buttons, so each row's Move and Remove say which block they act on. */
 const blockName = (b: EmailBlock, i: number) => `block ${i + 1} (${b.type === "spacer" ? "space" : b.type === "countdown" ? "countdown timer" : b.type === "social" ? "social links" : b.type === "imagetext" ? "image and text" : b.type})`;
@@ -80,6 +81,8 @@ type DesignerProps<D> = {
   templates?: { subAccountId: string; onSubject?: (subject: string) => void; /** The saved email template it was started from (null: a starter design). */ onTemplate?: (templateId: string | null) => void };
   /** Shows "Write with AI" (block emails): a draft from the account's own AI key; `onSubject` takes the AI's subject line. */
   ai?: { subAccountId: string; onSubject?: (subject: string) => void };
+  /** Shows "Insert field": these merge fields go in where you were last typing (a block's text, a link, the HTML). */
+  fields?: MergeFieldGroup[];
 };
 
 /** True when there's nothing to save yet (no blocks, or no HTML). */
@@ -91,6 +94,7 @@ export const designIsEmpty = (d: EmailDesign) => (isHtmlDesign(d) ? !d.html.trim
  */
 export function EmailDesigner(props: DesignerProps<EmailDesign>) {
   const d = props.value ?? emptyEmailDesign();
+  const lastText = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const html = isHtmlDesign(d);
   const toHtml = () => {
     // Start from the current blocks so nothing written so far is lost.
@@ -102,7 +106,8 @@ export function EmailDesigner(props: DesignerProps<EmailDesign>) {
     props.onChange({ ...emptyEmailDesign(), preheader: d.preheader });
   };
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" onFocusCapture={rememberTextField(lastText)}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="inline-flex rounded-lg border border-line p-0.5 text-sm" role="group" aria-label="Email editor">
         <button type="button" aria-pressed={!html} className={cn("inline-flex items-center gap-1.5 rounded-md px-2.5 py-1", !html ? "bg-brand/10 font-medium text-brand" : "text-muted")} onClick={() => html && toBlocks()}>
           <LayoutList className="size-4" /> Blocks
@@ -110,6 +115,8 @@ export function EmailDesigner(props: DesignerProps<EmailDesign>) {
         <button type="button" aria-pressed={html} className={cn("inline-flex items-center gap-1.5 rounded-md px-2.5 py-1", html ? "bg-brand/10 font-medium text-brand" : "text-muted")} onClick={() => !html && toHtml()}>
           <Code className="size-4" /> Custom HTML
         </button>
+      </div>
+        {props.fields ? <InsertFieldMenu groups={props.fields} target={() => lastText.current} /> : null}
       </div>
       {html ? <HtmlDesigner {...props} value={d} /> : <BlockDesigner {...props} value={d} />}
     </div>

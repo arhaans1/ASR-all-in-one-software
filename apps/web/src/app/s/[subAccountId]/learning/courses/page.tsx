@@ -18,7 +18,7 @@ export default async function CoursesPage({ params }: { params: Promise<{ subAcc
   const create = canManage(ctx.level) ? (
     <div className="flex flex-wrap gap-2">
       <BuildCourseWithAi subAccountId={subAccountId} />
-      <FormDialog trigger="New course" title="New course" description="Add modules and lessons next. Videos are embedded from YouTube, Vimeo, Bunny, Loom or Google Drive." action={createCourseAction.bind(null, subAccountId)} submitLabel="Create course">
+      <FormDialog trigger="New course" title="New course" description="Add modules and lessons next. Lesson videos can be files from your Library, or links from YouTube, Vimeo, Bunny, Loom or Google Drive." action={createCourseAction.bind(null, subAccountId)} submitLabel="Create course">
         <Field label="Course name" name="title" required autoFocus placeholder="e.g. Conceive Naturally in 90 Days" />
       </FormDialog>
     </div>

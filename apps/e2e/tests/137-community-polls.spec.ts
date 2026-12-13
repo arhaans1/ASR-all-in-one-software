@@ -11,8 +11,7 @@ test("community polls: the team posts a poll; a member votes, changes and takes 
   const communityId = /community\/([0-9a-f-]{36})/.exec(page.url())![1]!;
   const main = page.getByRole("main");
   await main.getByRole("link", { name: "Settings" }).click();
-  await page.getByLabel("Visibility").selectOption("published");
-  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator("span").getByText("Live", { exact: true })).toBeVisible();
 
   // A post with a poll; one answer only is refused.

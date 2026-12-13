@@ -61,7 +61,8 @@ test("a group's uploaded banner and a lesson's thumbnail show in the member port
   const groupId = page.url().split("?")[0]!.split("/").pop()!;
   const main = page.getByRole("main");
   await main.getByRole("link", { name: "Settings" }).click();
-  await page.getByLabel("Visibility").selectOption("published");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.locator("span").getByText("Live", { exact: true })).toBeVisible();
   await page.getByLabel("Upload an image").setInputFiles({ name: "banner.png", mimeType: "image/png", buffer: png(160, 40, [20, 120, 200]) });
   await expect(page.getByText("Image uploaded. It's in your Library too.")).toBeVisible();
   await expect(page.getByLabel(/^Banner image/)).toHaveValue(/\/media\/[0-9a-f-]{36}\/lms_banners\/[0-9a-f-]{36}\.png$/);
@@ -70,7 +71,7 @@ test("a group's uploaded banner and a lesson's thumbnail show in the member port
   // (Saving needs an https address: in production the Library's public addresses are https; here storage is http.)
   const bannerUrl = "https://cdn.example.com/morning-banner.png";
   await page.getByLabel(/^Banner image/).fill(bannerUrl);
-  await page.getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.getByRole("img", { name: "Current banner" })).toBeVisible();
   const [group] = await db`select cover_image_url from communities where id = ${groupId}`;
   expect(group!.cover_image_url).toBe(bannerUrl);

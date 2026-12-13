@@ -62,7 +62,12 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
                   </div>
                   <div className="mt-4 flex items-center gap-4 border-t border-line pt-3 text-xs text-muted">
                     {c.kind === "general" ? null : (
-                      <span className="inline-flex items-center gap-1.5"><Users className="size-3.5" aria-hidden />{plural(c.members, "member")}</span>
+                      <span
+                        className="inline-flex items-center gap-1.5"
+                        title={c.team ? `The portal shows ${plural(c.members + c.team, "member")}: your team can open it too.` : undefined}
+                      >
+                        <Users className="size-3.5" aria-hidden />{plural(c.members, "member")}{c.team ? ` · ${c.team} team` : ""}
+                      </span>
                     )}
                     <span className="inline-flex items-center gap-1.5"><MessageSquare className="size-3.5" aria-hidden />{plural(c.posts, "post")}</span>
                   </div>
