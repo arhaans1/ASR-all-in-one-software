@@ -64,7 +64,7 @@ export async function createCommunityAction(sub: string, _: ActionState, form: F
 export async function updateCommunityAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await scope(sub);
-    await asUser((tx) => updateCommunity(tx, sub, id, { name: formText(form, "name"), description: formText(form, "description"), status: formText(form, "status") === "published" ? "published" : "draft" }));
+    await asUser((tx) => updateCommunity(tx, sub, id, { name: formText(form, "name"), description: formText(form, "description"), status: formText(form, "status") === "published" ? "published" : "draft", ...(form.has("coverImageUrl") ? { coverImageUrl: formText(form, "coverImageUrl") } : {}) }));
     revalidatePath(path(sub, id));
     return { message: "Saved." };
   });

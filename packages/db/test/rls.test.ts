@@ -6532,7 +6532,8 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
       // Email to the client comes from the agency, not ASR. (Earlier tests may rename agency A.)
       const agencyName = (await t.admin.select({ name: agencies.name }).from(agencies).where(eq(agencies.id, ids.agencyA)))[0]!.name;
       const claimed = await withService(t.admin, (tx) => tx.execute<{ thread_id: string; kind: string; to_email: string; desk: string; team_name: string; author_name: string }>(sql`select * from app.support_email_claim(50)`));
-      expect(claimed.filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.desk, c.team_name])).toEqual([
+      // The claim returns rows in no set order: compare them sorted by kind ("opened" before "reply").
+      expect(claimed.filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.desk, c.team_name]).sort((a, b) => a[0]!.localeCompare(b[0]!))).toEqual([
         ["opened", "client-user@example.com", "agency", `${agencyName} Support`],
         ["reply", "client-user@example.com", "agency", `${agencyName} Support`],
       ]);

@@ -214,6 +214,7 @@ async function copyLesson(tx: UserTx, scope: Omit<Scope, "userId">, source: type
       title: title.slice(0, 200),
       position,
       videoUrl: source.videoUrl,
+      thumbnailUrl: source.thumbnailUrl,
       body: source.body,
       attachments: source.attachments,
       quiz: source.quiz,
@@ -268,6 +269,8 @@ export async function addLesson(tx: UserTx, scope: Omit<Scope, "userId">, course
 export const lessonInput = z.object({
   title: z.string().trim().min(1, "Name the lesson").max(200),
   videoUrl: httpsUrl,
+  /** An optional image for the portal's lesson lists ("" removes it); left out keeps it. */
+  thumbnailUrl: httpsUrl.optional(),
   body: z.string().max(20_000),
   attachments: z.array(z.object({ name: z.string().trim().min(1).max(120), url: httpsUrl.refine((v) => v !== "", "Add the link") })).max(20),
   /** null removes the quiz; left out keeps it. */
@@ -282,7 +285,7 @@ export async function updateLesson(tx: UserTx, subAccountId: string, lessonId: s
   const d = lessonInput.parse(input);
   await tx
     .update(courseLessons)
-    .set({ title: d.title, videoUrl: d.videoUrl || null, body: d.body || null, attachments: d.attachments, ...(d.quiz !== undefined ? { quiz: d.quiz } : {}), ...(d.assignment !== undefined ? { assignment: d.assignment } : {}), ...(d.freePreview !== undefined ? { freePreview: d.freePreview } : {}) })
+    .set({ title: d.title, videoUrl: d.videoUrl || null, ...(d.thumbnailUrl !== undefined ? { thumbnailUrl: d.thumbnailUrl || null } : {}), body: d.body || null, attachments: d.attachments, ...(d.quiz !== undefined ? { quiz: d.quiz } : {}), ...(d.assignment !== undefined ? { assignment: d.assignment } : {}), ...(d.freePreview !== undefined ? { freePreview: d.freePreview } : {}) })
     .where(and(eq(courseLessons.subAccountId, subAccountId), eq(courseLessons.id, lessonId)))
     .catch(denied);
 }
@@ -543,7 +546,7 @@ export type StudentCourse = {
   /** Lessons with a video: marked by the student, completed when the video ends, or Mark as complete only after it ends. */
   video_completion: VideoCompletion;
   /** `open`: the student can watch it now (module unlocked and, with lessons in order, every lesson before it complete). */
-  modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; completed: boolean; open: boolean }[] }[];
+  modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; thumbnail_url: string | null; completed: boolean; open: boolean }[] }[];
 };
 export type StudentLesson = {
   id: string;

@@ -27,6 +27,7 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
       status: communities.status,
       kind: communities.kind,
       courseId: communities.courseId,
+      coverImageUrl: communities.coverImageUrl,
       memberChat: communities.memberChat,
       postApproval: communities.postApproval,
       courseTitle: sql<string | null>`(select title from ${courses} co where co.id = communities.course_id)`,
@@ -125,10 +126,14 @@ export async function createCommunity(tx: UserTx, scope: Scope, communityName: s
   }
 }
 
-export async function updateCommunity(tx: UserTx, subAccountId: string, id: string, input: { name: string; description: string; status: "draft" | "published" }) {
+/** A banner image link: "" removes it. */
+const coverUrl = z.string().trim().max(1000).refine((v) => v === "" || /^https:\/\/[^\s"<>]+$/.test(v), "Use a full https:// link for the banner");
+
+export async function updateCommunity(tx: UserTx, subAccountId: string, id: string, input: { name: string; description: string; status: "draft" | "published"; /** Left out keeps it. */ coverImageUrl?: string }) {
+  const cover = input.coverImageUrl === undefined ? undefined : coverUrl.parse(input.coverImageUrl) || null;
   await tx
     .update(communities)
-    .set({ name: name.parse(input.name), description: input.description.trim().slice(0, 2000) || null, status: z.enum(["draft", "published"]).parse(input.status) })
+    .set({ name: name.parse(input.name), description: input.description.trim().slice(0, 2000) || null, status: z.enum(["draft", "published"]).parse(input.status), ...(cover !== undefined ? { coverImageUrl: cover } : {}) })
     .where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, id)))
     .catch(denied);
 }
@@ -355,7 +360,7 @@ export async function setMemberStatus(tx: UserTx, subAccountId: string, memberId
 
 type Author = { name: string; team: boolean; contact_id?: string };
 export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; liked: boolean; mine: boolean; author: Author };
-export type CommunityFeed = { community: { id: string; name: string; description: string | null }; channels: { id: string; name: string; team_only: boolean }[]; posts: FeedPost[] };
+export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null }; channels: { id: string; name: string; team_only: boolean }[]; posts: FeedPost[] };
 export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; comments: { id: string; body: string; created_at: string; mine: boolean; author: Author }[] };
 
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;

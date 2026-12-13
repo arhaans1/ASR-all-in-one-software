@@ -3935,6 +3935,20 @@
       "when": 1797167084543,
       "tag": "0951_asset_folders_websites_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 562,
+      "version": "7",
+      "when": 1797168600418,
+      "tag": "0942_lesson_thumbnails",
+      "breakpoints": true
+    },
+    {
+      "idx": 563,
+      "version": "7",
+      "when": 1797168600419,
+      "tag": "0943_cc_covers_fns",
+      "breakpoints": true
     }
   ]
 }

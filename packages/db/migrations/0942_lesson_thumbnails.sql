@@ -1,0 +1,2 @@
+ALTER TABLE "course_lessons" ADD COLUMN "thumbnail_url" text;--> statement-breakpoint
+ALTER TABLE "course_lessons" ADD CONSTRAINT "course_lessons_thumbnail_check" CHECK ("course_lessons"."thumbnail_url" is null or ("course_lessons"."thumbnail_url" ~ '^https://[^[:space:]"<>]+$' and length("course_lessons"."thumbnail_url") <= 1000));
