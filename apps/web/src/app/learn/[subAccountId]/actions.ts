@@ -151,7 +151,7 @@ export async function exitPreviewAction(subAccountId: string): Promise<void> {
   const back = jar.get(LEARN_PREVIEW_BACK_COOKIE)?.value ?? "";
   jar.delete({ name: LEARN_PREVIEW_COOKIE, path: `/learn/${subAccountId}` });
   jar.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path: `/learn/${subAccountId}` });
-  redirect(/^\/s\/[0-9a-f-]{36}\/learning\/(courses|community)(\/[0-9a-f-]{36})?(\?tab=[a-z]+)?$/i.test(back) && back.startsWith(`/s/${subAccountId}/`) ? back : `/s/${subAccountId}/learning/courses`);
+  redirect(/^\/s\/[0-9a-f-]{36}\/learning(\/(courses|community|members)(\/[0-9a-f-]{36})?)?(\?tab=[a-z]+)?$/i.test(back) && back.startsWith(`/s/${subAccountId}/`) ? back : `/s/${subAccountId}/learning/courses`);
 }
 
 export async function signOutAction(subAccountId: string): Promise<void> {
