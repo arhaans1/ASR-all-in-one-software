@@ -1,5 +1,5 @@
-import { ASSIGNMENT_STATUS_LABELS, canManage, courseProducts, groupCourseRuleText, formatMoney, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl } from "@asr/core";
-import { ArrowLeft, CheckCircle2, ChevronRight, Circle } from "lucide-react";
+import { ASSIGNMENT_STATUS_LABELS, fileSizeLabel, canManage, courseProducts, groupCourseRuleText, formatMoney, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl } from "@asr/core";
+import { ArrowLeft, CheckCircle2, ChevronRight, Circle, Paperclip } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -179,7 +179,18 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                   <span className="text-muted">· {a.lessonTitle} · handed in {zoneTime(a.submittedAt, ctx.subAccount.timezone, DATE)}</span>
                   <Badge tone={a.status === "approved" ? "success" : a.status === "changes" ? "warning" : "neutral"}>{ASSIGNMENT_STATUS_LABELS[a.status]}</Badge>
                 </div>
-                <p className="rounded-lg bg-surface-muted p-3 text-sm whitespace-pre-wrap text-ink">{a.answer}</p>
+                {a.answer ? <p className="rounded-lg bg-surface-muted p-3 text-sm whitespace-pre-wrap text-ink">{a.answer}</p> : null}
+                {a.files.length ? (
+                  <ul className="flex flex-wrap gap-2" aria-label={`Files from ${a.name}`}>
+                    {a.files.map((f) => (
+                      <li key={f.path}>
+                        <a href={`/s/${subAccountId}/learning/courses/${courseId}/assignment-file?submission=${a.id}&path=${encodeURIComponent(f.path)}`} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-sm text-ink hover:bg-surface-muted">
+                          <Paperclip className="size-3.5 text-muted" /> {f.name} <span className="text-xs text-muted">{fileSizeLabel(f.size)}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 {a.feedback && a.status !== "submitted" ? <p className="text-sm text-muted"><span className="font-medium text-ink">Your feedback:</span> {a.feedback}</p> : null}
                 {a.feedback && a.status === "submitted" ? <p className="text-sm text-muted"><span className="font-medium text-ink">Last feedback:</span> {a.feedback}</p> : null}
                 {manager && a.status !== "approved" ? (

@@ -53,8 +53,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     saveChannel: async (_tx: unknown, _t: unknown, _id: string, input: unknown) => void calls.push(["saveChannel", input]),
     linkGroupToCourse: async (_tx: unknown, _s: string, _id: string, courseId: string | null) => void calls.push(["link", courseId]),
     courseAssignmentSubmissions: async () => [
-      { id: "s1", lessonId: "l1", lessonTitle: "Step 1", contactId: "k", name: "Asha", email: null, answer: "Done", status: "submitted", feedback: null, submittedAt: new Date(), reviewedAt: null },
-      { id: "s2", lessonId: "l1", lessonTitle: "Step 1", contactId: "k2", name: "Ravi", email: null, answer: "Ok", status: "approved", feedback: null, submittedAt: new Date(), reviewedAt: new Date() },
+      { id: "s1", lessonId: "l1", lessonTitle: "Step 1", contactId: "k", name: "Asha", email: null, answer: "Done", files: [{ path: "sub/k/f.pdf", name: "Plan.pdf", size: 1200, type: "application/pdf" }], status: "submitted", feedback: null, submittedAt: new Date(), reviewedAt: null },
+      { id: "s2", lessonId: "l1", lessonTitle: "Step 1", contactId: "k2", name: "Ravi", email: null, answer: "Ok", files: [], status: "approved", feedback: null, submittedAt: new Date(), reviewedAt: new Date() },
     ],
     courseProgress: async () => ({ students: 4, started: 3, finished: 1, average: 0.41666, lessons: [{ id: "l1", title: "Intro", moduleTitle: "M1", done: 3 }] }),
     courseQuizResults: async () => [{ lessonId: "l1", lessonTitle: "Intro", contactId: "c", name: "Asha", email: null, attempts: 2, best: 80, passed: true, lastAt: new Date() }],
@@ -191,8 +191,10 @@ describe("MCP assignment review tools", () => {
   });
 
   it("lists answers (optionally waiting ones) with the Assignments tab link", async () => {
-    const out = (await setup("user")("list_assignment_submissions")({ course_id: COURSE, status: "submitted" })) as { submissions: { id: string }[]; url: string };
+    const out = (await setup("user")("list_assignment_submissions")({ course_id: COURSE, status: "submitted" })) as { submissions: { id: string; files: unknown[] }[]; url: string };
     expect(out.submissions.map((s) => s.id)).toEqual(["s1"]);
+    // Files by name, size and type; their storage paths stay out (the team downloads them in the app).
+    expect(out.submissions[0]!.files).toEqual([{ name: "Plan.pdf", size: 1200, type: "application/pdf" }]);
     expect(out.url).toBe(`https://crm.example.test/s/${SUB}/learning/courses/${COURSE}?tab=assignments`);
     await expect(setup("user")("list_assignment_submissions")({ course_id: SUB })).rejects.toThrow(/No course/);
     await expect(setup("user", ["community"])("list_assignment_submissions")({ course_id: COURSE })).rejects.toThrow(/isn't turned on/);

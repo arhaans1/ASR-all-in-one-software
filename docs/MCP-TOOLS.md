@@ -102,7 +102,7 @@ gets its own discussion group; its students join it), and `modules`:
   { "title": "Start here", "lessons": [{ "title": "Welcome", "video_url": "https://youtu.be/…", "thumbnail_url": "https://…/welcome.png", "body": "…", "images": ["https://…/roadmap.png"] }] },
   { "title": "The method", "drip_days": 7, "lessons": [{ "title": "Step 1", "attachments": [{ "name": "Workbook", "url": "https://…/workbook.pdf" }],
     "quiz": { "questions": [{ "prompt": "…", "options": ["A", "B"], "correct": [1] }], "pass_percent": 70, "required": true },
-    "assignment": { "prompt": "Write your plan for week 1", "required": false } }] }
+    "assignment": { "prompt": "Write your plan for week 1", "required": false, "files": true } }] }
 ] }
 ```
 
@@ -111,7 +111,7 @@ and nothing is deleted, so the same build can run again. A new course's empty "M
 module. `drip_days` opens a module that many days after enrolling; `drip_on: "YYYY-MM-DD"` opens it on a date
 instead. `lessons_in_order: true` opens each lesson once the ones before it are complete. `unlock_emails: false` stops the "A new module is open" emails to members when a module opens by drip (on by default; docs/COURSES.md "When a module opens"). `video_completion` (`manual`, `auto`, `required`) sets how lessons with a video are completed (docs/COURSES.md "Completing with the video"). `unlock_level: 2`–`9` lets members open the course themselves, free, at that community level (null turns it off). `complete_at_percent: 50`–`100` completes a video lesson once members have watched that share of it, skipped parts not counted (null turns it off; docs/COURSES.md "Watch time"). Lesson text is plain text (line breaks kept);
 `images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
-adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it. `free_preview: true` lets
+adds a task the team reviews (docs/COURSES.md "Assignments"; `files: true` lets students attach up to 3 files); null removes it. `free_preview: true` lets
 signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview"). `thumbnail_url` is the lesson's optional
 thumbnail in the portal's lesson list (docs/COURSES.md "Lesson thumbnails"; for a YouTube video,
 `https://img.youtube.com/vi/<id>/hqdefault.jpg` is the video's own image); `""` removes it. A module's `thumbnail_url` is
@@ -127,7 +127,7 @@ the module and lesson ids.
 
 | Tool | What it does |
 |---|---|
-| `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
+| `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer, attached files (name, size, type; downloaded in the app) and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
 | `review_assignment` | `submission_id`, `decision` (`approved` completes the lesson; `changes` needs `feedback`, which the student sees). Needs "Edit courses". |
 
 ### Progress and quiz results

@@ -72,10 +72,11 @@ const lessonShape = z.object({
     .object({
       prompt: z.string().min(1).max(2000).describe("What students should write"),
       required: z.boolean().optional().describe("Completing the lesson needs the team to approve the answer"),
+      files: z.boolean().optional().describe("Students can attach up to 3 files (PDF, Word, Excel, PowerPoint or photos, 10 MB each) with their answer"),
     })
     .nullable()
     .optional()
-    .describe("A written assignment the team reviews in the course's Assignments tab; null removes it"),
+    .describe("An assignment the team reviews in the course's Assignments tab (a written answer, optionally with files); null removes it"),
   free_preview: z.boolean().optional().describe("Free preview: anyone signed in to the portal can watch this lesson before buying the course"),
 });
 const moduleShape = z.object({
@@ -162,7 +163,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
               required: l.quiz.required ?? false,
             },
           }),
-      ...(l.assignment === undefined ? {} : { assignment: l.assignment && { prompt: l.assignment.prompt, required: l.assignment.required ?? false } }),
+      ...(l.assignment === undefined ? {} : { assignment: l.assignment && { prompt: l.assignment.prompt, required: l.assignment.required ?? false, files: l.assignment.files ?? false } }),
       ...(l.free_preview === undefined ? {} : { freePreview: l.free_preview }),
     });
   }
@@ -359,7 +360,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
   // ── Assignment answers (docs/COURSES.md "Assignments") ──
   tool(
     "list_assignment_submissions",
-    "A course's assignment answers for the team to review, waiting ones first (up to 500): lesson, student, answer, status (submitted, approved, changes) and feedback.",
+    "A course's assignment answers for the team to review, waiting ones first (up to 500): lesson, student, answer, attached files (name, size and type; the team downloads them from the course's Assignments tab), status (submitted, approved, changes) and feedback.",
     { ...subArg, course_id: z.uuid(), status: z.enum(["submitted", "approved", "changes"]).optional() },
     async ({ sub_account_id, course_id, status }) => {
       const a = await ctx.account(sub_account_id);
@@ -368,7 +369,10 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         if (!(await getCourse(tx, sub, course_id))) throw new UserFacingError("No course with that id (list_courses shows them).");
         const rows = await courseAssignmentSubmissions(tx, course_id);
-        return { submissions: rows.filter((r) => !status || r.status === status), url: `${ctx.origin}/s/${sub}/learning/courses/${course_id}?tab=assignments` };
+        return {
+          submissions: rows.filter((r) => !status || r.status === status).map(({ files, ...r }) => ({ ...r, files: files.map((f) => ({ name: f.name, size: f.size, type: f.type })) })),
+          url: `${ctx.origin}/s/${sub}/learning/courses/${course_id}?tab=assignments`,
+        };
       });
     },
     { readOnly: true },

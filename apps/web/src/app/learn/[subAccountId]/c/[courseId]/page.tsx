@@ -283,7 +283,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                   </div>
                 ) : null}
                 {lesson.quiz ? <QuizCard key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} quiz={lesson.quiz} color={color} /> : null}
-                {lesson.assignment ? <AssignmentCard key={`a-${lesson.id}`} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} assignment={lesson.assignment} color={color} team={portalWords(home.branding).team} /> : null}
+                {lesson.assignment ? <AssignmentCard key={`a-${lesson.id}`} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} assignment={lesson.assignment} color={color} team={portalWords(home.branding).team} base={base} preview={portal.preview} /> : null}
                 <div className="flex flex-wrap items-center gap-3 border-t border-black/5 pt-5">
                   {lesson.quiz?.required && !lesson.completed ? (
                     <p className="text-sm text-black/55">Pass the quiz to complete this lesson.</p>

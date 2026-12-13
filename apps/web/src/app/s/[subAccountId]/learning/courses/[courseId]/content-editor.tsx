@@ -424,7 +424,7 @@ function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }
         <QuizEditor quiz={l.quiz} canEdit={canEdit} onChange={(quiz) => setL({ ...l, quiz })} generate={(existing) => writeQuizQuestionsAction(subAccountId, { title: l.title, notes: l.body, existing })} />
       </div>
       <div>
-        <Label hint="a written answer the team reviews">Assignment</Label>
+        <Label hint="an answer the team reviews">Assignment</Label>
         {l.assignment ? (
           <div className="space-y-2 rounded-lg border border-line p-3">
             <Label htmlFor="la">What should students do?</Label>
@@ -433,10 +433,14 @@ function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }
               <input type="checkbox" className="mt-0.5 size-4" checked={l.assignment.required} disabled={!canEdit} onChange={(e) => setL({ ...l, assignment: { ...l.assignment!, required: e.target.checked } })} />
               <span>Must be approved to complete the lesson <span className="block text-xs text-muted">Students can't use "Mark as complete" until you approve their answer.</span></span>
             </label>
+            <label className="flex items-start gap-2 text-sm text-ink">
+              <input type="checkbox" className="mt-0.5 size-4" checked={l.assignment.files} disabled={!canEdit} onChange={(e) => setL({ ...l, assignment: { ...l.assignment!, files: e.target.checked } })} />
+              <span>Students can attach files <span className="block text-xs text-muted">Up to 3 files with their answer: PDF, Word, Excel, PowerPoint or photos, 10 MB each. Only your team sees them.</span></span>
+            </label>
             {canEdit ? <button type="button" className="text-sm text-danger hover:underline" onClick={() => setL({ ...l, assignment: null })}>Remove assignment</button> : null}
           </div>
         ) : canEdit ? (
-          <button type="button" className="text-sm text-brand hover:underline" onClick={() => setL({ ...l, assignment: { prompt: "", required: false } })}><Plus className="inline size-3.5" /> Add assignment</button>
+          <button type="button" className="text-sm text-brand hover:underline" onClick={() => setL({ ...l, assignment: { prompt: "", required: false, files: false } })}><Plus className="inline size-3.5" /> Add assignment</button>
         ) : <p className="text-sm text-muted">None</p>}
       </div>
       {canEdit ? (

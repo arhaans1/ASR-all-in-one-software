@@ -440,8 +440,8 @@ Changing a quiz later keeps past attempts and completions as they were.
 Any lesson can have an assignment (lesson editor → **Add assignment**): a written task ("Write down your last three
 cycle lengths"), up to 2,000 characters. Students write their answer under the lesson in the portal and press
 **Hand in**. The team reviews answers on the course's **Assignments** tab (shown once a lesson has one), waiting
-answers first: **Approve**, or **Ask for changes** with feedback the student sees. Answers are text only (up to
-10,000 characters); nothing is uploaded.
+answers first: **Approve**, or **Ask for changes** with feedback the student sees. Answers are written (up to
+10,000 characters) and, when the lesson allows it, can carry files ("Files" below).
 
 - **Must be approved to complete the lesson**: when on, "Mark as complete" is replaced by a note, and approving the
   answer completes the lesson. Without it, approving also completes the lesson, but students can still mark it
@@ -466,7 +466,37 @@ How it works:
   approval. Answers are audited.
 - AI connector: `create_course` lessons take `assignment: { prompt, required }` (null removes it).
 
-The AI connector lists answers and reviews them: `list_assignment_submissions`, `review_assignment` (docs/MCP-TOOLS.md).
+### Files
+
+**Students can attach files** (lesson editor, under the assignment; `assignment.files`) lets students add up to 3 files
+to their answer: PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) or photos (JPG, PNG, WebP or GIF; the picker doesn't offer HEIC, so iPhones send a JPEG),
+10 MB each. With files the written answer may be empty. On a hand-in after "Needs changes" they keep, remove or add files.
+The team downloads them from the Assignments tab; the student from their answer in the portal.
+
+How it works (migration 1009, `packages/core/src/assignment-files.ts`):
+
+- Files live in the private Storage bucket `assignment-files` under `<account>/<contact>/<random>.<ext>`; the answer
+  lists them in `assignment_submissions.files` (`{ path, name, size, type }`, at most 3).
+- Portal students have no Supabase session and requests on Vercel stop at 4.5 MB, so the server (server key, CLAUDE.md
+  exception) makes a one-time upload address per file, only after the signed student session and their own read of
+  the lesson (`app.student_lesson`) showed the assignment takes files and can be handed in; the browser sends the file
+  straight to Storage (which holds it to 10 MB and the bucket's types).
+- On **Hand in** the server reads each new file back and checks its bytes (`checkLibraryDocument`: PDF, or DOCX / XLSX
+  / PPTX without macros, matching the name's type); photos are re-encoded as WebP (at most 2400 px, metadata such as
+  GPS removed) and the upload removed. Anything else is removed and refused. Then
+  `app.student_submit_assignment(sub, contact, lesson, answer, files)` checks again that each file is in the student's
+  own folder with a known type and size, that the lesson takes files, and that there are at most 3; it returns the
+  earlier files the answer dropped, which the server deletes. If the hand-in is refused, the new files are deleted.
+- The team reads files through storage RLS (`app.has_module(<account>, 'courses')`, like the answers) with one-minute
+  signed links (`/s/<sub>/learning/courses/<course>/assignment-file`); nobody signed in can add, change or remove files,
+  and `authenticated` can't update `files`. Students open theirs through `/learn/<sub>/assignment-file`, a 10-minute
+  signed link made with the server key after their own read of the lesson listed the file. In "Preview as member" the
+  files are listed but not opened.
+- The jobs tick's file purge (`app.orphan_storage_files`) also deletes assignment files a day old that no answer lists
+  (a dropped upload, or the answer went with its lesson, course, student or account).
+
+The AI connector lists answers (with their files' names, sizes and types) and reviews them:
+`list_assignment_submissions`, `review_assignment` (docs/MCP-TOOLS.md).
 
 ## Completing with the video
 

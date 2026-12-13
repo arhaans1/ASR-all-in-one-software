@@ -12,6 +12,9 @@ const timestamps = {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 };
 
+/** A file a student attached to an assignment answer (docs/COURSES.md "Assignments"). */
+export type AssignmentFile = { path: string; name: string; size: number; type: string };
+
 /** A course (videos are embedded from the client's own YouTube / Vimeo / Bunny / Loom / Drive). */
 export const courses = pgTable(
   "courses",
@@ -315,7 +318,13 @@ export const assignmentSubmissions = pgTable(
     lessonId: uuid("lesson_id")
       .notNull()
       .references(() => courseLessons.id, { onDelete: "cascade" }),
+    /** Can be empty when files are attached (docs/COURSES.md "Assignments"). */
     answer: text("answer").notNull(),
+    /**
+     * Files the student attached, when the lesson allows it: up to 3 of `{ path, name, size, type }`, stored in the
+     * private `assignment-files` bucket under `<account>/<contact>/` (1009).
+     */
+    files: jsonb("files").$type<AssignmentFile[]>().notNull().default([]),
     /** submitted (waiting for review), approved, changes (needs changes) */
     status: text("status").notNull().default("submitted"),
     feedback: text("feedback"),
@@ -328,7 +337,8 @@ export const assignmentSubmissions = pgTable(
     foreignKey({ name: "assignment_submissions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("assignment_submissions_key").on(t.enrollmentId, t.lessonId),
     check("assignment_submissions_status_check", sql`${t.status} in ('submitted', 'approved', 'changes')`),
-    check("assignment_submissions_answer_check", sql`char_length(${t.answer}) between 1 and 10000`),
+    check("assignment_submissions_answer_check", sql`char_length(${t.answer}) <= 10000`),
+    check("assignment_submissions_files_check", sql`jsonb_typeof(${t.files}) = 'array' and jsonb_array_length(${t.files}) <= 3`),
     check("assignment_submissions_feedback_check", sql`char_length(${t.feedback}) <= 5000`),
     index("assignment_submissions_lesson_idx").on(t.lessonId, t.status),
   ],
