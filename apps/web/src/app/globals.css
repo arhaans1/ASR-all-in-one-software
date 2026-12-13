@@ -389,3 +389,50 @@ main[aria-busy="true"] {
     display: none;
   }
 }
+
+/*
+ * The member portal's theme (docs/COURSES.md "Portal branding": Branding → Theme). The portal is drawn in black and
+ * white (bg-white, text-black/60…), so its dark theme swaps the two. Anything on the business's colour (an inline
+ * background) keeps white text. "system" follows the member's device.
+ */
+[data-portal-theme] {
+  --portal-canvas: #f6f6f8;
+  --portal-ink: #0b0b10;
+}
+[data-portal-theme] img[data-portal-logo="dark"] {
+  display: none;
+}
+[data-portal-theme="dark"] {
+  --portal-canvas: #0e0f13;
+  --portal-ink: #f2f3f5;
+  --color-white: #17181e;
+  --color-black: #f2f3f5;
+  color-scheme: dark;
+}
+[data-portal-theme="dark"] [style*="background"] {
+  --color-white: #ffffff;
+}
+[data-portal-theme="dark"] img[data-portal-logo="light"]:has(+ img[data-portal-logo="dark"]) {
+  display: none;
+}
+[data-portal-theme="dark"] img[data-portal-logo="dark"] {
+  display: inline-block;
+}
+@media (prefers-color-scheme: dark) {
+  [data-portal-theme="system"] {
+    --portal-canvas: #0e0f13;
+    --portal-ink: #f2f3f5;
+    --color-white: #17181e;
+    --color-black: #f2f3f5;
+    color-scheme: dark;
+  }
+  [data-portal-theme="system"] [style*="background"] {
+    --color-white: #ffffff;
+  }
+  [data-portal-theme="system"] img[data-portal-logo="light"]:has(+ img[data-portal-logo="dark"]) {
+    display: none;
+  }
+  [data-portal-theme="system"] img[data-portal-logo="dark"] {
+    display: inline-block;
+  }
+}

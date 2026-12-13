@@ -533,7 +533,19 @@ export function portalLinkMessage(result: PortalLinkResult, problem: string | nu
 
 export type StudentHome = {
   business_name: string;
-  branding: { primaryColor?: string; logoUrl?: string } | null;
+  /** The portal's look (app.portal_look, added by the portal loader; docs/COURSES.md "Portal branding"). */
+  branding: {
+    primaryColor?: string;
+    logoUrl?: string;
+    logoDarkUrl?: string;
+    accentColor?: string;
+    coverUrl?: string;
+    welcomeBannerUrl?: string;
+    welcomeMessage?: string;
+    tagline?: string;
+    memberAlias?: string;
+    teamAlias?: string;
+  } | null;
   student: { first_name: string | null; email: string | null } | null;
   courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number }[];
   /** Unread notifications for the portal's bell (added by the portal loader). */
