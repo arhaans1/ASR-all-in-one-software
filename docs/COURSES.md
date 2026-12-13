@@ -413,6 +413,32 @@ never edited.
 - The AI connector lists, answers and removes comments: `list_lesson_comments`, `reply_lesson_comment`,
   `delete_lesson_comment` (docs/MCP-TOOLS.md "Lesson comments").
 
+## Courses in a group
+
+A group can give courses to its members. On the group's page (Courses & Community → Community → the group →
+**Courses in this group**), or from the course's Settings tab (**Groups that give this course**), pick how each course
+comes with the group:
+
+- **Everyone in the group gets it**: every active member of the group is enrolled while they are in the group, with
+  source `group`. Leaving or being removed from the group takes away only that access: a course they bought, were added
+  to by the team, got from an automation, a bundle or another group that gives it stays.
+- **Unlocks at level N** (2 to 9): members of the group get it when they reach that community level (the same unlock as
+  a course's own "Unlock at a community level").
+- **Paid (shows the price)**: the course shows in the group with its price, and members buy it as usual.
+
+The group's own course (the one the group was made for) can't be added. Members see the courses on the group's page in
+the portal under **Courses in this group**: "Open" when they have it, "Unlocks at level N", or the price. Team members
+in the group (source `team`) get nothing from it, they already have every course.
+
+How it works: `community_course_access` (tenant table, audited; RLS: read with the community or courses module, write
+with `courses.edit` and `community.moderate`; a `BEFORE` trigger blocks the group's own course with 22023). Triggers on
+`community_members` (`group_courses`) and on `community_course_access` grant `group`-source enrolments for "included"
+courses and revoke them when the member leaves or the course is taken out, unless another active "included" group or an
+active bundle still gives the course. `app.grant_course` and adding a student by email turn a `group` enrolment into
+their own source, like bundles. Level unlocks go through `app.student_level_unlocks` / `app.student_unlock_course`, and
+the portal reads `app.student_group_courses` (withService, after the signed session). MCP: `list_group_courses`,
+`set_group_course`.
+
 ## Bundles
 
 A bundle sells several courses as one. Make a course (it can have its own lessons, or none), then Course → Settings →

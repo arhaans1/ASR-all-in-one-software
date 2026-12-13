@@ -1,4 +1,4 @@
-import { ASSIGNMENT_STATUS_LABELS, canManage, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalOrigin } from "@asr/core";
+import { ASSIGNMENT_STATUS_LABELS, canManage, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalOrigin } from "@asr/core";
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -18,6 +18,7 @@ import { plural } from "@/lib/plural";
 import { zoneTime } from "@/lib/zone-time";
 import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { RemoveMemberButton } from "@/components/remove-member-button";
+import { AddGroupCourse, GROUP_COURSES_HELP, GroupCourseRow } from "../../group-courses";
 
 export const metadata = { title: "Course" };
 const DATE: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
@@ -32,7 +33,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
       ? asUser(async (tx) => {
           const course = await getCourse(tx, subAccountId, courseId);
           if (!course) return null;
-          const [students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, importable] = await oneByOne(
+          const [students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable] = await oneByOne(
             () => tab === "students" ? listStudents(tx, courseId) : [],
             () => tab === "progress" ? courseProgress(tx, courseId) : null,
             () => tab === "quizzes" ? courseQuizResults(tx, courseId) : [],
@@ -42,9 +43,11 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             () => tab === "settings" || course.bundleCourseIds.length || course.inBundles.length ? listCourses(tx, subAccountId).then((all) => all.filter((c) => c.id !== courseId)) : [],
             () => tab === "students" ? canRemoveMembers(tx, subAccountId) : false,
             () => tab === "students" ? listBlockedMembers(tx, subAccountId) : [],
+            () => tab === "settings" ? listCommunities(tx, subAccountId).then((all) => all.filter((g) => g.kind === "group" && g.courseId !== courseId)).catch(() => []) : [],
+            () => tab === "settings" ? listCourseGroups(tx, courseId).catch(() => []) : [],
             () => tab === "content" ? listImportableLessons(tx, subAccountId, courseId) : [],
           );
-          return { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, importable };
+          return { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable };
         })
       : Promise.resolve(null),
   );
@@ -52,7 +55,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, importable } = data;
+  const { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable } = data;
   const included = course.bundleCourseIds.map((id) => others.find((c) => c.id === id)).filter((c) => c !== undefined);
   const hasQuizzes = course.modules.some((m) => m.lessons.some((l) => storedQuiz(l.quiz)));
   const hasAssignments = course.modules.some((m) => m.lessons.some((l) => storedAssignment(l.assignment)));
@@ -457,6 +460,18 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
               )}
             </CardBody>
           </Card>
+          {groups.length ? (
+            <Card data-testid="course-groups">
+              <CardHeader title="Groups that give this course" description={GROUP_COURSES_HELP} />
+              <ul className="divide-y divide-line">
+                {givenBy.length === 0 ? <li className="px-5 py-3 text-sm text-muted">No group gives this course yet.</li> : null}
+                {givenBy.map((a) => (
+                  <GroupCourseRow key={a.communityId} subAccountId={subAccountId} communityId={a.communityId} courseId={courseId} title={a.communityName} mode={a.mode} level={a.level} />
+                ))}
+              </ul>
+              <AddGroupCourse subAccountId={subAccountId} courseId={courseId} options={groups.filter((g) => !givenBy.some((a) => a.communityId === g.id)).map((g) => ({ id: g.id, label: g.status === "published" ? g.name : `${g.name} (draft)` }))} />
+            </Card>
+          ) : null}
           <Card>
             <CardHeader title="Delete course" description="Removes all modules, lessons, enrollments and progress. Its discussion group stays, unlinked." />
             <CardBody>

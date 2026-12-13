@@ -1,7 +1,7 @@
 import { communityMembers, contacts, courseEnrollments, type UserTx } from "@asr/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { isPermissionDenied, UserFacingError } from "./errors";
+import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
 
 /**
  * The "Courses & Community" area (docs/COURSES.md "Courses & Community area"): its Overview counts and "Needs
@@ -205,7 +205,7 @@ export async function giveCourseToContacts(tx: UserTx, scope: Omit<Scope, "userI
       .values(ids.map((contactId) => ({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, courseId: z.uuid().parse(courseId), contactId, source: "manual" })))
       .onConflictDoUpdate({
         target: [courseEnrollments.courseId, courseEnrollments.contactId],
-        set: { status: "active", source: sql`case when "course_enrollments"."source" in ('bundle', 'team') then 'manual' else "course_enrollments"."source" end` },
+        set: { status: "active", source: sql`case when "course_enrollments"."source" in ('bundle', 'team', 'group') then 'manual' else "course_enrollments"."source" end` },
       })
       .returning({ id: courseEnrollments.id });
     return r.length;
@@ -309,3 +309,83 @@ export async function addPeopleToPortal(
 
 /** Most sign-in links one bulk "Send sign-in link" (or an import with emails) sends. */
 export const emailPortalLinkLimit = 100;
+
+// ── Courses in a group ──────────────────────────────────────────────────────────────────
+
+/**
+ * "Courses in this group" (docs/COURSES.md "Courses in a group"): `included` gives the course to everyone in the group
+ * (source "group", follows membership), `level` lets the group's members unlock it from that level, `paid` shows it in
+ * the group with its price. Written as the person (RLS: "Edit courses and give access" and "Moderate the community").
+ */
+export const GROUP_COURSE_MODES = ["included", "level", "paid"] as const;
+export type GroupCourseMode = (typeof GROUP_COURSE_MODES)[number];
+export const GROUP_COURSE_MODE_LABEL: Record<GroupCourseMode, string> = {
+  included: "Everyone in the group gets it",
+  level: "Unlocks at a level",
+  paid: "Paid (shows the price)",
+};
+
+export type GroupCourse = { communityId: string; communityName: string; courseId: string; courseTitle: string; courseStatus: string; mode: GroupCourseMode; level: number | null };
+
+const groupCourseSelect = sql`select a.community_id, g.name as community_name, a.course_id, co.title as course_title, co.status as course_status, a.mode, a.level
+  from community_course_access a join communities g on g.id = a.community_id join courses co on co.id = a.course_id`;
+const toGroupCourse = (r: { community_id: string; community_name: string; course_id: string; course_title: string; course_status: string; mode: GroupCourseMode; level: number | null }): GroupCourse => ({
+  communityId: r.community_id,
+  communityName: r.community_name,
+  courseId: r.course_id,
+  courseTitle: r.course_title,
+  courseStatus: r.course_status,
+  mode: r.mode,
+  level: r.level,
+});
+
+/** The courses a group gives, in order. */
+export async function listGroupCourses(tx: UserTx, communityId: string): Promise<GroupCourse[]> {
+  return rows<Parameters<typeof toGroupCourse>[0]>(await tx.execute(sql`${groupCourseSelect} where a.community_id = ${communityId} order by a.position, a.created_at`)).map(toGroupCourse);
+}
+
+/** The groups that give a course. */
+export async function listCourseGroups(tx: UserTx, courseId: string): Promise<GroupCourse[]> {
+  return rows<Parameters<typeof toGroupCourse>[0]>(await tx.execute(sql`${groupCourseSelect} where a.course_id = ${courseId} order by g.name`)).map(toGroupCourse);
+}
+
+export const groupCourseInput = z.object({
+  communityId: z.uuid(),
+  courseId: z.uuid(),
+  /** null: the group no longer gives it. */
+  mode: z.enum(GROUP_COURSE_MODES).nullable(),
+  level: z.coerce.number().int().min(2, "Pick a level from 2 to 9").max(9, "Pick a level from 2 to 9").nullable().optional(),
+});
+
+/**
+ * Sets how a group gives a course, or stops it (mode null). Turning on `included` gives the course to the group's members
+ * now; taking it off removes it from those who had it only through the group (the database's triggers, 0930).
+ */
+export async function setGroupCourse(tx: UserTx, scope: Omit<Scope, "userId">, input: z.input<typeof groupCourseInput>): Promise<void> {
+  const v = groupCourseInput.parse(input);
+  const level = v.mode === "level" ? (v.level ?? null) : null;
+  if (v.mode === "level" && level == null) throw new UserFacingError("Pick the level the course unlocks at (2 to 9).");
+  try {
+    if (!v.mode) {
+      await tx.execute(sql`delete from community_course_access where community_id = ${v.communityId} and course_id = ${v.courseId} and sub_account_id = ${scope.subAccountId}`);
+      return;
+    }
+    await tx.execute(sql`insert into community_course_access (agency_id, sub_account_id, community_id, course_id, mode, level, position)
+      values (${scope.agencyId}, ${scope.subAccountId}, ${v.communityId}, ${v.courseId}, ${v.mode}, ${level},
+        (select coalesce(max(position) + 1, 0) from community_course_access where community_id = ${v.communityId}))
+      on conflict (community_id, course_id) do update set mode = excluded.mode, level = excluded.level`);
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Giving courses through a group needs \"Edit courses and give access\" and \"Moderate the community\".");
+    if (hasPgCode(error, "22023")) throw new UserFacingError("That's the course's own group: everyone with the course is in it already.");
+    throw error;
+  }
+}
+
+export type StudentGroupCourse = { id: string; title: string; cover_image_url: string | null; mode: GroupCourseMode; level: number | null; has_access: boolean };
+
+/** The portal's "Courses in this group" for a member of the group (withService, after the signed session). */
+export async function studentGroupCourses(tx: UserTx, sub: string, contactId: string, communityId: string): Promise<StudentGroupCourse[]> {
+  if (!/^[0-9a-f-]{36}$/i.test(communityId)) return [];
+  const [r] = rows<{ r: StudentGroupCourse[] | null }>(await tx.execute(sql`select app.student_group_courses(${sub}, ${contactId}, ${communityId}) as r`));
+  return r?.r ?? [];
+}

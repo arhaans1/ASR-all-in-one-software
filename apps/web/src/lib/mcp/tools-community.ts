@@ -29,6 +29,8 @@ import {
   listScheduledPosts,
   saveCommunityEvent,
   setJoinSettings,
+  listGroupCourses,
+  setGroupCourse,
   setMemberChat,
   setPollClosed,
   setPostApproval,
@@ -467,6 +469,37 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       });
       const now = (await ctx.as((tx) => getCommunity(tx, sub, community_id)))!;
       return { id: now.id, postApproval: now.postApproval, joinMode: now.joinMode, joinQuestions: now.joinQuestions, memberChat: now.kind === "general" ? now.memberChat : undefined };
+    },
+  );
+
+  tool(
+    "list_group_courses",
+    "The courses a group gives its members (docs/COURSES.md \"Courses in a group\"): mode included (everyone in the group gets it), level (unlocks at that community level) or paid (shown in the group with its price).",
+    { ...subArg, community_id: z.uuid() },
+    async ({ sub_account_id, community_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const c = await getCommunity(tx, sub, community_id);
+        if (!c || c.kind !== "group") throw new UserFacingError("No group with that id in this client account (list_communities shows them).");
+        return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, status: g.courseStatus, mode: g.mode, level: g.level })) };
+      });
+    },
+  );
+
+  tool(
+    "set_group_course",
+    "Set how a group gives a course (needs courses edit and community moderate). mode included: everyone in the group is enrolled while they're in it, and leaving removes only that access (not a purchase, another group or a bundle); level: unlocks when the member reaches level 2-9; paid: shows in the group with its price; null: the group stops giving it. Not the group's own course.",
+    { ...subArg, community_id: z.uuid(), course_id: z.uuid(), mode: z.enum(["included", "level", "paid"]).nullable(), level: z.number().int().min(2).max(9).optional() },
+    async ({ sub_account_id, community_id, course_id, mode, level }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const c = await getCommunity(tx, sub, community_id);
+        if (!c || c.kind !== "group") throw new UserFacingError("No group with that id in this client account (list_communities shows them).");
+        await setGroupCourse(tx, a.scope, { communityId: community_id, courseId: course_id, mode, level: level ?? null });
+        return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, mode: g.mode, level: g.level })) };
+      });
     },
   );
 

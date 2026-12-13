@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { broadcasts } from "./broadcasts";
 import { contacts } from "./crm";
+import { courses } from "./courses";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -455,5 +456,35 @@ export const memberBlocks = pgTable(
     foreignKey({ name: "member_blocks_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     check("member_blocks_self_check", sql`${t.contactId} <> ${t.blockedContactId}`),
     index("member_blocks_blocked_idx").on(t.blockedContactId),
+  ],
+);
+
+/**
+ * "Courses in this group" (docs/COURSES.md "Courses in a group"): a group gives a course to its members.
+ * `included`: everyone in the group gets it (enrolments with source "group" that follow group membership, the way bundles
+ * do: leaving the group takes away only what the group gave). `level`: it unlocks for the group's members at `level`
+ * (they open it themselves, as with a course's own unlock level). `paid`: the group shows it with its price.
+ */
+export const communityCourseAccess = pgTable(
+  "community_course_access",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    communityId: uuid("community_id").notNull(),
+    courseId: uuid("course_id").notNull(),
+    mode: text("mode").notNull().default("included"),
+    level: integer("level"),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("community_course_access_key").on(t.communityId, t.courseId),
+    foreignKey({ name: "community_course_access_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_course_access_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "community_course_access_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
+    check("community_course_access_mode_check", sql`${t.mode} in ('included', 'level', 'paid')`),
+    check("community_course_access_level_check", sql`(${t.mode} = 'level') = (${t.level} is not null) and (${t.level} is null or ${t.level} between 2 and 9)`),
+    index("community_course_access_course_idx").on(t.courseId),
   ],
 );

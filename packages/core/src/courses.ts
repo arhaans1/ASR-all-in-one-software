@@ -375,7 +375,7 @@ export async function enrollByEmail(tx: UserTx, scope: Scope, courseId: string, 
       .onConflictDoUpdate({
         target: [courseEnrollments.courseId, courseEnrollments.contactId],
         // Added by the team: it stays even if a bundle that also gave it is lost later, or the person leaves the team.
-        set: { status: "active", source: sql`case when "course_enrollments"."source" in ('bundle', 'team') then 'manual' else "course_enrollments"."source" end` },
+        set: { status: "active", source: sql`case when "course_enrollments"."source" in ('bundle', 'team', 'group') then 'manual' else "course_enrollments"."source" end` },
       });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to courses here.");
