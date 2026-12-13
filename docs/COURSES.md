@@ -36,17 +36,43 @@ sign-in form.
 
 ## Portal branding
 
-The portal is the client's, so it shows the client account's own brand, signed in or not: its name (the brand kit's
-**Business name**, else the account's name, 0922), its logo (Settings
-→ Logo, else the agency's) and main colour (Brand kit, else the agency's) in the header, on the sign-in page ("Sign in
-to <business>") and as the browser tab's icon, the installed app's name, and at the bottom the business's own
-**Privacy** and **Terms** links (Settings → Brand kit; nothing is shown until they're added). The platform's own
-pages are never linked.
+The portal is the client's, so it shows the client account's own brand, signed in or not. **Courses & Community →
+Branding** (account admins; 0945/0946) sets the portal's own look; every field is optional and falls back to the brand
+kit, then the agency, so with nothing set the portal looks as it always did:
 
-- `app.portal_brand` (SECURITY DEFINER, app_service only) returns the name, logo, colour and links for an account that
-  isn't deleted; the portal reads it once per request (`brandFor` in `apps/web/src/app/learn/[subAccountId]/_ui/load.ts`)
-  and lays it over `student_home`'s agency branding. An unknown account's portal is a 404.
-- MCP: `get_brand_kit` returns `businessName`, `privacyUrl` / `termsUrl`; `update_brand_kit` takes `business_name`, `privacy_url` / `terms_url`.
+| Field | Where members see it | Falls back to |
+| --- | --- | --- |
+| Portal name, tagline | Header, sign-in page ("Sign in to <name>", tagline under it), browser tab, installed app, link previews | Brand kit **Business name** (else the account's name, 0922), brand kit tagline |
+| Logo, logo for dark mode | Header and sign-in page; the dark one in the dark theme | Settings → Logo (and its dark-mode logo), else the agency's |
+| App icon (512×512) | Browser tab icon, installed app icon (manifest) | The logo, else the portal's own icon |
+| Cover (1600×500) | Top of the sign-in box and above the courses (Learning) | none |
+| Welcome banner (1680×600) and welcome message | Top of the Community tab (`{first_name}` becomes the member's name); the banner takes the place of the main community's own banner | none |
+| Sign-in background (1920×1080) | Behind the sign-in box | none |
+| Link preview image (1200×630) | `og:image` / Twitter card when the portal link is shared | none |
+| Brand colour, accent colour | Buttons, tabs, badges; the accent colours progress bars | Brand kit colours 1 and 2, else the agency's colour |
+| Theme | Light, dark, or the member's device ("system") | Light |
+| Font | One of ten Google Fonts (Inter, Poppins, Montserrat, Lato, Open Sans, Roboto, Nunito, DM Sans, Playfair Display, Merriweather) | The app's own |
+| What you call members / your team | The Members tab and page title; the "Team" badge on posts | "Members", "Team" |
+
+The tab has one **Save branding** button, recommended sizes under each image (upload, or pick from the Library), and a
+live preview of the portal header, sign-in box and a course card in light and dark. At the bottom of every portal page
+are the business's own **Privacy** and **Terms** links (Settings → Brand kit; nothing is shown until they're added).
+The platform's own pages are never linked.
+
+- `portal_settings` (one row per account; RLS: read with Courses or Community, written by account admins
+  (`app.can_manage_sub_account`); https images only, `#rrggbb` colours, the listed themes and fonts). Core:
+  `getPortalSettings` / `savePortalSettings` (`packages/core/src/portal-settings.ts`; the browser-safe lists are in
+  `portal-look.ts`).
+- `app.portal_look(sub, fallback_only)` (SECURITY DEFINER, app_service only) returns the look after the fallbacks for an
+  account that isn't deleted; `fallback_only` ignores what's saved, for the tab's preview. The portal reads it once per
+  request (`brandFor` in `apps/web/src/app/learn/[subAccountId]/_ui/load.ts`, falling back to the older `app.portal_brand`
+  until 0946 is in a database) and lays it over `student_home`'s agency branding. An unknown account's portal is a 404.
+- The dark theme: the portal is drawn in black and white (`bg-white`, `text-black/60`…), so `data-portal-theme="dark"`
+  (or `system` on a dark device) swaps Tailwind's `--color-white` and `--color-black`; anything on the business's
+  colour (an inline background) keeps white text (`globals.css`).
+- MCP: `get_portal_branding`, `set_portal_branding` (only the fields passed change; `""` or null clears one). The brand
+  kit's own fields: `get_brand_kit` returns `businessName`, `privacyUrl` / `termsUrl`; `update_brand_kit` takes
+  `business_name`, `privacy_url` / `terms_url`.
 
 ## Team in the portal
 

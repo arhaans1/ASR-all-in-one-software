@@ -795,6 +795,8 @@ never hand out keys they don't hold. Nobody changes their own access.
 | Tool | What it does |
 |---|---|
 | `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
+| `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. |
+| `set_portal_branding` | Change the portal's Branding (account admins); only what's passed changes, `""` or null clears a field. Images are https (sizes in the tool description), colours `#rrggbb`, theme `light` / `dark` / `system`, one of the ten fonts. |
 | `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `level`, `paid`) and `level`. |
 | `set_group_course` | Sets how a group gives a course (`mode` `included`, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |
 | `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |

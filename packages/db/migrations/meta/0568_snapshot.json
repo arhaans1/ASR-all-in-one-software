@@ -1,6 +1,6 @@
 {
-  "id": "94520a59-0b1c-4d88-9b05-f5a2d2be266e",
-  "prevId": "6162a4be-085c-4a93-8002-8d500173333c",
+  "id": "426feb42-2148-44a0-aeff-e4236e0962bc",
+  "prevId": "aeb34982-1e2d-4931-b447-86aba7610631",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -17004,6 +17004,194 @@
         "lesson_video_positions_duration_check": {
           "name": "lesson_video_positions_duration_check",
           "value": "\"lesson_video_positions\".\"duration_seconds\" is null or \"lesson_video_positions\".\"duration_seconds\" between 1 and 86400"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.portal_settings": {
+      "name": "portal_settings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "portal_name": {
+          "name": "portal_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tagline": {
+          "name": "tagline",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "logo_url": {
+          "name": "logo_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "logo_dark_url": {
+          "name": "logo_dark_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "icon_url": {
+          "name": "icon_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cover_url": {
+          "name": "cover_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "welcome_banner_url": {
+          "name": "welcome_banner_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "login_background_url": {
+          "name": "login_background_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "og_image_url": {
+          "name": "og_image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "brand_color": {
+          "name": "brand_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "accent_color": {
+          "name": "accent_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "default_theme": {
+          "name": "default_theme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'light'"
+        },
+        "font": {
+          "name": "font",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "member_alias": {
+          "name": "member_alias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "team_alias": {
+          "name": "team_alias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "welcome_message": {
+          "name": "welcome_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "portal_settings_sub_account_fk": {
+          "name": "portal_settings_sub_account_fk",
+          "tableFrom": "portal_settings",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "portal_settings_sub_account_key": {
+          "name": "portal_settings_sub_account_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "sub_account_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "portal_settings_images_check": {
+          "name": "portal_settings_images_check",
+          "value": "(\"portal_settings\".\"logo_url\" is null or (\"portal_settings\".\"logo_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"portal_settings\".\"logo_url\") <= 1000)) and (\"portal_settings\".\"logo_dark_url\" is null or (\"portal_settings\".\"logo_dark_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"portal_settings\".\"logo_dark_url\") <= 1000)) and (\"portal_settings\".\"icon_url\" is null or (\"portal_settings\".\"icon_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"portal_settings\".\"icon_url\") <= 1000)) and (\"portal_settings\".\"cover_url\" is null or (\"portal_settings\".\"cover_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"portal_settings\".\"cover_url\") <= 1000)) and (\"portal_settings\".\"welcome_banner_url\" is null or (\"portal_settings\".\"welcome_banner_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"portal_settings\".\"welcome_banner_url\") <= 1000)) and (\"portal_settings\".\"login_background_url\" is null or (\"portal_settings\".\"login_background_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"portal_settings\".\"login_background_url\") <= 1000)) and (\"portal_settings\".\"og_image_url\" is null or (\"portal_settings\".\"og_image_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"portal_settings\".\"og_image_url\") <= 1000))"
+        },
+        "portal_settings_colors_check": {
+          "name": "portal_settings_colors_check",
+          "value": "(\"portal_settings\".\"brand_color\" is null or \"portal_settings\".\"brand_color\" ~ '^#[0-9a-f]{6}$') and (\"portal_settings\".\"accent_color\" is null or \"portal_settings\".\"accent_color\" ~ '^#[0-9a-f]{6}$')"
+        },
+        "portal_settings_theme_check": {
+          "name": "portal_settings_theme_check",
+          "value": "\"portal_settings\".\"default_theme\" in ('light', 'dark', 'system')"
+        },
+        "portal_settings_font_check": {
+          "name": "portal_settings_font_check",
+          "value": "\"portal_settings\".\"font\" is null or \"portal_settings\".\"font\" in ('Inter', 'Poppins', 'Montserrat', 'Lato', 'Open Sans', 'Roboto', 'Nunito', 'DM Sans', 'Playfair Display', 'Merriweather')"
+        },
+        "portal_settings_text_check": {
+          "name": "portal_settings_text_check",
+          "value": "coalesce(length(\"portal_settings\".\"portal_name\"), 0) <= 80 and coalesce(length(\"portal_settings\".\"tagline\"), 0) <= 160 and coalesce(length(\"portal_settings\".\"member_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"team_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"welcome_message\"), 0) <= 2000"
         }
       },
       "isRLSEnabled": false

@@ -3967,14 +3967,28 @@
     {
       "idx": 566,
       "version": "7",
-      "when": 1797171762038,
-      "tag": "0971_crm_history_business",
+      "when": 1797171805804,
+      "tag": "0945_portal_settings",
       "breakpoints": true
     },
     {
       "idx": 567,
       "version": "7",
-      "when": 1797171776440,
+      "when": 1797171805805,
+      "tag": "0946_portal_settings_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 568,
+      "version": "7",
+      "when": 1797175868600,
+      "tag": "0971_crm_history_business",
+      "breakpoints": true
+    },
+    {
+      "idx": 569,
+      "version": "7",
+      "when": 1797175868601,
       "tag": "0972_crm_history_business_fns",
       "breakpoints": true
     }

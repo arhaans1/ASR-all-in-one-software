@@ -27,7 +27,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
   const [poll, roles] = await portalTx(async (tx) => [(await studentPolls(tx, subAccountId, contactId, [post.id])).get(post.id), await studentCommunityRoles(tx, subAccountId, contactId, communityId)] as const);
   const general = space.general?.id === communityId;
   const back = general ? `/learn/${subAccountId}` : `/learn/${subAccountId}/groups/${communityId}`;
-  const badge = (author: { team: boolean; contact_id?: string }) => <RoleBadge role={authorRole(author, roles.roles)} color={color} />;
+  const badge = (author: { team: boolean; contact_id?: string }) => <RoleBadge role={authorRole(author, roles.roles)} color={color} teamLabel={home.branding?.teamAlias} />;
   const me = (home.student.first_name ?? home.student.email ?? "You").trim() || "You";
   return (
     <PortalShell sub={subAccountId} tab={general ? "community" : "groups"} home={home}>
