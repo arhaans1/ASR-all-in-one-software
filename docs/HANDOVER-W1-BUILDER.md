@@ -22,7 +22,8 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Native Tabs element (`tab_group` > `tab`; panels hold rows, elements and blocks; CSS-only switching); MCP via `insert_node` | #711 | merged |
 | Canvas: a strip above the page so the selected part's toolbar never covers its first line | #719 | merged |
 | Native Accordion element (`accordion` > `accordion_item`; items hold rows, elements and blocks; `<details>` on live pages) | #723 | merged |
-| GoHighLevel parity audit (docs/BUILDER-GHL-PARITY.md); entrance and loop animations on any native part | (this PR) | open |
+| GoHighLevel parity audit (docs/BUILDER-GHL-PARITY.md); entrance and loop animations on any native part | #726 | merged |
+| Hover effects on buttons (GHL parity) | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.

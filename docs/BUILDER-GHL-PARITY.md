@@ -35,7 +35,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Text shadow, rotate / skew | none | Low value; not planned |
 | Entrance animations on any element, section, row or column (fade, slide, bounce, flip, rotate, zoom, light speed; duration, delay, easing, scale) | `animation.entrance` | Built (this audit's first PR) |
 | Loop animations (glow, rocking, bounce) | `animation.loop` | Built (this audit's first PR) |
-| Button hover animations (grow, shrink, pulse, float, buzz, sweep, outline, shadow, glow…; duration, colour) | fixed lift on hover | Gap: next PR |
+| Button hover animations (grow, shrink, pulse, float, buzz, sweep, outline, shadow, glow…; duration, colour) | `hover` on buttons | Built |
 | Background video on section, row, column (MP4, WebM) | background image, gradient, overlay | Gap |
 | Sticky section | `sticky` on sections | Same |
 | Full-width or boxed section, columns per row, column widths, reorder | same | Same |

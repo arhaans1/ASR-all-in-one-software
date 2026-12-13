@@ -138,7 +138,7 @@ describe("MCP page tree tools", () => {
     expect(tree[0]!.children[1]!.children.map((c) => c.type)).toEqual(["paragraph", "button"]);
   });
 
-  it("animates a part: an entrance and a loop, changed key by key and removed", async () => {
+  it("animates a part: an entrance and a loop, changed key by key and removed, and a button hover effect", async () => {
     const call = setup(owner);
     const added = await call("insert_node", { page_id: pageId, element: "headline", props: { animation: { entrance: "fade-up", delay: 0.5 } } });
     const id = added.nodeId as string;
@@ -148,6 +148,9 @@ describe("MCP page tree tools", () => {
     await expect(call("update_node", { page_id: pageId, node_id: id, props: { animation: { entrance: "explode" } } })).rejects.toThrow(/can't be saved/);
     await call("update_node", { page_id: pageId, node_id: id, props: { animation: null } });
     expect(await read()).toBeUndefined();
+    const button = await call("insert_node", { page_id: pageId, element: "button", props: { hover: { effect: "glow", color: "#16a34a" } } });
+    const tree = (await call("get_page_tree", { page_id: pageId, node_id: button.nodeId as string })).root as unknown as { props: { hover?: unknown } }[];
+    expect(tree[0]!.props.hover).toEqual({ effect: "glow", color: "#16a34a" });
   });
 
   it("saves a part as a template and inserts copies of it", async () => {

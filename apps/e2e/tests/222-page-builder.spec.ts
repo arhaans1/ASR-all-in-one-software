@@ -573,7 +573,7 @@ test("page builder: an Accordion's items hold any element and open on the canvas
   await live.close();
 });
 
-test("page builder: an entrance animation plays when its part scrolls into view, and nothing stays hidden without script", async ({ page, browser }) => {
+test("page builder: an entrance animation plays when its part scrolls into view, nothing stays hidden without script, and a button hover effect", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderAnimation");
   const pageId = await newPage(page, subAccountId, "Animation page", "animation-page", []);
   await db`update pages set content = ${db.json({
@@ -585,7 +585,7 @@ test("page builder: an entrance animation plays when its part scrolls into view,
         id: "s1",
         type: "section",
         props: {},
-        children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "top", type: "heading", props: { text: "At the top", level: 1 } }, { id: "gap", type: "spacer", props: { height: 1000 } }, { id: "gap2", type: "spacer", props: { height: 1000 } }, { id: "low", type: "heading", props: { text: "Further down", level: 2 } }] }] }],
+        children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "top", type: "heading", props: { text: "At the top", level: 1 } }, { id: "btn", type: "button", props: { label: "Hover me", href: "https://example.com/" } }, { id: "gap", type: "spacer", props: { height: 1000 } }, { id: "gap2", type: "spacer", props: { height: 1000 } }, { id: "low", type: "heading", props: { text: "Further down", level: 2 } }] }] }],
       },
     ],
     sections: [],
@@ -603,6 +603,14 @@ test("page builder: an entrance animation plays when its part scrolls into view,
     const a = low?.props.animation as Record<string, unknown> | undefined;
     return a?.entrance === "fade-up" && a.duration === 0.4 && a.loop === "pulse" && Object.keys(a).length === 3;
   }, "the animation saved");
+  // A button's hover effect.
+  await canvas.getByText("Hover me").click();
+  await page.locator('[id^="hv-"][id$="-effect"]').selectOption("grow");
+  await page.locator('[id^="hv-"][id$="-dur"]').fill("0.1");
+  await eventually(async () => {
+    const h = find((await storedRoot(pageId)).root!, (n) => n.id === "btn")?.props.hover as Record<string, unknown> | undefined;
+    return h?.effect === "grow" && h.duration === 0.1;
+  }, "the hover effect saved");
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
 
@@ -618,6 +626,10 @@ test("page builder: an entrance animation plays when its part scrolls into view,
   await expect(low).toHaveClass(/asr-on/);
   await expect.poll(() => low.evaluate((el) => el.getAnimations().find((a) => (a as CSSAnimation).animationName === "asr-in-fade-up")?.playState ?? "finished")).toBe("finished");
   expect(await low.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  const btn = live.locator(".n-btn>.asr-btn");
+  await btn.scrollIntoViewIfNeeded();
+  await btn.hover();
+  await expect.poll(() => btn.evaluate((el) => getComputedStyle(el).transform)).toBe("matrix(1.08, 0, 0, 1.08, 0, 0)");
   await live.close();
 
   // Without script the animation just plays on load.

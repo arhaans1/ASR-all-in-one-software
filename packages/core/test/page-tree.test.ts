@@ -323,6 +323,24 @@ describe("Animations", () => {
   });
 });
 
+describe("Button hover effects", () => {
+  const base = { ...emptyPage(), sections: undefined };
+  it("keeps a valid effect, and writes it for devices that hover only", () => {
+    const root = updateNodeProps(layout(), "b", { hover: { effect: "sweep-right", duration: 0.5, color: "#16a34a" } });
+    expect(findNode(parsePageContent({ ...base, version: 2, root }).root!, "b")!.props.hover).toEqual({ effect: "sweep-right", duration: 0.5, color: "#16a34a" });
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "b", { hover: { effect: "melt" } }) })).toThrow();
+    const css = treeCss(root);
+    expect(css).toContain(".n-b>.asr-btn{transition:transform 0.5s,");
+    expect(css).toContain("background-image:linear-gradient(#16a34a,#16a34a)");
+    expect(css).toContain("@media (hover:hover) and (min-width:1024px){.n-b>.asr-btn:hover,.n-b>.asr-btn:focus-visible{transform:none;background-size:100% 100%}}");
+    expect(treeCss(updateNodeProps(layout(), "b", { hover: { effect: "pulse" } }))).toContain("@keyframes asr-h-pulse");
+    expect(treeCss(updateNodeProps(layout(), "b", { hover: { effect: "glow" } }))).toContain("color-mix(in srgb,var(--p) 60%,transparent)");
+    expect(treeCss(layout())).not.toContain("hover:hover");
+    // Only buttons hover.
+    expect(treeCss(updateNodeProps(layout(), "h", { hover: { effect: "grow" } }))).not.toContain("hover:hover");
+  });
+});
+
 describe("treeCss", () => {
   it("writes desktop rules, then tablet and phone changes, and hiding per device", () => {
     let root = updateNodeProps(layout(), "h", { style: { fontSize: 48, color: "brand" } });

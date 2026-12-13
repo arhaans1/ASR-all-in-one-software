@@ -2,6 +2,7 @@
 
 import { ICONS } from "@asr/core/page-schema";
 import { EASINGS, ENTRANCE_LABELS, ENTRANCES, LOOP_LABELS, LOOPS, type Entrance, type Loop } from "@asr/core/page-tree/animation";
+import { HOVER_EFFECTS, HOVER_LABELS, HOVER_USES_COLOR, type HoverEffect } from "@asr/core/page-tree/hover";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
 import { DEVICES, MAX_ACCORDION_ITEMS, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, resolveProps } from "@asr/core/page-tree/walk";
@@ -522,6 +523,7 @@ function AdvancedFields({ node, onProps, onHidden, onRename, saved }: { node: Pa
           })}
         </div>
       </Group>
+      {node.type === "button" ? <HoverFields node={node} onProps={onProps} /> : null}
       {block ? null : <AnimationFields node={node} onProps={onProps} />}
       <Group title="Name in Layers">
         <TextInput value={node.name ?? ""} onChange={onRename} placeholder={nodeLabel({ type: node.type })} />
@@ -598,6 +600,31 @@ function AnimationFields({ node, onProps }: { node: PageNode; onProps: (patch: P
       <Field label="Loop" htmlFor={id("loop")} hint="Repeats while it's on the page.">
         <SelectInput id={id("loop")} value={a.loop as Loop | undefined} onChange={set("loop")} options={LOOPS.map((l) => [l, LOOP_LABELS[l]] as const)} empty="None" />
       </Field>
+    </Group>
+  );
+}
+
+/** A button's hover effect on computers (docs/FUNNELS.md "Animations"). */
+function HoverFields({ node, onProps }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void }) {
+  const h = (node.props.hover && typeof node.props.hover === "object" ? node.props.hover : {}) as Record<string, unknown>;
+  const effect = typeof h.effect === "string" ? (h.effect as HoverEffect) : undefined;
+  const set = (key: string) => (v: unknown) => onProps({ hover: key === "effect" && !v ? null : { [key]: v ?? null } }, { key: "hover" });
+  const id = (k: string) => `hv-${node.id}-${k}`;
+  return (
+    <Group title="Hover">
+      <Field label="Effect" htmlFor={id("effect")} hint="On computers; phones don't hover.">
+        <SelectInput id={id("effect")} value={effect} onChange={set("effect")} options={HOVER_EFFECTS.map((e) => [e, HOVER_LABELS[e]] as const)} empty="Lift a little (default)" />
+      </Field>
+      {effect && effect !== "none" ? (
+        <Field label="Duration" htmlFor={id("dur")}>
+          <NumberInput id={id("dur")} value={typeof h.duration === "number" ? h.duration : undefined} onChange={set("duration")} min={0.1} max={3} step={0.1} unit="s" placeholder="0.3" />
+        </Field>
+      ) : null}
+      {effect && HOVER_USES_COLOR.has(effect) ? (
+        <Field label="Colour" htmlFor={id("color")} hint="Empty: the brand colour.">
+          <ColorInput id={id("color")} value={typeof h.color === "string" && h.color !== "brand" ? h.color : undefined} onChange={set("color")} />
+        </Field>
+      ) : null}
     </Group>
   );
 }
