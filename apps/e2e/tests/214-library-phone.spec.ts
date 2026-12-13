@@ -4,11 +4,10 @@ import { newWorkspace } from "./helpers";
 // The Library on a phone (390px): the open folder's name keeps to one line next to the buttons, and the top tabs
 // scroll sideways with no scrollbar and the edge faded while there are more tabs that way.
 test("Library on a phone: the folder name keeps to one line; the tabs fade at the edge that has more", async ({ page }) => {
-  const { agencyId, subAccountId } = await newWorkspace(page, "Library phone");
+  const { agencyId, subAccountId } = await newWorkspace(page, "LibPhone");
   await page.goto(`/agency/${agencyId}/client-delivery`);
   await page.getByRole("button", { name: "Copy this starter" }).click();
-  await page.getByRole("button", { name: "Save folders" }).click();
-  await expect(page.getByText("Library folders saved. New managed clients get them.")).toBeVisible();
+  await expect(page.getByTestId("template-tab-ads")).toBeVisible();
   await page.getByRole("button", { name: "Apply to existing accounts" }).click();
   await expect(page.getByText(/^Missing folders added to 1 client account/)).toBeVisible();
 
