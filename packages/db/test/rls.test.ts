@@ -791,6 +791,8 @@ describe("calendars", () => {
       sql`select app.reschedule_appointment_public(${appt!.id}, now() + interval '3 days')`,
       sql`select app.appointment_queue_message(${appt!.id}, 'email', 's', 'b', null)`,
       sql`select app.appointment_mark_reminder(${appt!.id}, 'confirmation')`,
+      sql`select * from app.appointment_messages_due(10, null)`,
+      sql`select app.appointment_claim_message(${appt!.id}, 'confirmation')`,
       sql`select app.appointment_set_origin(${appt!.id}, 'https://evil.test')`,
     ]) {
       expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");

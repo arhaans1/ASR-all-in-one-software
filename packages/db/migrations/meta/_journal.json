@@ -4058,42 +4058,49 @@
     {
       "idx": 579,
       "version": "7",
-      "when": 1797181650760,
-      "tag": "0952_group_icons",
+      "when": 1797183007514,
+      "tag": "0976_booking_change_emails",
       "breakpoints": true
     },
     {
       "idx": 580,
       "version": "7",
-      "when": 1797181651760,
-      "tag": "0953_group_icons_fns",
+      "when": 1797183008514,
+      "tag": "0952_group_icons",
       "breakpoints": true
     },
     {
       "idx": 581,
       "version": "7",
-      "when": 1797181652760,
-      "tag": "0954_portal_domains",
+      "when": 1797183009514,
+      "tag": "0953_group_icons_fns",
       "breakpoints": true
     },
     {
       "idx": 582,
       "version": "7",
-      "when": 1797181653760,
-      "tag": "0955_portal_domains_fns",
+      "when": 1797183010514,
+      "tag": "0954_portal_domains",
       "breakpoints": true
     },
     {
       "idx": 583,
       "version": "7",
-      "when": 1797181654760,
-      "tag": "0956_portal_slug",
+      "when": 1797183011514,
+      "tag": "0955_portal_domains_fns",
       "breakpoints": true
     },
     {
       "idx": 584,
       "version": "7",
-      "when": 1797181655760,
+      "when": 1797183012514,
+      "tag": "0956_portal_slug",
+      "breakpoints": true
+    },
+    {
+      "idx": 585,
+      "version": "7",
+      "when": 1797183013514,
       "tag": "0957_portal_slug_fns",
       "breakpoints": true
     }
