@@ -28,13 +28,14 @@ test("Conversations: Links menu drops the account's payment, booking, form, page
   await page.getByLabel("Message").fill("Here's the kit:");
   await links.selectOption({ label: "Whitening kit" });
   await expect(page.getByLabel("Message")).toHaveValue(`Here's the kit: ${origin}/pay/${product!.id}`);
-  // At the cursor: a new line, then the booking link.
+  // At the cursor: a new line, then the booking link, which fills in the contact's name and email for them.
   await page.getByLabel("Message").press("End");
   await page.getByLabel("Message").press("Enter");
   await links.selectOption({ label: "Free consultation" });
-  await expect(page.getByLabel("Message")).toHaveValue(`Here's the kit: ${origin}/pay/${product!.id}\n${origin}/book/${calendar!.id}`);
+  const booking = `${origin}/book/${calendar!.id}?${new URLSearchParams({ name: "Meera", email })}`;
+  await expect(page.getByLabel("Message")).toHaveValue(`Here's the kit: ${origin}/pay/${product!.id}\n${booking}`);
   await expect(links).toHaveValue("");
 
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await eventually(async () => (await db`select 1 from messages m join conversations c on c.id = m.conversation_id where c.contact_id = ${contact!.id} and m.body like ${`%/book/${calendar!.id}`}`)[0], "the note with both links");
+  await eventually(async () => (await db`select 1 from messages m join conversations c on c.id = m.conversation_id where c.contact_id = ${contact!.id} and m.body like ${`%/book/${calendar!.id}?name=Meera%`}`)[0], "the note with both links");
 });
