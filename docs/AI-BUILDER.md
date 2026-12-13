@@ -108,6 +108,8 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   "Undo this change".
 - `apps/e2e/tests/230-build-with-ai-claude.spec.ts`: the same build on a Claude key (`anthropicChat`): the request shape
   (model, effort, prompt caching, refusal fallback) and an append-only thread, thinking blocks passed back unchanged.
+- `apps/e2e/tests/233-build-with-ai-grok.spec.ts`: the same build on a Grok (xAI) key: the requests go to `api.x.ai`
+  (OpenAI's chat API) with Grok's model, and the usage is counted against xAI.
 - `apps/e2e/tests/231-build-with-ai-retry.spec.ts`: the provider fails (503 twice), the error stays after a reload, and
   "Try again" finishes the build from the saved message.
 - `apps/e2e/tests/232-build-with-ai-funnel.spec.ts`: a whole funnel from one message (`funnelScript`): the funnel, its
