@@ -6,6 +6,8 @@ import { deleteWorkflow, getWorkflow, saveWorkflow, setWorkflowStatus, stepsWith
 import { findPlaceholders, listPlaceholders } from "./placeholders";
 import { copyName } from "./duplicates";
 import { funnelWorkflowFolder } from "./workflow-folders";
+import { isGoogleDriveLink } from "./course-video";
+import { assertNoNewDriveVideo } from "./drive-video";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { createForm, deleteForm, setFormStatus } from "./forms";
 import { newInboundKey } from "./inbound-webhook";
@@ -198,6 +200,7 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
     }
     const name = await uniqueFunnelName(tx, scope.subAccountId, d.name);
     const settings = parseFunnelSettings({ ...template.defaults(now), ...d.settings });
+    assertNoNewDriveVideo(settings.videoUrl);
     const [row] = await tx
       .insert(funnels)
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name, type: template.type, settings, createdBy: scope.userId })
@@ -477,6 +480,8 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
       // The "Book your call" delay is edited on the watch page (docs/FUNNELS.md); a save that doesn't send it keeps it.
       bookAfterMinutes: input.bookAfterMinutes === undefined ? prev.bookAfterMinutes : next.bookAfterMinutes,
     };
+    // No new Google Drive VSL videos (docs/FUNNELS.md "Videos for VSLs and webinars"); a saved one can stay.
+    assertNoNewDriveVideo(next.videoUrl, [prev.videoUrl]);
     const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
     const assets: FunnelAssets = { ...(f.assets ?? {}) };
     const structural = prev.room !== next.room || prev.whatsappChannel !== next.whatsappChannel || (f.type === "lead_gen" && prev.sendResourceEmail !== next.sendResourceEmail);
@@ -644,6 +649,8 @@ export async function funnelListHealth(
   const out: Record<string, string[]> = {};
   for (const f of live) {
     const problems: string[] = [];
+    // Paid VSL and webinar videos no longer take Google Drive links (docs/FUNNELS.md "Videos for VSLs and webinars").
+    if (isGoogleDriveLink((f.settings as { videoUrl?: string } | undefined)?.videoUrl)) problems.push("The video is a Google Drive link: replace it with a Library video, YouTube (unlisted) or Vimeo link");
     for (const s of steps) {
       if (s.funnelId !== f.id) continue;
       // A page step whose page was deleted (the step keeps no page).

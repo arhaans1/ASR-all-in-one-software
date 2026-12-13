@@ -1,3 +1,4 @@
+import { isGoogleDriveLink } from "../course-video";
 import { formatWatchDelay } from "../funnel-settings";
 import { POPUP_FORM_FIELDS } from "../form-schema";
 import { email, emailSeries, hi, move, notify, pageUrl, STOP_PAID, tag, untilCall, wait, whatsappQr } from "./helpers";
@@ -218,7 +219,9 @@ export const paidVslCall: FunnelTemplate = {
     },
   ],
   checklist: ({ settings: s }) => [
-    { key: "video", label: "Add the video link (YouTube unlisted, Vimeo or .mp4)", detail: "Funnel settings → Video link. It plays on the watch page with no seeking or speed change.", done: s.videoUrl !== "" },
+    isGoogleDriveLink(s.videoUrl)
+      ? { key: "video", label: "Replace the Google Drive video", detail: "Funnel settings → Video link: pick a video with Add from Library, or paste a YouTube (unlisted) or Vimeo link. Google limits how often a Drive file can be played, so buyers can get stuck.", done: false }
+      : { key: "video", label: "Add the video (Library, YouTube unlisted or Vimeo)", detail: "Funnel settings → Video link. It plays on the watch page with no seeking or speed change.", done: s.videoUrl !== "" },
     { key: "minutes", label: `"Book your call" appears after ${formatWatchDelay(s.bookAfterMinutes)} of watching`, detail: "Watch page → the locked video section's settings → Show the button after (minutes like 10 or 0.5, or m:ss like 1:30). It's the funnel's one setting (also book_after_minutes in MCP). Counts time actually watched, and remembers where they got to.", done: true },
     { key: "razorpay", label: "Connect your payment gateway (Payments → Connect)", detail: "The checkout uses your own account: Razorpay, PayU, Cashfree, Instamojo or Stripe. The funnel's product switches to the gateway you connect; the checkout shows which one, or says it can't take orders yet." },
     { key: "product", label: `Check the ${s.price || "₹99"} product in Payments`, detail: "The funnel made it; it goes on sale when you publish. After paying, buyers go straight to the watch page.", done: s.offerProductId !== "" },

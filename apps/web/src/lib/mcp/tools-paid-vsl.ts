@@ -46,7 +46,7 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
     };
   };
 
-  const videoUrl = z.string().max(1000).describe("YouTube (unlisted is fine), Vimeo or .mp4 link. It plays with no seeking, scrub bar or speed change; play/pause only, and it pauses when the tab is hidden.");
+  const videoUrl = z.string().max(1000).describe("A Library video (upload_media or pick_library_media, MP4 or MOV up to 50 MB; pass its URL), or a YouTube (unlisted is fine) or Vimeo link. Google Drive links are refused (Google limits how often a file plays). It plays with no seeking, scrub bar or speed change; play/pause only, and it pauses when the tab is hidden.");
   const minutes = z.number().min(0).max(600).describe('Minutes of actual watching before "Book your call" appears (0 = straight away; decimals for seconds: 0.5 = 30 s). Counted on the server, remembered on reload.');
   const channel = z.enum(["qr", "api", "none"]).describe("WhatsApp for the funnel's messages: qr (linked number, free text), api (official, approved templates only) or none");
 

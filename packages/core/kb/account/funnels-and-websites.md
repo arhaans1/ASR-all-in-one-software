@@ -135,6 +135,8 @@ A funnel is a ready-made set of pages, a popup form, automations, a pipeline, ta
 
 Copy in the pages and messages is placeholder text: pages use [square brackets] and messages start with [EDIT].
 
+**Videos for paid VSLs and evergreen webinars**: pick a video from your Library (click **Add from Library** next to the video link; MP4 or MOV, up to 50 MB), or paste a YouTube (unlisted) or Vimeo link. Longer videos go on YouTube or Vimeo. Google Drive links can't be added: Google limits how often a Drive file can be played, so viewers get stuck. A Drive video saved earlier still plays, but the funnel shows a warning to replace it.
+
 ### Create a funnel (admins)
 
 1. Open **Funnels** and click **Create funnel**.
