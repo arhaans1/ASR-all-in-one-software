@@ -260,3 +260,54 @@ export async function lessonRetention(tx: UserTx, subAccountId: string, lessonId
   if (!r || !r.viewers || !r.curve) return null;
   return { viewers: Number(r.viewers), curve: r.curve.map((v) => Number(v ?? 0)) };
 }
+
+export type CourseLessonProgress = {
+  lessons: { id: string; title: string; moduleTitle: string }[];
+  students: {
+    contactId: string;
+    name: string;
+    email: string | null;
+    enrolledAt: Date;
+    /** Per lesson (same order as `lessons`): when they completed it, and the share of its video they watched (0-100). */
+    cells: { completedAt: Date | null; watched: number | null }[];
+  }[];
+};
+
+/**
+ * A course's lesson-by-lesson progress for every student with access now (not the team), for "Export lesson progress"
+ * on Analytics → Courses → a course. Needs Courses.
+ */
+export async function courseLessonProgress(tx: UserTx, subAccountId: string, courseId: string, max = 10_000): Promise<CourseLessonProgress> {
+  const lessons = await safe<{ id: string; title: string; module_title: string }>(tx, sql`
+    select l.id, l.title, m.title as module_title
+    from public.course_lessons l join public.course_modules m on m.id = l.module_id
+    where l.course_id = ${courseId} and l.sub_account_id = ${subAccountId}
+    order by m.position, m.created_at, l.position, l.created_at`);
+  const students = await safe<{ enrollment_id: string; contact_id: string; name: string; email: string | null; enrolled_at: string }>(tx, sql`
+    select e.id as enrollment_id, c.id as contact_id,
+      coalesce(nullif(trim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email, 'Contact') as name, c.email, e.enrolled_at
+    from public.course_enrollments e join public.contacts c on c.id = e.contact_id and c.team_user_id is null
+    where e.sub_account_id = ${subAccountId} and e.course_id = ${courseId} and e.status = 'active' and e.source <> 'team'
+    order by e.enrolled_at, c.id
+    limit ${max}`);
+  const done = await safe<{ enrollment_id: string; lesson_id: string; completed_at: string }>(tx, sql`
+    select p.enrollment_id, p.lesson_id, p.completed_at from public.lesson_progress p
+    join public.course_enrollments e on e.id = p.enrollment_id
+    where e.sub_account_id = ${subAccountId} and e.course_id = ${courseId} and e.status = 'active'`);
+  const watched = await safe<{ enrollment_id: string; lesson_id: string; percent_watched: number }>(tx, sql`
+    select w.enrollment_id, w.lesson_id, w.percent_watched from public.lesson_watch_stats w
+    join public.course_enrollments e on e.id = w.enrollment_id
+    where e.sub_account_id = ${subAccountId} and e.course_id = ${courseId} and e.status = 'active'`);
+  const doneAt = new Map(done.map((d) => [`${d.enrollment_id}:${d.lesson_id}`, new Date(d.completed_at)]));
+  const share = new Map(watched.map((w) => [`${w.enrollment_id}:${w.lesson_id}`, Number(w.percent_watched)]));
+  return {
+    lessons: lessons.map((l) => ({ id: l.id, title: l.title, moduleTitle: l.module_title })),
+    students: students.map((s) => ({
+      contactId: s.contact_id,
+      name: s.name,
+      email: s.email,
+      enrolledAt: new Date(s.enrolled_at),
+      cells: lessons.map((l) => ({ completedAt: doneAt.get(`${s.enrollment_id}:${l.id}`) ?? null, watched: share.get(`${s.enrollment_id}:${l.id}`) ?? null })),
+    })),
+  };
+}

@@ -1,6 +1,7 @@
 import { communityMembers, contacts, courseEnrollments, type UserTx } from "@asr/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { levelFor, POINTS_FOR } from "./community";
 import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
 
 /**
@@ -103,8 +104,36 @@ export type PortalMember = {
   roles: { communityId: string; name: string; role: string }[];
   /** Average share of lessons done across their courses with lessons (0-1); null without any. */
   progress: number | null;
+  /** Latest of a portal page load, a course visit, a post or a comment. */
   lastActive: Date | null;
+  stats: PortalMemberStats;
 };
+
+/** The Members table's counts (docs/COURSES.md "Members table"). Course numbers need Courses, community ones Community. */
+export type PortalMemberStats = {
+  coursesCompleted: number;
+  /** Modules whose lessons are all done. */
+  modulesCompleted: number;
+  /** Lessons done in the courses they have now. */
+  lessonsCompleted: number;
+  /** Seconds of video watched (docs/COURSES.md "Watch time"). */
+  watchSeconds: number;
+  /** Days they opened the portal (docs/COURSES.md "Portal visits"). */
+  activeDays: number;
+  posts: number;
+  comments: number;
+  /** Likes on their posts from other people. */
+  likesReceived: number;
+  /** Community level, from the same points as the portal's leaderboard. */
+  level: number;
+  points: number;
+  /** When they first got a course or joined a group. */
+  joinedAt: Date | null;
+  lastPostAt: Date | null;
+};
+
+export const MEMBER_SORTS = ["lastActive", "name", "progress", "lessons", "watch", "activeDays", "posts", "level", "joined"] as const;
+export type MemberSort = (typeof MEMBER_SORTS)[number];
 
 export const portalMemberFilters = z.object({
   q: z.string().trim().max(200).optional().catch(undefined),
@@ -113,23 +142,34 @@ export const portalMemberFilters = z.object({
   role: z.enum(["member", "team", "moderator"]).optional().catch(undefined),
   /** Has course access but hasn't finished a lesson yet. */
   notStarted: z.boolean().optional().catch(undefined),
-  /** Not seen in a course and no post or comment in 30 days. */
+  /** Not seen in the portal or a course and no post or comment in 30 days. */
   inactive: z.boolean().optional().catch(undefined),
+  sort: z.enum(MEMBER_SORTS).optional().catch(undefined),
+  /** Sort direction; each column has its own default (names A to Z, numbers and dates highest first). */
+  dir: z.enum(["asc", "desc"]).optional().catch(undefined),
 });
 export type PortalMemberFilters = z.infer<typeof portalMemberFilters>;
 
 /** Most people the list loads; the page says when there are more. */
 export const PORTAL_MEMBERS_MAX = 2000;
+/** Most people the CSV export has. */
+export const PORTAL_MEMBERS_EXPORT_MAX = 10_000;
 
 /**
  * Everyone in the portal: each contact with active course access or an active group membership, with their courses
  * (and lessons done), groups, progress and when they were last active. Team contacts are included with `team` (the
  * role filter tells them apart). Filters run here; `total` is before them.
  */
-export async function listPortalMembers(tx: UserTx, subAccountId: string, filters: PortalMemberFilters = {}, now = new Date()): Promise<{ members: PortalMember[]; total: number; capped: boolean }> {
-  const enrolled = rows<{ contact_id: string; course_id: string; title: string; source: string; last_seen_at: string | null; done: number; total: number }>(
+export async function listPortalMembers(
+  tx: UserTx,
+  subAccountId: string,
+  filters: PortalMemberFilters = {},
+  now = new Date(),
+  max = PORTAL_MEMBERS_MAX,
+): Promise<{ members: PortalMember[]; total: number; capped: boolean }> {
+  const enrolled = rows<{ contact_id: string; course_id: string; title: string; source: string; last_seen_at: string | null; enrolled_at: string; done: number; total: number }>(
     await tx.execute(sql`
-      select e.contact_id, e.course_id, co.title, e.source, e.last_seen_at,
+      select e.contact_id, e.course_id, co.title, e.source, e.last_seen_at, e.enrolled_at,
         (select count(*) from lesson_progress p join course_lessons l on l.id = p.lesson_id where p.enrollment_id = e.id and l.course_id = e.course_id)::int as done,
         (select count(*) from course_lessons l where l.course_id = e.course_id)::int as total
       from course_enrollments e join courses co on co.id = e.course_id
@@ -138,9 +178,9 @@ export async function listPortalMembers(tx: UserTx, subAccountId: string, filter
       limit 20000
     `),
   );
-  const grouped = rows<{ contact_id: string; community_id: string; name: string; kind: string; source: string }>(
+  const grouped = rows<{ contact_id: string; community_id: string; name: string; kind: string; source: string; joined_at: string }>(
     await tx.execute(sql`
-      select m.contact_id, m.community_id, x.name, x.kind, m.source
+      select m.contact_id, m.community_id, x.name, x.kind, m.source, m.joined_at
       from community_members m join communities x on x.id = m.community_id
       where m.sub_account_id = ${subAccountId} and m.status = 'active'
       order by x.kind, x.name
@@ -172,11 +212,18 @@ export async function listPortalMembers(tx: UserTx, subAccountId: string, filter
       where c.sub_account_id = ${subAccountId} and c.id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
     `),
   );
+  const stats = await memberStatsFor(tx, subAccountId);
   const monthAgo = now.getTime() - 30 * 86_400_000;
+  const time = (d: string | null | undefined) => (d ? new Date(d).getTime() : null);
   const all: PortalMember[] = people.map((p) => {
     const mine = enrolled.filter((e) => e.contact_id === p.id);
+    const groups = grouped.filter((g) => g.contact_id === p.id);
     const withLessons = mine.filter((e) => e.total > 0);
-    const seen = [p.posted_at, ...mine.map((e) => e.last_seen_at)].filter((d): d is string => !!d).map((d) => new Date(d).getTime());
+    const s = stats.get(p.id);
+    const seen = [p.posted_at, s?.visited_at, ...mine.map((e) => e.last_seen_at)].map(time).filter((t): t is number => t != null);
+    const joined = [...mine.map((e) => e.enrolled_at), ...groups.map((g) => g.joined_at)].map(time).filter((t): t is number => t != null);
+    const lessonsCompleted = mine.reduce((n, e) => n + Math.min(e.done, e.total), 0);
+    const points = (s?.posts ?? 0) * POINTS_FOR.post + (s?.comments ?? 0) * POINTS_FOR.comment + (s?.likes ?? 0) * POINTS_FOR.likeReceived + (s?.lessons_ever ?? 0) * POINTS_FOR.lesson;
     return {
       contactId: p.id,
       name: p.name,
@@ -184,10 +231,24 @@ export async function listPortalMembers(tx: UserTx, subAccountId: string, filter
       team: p.team,
       blocked: p.blocked,
       courses: mine.map((e) => ({ id: e.course_id, title: e.title, source: e.source, done: Math.min(e.done, e.total), total: e.total })),
-      groups: grouped.filter((g) => g.contact_id === p.id).map((g) => ({ id: g.community_id, name: g.name, kind: g.kind, source: g.source })),
+      groups: groups.map((g) => ({ id: g.community_id, name: g.name, kind: g.kind, source: g.source })),
       roles: roled.filter((r) => r.contact_id === p.id).map((r) => ({ communityId: r.community_id, name: r.name, role: r.role })),
-      progress: withLessons.length ? withLessons.reduce((s, e) => s + Math.min(e.done / e.total, 1), 0) / withLessons.length : null,
+      progress: withLessons.length ? withLessons.reduce((n, e) => n + Math.min(e.done / e.total, 1), 0) / withLessons.length : null,
       lastActive: seen.length ? new Date(Math.max(...seen)) : null,
+      stats: {
+        coursesCompleted: withLessons.filter((e) => e.done >= e.total).length,
+        modulesCompleted: s?.modules ?? 0,
+        lessonsCompleted,
+        watchSeconds: s?.watch ?? 0,
+        activeDays: s?.days ?? 0,
+        posts: s?.posts ?? 0,
+        comments: s?.comments ?? 0,
+        likesReceived: s?.likes ?? 0,
+        level: levelFor(points).level,
+        points,
+        joinedAt: joined.length ? new Date(Math.min(...joined)) : null,
+        lastPostAt: s?.posted_at ? new Date(s.posted_at) : null,
+      },
     };
   });
   const q = filters.q?.toLowerCase();
@@ -198,8 +259,107 @@ export async function listPortalMembers(tx: UserTx, subAccountId: string, filter
     .filter((m) => !filters.role || (filters.role === "moderator" ? m.roles.length > 0 : (filters.role === "team") === m.team))
     .filter((m) => !filters.notStarted || (m.courses.some((c) => c.total > 0) && m.courses.every((c) => c.done === 0)))
     .filter((m) => !filters.inactive || !m.lastActive || m.lastActive.getTime() < monthAgo)
-    .sort((a, b) => (b.lastActive?.getTime() ?? 0) - (a.lastActive?.getTime() ?? 0) || a.name.localeCompare(b.name));
-  return { members: members.slice(0, PORTAL_MEMBERS_MAX), total: all.length, capped: members.length > PORTAL_MEMBERS_MAX };
+    .sort(memberOrder(filters.sort ?? "lastActive", filters.dir));
+  return { members: members.slice(0, max), total: all.length, capped: members.length > max };
+}
+
+/** The Members table's sort: names A to Z by default, everything else highest (or latest) first; ties by name. */
+function memberOrder(sort: MemberSort, dir: "asc" | "desc" | undefined) {
+  const key = (m: PortalMember): number | string | null => {
+    switch (sort) {
+      case "name":
+        return m.name.toLowerCase();
+      case "progress":
+        return m.progress;
+      case "lessons":
+        return m.stats.lessonsCompleted;
+      case "watch":
+        return m.stats.watchSeconds;
+      case "activeDays":
+        return m.stats.activeDays;
+      case "posts":
+        return m.stats.posts + m.stats.comments;
+      case "level":
+        return m.stats.points;
+      case "joined":
+        return m.stats.joinedAt?.getTime() ?? null;
+      default:
+        return m.lastActive?.getTime() ?? null;
+    }
+  };
+  const sign = (dir ?? (sort === "name" ? "asc" : "desc")) === "asc" ? 1 : -1;
+  return (a: PortalMember, b: PortalMember) => {
+    const x = key(a);
+    const y = key(b);
+    // Empty values go last either way.
+    if (x == null || y == null) return x == null && y == null ? a.name.localeCompare(b.name) : x == null ? 1 : -1;
+    const c = typeof x === "string" ? x.localeCompare(String(y)) : x - (y as number);
+    return c * sign || a.name.localeCompare(b.name);
+  };
+}
+
+type StatRow = { contact_id: string; modules: number; lessons_ever: number; watch: number; days: number; visited_at: string | null; posts: number; comments: number; likes: number; posted_at: string | null };
+
+/**
+ * Per contact in the account: modules completed, lessons ever completed (for points), watch time, portal days, posts,
+ * comments and likes received. One query read as the person (RLS): each part is empty without its module.
+ */
+async function memberStatsFor(tx: UserTx, subAccountId: string): Promise<Map<string, StatRow>> {
+  const r = rows<StatRow>(
+    await tx.execute(sql`
+      with modules as (
+        select x.contact_id, count(*)::int as n from (
+          select e.contact_id
+          from course_enrollments e
+          join course_lessons l on l.course_id = e.course_id
+          left join lesson_progress p on p.enrollment_id = e.id and p.lesson_id = l.id
+          where e.sub_account_id = ${subAccountId} and e.status = 'active'
+          group by e.id, e.contact_id, l.module_id
+          having count(*) = count(p.lesson_id)
+        ) x group by x.contact_id
+      ), lessons as (
+        select e.contact_id, count(*)::int as n
+        from lesson_progress p join course_enrollments e on e.id = p.enrollment_id
+        where p.sub_account_id = ${subAccountId}
+        group by e.contact_id
+      ), watch as (
+        select e.contact_id, sum(w.seconds_watched)::int as n
+        from lesson_watch_stats w join course_enrollments e on e.id = w.enrollment_id
+        where w.sub_account_id = ${subAccountId}
+        group by e.contact_id
+      ), visits as (
+        select v.contact_id, count(*)::int as n, max(v.last_at) as last
+        from portal_visits v where v.sub_account_id = ${subAccountId}
+        group by v.contact_id
+      ), posts as (
+        select p.author_contact_id as contact_id, count(*)::int as n, max(p.created_at) as last
+        from community_posts p where p.sub_account_id = ${subAccountId} and p.author_contact_id is not null
+        group by p.author_contact_id
+      ), comments as (
+        select k.author_contact_id as contact_id, count(*)::int as n
+        from community_comments k where k.sub_account_id = ${subAccountId} and k.author_contact_id is not null
+        group by k.author_contact_id
+      ), likes as (
+        select p.author_contact_id as contact_id, count(*)::int as n
+        from community_likes l join community_posts p on p.id = l.post_id
+        where l.sub_account_id = ${subAccountId} and p.author_contact_id is not null and p.author_contact_id <> l.contact_id
+        group by p.author_contact_id
+      ), ids as (
+        select contact_id from modules union select contact_id from lessons union select contact_id from watch
+        union select contact_id from visits union select contact_id from posts union select contact_id from comments
+        union select contact_id from likes
+      )
+      select ids.contact_id,
+        coalesce(modules.n, 0) as modules, coalesce(lessons.n, 0) as lessons_ever, coalesce(watch.n, 0) as watch,
+        coalesce(visits.n, 0) as days, visits.last as visited_at,
+        coalesce(posts.n, 0) as posts, coalesce(comments.n, 0) as comments, coalesce(likes.n, 0) as likes, posts.last as posted_at
+      from ids
+      left join modules using (contact_id) left join lessons using (contact_id) left join watch using (contact_id)
+      left join visits using (contact_id) left join posts using (contact_id) left join comments using (contact_id)
+      left join likes using (contact_id)
+    `),
+  );
+  return new Map(r.map((x) => [x.contact_id, x]));
 }
 
 // ── Bulk actions ────────────────────────────────────────────────────────────────────────
