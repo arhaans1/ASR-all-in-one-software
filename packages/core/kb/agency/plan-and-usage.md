@@ -130,6 +130,13 @@ monthly limits, resume paused sending and download a CSV. See [Email sending](/h
 - [AI settings and spend](/help/ai-settings-and-spend): AI requests and your own AI keys.
 - [Email sending](/help/agency-email-sending): built-in email, limits and automatic pauses.
 
+## Use it from AI apps (MCP)
+
+- `get_agency_usage`: your plan and this month's usage.
+- `get_agency_billing`, `save_agency_billing_details`: your subscription, billing details and invoices. Owners only.
+- `change_agency_plan`, `cancel_agency_plan`: switch or cancel your plan. Subscribing is done in the app.
+- `list_client_email_usage`, `set_client_email_limit`, `resume_client_email`: built-in email per client account.
+
 ## Troubleshooting
 
 - **"Your Free plan allows 1 client account. Ask your platform admin to upgrade."** (or the same for another plan) You've

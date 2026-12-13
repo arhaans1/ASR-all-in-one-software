@@ -186,6 +186,11 @@ staff are listed as well. See [Account team](/help/account-team).
 ## Use it from AI apps (MCP)
 
 - `list_agency_team`: the agency's team (owners and staff).
+- `invite_agency_member`, `list_agency_invitations`, `resend_agency_invitation`, `revoke_agency_invitation`: invite
+  people to the agency and manage pending invitations. Agency owners only.
+- `list_agency_roles`, `create_agency_role`, `update_agency_role`, `delete_agency_role`: the agency's roles.
+- `set_agency_role_default`: copy a client-account role into every client account.
+- `list_agency_staff_access`, `set_staff_access`: which client accounts each team member works in.
 - `list_roles`, `create_role`, `invite_team_member`, `list_team`: roles and team inside one client account (see
   [Account team](/help/account-team)).
 

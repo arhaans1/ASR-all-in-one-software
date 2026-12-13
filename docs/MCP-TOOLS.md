@@ -885,6 +885,51 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |
 | `dismiss_client_onboarding` | Takes one off the attention list. |
 
+## Agency pages: AI, client billing, domain, roles, invitations, Meta and client support
+
+The rest of the agency pages, each mirroring the app's action as the person (the database checks the agency
+permission: AI settings, AI skills, client plans, team, white-label). Secrets are never taken or returned: AI and
+mailbox checker keys and the agency's Meta token are added in the app, and subscribing to an ASR plan (the checkout)
+is done there too.
+
+| Tool | What it does |
+|---|---|
+| `get_ai_settings` | The agency's AI keys (provider and model only, never the key), routing per job type, prices, and each client account's agency-AI switch, monthly cap and spend this month. People with the AI settings permission. |
+| `set_ai_key_model` | The model client accounts use with one of the agency's keys (`null`: the provider's default). |
+| `remove_ai_key` | Removes the agency's key for one provider. |
+| `set_ai_routing` | The provider and model a job type (`copy`, `page_build`, `image`, `vision_qa`) uses. |
+| `set_ai_price` | The agency's own price for one model (US dollars per million tokens, per image, batch multiplier); a new version. |
+| `set_ai_budget` | A client account's monthly AI cap in US dollars (`null`: none). |
+| `set_client_agency_ai` | Whether a client account may use the agency's AI keys. |
+| `get_ai_spend` | AI cost month to date (or `month`), per client account, person, project, model, day and costliest jobs. |
+| `list_ai_skills` / `get_ai_skill` | The AI skills in force for the agency, and one skill's prompt. |
+| `update_ai_skill` | Saves a new version of a skill's prompt for the agency (AI skills permission). |
+| `list_client_billing` | Each client account's pause state (and a pause scheduled after a failed client-plan payment), the grace days and the products selling client plans. |
+| `set_client_grace_days` | Days (0 to 60) a client account keeps working after a failed client-plan payment. |
+| `set_client_paused` | Pauses a client account by hand (its own people lose access) or brings it back. |
+| `list_client_email_usage` | Built-in email per client account for a month, with its monthly limit and any automatic sending pause. |
+| `set_client_email_limit` | A client account's monthly built-in email limit (`null`: none). |
+| `resume_client_email` | Resumes built-in email after an automatic pause (bounces or complaints). |
+| `get_agency_billing` | Agency owners: the ASR plan subscription, billing details for GST invoices and ASR's invoices. |
+| `save_agency_billing_details` | Agency owners: business name, GSTIN or state, and address for the next invoices. |
+| `change_agency_plan` | Agency owners switch Starter / Pro while subscribed (upgrade now, downgrade at renewal). |
+| `cancel_agency_plan` | Agency owners cancel the ASR plan; it stays until the end of the paid period. |
+| `set_app_domain` / `check_app_domain` / `remove_app_domain` | Agency owners run the app on their own domain: set it (returns the DNS records), check it with the host, or remove it. |
+| `get_mailbox_checker` / `set_mailbox_checker` | The paid mailbox checker for form leads: provider, whether a key is saved, on or off. |
+| `list_agency_roles` | System and custom roles at agency and client-account level, with keys, holders and `pushDefault`. |
+| `create_agency_role` | A custom role cloned from another. |
+| `update_agency_role` | Renames a custom role and / or sets its full permission list. |
+| `delete_agency_role` | Deletes a custom role; holders move to `replacement_role_id` (same level). |
+| `set_agency_role_default` | Copies a custom client-account role into every client account (or stops adding it to new ones). |
+| `list_agency_staff_access` / `set_staff_access` | Where each agency team member works: an agency-wide role or assigned client accounts with a role each. |
+| `invite_agency_member` | Agency owners invite someone as staff or owner; emails the invitation and returns the link. |
+| `list_agency_invitations` / `resend_agency_invitation` / `revoke_agency_invitation` | Pending agency invitations: list, fresh link (emailed unless `email: false`), cancel. |
+| `list_agency_meta_ad_accounts` | Ad accounts the agency's Meta connection can see. |
+| `link_client_meta_ad_account` / `unlink_client_meta_ad_account` | Links one to a client account with the agency's connection, or unlinks it. |
+| `disconnect_agency_meta` | Removes the agency's Meta connection. |
+| `get_agency_support_settings` / `update_agency_support_settings` | Client tickets on or off, where they're emailed, the client help chat and which accounts get it. |
+| `ask_asr_about_ticket` | From a client's ticket on the agency's desk, opens a ticket with ASR support about it. |
+
 ## Your notifications
 
 Your own phone and desktop notifications (docs/PUSH.md). Turning them on needs the browser, so that's done in the app

@@ -156,6 +156,13 @@ Set **Grace period after a failed payment (days)** in the **Sell client accounts
 - [SaaS income](/help/saas-income): what you earn from selling client accounts.
 - [Payments](/help/payments): the products and checkout in your own workspace.
 
+## Use it from AI apps (MCP)
+
+- `list_client_plans`, `save_client_plan`, `set_plan_feature`, `set_client_plan`, `set_client_feature`: plans and
+  features.
+- `list_client_billing`: each client account's pause state and your grace days.
+- `set_client_grace_days`, `set_client_paused`: set the grace days, or pause or resume an account by hand.
+
 ## Troubleshooting
 
 - **"That's above your agency's plan for this feature."** Your agency isn't entitled to that state. Ask the platform

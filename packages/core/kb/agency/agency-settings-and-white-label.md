@@ -146,6 +146,10 @@ If the service is down or out of credits, submissions still go through with the 
 - `save_menu_link`: adds a menu link (up to 20) or changes one. Agency owners only.
 - `move_menu_link`: moves a menu link up or down.
 - `delete_menu_link`: removes a menu link from every client account.
+- `set_app_domain`, `check_app_domain`, `remove_app_domain`: run the app on your own domain, check its DNS, or remove
+  it. Agency owners only.
+- `get_mailbox_checker`, `set_mailbox_checker`: the mailbox checker for form leads (provider, on or off). The API key is
+  added in the app only.
 
 ## Troubleshooting
 
