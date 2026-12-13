@@ -236,39 +236,3 @@ export async function rankKbArticles(
   const minShare = opts.minShare ?? 0.2;
   return rows.filter((r) => r.score > 0 && r.score >= best * minShare).map((r) => ({ ...r, score: Number(r.score) }));
 }
-
-/**
- * An article cut to about `max` characters, keeping its opening and then the sections (by heading) that mention the
- * question's words most, in the article's own order. Short articles come back whole.
- */
-export function relevantExcerpt(body: string, terms: QueryTerm[], max: number): string {
-  if (body.length <= max) return body;
-  const parts = body.split(/\n(?=#{1,4} )/);
-  const roots = terms.map((t) => ({ root: t.term.toLowerCase().slice(0, Math.max(4, Math.min(t.term.length, 6))), weight: t.weight }));
-  const scored = parts.map((text, i) => {
-    const lower = text.toLowerCase();
-    const heading = lower.split("\n", 1)[0] ?? "";
-    let score = 0;
-    for (const r of roots) {
-      const hits = lower.split(r.root).length - 1;
-      if (hits) score += r.weight * (Math.min(hits, 5) + (heading.includes(r.root) ? 5 : 0));
-    }
-    return { i, text, score: i === 0 ? Number.POSITIVE_INFINITY : score };
-  });
-  const keep = new Map<number, number>();
-  let used = 0;
-  for (const s of [...scored].sort((x, y) => y.score - x.score)) {
-    if (s.score <= 0 || used >= max) break;
-    const size = Math.min(s.text.length, max - used);
-    if (size < Math.min(400, s.text.length)) continue;
-    keep.set(s.i, size);
-    used += size;
-  }
-  return scored
-    .filter((s) => keep.has(s.i))
-    .map((s) => {
-      const size = keep.get(s.i)!;
-      return size < s.text.length ? `${s.text.slice(0, size)}\n…` : s.text;
-    })
-    .join("\n\n…\n\n");
-}

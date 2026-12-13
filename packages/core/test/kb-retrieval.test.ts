@@ -2,6 +2,7 @@ import { platformAdmins, withService, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  appOverview,
   builtInKbArticles,
   createAgency,
   createKbArticle,
@@ -9,7 +10,6 @@ import {
   expandQuestion,
   findSupportSources,
   rankKbArticles,
-  relevantExcerpt,
   supportChatTurn,
   syncKbArticles,
   type SupportModel,
@@ -42,9 +42,10 @@ afterAll(async () => {
 
 describe("help article search for the chat", () => {
   it("finds the article by what the question is about, not by its common words", async () => {
-    expect((await top("How do I create a new funnel?"))[0]).toBe("funnels-and-websites");
+    expect((await top("How do I create a new funnel?"))[0]).toBe("create-a-funnel");
+    expect(await top("How do I create a new funnel?")).toContain("funnels-and-websites");
     expect((await top("How can I combine two records for the same customer?"))[0]).toBe("contacts");
-    expect((await top("how do I build a landing page"))[0]).toBe("funnels-and-websites");
+    expect((await top("how do I build a landing page")).slice(0, 2)).toEqual(expect.arrayContaining(["funnels-and-websites"]));
     expect((await top("send a quote to a client"))[0]).toBe("documents-and-invoices");
     expect((await top("set up a follow up sequence"))[0]).toBe("automations");
     expect((await top("whatsapp templates"))[0]).toBe("whatsapp");
@@ -60,29 +61,41 @@ describe("help article search for the chat", () => {
     for (const slug of await top("agency billing plan", ["account"])) expect(builtInKbArticles().find((a) => a.slug === slug)?.audience).toBe("account");
   });
 
-  it("passes up to 5 articles to the model, whole while they fit, so the steps are there", async () => {
+  it("passes up to 5 articles to the model, each whole (never cut), so the steps are there", async () => {
     const funnel = await as(owner, (tx) => findSupportSources(tx, "How do I create a new funnel?", ["account"]));
-    expect(funnel.length).toBeGreaterThan(0);
+    expect(funnel.length).toBeGreaterThan(1);
     expect(funnel.length).toBeLessThanOrEqual(5);
-    expect(funnel[0]!.slug).toBe("funnels-and-websites");
-    expect(funnel[0]!.text).toContain("Open **Funnels** and click **Create funnel**");
+    expect(funnel[0]!.slug).toBe("create-a-funnel");
+    const builtIn = new Map(builtInKbArticles().map((a) => [a.slug, a]));
+    for (const s of funnel) expect(s.text.endsWith(builtIn.get(s.slug)!.bodyMd)).toBe(true); // the full body
+    const text = funnel.map((s) => s.text).join("\n");
+    expect(text).toContain("Click **Create funnel**");
+    expect(text).toContain("ChatGPT, Claude, Grok and others");
+    expect(text).toContain("Click **Add section**");
     const merge = await as(owner, (tx) => findSupportSources(tx, "How can I combine two records for the same customer?", ["account"]));
     expect(merge[0]!.slug).toBe("contacts");
+    expect(merge[0]!.text).toBe(`${builtIn.get("contacts")!.summary}\n\n${builtIn.get("contacts")!.bodyMd}`);
     expect(merge[0]!.text).toContain("pick the **Contact to keep** and click **Merge**");
-    expect(merge.reduce((n, s) => n + s.text.length, 0)).toBeLessThan(95_000);
+    for (const q of ["How do I create a new funnel?", "connect my domain", "send a whatsapp broadcast to a tag"]) {
+      const found = await as(owner, (tx) => findSupportSources(tx, q, ["agency", "account"]));
+      expect(found.reduce((n, s) => n + s.text.length, 0)).toBeLessThan(125_000); // fewer articles, not shorter ones
+    }
   });
 
-  it("the chat sends those articles to the model and tells it to answer step by step from them", async () => {
-    const model = vi.fn<SupportModel>(async () => ({ reply: "Open Funnels and click Create funnel.", articleSlugs: ["funnels-and-websites"], confident: true, handoff: false }));
+  it("the chat sends those articles and the app overview to the model and tells it to answer step by step", async () => {
+    const model = vi.fn<SupportModel>(async () => ({ reply: "Open Funnels and click Create funnel.", articleSlugs: ["create-a-funnel"], confident: true, handoff: false }));
     const turn = await supportChatTurn(
       { asUser: (fn) => as(owner, fn), service: (fn) => withService(t.admin, fn), userId: owner, model },
       { scope: { agencyId, subAccountId: subId }, message: "How do I create a new funnel?" },
     );
     const system = model.mock.calls[0]?.[0].system ?? "";
-    expect(system).toContain('slug="funnels-and-websites"');
-    expect(system).toContain("Open **Funnels** and click **Create funnel**");
+    expect(system).toContain('slug="create-a-funnel"');
+    expect(system).toContain("Click **Create funnel**");
     expect(system).toContain("numbered list");
-    expect(turn).toMatchObject({ status: "bot", answer: { confident: true }, articles: [{ slug: "funnels-and-websites", title: "Funnels and websites" }] });
+    expect(system).toContain("App overview");
+    expect(system).toContain("- Contacts (/help/contacts):");
+    expect(system).toContain("create_funnel_from_template");
+    expect(turn).toMatchObject({ status: "bot", answer: { confident: true }, articles: [{ slug: "create-a-funnel", title: "Create a new funnel (three ways)" }] });
   });
 });
 
@@ -98,12 +111,13 @@ describe("helpers", () => {
     expect(expandQuestion("build a landing page").map((x) => x.term)).toEqual(expect.arrayContaining(["funnel", "website", "landing", "page"]));
   });
 
-  it("keeps the opening and the sections about the question when an article is too long", () => {
-    const body = ["Intro about contacts.", "## Add a contact\n" + "Type a name. ".repeat(200), "## Tags\n" + "Tags help. ".repeat(200), "## Duplicates\nPick the contact to keep and click Merge."].join("\n");
-    const cut = relevantExcerpt(body, expandQuestion("combine duplicate records"), 600);
-    expect(cut).toContain("Intro about contacts.");
-    expect(cut).toContain("click Merge");
-    expect(cut).not.toContain("Tags help.");
-    expect(relevantExcerpt("short", [], 100)).toBe("short");
+  it("sums up every article for the audience with its MCP tools", () => {
+    const account = appOverview(["account"]);
+    expect(account).toContain("- Create a new funnel (three ways) (/help/create-a-funnel):");
+    expect(account).toMatch(/- Contacts \(\/help\/contacts\):[^\n]*MCP tools: [^\n]*search_contacts/);
+    expect(account).not.toContain("(/help/agency-getting-started)");
+    expect(account).not.toMatch(/MCP tools:[^\n]*\b(product_id|send_at|template_id|as_ticket)\b/);
+    expect(appOverview(["agency", "account"])).toContain("(/help/agency-getting-started)");
+    expect(account.length).toBeLessThan(30_000);
   });
 });

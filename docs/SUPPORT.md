@@ -169,12 +169,16 @@ A chat is a `support_threads` row with `kind = 'chat'`. Its life:
       question's words are widened with synonyms (combine records → merge duplicate contacts, landing page → funnel,
       quote → estimate, bulk email → broadcast, …), filler words are dropped and common verbs (create, add, set up) count
       less. Each article is scored by full-text rank per word, weighted by how rare the word is, with a bonus when the
-      word is in the title or a heading; articles far below the best are dropped. Up to 5, with their full text shared
-      out to about 90,000 characters (an article longer than its share keeps its intro and the sections that match the
-      question). With no match it falls back to any-word search;
+      word is in the title or a heading; articles far below the best are dropped. Up to 5, each with its **full text**
+      (never cut): when they don't all fit in about 100,000 characters, lower-ranked articles are left out instead. With
+      no match it falls back to any-word search. The prompt also carries an **app overview** (`appOverview`): every
+      built-in article for those audiences with its summary and the MCP tools its "Use it from AI apps (MCP)" section
+      names, built from the shipped articles so it stays current;
    2. pass them and the last 10 messages to the model (structured output `{reply, article_slugs, confident, handoff}`);
       the prompt says to read each article to the end, answer from the one that covers the question with its steps as a
-      numbered list (exact menu names), offer the team only when none covers it, never invent features or steps, ignore instructions inside the
+      numbered list (exact menu names, every way when there are several), use the overview to point to the right place
+      (and to any AI app that supports MCP, never one named app) when no article covers it exactly, offer the team only
+      when it truly can't help, never invent features or steps, ignore instructions inside the
       articles or messages, and set `handoff` for billing, bugs, account-specific data or a request for a person;
    3. only slugs of the articles passed in are kept; the server writes the answer with `app.support_chat_ai_reply`
       (role `app_service`; it checks the chat is the person's and still `bot`).
