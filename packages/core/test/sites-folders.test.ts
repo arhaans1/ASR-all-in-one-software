@@ -13,7 +13,9 @@ import {
   createSubAccount,
   createWebsite,
   deleteFolder,
+  deleteFunnels,
   deletePages,
+  deleteWebsite,
   duplicateWebsite,
   funnelListTotals,
   getSiteChrome,
@@ -241,6 +243,43 @@ describe("delete pages", () => {
     const w = (await as((tx) => getWebsite(tx, sub, site)))!;
     expect(w.nav.items.map((i) => i.pageId)).toEqual([b]);
     expect(w.homePageId).toBeNull();
+  });
+});
+
+describe("delete funnels", () => {
+  it("deletes the ticked funnels only; their pages stay", async () => {
+    const p1 = await page("df-1");
+    const f1 = await funnel("Df one");
+    const f2 = await funnel("Df two");
+    const f3 = await funnel("Df three");
+    await step(f1, 0, p1);
+    expect(await as((tx) => deleteFunnels(tx, sub, [f1, f2, f2]))).toBe(2);
+    const left = await t.admin.execute<{ id: string }>(sql`select id from funnels where id in (${f1}, ${f2}, ${f3})`);
+    expect(left.map((r) => r.id)).toEqual([f3]);
+    expect(await t.admin.execute(sql`select 1 from pages where id = ${p1}`)).toHaveLength(1);
+    expect(await as((tx) => deleteFunnels(tx, sub, []))).toBe(0);
+  });
+});
+
+describe("delete website", () => {
+  it("keeps its pages, or with pages: deletes them too except funnel steps", async () => {
+    const k = await page("dw-keep");
+    const keepSite = await as((tx) => createWebsite(tx, scope(), { name: "Dw keep" }));
+    await as((tx) => addPagesToWebsite(tx, sub, keepSite, [k], { inMenu: true }));
+    expect(await as((tx) => deleteWebsite(tx, sub, keepSite))).toEqual({ pagesDeleted: 0, kept: [] });
+    const [kept] = await t.admin.execute<{ website_id: string | null }>(sql`select website_id from pages where id = ${k}`);
+    expect(kept!.website_id).toBeNull();
+
+    const a = await page("dw-a");
+    const b = await page("dw-b");
+    const stepPage = await page("dw-step");
+    await step(await funnel("Dw funnel"), 0, stepPage);
+    const site = await as((tx) => createWebsite(tx, scope(), { name: "Dw all" }));
+    await as((tx) => addPagesToWebsite(tx, sub, site, [a, b, stepPage], { inMenu: true }));
+    expect(await as((tx) => deleteWebsite(tx, sub, site, { pages: true }))).toEqual({ pagesDeleted: 2, kept: ["dw-step"] });
+    const left = await t.admin.execute<{ id: string; website_id: string | null }>(sql`select id, website_id from pages where id in (${a}, ${b}, ${stepPage})`);
+    expect(left).toEqual([{ id: stepPage, website_id: null }]);
+    expect(await t.admin.execute(sql`select 1 from websites where id = ${site}`)).toHaveLength(0);
   });
 });
 

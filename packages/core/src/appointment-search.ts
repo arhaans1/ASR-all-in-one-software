@@ -1,4 +1,4 @@
-import { appointments, calendars, contactNotes, contacts, profiles, type UserTx } from "@asr/db";
+import { appointments, calendarMembers, calendars, contactNotes, contacts, profiles, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { APPOINTMENT_STATUS_LABELS, type AnyAppointmentStatus, type ListSort } from "./appointment-view";
 import { UserFacingError } from "./errors";
@@ -71,6 +71,7 @@ export async function searchAppointments(tx: UserTx, subAccountId: string, s: Ap
       rescheduledAt: appointments.rescheduledAt,
       calendarId: appointments.calendarId,
       calendarName: calendars.name,
+      calendarKind: calendars.kind,
       timezone: calendars.timezone,
       location: calendars.location,
       contactId: appointments.contactId,
@@ -178,4 +179,75 @@ export async function rescheduleAppointment(tx: UserTx, scope: { subAccountId: s
       .catch(() => undefined);
   }
   return { moved: true };
+}
+
+/**
+ * The team changes who a round robin booking is with (docs/CALENDARS.md "Changing who it's with"): any member of the
+ * calendar's team, at the same time. The database refuses it when that person already has a booking on this calendar
+ * then. Read and written as the signed-in person (row-level security). The caller then moves the Google / Outlook event
+ * and the Zoom meeting to the new person (`pushAppointment` with `rehost`).
+ */
+export async function reassignAppointment(tx: UserTx, scope: { subAccountId: string; userId: string }, appointmentId: string, hostUserId: string) {
+  const [a] = await tx
+    .select({
+      agencyId: appointments.agencyId,
+      status: appointments.status,
+      startsAt: appointments.startsAt,
+      contactId: appointments.contactId,
+      calendarId: appointments.calendarId,
+      assignedUserId: appointments.assignedUserId,
+      meetingUrl: appointments.meetingUrl,
+      calendarName: calendars.name,
+      kind: calendars.kind,
+      timezone: calendars.timezone,
+    })
+    .from(appointments)
+    .innerJoin(calendars, eq(calendars.id, appointments.calendarId))
+    .where(and(eq(appointments.subAccountId, scope.subAccountId), eq(appointments.id, appointmentId)));
+  if (!a) throw new UserFacingError("Appointment not found.");
+  if (a.kind !== "round_robin") throw new UserFacingError("Only bookings on a round robin calendar can change who they're with.");
+  if (a.status !== "booked") throw new UserFacingError("Only booked appointments can change who they're with.");
+  if (a.assignedUserId === hostUserId) return { changed: false, meetingUrl: a.meetingUrl };
+  const [member] = await tx
+    .select({ userId: calendarMembers.userId, name: sql<string>`coalesce(nullif(${profiles.fullName}, ''), ${profiles.email}, 'a team member')` })
+    .from(calendarMembers)
+    .innerJoin(profiles, eq(profiles.id, calendarMembers.userId))
+    .where(and(eq(calendarMembers.calendarId, a.calendarId), eq(calendarMembers.userId, hostUserId)));
+  if (!member) throw new UserFacingError("That person isn't on this calendar's team.");
+  try {
+    const done = await tx
+      .update(appointments)
+      .set({ assignedUserId: member.userId })
+      .where(and(eq(appointments.subAccountId, scope.subAccountId), eq(appointments.id, appointmentId), eq(appointments.status, "booked")))
+      .returning({ id: appointments.id });
+    if (!done.length) throw new UserFacingError("You can't change this appointment.");
+  } catch (error) {
+    if ((error as { cause?: { code?: string } }).cause?.code === "23P01") throw new UserFacingError(`${member.name} already has a booking on this calendar at that time.`);
+    throw error;
+  }
+  if (a.contactId) {
+    const when = new Intl.DateTimeFormat("en-IN", { timeZone: a.timezone, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(a.startsAt);
+    // The note is a courtesy: someone without access to the contact's notes still makes the change.
+    await tx
+      .transaction((sp) =>
+        sp.insert(contactNotes).values({
+          agencyId: a.agencyId,
+          subAccountId: scope.subAccountId,
+          contactId: a.contactId!,
+          authorUserId: scope.userId,
+          body: `"${a.calendarName}" on ${when} (${a.timezone}) is now with ${member.name}.`,
+        }),
+      )
+      .catch(() => undefined);
+  }
+  return { changed: true, meetingUrl: a.meetingUrl };
+}
+
+/** A booking's meeting link as the signed-in person sees it (null when it has none). */
+export async function appointmentMeetingUrl(tx: UserTx, subAccountId: string, appointmentId: string): Promise<string | null> {
+  const [a] = await tx
+    .select({ meetingUrl: appointments.meetingUrl })
+    .from(appointments)
+    .where(and(eq(appointments.subAccountId, subAccountId), eq(appointments.id, appointmentId)));
+  return a?.meetingUrl ?? null;
 }

@@ -18,7 +18,8 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Changed-elsewhere protection: saves refused when the page changed since it was loaded, with Load the latest / Keep my version; `asr:page-changed` | #685 | merged |
 | Website header menu and footer on published section pages (both renderers), the signed-in preview and the builder's canvas; the site footer replaces the plain © line (asked by W3) | #690 | merged |
 | Breadcrumb, page switcher and Pages panel start from the page's funnel (steps in order) or website; MCP `get_page_tree` `place` | #696 | merged |
-| Theme panel: Colours and corners (the page's theme tokens); core `setPageLook`, MCP `set_page_look` | this PR | see its state on GitHub |
+| Theme panel: Colours and corners (the page's theme tokens); core `setPageLook`, MCP `set_page_look` | #701 | merged |
+| Native Tabs element (`tab_group` > `tab`; panels hold rows, elements and blocks; CSS-only switching); MCP via `insert_node` | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.

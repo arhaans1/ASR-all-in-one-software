@@ -90,6 +90,23 @@ export const columnProps = z
   })
   .partial();
 
+export const tabGroupProps = z
+  .object({
+    ...common,
+    /** "underline": a line under the active tab; "pills": the active tab is a filled pill in the brand colour. */
+    variant: z.enum(["underline", "pills"]),
+    /** Where the tab names sit; "stretch" shares the width between them. */
+    align: z.enum(["left", "center", "right", "stretch"]),
+  })
+  .partial();
+
+export const tabProps = z
+  .object({
+    ...common,
+    label: z.string().trim().max(60).describe("The tab's name"),
+  })
+  .partial();
+
 export const headingProps = z
   .object({
     ...common,
@@ -166,6 +183,8 @@ export const NATIVE_PROPS: Record<LayoutType | ElementType, z.ZodType<Record<str
   section: sectionProps,
   row: rowProps,
   column: columnProps,
+  tab_group: tabGroupProps,
+  tab: tabProps,
   heading: headingProps,
   paragraph: paragraphProps,
   button: buttonProps,

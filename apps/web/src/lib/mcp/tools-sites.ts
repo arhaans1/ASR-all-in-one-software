@@ -19,6 +19,7 @@ import {
   savePageQuickSettings,
   websiteStats,
   deleteFolder,
+  deleteFunnels,
   deleteWebsite,
   duplicateWebsite,
   FOLDER_KINDS,
@@ -293,13 +294,13 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "delete_website",
-    "Delete a website. Its pages are kept (in no website), its page folders and menu go. Ask the user first.",
-    { ...subArg, website_id: z.uuid() },
-    async ({ sub_account_id, website_id }) => {
+    "Delete a website. Its page folders, menu and footer go; its pages are kept (in no website) unless `delete_pages` is true, which deletes them for good too (pages that are a funnel step are kept and listed in `kept`). Ask the user first.",
+    { ...subArg, website_id: z.uuid(), delete_pages: z.boolean().optional().describe("Also delete the website's pages for good. Default false.") },
+    async ({ sub_account_id, website_id, delete_pages }) => {
       const a = await account(sub_account_id);
-      await ctx.as((tx) => deleteWebsite(tx, a.scope.subAccountId, website_id));
+      const r = await ctx.as((tx) => deleteWebsite(tx, a.scope.subAccountId, website_id, { pages: !!delete_pages }));
       purgeAccountPages(a.scope.subAccountId);
-      return { deleted: true };
+      return { deleted: true, pages_deleted: r.pagesDeleted, kept: r.kept };
     },
     { destructive: true },
   );
@@ -346,6 +347,19 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
     if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
     return a;
   }
+
+  tool(
+    "delete_funnels",
+    "Delete several funnels at once (admins), as the Funnels list's bulk Delete: only the funnels go; their pages, forms, automations, pipelines and webinars stay. To also delete what a funnel's template made, use delete_funnel with delete_parts, one at a time. Ask the user first.",
+    { ...subArg, funnel_ids: z.array(z.uuid()).min(1).max(500) },
+    async ({ sub_account_id, funnel_ids }) => {
+      const a = await admin(sub_account_id);
+      const deleted = await ctx.as((tx) => deleteFunnels(tx, a.scope.subAccountId, funnel_ids));
+      purgeAccountPages(a.scope.subAccountId);
+      return { deleted };
+    },
+    { destructive: true },
+  );
 
   tool(
     "get_funnel_step",

@@ -329,6 +329,20 @@ export function startMocks(port: number) {
     return done.length < steps.length ? steps[done.length]!() : null;
   }
 
+  /** A small website (spec 235): the website, two custom HTML pages with the same menu, both put in the site. */
+  function websiteScript(done: string[]): { name: string; args: Record<string, unknown> } | null {
+    const id = (i: number) => /"id":"([0-9a-f-]{36})"/.exec(done[i] ?? "")?.[1] ?? "00000000-0000-4000-8000-000000000000";
+    const nav = `<nav><a href="smile-home">Home</a> <a href="smile-about">About us</a></nav>`;
+    const page = (title: string, body: string) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${nav}${body}</body></html>`;
+    const steps: (() => { name: string; args: Record<string, unknown> })[] = [
+      () => ({ name: "create_website", args: { name: "Smile Dental" } }),
+      () => ({ name: "create_website_page", args: { title: "Home", slug: "smile-home", html: page("Smile Dental", `<h1>Gentle dental care in Pune</h1>`) } }),
+      () => ({ name: "create_website_page", args: { title: "About us", slug: "smile-about", html: page("About us", `<h1>Meet Dr. Mehta</h1>`) } }),
+      () => ({ name: "add_page_to_website", args: { website_id: id(0), page_ids: [id(1), id(2)] } }),
+    ];
+    return done.length < steps.length ? steps[done.length]!() : null;
+  }
+
   /** OpenAI's streamed chat completions, scripted for the Build with AI test (see the header). */
   const busyFailures = new Map<string, number>();
   function openAiChat(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
@@ -362,6 +376,8 @@ export function startMocks(port: number) {
     const asked = body.messages.map((m) => m.role).lastIndexOf("user");
     const askedText = text(body.messages[asked]?.content);
     const turnResults = body.messages.slice(asked + 1).filter((m) => m.role === "tool").map((m) => text(m.content));
+    // The build made a website (its first tool call was create_website): publishing it is publish_website.
+    const madeSite = JSON.stringify(body.messages).includes('"name":"create_website"');
     if (last.role === "tool" && text(last.content).startsWith("Error")) say("That didn't work: " + text(last.content).slice(0, 200));
     else if (/masterclass funnel/i.test(askedText)) {
       const next = funnelScript(turnResults);
@@ -371,10 +387,16 @@ export function startMocks(port: number) {
       const next = callFunnelScript(turnResults, /calendar ([0-9a-f-]{36})/i.exec(askedText)![1]!);
       if (next) callTool(next, turnResults.length ? "Next step. " : "On it. ");
       else say("Done. Have a look at the preview.");
-    } else if (/Publish it\.\s*$/.test(askedText)) say("This will make the Free masterclass funnel live: Opt-in, Thank you and Replay sales page, and switch on its form. Shall I publish it?");
+    } else if (/dental website/i.test(askedText)) {
+      const next = websiteScript(turnResults);
+      if (next) callTool(next, turnResults.length ? "Next page. " : "On it. ");
+      else say("Done. Have a look at the preview.");
+    } else if (/Publish it\.\s*$/.test(askedText)) say(madeSite ? "This will make the Smile Dental website live: Home and About us. Shall I publish it?" : "This will make the Free masterclass funnel live: Opt-in, Thank you and Replay sales page, and switch on its form. Shall I publish it?");
     else if (/Yes, publish\.\s*$/.test(askedText)) {
+      const first = /"id":"([0-9a-f-]{36})"/.exec(results[0] ?? "")?.[1];
       if (turnResults.length) say("It's live.");
-      else callTool({ name: "publish_funnel", args: { funnel_id: /"id":"([0-9a-f-]{36})"/.exec(results[0] ?? "")?.[1], person_confirmed: true } }, "Publishing. ");
+      else if (madeSite) callTool({ name: "publish_website", args: { website_id: first, person_confirmed: true } }, "Publishing. ");
+      else callTool({ name: "publish_funnel", args: { funnel_id: first, person_confirmed: true } }, "Publishing. ");
     } else if (last.role === "tool") say("Done. Have a look at the preview.");
     else callTool(buildScript(text(last.content), results));
     out.push({ id: "chatcmpl-e2e", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: body.model, choices: [], usage: { prompt_tokens: 1200, completion_tokens: 80, total_tokens: 1280 } });

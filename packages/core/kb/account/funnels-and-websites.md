@@ -161,7 +161,7 @@ The **Funnels** list shows each funnel with its first page, steps, domain, statu
 **Folders** keep funnels tidy (for example one per client offer or launch):
 
 - Click **+** next to **Folders** (or **Add folder**) and type a name.
-- Drag a funnel row onto a folder, or use **Move to folder** (**Out of the folder** takes it out). Tick several funnels to move them together; a new folder made while funnels are ticked takes them in.
+- Drag a funnel row onto a folder, or use **Move to folder** (**Out of the folder** takes it out). Tick several funnels (or every funnel shown, with the box at the top of the list) to move them together or **Delete…** them (asks first; only the funnels go, their pages, forms and automations stay); a new folder made while funnels are ticked takes them in.
 - **All funnels**, **Live**, **Drafts** and **Not in a folder** are always there.
 - A folder's menu renames or deletes it. Deleting a folder keeps its funnels (they go to **Not in a folder**).
 
@@ -247,7 +247,7 @@ Each website shows its status (**Draft**, **Live** or **Unpublished changes**), 
 - **Navigation**: the menu editor. Add pages of the site or a **Custom link…**, drag items to reorder, and indent an item to put it under the one above (one level of sub-items). Add an optional **Button** (for example "Get started") and the **Footer**'s text and links (for example "Privacy policy"). A preview shows the header and footer as you edit. **Save draft** keeps your changes as a draft; **Save and publish** puts the menu and footer on every page of the site. It doesn't publish edits you made to the pages themselves: if a page still has unpublished changes, the message and the badge at the top say so; publish it from the Pages tab (⋯ → **Publish changes**) or with **Publish changes** at the top.
 - **Stats**: views and visitors per day and per page, in the account's time zone.
 - **Tracking**: the site-wide Meta dataset and code that every page uses, and which pages have their own **Page code**.
-- **Settings**: the **Website name**, **Home page** (opens at the root of the site's domain), the header and footer's **Logo**, **Main colour**, **Light** or **Dark** and **Font**, and **Delete website** (its pages are kept).
+- **Settings**: the **Website name**, **Home page** (opens at the root of the site's domain), the header and footer's **Logo**, **Main colour**, **Light** or **Dark** and **Font**, and **Delete website** (its pages are kept, in no website; tick **Also delete its pages** to delete them for good too, except pages that are a funnel step).
 - **Domain**: **Connect a domain**, **Switch to another domain**, or **Disconnect**. Connect the domain itself first under **All pages → Domains** (see "Domains" below). Once connected, the domain's root opens the site's home page, and you can pick the domain's **404 page** (shown at addresses with nothing on them) and its **Favicon** right there. Redirects and robots.txt stay on the domain's own page.
 
 ### Publish a website

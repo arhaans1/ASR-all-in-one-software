@@ -34,7 +34,7 @@ const device = z.enum(["desktop", "tablet", "mobile"]);
 const nodeInput: z.ZodType<NodeInput> = z.lazy(() =>
   z.object({
     id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional().describe("Leave out: a new id is made"),
-    type: z.string().min(1).max(40).describe("A node type from list_element_types (section, row, column, heading, paragraph, button, picture, video_embed, list, icon, spacer, or a block type such as hero or form)"),
+    type: z.string().min(1).max(40).describe("A node type from list_element_types (section, row, column, tab_group, tab, heading, paragraph, button, picture, video_embed, list, icon, spacer, or a block type such as hero or form)"),
     props: z.record(z.string(), z.unknown()).optional(),
     children: z.array(nodeInput).max(200).optional(),
     responsive: z.object({ tablet: z.record(z.string(), z.unknown()).optional(), mobile: z.record(z.string(), z.unknown()).optional() }).optional(),
@@ -91,7 +91,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       }
       return {
         hierarchy:
-          "The page (root) holds sections and blocks. A section holds rows, elements and blocks; a row holds columns; a column holds elements, blocks and rows. insert_node wraps an element put at the top of the page in a section, row and column.",
+          "The page (root) holds sections and blocks. A section holds rows, tab groups, elements and blocks; a row holds columns; a column holds rows, tab groups, elements and blocks. A tab_group (the Tabs element, library key \"tabs\") holds up to 8 tabs; a tab is one panel, named by its label prop, and holds rows, elements and blocks (not another tab_group). insert_node wraps an element put at the top of the page in a section, row and column, and an element put straight in a tab_group in a new tab.",
         categories: CATALOG_CATEGORIES,
         library: ELEMENT_CATALOG.map((c) => {
           const t = c.template();
@@ -149,7 +149,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "insert_node",
-    'Add to a section page\'s draft: a library element by key (element, e.g. "section", "columns-2", "headline", "button", "image", "form", "block:hero"; see list_element_types) or a node you describe (node: { type, props, children }, ids are made). parent_id: the section, row or column to put it in (null or left out: the top of the page; an element there is wrapped in a section, row and column). index: its place among the parent\'s children (0 = first; default the end). template_id: a saved section (list_section_templates) instead, copied with new ids. global_id: a global section made from the page builder\'s own parts (list_global_sections, the ones with an outline) instead, added as a linked copy. props given with element are applied on top of its defaults. Returns the new node\'s id and the page outline. Publish the page to make it live.',
+    'Add to a section page\'s draft: a library element by key (element, e.g. "section", "columns-2", "headline", "button", "image", "form", "block:hero"; see list_element_types) or a node you describe (node: { type, props, children }, ids are made). parent_id: the section, row, column, tab_group or tab to put it in (null or left out: the top of the page; an element there is wrapped in a section, row and column; one put in a tab_group gets a new tab). index: its place among the parent\'s children (0 = first; default the end). template_id: a saved section (list_section_templates) instead, copied with new ids. global_id: a global section made from the page builder\'s own parts (list_global_sections, the ones with an outline) instead, added as a linked copy. props given with element are applied on top of its defaults. Returns the new node\'s id and the page outline. Publish the page to make it live.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -301,7 +301,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "move_node",
-    "Move a node of a section page's draft: into parent_id (a section, row or column; null: the top of the page) at index (0 = first; default the end), counted without the node itself. Sections and blocks can go at the top; elements in sections or columns; columns only in rows.",
+    "Move a node of a section page's draft: into parent_id (a section, row, column, tab_group or tab; null: the top of the page) at index (0 = first; default the end), counted without the node itself. Sections and blocks can go at the top; elements in sections, columns or tabs; columns only in rows; tabs only in tab groups (at most 8).",
     { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64), parent_id: z.string().max(64).nullable(), index: z.number().int().min(0).optional() },
     async ({ sub_account_id, page_id, node_id, parent_id, index }) => {
       const sub = await writable(sub_account_id);

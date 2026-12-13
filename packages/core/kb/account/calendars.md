@@ -223,6 +223,7 @@ Filters are kept in the page address, so you can bookmark a view or share it wit
 Click any appointment to open its details: contact, email, phone, calendar, person, meeting link, location, notes, booking answers, how it was booked and when. From there:
 
 - **Reschedule**: pick a **New date** and **New time**. The length stays the same. Your team isn't held to the booking hours or notice, but a clash with another booking (or a full group time) is refused. Reminders go out again, and the Google / Outlook event and Zoom meeting move. Only booked appointments can be moved.
+- **Change who it's with** (round robin calendars): pick another person from the calendar's team. The time stays the same. Someone who already has a booking on this calendar at that time can't be picked. The contact gets a note, the lead follows the new person (as set in **Assign the lead to the booked team member**), and the event in their Google / Outlook calendar and the Zoom meeting move to them. If the meeting link changes, you'll see "The meeting link changed too": send the person the new one (their reminders have it).
 - **Mark completed**, **Mark no-show**, **Cancel appointment** or **Mark booked again**.
 - **Start Zoom** (the host only).
 
@@ -256,6 +257,7 @@ Each booking in a series is at the same time of day. A booking on the 31st moves
 ## Use it from AI apps (MCP)
 
 - `list_calendars`: the account's calendars, with their booking questions.
+- `export_csv` with `kind: "appointments"`: the same CSV as **Export** on the appointment list (`range` upcoming, past, all or custom `from` / `to`, `calendar_ids`, `status`, `q`).
 - `get_calendar`: every setting of one calendar, its team and its messages.
 - `book_appointment_for_contact`: book an existing contact at any time, like Book for a contact (needs Book and move appointments).
 - `disconnect_calendar_sync`: disconnect a calendar's Google / Outlook sync.
@@ -265,6 +267,7 @@ Each booking in a series is at the same time of day. A booking on the 31st moves
 - `list_appointments`: appointments between two dates (default the next 14 days), for one calendar or contact.
 - `get_free_slots`: the open times on a calendar for a date or a range of dates, in any time zone: the same times the booking page offers.
 - `book_appointment`: books a free time on an active calendar, just like the booking page: the Google Meet or Zoom link, the event in your connected calendar, and the usual confirmation and reminders with the person's reschedule / cancel link. Paid calendars are refused: send the booking link instead.
+- `change_appointment_host`: changes who a round robin appointment is with, at the same time. Its calendar event and Zoom meeting move to the new person.
 - `set_appointment_status`: marks an appointment completed, no-show, cancelled or booked. Cancelling removes the event from your connected calendar.
 - `delete_appointment`: deletes an appointment for good, and its event in your connected calendar. Nothing is sent to the person.
 - `get_appointment_report`: appointment numbers for reporting.

@@ -784,6 +784,7 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | Tool | What it does |
 |---|---|
 | `reschedule_appointment` | Moves a booked appointment (`appointment_id`) to `starts_at` (ISO with offset), same length, like the team's **Move** on the Calendars page: not held to booking hours or notice, but a clash with another booking is refused. Reminders go out again, the contact gets a note, and the connected Google / Outlook event (and Zoom meeting) moves too. Returns `{ moved, calendar_sync }`. |
+| `change_appointment_host` | Changes who a booked round robin appointment (`appointment_id`) is with (`host_user_id`, someone on the calendar's team), at the same time, like **Change who it's with** in the app (`reassignAppointment`, as the person: RLS). A time the new person already has booked on the calendar is refused; a contact note records it. The Google / Outlook event and Zoom meeting move to the new person when they were in the previous person's own calendar or Zoom (`pushAppointment` with `rehost`). Returns `{ changed, calendar_sync, link_changed, meeting_url }`; `link_changed` means the visitor needs the new link (nothing is sent). |
 | `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). Optional `reason` (up to 500 characters) is saved with a cancellation; any other status clears it. `list_appointments` returns it as `cancelReason`. An appointment id it can't find (or the person can't see) is refused instead of answering `ok`. `calendar_sync: "unchanged"` on a cancellation means the booking had no event in a connected calendar. |
 | `get_free_slots` | The open times on a calendar, exactly as its public booking page offers them: the page's own data (`loadBookingCalendar`: bookings, group seats, team members, busy times in connected Google / Outlook calendars) and the widget's slot rules (`bookingPageSlots` in `@asr/core/availability`, which the booking widget uses too). `date`, or `from` / `to` (YYYY-MM-DD, at most 31 days; default the next 7), grouped by date in `timezone` (IANA; default the calendar's). Each slot has `startsAt` (ISO, pass it to `book_appointment`), `time` (HH:mm), `label` and, on group calendars, `seatsLeft`. A calendar that isn't active returns no days and a `note`. `duration_minutes` lists the times for one of the calendar's lengths to choose from (`lengths` in the result). |
 | `book_appointment` | Goes through the public booking path (`apps/web/src/lib/booking.ts`, shared with `/api/book/[calendarId]`): busy times in connected calendars are checked, then the booking's site is saved (the reschedule / cancel link in the confirmation and reminders), the event goes into the connected Google / Outlook calendar and the Google Meet or Zoom link is made. Returns `{ appointmentId, startsAt, manageUrl, meetingUrl, calendar_sync }`. Paid calendars are still refused. `duration_minutes` books one of the calendar's lengths to choose from (default its own length). |
@@ -826,6 +827,25 @@ the tool says so instead of reporting success. Ask the user before deleting.
 | `delete_custom_report` | Deletes a saved custom report (its author or an admin). |
 | `delete_project` | Deletes a project with its board, updates and notes. |
 | `delete_team_note` | Deletes one of the client account's team notes. |
+
+## Exports (the app's "Export CSV" buttons)
+
+`export_csv` gives the same file an Export button downloads, built by the same code (`apps/web/src/lib/csv-tables.ts`
+and the core row builders), read as the person (RLS), days and times in the account's time zone. The answer has `csv`
+(header first), `filename`, `total_rows` and `next_offset`: a big export comes in slices of `limit` rows (default 500,
+up to 5,000) from `offset`, each slice with the header; call again with `offset = next_offset` until it is null.
+
+| `kind` | Needs | Filters |
+|---|---|---|
+| `contacts` | Contacts and Export contacts | `query`, `tag`, `smart_list_id` (its filters, with `query` / `tag` on top), or ticked `contact_ids` (up to 5,000) |
+| `deals` | Opportunities and Export contacts | `pipeline_id`, `deal_status` |
+| `form_submissions` | Funnels | `form_id`; each submission's contact links to the app |
+| `object_records` | Contacts | `object_id`; the columns "Import CSV" reads |
+| `transactions` | Payments | `q`, `from`, `to`, `type`, `status`, `product_id`, `gateway` (as `list_transactions`) |
+| `appointments` | Calendars | `range` (`upcoming` default, `past`, `all`, `custom` with `from` / `to`), `calendar_ids`, `status` (comma-separated), `q` |
+
+Contacts and deals need "Export contacts" (`contacts.export`) because each row carries email and phone, as the deals
+download in the app does.
 
 ## Imports and the team's bookings
 
@@ -889,7 +909,7 @@ never hand out keys they don't hold. Nobody changes their own access.
 | Tool | What it does |
 |---|---|
 | `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course, and the main community, where it decides joining from the portal's About page) and member chat (main community); only what's passed changes. |
-| `list_invite_links` | The invite links of the main community or a group without a course: name, `url`, `state` (`ok`, `off`, `expired`, `used_up`), joins so far, most joins and when it ends (docs/COURSES.md "Invite links"). |
+| `list_invite_links` | The invite links of the main community or a group without a course: name, `url`, `state` (`ok`, `off`, `expired`, `used_up`), joins so far, the `latest` people who joined by it, most joins and when it ends (docs/COURSES.md "Invite links"). |
 | `create_invite_link` | Make an invite link (admins), optionally with a `label`, `expires_on` (last day, account time zone) and `max_uses`. Anyone with it joins, even when joining is closed or by request; removed and blocked people can't. |
 | `update_invite_link` | Change a link's name, end date or most joins, or turn it `off` and on; only what's passed changes. |
 | `delete_invite_link` | Delete an invite link for good; people who joined by it stay. |
@@ -1179,7 +1199,8 @@ opt-ins, opt-in rate, sales and revenue.
 | `set_page_in_menu` | `website_id`, `page_id`, `in_menu`, optional `parent_item_id` and `label`. |
 | `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
-| `delete_website` | Deletes the site; its pages stay (in no website). Ask first. |
+| `delete_funnels` | Deletes several funnels at once (admins); their pages, forms and automations stay. Ask first. |
+| `delete_website` | Deletes the site; its pages stay (in no website), or with `delete_pages` are deleted too (funnel steps are kept). Ask first. |
 | `duplicate_website` | A draft copy: "<name> (copy)" (or `name`) with a draft copy of each page ("<address>-copy"), its page folders, and its menu, footer and look pointing at the copies. No domain, not published; up to 100 pages. Returns `id`, `name`, `pages`, `url`. |
 | `delete_pages` | `page_ids` (up to 200): deletes them for good, like Delete on All pages. Pages that are a funnel step are skipped and listed in `skipped`; a page in a website leaves its menu first. Returns `deleted`, `skipped`. |
 | `copy_website_to_account` | `website_id`, `target_sub_account_id` (another client account of the same agency; admin of both, Pages & websites on there): a draft copy there with its pages (same addresses where free), page folders, menu, footer, look and the forms its pages show. Booking calendars and products are cleared, menu links to pages outside the site left out, and page code left out without the custom code permission there; `gaps` lists them. Returns `id`, `name`, `pages`, `forms`, `gaps`, `url`. |
@@ -1211,7 +1232,7 @@ block).
 | `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
 | `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections, and where it lives (`place`: its funnel, with the step showing it and the funnel's pages in step order, or its website with its pages; null for neither). Read-only. |
 | `set_page_look` | One section page's look, like the builder's Theme panel: `primary_color`, `style`, `font`, `heading_font`, `body_font` and the theme tokens of `set_funnel_look` (`background`, `surface`, `text_color`, `heading_color`, `muted_color`, `border_color`, `accent_2`, `button_text`, `radius`, `button_radius`; null clears one, `clear_tokens` all). Omitted fields are kept; changes the draft. With only `page_id` it reads the look. |
-| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), or a global section made from the builder's own parts (`global_id`, a linked copy), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
+| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), or a global section made from the builder's own parts (`global_id`, a linked copy), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column; one straight in a `tab_group` (the Tabs element, `element: "tabs"`) gets a new tab (at most 8). Returns `nodeId`, the new ids `inside` it and the outline. |
 | `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). `detach: true` makes a copy of a global section (a node with a `globalId`, shown in `get_page_tree`'s outline) the page's own, like Detach in the builder. |
 | `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
 | `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
