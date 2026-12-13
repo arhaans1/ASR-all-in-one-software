@@ -4,6 +4,7 @@ import {
   archiveSubAccount,
   setFunnelTypeIfAllowed,
   createSubAccount,
+  getAccountBusiness,
   getAgencyAccess,
   getAgencyBillingPause,
   getWorkspaces,
@@ -17,6 +18,7 @@ import {
   MODULES,
   reportDays,
   restoreSubAccount,
+  setAccountBusiness,
   updateSubAccount,
   UserFacingError,
   visibleModules,
@@ -50,14 +52,18 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_workspace",
-    "Your access in one client account: role and which modules (contacts, opportunities, conversations…) you can use.",
+    "Your access in one client account: role and which modules (contacts, opportunities, conversations…) you can use, " +
+      "and the business phone and address from Settings → Account ({{location.phone}} / {{location.address}} in messages, documents and pages).",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
+      const business = await ctx.as((tx) => getAccountBusiness(tx, a.subAccount.id));
       return {
         id: a.subAccount.id,
         name: a.subAccount.name,
         timezone: a.subAccount.timezone,
+        businessPhone: business.phone,
+        businessAddress: business.address,
         management: a.subAccount.management,
         agency: a.agency.name,
         role: a.level,
@@ -68,6 +74,22 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
       };
     },
     { readOnly: true },
+  );
+
+  tool(
+    "update_business_details",
+    "Set the client account's business phone and address (Settings → Account), used by the merge fields {{location.phone}} and " +
+      "{{location.address}} in emails, WhatsApp messages, snippets, documents, automations, broadcasts and published pages. " +
+      "Needs settings permission in the account. Fields you leave out stay as they are; an empty string clears one.",
+    { ...subArg, business_phone: z.string().max(40).optional(), business_address: z.string().max(500).optional() },
+    async ({ sub_account_id, business_phone, business_address }) => {
+      const a = await ctx.account(sub_account_id);
+      const saved = await ctx.as(async (tx) => {
+        const now = await getAccountBusiness(tx, a.subAccount.id);
+        return setAccountBusiness(tx, a.subAccount.id, { phone: business_phone ?? now.phone ?? "", address: business_address ?? now.address ?? "" });
+      });
+      return { id: a.subAccount.id, businessPhone: saved.phone, businessAddress: saved.address };
+    },
   );
 
   if (ctx.fixedSubAccountId) return; // old single-account keys stop here

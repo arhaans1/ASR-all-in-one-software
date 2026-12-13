@@ -18,6 +18,22 @@ export async function accountTimeZones(run: <T>(fn: (tx: UserTx) => Promise<T>) 
   return new Map(rows.map((r) => [r.id, r.timezone]));
 }
 
+/** Each client account's merge details: time zone, business name, phone and address ({{location.*}}), for the runners (app_service). */
+export type AccountMergeDetails = { timezone: string; name: string; phone: string | null; address: string | null };
+export async function accountMergeDetails(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, subAccountIds: string[]): Promise<Map<string, AccountMergeDetails>> {
+  const ids = [...new Set(subAccountIds)];
+  if (!ids.length) return new Map();
+  const rows = await run((tx) =>
+    tx.execute<{ id: string; timezone: string; name: string; business_phone: string | null; business_address: string | null }>(sql`select * from app.account_merge_details(${`{${ids.join(",")}}`}::uuid[])`),
+  );
+  return new Map(rows.map((r) => [r.id, { timezone: r.timezone, name: r.name, phone: r.business_phone, address: r.business_address }]));
+}
+
+/** {{location.*}}: the business name, phone and address (Settings → Account). Missing ones stay out (their fallbacks apply). */
+export function locationMergeFields(name: string | null | undefined, phone?: string | null, address?: string | null): Record<string, string | undefined> {
+  return { name: name ?? undefined, phone: phone?.trim() || undefined, address: address?.trim() || undefined };
+}
+
 export type CustomValue = { id: string; key: string; name: string; value: string; folder: string | null };
 
 export const customValueInput = z.object({
@@ -117,12 +133,15 @@ export function buildMergeContext(input: {
   contactFields?: CustomFieldDef[];
   values?: CustomValue[];
   locationName?: string;
+  /** Settings → Account: {{location.phone}} and {{location.address}}. */
+  locationPhone?: string | null;
+  locationAddress?: string | null;
   agencyName?: string;
   timeZone?: string | null;
 }): MergeContext {
   const ctx: MergeContext = {
     custom_values: Object.fromEntries((input.values ?? []).map((v) => [v.key, v.value])),
-    location: { name: input.locationName },
+    location: locationMergeFields(input.locationName, input.locationPhone, input.locationAddress),
     agency: { name: input.agencyName },
     timeZone: input.timeZone,
   };
