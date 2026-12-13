@@ -1,6 +1,7 @@
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeCtx, toolRegistrar, type McpIdentity } from "./context";
+import { aiBuildTools } from "./tools-ai-build";
 import { calendarTools } from "./tools-calendars";
 import { communityTools } from "./tools-community";
 import { crmTools } from "./tools-crm";
@@ -124,5 +125,6 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   whatsappTools(tool, ctx);
   metaAdsTools(tool, ctx);
   pushTools(tool, ctx);
+  aiBuildTools(tool, ctx);
   return server;
 }

@@ -33,6 +33,8 @@ export * from "./ai";
 export * from "./ai-providers";
 export * from "./ai-connection";
 export * from "./page-ai";
+export * from "./ai-chat";
+export * from "./ai-builder";
 export * from "./brand-kit";
 export * from "./page-schema";
 export * from "./pages";

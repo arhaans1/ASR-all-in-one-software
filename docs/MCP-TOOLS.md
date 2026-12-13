@@ -889,3 +889,14 @@ at `/account/notifications`.
 | `list_my_push_devices` | Your devices that get notifications: `id`, `label`, `added_at`, `last_notified_at`, plus `enabled_on_server` (whether push is set up) and `settings_url`. Read-only. |
 | `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
 | `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |
+
+## Build with AI (docs/AI-BUILDER.md)
+
+The app's Build with AI chat builds funnels, websites and pages with the same tools listed in this file, so an outside AI
+can do the same build. These read its chats and go back to their versions (Funnels module).
+
+| Tool | What it does |
+|---|---|
+| `list_ai_build_sessions` | Build with AI chats, newest first: title, target (funnel / website / page and id), newest version, link to open it. `target_id` narrows to one target. Read-only. |
+| `get_ai_build_session` | One chat: its thread (messages, the tools the AI called with a short result; `full_results` for everything) and its versions (pages held, records created). Read-only. |
+| `restore_ai_checkpoint` | Puts every page the build touched back as it was at `version` (0: before the build). Current drafts are kept in each page's own history; live pages change on publish. Records made later are listed, not deleted. |
