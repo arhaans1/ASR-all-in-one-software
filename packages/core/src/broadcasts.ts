@@ -9,7 +9,7 @@ import { builtinEmailReady, getEmailSettings } from "./email-service";
 import { designText, emailDesignSchema, fillDesign, renderEmailText, type EmailDesign } from "./email-design";
 import { cleanDesign } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { accountTimeZones } from "./custom-values";
+import { accountMergeDetails, locationMergeFields, type AccountMergeDetails } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { appOrigin, fillTriggerLinks, hasTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -348,6 +348,9 @@ type Claimed = {
   plan: string;
   contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; custom_fields: Record<string, unknown>; unsubscribed: boolean; dnd?: string[] };
   location_name: string;
+  /** Business phone and address (app.account_merge_details), added before sending. */
+  location_phone?: string | null;
+  location_address?: string | null;
   custom_values: Record<string, string>;
   channel: "email" | "whatsapp";
   template: z.infer<typeof broadcastTemplate> | null;
@@ -359,7 +362,7 @@ function ctxFor(r: Claimed, timeZone?: string): MergeContext {
   return {
     contact: { first_name: c.first_name ?? "", last_name: c.last_name ?? "", name: [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || "", email: c.email ?? "", phone: c.phone ?? "", company_name: c.company_name ?? "", ...Object.fromEntries(Object.entries(c.custom_fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v ?? "")])) },
     custom_values: r.custom_values ?? {},
-    location: { name: r.location_name },
+    location: locationMergeFields(r.location_name, r.location_phone, r.location_address),
     timeZone,
   };
 }
@@ -373,7 +376,9 @@ export async function decideBroadcastTests(run: Runner, limit = 20) {
 export async function runBroadcasts(run: Runner, deps: { transport?: TransportFactory; fetch?: typeof fetch } = {}, limit = 60) {
   const batch = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_broadcast_batch(${limit})`));
   const result = { claimed: batch.length, sent: 0, failed: 0, skipped: 0 };
-  const zones = await accountTimeZones(run, batch.map((r) => r.sub_account_id)).catch(() => new Map<string, string>());
+  const accounts = await accountMergeDetails(run, batch.map((r) => r.sub_account_id)).catch(() => new Map<string, AccountMergeDetails>());
+  const zones = new Map([...accounts].map(([id, a]) => [id, a.timezone]));
+  for (const r of batch) Object.assign(r, { location_phone: accounts.get(r.sub_account_id)?.phone, location_address: accounts.get(r.sub_account_id)?.address });
   // Designed emails: one read for the broadcasts in this batch.
   const ids = [...new Set(batch.map((r) => r.broadcast_id))];
   const designs = new Map<string, EmailDesign>();

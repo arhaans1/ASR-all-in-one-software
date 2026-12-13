@@ -57,4 +57,12 @@ test("pages: the pop-up opens by itself after a delay, once per visit, never aft
   await p3.waitForTimeout(2500);
   await expect(p3.getByRole("dialog", { name: "Get the guide" })).toBeHidden();
   await visitor.close();
+
+  // The Pop-ups panel shows the form's last 30 days and links to the form.
+  await page.reload();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Pop-ups" }).click();
+  const again = page.getByRole("dialog", { name: "Pop-ups" });
+  await expect(again.locator("[data-popup-numbers]")).toHaveText(/Last 30 days: \d+ saw it · 1 sent/);
+  await expect(again.getByRole("link", { name: "Edit form" })).toHaveAttribute("href", `/s/${subAccountId}/forms/${form!.id}`);
 });

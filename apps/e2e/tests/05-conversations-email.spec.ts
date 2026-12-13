@@ -22,8 +22,11 @@ test("Conversations: send an email to a contact, and their reply (through Amazon
   await page.getByLabel("Send as").selectOption("email");
   await page.getByLabel("Subject").fill("Your appointment");
   await page.getByLabel("Message").fill("Hi Rohan, can you come in on Tuesday?");
+  await expect(page.getByText("No messages yet. Say hello below.")).toBeVisible();
   await page.getByRole("button", { name: "Send", exact: true }).click();
+  // The sent email shows in the thread straight away, without a reload.
   await expect(page.getByText("Hi Rohan, can you come in on Tuesday?")).toBeVisible();
+  await expect(page.getByText("No messages yet. Say hello below.")).toBeHidden();
 
   // Sent with Amazon SES (the mock), from the account's built-in address, with a signed Reply-To.
   const sent = await eventually(async () => (await sentTo("ses")).find((r) => r.path === "/v2/email/outbound-emails" && JSON.stringify(r.body).includes(email)), "the SES send");

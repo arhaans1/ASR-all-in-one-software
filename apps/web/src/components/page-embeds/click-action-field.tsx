@@ -55,8 +55,9 @@ export function ClickActionField({
   const inferred: Mode = popupIdFromHref(href) ? "popup" : steps.some((s) => s.url === href) ? "step" : href.startsWith("#") && href.length > 1 ? "scroll" : "link";
   const [chosen, setChosen] = useState<Mode | null>(null);
   const mode = chosen ?? inferred;
-  // Buttons the server can point at a new pop-up (core wireButtons); other links choose one of the page's pop-ups.
-  const wireable = /^(ctaHref|secondaryCtaHref|plans\.\d+\.ctaHref)$/.test(path);
+  // Buttons the server can point at a new pop-up (core wirePageButtons: section buttons, and a page tree's button
+  // elements as "href"); other links choose one of the page's pop-ups.
+  const wireable = /^(href|ctaHref|secondaryCtaHref|plans\.\d+\.ctaHref)$/.test(path);
 
   if (!embeds) {
     // Outside the page builder: a plain link field.

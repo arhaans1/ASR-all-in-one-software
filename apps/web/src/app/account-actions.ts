@@ -1,6 +1,6 @@
 "use server";
 
-import { archiveSubAccount, restoreSubAccount, updateSubAccount } from "@asr/core";
+import { archiveSubAccount, restoreSubAccount, setAccountBusiness, updateSubAccount } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -19,14 +19,16 @@ export async function updateSubAccountAction(agencyId: string, subAccountId: str
     await requireUser();
     const kind = formText(form, "kind");
     const management = formText(form, "management");
-    await asUser((tx) =>
-      updateSubAccount(tx, subAccountId, {
+    await asUser(async (tx) => {
+      await updateSubAccount(tx, subAccountId, {
         name: formText(form, "name"),
         timezone: formText(form, "timezone"),
         kind: kind === "client" || kind === "internal" ? kind : undefined,
         management: management === "managed" || management === "self" ? management : undefined,
-      }),
-    );
+      });
+      // Settings → Account also has the business phone and address ({{location.phone}} / {{location.address}}).
+      if (form.has("business_phone")) await setAccountBusiness(tx, subAccountId, { phone: formText(form, "business_phone"), address: formText(form, "business_address") });
+    });
     refresh(agencyId, subAccountId);
     return { message: "Saved." };
   });

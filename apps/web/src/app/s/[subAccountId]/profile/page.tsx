@@ -1,4 +1,4 @@
-import { getAccountBrandKit, getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
+import { getAccountBrandKit, getAccountBusiness, getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
 import { notFound } from "next/navigation";
 import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -17,9 +17,9 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
   const { subAccountId } = await params;
   const asked = (await searchParams).tab;
   const tab = asked === "brand" || asked === "gst" ? asked : "account";
-  const own = startLoading(asUser((tx) => oneByOne(() => getTaxProfile(tx, subAccountId), () => myPermissions(tx, subAccountId), () => getAccountBrandKit(tx, subAccountId))));
+  const own = startLoading(asUser((tx) => oneByOne(() => getTaxProfile(tx, subAccountId), () => myPermissions(tx, subAccountId), () => getAccountBrandKit(tx, subAccountId), () => getAccountBusiness(tx, subAccountId))));
   const ctx = await requireSubAccount(subAccountId);
-  const [[profile, perms, kit], agency] = await Promise.all([own(), asUser((tx) => getAgencyAccess(tx, ctx.userId, ctx.agency.id))]);
+  const [[profile, perms, kit, business], agency] = await Promise.all([own(), asUser((tx) => getAgencyAccess(tx, ctx.userId, ctx.agency.id))]);
   const canEdit = perms.includes("settings.edit") || ctx.level === "platform_admin";
   if (!canEdit && !perms.includes("settings.view") && !perms.includes("payments.view")) notFound();
   const canChangeKind = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.create");
@@ -33,11 +33,17 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
       <div className="space-y-6">
       {tab === "account" ? (
       <Card id="account">
-        <CardHeader title="Account" description="The account's name and the time zone its calendars, reports and scheduled sends use." />
+        <CardHeader title="Account" description="The account's name, the time zone its calendars, reports and scheduled sends use, and the business phone and address you can add to messages, documents and pages." />
         <CardBody>
           <ActionForm action={updateSubAccountAction.bind(null, ctx.agency.id, subAccountId)} className="space-y-4">
             <fieldset disabled={!canEdit} className="grid gap-4 sm:grid-cols-2">
               <SubAccountFields account={ctx.subAccount} canChangeKind={canChangeKind} idPrefix="settings" />
+              <Field label="Business phone" name="business_phone" id="settings-business-phone" type="tel" defaultValue={business.phone ?? ""} maxLength={40} autoComplete="tel" hint="Merge field: {{location.phone}}" />
+              <div className="sm:col-span-2">
+                <Label htmlFor="settings-business-address">Business address</Label>
+                <Textarea id="settings-business-address" name="business_address" defaultValue={business.address ?? ""} rows={3} maxLength={500} placeholder="Street, city, state, PIN" />
+                <p className="mt-1 text-xs text-muted">Merge field: {"{{location.address}}"}</p>
+              </div>
             </fieldset>
             {canEdit ? (
               <div className="flex justify-end">

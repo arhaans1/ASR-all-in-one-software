@@ -1,5 +1,5 @@
 {
-  "id": "c0f4852b-ef02-481e-83a0-e977003f3743",
+  "id": "01a56869-1041-420f-8acc-ea4d40d6c6e8",
   "prevId": "3185b94a-01bf-40c6-bde7-f70759384503",
   "version": "7",
   "dialect": "postgresql",
@@ -1248,6 +1248,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'Asia/Kolkata'"
+        },
+        "business_phone": {
+          "name": "business_phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "business_address": {
+          "name": "business_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "kind": {
           "name": "kind",
@@ -4154,6 +4166,139 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.deal_changes": {
+      "name": "deal_changes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opportunity_id": {
+          "name": "opportunity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "field": {
+          "name": "field",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "old_value": {
+          "name": "old_value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "new_value": {
+          "name": "new_value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changed_by": {
+          "name": "changed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "deal_changes_opportunity_idx": {
+          "name": "deal_changes_opportunity_idx",
+          "columns": [
+            {
+              "expression": "opportunity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "changed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "deal_changes_opportunity_id_opportunities_id_fk": {
+          "name": "deal_changes_opportunity_id_opportunities_id_fk",
+          "tableFrom": "deal_changes",
+          "tableTo": "opportunities",
+          "columnsFrom": [
+            "opportunity_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "deal_changes_changed_by_profiles_id_fk": {
+          "name": "deal_changes_changed_by_profiles_id_fk",
+          "tableFrom": "deal_changes",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "changed_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "deal_changes_sub_account_fk": {
+          "name": "deal_changes_sub_account_fk",
+          "tableFrom": "deal_changes",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -17282,12 +17427,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "icon_url": {
-          "name": "icon_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -17444,10 +17583,6 @@
         "communities_join_questions_check": {
           "name": "communities_join_questions_check",
           "value": "cardinality(\"communities\".\"join_questions\") <= 3"
-        },
-        "communities_icon_url_check": {
-          "name": "communities_icon_url_check",
-          "value": "\"communities\".\"icon_url\" is null or (\"communities\".\"icon_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"communities\".\"icon_url\") <= 1000)"
         }
       },
       "isRLSEnabled": false
@@ -17500,12 +17635,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "emoji": {
-          "name": "emoji",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -17560,12 +17689,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "community_channels_emoji_check": {
-          "name": "community_channels_emoji_check",
-          "value": "\"community_channels\".\"emoji\" is null or char_length(\"community_channels\".\"emoji\") between 1 and 16"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.community_comments": {
