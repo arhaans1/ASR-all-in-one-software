@@ -99,7 +99,8 @@ link** then:
 - makes a one-line invoice for the conversation's contact (Payments → Documents, numbered like any invoice; non-GST when
   no GST is picked) and marks it sent;
 - with a payment gateway connected, turns on its payment link, so the contact pays online (Razorpay first) and the
-  invoice marks itself paid; without one, the invoice shows the bank details as usual;
+  invoice marks itself paid; without one, the invoice shows the bank details as usual, and the form says so ("No payment
+  gateway is connected…") with a link to the gateways on Payments;
 - puts a ready message with the invoice's link into the reply box ("Here is your payment link for Coaching call
   (₹2,000.00): …"), and an email subject when it's empty. Nothing is sent until the person sends the reply, on any
   channel. Invoice payment reminders apply as set in Document settings.

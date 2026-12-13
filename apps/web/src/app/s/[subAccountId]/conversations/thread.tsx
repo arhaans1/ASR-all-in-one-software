@@ -67,6 +67,7 @@ export function Thread({
   qrNumbers = [],
   aiChannels = [],
   canRequestPayment = false,
+  paymentOnline = true,
 }: {
   subAccountId: string;
   conversation: Conv;
@@ -91,6 +92,8 @@ export function Thread({
   aiChannels?: string[];
   /** "Request payment" (docs/CONVERSATIONS.md "Request a payment"): the person can make invoices. */
   canRequestPayment?: boolean;
+  /** A payment gateway is connected, so a requested invoice can be paid online (otherwise it shows bank details only). */
+  paymentOnline?: boolean;
 }) {
   const router = useRouter();
   // Re-checked every minute and whenever the thread refreshes (a reply opens the window, 24 hours close it).
@@ -682,7 +685,15 @@ export function Thread({
             <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => setPayOpen(false)}>
               Cancel
             </Button>
-            <p className="basis-full text-muted">Makes an invoice for this contact, marked sent, and puts its link in your reply. With a payment gateway connected they can pay online; otherwise the invoice shows your bank details.</p>
+            <p className="basis-full text-muted">Makes an invoice for this contact, marked sent, and puts its link in your reply.{paymentOnline ? " They can pay it online." : null}</p>
+            {paymentOnline ? null : (
+              <p className="basis-full rounded-md border border-warning/40 bg-warning/10 px-2 py-1.5 text-ink" data-pay-offline>
+                No payment gateway is connected, so this invoice can&apos;t be paid online: it shows your bank details only.{" "}
+                <Link href={`/s/${subAccountId}/payments#gateways`} className="font-medium underline">
+                  Connect a gateway under Payments
+                </Link>
+              </p>
+            )}
           </div>
         ) : null}
         {scheduling ? (

@@ -6,7 +6,6 @@ test("Conversations: Request payment makes an invoice and puts its payment link 
   const { subAccountId } = await newWorkspace(page, "PayDesk");
   const [sub] = await db`select agency_id from sub_accounts where id = ${subAccountId}`;
   const agencyId = sub!.agency_id as string;
-  await db`insert into payment_accounts (agency_id, sub_account_id, provider, public_key, encrypted_secret, key_hint) values (${agencyId}, ${subAccountId}, 'razorpay', 'rzp_test_x', 'x', '…x')`;
   const [contact] = await db`insert into contacts (agency_id, sub_account_id, first_name, email, phone) values (${agencyId}, ${subAccountId}, 'Meera', ${`${unique("meera")}@gmail.com`}, '+919811111111') returning id`;
 
   await page.goto(`/s/${subAccountId}/contacts/${contact!.id}`);
@@ -14,9 +13,17 @@ test("Conversations: Request payment makes an invoice and puts its payment link 
   await page.waitForURL(/conversations\?c=/);
   await expect(page.getByLabel("Send as")).toHaveValue("email");
 
+  // No gateway yet: the form says the invoice can't be paid online and links to the gateways.
+  await page.getByRole("button", { name: "Request payment" }).click();
+  await expect(page.getByText("No payment gateway is connected, so this invoice can't be paid online")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Connect a gateway under Payments" })).toHaveAttribute("href", `/s/${subAccountId}/payments#gateways`);
+  await db`insert into payment_accounts (agency_id, sub_account_id, provider, public_key, encrypted_secret, key_hint) values (${agencyId}, ${subAccountId}, 'razorpay', 'rzp_test_x', 'x', '…x')`;
+  await page.reload();
+
   await page.getByLabel("Message").fill("Hi Meera,");
   await page.getByRole("button", { name: "Request payment" }).click();
   const form = page.getByRole("group", { name: "Request payment" });
+  await expect(form.getByText("No payment gateway is connected")).toHaveCount(0);
   await expect(form.getByRole("button", { name: "Add payment link" })).toBeDisabled();
   await form.getByLabel("What it's for").fill("Coaching call");
   await form.getByLabel("Amount (₹)").fill("2000");
