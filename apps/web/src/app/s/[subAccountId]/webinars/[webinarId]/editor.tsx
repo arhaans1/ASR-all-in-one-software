@@ -11,6 +11,7 @@ import { cn } from "@/components/ui/cn";
 import { ConfirmButton } from "@/components/confirm-button";
 import type { WebinarForm } from "../actions";
 import { VideoLinkCheck } from "@/components/video/video-link-check";
+import { LibraryPicker } from "@/components/library-picker";
 
 export type EditorWebinar = {
   title: string;
@@ -148,10 +149,13 @@ function Setup({
             </Select>
           </div>
           <div className="sm:col-span-2">
-            <Label htmlFor="v" hint={w.kind === "live" ? "Your YouTube Live link (unlisted is fine)" : "YouTube (unlisted is fine), Vimeo, Bunny, Google Drive or an .mp4"}>
+            <Label htmlFor="v" hint={w.kind === "live" ? "Your YouTube Live link (unlisted is fine)" : "YouTube (unlisted is fine), Vimeo, Bunny, Google Drive, an .mp4 or a video from the Library"}>
               Video link
             </Label>
-            <Input id="v" value={w.videoUrl} placeholder="https://youtu.be/…" onChange={(e) => set({ videoUrl: e.target.value })} />
+            <div className="flex items-center gap-2">
+              <Input id="v" className="min-w-0 flex-1" value={w.videoUrl} placeholder="https://youtu.be/…" onChange={(e) => set({ videoUrl: e.target.value })} />
+              {w.kind === "live" ? null : <LibraryPicker kind="video" onPick={(f) => set({ videoUrl: f.url })} />}
+            </div>
             {/youtu/.test(w.videoUrl) ? <p className="mt-1 text-xs text-muted">✓ Plays in your own player: no YouTube logo, links or suggested videos, and no skipping ahead.</p> : null}
             <VideoLinkCheck url={w.videoUrl} />
           </div>
@@ -574,7 +578,10 @@ function MomentForm({ item, onChange, durationSeconds }: { item: Interaction; on
           </div>
           <div>
             <Label hint="optional">Image link</Label>
-            <Input aria-label="Image link" value={item.image ?? ""} placeholder="https://…" onChange={(e) => onChange({ image: e.target.value })} />
+            <div className="flex items-center gap-2">
+              <Input aria-label="Image link" className="min-w-0 flex-1" value={item.image ?? ""} placeholder="https://…" onChange={(e) => onChange({ image: e.target.value })} />
+              <LibraryPicker kind="image" onPick={(f) => onChange({ image: f.url })} />
+            </div>
           </div>
           <div>
             <Label hint="optional">Hide again at</Label>

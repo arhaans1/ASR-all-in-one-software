@@ -25,6 +25,7 @@ import {
   listLibraryFolders,
   moveLibraryFiles,
   moveTargets,
+  pickLibraryMedia,
   registerLibraryDocument,
   renameLibraryFile,
   saveLibraryTemplate,
@@ -272,5 +273,50 @@ describe("Library: folders and files", () => {
     expect(seen.slice(0, 4)).toEqual(["File 7", "File 6", "File 5", "File 4"]);
     expect(await as((tx) => listLibraryFiles(tx, sub, { folderId: folder.id }))).toHaveLength(7);
     await expect(as((tx) => listLibraryFilesPage(tx, sub, { folderId: folder.id, before: "nonsense" }))).rejects.toThrow("That page of files doesn't exist.");
+  });
+
+  it("Add from Library: public images and videos only, by folder, by name anywhere, page by page, and only for people of the account", async () => {
+    const folder = await as((tx) => createLibraryFolder(tx, scope(), { parentId: null, name: "Picker" }));
+    const row = (name: string, mime: string, folderId: string | null, bucket = "media", deleted = false) => {
+      const ext = mime.split("/")[1] === "quicktime" ? "mov" : mime === "application/pdf" ? "pdf" : mime.split("/")[1];
+      const path = `${sub}/${bucket === "library" ? "docs" : "other"}/${crypto.randomUUID()}.${ext}`;
+      return sql`(${agencyId}, ${sub}, 'other', ${folderId}, ${bucket}, ${name}, ${path}, ${mime}, 100, ${owner}, ${deleted ? sql`now()` : sql`null`})`;
+    };
+    await t.admin.execute(sql`
+      insert into media_assets (agency_id, sub_account_id, folder, folder_id, bucket, name, path, mime, size_bytes, created_by, deleted_at)
+      values ${sql.join(
+        [
+          row("Pick banner.png", "image/png", folder.id),
+          row("Pick intro.mp4", "video/mp4", folder.id),
+          row("Pick welcome.mov", "video/quicktime", null),
+          row("Pick logo.webp", "image/webp", null),
+          row("Pick guide.pdf", "application/pdf", folder.id, "library"),
+          row("Pick old.png", "image/png", folder.id, "media", true),
+        ],
+        sql`, `,
+      )}`);
+    const names = (p: { files: { name: string }[] }) => p.files.map((f) => f.name).filter((n) => n.startsWith("Pick ")).sort();
+    const pick = (opts: Parameters<typeof pickLibraryMedia>[2]) => as((tx) => pickLibraryMedia(tx, sub, opts));
+
+    expect(names(await pick({ kind: "image", folderId: folder.id }))).toEqual(["Pick banner.png"]);
+    expect(names(await pick({ kind: "video", folderId: folder.id }))).toEqual(["Pick intro.mp4"]);
+    expect(names(await pick({ kind: "media", folderId: null }))).toEqual(["Pick logo.webp", "Pick welcome.mov"]);
+    // Every folder; never a private document or an archived file.
+    expect(names(await pick({ kind: "media" }))).toEqual(["Pick banner.png", "Pick intro.mp4", "Pick logo.webp", "Pick welcome.mov"]);
+    // A search looks in every folder, whatever folder is chosen.
+    expect(names(await pick({ kind: "video", folderId: null, query: "pick IN" }))).toEqual(["Pick intro.mp4"]);
+    expect(names(await pick({ kind: "media", query: "%" }))).toEqual([]);
+    const [video] = (await pick({ kind: "video", query: "welcome" })).files;
+    expect(video).toMatchObject({ bucket: "media", mime: "video/quicktime" });
+    expect(video!.url).toMatch(/\/storage\/v1\/object\/public\/media\/.+\.mov$/);
+
+    const first = await pick({ kind: "media", query: "Pick", limit: 3 });
+    expect(first.files).toHaveLength(3);
+    const rest = await pick({ kind: "media", query: "Pick", limit: 3, before: first.next });
+    expect([...first.files, ...rest.files].map((f) => f.name).sort()).toEqual(["Pick banner.png", "Pick intro.mp4", "Pick logo.webp", "Pick welcome.mov"]);
+    expect(rest.next).toBeNull();
+
+    const stranger = await t.createUser("library-stranger@example.com");
+    expect((await withUser(t.admin, { sub: stranger }, (tx) => pickLibraryMedia(tx, sub, { kind: "media" }))).files).toEqual([]);
   });
 });

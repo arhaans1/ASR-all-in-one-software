@@ -191,6 +191,14 @@ describe("MCP Library tools", () => {
     const image = folder.files.find((f: { name: string }) => f.name === "logo.png");
     expect((await portal("get_library_file")({ sub_account_id: sub, file_id: image.id })).link).toMatch(/\/object\/public\/media\//);
 
+    // "Add from Library": public images (with their public address), never the private documents.
+    const picked = await portal("pick_library_media")({ sub_account_id: sub, kind: "image", path: "05 Strategy and Copy/Briefs" });
+    expect(picked.files).toEqual([expect.objectContaining({ id: image.id, name: "logo.png", url: expect.stringMatching(/\/object\/public\/media\//) })]);
+    expect((await portal("pick_library_media")({ sub_account_id: sub, kind: "media", search: "plan" })).files).toEqual([]);
+    expect((await portal("pick_library_media")({ sub_account_id: sub, kind: "video" })).files).toEqual([]);
+    await expect(portal("pick_library_media")({ sub_account_id: sub, kind: "image", path: "Nowhere" })).rejects.toThrow('There\'s no folder "Nowhere"');
+    await expect(setup(u.outsider)("pick_library_media")({ sub_account_id: sub, kind: "image" })).rejects.toThrow("access");
+
     // Move, rename, delete (archive) and restore.
     expect(await portal("move_library_files")({ sub_account_id: sub, file_ids: [brief.id], to_path: "Unfiled" })).toEqual({ moved: 1, to: "Unfiled" });
     expect((await portal("list_library")({ sub_account_id: sub })).unfiledFiles).toBe(1);

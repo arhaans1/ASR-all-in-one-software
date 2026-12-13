@@ -417,6 +417,7 @@ The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the t
 | Tool | What it does |
 |---|---|
 | `list_library` | Without `path`: every folder (with `fixed` for the agency's fixed folders) and the Unfiled count. With `path` (or `Unfiled`): its folders and files. `archived: true`: deleted files. Images show `pageCopies`: the widths of the WebP copies published pages load, `pending` until made (within a minute), or `none`. |
+| `pick_library_media` | "Add from Library" for media fields: the account's live images and/or videos with a public address (`kind`: image, video or media), by folder `path` or `search` (every folder), newest first, 60 at a time. Put a file's `url` in a cover, lesson video, VSL or page image / video field. Never private documents. |
 | `create_library_folder` | `path`; makes missing parents too. One part = a new top tab. |
 | `update_library_folder` | `path`, optional `name`, `move_to` (a path, `""` = top tab), `hidden` (agency people). Fixed folders can't move; only agency people rename or hide them. |
 | `delete_library_folder` | `path` of an empty custom folder. |

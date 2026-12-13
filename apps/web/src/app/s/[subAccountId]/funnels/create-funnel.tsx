@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/overlay";
 import { createFunnelAction } from "./actions";
 import { EventTimeField } from "./funnel-fields";
 import { VideoLinkCheck } from "@/components/video/video-link-check";
+import { LibraryPicker } from "@/components/library-picker";
 
 /** "Create funnel": pick a type, name it, and set the basics. Everything is created as a draft. */
 export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultStart }: { subAccountId: string; available: FunnelKind[]; scaffolds?: FunnelKind[]; defaultStart: string }) {
@@ -121,8 +122,11 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
                 </div>
               </div>
               <div>
-                <Label htmlFor="pvsl-video">Video link (YouTube unlisted, Vimeo, Google Drive or .mp4)</Label>
-                <Input id="pvsl-video" type="url" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} maxLength={1000} placeholder="https://youtu.be/…" />
+                <Label htmlFor="pvsl-video">Video link (YouTube unlisted, Vimeo, Google Drive, .mp4 or the Library)</Label>
+                <div className="flex items-center gap-2">
+                  <Input id="pvsl-video" type="url" className="min-w-0 flex-1" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} maxLength={1000} placeholder="https://youtu.be/…" />
+                  <LibraryPicker kind="video" subAccountId={subAccountId} onPick={(f) => setVideoUrl(f.url)} />
+                </div>
                 <VideoLinkCheck url={videoUrl} />
               </div>
               <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-ink">

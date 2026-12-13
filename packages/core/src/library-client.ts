@@ -15,6 +15,9 @@ export type LibraryTemplateFolder = {
 };
 
 /** A folder of an account's Library. */
+/** What a media field takes from the Library ("Add from Library"): images, videos, or either. */
+export type LibraryPickKind = "image" | "video" | "media";
+
 export type LibraryFolder = {
   id: string;
   parentId: string | null;
