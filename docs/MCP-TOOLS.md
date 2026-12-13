@@ -382,6 +382,30 @@ domain, else the shared fallback address.
 | `remove_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES; sending falls back to the shared address. |
 | `send_test_email` | `to`: one test email with the saved settings; returns the from address used. Only when the user asks. |
 | `get_messaging_channels` | Email (built-in or SMTP, from address, domains), WhatsApp API (phone, setup, registration), WhatsApp (QR) numbers, mailbox (IMAP) and chat widget, each with `status` connected / needs_attention / pending / not_connected. No secrets. |
+| `update_email_reply_settings` | Any of `enabled` (replies come back into Conversations), `forward_to` (an address that gets a copy of each reply; "" for none), `create_contacts` (replies from unknown senders become contacts). Returns the reply settings (`inbound` in `get_email_settings`). |
+
+### Channels, WhatsApp numbers and templates
+
+Like **Conversations → Channels** and **Conversations → Templates** (Conversations in the plan). Connecting a channel
+needs a password, an API token or a phone scan, so it stays in the app; these tools look after what is connected.
+
+| Tool | What to pass |
+| --- | --- |
+| `disconnect_channel` | `channel`: `email` (own SMTP), `whatsapp` (the API number; for admins it is released from ASR's app first, as in the app), `imap` (the mailbox) or `chat` (the widget). Past messages stay. Ask the user first. |
+| `retry_whatsapp_registration` | Admins. Optional `pin` (the number's 6-digit two-step PIN). Registers the API number with Meta again; returns `registered` and Meta's `reason`. |
+| `remove_whatsapp_number` | `whatsapp_number_id` (`list_whatsapp_numbers`): the number's owner or an admin. Logs the phone out and removes the number; past messages stay. |
+| `set_default_whatsapp_number` | Admins. `whatsapp_number_id`: the number messages and automations send from when none is picked. |
+| `set_whatsapp_number_owner` | Admins. `whatsapp_number_id`, `owner_user_id` (`list_account_people`) or null for a shared number. |
+| `list_whatsapp_groups` | `whatsapp_number_id`: the groups that linked number is in, fresh from WhatsApp, with `on` (for this number) and the group's contact. |
+| `save_whatsapp_groups` | `whatsapp_number_id`, `groups` (`jid`, `name`): exactly these groups are on; the number's others are turned off. Returns `on` and `off`. |
+| `turn_off_whatsapp_group` | `contact_id` of the group: nothing more is sent to it or recorded from it. |
+| `update_whatsapp_template` | Admins. `template_id` and any of the `create_whatsapp_template` fields; only those change. `submit` (default true) sends it to Meta again; approved templates can't be edited at Meta. |
+| `delete_whatsapp_template` | Admins. `template_id`: deleted at Meta, then here. Automations and broadcasts that send it stop working. |
+| `set_whatsapp_business_account` | Admins. `waba_id`: the WhatsApp Business Account the templates live in; the connected token must open it. Returns its name. |
+| `create_whatsapp_template_folder` / `update_whatsapp_template_folder` / `delete_whatsapp_template_folder` | Admins. `name`, `parent_id` (null: the top). Update renames and / or moves (with everything in it); delete moves what was in it up a level. Only in the app; nothing changes at Meta. |
+| `move_whatsapp_templates` | Admins. `template_ids`, `folder_id` (null: the top level). |
+| `duplicate_email_template` / `delete_email_template` | `template_id` (Conversations or Automations). Emails already made from a deleted template keep their own copy. |
+| `regenerate_workflow_webhook` | `workflow_id` of an automation with the "Inbound webhook" trigger: a new URL; the old one stops at once. Keep it private. |
 
 ### Agency email sending and branded sign-in emails
 
@@ -548,9 +572,11 @@ it is admin-only).
 | `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
 | `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. `move` (up / down, with `smart_list_id`) changes its place in the list. |
 | `delete_smart_list` | Deletes the saved filter; the contacts stay. |
+| `create_tag` | `name` (needs "Edit contacts"): adds a tag to the account's tag list before any contact has it, so it can be picked in automations, forms and smart lists. An existing tag (any case) is returned as it is with `created: false`. |
+| `update_tag` | `tag`, `name` (admins): the same as `rename_tag`. |
 | `get_tag_uses` | What uses a tag besides contacts (automations, smart lists, unsent broadcasts, forms, calendars, products, webinars). |
 | `rename_tag` | `from`, `to` (admins): renames it on contacts and everywhere it's used; into an existing tag merges them. Returns `contacts` and `uses` changed. |
-| `delete_tag` | Takes it off every contact (admins); other uses stay. |
+| `delete_tag` | Takes it off every contact and out of the tag list (admins); other uses stay. |
 | `find_duplicate_contacts` | Groups of possible duplicates (same phone, last 10 digits; then same full name), up to 100. |
 | `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
 | `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given. |
@@ -590,7 +616,7 @@ Both run as the connected person: the signature is their own profile row; menu l
 |---|---|
 | `get_email_signature` | The person's email signature (null when none) and the page link. |
 | `set_email_signature` | `signature` (plain text, up to 1,000 characters; empty removes it). Used under inbox emails only (docs/CONVERSATIONS.md "Email signature"). |
-| `list_menu_links` | `agency_id`: the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
+| `list_menu_links` | `agency_id`, or any of the agency's client accounts' `sub_account_id` (the four menu link tools take either): the custom menu links in client accounts' sidebars, in order (label, url, `openIn`, `subAccountIds`; null = all accounts). |
 | `save_menu_link` | Adds a link (up to 20) or changes one with `link_id` (send every field): `label`, `url` (https; `{{account.id}}`, `{{account.name}}`), `open_in` (`new_tab`, `embed`), `sub_account_ids` (leave out for all). |
 | `move_menu_link` | `direction` up or down. |
 | `delete_menu_link` | Removes it from every client account. |
@@ -629,6 +655,23 @@ Read-only; needs Reporting, and counts only the deals the person can see (docs/R
 |---|---|
 | `get_pipeline_report` | One pipeline (`pipeline_id`, default the first; `pipelines` lists them all) over `days` 7, 30 (default) or 90: per stage `reached` / `reachedValue`, `movedOn`, `conversion` (moved on ÷ reached), `avgDays` and the open deals now (`openDeals`, `openValue`, rupees), plus `won`, and the report `url`. |
 
+## Broadcasts
+
+The Broadcasts pages' steps (docs/CONVERSATIONS.md "Broadcasts"), with the same checks: the Conversations module, and
+admins for creating, sending, cancelling and deleting (RLS). Code: `apps/web/src/lib/mcp/tools-broadcasts.ts`.
+
+| Tool | What it does |
+|---|---|
+| `get_broadcast` | One broadcast: name, channel, status, subject and message (or WhatsApp `template`), `audience`, `abTest` with each version's `results`, schedule, counts and up to 50 `failed` recipients; `designed` when it uses an email design; for email `stats` (`sent`, `delivered`, `opened`, `clicked`, `bounced`, `unsubscribed`). Per-email opens and clicks: `get_email_events` with `broadcast_id`. |
+| `create_broadcast` | A draft: `name`, and optionally `channel` (`email`, `whatsapp`), `subject`, `body` (plain text, merge fields), `email_template_id` (a saved design and its subject), `template` (WhatsApp: `name`, `language`, `params`, `header`, `url_buttons`), `audience` (`tags`, `exclude_tags`, and one of `smart_list_id` or `contact_ids`) and `ab_test` (`subject`, `body`, `test_percent` 10–50 or 100, `winner_by` opens / clicks, `wait_hours`). Returns `id`, `audience` (how many it would go to now) and `url`. Nothing is sent. |
+| `update_broadcast` | The same fields on a draft (or scheduled one not started); only what's passed changes (`audience` and `ab_test` are replaced whole; `body` alone goes back to plain text; `email_template_id: null` drops the design). |
+| `send_broadcast_test` | `to`: up to 3 addresses; merge fields filled from the first matching contact. |
+| `send_broadcast` | Now, or at `scheduled_at` (ISO, in the future). Returns `recipients`. Ask the user first. |
+| `cancel_broadcast` | Stops a scheduled or sending broadcast; what's sent stays sent. |
+| `resend_broadcast` | A new draft for those who didn't open (`who: not_opened`) or click (`not_clicked`) a sent email broadcast. |
+| `duplicate_broadcast` | A draft copy. |
+| `delete_broadcast` | Deletes it; sent messages stay in the conversations. |
+
 ## Conversation and email reports
 
 Read-only; needs Reporting, and counts only what the person can see in Conversations (docs/REPORTING.md "Conversations" and "Emails").
@@ -637,6 +680,7 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 |---|---|
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
+| `get_email_events` | Each email, newest first (docs/REPORTING.md "Email events"): `to`, `contactId`, `contactName`, `subject`, `sentAt`, `status`, `delivered`, `openedAt`, `clickedAt`, `bounced` (with `bounceReason`), `failed` (with `error`), `workflowId`, `broadcastId`. Filters: `contact_id`, `broadcast_id`, `workflow_id`, `event` (`any`, `delivered`, `opened`, `clicked`, `bounced`, `failed`), `days` 1–365 (default 30), `limit` up to 500 (default 100). `totals` count every email that matches. Needs Conversations. |
 
 ## Webinars: settings, questions, host console and the YouTube live link
 
@@ -720,7 +764,10 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | Tool | What it does |
 |---|---|
 | `reschedule_appointment` | Moves a booked appointment (`appointment_id`) to `starts_at` (ISO with offset), same length, like the team's **Move** on the Calendars page: not held to booking hours or notice, but a clash with another booking is refused. Reminders go out again, the contact gets a note, and the connected Google / Outlook event (and Zoom meeting) moves too. Returns `{ moved, calendar_sync }`. |
-| `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). Optional `reason` (up to 500 characters) is saved with a cancellation; any other status clears it. `list_appointments` returns it as `cancelReason`. |
+| `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). Optional `reason` (up to 500 characters) is saved with a cancellation; any other status clears it. `list_appointments` returns it as `cancelReason`. An appointment id it can't find (or the person can't see) is refused instead of answering `ok`. `calendar_sync: "unchanged"` on a cancellation means the booking had no event in a connected calendar. |
+| `get_free_slots` | The open times on a calendar, exactly as its public booking page offers them: the page's own data (`loadBookingCalendar`: bookings, group seats, team members, busy times in connected Google / Outlook calendars) and the widget's slot rules (`bookingPageSlots` in `@asr/core/availability`, which the booking widget uses too). `date`, or `from` / `to` (YYYY-MM-DD, at most 31 days; default the next 7), grouped by date in `timezone` (IANA; default the calendar's). Each slot has `startsAt` (ISO, pass it to `book_appointment`), `time` (HH:mm), `label` and, on group calendars, `seatsLeft`. A calendar that isn't active returns no days and a `note`. |
+| `book_appointment` | Goes through the public booking path (`apps/web/src/lib/booking.ts`, shared with `/api/book/[calendarId]`): busy times in connected calendars are checked, then the booking's site is saved (the reschedule / cancel link in the confirmation and reminders), the event goes into the connected Google / Outlook calendar and the Google Meet or Zoom link is made. Returns `{ appointmentId, startsAt, manageUrl, meetingUrl, calendar_sync }`. Paid calendars are still refused. |
+| `delete_appointment` | Deletes an appointment for good (RLS: people who can see it). Its Google / Outlook event and Zoom meeting are removed first (`pushAppointment` with `removing`), a failed removal doesn't stop the delete (`calendar_sync: "failed"`). No message goes to the person and no "Appointment cancelled" automation starts: use `set_appointment_status` cancelled for that. |
 | `update_opportunity` | Besides `stage_id` and `status` / `lost_reason`: `title`, `value` and `contact_id`. Only what's passed changes; returns the deal with a link that opens it on the board. |
 | `delete_opportunity` | Deletes a deal (the contact stays). |
 | `list_team_invitations` | Pending invitations to the client account's team (admins): email, sent, expires, expired. |
@@ -932,7 +979,7 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 | Tool | What it does |
 |---|---|
 | `create_form_from_spec` | Creates a form from fields by kind and label (`full_name`, `email`, `phone` as WhatsApp, questions, hidden link fields such as `utm_campaign`), button text, tags and `submit_action` (`next_step`, the default on a funnel page, which adds the form to the funnel so it follows the steps; `message`; or `redirect`). With `embed` (`inline`, `popup`, `cta`) it also puts it on `page_id`. Returns `form_id`, where it sends people, input names and the editor link. |
-| `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`; on a page tree a button element is `{section_id: <node id>, path: "href"}`). `"all"` (the default) only takes over free buttons: ones with no link yet (empty or `#`), already opening this pop-up, or opening a pop-up the page doesn't have. Buttons that go somewhere else (a page, a section, another pop-up, a checkout) are left alone and listed in `skippedButtons`; name them in `buttons` to take them over. Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent: `changed` is `"created"` or `"updated"`, and `changes` lists what was done in words. |
+| `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`; on a page tree a button element is `{section_id: <node id>, path: "href"}`). `"all"` (the default) only takes over free buttons: ones with no link yet (empty or `#`), already opening this pop-up, or opening a pop-up the page doesn't have. Buttons that go somewhere else (a page, a section, another pop-up, a checkout) are left alone and listed in `skippedButtons`; name them in `buttons` to take them over. Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent: `changed` is `"created"` or `"updated"`, `updated` is `true` when it was already on the page, and `changes` lists what was done in words. |
 | `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. With `with_numbers` (and `days`, 1 to 90, default 30) each form pop-up also gets `numbers`: `views`, `visitors` (people who saw it) and `submissions`, the form's numbers wherever it shows. Read-only. |
 | `set_page_popups` | Replaces a page's pop-ups (up to 10; keep ids to keep them; one left out is removed). A pop-up without a form shows a message (heading, text, image and a button). The main pop-up (`#popup`, the page's original one) is kept when it's left out; `remove_main: true` removes it. |
 | `get_page` (pop-ups) | Besides `content`, also returns `popup` (the main pop-up as stored) and `popups` (every pop-up with its `href`, as `list_page_popups` gives) at the top level. |
@@ -965,6 +1012,20 @@ opt-ins, opt-in rate, sales and revenue.
 | `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
 | `delete_website` | Deletes the site; its pages stay (in no website). Ask first. |
+| `create_page_in_website` | A new blank draft page (brand kit colour and font) in a website: `title`, optional `slug`, `folder_id`, `in_menu` (default true), `menu_parent_id` (a sub-item). |
+| `update_page_settings` | A page's quick settings (the gear on a website's page rows): `title`, `slug` (the old address 308-redirects; funnel steps use `update_funnel_step_settings`), `seo_title`, `seo_description`, `seo_image`, `noindex`, `head_code` / `body_code` (custom code permission). Returns what changed. |
+| `get_website_stats` | Views and unique visitors of a website's pages over `days` (default 30): totals, per day and per page. |
+
+Funnel steps' quick actions (the step cards and step panel on a funnel's Steps tab; admins change, everyone with Pages &
+funnels reads). Renaming, the address and reordering also work through `update_funnel_step`; duplicate with
+`duplicate_funnel_step`; remove a step but keep its page with `remove_funnel_step`.
+
+| Tool | What it does |
+|---|---|
+| `get_funnel_step` | One step: status (draft, published, unpublished_changes), `liveUrl` (connected domain first), `appUrl`, `previewUrl`, `editUrl`, 30-day views, uniques, opt-ins, sales and revenue, search and share details, whether it has its own head / body code, the forms on the page, `nextStep` and its A/B test. |
+| `update_funnel_step_settings` | The settings drawer in one save: `name`, `slug` (the old address 308-redirects, the funnel's forms follow), `seo_title`, `seo_description`, `share_image`, `noindex`, `head_code`, `body_code` (custom code permission). Live once the page is published. |
+| `move_funnel_step_to_funnel` | `to_funnel_id` and optional `position` (1 = first): the step leaves this funnel with its page, address and stats; both funnels' forms are re-pointed. |
+| `delete_funnel_step` | Removes the step and deletes its page (the address stops working). `force` after the user saw what still points at it. Ask first. |
 
 ## Page builder (page tree)
 
@@ -978,11 +1039,15 @@ block).
 |---|---|
 | `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
 | `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections. Read-only. |
-| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
+| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
 | `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). |
 | `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
 | `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
 | `remove_node` | Removes a node and everything inside it. |
+| `list_section_templates` | The account's saved sections (templates): id, name, node type and a short outline. Read-only. |
+| `save_section_template` | Saves one node of a page (`node_id`: a section, row, column, element or block) under `name` as a saved section, to copy onto pages with `insert_node` `template_id`. The page doesn't change; links to global sections inside it are dropped. Rename or delete one with `rename_section_template` / `delete_section_template`. |
+| `rename_section_template` | `template_id`, `name`. |
+| `delete_section_template` | `template_id`: deletes the saved section. Pages it was added to keep their copies (they were never linked). Only when the user asks. |
 
 Styles take hex colours (`#16a34a`) or `brand` (the page's main colour), sizes in px, and padding / margin as
 `[top, right, bottom, left]`.
@@ -995,6 +1060,8 @@ One call saves a whole HTML page and the forms written in it, for any AI buildin
 |---|---|
 | `get_custom_page_guide` | How to build a custom page for ASR: forms in your own design (`data-asr-form="auto"`), steps, scores and outcomes, pop-ups, booking and checkout links, funnels, tracking, publishing. `topic` returns one part. Read-only. |
 | `save_custom_page` | Creates (title, slug) or updates (`page_id`) a website / custom HTML page. Its `<form data-asr-form>` forms are created or updated from their inputs (`forms` in the reply: each input's field and contact field, warnings); `funnel_id` (+ `step_name`, `position`) adds a new page to a funnel (admins); `publish: true` makes it live (only when the person asked). Returns a 24-hour preview link, the editor and live addresses. |
+| `get_page_html` | A custom HTML page's draft: its outline (sections and headings) and the whole HTML (outline only over 60,000 characters), or with `search` each place a text occurs with the HTML `around` it. Read-only. |
+| `edit_page_html` | Changes part of a custom HTML page's draft with exact `find` / `replace` edits (`all` for every occurrence), in order and all or none, instead of resending the whole page. Forms in it are synced as on `save_custom_page` (`forms` in the reply). The live page changes when it's published. |
 | `get_calendar_slots` | A calendar's open times by date (`time_zone`, `days`) and its booking questions with each one's `input_name`, as booking.js forms see them. Read-only. |
 | `get_booking_form_snippet` | A starting `<form data-asr-booking>` for a calendar (time picker, contact inputs, its questions) and the booking.js tag, plus the plain embed address. Read-only. |
 

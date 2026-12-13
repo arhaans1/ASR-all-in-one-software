@@ -13,7 +13,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     createFormForPage: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["create", input]), { form, redirectUrl: "https://x.test/p/s/thanks", nextStep: "Thanks", followsFunnel: true, funnelId: "f1", note: null }),
     embedForm: async (_tx: unknown, _scope: unknown, input: { pageId: string; mode: string }) => (
       calls.push(["embed", input]),
-      { pageId: input.pageId, formId: "form-1", mode: input.mode, sectionId: null, popup: { id: "pp-abcd1234", href: "#popup:pp-abcd1234" }, buttons: [{ sectionId: "s1", path: "ctaHref", label: "Go" }], skippedButtons: [{ sectionId: "s2", path: "ctaHref", label: "Pricing" }], changed: "created", changes: ["added the pop-up"], redirectUrl: null, funnel: null, followsFunnel: false }
+      { pageId: input.pageId, formId: "form-1", mode: input.mode, sectionId: null, popup: { id: "pp-abcd1234", href: "#popup:pp-abcd1234" }, buttons: [{ sectionId: "s1", path: "ctaHref", label: "Go" }], skippedButtons: [{ sectionId: "s2", path: "ctaHref", label: "Pricing" }], changed: "created", updated: false, changes: ["added the pop-up"], redirectUrl: null, funnel: null, followsFunnel: false }
     ),
     listPagePopups: async () => [
       { id: "main", name: "Guide", formId: "AAAAAAAA-2222-4333-8444-555555555555", href: "#popup" },
@@ -61,7 +61,7 @@ describe("MCP embed tools", () => {
     })) as Record<string, unknown>;
     expect(calls[0]).toEqual(["create", expect.objectContaining({ name: "Guide", pageId: PAGE, settings: { tags: ["guide"], theme: { matchPage: true } }, fields: expect.arrayContaining([expect.objectContaining({ kind: "phone", label: "WhatsApp" })]) })]);
     expect(calls[1]).toEqual(["embed", { pageId: PAGE, formId: "form-1", mode: "cta", popup: { name: "Get the guide", trigger: "delay", delaySeconds: 5 } }]);
-    expect(out).toMatchObject({ form_id: "form-1", after_submit: { redirect_url: "https://x.test/p/s/thanks", next_step: "Thanks" }, follows_funnel: true, placed: { popup: { href: "#popup:pp-abcd1234" }, changed: "created", changes: ["added the pop-up"], skipped_buttons: [{ sectionId: "s2" }] } });
+    expect(out).toMatchObject({ form_id: "form-1", after_submit: { redirect_url: "https://x.test/p/s/thanks", next_step: "Thanks" }, follows_funnel: true, placed: { popup: { href: "#popup:pp-abcd1234" }, changed: "created", updated: false, changes: ["added the pop-up"], skipped_buttons: [{ sectionId: "s2" }] } });
     await expect(setup("admin")("create_form_from_spec")({ name: "X", fields: [{ kind: "email" }], embed: "inline" })).rejects.toThrow(/page_id/);
   });
 

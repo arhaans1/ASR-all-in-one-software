@@ -1,4 +1,4 @@
-import { decodeFields, getPublishedPageForVisitor, openVslWatch, THANK_YOU_PARAM, TRACKING_HEADER, VSL_WATCH_PARAM } from "@asr/core";
+import { CONTACT_LINK_PARAM, decodeFields, getPublishedPageForVisitor, openVslWatch, THANK_YOU_PARAM, TRACKING_HEADER, VSL_WATCH_PARAM } from "@asr/core";
 import { pageSlugRedirect } from "@asr/core/domains";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { Metadata } from "next";
@@ -42,7 +42,11 @@ export default async function PublicPage({ params, searchParams }: { params: Par
   }
   // A website page that went live seconds ago (the proxy serves these raw from /site once it knows).
   if (page.content.html) {
-    return <iframe src={`/site/${subAccountId}/${slug}${typeof ref === "string" ? `?${THANK_YOU_PARAM}=${encodeURIComponent(ref)}` : ""}`} title={page.title} sandbox={SITE_IFRAME_SANDBOX} className="fixed inset-0 h-full w-full border-0" />;
+    // The thank-you reference and the contact link (asr_c) go on to the page, as when the proxy serves it.
+    const pass = new URLSearchParams();
+    for (const k of [THANK_YOU_PARAM, CONTACT_LINK_PARAM]) if (typeof query[k] === "string") pass.set(k, query[k]);
+    const qs = pass.toString();
+    return <iframe src={`/site/${subAccountId}/${slug}${qs ? `?${qs}` : ""}`} title={page.title} sandbox={SITE_IFRAME_SANDBOX} className="fixed inset-0 h-full w-full border-0" />;
   }
   // A paid VSL watch page: the buyer (thank-you reference after paying) or their own watch link (?v=) may play it.
   const watch = query[VSL_WATCH_PARAM];

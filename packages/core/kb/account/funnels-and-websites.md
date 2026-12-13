@@ -1,14 +1,15 @@
 ---
 title: Funnels and websites
-summary: Build landing pages and websites with AI or by hand, create ready-made funnels (webinar, call booking, CAM, lead magnet), publish on your own domain, run A/B tests, and set up SEO, redirects, Meta tracking and stats.
+summary: Build landing pages and websites with AI or by hand, create ready-made funnels (webinar, call booking, CAM, lead magnet), organise them in folders, give a website its own menu and footer, publish on your own domain, run A/B tests, and set up SEO, redirects, Meta tracking and stats.
 area: funnels
 position: 130
 ---
 
-**Pages & websites** is where you build what visitors see: single landing pages, full websites and complete sales funnels. In the left menu you'll find three items:
+**Pages & websites** is where you build what visitors see: single landing pages, full websites and complete sales funnels. In the left menu, under **Sites**, you'll find four items:
 
-- **Pages & websites**: every page in the account. From here you also reach **Domains**, **Tracking** and the **AI connection** (admins).
-- **Funnels**: ready-made funnels that set up pages, forms, automations and a pipeline together.
+- **All pages**: every page in the account, grouped by the funnel or website it belongs to. From here you also reach **Domains**, **Tracking** and the **AI connection** (admins).
+- **Funnels**: ready-made funnels that set up pages, forms, automations and a pipeline together, in folders.
+- **Websites**: sets of pages with one menu, footer and look, optionally on their own domain.
 - **Forms**: lead forms used on your pages. See [Forms](/help/forms).
 
 There are two kinds of page:
@@ -19,7 +20,7 @@ There are two kinds of page:
 ## Who can use it
 
 - The account's plan must include the **Pages & websites** module.
-- You need access to Pages & websites ("Open pages, funnels and forms", "Edit pages, funnels and forms"). Starting, changing and ending A/B tests also needs **Publish pages and funnels**.
+- You need access to Pages & websites ("Open pages, funnels and forms", "Edit pages, funnels and forms"). Editing websites, their menus and page folders needs the edit permission. Starting, changing and ending A/B tests also needs **Publish pages and funnels**.
 - Creating and changing **funnels**, connecting **domains**, editing **Tracking** and the AI connection are for admins: the account's owner and admins, and your agency's team.
 - Adding or changing custom code (head / body code on the site, a funnel or a page) needs the "Custom JS/CSS on pages" permission, which the platform switches on per agency.
 - Writing with AI uses the account's AI connection: its own key, else its agency's (see [AI connection](/help/ai-connection)).
@@ -28,13 +29,13 @@ There are two kinds of page:
 
 ### Create a page with AI
 
-1. Open **Pages & websites** and click **New page**.
+1. Open **All pages** and click **New page**.
 2. Choose **Write it with AI**.
 3. Under **Describe the page**, say who it's for, what you're offering and what visitors should do. For example: "Landing page for our teeth whitening offer at ₹4,999, for working professionals in Pune".
 4. Optionally set a **Page name** and **Web address** (made from the name if you leave it empty).
 5. Click **Create page**. It takes 20 to 60 seconds. Business details come from your [Custom values](/help/custom-values) and brand kit.
 
-If neither the account nor its agency has an AI key yet, you'll see "Connect your AI." Add a key in **Settings → AI** (an admin can do this), or choose **Start blank**. Once one is set, the Pages list shows "Using your AI connection" and whose key it is.
+If neither the account nor its agency has an AI key yet, you'll see "Connect your AI." Add a key in **Settings → AI** (an admin can do this), or choose **Start blank**. Once one is set, All pages shows "Using your AI connection" and whose key it is.
 
 ### Start blank
 
@@ -50,9 +51,9 @@ The HTML editor shows the code next to a live preview, with **Save draft**, **Pu
 
 Forms on HTML pages: use `<form method="post" action="{{form_action}}">` with fields named `name` (or `first_name` / `last_name`), `email` and `phone`. Other fields are saved as a note. Email or phone is required. Add a hidden `_redirect` field (a path like `/thank-you` or an https link) to send people somewhere after sending. Each lead becomes a contact tagged `website-lead`, gets a deal at **New Lead** in a **Website Leads** pipeline (created on the first lead), and starts "Website form submitted" automations. You can also use one of your account's forms inside an HTML page so its own fields, tags and automations apply.
 
-### Page list
+### All pages
 
-Each page shows its **Status**: **Draft**, **Live** or **Live · unpublished edits**, when it was last edited, and a **View** link for live pages.
+**All pages** lists every page of the account in groups: one per funnel (its steps), one per website, and **Not in a funnel or website**. A funnel's checkout and link steps aren't pages, so a funnel can show fewer pages than steps; its group says which steps those are (for example "4 pages of 5 steps (Checkout isn't a page)"). Search by page name, address, funnel or website name, and use **Show** to see only pages in funnels, in websites or in neither. Each page shows its **Status**: **Draft**, **Live** or **Live · unpublished edits**, when it was last edited, and an **Open** link for live pages.
 
 ## Edit a section page
 
@@ -151,29 +152,62 @@ Copy in the pages and messages is placeholder text: pages use [square brackets] 
 
 Your plan limits how many funnels each client account can have.
 
-Every page of a new funnel starts in your brand kit's main colour and font, and its forms, pop-ups and booking calendar follow the page, so every step matches from the opt-in to the thank-you page. A step you add later starts in the funnel's own look. To change the whole funnel at once, use **Funnel look** on the Overview tab. This works the same when an AI app builds the funnel for you.
+Every page of a new funnel starts in your brand kit's main colour and font, and its forms, pop-ups and booking calendar follow the page, so every step matches from the opt-in to the thank-you page. A step you add later starts in the funnel's own look. To change the whole funnel at once, use **Funnel look** on the Settings tab. This works the same when an AI app builds the funnel for you.
+
+### Funnels list and folders
+
+The **Funnels** list shows each funnel with its first page, steps, domain, status and the last 30 days' visitors, opt-ins and sales. Search by funnel name, a step's name or address, or the domain; filter by status and type; sort by last updated, name, visitors or sales; and switch between the list and a grid of thumbnails.
+
+**Folders** keep funnels tidy (for example one per client offer or launch):
+
+- Click **+** next to **Folders** (or **Add folder**) and type a name.
+- Drag a funnel row onto a folder, or use **Move to folder** (**Out of the folder** takes it out). Tick several funnels to move them together; a new folder made while funnels are ticked takes them in.
+- **All funnels**, **Live**, **Drafts** and **Not in a folder** are always there.
+- A folder's menu renames or deletes it. Deleting a folder keeps its funnels (they go to **Not in a folder**).
+
+Only admins can move funnels; everyone with access can see the folders.
 
 ### Funnel tabs
 
-- **Overview**: the **Steps** and **What this funnel created** (pages, forms, automations, pipeline, tags, webinar).
-- **Settings**: event title, date and time, length, time zone, webinar room and its **Zoom link** or **Google Meet link**, **Replay link**, **WhatsApp group link**, **Host name**, **Offer link** and **Price shown**, the **Booking calendar** and the **Product**. These fill `{{funnel.*}}` merge fields in pages and messages and are saved to the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`. Changing the room or the WhatsApp channel rebuilds the funnel's automations (your edits to them are replaced), so unpublish first. For the WhatsApp API channel, the tab lists the **WhatsApp templates to submit** for Meta's approval.
+A funnel has seven tabs: **Steps · Stats · Sales · Tracking · Settings · A/B tests · Publishing**.
+
+- **Steps**: the funnel's steps on the left and the selected step's details on the right (see "The Steps tab" below).
+- **Settings**: **What this funnel created** (pages, forms, automations, pipeline, tags, webinar), the **Funnel look**, **Delete funnel**, and event title, date and time, length, time zone, webinar room and its **Zoom link** or **Google Meet link**, **Replay link**, **WhatsApp group link**, **Host name**, **Offer link** and **Price shown**, the **Booking calendar** and the **Product**. These fill `{{funnel.*}}` merge fields in pages and messages and are saved to the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`. Changing the room or the WhatsApp channel rebuilds the funnel's automations (your edits to them are replaced), so unpublish first. For the WhatsApp API channel, the tab lists the **WhatsApp templates to submit** for Meta's approval.
 - **Stats**: per step, for 7, 30 or 90 days (see "Stats" below).
-- **Products**: **The funnel's product** and the **Checkout and offer steps**.
+- **Sales**: **The funnel's product**, the **Checkout and offer steps**, and each step's sales and revenue for the last 30 days.
 - **Tracking**: the funnel's own Meta dataset (or **Use the site's dataset**), head / body code and automatic events.
+- **A/B tests**: each page step's split test, with its results. See "A/B tests" below.
 - **Publishing**: **Publish funnel** or **Unpublish**, every page's address and state, and the **Setup checklist**.
 
 People who book on the funnel's booking page go straight to the funnel's next step (usually the thank-you page) instead of a "You're booked!" message. See [Calendars](/help/calendars).
 
 The product and booking calendar drive the pipeline: paying for the product moves the person's deal (for example to "L1 purchased" or "Won") and booking on the calendar moves it to "Call booked". These only move deals already in the funnel's pipeline.
 
-### Edit the steps (Overview tab)
+### The Steps tab
 
-- **Rename** a step (the pencil).
-- **Change a page's web address** (lowercase letters, numbers and dashes). The old address keeps working, and the funnel's forms are updated.
-- **Set a link** for link or checkout steps: a full https:// link or a funnel field such as `{{funnel.offer_link}}`.
-- **Reorder** with the up and down arrows. Each form sends people to the next step after the page it's on.
-- **Add step**: a **Blank page** on the funnel's address or an **Outside link**, with **Place it after**. In a live funnel a new page stays a draft until you click its **Publish**.
-- **Remove step**: the dialog shows what still points at the page ("Still in use: ...") before you confirm. The page itself stays under Pages. A funnel needs at least one step.
+On the left are the funnel's steps, numbered in order, each with its address, a status dot and its key number for the last 30 days (the opt-in rate on opt-in, registration and booking pages, sales on sales, order and upsell pages, else views).
+
+- **Click a step** to open its details on the right. The page doesn't reload, and the address remembers the step, so you can share or bookmark it.
+- **Drag a step** (the grip) to reorder. Each form sends people to the next step after the page it's on, so the forms follow the new order.
+- **+ Add step**: a **Blank page** on the funnel's address, a copy of a page, or an **Outside link**, with **Place it after**. In a live funnel a new page stays a draft until you click its **Publish**.
+
+The right side shows the step's name, status (**Draft**, **Published** or **Unpublished changes**), page type, full live address (your connected domain's when there is one, with a QR code), **Preview**, **Edit with AI**, **Edit page** and, for a draft page in a live funnel, **Publish**. Under it are five tabs:
+
+- **Overview**: a thumbnail, the last 30 days' numbers, the address, the next step, the forms on the page, and its tracking and A/B test.
+- **Page settings**: name, web address, search title and description, share image, hide from search engines, and where the page's forms send people.
+- **Stats**, **Tracking** (the funnel's Meta dataset, which automatic events this page sends, and the page's own code) and **A/B test**.
+
+### Quick actions on a step
+
+Every step card and the step's header have the same quick actions:
+
+- **Pencil**: change the web address right there (lowercase letters, numbers and dashes; Enter saves, Escape cancels). The old address keeps working: visitors are sent on to the new one, and the funnel's forms are updated.
+- **Gear** (**Quick settings**): name, web address, search title and description, share image, hide from search engines, the page's head and body code, and where its forms send people, in one save.
+- **Open the live page** in a new tab. It's greyed out until the page is published; use **Preview** to see the draft.
+- **Edit in a new tab**, **Preview the draft in a new tab** and **Copy the address**.
+- **More** (⋯): **Duplicate step** (the copy is a draft page), **Move to another funnel** (the step, its page, address and stats go to the end of the other funnel, and both funnels' forms are re-pointed), **Move up**, **Move down**, and **Remove or delete…**: remove the step but keep the page under All pages, or tick **Delete the page too** (its address stops working). The dialog shows what still points at the page first. A funnel needs at least one step.
+
+For link or checkout steps, **Set a link**: a full https:// link or a funnel field such as `{{funnel.offer_link}}`.
 
 ### Publish a funnel
 
@@ -193,6 +227,32 @@ On the **Funnels** list, a live funnel with a problem shows **Live, needs attent
 **Duplicate** makes a draft copy "<name> (copy)" with its own pages, forms (paused), automations (drafts), pipeline and webinar, all re-linked to each other. Contacts, submissions and stats stay with the original.
 
 **Delete funnel** deletes only the funnel itself. Its pages, forms, automations, pipeline and webinar stay, so nothing a contact relies on breaks. Delete those separately if you want.
+
+## Websites
+
+A website is a set of pages that share one **menu** (header), **footer** and **look**, optionally on its own domain. Open **Websites** in the left menu.
+
+### Websites list
+
+Each website shows its status (**Draft**, **Live** or **Unpublished changes**), domain, number of pages and views in the last 30 days. Search by name or domain. Folders work as on the Funnels list: **+** next to **Folders** to add one, drag a website row onto a folder, and **All websites**, **Live websites**, **Drafts** and **Not in a folder** are always there. Deleting a folder keeps its websites.
+
+**New website** asks for a name. Your existing pages that weren't in a funnel were already put into a draft "<Business> website" for you, so start there if you have one.
+
+### A website's tabs
+
+- **Pages**: the page tree on the left (**All pages**, the site's page folders, and pages at the top level) and the site's pages on the right with their address, an **In the menu** switch, status, views and when they were last edited.
+  - **Add page**: a **New page** (blank, in your brand colours) or **Add pages** that are in no website and no funnel yet.
+  - **Add a page folder** to group pages (for example "Programs"). Drag a page row onto a folder to move it. Deleting a folder keeps its pages.
+  - Each page row has the same quick actions as a funnel step: the **pencil** to change the address (the old one keeps working), the **gear** for **Quick settings**, **Open the live page**, **Edit in a new tab**, **Preview the draft in a new tab**, **Copy the address**, and a menu with **Publish page** (**Publish changes** when the live page is behind, **Publish again** otherwise), **Set as home page**, **Duplicate page**, **Move to folder**, **Remove from website** (the page is kept, at once) and **Delete page…** (asks first).
+- **Navigation**: the menu editor. Add pages of the site or a **Custom link…**, drag items to reorder, and indent an item to put it under the one above (one level of sub-items). Add an optional **Button** (for example "Get started") and the **Footer**'s text and links (for example "Privacy policy"). A preview shows the header and footer as you edit. **Save draft** keeps your changes as a draft; **Save and publish** puts the menu and footer on every page of the site. It doesn't publish edits you made to the pages themselves: if a page still has unpublished changes, the message and the badge at the top say so; publish it from the Pages tab (⋯ → **Publish changes**) or with **Publish changes** at the top.
+- **Stats**: views and visitors per day and per page, in the account's time zone.
+- **Tracking**: the site-wide Meta dataset and code that every page uses, and which pages have their own **Page code**.
+- **Settings**: the **Website name**, **Home page** (opens at the root of the site's domain), the header and footer's **Logo**, **Main colour**, **Light** or **Dark** and **Font**, and **Delete website** (its pages are kept).
+- **Domain**: **Connect a domain**, **Switch to another domain**, or **Disconnect**. Connect the domain itself first under **All pages → Domains** (see "Domains" below). Once connected, the domain's root opens the site's home page.
+
+### Publish a website
+
+**Publish website** (or **Publish changes**) puts the menu, footer and look live on every page of the site and publishes its pages that have unpublished changes. Until then, visitors see the pages as they were. A page in no website, or in a website that was never published, has no site menu or footer.
 
 ## Stats
 
@@ -225,11 +285,11 @@ Each visitor keeps the version they first saw. Results show visitors, opt-ins, b
 
 Show your published pages on your own domain, such as offers.yourclinic.com.
 
-1. Open **Pages & websites → Domains** and click **Add domain**.
+1. Open **All pages → Domains** and click **Add domain**.
 2. Type the **Domain** and click **Add domain**.
 3. Add the DNS records shown (Type, Name / Host, Value / Points to) where you manage DNS for that domain. A subdomain usually gets a CNAME, a root domain an A record, sometimes with a TXT record to prove ownership.
 4. Click **Check now**, or wait: it's checked automatically. DNS changes usually take a few minutes, sometimes up to an hour. HTTPS is set up automatically once it's connected.
-5. Choose the **Home page** shown at the domain's root. Other published pages open at `https://<domain>/<page-address>`.
+5. Choose the **Home page** shown at the domain's root. If the domain belongs to a website, pick it on the website's **Domain** tab instead: the root then opens the website's home page. Other published pages open at `https://<domain>/<page-address>`.
 
 Statuses: **Waiting for DNS**, **Connected** or **Problem**. **Remove** disconnects a domain (pages on it stop opening there).
 
@@ -246,7 +306,7 @@ Click **Redirects & SEO** on a domain:
 
 ## Tracking (Meta Pixel, Conversions API and code)
 
-Admins manage tracking under **Pages & websites → Tracking** (the whole site), on a funnel's **Tracking** tab, and per page (**More → Tracking code**).
+Admins manage tracking under **All pages → Tracking** (the whole site), on a funnel's **Tracking** tab, and per page (**More → Tracking code**).
 
 - **Meta datasets**: click **Add dataset** and enter a **Name**, the **Dataset ID** (from Events Manager), an optional **Conversions API token** (stored encrypted and never shown again) and an optional **Test event code**. **Send test event** checks it. A dataset with a test code shows **Test mode**.
 - **Which dataset a page uses**: its funnel's, or the site's default.
@@ -258,7 +318,7 @@ Tracking runs on your own domain only: on the app's own page links the Pixel and
 
 ## AI connection (admins)
 
-Page writing uses the account's AI connection in **Settings → AI** (the **AI connection** button on the Pages list): the account's own Claude (Anthropic), ChatGPT (OpenAI), Grok (xAI) or OpenRouter key, else the key its agency added for all its client accounts. Keys are encrypted and never shown again. See [AI connection](/help/ai-connection).
+Page writing uses the account's AI connection in **Settings → AI** (the **AI connection** button on All pages): the account's own Claude (Anthropic), ChatGPT (OpenAI), Grok (xAI) or OpenRouter key, else the key its agency added for all its client accounts. Keys are encrypted and never shown again. See [AI connection](/help/ai-connection).
 
 ## How it connects
 
@@ -290,6 +350,15 @@ Funnels:
 - `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`.
 - `update_funnel` (settings and checklist), `publish_funnel` (on or off), `duplicate_funnel`, `delete_funnel`.
 - `get_funnel_stats`: the Stats tab's numbers.
+- `get_funnel_step`, `update_funnel_step_settings`, `move_funnel_step_to_funnel`, `duplicate_funnel_step`, `remove_funnel_step`, `delete_funnel_step`: a step's details and quick actions.
+
+Folders: `list_folders`, `create_folder`, `rename_folder`, `delete_folder`, `move_to_folder` (funnels, websites, or a website's pages).
+
+Websites:
+- `list_websites`, `get_website`, `create_website`, `update_website` (name, domain, home page, menu, footer, look), `delete_website`.
+- `add_page_to_website`, `remove_page_from_website`, `create_page_in_website`, `set_page_in_menu`, `set_page_folder`.
+- `update_page_settings`: a page's quick settings (the gear).
+- `publish_website`: put the menu, footer and look live. `get_website_stats`: views and visitors.
 
 A/B tests: `list_ab_tests`, `start_ab_test`, `update_ab_test`, `end_ab_test`.
 
@@ -313,3 +382,7 @@ Tracking: `list_meta_datasets`, `save_meta_dataset`, `send_meta_test_event`, `ge
 - **"Adding or changing code needs the "Custom JS/CSS on pages" permission."** Ask your agency; the platform switches it on per agency.
 - **Changes don't show on the live page.** Click **Update live page** (or publish the funnel). Global section changes reach live pages when those pages are published.
 - **A drafted page shows a 404.** Drafts aren't public. Publish the page first.
+- **The website's menu or footer doesn't show on the live pages.** Click **Save and publish** on the Navigation tab, or **Publish website**. **Save draft** doesn't change the live site.
+- **A page is missing from the website's menu.** Turn on its **In the menu** switch on the Pages tab, or add it on the Navigation tab. Menu links only show pages that are published.
+- **"That page isn't in this website."** Add the page to the website first (Pages → **Add page** → **Add pages**).
+- **The open-live-page button is greyed out.** The page isn't published yet. Use **Preview** to see the draft, or publish it.

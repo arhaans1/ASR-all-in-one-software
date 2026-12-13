@@ -34,8 +34,7 @@ import {
   type PageContent,
   type SectionType,
   type StoredSection,
-  type FormSyncResult,
-} from "@asr/core";
+  type FormSyncResult, syncPageFunnelsQuietly } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -157,7 +156,12 @@ export async function deleteGlobalSectionAction(subAccountId: string, id: string
 export async function saveHtmlPageAction(subAccountId: string, pageId: string, html: string): Promise<DataResult<{ html: string; forms: FormSyncResult[] }>> {
   return runDataAction(async () => {
     await scopeFor(subAccountId);
-    return asUser((tx) => saveHtmlPage(tx, subAccountId, pageId, html));
+    return asUser(async (tx) => {
+      const saved = await saveHtmlPage(tx, subAccountId, pageId, html);
+      // A form on a funnel step's page goes on to the funnel's next step.
+      if (saved.forms.length) await syncPageFunnelsQuietly(tx, subAccountId, pageId);
+      return saved;
+    });
   });
 }
 
