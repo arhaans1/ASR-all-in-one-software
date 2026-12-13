@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Build with AI's tools: the app's MCP tools offered to the model (sub_account_id filled in by the build), the
+// publishing gate, and the builder's own HTML edit tool recording what it changed for the version history.
+vi.mock("server-only", () => ({}));
+const SUB = "11111111-2222-4333-8444-555555555555";
+const PAGE = "22222222-2222-4333-8444-555555555555";
+const saved: unknown[][] = [];
+let html = "<!doctype html><html><body><h1>Old</h1></body></html>";
+
+vi.mock("@asr/db", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@asr/db")>();
+  return { ...real, getDatabase: () => ({}), withUser: async (_db: unknown, _claims: unknown, fn: (tx: unknown) => unknown) => fn({}) };
+});
+vi.mock("@asr/core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@asr/core")>();
+  return {
+    ...real,
+    getSubAccountAccess: async () => ({ level: "agency_admin", modules: ["funnels"], features: {}, agency: { id: "a" }, subAccount: { id: SUB } }),
+    getPage: async (_tx: unknown, _sub: string, id: string) => (id === PAGE ? { id, title: "Home", slug: "home", content: { html } } : null),
+    readPageDrafts: async (_tx: unknown, _sub: string, ids: string[]) => new Map(ids.map((id) => [id, { title: "Home", slug: "home", content: { html } }])),
+    saveHtmlPage: async (_tx: unknown, sub: string, id: string, next: string) => void (saved.push([sub, id, next]), (html = next)),
+  };
+});
+
+const { buildTools } = await import("../src/lib/ai-builder/tools");
+
+const make = (canPublish = false) => buildTools({ claims: { sub: "u", imp: "imp-1" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "html", canPublish: () => canPublish });
+
+describe("Build with AI tools", () => {
+  beforeEach(() => {
+    saved.length = 0;
+    html = "<!doctype html><html><body><h1>Old</h1></body></html>";
+  });
+
+  it("offers the app's page, funnel, form, calendar and product tools without sub_account_id, and its own HTML tools", () => {
+    const { tools } = make();
+    const names = tools.map((t) => t.name);
+    for (const n of ["create_website_page", "create_form", "create_calendar", "create_product", "create_funnel_from_template", "add_funnel_step", "set_tracking", "publish_funnel", "get_page_html", "edit_page_html"]) expect(names).toContain(n);
+    for (const n of ["delete_page", "delete_form", "send_message", "delete_contact"]) expect(names).not.toContain(n);
+    for (const t of tools) {
+      expect(t.parameters.type).toBe("object");
+      expect(Object.keys((t.parameters.properties as object) ?? {})).not.toContain("sub_account_id");
+      expect(t.parameters.$schema).toBeUndefined();
+    }
+    const publish = tools.find((t) => t.name === "publish_page")!;
+    expect(publish.parameters.required).toContain("person_confirmed");
+  });
+
+  it("offers the page builder's tree tools only to blocks builds on accounts that have it", () => {
+    const tree = ["list_element_types", "get_page_tree", "insert_node", "update_node", "remove_node"];
+    const names = (mode: "html" | "blocks", pageTree: boolean) =>
+      buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode, pageTree, canPublish: () => false }).tools.map((t) => t.name);
+    for (const n of tree) expect(names("blocks", true)).toContain(n);
+    for (const n of tree) expect(names("blocks", false)).not.toContain(n);
+    for (const n of tree) expect(names("html", true)).not.toContain(n);
+    expect(names("blocks", false)).toContain("embed_form");
+    expect(names("html", false)).not.toContain("embed_form");
+    expect(names("html", false)).toContain("create_form_from_spec");
+  });
+
+  it("publishes only when the request may", async () => {
+    const refused = await make(false).execute({ id: "1", name: "publish_page", args: { page_id: PAGE, person_confirmed: true } });
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toMatch(/go-ahead/);
+    const noConfirm = await make(true).execute({ id: "1", name: "publish_page", args: { page_id: PAGE } });
+    expect(noConfirm.isError).toBe(true);
+    expect(noConfirm.content).toMatch(/person_confirmed/);
+  });
+
+  it("edits a page in its own account, keeping the draft before for the version history", async () => {
+    const b = make();
+    const out = await b.execute({ id: "1", name: "edit_page_html", args: { page_id: PAGE, edits: [{ find: "<h1>Old</h1>", replace: "<h1>New</h1>" }], sub_account_id: "99999999-2222-4333-8444-555555555555" } });
+    expect(out.isError).toBeFalsy();
+    expect(out.meta).toEqual({ pageId: PAGE });
+    expect(saved).toEqual([[SUB, PAGE, "<!doctype html><html><body><h1>New</h1></body></html>"]]);
+    expect([...b.effects.touchedPageIds]).toEqual([PAGE]);
+    expect(b.effects.before.get(PAGE)).toEqual({ html: "<!doctype html><html><body><h1>Old</h1></body></html>" });
+
+    // A second edit keeps the first "before"; a find that's missing saves nothing.
+    await b.execute({ id: "2", name: "edit_page_html", args: { page_id: PAGE, edits: [{ find: "New", replace: "Newer" }] } });
+    expect(b.effects.before.get(PAGE)).toEqual({ html: "<!doctype html><html><body><h1>Old</h1></body></html>" });
+    const miss = await b.execute({ id: "3", name: "edit_page_html", args: { page_id: PAGE, edits: [{ find: "nowhere", replace: "x" }] } });
+    expect(miss.isError).toBe(true);
+    expect(saved).toHaveLength(2);
+
+    const read = await b.execute({ id: "4", name: "get_page_html", args: { page_id: PAGE, search: "newer" } });
+    expect(JSON.parse(read.content).matches[0].snippet).toContain("<h1>Newer</h1>");
+    expect((await b.execute({ id: "5", name: "no_such_tool", args: {} })).isError).toBe(true);
+    expect((await b.execute({ id: "6", name: "get_page_html", args: { page_id: PAGE, extra: 1 } })).content).toMatch(/Invalid input/);
+  });
+});

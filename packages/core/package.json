@@ -31,6 +31,7 @@
     "./sheet-format": "./src/sheet-format.ts",
     "./sheet-merge": "./src/sheet-merge.ts",
     "./page-links": "./src/page-links.ts",
+    "./html-source-map": "./src/html-source-map.ts",
     "./social-networks": "./src/social-networks.ts",
     "./fonts": "./src/fonts.ts",
     "./portal-look": "./src/portal-look.ts",

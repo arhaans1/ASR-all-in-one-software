@@ -793,7 +793,10 @@ under Calendars, a product under Payments.
 - **Order forms** use an existing product or create a one-time product with its price; the order bump and upsell are
   other products of the account.
 - `embedForm` puts a form on a page **inline** (a form section), as a **pop-up**, or as a pop-up the page's buttons
-  open (**cta**); doing it again updates what's there instead of adding a second one.
+  open (**cta**); doing it again updates what's there instead of adding a second one. For **cta** with all buttons,
+  only free buttons are taken over: ones with no link yet, already opening this pop-up, or opening a pop-up the page
+  doesn't have (`freeButton`). Buttons that already go to a page, a section, a checkout or another pop-up keep their
+  link unless they're named.
 
 In the editor:
 
