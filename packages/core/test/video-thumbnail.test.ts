@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isVimeoLink, vimeoThumbnail, youtubeThumbnail } from "../src/course-video";
 
-// "Use the video's thumbnail" (docs/COURSES.md "Thumbnails").
+// "Use the video's thumbnail" (docs/COURSES.md "Lesson thumbnails").
 describe("video thumbnails", () => {
   it("YouTube: the video's own image for every link form", () => {
     for (const url of ["https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3", "https://youtube.com/shorts/dQw4w9WgXcQ"]) {

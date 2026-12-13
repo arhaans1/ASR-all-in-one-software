@@ -206,7 +206,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                       </span>
                     </summary>
                     {m.thumbnail_url?.startsWith("https://") ? (
-                      // The module's own image as its header (docs/COURSES.md "Thumbnails").
+                      // The module's own image as its header (docs/COURSES.md "Module images").
                       <span data-module-header aria-hidden="true" className="mx-4 mb-2 block aspect-[16/6] rounded-lg bg-black/[0.04] bg-cover bg-center ring-1 ring-black/5" style={{ backgroundImage: `url(${JSON.stringify(m.thumbnail_url)})` }} />
                     ) : null}
                     <ul className="pb-2">

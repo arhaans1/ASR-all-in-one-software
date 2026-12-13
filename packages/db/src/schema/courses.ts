@@ -62,7 +62,7 @@ export const courseModules = pgTable(
     dripDays: integer("drip_days").notNull().default(0),
     /** Opens on this date instead (midnight in the account's time zone), whenever the student enrolled. */
     dripOn: date("drip_on"),
-    /** Optional image shown as the module's header in the portal (docs/COURSES.md "Thumbnails"); 1280×720. */
+    /** Optional image shown as the module's header in the portal (docs/COURSES.md "Module images"); 1280×720. */
     thumbnailUrl: text("thumbnail_url"),
     ...timestamps,
   },

@@ -45,7 +45,7 @@ async function scope(sub: string) {
 }
 
 /**
- * "Use the video's thumbnail" (docs/COURSES.md "Thumbnails"): a YouTube video's own image, or a Vimeo video's from its
+ * "Use the video's thumbnail" (docs/COURSES.md "Lesson thumbnails"): a YouTube video's own image, or a Vimeo video's from its
  * public oEmbed. Nothing is saved here: the lesson form fills its thumbnail box.
  */
 export async function videoThumbnailAction(sub: string, videoUrl: string): Promise<DataResult<string>> {

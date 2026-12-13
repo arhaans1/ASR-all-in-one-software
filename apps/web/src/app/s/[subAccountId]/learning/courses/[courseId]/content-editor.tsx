@@ -240,8 +240,10 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit, import
             url={moduleImage.thumbnailUrl}
             pending={pending}
             onSave={(url) => {
-              run({ op: "updateModule", id: moduleImage.id, title: moduleImage.title, dripDays: moduleImage.dripDays, thumbnailUrl: url });
-              setModuleImage(null);
+              run({ op: "updateModule", id: moduleImage.id, title: moduleImage.title, dripDays: moduleImage.dripDays, thumbnailUrl: url }, () => {
+                toast.success(url ? "Module image saved." : "Module image removed.");
+                setModuleImage(null);
+              });
             }}
           />
         ) : null}
@@ -323,7 +325,7 @@ function Icon({ label, onClick, disabled, children }: { label: string; onClick: 
   return <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">{children}</button>;
 }
 
-/** A module's header image in the portal (docs/COURSES.md "Thumbnails"): a link, an upload or a Library image. */
+/** A module's header image in the portal (docs/COURSES.md "Module images"): a link, an upload or a Library image. */
 function ModuleImageForm({ subAccountId, url, pending, onSave }: { subAccountId: string; url: string; pending: boolean; onSave: (url: string) => void }) {
   const [v, setV] = useState(url);
   return (

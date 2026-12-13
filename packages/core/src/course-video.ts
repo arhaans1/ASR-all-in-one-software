@@ -128,7 +128,7 @@ export function videoEndTrackable(raw: string | null | undefined): boolean {
   return !!youtubeId(raw) || videoEmbed(raw ?? "")?.kind === "video";
 }
 
-/** A YouTube video's own thumbnail (480×360, every video has one): "Use the video's thumbnail" (docs/COURSES.md "Thumbnails"). */
+/** A YouTube video's own thumbnail (480×360, every video has one): "Use the video's thumbnail" (docs/COURSES.md "Lesson thumbnails"). */
 export function youtubeThumbnail(raw: string | null | undefined): string | null {
   const id = youtubeId(raw);
   return id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : null;

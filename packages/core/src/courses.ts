@@ -140,7 +140,7 @@ export const moduleInput = z.object({
     }, "Pick a date")
     .nullable()
     .optional(),
-  /** An optional header image in the portal (docs/COURSES.md "Thumbnails"; "" removes it); left out keeps it. */
+  /** An optional header image in the portal (docs/COURSES.md "Module images"; "" removes it); left out keeps it. */
   thumbnailUrl: httpsUrl.optional(),
 });
 
@@ -549,7 +549,9 @@ export type StudentHome = {
     teamAlias?: string;
   } | null;
   student: { first_name: string | null; email: string | null } | null;
-  courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number }[];
+  courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number;
+    /** The first open lesson not yet completed, for "Continue learning" (0948); null when all are done or locked. */
+    next_lesson?: { id: string; title: string; thumbnail_url: string | null } | null }[];
   /** Unread notifications for the portal's bell (added by the portal loader). */
   unread_notifications?: number;
   /** Member chat: unread messages; undefined / null when chat is off (no Chats tab). */

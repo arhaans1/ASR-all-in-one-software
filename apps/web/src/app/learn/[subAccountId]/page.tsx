@@ -107,6 +107,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const feed = general ? await portalTx((tx) => communityFeed(tx, subAccountId, portal.contactId, general.id, ch)) : null;
   const myGroups = space.groups.filter((g) => g.access);
   const myCourses = space.courses.filter((c) => c.access);
+  // Each course's next lesson (student_home, 0948) for "Continue learning".
+  const nextLesson = new Map(portal.home.courses.map((c) => [c.id, c.next_lesson ?? null]));
   const firstName = portal.home.student.first_name;
   const me = (firstName ?? portal.home.student.email ?? "You").trim() || "You";
   return (
@@ -167,15 +169,20 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               <ul className="mt-3 space-y-3">
                 {myCourses.slice(0, 4).map((c) => {
                   const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
+                  // The next lesson's own thumbnail when it has one (docs/COURSES.md "Lesson thumbnails"), else the course cover.
+                  const next = nextLesson.get(c.id) ?? null;
+                  const image = next?.thumbnail_url ?? c.cover_image_url;
                   return (
                     <li key={c.id}>
-                      <Link href={`/learn/${subAccountId}/c/${c.id}`} className="group flex items-center gap-3">
+                      <Link href={next ? `/learn/${subAccountId}/c/${c.id}?l=${next.id}` : `/learn/${subAccountId}/c/${c.id}`} className="group flex items-center gap-3">
                         <span
-                          className="size-11 shrink-0 rounded-lg bg-cover bg-center"
-                          style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}40, ${color}14)` }}
+                          data-continue-thumb
+                          className={`shrink-0 rounded-lg bg-cover bg-center ${next?.thumbnail_url ? "aspect-video h-11" : "size-11"}`}
+                          style={image ? { backgroundImage: `url(${JSON.stringify(image)})` } : { background: `linear-gradient(135deg, ${color}40, ${color}14)` }}
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium group-hover:underline">{c.title}</span>
+                          {next ? <span className="block truncate text-xs text-black/50">Next: {next.title}</span> : null}
                           <span className="mt-1.5 flex items-center gap-2">
                             <span className="block h-1.5 flex-1 overflow-hidden rounded-full bg-black/5"><span className="block h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: portal.home.branding?.accentColor ?? color }} /></span>
                             <span className="text-[11px] text-black/45 tabular-nums">{pct}%</span>
