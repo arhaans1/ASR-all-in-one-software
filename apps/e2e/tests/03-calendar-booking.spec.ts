@@ -74,6 +74,8 @@ test("a visitor books; the appointment shows in the Calendar view and Appointmen
   // It moved on the Calendar view too, then staff cancel it there.
   await page.goto(`/s/${subAccountId}/calendars?tab=calendar&view=day&date=${target.date}`);
   await page.getByRole("button", { name: /Meera Iyer/ }).click();
+  // The reason is optional: confirm without one.
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel appointment" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Cancel appointment" }).click();
   await expect(page.getByText("Appointment updated.")).toBeVisible();
   const [cancelled] = await db`select status from appointments where id = ${appt!.id}`;
