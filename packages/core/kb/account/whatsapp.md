@@ -136,12 +136,14 @@ Rules: up to 5 numbers per account, one number per person. Keep each phone onlin
 ### Which number sends
 
 When a message goes out on WhatsApp (QR):
-1. The number you picked (the **From** menu in the inbox, or a "Send WhatsApp message" step set to a specific number or the contact owner's number).
+1. The number you picked (the **From** menu in the inbox, or a "Send WhatsApp message" step set to a specific number, the booked closer's number or the contact owner's number).
 2. Booking confirmations and reminders: the booked team member's number.
 3. The number the thread is on (the one the contact last wrote to, or last sent from).
 4. The contact owner's number.
 5. Yours (when you send from the inbox).
 6. The account's default.
+
+**The booked closer's number** (automation step): the team member the contact's appointment is assigned to, else the calendar's owner. It uses the appointment that started the automation (an "Appointment booked" trigger, for example), else the contact's next upcoming appointment, else their latest one. So a prospect hears from their closer even when someone else owns the contact. If the closer has no linked number, the contact owner's number sends, then the rest of the list.
 
 If that number is down, the default sends instead. If the default can't send either, the message fails and asks you to scan the QR code again.
 
