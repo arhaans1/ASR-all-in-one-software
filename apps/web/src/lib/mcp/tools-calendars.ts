@@ -2,6 +2,10 @@ import "server-only";
 import {
   calendarZoomHosts,
   createCalendar,
+  deleteBookingMenu,
+  getBookingMenu,
+  listBookingMenus,
+  saveBookingMenu,
   getCalendar,
   getCalendarConnection,
   googleViaComposio,
@@ -306,5 +310,64 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
         return out(tx, a.scope.subAccountId, calendar_id);
       });
     },
+  );
+
+  // ── Booking menus (docs/CALENDARS.md "Booking menus") ──
+  const menuOut = (sub: string, m: { id: string; name: string; description: string | null; calendarIds: string[]; status: string }) => ({
+    id: m.id,
+    name: m.name,
+    description: m.description,
+    calendar_ids: m.calendarIds,
+    status: m.status,
+    url: `${ctx.origin}/book/menu/${m.id}`,
+    embed_code: `<iframe src="${ctx.origin}/book/menu/${m.id}?embed=1" style="width:100%;min-height:640px;border:0" title="${m.name.replace(/"/g, "&quot;")}"></iframe>`,
+    settings_url: `${ctx.origin}/s/${sub}/calendars?tab=calendars`,
+  });
+
+  tool(
+    "list_booking_menus",
+    "The client account's booking menus: pages that list several calendars (each opens its own booking page), with their links. Paused calendars stay in a menu but aren't shown until they're open again.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "calendars");
+      const sub = a.scope.subAccountId;
+      return { menus: (await ctx.as((tx) => listBookingMenus(tx, sub))).map((m) => menuOut(sub, m)) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "save_booking_menu",
+    "Create a booking menu (no menu_id) or replace one's settings: a name, an optional description and up to 20 of the account's calendars in the order shown (calendar ids from list_calendars). status inactive turns its link off. Returns the menu with its link and embed code.",
+    {
+      ...subArg,
+      menu_id: z.uuid().optional(),
+      name: z.string().trim().min(1).max(120),
+      description: z.string().max(2000).nullable().optional(),
+      calendar_ids: z.array(z.uuid()).max(20),
+      status: z.enum(["active", "inactive"]).default("active"),
+    },
+    async ({ sub_account_id, menu_id, name, description, calendar_ids, status }) => {
+      const a = await admin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const id = await saveBookingMenu(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { name, description: description ?? null, calendarIds: calendar_ids, status }, menu_id);
+        return menuOut(sub, (await getBookingMenu(tx, sub, id))!);
+      });
+    },
+  );
+
+  tool(
+    "delete_booking_menu",
+    "Delete a booking menu (admins): its link stops working; the calendars stay. Ask the user first; to turn the link off for now, save it with status inactive.",
+    { ...subArg, menu_id: z.uuid() },
+    async ({ sub_account_id, menu_id }) => {
+      const a = await admin(sub_account_id);
+      const deleted = await ctx.as((tx) => deleteBookingMenu(tx, a.scope.subAccountId, menu_id));
+      if (!deleted) throw new UserFacingError("No booking menu with that id in this client account.");
+      return { deleted };
+    },
+    { destructive: true },
   );
 }

@@ -134,6 +134,12 @@ The **Share** card on the settings page has:
 
 Visitors pick a day on the month calendar and a time (shown in their own time zone), enter their name, email, phone (with a country picker) and any booking questions, then click **Confirm booking**. Their time zone is picked up from their device; they can click it to search for another (a city or "GMT+5:30"). On a computer your logo, the host and the meeting's details sit on the left, beside the month and the day's times; on a phone it's one column with large buttons, and **Confirm booking** stays at the bottom of the screen. They see "You're booked!" with the date and time, the meeting link, **Add to calendar** (Google, Outlook or an Apple Calendar file) and a link to change the booking. Inside a funnel, the booking calendar takes the funnel's look (colours, fonts, buttons and corners). If a calendar is paused, visitors see "This calendar isn't taking bookings right now."
 
+### Booking menus (one link for several calendars)
+
+To share one link for several calendars, for example all your services, open **Calendars** › the **Calendars** tab › **Booking menus** › **New booking menu**. Give it a name and an optional description, tick the calendars to show (up to 20), put them in order with the arrows, and click **Create menu**. Copy its link (or its QR code) and share it.
+
+Visitors see your logo, the menu's name and a card for each calendar with its length, price and description. Clicking a card opens that calendar's booking page. Paused calendars are hidden until you open them again. Untick **Live** to turn the link off for a while, or **Delete** the menu (the calendars stay). Everyone with Calendars can see and copy the links; admins create and change them.
+
 ### Fill in the visitor's details
 
 Add the visitor's details to the booking link and the form is already filled in, so they don't type them again: `?name=Asha%20Rao&email=asha@example.com&phone=%2B919876543210`. Booking questions work too, by their label in snake_case (for example `whats_your_budget=50000`). The visitor can still change anything before they book.
@@ -267,6 +273,7 @@ Each booking in a series is at the same time of day. A booking on the 31st moves
 - `get_free_slots`: the open times on a calendar for a date or a range of dates, in any time zone: the same times the booking page offers.
 - `book_appointment`: books a free time on an active calendar, just like the booking page: the Google Meet or Zoom link, the event in your connected calendar, and the usual confirmation and reminders with the person's reschedule / cancel link. Paid calendars are refused: send the booking link instead.
 - `change_appointment_host`: changes who a round robin appointment is with, at the same time. Its calendar event and Zoom meeting move to the new person.
+- `list_booking_menus`, `save_booking_menu`, `delete_booking_menu`: booking menus, one link for several calendars.
 - `set_appointment_status`: marks an appointment completed, no-show, cancelled or booked. Cancelling removes the event from your connected calendar.
 - `delete_appointment`: deletes an appointment for good, and its event in your connected calendar. Nothing is sent to the person.
 - `get_appointment_report`: appointment numbers for reporting.

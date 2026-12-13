@@ -233,6 +233,32 @@ In Conversations, the **Links** menu's booking calendars already carry the conta
 WhatsApp group, and no name when the contact has none). In emails and automations, add them with merge fields, for
 example `?email={{contact.email}}`.
 
+## Booking menus
+
+One link that lists several of a client account's calendars, for example every service a clinic offers (GoHighLevel's
+calendar groups / service menu). Calendars → **Calendars** tab → **Booking menus** → **New booking menu**: a name, an
+optional description, the calendars to show (up to 20) and their order, and **Live** (off: the link stops working).
+Each menu has a link to copy (with a QR code) and **Open**.
+
+- **The page** (`/book/menu/<id>`, `?embed=1` for an iframe): the business's logo (else its name), the menu's name and
+  description, and a card per calendar with its name, length ("30 min", or "30 min or 1 hour" with lengths to choose
+  from), price for paid calendars, group size, host and description. A card opens that calendar's own booking page
+  (`/book/<id>`, keeping `?embed=1`), so booking, payment, questions and messages work exactly as on the calendar's own
+  link. Same brand colour and white card style as the booking page.
+- **What shows:** only the menu's own account's calendars that are open. A paused calendar stays in the menu and comes
+  back when it's open again; a deleted one simply drops out. With nothing to show, the page says so.
+- **Who:** everyone with Calendars sees the menus and their links; those who manage the account (like calendar
+  settings) create, change and delete them.
+- **Database:** `booking_menus` (`calendar_ids uuid[]` in the order shown, at most 20; `status` active / inactive),
+  tenant columns with the composite key to `sub_accounts`, RLS (`has_module(…, 'calendars')` to read;
+  `can_manage_sub_account` and Calendars to write), `audit` and `set_updated_at` triggers (migrations 1004 / 1005).
+  Visitors read it only through `app.get_public_booking_menu(menu_id)` (SECURITY DEFINER, granted to `anon`): an active
+  menu of a live account, with its active calendars that belong to the same account, in order, and nothing else about
+  them. Prices come from the same server-side `bookingPrice` as the booking page. Code:
+  `packages/core/src/booking-menus.ts`, `apps/web/src/app/book/menu/[menuId]/page.tsx`, the Calendars tab's
+  `booking-menus.tsx`. MCP: `list_booking_menus`, `save_booking_menu`, `delete_booking_menu`. Tests:
+  `packages/core/test/booking-menus.test.ts`, "booking menus" in `packages/db/test/rls.test.ts`.
+
 ## Booking page brand
 
 The booking page header shows the client account's logo (`tax_profiles.logo_url`, the Settings → Logo used on emails;

@@ -78,6 +78,14 @@ host" on the booking page; `null` removes them), `status` (active / paused), and
 Every reply has `bookingUrl` (`/book/<id>`), `embedCode` (the same iframe as the Share card) and `settingsUrl`.
 Use the calendar id in a page's booking section or a funnel's booking step.
 
+Booking menus (docs/CALENDARS.md "Booking menus"): one page listing several calendars.
+
+| Tool | What it does |
+|---|---|
+| `list_booking_menus` | The account's menus (anyone with Calendars): `id`, `name`, `description`, `calendar_ids` in the order shown, `status`, `url` (`/book/menu/<id>`), `embed_code`. Read-only. |
+| `save_booking_menu` | Admins: creates a menu (no `menu_id`) or replaces one's `name`, `description`, `calendar_ids` (up to 20 of the account's own calendars, in order; another account's are refused) and `status` (active / inactive: the link stops working). Returns the menu with its links. |
+| `delete_booking_menu` | Admins: deletes a menu (destructive; its link stops working, the calendars stay). |
+
 ## Courses and communities
 
 Admin-only, with the Courses or Community module (the same as the course builder and the community settings).

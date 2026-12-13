@@ -378,7 +378,7 @@ describe("pages and AI keys", () => {
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
     expect(callable.map((r) => r.name)).toEqual([
-      "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_full_days", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
+      "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_full_days", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_booking_menu", "get_public_calendar", "get_public_form",
       "get_published_page", "page_ab_running", "page_ab_variant", "page_image_variants", "page_site_chrome", "page_slug_redirect", "portal_route", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
@@ -7160,5 +7160,54 @@ describe("invite links (community_invites; docs/COURSES.md \"Invite links\")", (
       await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
       await t.admin.execute(sql`delete from community_invites where sub_account_id = ${ids.subA1}`);
     }
+  });
+});
+
+describe("booking menus (booking_menus; docs/CALENDARS.md \"Booking menus\")", () => {
+  it("everyone with Calendars reads them, managers write, the public page shows only the account's active calendars", async () => {
+    const { bookingMenus, calendars } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const booker = await t.createUser("menus-booker@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: booker, role: "user", modules: ["calendars"] }));
+    const [open, paused] = await t.admin.insert(calendars).values([
+      { ...base, name: "Menu consult" },
+      { ...base, name: "Menu paused", status: "paused" },
+    ]).returning();
+    const [other] = await t.admin.insert(calendars).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Other account's" }).returning();
+
+    // Managers write; a member with Calendars reads but can't write; others see nothing.
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(bookingMenus).values({ ...base, name: "Services", calendarIds: [paused!.id, other!.id, open!.id] }).returning());
+    expect(await as(booker, (tx) => tx.select().from(bookingMenus))).toHaveLength(1);
+    expect(await pgError(as(booker, (tx) => tx.insert(bookingMenus).values({ ...base, name: "Mine" })))).toBe("42501");
+    expect(await as(booker, (tx) => tx.update(bookingMenus).set({ name: "Hacked" }).returning())).toEqual([]);
+    expect(await as(booker, (tx) => tx.delete(bookingMenus).returning())).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(bookingMenus))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(bookingMenus))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(bookingMenus).values({ ...base, name: "Theirs" })))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(bookingMenus)))).toBe("42501");
+    // The database checks what a menu can be.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(bookingMenus).values({ ...base, name: "  " })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(bookingMenus).values({ ...base, name: "Big", calendarIds: Array.from({ length: 21 }, () => open!.id) })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(bookingMenus).values({ ...base, name: "Odd", status: "draft" })))).toBe("23514");
+
+    // Signed out, through the function only: the account's active calendars, in the menu's order; the other account's
+    // calendar and the paused one aren't shown.
+    const pub = () => withAnon(t.admin, (tx) => tx.execute<{ name: string; business_name: string; calendars: { id: string; name: string }[] }>(sql`select * from app.get_public_booking_menu(${m!.id})`));
+    const [row] = await pub();
+    expect(row!.name).toBe("Services");
+    expect(row!.calendars.map((c) => c.name)).toEqual(["Menu consult"]);
+    expect(Object.keys(row!.calendars[0]!).sort()).toEqual(["description", "durationMinutes", "durationOptions", "hostName", "hostPhotoUrl", "id", "kind", "location", "name", "seatsPerSlot"]);
+    await t.admin.update(calendars).set({ status: "active" }).where(eq(calendars.id, paused!.id));
+    expect((await pub())[0]!.calendars.map((c) => c.name)).toEqual(["Menu paused", "Menu consult"]);
+    // Turned off: gone.
+    await as(ids.clientAdmin, (tx) => tx.update(bookingMenus).set({ status: "inactive" }).where(eq(bookingMenus.id, m!.id)));
+    expect(await pub()).toHaveLength(0);
+
+    // Audited; updated_at moves.
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "booking_menus"), eq(auditLog.entityId, m!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["insert", "update"]);
+    const [after] = await t.admin.select().from(bookingMenus).where(eq(bookingMenus.id, m!.id));
+    expect(+after!.updatedAt).toBeGreaterThanOrEqual(+m!.updatedAt);
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(bookingMenus).where(eq(bookingMenus.id, m!.id)).returning())).toHaveLength(1);
   });
 });

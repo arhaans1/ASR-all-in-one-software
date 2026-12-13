@@ -3,6 +3,9 @@
 import {
   appointmentMeetingUrl,
   bookAppointmentForContact,
+  deleteBookingMenu,
+  saveBookingMenu,
+  type BookingMenuInput,
   createCalendar,
   deleteCalendar,
   disconnectCalendar,
@@ -43,6 +46,25 @@ export async function saveCalendarAction(subAccountId: string, calendarId: strin
   return runDataAction(async () => {
     await requireModule(subAccountId, "calendars");
     await asUser((tx) => updateCalendar(tx, subAccountId, calendarId, data));
+    revalidatePath(base(subAccountId));
+    return null;
+  });
+}
+
+/** Creates a booking menu (no `menuId`) or saves one (docs/CALENDARS.md "Booking menus"). */
+export async function saveBookingMenuAction(subAccountId: string, menuId: string | null, input: BookingMenuInput): Promise<DataResult<{ id: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "calendars");
+    const id = await asUser((tx) => saveBookingMenu(tx, { agencyId: ctx.agency.id, subAccountId }, input, menuId ?? undefined));
+    revalidatePath(base(subAccountId));
+    return { id };
+  });
+}
+
+export async function deleteBookingMenuAction(subAccountId: string, menuId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "calendars");
+    if (!(await asUser((tx) => deleteBookingMenu(tx, subAccountId, menuId)))) throw new UserFacingError("Booking menu not found, or you can't delete it.");
     revalidatePath(base(subAccountId));
     return null;
   });

@@ -298,3 +298,30 @@ export const userMeetingConnections = pgTable(
     check("user_meeting_connections_status_check", sql`${t.status} in ('pending', 'active')`),
   ],
 );
+
+/**
+ * A booking menu: one public page (`/book/menu/<id>`) that lists several of the account's calendars, each opening its
+ * own booking page (GoHighLevel's calendar groups / service menu; docs/CALENDARS.md "Booking menus"). `calendarIds`
+ * is the order shown; ids that are no longer the account's active calendars are skipped by
+ * app.get_public_booking_menu().
+ */
+export const bookingMenus = pgTable(
+  "booking_menus",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    description: text("description"),
+    calendarIds: uuid("calendar_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    status: text("status").notNull().default("active"),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "booking_menus_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("booking_menus_name_check", sql`char_length(btrim(${t.name})) between 1 and 120`),
+    check("booking_menus_description_check", sql`${t.description} is null or char_length(${t.description}) <= 2000`),
+    check("booking_menus_calendars_check", sql`cardinality(${t.calendarIds}) <= 20`),
+    check("booking_menus_status_check", sql`${t.status} in ('active', 'inactive')`),
+    index("booking_menus_sub_account_idx").on(t.subAccountId),
+  ],
+);
