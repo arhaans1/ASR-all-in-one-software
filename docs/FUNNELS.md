@@ -83,7 +83,11 @@ the domain's root opens the site's home page). The menu, footer and look are a d
 page renderer reads it with `getSiteChrome(tx, pageId, { base })` (withAnon → `app.page_site_chrome`): the site's
 published menu with each linked page's current address (only published pages; `base` is "" on the client's domain and
 `/p/<account>` on the app's address), the active item marked. A page in no site, or a site not published, gets null
-and renders exactly as before. Publishing a site, or a page joining or leaving one, marks the account's edge cache.
+and renders exactly as before. Both renderers show it: `PublishedPageBody` (`components/page/published-page.tsx`)
+and light pages (`lib/page-lite-document.ts`, `LitePageData.chrome`, so the browser takes over the same HTML), with
+`<SiteHeader>` above the page's sections and `<SiteFooter>` below them (`loadSiteChrome` in `components/site-chrome.tsx`;
+plain HTML and CSS). Website (HTML) pages are whole documents served as written, so they keep their own header and
+footer. The site's footer takes the place of the page's plain "© year business" line. The signed-in preview (`/preview/...`) and the page builder's canvas show the site's draft menu and footer (`getDraftSiteChrome`); in the builder they're read-only, with a "Website menu · Edit" / "Website footer · Edit" link to the website, and something dropped on the menu goes to the start of the page (on the footer, to its end). Publishing a site, or a page joining or leaving one, marks the account's edge cache.
 Deleting a website keeps its pages (in no site); its page folders go with it.
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
@@ -103,7 +107,9 @@ out without `funnels.custom_code` there; the toast lists them as things to set a
   own code, where its forms send people; `savePageQuickSettings`), open the live page (off until it's published;
   Preview shows the draft), edit and preview in a new tab, copy the address, and a menu: publish, set as home page,
   duplicate, move to a folder, remove from the website or delete the page. "Add page" makes a blank page
-  (`createWebsitePage`) or adds pages that are in no website and no funnel.
+  (`createWebsitePage`) or adds pages that are in no website and no funnel. People who can change pages can tick pages
+  (or every page shown) for **Publish**, **Move to folder** or **Remove from website** (`websitePagesBulkAction`; the
+  pages are kept), or **Delete…** (below).
 - **Navigation**: the menu editor (drag to reorder, indent for one level of sub-items, links to a page of the site or
   any address, a button, the footer's text and links) with a live preview of the header and footer. "Save draft"
   keeps it as a draft; "Save and publish" puts it on every page. That publishes the menu and footer only: a page with its
@@ -126,7 +132,7 @@ website", with one search over page names, addresses and funnel or website names
 websites, Unassigned). A funnel's group says when some of its steps aren't pages ("4 pages of 5 steps (Checkout isn't
 a page)"; `pageFunnels` returns `steps` and `nonPageSteps`). People who can change pages (admins) can tick pages (or a
 whole group) and **Add to website…** (`addPagesToWebsite`, optionally into the menu; pages in another site move) or
-**Publish** them (`publishPagesAction`). Domains, Tracking, New page and New HTML page stay on this page.
+**Publish** them (`publishPagesAction`) or **Delete…** them (`deletePages`, MCP `delete_pages`, after a confirmation: up to 200, deleted for good; pages that are a funnel step are kept and named in the toast; a page in a website leaves its menu and home page first). Domains, Tracking, New page and New HTML page stay on this page.
 
 ## Steps tab
 
@@ -846,6 +852,16 @@ Two pop-ups never open by themselves at once, and one never opens by itself agai
 (remembered per pop-up: `asr_popup_<id>`, and for the main one `asr_popup_<form id>` as before). The forms of all
 pop-ups load with the page (`loadPageForms`).
 
+**Book a call pop-ups** show one of the account's booking calendars instead of a form (`calendarId`; a pop-up has a
+form or a calendar, never both, and the main pop-up keeps its form). In the Pop-ups panel pick it under **Book a call:
+a calendar…**; it opens from buttons, wide on computers (large: the calendar's details, month and times side by side;
+small or medium: one column), with no heading of its own unless one is set (the calendar shows its name), and **Edit
+calendar** opens the calendar in a new tab. Visitors book right in it: on a funnel page the booking goes on to the next
+step as in a booking section, and once booked it never opens by itself again on that browser. Its calendar loads with
+the page (`loadPageCalendars`, `popupCalendarIds`); the booking widget's chunk only downloads when it opens. Through
+MCP: `embed_calendar` with `mode` `popup` or `cta` (the page's free buttons open it), and `calendar_id` in
+`set_page_popups`.
+
 In the editor's **Pop-ups** panel each form pop-up shows its form's **last 30 days** (people who saw it, submissions and
 the rate; `popupFormNumbers` in `page-embeds.ts`, from form analytics in docs/FORMS.md) and links to **Edit form** and
 **Form analytics** (both open in a new tab). A pop-up's form only loads when the pop-up opens, so "saw it" means it was
@@ -1224,13 +1240,16 @@ there (More → Classic editor, or `?builder=classic`), and links back. `PAGE_BU
 classic editor, or to client account ids (comma-separated) gives only those the builder; `?builder=new` opens the
 builder for one visit either way (the e2e run sets `off`, so the older specs keep the classic editor). A page is saved as content v2 on its first change in the builder.
 
-- **Top bar:** back to Pages, the page switcher, Desktop / Tablet / Mobile (the canvas is that wide, so the page's own
+- **Top bar:** the breadcrumb and page switcher, which start where the page lives (`pagePlace`): Funnels › the funnel ›
+  its step, switching between the funnel's steps in order; Websites › the site › the page, switching between the site's
+  pages; Pages / the page otherwise (back goes to the funnel, the website or Pages). Desktop / Tablet / Mobile (the canvas is that wide, so the page's own
   breakpoints apply), zoom (Fit, 50–125 %), Undo / Redo, "Saved · just now", History (page versions), Preview, Save,
   Publish / Update live, and More (page details & SEO, tracking code, A/B test, duplicate, global sections, the classic
   editor, unpublish, delete).
 - **Left rail:** Add (the element library: Layout, Basic, Forms & booking, Advanced, and every section type as a block;
   drag onto the page or click to add after the selection), Layers (the tree: click to select, drag to reorder, the eye
-  hides a part on the device being edited, double-click renames), Pages, Saved (global sections), Media (Library images
+  hides a part on the device being edited, double-click renames), Pages (the funnel's steps or the website's pages first,
+  then the account's other pages), Saved (global sections), Media (Library images
   and videos), Theme (brand colour, light / dark, fonts) and AI (rewrite a ready-made section, write a new one, with the
   account's AI connection; the canvas's "Ask AI" also fires a `asr:page-ai` window event with the page and node ids for
   the AI chat).

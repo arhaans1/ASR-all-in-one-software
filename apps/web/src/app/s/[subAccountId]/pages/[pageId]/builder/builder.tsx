@@ -1,5 +1,6 @@
 "use client";
 
+import type { PagePlace, ResolvedSiteChrome } from "@asr/core";
 import { FORM_FONTS } from "@asr/core/form-theme";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
@@ -28,6 +29,7 @@ import { PageDetailsDialog, DeletePageDialog } from "../page-dialogs";
 import { SectionSettings } from "../section-settings";
 import { builderPagesAction, createGlobalNodeAction, deleteSavedAction, pageStampAction, renameSavedAction, saveTemplateAction, saveTreeAction, type GlobalNodeItem, type TemplateItem } from "./actions";
 import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
+import { SiteChromeFrame } from "./site-chrome-frame";
 import { DEVICE_ICONS } from "./fields";
 import { Inspector, type InspectorTab } from "./inspector";
 import { AddPanel, LayersPanel, MediaPanel, PagesPanel, RAIL_TABS, SavedPanel, type RailTab, type SavedItem } from "./left-rail";
@@ -85,6 +87,8 @@ export function PageBuilder({
   stamp,
   bookDelay: initialBookDelay = null,
   classicHref,
+  siteChrome = null,
+  place = null,
 }: {
   subAccountId: string;
   pageId: string;
@@ -112,6 +116,10 @@ export function PageBuilder({
   bookDelay?: { funnelId: string; funnelName: string; minutes: number } | null;
   /** The classic (section) editor for this page. */
   classicHref: string;
+  /** The website's draft menu and footer when this page is in a website, drawn read-only around the page. */
+  siteChrome?: ResolvedSiteChrome | null;
+  /** The page's website or funnel (pagePlace): the breadcrumb, the page switcher and the Pages panel start there. */
+  place?: PagePlace;
 }) {
   const router = useRouter();
   const [content, setContent] = useState<Tree>(initial);
@@ -656,27 +664,51 @@ export function PageBuilder({
   const saveFirst = async () => save === "saved" || (await flush());
   const popups = pagePopups(content);
   const blockList = content.sections.map((s) => ({ id: s.id, type: s.type }));
+  const placeHref = place ? `/s/${subAccountId}/${place.kind === "funnel" ? "funnels" : "websites"}/${place.id}` : `/s/${subAccountId}/pages`;
 
   return (
     <PageEmbedsProvider subAccountId={subAccountId} pageId={pageId} saveFirst={saveFirst} popups={popups} sections={blockList}>
     <div className="fixed inset-0 z-40 flex flex-col bg-canvas text-ink" data-page-builder>
       {/* Top bar */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-2">
-        <Link href={`/s/${subAccountId}/pages`} className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-surface-muted hover:text-ink" aria-label="Back to pages">
+        <Link href={placeHref} className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-surface-muted hover:text-ink" aria-label={place ? `Back to ${place.name}` : "Back to pages"}>
           <ArrowLeft className="size-4" />
         </Link>
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
-          <Link href={`/s/${subAccountId}/pages`} className="hidden text-muted hover:text-ink sm:inline">Pages</Link>
-          <span className="hidden text-muted sm:inline">/</span>
+          {place ? (
+            <>
+              <Link href={`/s/${subAccountId}/${place.kind === "funnel" ? "funnels" : "websites"}`} className="hidden text-muted hover:text-ink lg:inline">{place.kind === "funnel" ? "Funnels" : "Websites"}</Link>
+              <span className="hidden text-muted lg:inline">›</span>
+              <Link href={placeHref} className="hidden max-w-40 truncate text-muted hover:text-ink sm:inline">{place.name}</Link>
+              <span className="hidden text-muted sm:inline">›</span>
+            </>
+          ) : (
+            <>
+              <Link href={`/s/${subAccountId}/pages`} className="hidden text-muted hover:text-ink sm:inline">Pages</Link>
+              <span className="hidden text-muted sm:inline">/</span>
+            </>
+          )}
           <DropdownMenu
             trigger={
-              <button type="button" onPointerDown={loadPages} className="inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 font-medium hover:bg-surface-muted" aria-label="Switch page">
-                <span className="truncate">{title}</span>
+              <button type="button" onPointerDown={place ? undefined : loadPages} className="inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 font-medium hover:bg-surface-muted" aria-label={place?.kind === "funnel" ? "Switch step" : "Switch page"}>
+                <span className="truncate">{place?.kind === "funnel" ? place.step : title}</span>
                 <ChevronDown className="size-3.5 shrink-0 text-muted" />
               </button>
             }
           >
-            {pages === null ? (
+            {place ? (
+              <>
+                {place.pages.map((p) => (
+                  <DropdownItem key={p.id} asChild>
+                    <Link href={`/s/${subAccountId}/pages/${p.id}`}>{p.id === pageId ? <Check /> : <span className="size-4" />} {p.title}</Link>
+                  </DropdownItem>
+                ))}
+                <DropdownSeparator />
+                <DropdownItem asChild>
+                  <Link href={`/s/${subAccountId}/pages`}><span className="size-4" /> All pages</Link>
+                </DropdownItem>
+              </>
+            ) : pages === null ? (
               <p className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted"><Loader2 className="size-4 animate-spin" /> Loading…</p>
             ) : (
               pages.map((p) => (
@@ -809,7 +841,7 @@ export function PageBuilder({
                 onRename={(id, name) => change((r) => renameNode(r, id, name), null)}
               />
             ) : rail === "pages" ? (
-              <PagesPanel subAccountId={subAccountId} pageId={pageId} pages={pages} />
+              <PagesPanel subAccountId={subAccountId} pageId={pageId} pages={pages} place={place} />
             ) : rail === "saved" ? (
               <SavedPanel
                 items={savedItems}
@@ -875,7 +907,9 @@ export function PageBuilder({
             onFrameKey={onKey}
           >
             <EditContext.Provider value={editApi}>
-              <PageRenderer content={content} businessName={businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} tree={{ editor: {} }} treeStyle={css} />
+              {siteChrome ? <SiteChromeFrame part="header" chrome={siteChrome} editHref={`/s/${subAccountId}/websites/${siteChrome.websiteId}`} /> : null}
+              <PageRenderer content={content} businessName={businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} tree={{ editor: {} }} treeStyle={css} plainFooter={!siteChrome} />
+              {siteChrome ? <SiteChromeFrame part="footer" chrome={siteChrome} editHref={`/s/${subAccountId}/websites/${siteChrome.websiteId}`} /> : null}
             </EditContext.Provider>
           </Canvas>
         </main>

@@ -140,7 +140,7 @@ export function ModQueue({ sub, queue, color }: { sub: string; queue: ModeratorQ
             ) : null}
             {buttons(
               () => run(() => modDecidePostAction(sub, q.id, true), "Approved. It's in the feed now."),
-              () => confirm("Decline this post? It's deleted, and the member can post again.") && run(() => modDecidePostAction(sub, q.id, false), "Declined."),
+              () => confirm("Decline this post? It's deleted, and they can post again.") && run(() => modDecidePostAction(sub, q.id, false), "Declined."),
               `${q.author.name}'s post`,
             )}
           </article>

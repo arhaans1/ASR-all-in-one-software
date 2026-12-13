@@ -23,7 +23,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge, Button, cn, Select } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
@@ -37,6 +37,52 @@ type ToolStatus = { running?: boolean; ok?: boolean; summary?: string; meta?: Re
 type Selection = { pageId: string; pageTitle?: string; label?: string; path?: string; html?: string };
 type Device = "desktop" | "tablet" | "mobile";
 type AiKey = { provider: string; label: string; model: string };
+
+/**
+ * The preview without a blank flash: a new version (a tool changed the page, another step was picked, or Reload) loads
+ * hidden over the one on screen and replaces it once loaded, its scroll position already restored by the bridge script,
+ * so the change appears in place. `frameRef` is the newest frame, whose bridge messages the builder listens to.
+ */
+function PreviewFrame(props: { frameKey: string; src: string; label: string; sandboxed: boolean; width: string; selecting: boolean; frameRef: RefObject<HTMLIFrameElement | null> }) {
+  const { frameKey, src, label, sandboxed, width, selecting, frameRef } = props;
+  // In order: the frame on screen first, then the one loading (a newer change drops one still loading).
+  const [layers, setLayers] = useState<{ key: string; src: string; label: string; sandboxed: boolean }[]>(() => [{ key: frameKey, src, label, sandboxed }]);
+  useEffect(() => {
+    setLayers((l) => (l.at(-1)?.key === frameKey ? l : [l[0]!, { key: frameKey, src, label, sandboxed }]));
+    // The frame's address is fixed when it starts loading: only a new key loads it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frameKey]);
+  const loaded = (key: string) => setLayers((l) => (l.length > 1 && l.at(-1)!.key === key ? [l.at(-1)!] : l));
+  return (
+    <div className="relative h-full max-w-full" style={{ width }}>
+      {layers.map((layer, i) => {
+        const pending = i > 0;
+        return (
+          <iframe
+            key={layer.key}
+            ref={i === layers.length - 1 ? frameRef : undefined}
+            src={layer.src}
+            title={pending ? `Loading: ${layer.label}` : `Preview: ${layer.label}`}
+            aria-hidden={pending || undefined}
+            tabIndex={pending ? -1 : undefined}
+            onLoad={() => loaded(layer.key)}
+            {...(layer.sandboxed ? { sandbox: SITE_IFRAME_SANDBOX } : {})}
+            className={cn("absolute inset-0 h-full w-full rounded-xl border border-line bg-white shadow-sm", pending && "pointer-events-none opacity-0", selecting && !pending && "ring-2 ring-brand")}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+/** Whether a build that stopped can go on without a new message: the person's last message was saved (the thread
+ * doesn't end with the assistant's finished answer). */
+function canResume(messages: Message[]) {
+  const last = messages.at(-1);
+  if (!last) return false;
+  if (last.role !== "assistant") return true;
+  return ((last.content as { toolCalls?: unknown[] }).toolCalls ?? []).length > 0;
+}
 
 const DEVICE_WIDTH: Record<Device, string> = { desktop: "100%", tablet: "768px", mobile: "390px" };
 
@@ -69,6 +115,8 @@ export function Builder({
   const [tools, setTools] = useState<Record<string, ToolStatus>>(() => toolStatuses(initial.messages));
   const [busy, setBusy] = useState(false);
   const [statusLine, setStatusLine] = useState<string | null>(initial.session.lastError);
+  // After an error or Stop, the build can pick up where it stopped when the person's message was saved.
+  const [retry, setRetry] = useState(() => Boolean(initial.session.lastError) && !initial.session.running && canResume(initial.messages));
   const [text, setText] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [docs, setDocs] = useState<{ name: string; text: string }[]>([]);
@@ -138,6 +186,7 @@ export function Builder({
       if (busy && !input.continue) return;
       const docText = docs.map((d) => `\n\n[Attached document "${d.name}"]\n${d.text}`).join("");
       const body = input.continue ? { continue: true } : { text: (input.text ?? "") + docText, images, selection };
+      const sent = { text: input.text ?? "", images, docs, selection };
       if (!input.continue) {
         const turn = (messages.at(-1)?.turn ?? 0) + 1;
         setMessages((m) => [...m, { id: `local-${Date.now()}`, turn, role: "user", content: { text: input.text ?? "", images: images.map((url) => ({ url })), selection: selection ? { pageId: selection.pageId, label: selection.label } : null }, createdAt: new Date().toISOString() }]);
@@ -149,6 +198,8 @@ export function Builder({
       }
       setBusy(true);
       setStatusLine(null);
+      setRetry(false);
+      let failed = false;
       const controller = new AbortController();
       abortRef.current = controller;
       let stop: string | null = null;
@@ -195,6 +246,7 @@ export function Builder({
             else if (ev.type === "version") void refresh();
             else if (ev.type === "done") stop = String(ev.stop ?? "done");
             else if (ev.type === "error") {
+              failed = true;
               setStatusLine(String(ev.message ?? "Something went wrong."));
               toast.error(String(ev.message ?? "Something went wrong."));
             }
@@ -202,7 +254,9 @@ export function Builder({
         }
         await pending;
       } catch (error) {
-        if ((error as Error).name !== "AbortError") {
+        failed = true;
+        if ((error as Error).name === "AbortError") setStatusLine("Stopped.");
+        else {
           setStatusLine((error as Error).message);
           toast.error((error as Error).message);
         }
@@ -212,6 +266,18 @@ export function Builder({
         abortRef.current = null;
         const next = await refresh();
         if (next) setMessages(next.messages), setTools(toolStatuses(next.messages));
+        if (failed && next) {
+          // Saved: "Try again" goes on from there. Not saved (refused before it started): the message goes back into the
+          // composer, so nothing typed is lost.
+          const resumable = canResume(next.messages);
+          setRetry(resumable);
+          if (!resumable && !input.continue) {
+            setText((t) => t || sent.text);
+            setImages((i) => (i.length ? i : sent.images));
+            setDocs((d) => (d.length ? d : sent.docs));
+            setSelection((s) => s ?? sent.selection);
+          }
+        }
       }
       // A turn that ran out of time goes on by itself (a few times at most).
       if (stop === "time" && continues.current < 6) {
@@ -350,9 +416,9 @@ export function Builder({
             {statusLine ? (
               <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 px-3 py-2 text-xs text-ink">
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {statusLine}
-                {!busy && /Paused/.test(statusLine) ? (
-                  <button type="button" className="ml-auto font-medium underline" onClick={() => void send({ continue: true })}>
-                    Continue
+                {!busy && (retry || /Paused/.test(statusLine)) ? (
+                  <button type="button" className="ml-auto shrink-0 font-medium underline" onClick={() => void send({ continue: true })}>
+                    {retry && statusLine !== "Stopped." ? "Try again" : "Continue"}
                   </button>
                 ) : null}
               </p>
@@ -490,14 +556,14 @@ export function Builder({
           </div>
           <div className="flex min-h-0 flex-1 justify-center overflow-auto p-3">
             {src ? (
-              <iframe
-                key={`${view!.key}-${reload}`}
-                ref={frameRef}
+              <PreviewFrame
+                frameKey={`${view!.key}-${reload}`}
                 src={src}
-                title={`Preview: ${view!.label}`}
-                {...(view!.kind === "html" ? { sandbox: SITE_IFRAME_SANDBOX } : {})}
-                style={{ width: DEVICE_WIDTH[device] }}
-                className={cn("h-full max-w-full rounded-xl border border-line bg-white shadow-sm", selecting && "ring-2 ring-brand")}
+                label={view!.label}
+                sandboxed={view!.kind === "html"}
+                width={DEVICE_WIDTH[device]}
+                selecting={selecting}
+                frameRef={frameRef}
               />
             ) : view?.kind === "link" && view.editorUrl ? (
               <p className="self-center text-sm text-muted">

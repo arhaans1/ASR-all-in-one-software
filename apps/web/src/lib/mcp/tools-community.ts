@@ -11,6 +11,8 @@ import {
   addMemberByEmail,
   addTeamComment,
   approveJoinRequest,
+  joinRequestTarget,
+  aboutStats,
   approvePendingPost,
   createTeamPost,
   removeCommunityImage,
@@ -51,6 +53,8 @@ import {
   UserFacingError,
   listCommunityRoles,
   setCommunityRole,
+  makeCoursePrivate,
+  listCourseGroups,
   addContactsToGroup,
   announcePost,
   giveCourseToContacts,
@@ -58,6 +62,12 @@ import {
   postScheduledNow,
   removePostImage,
   rescheduleTeamPost,
+  listInvites,
+  createInvite,
+  updateInvite,
+  deleteInvite,
+  inviteUrl,
+  type CommunityInvite,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
@@ -389,15 +399,22 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "decide_join_request",
-    "Approve a request to join a group (they become a member) or decline it. Admins and moderators.",
+    "Approve a request to join a group or the main community (they become a member) or decline it. Admins and moderators. Approving a request from the portal's About page (the main community) also emails them a sign-in link (invite.status).",
     { ...subArg, request_id: z.uuid(), decision: z.enum(["approve", "decline"]) },
     async ({ sub_account_id, request_id, decision }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
-      await ctx.as(async (tx) => {
+      const target = await ctx.as(async (tx) => {
+        const t = await joinRequestTarget(tx, sub, request_id);
         if (decision === "approve") await approveJoinRequest(tx, sub, request_id);
         else await declineJoinRequest(tx, sub, request_id);
+        return t;
       });
+      // A request from the portal's About page (the main community): approving emails them a sign-in link.
+      if (decision === "approve" && target?.kind === "general" && target.email) {
+        const invite = await emailPortalLink(ctx.as, sub, target.email, { communityId: target.communityId }, { invite: true, origin: ctx.origin });
+        return { ok: true, decision, invite };
+      }
       return { ok: true, decision };
     },
   );
@@ -569,7 +586,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_community_settings",
-    "Change a community's member settings (admins); pass only what changes. post_approval: members' new posts wait for an admin or moderator (list_community_waiting, decide_community_post). join_mode (groups without a course only): closed (added by the team or a product), open (join with one click in the portal) or request (they answer up to 3 join_questions; approve with decide_join_request). member_chat (main community only): members can message each other one to one.",
+    "Change a community's member settings (admins); pass only what changes. post_approval: members' new posts wait for an admin or moderator (list_community_waiting, decide_community_post). join_mode (groups without a course, and the main community): closed (added by the team or a product), open (a group: join with one click in the portal; the main community: anyone joins from the portal's About page with name and email and gets a sign-in link, see set_portal_branding about_page) or request (they answer up to 3 join_questions; approve with decide_join_request). member_chat (main community only): members can message each other one to one.",
     {
       ...subArg,
       community_id: z.uuid(),
@@ -596,9 +613,86 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
+  // ── Invite links (docs/COURSES.md "Invite links") ──
+  const inviteOut = (i: CommunityInvite, portal: string) => ({
+    id: i.id,
+    label: i.label,
+    url: inviteUrl(portal, i.token),
+    state: i.state,
+    uses: i.uses,
+    maxUses: i.maxUses,
+    expiresAt: i.expiresAt?.toISOString() ?? null,
+    createdAt: i.createdAt.toISOString(),
+  });
+
+  tool(
+    "list_invite_links",
+    "The invite links of the main community or a group without a course (docs/COURSES.md \"Invite links\"): name, link, state (ok, off, expired, used_up), joins so far, most joins and the last moment it works. Anyone with a working link joins, even when joining is closed or by request; removed and blocked people can't.",
+    { ...subArg, community_id: z.uuid() },
+    async ({ sub_account_id, community_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        await community(tx, sub, community_id);
+        const portal = await portalUrl(tx, sub, ctx.origin);
+        return { links: (await listInvites(tx, sub, community_id)).map((i) => inviteOut(i, portal)) };
+      });
+    },
+  );
+
+  tool(
+    "create_invite_link",
+    "Make an invite link to the main community or a group without a course (admins). Share the returned url: new people enter their name and email and get a sign-in link by email; members join with one click. Optional label (only the team sees it), expires_on (YYYY-MM-DD, the last day it works in the account's time zone) and max_uses (1-100,000).",
+    { ...subArg, community_id: z.uuid(), label: z.string().max(80).optional(), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), max_uses: z.number().int().min(1).max(100000).optional() },
+    async ({ sub_account_id, community_id, label, expires_on, max_uses }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        await community(tx, sub, community_id);
+        const i = await createInvite(tx, sub, community_id, { label, expiresOn: expires_on, maxUses: max_uses });
+        return inviteOut(i, await portalUrl(tx, sub, ctx.origin));
+      });
+    },
+  );
+
+  tool(
+    "update_invite_link",
+    "Change an invite link (admins); pass only what changes. label (\"\" clears it), expires_on (YYYY-MM-DD, \"\" for no end), max_uses (null for no limit), off (true stops the link working until turned on again; people who joined stay).",
+    {
+      ...subArg,
+      invite_id: z.uuid(),
+      label: z.string().max(80).optional(),
+      expires_on: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal("")]).optional(),
+      max_uses: z.number().int().min(1).max(100000).nullable().optional(),
+      off: z.boolean().optional(),
+    },
+    async ({ sub_account_id, invite_id, label, expires_on, max_uses, off }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const changes: Parameters<typeof updateInvite>[3] = {};
+      if (label !== undefined) changes.label = label;
+      if (expires_on !== undefined) changes.expiresOn = expires_on;
+      if (max_uses !== undefined) changes.maxUses = max_uses ?? "";
+      if (off !== undefined) changes.off = off;
+      await ctx.as((tx) => updateInvite(tx, sub, invite_id, changes));
+      return { ok: true, invite_id };
+    },
+  );
+
+  tool(
+    "delete_invite_link",
+    "Delete an invite link (admins): it stops working for good. People who joined by it stay members. To pause a link instead, use update_invite_link with off.",
+    { ...subArg, invite_id: z.uuid() },
+    async ({ sub_account_id, invite_id }) => {
+      const a = await account(sub_account_id);
+      await ctx.as((tx) => deleteInvite(tx, a.scope.subAccountId, invite_id));
+      return { ok: true, invite_id };
+    },
+  );
+
   tool(
     "list_group_courses",
-    "The courses a group gives its members (docs/COURSES.md \"Courses in a group\"): mode included (everyone in the group gets it), level (unlocks at that community level) or paid (shown in the group with its price).",
+    "The courses a group gives its members (docs/COURSES.md \"Courses in a group\"): mode included (everyone in the group gets it straight away), after_days (that many days after joining the group), on_date (from opens_on), level (unlocks at that community level) or paid (shown in the group with its price).",
     { ...subArg, community_id: z.uuid() },
     async ({ sub_account_id, community_id }) => {
       const a = await account(sub_account_id);
@@ -606,23 +700,44 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const c = await getCommunity(tx, sub, community_id);
         if (!c || c.kind !== "group") throw new UserFacingError("No group with that id in this client account (list_communities shows them).");
-        return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, status: g.courseStatus, mode: g.mode, level: g.level })) };
+        return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, status: g.courseStatus, mode: g.rule, level: g.level, afterDays: g.afterDays, opensOn: g.opensOn })) };
       });
     },
   );
 
   tool(
     "set_group_course",
-    "Set how a group gives a course (needs courses edit and community moderate). mode included: everyone in the group is enrolled while they're in it, and leaving removes only that access (not a purchase, another group or a bundle); level: unlocks when the member reaches level 2-9; paid: shows in the group with its price; null: the group stops giving it. Not the group's own course.",
-    { ...subArg, community_id: z.uuid(), course_id: z.uuid(), mode: z.enum(["included", "level", "paid"]).nullable(), level: z.number().int().min(2).max(9).optional() },
-    async ({ sub_account_id, community_id, course_id, mode, level }) => {
+    "Set how a group gives a course (needs courses edit and community moderate). mode included: everyone in the group is enrolled while they're in it, and leaving removes only that access (not a purchase, another group or a bundle); level: unlocks when the member reaches level 2-9; paid: shows in the group with its price (Buy now); after_days: everyone in the group, after_days (1-365) days after they joined it; on_date: everyone in the group from opens_on (YYYY-MM-DD, midnight in the account's time zone); null: the group stops giving it. Not the group's own course.",
+    {
+      ...subArg,
+      community_id: z.uuid(),
+      course_id: z.uuid(),
+      mode: z.enum(["included", "after_days", "on_date", "level", "paid"]).nullable(),
+      level: z.number().int().min(2).max(9).optional(),
+      after_days: z.number().int().min(1).max(365).optional(),
+      opens_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    },
+    async ({ sub_account_id, community_id, course_id, mode, level, after_days, opens_on }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const c = await getCommunity(tx, sub, community_id);
         if (!c || c.kind !== "group") throw new UserFacingError("No group with that id in this client account (list_communities shows them).");
-        await setGroupCourse(tx, a.scope, { communityId: community_id, courseId: course_id, mode, level: level ?? null });
-        return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, mode: g.mode, level: g.level })) };
+        await setGroupCourse(tx, a.scope, { communityId: community_id, courseId: course_id, mode, level: level ?? null, afterDays: after_days ?? null, opensOn: opens_on ?? null });
+        return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, mode: g.rule, level: g.level, afterDays: g.afterDays, opensOn: g.opensOn })) };
+      });
+    },
+  );
+
+  tool(
+    "make_course_private",
+    "Make a course private (docs/COURSES.md \"Who gets a course\"): no group gives, shows or unlocks it any more and its community unlock level is turned off, so only people you add (or who buy through a link, a subscription or an automation) get it. People who got it only through a group lose it; everyone else keeps it. Needs courses edit and community moderate.",
+    { ...subArg, course_id: z.uuid() },
+    async ({ sub_account_id, course_id }) => {
+      const a = await account(sub_account_id);
+      return ctx.as(async (tx) => {
+        await makeCoursePrivate(tx, a.scope.subAccountId, course_id);
+        return { ok: true, groups: await listCourseGroups(tx, course_id) };
       });
     },
   );
@@ -693,13 +808,13 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_portal_branding",
-    "The member portal's branding (Courses & Community → Branding): portal name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, what members and the team are called, and the welcome message. Empty fields fall back to the brand kit, then the agency.",
+    "The member portal's branding (Courses & Community → Branding): portal name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, what members and the team are called, the welcome message, the About page for signed-out visitors (aboutPage, aboutText; aboutStats: its visits, joins and join requests in the last 30 days) and onboarding (welcomePopup, welcomeTitle, welcomeText, guidelines with guidelinesUpdatedAt, checklist). Empty fields fall back to the brand kit, then the agency.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await portalAccount(sub_account_id);
       const sub = a.scope.subAccountId;
-      const [settings, portalAddress, link] = await ctx.as(async (tx) => [await getPortalSettings(tx, sub), await portalSlug(tx, sub), await portalUrl(tx, sub, ctx.origin)] as const);
-      return { settings, portalAddress, portalUrl: link, adminUrl: `${ctx.origin}/s/${sub}/learning/branding` };
+      const [settings, portalAddress, link, aboutStatsNow] = await ctx.as(async (tx) => [await getPortalSettings(tx, sub), await portalSlug(tx, sub), await portalUrl(tx, sub, ctx.origin), await aboutStats(tx, sub)] as const);
+      return { settings, aboutStats: aboutStatsNow, portalAddress, portalUrl: link, adminUrl: `${ctx.origin}/s/${sub}/learning/branding` };
     },
   );
 
@@ -749,6 +864,13 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       member_alias: text(40),
       team_alias: text(40),
       welcome_message: text(2000),
+      about_page: z.boolean().optional().describe("Signed-out visitors to the portal see the About page (what's inside, member count, joining the main community by its join_mode) instead of only a sign-in form"),
+      about_text: text(4000).describe("The About page's text (plain), under the business name and tagline"),
+      welcome_popup: z.boolean().optional().describe("Onboarding: each member sees a welcome pop-up once when they open the portal"),
+      welcome_title: text(120).describe("The welcome pop-up's title; {first_name} becomes the member's first name"),
+      welcome_text: text(2000).describe("The welcome pop-up's text (empty: the welcome_message); {first_name} becomes the member's first name"),
+      guidelines: text(4000).describe("Community guidelines every member accepts once before carrying on; changing the text asks everyone to accept again"),
+      checklist: z.boolean().optional().describe("A first-week checklist on the portal's Community tab (accept the guidelines, finish your profile, introduce yourself, start your first course, join a live call)"),
     },
     async (args) => {
       const a = await portalAccount(args.sub_account_id, "Only account admins can change the portal's branding.");
@@ -770,6 +892,13 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
           memberAlias: args.member_alias,
           teamAlias: args.team_alias,
           welcomeMessage: args.welcome_message,
+          aboutPage: args.about_page,
+          aboutText: args.about_text,
+          welcomePopup: args.welcome_popup,
+          welcomeTitle: args.welcome_title,
+          welcomeText: args.welcome_text,
+          guidelines: args.guidelines,
+          checklist: args.checklist,
         }),
       );
       return { settings };

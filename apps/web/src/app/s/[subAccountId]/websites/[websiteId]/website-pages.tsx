@@ -20,8 +20,10 @@ import {
   setPageFolderAction,
   setPageInMenuAction,
   updateWebsiteAction,
+  websitePagesBulkAction,
+  deletePagesAction,
 } from "../actions";
-import { useRun } from "./website-forms";
+import { deletedPagesText, useRun } from "./website-forms";
 
 export type SitePage = {
   id: string;
@@ -89,6 +91,8 @@ export function WebsitePages({
   const [settingsFor, setSettingsFor] = useState<SitePage | null>(null);
   const [deleteFor, setDeleteFor] = useState<SitePage | null>(null);
   const [adding, setAdding] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkDelete, setBulkDelete] = useState(false);
   const [folderDialog, setFolderDialog] = useState<{ mode: "new" } | { mode: "rename"; folder: FolderRow } | null>(null);
   const { busy, run } = useRun();
 
@@ -100,6 +104,13 @@ export function WebsitePages({
       .sort((a, b) => Number(b.isHome) - Number(a.isHome) || a.title.localeCompare(b.title, "en", { numeric: true }));
   }, [pages, view, search]);
   const currentFolder = view.startsWith("folder:") ? view.slice(7) : null;
+  // Ticked pages that are still on the list (a filter or search hides the rest from the bulk actions).
+  const ticked = shown.filter((p) => picked.has(p.id));
+  const allTicked = shown.length > 0 && ticked.length === shown.length;
+  const tick = (id: string) => setPicked((s) => (s.has(id) ? (s.delete(id), new Set(s)) : new Set(s).add(id)));
+  const bulk = (op: Parameters<typeof websitePagesBulkAction>[3], done: (n: number) => string) =>
+    run(() => websitePagesBulkAction(subAccountId, websiteId, ticked.map((p) => p.id), op), done, () => setPicked(new Set()));
+  const pl = (n: number) => `${n} page${n === 1 ? "" : "s"}`;
 
   const moveTo = (pageId: string, folderId: string | null) => run(() => setPageFolderAction(subAccountId, websiteId, pageId, folderId), `Moved to ${folderId ? folderName.get(folderId) : "the top level"}.`);
   const drop = (folderId: string | null, key: string) =>
@@ -228,6 +239,38 @@ export function WebsitePages({
           ) : null}
         </div>
 
+        {edit && ticked.length ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand/40 bg-brand-soft/40 px-3 py-2 text-sm" data-site-bulk-bar>
+            <span className="font-medium">{pl(ticked.length)} ticked</span>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => bulk({ kind: "publish" }, (n) => `${pl(n)} published.`)}>
+              <Rocket /> Publish
+            </Button>
+            <DropdownMenu
+              trigger={
+                <Button size="sm" variant="secondary" disabled={busy}>
+                  <Folder /> Move to folder
+                </Button>
+              }
+            >
+              <DropdownItem onSelect={() => bulk({ kind: "move", folderId: null }, (n) => `${pl(n)} moved to the top level.`)}>Top level</DropdownItem>
+              {folders.map((fo) => (
+                <DropdownItem key={fo.id} onSelect={() => bulk({ kind: "move", folderId: fo.id }, (n) => `${pl(n)} moved to ${fo.name}.`)}>
+                  {fo.name}
+                </DropdownItem>
+              ))}
+            </DropdownMenu>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => bulk({ kind: "remove" }, (n) => `${pl(n)} taken out of the website. The pages are kept.`)}>
+              <Unlink /> Remove from website
+            </Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setBulkDelete(true)}>
+              <Trash2 /> Delete…
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>
+              Clear
+            </Button>
+          </div>
+        ) : null}
+
         {shown.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line px-5 py-10 text-center text-sm text-muted">{pages.length === 0 ? "No pages yet. Add the first one: it becomes the home page." : search ? "No pages match." : "No pages here. Drag pages onto this folder."}</div>
         ) : (
@@ -235,6 +278,11 @@ export function WebsitePages({
             <table className="w-full text-sm" data-testid="website-pages">
               <thead className="border-b border-line bg-surface-muted/50 text-left text-xs text-muted">
                 <tr>
+                  {edit ? (
+                    <th className="w-8 py-2 pl-3">
+                      <input type="checkbox" checked={allTicked} onChange={() => setPicked(allTicked ? new Set() : new Set(shown.map((p) => p.id)))} aria-label="Select every page shown" className="size-4 accent-brand" />
+                    </th>
+                  ) : null}
                   <th className="px-3 py-2 font-medium">Page</th>
                   <th className="px-2 py-2 font-medium whitespace-nowrap">In menu</th>
                   <th className="px-2 py-2 font-medium">Status</th>
@@ -256,6 +304,11 @@ export function WebsitePages({
                     onDragEnd={() => (setDragId(null), setDropOn(null))}
                     className={cn("align-top hover:bg-surface-muted/40", dragId === p.id && "opacity-50")}
                   >
+                    {edit ? (
+                      <td className="py-2.5 pl-3">
+                        <input type="checkbox" checked={picked.has(p.id)} onChange={() => tick(p.id)} aria-label={`Select ${p.title}`} className="size-4 accent-brand" />
+                      </td>
+                    ) : null}
                     <td className="w-full max-w-0 px-3 py-2">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <Link href={`/s/${subAccountId}/pages/${p.id}`} className="truncate font-medium text-ink hover:underline" draggable={false}>
@@ -316,6 +369,26 @@ export function WebsitePages({
       <Sheet open={!!settingsFor} onOpenChange={(o) => !o && setSettingsFor(null)} title={settingsFor ? `Quick settings: ${settingsFor.title}` : "Quick settings"} description="Saved at once. Search and share details and code go live when the page is published.">
         {settingsFor ? <PageSettingsForm key={settingsFor.id} subAccountId={subAccountId} websiteId={websiteId} page={settingsFor} canCode={canCode} onSaved={() => setSettingsFor(null)} /> : null}
       </Sheet>
+
+      <Dialog
+        open={bulkDelete}
+        onOpenChange={setBulkDelete}
+        title={`Delete ${pl(ticked.length)}?`}
+        description="They're deleted for good and their addresses stop working. Pages that are a funnel step are kept: remove them from the funnel first. To keep pages and only take them out of this website, use Remove from website instead."
+      >
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={() => setBulkDelete(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={() => run(() => deletePagesAction(subAccountId, ticked.map((p) => p.id), websiteId), deletedPagesText, () => (setBulkDelete(false), setPicked(new Set())))}
+          >
+            Delete pages
+          </Button>
+        </div>
+      </Dialog>
 
       <Dialog open={!!deleteFor} onOpenChange={(o) => !o && setDeleteFor(null)} title={`Delete "${deleteFor?.title ?? ""}"?`} description="The page is deleted for good and its address stops working. To keep the page and only take it out of this website, use Remove from website instead.">
         <div className="flex flex-wrap justify-end gap-2">

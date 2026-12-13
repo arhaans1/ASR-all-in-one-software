@@ -44,17 +44,38 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   expect(names.filter((n) => /^(delete|send)_/.test(n))).toEqual([]);
   expect(tools.find((t) => t.name === "create_website_page")!.parameters.properties).not.toHaveProperty("sub_account_id");
 
-  // A re-prompt changes only the headline (edit_page_html); the form is the same one.
+  // Select: click the headline in the preview; it goes with the next message, which changes only it (edit_page_html);
+  // the form is the same one.
+  await chat.getByRole("button", { name: "Select" }).click();
+  await preview.getByRole("heading", { name: "Morning yoga in Bandra" }).click();
+  await expect(chat.getByText('h1 "Morning yoga in Bandra"')).toBeVisible();
   await chat.getByLabel("Message").fill("Change the headline to say evening instead.");
   await chat.getByRole("button", { name: "Send" }).click();
   await expect(chat.getByText("Done. Have a look at the preview.")).toHaveCount(2, { timeout: 60_000 });
   await expect(preview.getByRole("heading", { name: "Evening yoga in Bandra" })).toBeVisible({ timeout: 30_000 });
+  // The new version loaded hidden over the old one and replaced it (no blank reload): one preview frame is left.
+  await expect(page.locator('iframe[title^="Loading"]')).toHaveCount(0);
+  await expect(page.locator('iframe[title^="Preview"]')).toHaveCount(1);
   const html = async () => (await db<{ content: { html: string } }[]>`select content from pages where id = ${built!.id}`)[0]!.content.html;
   const edited = await html();
   expect(edited).toContain("Evening yoga in Bandra");
   expect(edited).toContain(`data-asr-form="${forms[0]!.id}"`);
   expect((await db`select id from forms where sub_account_id = ${subAccountId}`).length).toBe(1);
   await expect.poll(async () => (await db<{ version: number }[]>`select version from ai_build_sessions where id = ${sessionId}`)[0]!.version).toBe(2);
+  // The AI got the selected element with the message.
+  const asked = (await sentTo("openai")).filter((r) => r.path === "/v1/chat/completions").map((r) => r.body.messages as { role: string; content: unknown }[]);
+  const lastAsk = asked.at(-1)!.filter((m) => m.role === "user").at(-1)!;
+  expect(String(lastAsk.content)).toContain("[The person selected one element in the preview");
+  expect(String(lastAsk.content)).toContain("<h1>Morning yoga in Bandra</h1>");
+  await expect(chat.getByText('h1 "Morning yoga in Bandra"')).toHaveCount(1);
+
+  // Compare with previous: the page before and after the message, side by side.
+  await chat.getByRole("button", { name: "Compare with previous" }).last().click();
+  const compare = page.getByRole("dialog", { name: "Sunrise Yoga: v1 → v2" });
+  await expect(compare.frameLocator('iframe[title="before"]').getByRole("heading", { name: "Morning yoga in Bandra" })).toBeVisible();
+  await expect(compare.frameLocator('iframe[title="after"]').getByRole("heading", { name: "Evening yoga in Bandra" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(compare).toBeHidden();
 
   // Each request was counted against the plan, with the account's own provider.
   const usage = await db<{ meter: string; metadata: Record<string, string> }[]>`select meter, metadata from usage_events where sub_account_id = ${subAccountId} and meter = 'ai_requests'`;

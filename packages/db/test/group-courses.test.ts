@@ -184,3 +184,76 @@ describe("community_course_access", () => {
     expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select app.grant_group_course(${courseA}, ${student})`)))).toBe("42501");
   });
 });
+
+describe("scheduled group courses (0996/0997, docs/COURSES.md \"Who gets a course\")", () => {
+  const tick = () => withService(t.admin, async (tx) => (await tx.execute<{ n: number }>(sql`select app.run_group_course_schedule() as n`))[0]!.n);
+  const schedule = (communityId: string, courseId: string, set: { after_days?: number | null; opens_on?: string | null }) =>
+    as(u.owner, (tx) => tx.execute(sql`insert into community_course_access (agency_id, sub_account_id, community_id, course_id, mode, after_days, opens_on)
+      values (${agencyId}, ${subId}, ${communityId}, ${courseId}, 'included', ${set.after_days ?? null}, ${set.opens_on ?? null}::date)
+      on conflict (community_id, course_id) do update set mode = 'included', after_days = excluded.after_days, opens_on = excluded.opens_on`));
+  const joinedDaysAgo = (communityId: string, contactId: string, days: number) =>
+    t.admin.execute(sql`update community_members set joined_at = now() - make_interval(days => ${days}) where community_id = ${communityId} and contact_id = ${contactId}`);
+
+  it("days after joining: nothing at first, the tick gives it once the days have passed", async () => {
+    const g = await newGroup("Drip group");
+    const c = (await one<{ id: string }>(sql`insert into courses (agency_id, sub_account_id, title, status) values (${agencyId}, ${subId}, 'Later', 'published') returning id`))!.id;
+    const early = await newContact("early@example.com");
+    const fresh = await newContact("fresh@example.com");
+    await join(g, early);
+    await joinedDaysAgo(g, early, 10);
+    // Setting the rule gives it at once to members already past it.
+    await schedule(g, c, { after_days: 7 });
+    expect(await enrolment(early, c)).toEqual({ status: "active", source: "group" });
+    // A new member waits.
+    await join(g, fresh);
+    expect(await enrolment(fresh, c)).toBeUndefined();
+    expect(await tick()).toBe(0);
+    // The portal shows when it opens.
+    const [list] = await q<{ r: { opens_at: string | null; has_access: boolean }[] }>(sql`select app.student_group_courses(${subId}, ${fresh}, ${g}) as r`);
+    expect(list!.r[0]!.has_access).toBe(false);
+    expect(new Date(list!.r[0]!.opens_at!).getTime()).toBeGreaterThan(Date.now() + 6.9 * 86_400_000);
+    // Seven days on, the tick gives it, once.
+    await joinedDaysAgo(g, fresh, 7);
+    expect(await tick()).toBe(1);
+    expect(await enrolment(fresh, c)).toEqual({ status: "active", source: "group" });
+    expect(await tick()).toBe(0);
+    // The team takes it away afterwards: the tick doesn't give it back.
+    await t.admin.execute(sql`update course_enrollments set status = 'revoked', updated_at = now() where contact_id = ${fresh} and course_id = ${c}`);
+    expect(await tick()).toBe(0);
+    // Leaving takes it; coming back (joined long ago) gives it straight back.
+    await leave(g, early);
+    expect(await enrolment(early, c)).toMatchObject({ status: "revoked" });
+    await join(g, early);
+    expect(await enrolment(early, c)).toMatchObject({ status: "active" });
+  });
+
+  it("on a date: everyone gets it from that date; another group counts only once it has opened", async () => {
+    const g1 = await newGroup("Cohort 1");
+    const g2 = await newGroup("Cohort 2");
+    const c = (await one<{ id: string }>(sql`insert into courses (agency_id, sub_account_id, title, status) values (${agencyId}, ${subId}, 'Launch', 'published') returning id`))!.id;
+    const s = await newContact("dated@example.com");
+    await join(g1, s);
+    await join(g2, s);
+    await schedule(g1, c, { opens_on: "2099-01-01" });
+    expect(await enrolment(s, c)).toBeUndefined();
+    await schedule(g2, c, {});
+    expect(await enrolment(s, c)).toEqual({ status: "active", source: "group" });
+    // Leaving the group that gave it: the other group hasn't opened yet, so it goes.
+    await leave(g2, s);
+    expect(await enrolment(s, c)).toMatchObject({ status: "revoked" });
+    // Once the date has come, the tick gives it.
+    await schedule(g1, c, { opens_on: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) });
+    expect(await enrolment(s, c)).toMatchObject({ status: "active" });
+  });
+
+  it("the rule is checked: only for everyone-in-the-group, days 1-365, not both", async () => {
+    const g = await newGroup("Checks");
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`insert into community_course_access (agency_id, sub_account_id, community_id, course_id, mode, level, after_days) values (${agencyId}, ${subId}, ${g}, ${courseA}, 'level', 3, 5)`)))).toBe("23514");
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`insert into community_course_access (agency_id, sub_account_id, community_id, course_id, mode, after_days) values (${agencyId}, ${subId}, ${g}, ${courseA}, 'included', 0)`)))).toBe("23514");
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`insert into community_course_access (agency_id, sub_account_id, community_id, course_id, mode, after_days, opens_on) values (${agencyId}, ${subId}, ${g}, ${courseA}, 'included', 5, '2030-01-01')`)))).toBe("23514");
+  });
+
+  it("only the jobs runner runs the schedule", async () => {
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select app.run_group_course_schedule()`)))).toBe("42501");
+  });
+});

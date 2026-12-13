@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalNodes, listGlobalSections, listSectionTemplates, productChoices, siteFormPath, visibleModules, watchPageBookDelay, type BrandKit, type GlobalSection } from "@asr/core";
+import { calendarChoices, canManage, formChoices, getAccountBrandKit, getDraftSiteChrome, getPage, pagePlace, listGlobalNodes, listGlobalSections, listSectionTemplates, productChoices, siteFormPath, visibleModules, watchPageBookDelay, type BrandKit, type GlobalSection } from "@asr/core";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
@@ -111,6 +111,12 @@ export default async function EditPage({ params, searchParams }: { params: Promi
 
   if (builder) {
     const initialTree = readContentV2(page.content);
+    // A page of a website: the site's draft menu and footer around the canvas (null otherwise).
+    // Where the page lives (its website or funnel) for the breadcrumb, page switcher and Pages panel.
+    const [siteChrome, place] = await Promise.all([
+      asUser((tx) => getDraftSiteChrome(tx, subAccountId, page.id, { base: `/p/${subAccountId}` })).catch(() => null),
+      asUser((tx) => pagePlace(tx, subAccountId, page.id)).catch(() => null),
+    ]);
     return (
       <PageBuilder
         key={page.updatedAt.toISOString()}
@@ -136,6 +142,8 @@ export default async function EditPage({ params, searchParams }: { params: Promi
         templates={choices.templates.map((t) => ({ id: t.id, name: t.name, label: t.label, node: t.node }))}
         globalNodes={choices.globalNodes.map((g) => ({ id: g.id, name: g.name, label: g.label, node: g.node, pageCount: g.pageCount }))}
         classicHref={`/s/${subAccountId}/pages/${page.id}?builder=classic`}
+        siteChrome={siteChrome}
+        place={place}
       />
     );
   }

@@ -1869,6 +1869,36 @@ describe("community", () => {
     expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from public.community_event_reminders`))).toEqual([]);
   });
 
+  it("module unlock notices: the team reads them; only the jobs runner finds and records them", async () => {
+    const { courses, courseModules, courseLessons, courseEnrollments } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Drip course", status: "published" }).returning());
+    expect(course!.unlockEmails).toBe(true);
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 2", position: 0, dripDays: 7 }).returning());
+    await as(ids.clientAdmin, (tx) => tx.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Week 2 lesson" }));
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Uma", email: "uma@example.com" }).returning());
+    const [enr] = await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: course!.id, contactId: stu!.id }).returning());
+    await t.admin.execute(sql`update public.course_enrollments set enrolled_at = now() - interval '7 days 1 hour' where id = ${enr!.id}`);
+    for (const q of [sql`select * from app.module_unlocks_due(10)`, sql`select app.module_unlock_mark(${enr!.id}, ${m!.id})`, sql`select app.student_save_notify_unlocks(${ids.subA1}, ${stu!.id}, false)`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    const due = await service((tx) => tx.execute<{ enrollment_id: string }>(sql`select * from app.module_unlocks_due(500)`));
+    expect(due.map((r) => r.enrollment_id)).toContain(enr!.id);
+    expect(await service((tx) => tx.execute(sql`select app.module_unlock_mark(${enr!.id}, ${m!.id}) as ok`))).toEqual([{ ok: true }]);
+    expect(await as(ids.clientAdmin, (tx) => tx.execute(sql`select module_id from public.module_unlock_notices where enrollment_id = ${enr!.id}`))).toEqual([{ module_id: m!.id }]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.module_unlock_notices (agency_id, sub_account_id, enrollment_id, module_id) values (${ids.agencyA}, ${ids.subA1}, ${enr!.id}, ${m!.id})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`delete from public.module_unlock_notices`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select * from public.module_unlock_notices`)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from public.module_unlock_notices`))).toEqual([]);
+    // Deleting the course removes its notices (audited).
+    await as(ids.clientAdmin, (tx) => tx.delete(courses).where(eq(courses.id, course!.id)));
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'module_unlock_notices' and action = 'delete'`);
+    expect(audit!.n).toBe(1);
+  });
+
   it("scheduled community posts: the team's own account only, posted as yourself, only the jobs runner posts them", async () => {
     const { communities, communityChannels, communityScheduledPosts, subAccountMembers } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
@@ -1978,8 +2008,8 @@ describe("community", () => {
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
     const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
     const [grp] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Ask circle", status: "published", joinMode: "request", joinQuestions: ["Why?"] }).returning());
-    // Only groups without a course, and never the main community, can be joined this way.
-    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Main-ish", kind: "general", joinMode: "open" })))).toBe("23514");
+    // Only groups without a course (and the main community, from the About page: 0989) can be joined this way.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Course-ish", courseId: crypto.randomUUID(), joinMode: "open" })))).toBe("23514");
     // A contact with portal access (a published course).
     const [who] = await as(ids.clientAdmin, (tx) => tx.insert(contacts).values({ ...base, firstName: "Asker" }).returning());
     const [co] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Join access", status: "published" }).returning());
@@ -7067,6 +7097,68 @@ describe("watch time and portal visits (lesson_watch_stats, portal_visits; docs/
     } finally {
       await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
       await t.admin.execute(sql`delete from contacts where id = ${contact!.id}`);
+    }
+  });
+});
+
+describe("the portal's About page (portal_about_stats; docs/COURSES.md \"About page\")", () => {
+  it("only the portal's server functions count and join; Courses or Community read; other agencies and visitors see nothing", async () => {
+    const { portalAboutStats } = await import("../src/schema");
+    const sam = subAccountMembers;
+    try {
+      // Nobody writes the counts as a user, and the server functions aren't for users or visitors.
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(portalAboutStats).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, day: "2026-12-01", visits: 1 })))).toBe("42501");
+      for (const call of [sql`select app.portal_about_count(${ids.subA1}::uuid, 'visit')`, sql`select app.portal_about(${ids.subA1}::uuid)`, sql`select app.portal_join(${ids.subA1}::uuid, 'A', 'B', 'about-rls@example.com', '{}')`]) {
+        expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(call)))).toBe("42501");
+        expect(await pgError(withAnon(t.admin, (tx) => tx.execute(call)))).toBe("42501");
+      }
+      await withService(t.admin, (tx) => tx.execute(sql`select app.portal_about_count(${ids.subA1}::uuid, 'visit')`));
+      expect((await as(ids.clientAdmin, (tx) => tx.select().from(portalAboutStats))).map((r) => r.visits)).toEqual([1]);
+      // With only Contacts: nothing; with Community: the counts, read only.
+      expect(await as(ids.clientUser, (tx) => tx.select().from(portalAboutStats))).toEqual([]);
+      await t.admin.update(sam).set({ modules: ["contacts", "community"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      expect(await as(ids.clientUser, (tx) => tx.select().from(portalAboutStats))).toHaveLength(1);
+      expect(await as(ids.clientUser, (tx) => tx.update(portalAboutStats).set({ visits: 99 }).returning()).catch(() => [])).toEqual([]);
+      expect(await as(ids.ownerB, (tx) => tx.select().from(portalAboutStats))).toEqual([]);
+      expect(await withAnon(t.admin, (tx) => tx.select().from(portalAboutStats)).catch(() => [])).toEqual([]);
+      // With the About page off, joining is closed and nobody is added.
+      const [r] = await withService(t.admin, (tx) => tx.execute<{ r: string }>(sql`select app.portal_join(${ids.subA1}::uuid, 'A', 'B', 'about-rls@example.com', '{}') as r`));
+      expect(r!.r).toBe("closed");
+    } finally {
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      await t.admin.delete(portalAboutStats).where(sql`sub_account_id = ${ids.subA1}`);
+    }
+  });
+});
+
+describe("invite links (community_invites; docs/COURSES.md \"Invite links\")", () => {
+  it("account managers make and change them; Community reads them; the token and uses are the database's; other agencies and visitors see nothing", async () => {
+    const { communityInvites } = await import("../src/schema");
+    const sam = subAccountMembers;
+    await t.admin.execute(sql`select app.ensure_general_community(${ids.subA1})`);
+    const [g] = await t.admin.execute<{ id: string }>(sql`select id from communities where sub_account_id = ${ids.subA1} and kind = 'general'`);
+    try {
+      const [link] = await as(ids.clientAdmin, (tx) => tx.insert(communityInvites).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, communityId: g!.id, token: "0".repeat(32), uses: 9 }).returning());
+      expect(link).toMatchObject({ uses: 0, createdBy: ids.clientAdmin });
+      expect(link!.token).not.toBe("0".repeat(32));
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityInvites).set({ uses: 0 }).where(eq(communityInvites.id, link!.id))))).toBe("42501");
+      // With only Contacts: nothing; with Community: read only.
+      expect(await as(ids.clientUser, (tx) => tx.select().from(communityInvites))).toEqual([]);
+      await t.admin.update(sam).set({ modules: ["contacts", "community"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      expect(await as(ids.clientUser, (tx) => tx.select().from(communityInvites))).toHaveLength(1);
+      expect(await as(ids.clientUser, (tx) => tx.update(communityInvites).set({ label: "x" }).returning())).toEqual([]);
+      expect(await as(ids.clientUser, (tx) => tx.delete(communityInvites).returning())).toEqual([]);
+      // Another agency and visitors: nothing, and no links into this account.
+      expect(await as(ids.ownerB, (tx) => tx.select().from(communityInvites))).toEqual([]);
+      expect(await pgError(as(ids.ownerB, (tx) => tx.insert(communityInvites).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, communityId: g!.id })))).toBe("42501");
+      expect(await withAnon(t.admin, (tx) => tx.select().from(communityInvites)).catch(() => [])).toEqual([]);
+      for (const call of [sql`select app.portal_invite(${ids.subA1}::uuid, ${link!.token})`, sql`select app.portal_invite_join(${ids.subA1}::uuid, ${link!.token}, 'A', 'B', 'invite-rls@example.com')`]) {
+        expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(call)))).toBe("42501");
+        expect(await pgError(withAnon(t.admin, (tx) => tx.execute(call)))).toBe("42501");
+      }
+    } finally {
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      await t.admin.execute(sql`delete from community_invites where sub_account_id = ${ids.subA1}`);
     }
   });
 });

@@ -19,6 +19,9 @@ import {
   moderatorDeleteComment,
   moderatorDeletePost,
   moderatorPin,
+  portalInvite,
+  portalInviteJoin,
+  portalJoin,
   processPlanChange,
   processSubscriptionCancel,
   saveStudentProfile,
@@ -34,12 +37,13 @@ import {
   studentCancelSubscription,
   studentCancelJoin,
   studentChangePlan,
+  studentInviteJoin,
   studentJoinGroup,
+  studentOnboardingDone,
   studentUnlockCourse,
   toggleLike,
   votePoll,
-  UserFacingError,
-} from "@asr/core";
+  UserFacingError, studentSaveNotifyUnlocks } from "@asr/core";
 import type { QuizResult } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { cookies, headers } from "next/headers";
@@ -67,6 +71,107 @@ export async function requestLinkAction(subAccountId: string, _: ActionState, fo
     console.error("student link failed", error);
   }
   return { ok: true, message: "If that email has access, a sign-in link is on its way. Check your inbox (and spam)." };
+}
+
+/**
+ * Joining the main community from the About page (docs/COURSES.md "About page"). Rate limited like the sign-in form;
+ * a hidden "website" field catches simple bots. "joined" and "member" both get a sign-in link and the same words, so
+ * the form never tells who already has access.
+ */
+export async function joinCommunityAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  if (String(form.get("website") ?? "")) return { ok: true, message: "Thanks! Check your inbox." };
+  const ip = ((await headers()).get("x-forwarded-for") ?? "").split(",")[0]!.trim() || "unknown";
+  const key = `join:${subAccountId}:${ip}`;
+  const hits = (recent.get(key) ?? []).filter((t) => Date.now() - t < 600_000);
+  if (hits.length >= 5) return { error: "Too many tries. Please try again in a few minutes." };
+  recent.set(key, [...hits, Date.now()]);
+  if (recent.size > 5000) recent.clear();
+  const email = String(form.get("email") ?? "");
+  try {
+    const outcome = await withService(getDatabase(), (tx) =>
+      portalJoin(tx, subAccountId, {
+        firstName: String(form.get("firstName") ?? ""),
+        lastName: String(form.get("lastName") ?? ""),
+        email,
+        answers: [0, 1, 2].map((i) => form.get(`answer${i}`)).filter((v): v is string => typeof v === "string"),
+      }),
+    );
+    if (outcome === "joined" || outcome === "member") {
+      const origin = await requestOrigin();
+      await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin)).catch((error) => console.error("join link failed", error));
+      return { ok: true, message: "You're in. We've emailed you a sign-in link: check your inbox (and spam)." };
+    }
+    if (outcome === "requested" || outcome === "pending") return { ok: true, message: "Thanks! Your request is with the team. Once they approve it, we'll email you a sign-in link." };
+    return { error: "Joining isn't open right now. If you already have access, sign in below." };
+  } catch (error) {
+    if (error instanceof UserFacingError) return { error: error.message };
+    console.error("portal join failed", error);
+    return { error: "Couldn't join just now. Please try again." };
+  }
+}
+
+/** Where an invite link's space lives in the portal: the community home, or the group's page. */
+function inviteSpacePath(invite: { kind: "general" | "group"; communityId: string }) {
+  return invite.kind === "general" ? "/" : `/groups/${invite.communityId}`;
+}
+
+/**
+ * A signed-out visitor joins by an invite link (docs/COURSES.md "Invite links"): rate limited, with the honeypot like
+ * the About page's form. "joined" and "member" both get a sign-in link that opens the space, and the same words.
+ */
+export async function inviteJoinAction(subAccountId: string, token: string, _: ActionState, form: FormData): Promise<ActionState> {
+  if (String(form.get("website") ?? "")) return { ok: true, message: "Thanks! Check your inbox." };
+  const ip = ((await headers()).get("x-forwarded-for") ?? "").split(",")[0]!.trim() || "unknown";
+  const key = `invite:${subAccountId}:${ip}`;
+  const hits = (recent.get(key) ?? []).filter((t) => Date.now() - t < 600_000);
+  if (hits.length >= 5) return { error: "Too many tries. Please try again in a few minutes." };
+  recent.set(key, [...hits, Date.now()]);
+  if (recent.size > 5000) recent.clear();
+  const email = String(form.get("email") ?? "");
+  try {
+    const { outcome, invite } = await withService(getDatabase(), async (tx) => ({
+      invite: await portalInvite(tx, subAccountId, token),
+      outcome: await portalInviteJoin(tx, subAccountId, token, {
+        firstName: String(form.get("firstName") ?? ""),
+        lastName: String(form.get("lastName") ?? ""),
+        email,
+      }),
+    }));
+    if ((outcome === "joined" || outcome === "member") && invite) {
+      const origin = await requestOrigin();
+      const next = inviteSpacePath(invite);
+      await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin, {}, { next: next === "/" ? null : next })).catch((error) => console.error("invite link email failed", error));
+      return { ok: true, message: "You're in. We've emailed you a sign-in link: check your inbox (and spam)." };
+    }
+    if (outcome === "closed") return { error: "We couldn't add you with this link. Please contact the business if you think that's wrong." };
+    return { error: "This invite link no longer works." };
+  } catch (error) {
+    if (error instanceof UserFacingError) return { error: error.message };
+    console.error("invite join failed", error);
+    return { error: "Couldn't join just now. Please try again." };
+  }
+}
+
+/** A signed-in member joins by an invite link, then lands in the space. */
+export async function memberInviteJoinAction(subAccountId: string, token: string, _: ActionState): Promise<ActionState> {
+  const contactId = await member(subAccountId);
+  let path: string;
+  try {
+    const result = await withService(getDatabase(), async (tx) => {
+      const invite = await portalInvite(tx, subAccountId, token);
+      const outcome = await studentInviteJoin(tx, subAccountId, contactId, token);
+      return { invite, outcome };
+    });
+    if (result.outcome === "closed") return { error: "You can't join this space with this link. Please contact the business if you think that's wrong." };
+    if (result.outcome === "invalid" || !result.invite) return { error: "This invite link no longer works." };
+    path = inviteSpacePath(result.invite);
+  } catch (error) {
+    console.error("member invite join failed", error);
+    return { error: "Couldn't join just now. Please try again." };
+  }
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+  const base = await portalBase(subAccountId);
+  redirect(path === "/" ? portalHome(base) : `${base}${path}`);
 }
 
 export async function setLessonDoneAction(subAccountId: string, courseId: string, lessonId: string, done: boolean): Promise<void> {
@@ -173,6 +278,18 @@ async function member(subAccountId: string) {
   return contactId;
 }
 
+/**
+ * The member closed the welcome pop-up, accepted the guidelines or hid the checklist (docs/COURSES.md "Onboarding"). In
+ * a team member's preview there's no student session: nothing is saved, and the pop-up just closes on their screen.
+ */
+export async function onboardingDoneAction(subAccountId: string, what: "welcome" | "guidelines" | "checklist"): Promise<void> {
+  if (!["welcome", "guidelines", "checklist"].includes(what)) return;
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) return;
+  await withService(getDatabase(), (tx) => studentOnboardingDone(tx, subAccountId, contactId, what));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+}
+
 export async function memberPostAction(subAccountId: string, communityId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   // An attached image: checked (images only, up to 5 MB), compressed and stored by the server, since
@@ -227,14 +344,15 @@ async function notifyReply(commentId: string) {
 export async function saveProfileAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   return runAction(async () => {
-    await withService(getDatabase(), (tx) =>
-      saveStudentProfile(tx, subAccountId, contactId, {
+    await withService(getDatabase(), async (tx) => {
+      await saveStudentProfile(tx, subAccountId, contactId, {
         bio: String(form.get("bio") ?? ""),
         link: String(form.get("link") ?? ""),
         notifyReplies: form.get("notifyReplies") === "on",
         notifyAnnouncements: form.get("notifyAnnouncements") === "on",
-      }),
-    );
+      });
+      await studentSaveNotifyUnlocks(tx, subAccountId, contactId, form.get("notifyUnlocks") === "on");
+    });
     revalidatePath(`/learn/${subAccountId}`, "layout");
     return { message: "Saved." };
   }, "saveMemberProfile");

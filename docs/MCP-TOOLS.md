@@ -109,7 +109,7 @@ gets its own discussion group; its students join it), and `modules`:
 Modules and lessons are matched by title: missing ones are added, existing ones updated (only the fields passed),
 and nothing is deleted, so the same build can run again. A new course's empty "Module 1" becomes the first
 module. `drip_days` opens a module that many days after enrolling; `drip_on: "YYYY-MM-DD"` opens it on a date
-instead. `lessons_in_order: true` opens each lesson once the ones before it are complete. `video_completion` (`manual`, `auto`, `required`) sets how lessons with a video are completed (docs/COURSES.md "Completing with the video"). `unlock_level: 2`–`9` lets members open the course themselves, free, at that community level (null turns it off). `complete_at_percent: 50`–`100` completes a video lesson once members have watched that share of it, skipped parts not counted (null turns it off; docs/COURSES.md "Watch time"). Lesson text is plain text (line breaks kept);
+instead. `lessons_in_order: true` opens each lesson once the ones before it are complete. `unlock_emails: false` stops the "A new module is open" emails to members when a module opens by drip (on by default; docs/COURSES.md "When a module opens"). `video_completion` (`manual`, `auto`, `required`) sets how lessons with a video are completed (docs/COURSES.md "Completing with the video"). `unlock_level: 2`–`9` lets members open the course themselves, free, at that community level (null turns it off). `complete_at_percent: 50`–`100` completes a video lesson once members have watched that share of it, skipped parts not counted (null turns it off; docs/COURSES.md "Watch time"). Lesson text is plain text (line breaks kept);
 `images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
 adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it. `free_preview: true` lets
 signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview"). `thumbnail_url` is the lesson's optional
@@ -183,7 +183,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `get_community_post` | A post with its comments. |
 | `comment_on_community_post` | Comments as the team; the post's author gets the usual reply email if they want it. |
 | `delete_community_comment` | Deletes a comment (moderators, or your own). |
-| `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. |
+| `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. Approving a request to the main community (from the About page) also emails them a sign-in link. |
 
 ## Products and checkout links
 
@@ -515,6 +515,8 @@ in the database, as in the app.
 | `assign_support_ticket` | Staff: `to` = `me`, `none` or a user id (a support staff member, or on a client ticket someone on the agency's team). |
 | `list_support_staff` | Staff: the support team. |
 | `set_support_staff` | Platform owner: add someone by `email` (`role` support or admin), or `remove_user_id`. |
+| `ask_asr_about_client_ticket` | The agency's team, on a client's ticket (`ticket`): `question` opens a new ticket on ASR's desk about that client account, quoting the client's ticket. The client doesn't see it. |
+| `mark_support_notifications_read` | Staff: mark your support notifications read. |
 
 ## Goals
 
@@ -836,7 +838,7 @@ Like **Contacts → Import** and **Opportunities → Import**: the AI app maps t
 | `import_contacts` | `rows` of `first_name`, `last_name`, `full_name`, `email`, `phone`, `company_name`, `source`, `tags` (comma-separated), `custom` (by key). `on_duplicate` `skip` / `update` (fills in empty values and adds tags), `add_tags` on every row. Contacts in the plan. |
 | `import_opportunities` | `pipeline_id`, `rows` of `title`, `stage` (by name; empty = first), `status`, `value`, `currency`, `lost_reason`, contact fields and deal `custom`. Contacts found by email then phone; `create_contacts` (needs Import contacts) adds missing ones. `on_duplicate` for a contact's deal of the same name. |
 | `fix_contact_phones` | Admins. `apply: false` (default) previews how many phones without a country code become +91…; `apply: true` changes them. |
-| `book_appointment_for_contact` | Needs Book and move appointments. `calendar_id`, `contact_id`, `starts_at` (ISO with offset), `host_user_id` (round robin), `notes`, `send_confirmation`. Not held to booking hours, notice or a paused calendar, no payment; a clash is refused. Added to the connected Google / Outlook calendar (`calendar_sync`). |
+| `book_appointment_for_contact` | Needs Book and move appointments. `calendar_id`, `contact_id`, `starts_at` (ISO with offset), `host_user_id` (round robin), `notes`, `send_confirmation`, `repeat_every` (`week`, `2weeks`, `4weeks`, `month`) and `repeat_times` (2 to 12; all or nothing, one confirmation; returns `appointment_ids`). Not held to booking hours, notice or a paused calendar, no payment; a clash is refused. Added to the connected Google / Outlook calendar (`calendar_sync`). |
 | `disconnect_calendar_sync` | `calendar_id`: removes the calendar's own Google / Outlook connection. |
 
 ## Contact extras
@@ -886,13 +888,18 @@ never hand out keys they don't hold. Nobody changes their own access.
 
 | Tool | What it does |
 |---|---|
-| `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
-| `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. Also `portalAddress` (its /learn/<name>, or null) and `portalUrl` (the link members use). |
+| `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course, and the main community, where it decides joining from the portal's About page) and member chat (main community); only what's passed changes. |
+| `list_invite_links` | The invite links of the main community or a group without a course: name, `url`, `state` (`ok`, `off`, `expired`, `used_up`), joins so far, most joins and when it ends (docs/COURSES.md "Invite links"). |
+| `create_invite_link` | Make an invite link (admins), optionally with a `label`, `expires_on` (last day, account time zone) and `max_uses`. Anyone with it joins, even when joining is closed or by request; removed and blocked people can't. |
+| `update_invite_link` | Change a link's name, end date or most joins, or turn it `off` and on; only what's passed changes. |
+| `delete_invite_link` | Delete an invite link for good; people who joined by it stay. |
+| `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. Also `portalAddress` (its /learn/<name>, or null), `portalUrl` (the link members use), the About page (`aboutPage`, `aboutText`) and `aboutStats` (last 30 days' visits, joins, requests), and onboarding (`welcomePopup`, `welcomeTitle`, `welcomeText`, `guidelines`, `guidelinesUpdatedAt`, `checklist`). |
 | `list_portal_links` | The portal's share links (Courses & Community → Overview → Share links): its own link, then each published course, live group and upcoming event (with `startsAt`). Signed-out visitors sign in, then land on that page. |
 | `set_portal_address` | The portal's address name (account admins; Courses & Community → Domain → Portal address): `<app>/learn/<name>` instead of the account's id, old links keep working. 3–32 lowercase letters, numbers and hyphens, unique; `""` goes back to the id. A live portal domain still comes first. |
-| `set_portal_branding` | Change the portal's Branding (account admins); only what's passed changes, `""` or null clears a field. Images are https (sizes in the tool description), colours `#rrggbb`, theme `light` / `dark` / `system`, one of the ten fonts. |
-| `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `level`, `paid`) and `level`. |
-| `set_group_course` | Sets how a group gives a course (`mode` `included`, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |
+| `set_portal_branding` | Change the portal's Branding (account admins); only what's passed changes, `""` or null clears a field. Images are https (sizes in the tool description), colours `#rrggbb`, theme `light` / `dark` / `system`, one of the ten fonts; `about_page` / `about_text` turn on and fill the signed-out About page; `welcome_popup`, `welcome_title`, `welcome_text`, `guidelines` and `checklist` set onboarding (docs/COURSES.md "Onboarding"). |
+| `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `after_days`, `on_date`, `level`, `paid`), `level`, `afterDays` and `opensOn`. |
+| `set_group_course` | Sets how a group gives a course (`mode` `included`, `after_days` with `after_days` 1-365, `on_date` with `opens_on` YYYY-MM-DD, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |
+| `make_course_private` | No group gives, shows or unlocks the course and its community level is off: only people added, buyers and automations get it (docs/COURSES.md "Who gets a course"). |
 | `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
 | `list_community_roles` | Who was made a moderator or admin of a community or group by hand (the account owner and team members who moderate have their role without a row). |
 | `set_community_role` | Makes contacts moderators (or admins) of the main community or one group, or takes the role away (`role: null`); they moderate in the member portal. |
@@ -1142,10 +1149,10 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 | `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. With `with_numbers` (and `days`, 1 to 90, default 30) each form pop-up also gets `numbers`: `views`, `visitors` (people who saw it) and `submissions`, the form's numbers wherever it shows. Read-only. |
 | `list_page_buttons` | Every button on a section page (draft) and what it does when clicked, as the builder's **When clicked** shows it: `section_id` and `path` (a section's `ctaHref`, `secondaryCtaHref`, `plans.<n>.ctaHref`; on a page tree a button element's node id with `href`), `label`, `where`, `href` and `action`: `none`, `popup` (`popup_id`, `popup_name`, `on_page`), `scroll` (`to`), `step` (`step_name`, `page_id`) or `link` (`url`). Read-only. |
 | `set_button_action` | Sets what the named `buttons` (`[{section_id, path}]` from `list_page_buttons`) do when clicked, on the draft: `popup` (`popup_id`, default the main one), `scroll` (`to`: a section type the page has, or `contact`), `step` (a page step of the page's funnel by name, page id or `"next"`), `link` (`url`: https, a `/path`, `tel:` or `mailto:`) or `none`. Refuses targets the page or funnel doesn't have, naming what it has. Returns `href`, `action` and `buttons`. |
-| `set_page_popups` | Replaces a page's pop-ups (up to 10; keep ids to keep them; one left out is removed). A pop-up without a form shows a message (heading, text, image and a button). The main pop-up (`#popup`, the page's original one) is kept when it's left out; `remove_main: true` removes it. |
+| `set_page_popups` | Replaces a page's pop-ups (up to 10; keep ids to keep them; one left out is removed). A pop-up shows a form (`form_id`), a booking calendar (`calendar_id`, a "Book a call" pop-up) or, without either, a message (heading, text, image and a button). The main pop-up (`#popup`, the page's original one) is kept when it's left out; `remove_main: true` removes it. |
 | `get_page` (pop-ups) | Besides `content`, also returns `popup` (the main pop-up as stored) and `popups` (every pop-up with its `href`, as `list_page_popups` gives) at the top level. |
 | `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
-| `embed_calendar` | Puts a calendar on a page (a booking section). On a funnel page a booking goes on to the next step. |
+| `embed_calendar` | Puts a calendar on a page: `mode` `inline` (the default; a booking section), `popup` (a "Book a call" pop-up showing the calendar, large by default; `popup_id`, `popup`) or `cta` (that pop-up, opened by the page's free buttons, or the `buttons` named, as in `embed_form`). Idempotent: the pop-up already showing the calendar is updated. On a funnel page a booking goes on to the next step. |
 | `embed_order_form` | Puts an order form (checkout section) on a page, for an existing product or a new one-time product (`product`: name, price), with an optional order bump and upsell. Charges nothing itself. |
 
 ## Folders and websites
@@ -1174,6 +1181,7 @@ opt-ins, opt-in rate, sales and revenue.
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
 | `delete_website` | Deletes the site; its pages stay (in no website). Ask first. |
 | `duplicate_website` | A draft copy: "<name> (copy)" (or `name`) with a draft copy of each page ("<address>-copy"), its page folders, and its menu, footer and look pointing at the copies. No domain, not published; up to 100 pages. Returns `id`, `name`, `pages`, `url`. |
+| `delete_pages` | `page_ids` (up to 200): deletes them for good, like Delete on All pages. Pages that are a funnel step are skipped and listed in `skipped`; a page in a website leaves its menu first. Returns `deleted`, `skipped`. |
 | `copy_website_to_account` | `website_id`, `target_sub_account_id` (another client account of the same agency; admin of both, Pages & websites on there): a draft copy there with its pages (same addresses where free), page folders, menu, footer, look and the forms its pages show. Booking calendars and products are cleared, menu links to pages outside the site left out, and page code left out without the custom code permission there; `gaps` lists them. Returns `id`, `name`, `pages`, `forms`, `gaps`, `url`. |
 | `create_page_in_website` | A new blank draft page (brand kit colour and font) in a website: `title`, optional `slug`, `folder_id`, `in_menu` (default true), `menu_parent_id` (a sub-item). |
 | `update_page_settings` | A page's quick settings (the gear on a website's page rows): `title`, `slug` (the old address 308-redirects; funnel steps use `update_funnel_step_settings`), `seo_title`, `seo_description`, `seo_image`, `noindex`, `head_code` / `body_code` (custom code permission). Returns what changed. |
@@ -1201,7 +1209,7 @@ block).
 | Tool | What it does |
 |---|---|
 | `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
-| `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections. Read-only. |
+| `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections, and where it lives (`place`: its funnel, with the step showing it and the funnel's pages in step order, or its website with its pages; null for neither). Read-only. |
 | `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), or a global section made from the builder's own parts (`global_id`, a linked copy), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
 | `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). `detach: true` makes a copy of a global section (a node with a `globalId`, shown in `get_page_tree`'s outline) the page's own, like Detach in the builder. |
 | `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
@@ -1250,3 +1258,44 @@ not both.
 | `bulk_delete_deals` | Deletes the deals; the contacts stay. Destructive. |
 | `bulk_update_conversations` | Up to 200 `conversation_ids`: `read`, `unread`, `close`, `reopen`, `star`, `unstar` or `assign` (with `user_id`, null for nobody). |
 | `add_people_to_portal` | Courses & Community › Members & access › Add people: up to 500 `people` (`email`, `name`) given a `course_id` and / or `community_id`; new contacts are added. `send_links` emails sign-in links (at most 100). Needs Courses or Community for what's given. |
+
+## Super admin panel
+
+The super admin panel (`/admin`) as tools. Super admins (platform staff) and, where it says so, only the platform owner. Every
+call runs as you; the database checks the role again.
+
+| Tool | What it does |
+|---|---|
+| `list_all_agencies` | Every agency with its size (already listed under Agency email sending). |
+| `get_platform_agency` | One agency: plan and limits, size, branding, deleted (`restorableUntil`) or paused by billing, built-in emails this month. The owner also gets its `clientAccounts` and which ones a visit covers. |
+| `create_agency` | `name`, `slug` (optional), `owner_email`: creates the agency without you joining it and emails its owner the invite (`inviteLink` is returned too; works once, 7 days). |
+| `set_agency_plan` | `agency_id`, `plan`. Its limits change at once; nothing is charged. |
+| `admin_update_agency` | `agency_id` and any of `name`, `logo_url`, `primary_color` (empty clears). The URL name never changes. |
+| `delete_agency` / `restore_agency` | `confirm_name` must be the agency's exact name. Restorable for 7 days, then removed for good. |
+| `list_owner_visits` | Your open support grants and owner visits, with when each ends. |
+| `open_agency_as_owner` / `close_owner_visit` | Platform owner: open an agency (or one client account, `sub_account_id`) for 4 hours without a grant, with a `reason`; logged with you as the actor. Close one early with `visit_id`. |
+| `get_platform_gst` / `save_platform_gst` | Platform owner: ASR's GST details for invoices to agencies (`gstin`, `legal_name`, `address`, `hsn_sac`, `gst_rate`, `invoice_prefix`; fields left out stay). |
+| `list_agency_invoices` | Platform owner: every GST invoice ASR issued to agencies, newest first (paise). |
+| `get_platform_revenue` | Platform owner: ASR's income from agencies (`range` preset, or `from` + `to`), as on super admin › Revenue. |
+| `get_platform_email_usage` | Built-in emails per agency in a `month` (YYYY-MM, default this month), busiest first. |
+| `send_platform_test_email` | Sends a platform email test to your own address. |
+| `get_support_ai` / `set_support_ai` / `clear_support_ai` | The help chat's AI on ASR's desk: provider, model and the key's last 4 characters (never the key). Without `api_key`, `set_support_ai` changes the model only. |
+
+## Support access
+
+| Tool | What it does |
+|---|---|
+| `list_support_access` | An agency's support grants and the platform owner's visits (status active, expired or revoked), and the ASR staff it can give access to (`staff`). |
+| `grant_support_access` | Agency owners and admins: `staff_user_id`, `hours` (1 to 720, default 24), optional `sub_account_id` (one client account only) and `reason`. |
+| `extend_support_access` / `revoke_support_access` | `grant_id`: more `hours` from now, or end it now (also ends an owner visit). |
+
+## Invoices, old versions and learning analytics (reads)
+
+| Tool | What it does |
+|---|---|
+| `get_tax_invoice` / `get_credit_note` | One GST invoice or credit note in full (seller, buyer, place of supply, lines, taxes). Ids from `list_tax_invoices`. Needs Payments. |
+| `get_agency_invoice` | One invoice from ASR to an agency: `agency_id` for your own agency (ids from `get_agency_billing`); the platform owner leaves it out. |
+| `get_doc_version` / `get_sheet_version` | An old version in full (Markdown or HTML for docs; tabs and cells for sheets). Ids from `list_doc_versions` / `list_sheet_versions`. |
+| `get_learning_analytics` | Courses & Community › Analytics › Overview: members, activity, average completion, 12 weeks of posts, comments and visitors, and the weekday × hour heatmap on the account's clock. |
+| `get_webinar_watch_report` | A webinar's Analytics › watch time: each watcher's seconds watched, furthest point, % of the session, reached the pitch / left early, rejoins and skips, grouped into buckets, with totals. |
+| `list_share_links` | The inbox's "Insert a link" list as full addresses (checkouts, booking pages, forms, published pages and webinars, trigger links); with `contact_id`, trigger links are that contact's own tracked copy. |

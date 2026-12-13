@@ -9,7 +9,7 @@ import { addLessonCommentAction, deleteLessonCommentAction } from "../../actions
 const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 
 /** Comments under a lesson in the student portal: post, reply to a comment, delete your own. */
-export function LessonComments({ subAccountId, courseId, lessonId, comments, color }: { subAccountId: string; courseId: string; lessonId: string; comments: StudentLessonComment[]; color: string }) {
+export function LessonComments({ subAccountId, courseId, lessonId, comments, color, teamBadge = "Team" }: { subAccountId: string; courseId: string; lessonId: string; comments: StudentLessonComment[]; color: string; /** What the business calls one of its team (Branding). */ teamBadge?: string }) {
   const [replyTo, setReplyTo] = useState<string | null>(null);
   return (
     <section className="space-y-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5" aria-labelledby={`comments-${lessonId}`}>
@@ -21,10 +21,10 @@ export function LessonComments({ subAccountId, courseId, lessonId, comments, col
       <ul className="space-y-5">
         {comments.map((c) => (
           <li key={c.id} className="space-y-3">
-            <Comment subAccountId={subAccountId} courseId={courseId} comment={c} color={color} onReply={() => setReplyTo(replyTo === c.id ? null : c.id)} />
+            <Comment subAccountId={subAccountId} courseId={courseId} comment={c} color={color} teamBadge={teamBadge} onReply={() => setReplyTo(replyTo === c.id ? null : c.id)} />
             {c.replies.length || replyTo === c.id ? (
               <div className="ml-4 space-y-3 border-l-2 border-black/5 pl-4">
-                {c.replies.map((r) => <Comment key={r.id} subAccountId={subAccountId} courseId={courseId} comment={r} color={color} />)}
+                {c.replies.map((r) => <Comment key={r.id} subAccountId={subAccountId} courseId={courseId} comment={r} color={color} teamBadge={teamBadge} />)}
                 {replyTo === c.id ? (
                   <CommentBox subAccountId={subAccountId} courseId={courseId} lessonId={lessonId} parentId={c.id} color={color} placeholder={`Reply to ${c.author.name}…`} autoFocus onDone={() => setReplyTo(null)} />
                 ) : null}
@@ -37,14 +37,14 @@ export function LessonComments({ subAccountId, courseId, lessonId, comments, col
   );
 }
 
-function Comment({ subAccountId, courseId, comment, color, onReply }: { subAccountId: string; courseId: string; comment: Omit<StudentLessonComment, "replies">; color: string; onReply?: () => void }) {
+function Comment({ subAccountId, courseId, comment, color, teamBadge, onReply }: { subAccountId: string; courseId: string; comment: Omit<StudentLessonComment, "replies">; color: string; teamBadge: string; onReply?: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   return (
     <div className={pending ? "opacity-50" : undefined}>
       <p className="text-xs text-black/55">
         <span className="font-semibold text-black/80">{comment.author.name}</span>
-        {comment.author.team ? <span className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ backgroundColor: color }}>Team</span> : null}
+        {comment.author.team ? <span className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ backgroundColor: color }}>{teamBadge}</span> : null}
         {" · "}{TIME.format(new Date(comment.created_at))}
       </p>
       <p className="mt-1 text-[15px] whitespace-pre-wrap text-black/80">{comment.body}</p>

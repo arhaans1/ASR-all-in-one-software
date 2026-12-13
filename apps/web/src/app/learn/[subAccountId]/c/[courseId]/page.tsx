@@ -1,4 +1,4 @@
-import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
+import { formatCertificateCode, portalWords, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
 import { isImageUrl } from "@asr/core/lesson-images";
 import { ArrowLeft, Award, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
 import Link from "next/link";
@@ -283,7 +283,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                   </div>
                 ) : null}
                 {lesson.quiz ? <QuizCard key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} quiz={lesson.quiz} color={color} /> : null}
-                {lesson.assignment ? <AssignmentCard key={`a-${lesson.id}`} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} assignment={lesson.assignment} color={color} /> : null}
+                {lesson.assignment ? <AssignmentCard key={`a-${lesson.id}`} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} assignment={lesson.assignment} color={color} team={portalWords(home.branding).team} /> : null}
                 <div className="flex flex-wrap items-center gap-3 border-t border-black/5 pt-5">
                   {lesson.quiz?.required && !lesson.completed ? (
                     <p className="text-sm text-black/55">Pass the quiz to complete this lesson.</p>
@@ -311,7 +311,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                 </div>
               </div>
             </article>
-            {comments ? <LessonComments key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} comments={comments} color={color} /> : null}
+            {comments ? <LessonComments key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} comments={comments} color={color} teamBadge={portalWords(home.branding).TeamBadge} /> : null}
             </div>
           ) : (
             <div className="rounded-2xl bg-white p-10 text-center shadow-sm ring-1 ring-black/5">

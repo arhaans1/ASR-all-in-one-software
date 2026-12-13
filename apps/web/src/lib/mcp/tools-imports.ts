@@ -1,5 +1,5 @@
 import "server-only";
-import { bookAppointmentForContact, DEAL_IMPORT_BATCH_MAX, disconnectCalendar, IMPORT_BATCH_MAX, importContacts, importOpportunities, normalizeContactPhones, pushAppointment, UserFacingError } from "@asr/core";
+import { bookAppointmentForContact, DEAL_IMPORT_BATCH_MAX, REPEAT_EVERY, REPEAT_TIMES_MAX, disconnectCalendar, IMPORT_BATCH_MAX, importContacts, importOpportunities, normalizeContactPhones, pushAppointment, UserFacingError } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
@@ -130,7 +130,7 @@ export function importTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "book_appointment_for_contact",
-    "The team books an appointment for an existing contact (Calendars → Book for a contact; needs \"Book and move appointments\"). Unlike book_appointment it isn't held to the booking hours, notice period or a paused calendar and takes no payment, but a time that clashes with another booking is refused. host_user_id: who it's with, for round robin calendars. send_confirmation (default true) sends the usual confirmation and reminders. Adds it to the connected Google / Outlook calendar. Ask the user first.",
+    "The team books an appointment for an existing contact (Calendars → Book for a contact; needs \"Book and move appointments\"). Unlike book_appointment it isn't held to the booking hours, notice period or a paused calendar and takes no payment, but a time that clashes with another booking is refused. host_user_id: who it's with, for round robin calendars. send_confirmation (default true) sends the usual confirmation and reminders. repeat_every + repeat_times book the same time again every week / 2 weeks / 4 weeks / month, repeat_times bookings in all (2 to 12): all or nothing if one clashes, one confirmation (for the first), each gets its reminders. Adds them to the connected Google / Outlook calendar. Ask the user first.",
     {
       ...subArg,
       calendar_id: z.uuid(),
@@ -139,21 +139,38 @@ export function importTools(tool: ToolFn, ctx: McpCtx) {
       host_user_id: z.uuid().nullable().default(null),
       notes: z.string().max(2000).default(""),
       send_confirmation: z.boolean().default(true),
+      repeat_every: z.enum(REPEAT_EVERY).nullable().default(null),
+      repeat_times: z.number().int().min(2).max(REPEAT_TIMES_MAX).nullable().default(null),
     },
-    async ({ sub_account_id, calendar_id, contact_id, starts_at, host_user_id, notes, send_confirmation }) => {
+    async ({ sub_account_id, calendar_id, contact_id, starts_at, host_user_id, notes, send_confirmation, repeat_every, repeat_times }) => {
       const a = await ctx.account(sub_account_id);
       requireModuleAccess(a, "calendars");
       if (a.level !== "platform_admin" && !a.permissions?.includes("calendars.book")) throw new UserFacingError("You don't have permission to book appointments.");
       const r = await ctx.as((tx) =>
-        bookAppointmentForContact(tx, { subAccountId: a.scope.subAccountId, userId: ctx.userId }, { calendarId: calendar_id, contactId: contact_id, startsAt: new Date(starts_at), hostUserId: host_user_id, notes, sendConfirmation: send_confirmation }),
+        bookAppointmentForContact(tx, { subAccountId: a.scope.subAccountId, userId: ctx.userId }, {
+          calendarId: calendar_id,
+          contactId: contact_id,
+          startsAt: new Date(starts_at),
+          hostUserId: host_user_id,
+          notes,
+          sendConfirmation: send_confirmation,
+          repeat: repeat_every ? { every: repeat_every, times: repeat_times ?? 4 } : null,
+        }),
       );
-      let calendarSync: string;
-      try {
-        calendarSync = await ctx.service((tx) => pushAppointment(tx, r.appointmentId));
-      } catch {
-        calendarSync = "failed";
+      const syncs: string[] = [];
+      for (const id of r.appointmentIds) {
+        try {
+          syncs.push(await ctx.service((tx) => pushAppointment(tx, id)));
+        } catch {
+          syncs.push("failed");
+        }
       }
-      return { appointment_id: r.appointmentId, calendar: r.calendarName, calendar_sync: calendarSync };
+      return {
+        appointment_id: r.appointmentId,
+        ...(r.appointmentIds.length > 1 ? { appointment_ids: r.appointmentIds } : {}),
+        calendar: r.calendarName,
+        calendar_sync: syncs.length > 1 ? syncs : syncs[0],
+      };
     },
   );
 

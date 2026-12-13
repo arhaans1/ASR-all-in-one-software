@@ -4159,6 +4159,83 @@
       "when": 1797190449022,
       "tag": "0990_calendar_max_per_day_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 594,
+      "version": "7",
+      "when": 1797190450022,
+      "tag": "0991_portal_about",
+      "breakpoints": true
+    },
+    {
+      "idx": 595,
+      "version": "7",
+      "when": 1797190451022,
+      "tag": "0992_portal_about_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 596,
+      "version": "7",
+      "when": 1797190452022,
+      "tag": "0993_portal_onboarding",
+      "breakpoints": true
+    },
+    {
+      "idx": 597,
+      "version": "7",
+      "when": 1797190453022,
+      "tag": "0994_portal_onboarding_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 598,
+      "version": "7",
+      "when": 1797190454022,
+      "tag": "0995_portal_search_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 599,
+      "version": "7",
+      "when": 1797190455022,
+      "tag": "0996_module_unlock_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 600,
+      "version": "7",
+      "when": 1797190456022,
+      "tag": "0997_module_unlock_notices_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 601,
+      "version": "7",
+      "when": 1797190457022,
+      "tag": "0998_course_access_schedule",
+      "breakpoints": true
+    },
+    {
+      "idx": 602,
+      "version": "7",
+      "when": 1797190458022,
+      "tag": "0999_course_access_schedule_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 605,
+      "version": "7",
+      "when": 1797199000000,
+      "tag": "1002_community_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 606,
+      "version": "7",
+      "when": 1797199020000,
+      "tag": "1003_community_invites_fns",
+      "breakpoints": true
     }
   ]
 }

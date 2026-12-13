@@ -1,12 +1,14 @@
 import type { StudentHome } from "@asr/core";
-import { Bell, BookOpen, CalendarDays, LayoutGrid, MessageCircle, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
+import { portalWords } from "@asr/core/portal-words";
+import { Bell, BookOpen, Search, CalendarDays, LayoutGrid, MessageCircle, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { signOutAction } from "../actions";
 import { TabRow } from "./tab-scroll";
 import { portalBase, portalHome } from "@/lib/portal-base";
+import { OnboardingDialog } from "./onboarding";
 
-export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile";
+export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile" | "search";
 
 export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
   const c = home?.branding?.primaryColor;
@@ -26,7 +28,7 @@ export async function PortalShell({ sub, tab, home, children, wide = false }: { 
     { key: "groups", label: "Groups", href: `${base}/groups`, icon: LayoutGrid },
     { key: "learning", label: "Learning", href: `${base}/learning`, icon: BookOpen },
     { key: "calendar", label: "Calendar", href: `${base}/calendar`, icon: CalendarDays },
-    { key: "members", label: home.branding?.memberAlias ?? "Members", href: `${base}/members`, icon: Users },
+    { key: "members", label: portalWords(home.branding).Members, href: `${base}/members`, icon: Users },
     // Member chat, once the team turns it on.
     ...(home.unread_chats != null ? [{ key: "chats" as const, label: "Chats", href: `${base}/chats`, icon: MessageCircle, badge: home.unread_chats }] : []),
     { key: "leaderboard", label: "Leaderboard", href: `${base}/leaderboard`, icon: Trophy },
@@ -36,6 +38,9 @@ export async function PortalShell({ sub, tab, home, children, wide = false }: { 
   return (
     // --brand: the portal's main buttons (SubmitButton) in the business's own colour.
     <div className="min-h-screen bg-[var(--portal-canvas,#f6f6f8)] text-[var(--portal-ink,#0b0b10)]" style={{ "--brand": color } as CSSProperties}>
+      {home.onboarding?.welcome || home.onboarding?.guidelines ? (
+        <OnboardingDialog sub={sub} onboarding={home.onboarding} firstName={home.student?.first_name ?? null} businessName={home.business_name} color={color} />
+      ) : null}
       <header className="sticky top-0 z-20 border-b border-black/5 bg-white/95 backdrop-blur">
         <div className={`mx-auto flex items-center gap-3 px-4 pt-3 sm:px-5 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>
           {home.branding?.logoUrl ? (
@@ -47,6 +52,10 @@ export async function PortalShell({ sub, tab, home, children, wide = false }: { 
           )}
           <p className="min-w-0 truncate font-semibold">{home.business_name}</p>
           <div className="ml-auto flex items-center gap-3">
+            {/* One search across posts, comments, members, courses and lessons (docs/COURSES.md "Portal search"). */}
+            <Link href={`${base}/search`} prefetch={false} aria-label="Search" className={`flex size-8 items-center justify-center rounded-full hover:bg-black/5 hover:text-black ${tab === "search" ? "text-black" : "text-black/60"}`}>
+              <Search className="size-5" aria-hidden="true" />
+            </Link>
             <Link href={`${base}/notifications`} prefetch={false} aria-label={home.unread_notifications ? `Notifications, ${home.unread_notifications} new` : "Notifications"} className="relative flex size-8 items-center justify-center rounded-full text-black/60 hover:bg-black/5 hover:text-black">
               <Bell className="size-5" aria-hidden="true" />
               {home.unread_notifications ? (

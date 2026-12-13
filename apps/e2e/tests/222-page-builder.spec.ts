@@ -278,9 +278,13 @@ test("page builder: a message pop-up opened by a button", async ({ page }) => {
     const b2 = c.root && find(c.root, (n) => n.id === secondId);
     return c.popup?.formId === form.id && !!message && b1?.props.href === `#popup:${message.id}` && b2?.props.href === "#popup";
   }, "the new form pop-up saved and the second button opens it");
-  // The builder reloads with it: two pop-up cards.
-  await page.getByRole("button", { name: "Pop-ups" }).click();
-  await expect(page.locator("[data-popup-card]")).toHaveCount(2);
+  // The builder reloads with it: two pop-up cards. The reload remounts the builder (its panel goes back to Add), so
+  // open the Pop-ups panel again whenever it isn't open.
+  const popupsTab = page.getByRole("navigation", { name: "Builder panels" }).getByRole("button", { name: "Pop-ups" });
+  await expect(async () => {
+    if ((await popupsTab.getAttribute("aria-pressed")) !== "true") await popupsTab.click();
+    await expect(page.locator("[data-popup-card]")).toHaveCount(2, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
 });
 
 test("page builder: a section of the builder's own parts made global stays the same on every page", async ({ page }) => {
@@ -382,4 +386,46 @@ test("page builder: a page changed elsewhere isn't overwritten without asking", 
   await page.locator('[id^="s-"][id$="-fontSize"]').fill("36");
   await eventually(async () => ((await heading()).props.style as { fontSize?: number }).fontSize === 36, "saved after loading the latest");
   await expect(banner).toBeHidden();
+});
+
+test("page builder: the breadcrumb, step switcher and Pages panel start from the page's funnel", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderPlace");
+  const optin = await newPage(page, subAccountId, "Opt-in page", "optin-page", []);
+  const thanks = await newPage(page, subAccountId, "Thanks page", "thanks-page", []);
+  const other = await newPage(page, subAccountId, "Other page", "other-page", []);
+  const [account] = await db<{ agency_id: string }[]>`select agency_id from sub_accounts where id = ${subAccountId}`;
+  const [funnel] = await db<{ id: string }[]>`
+    insert into funnels (agency_id, sub_account_id, name, type) values (${account!.agency_id}, ${subAccountId}, 'Free guide', 'blank') returning id`;
+  await db`
+    insert into funnel_steps (agency_id, sub_account_id, funnel_id, position, key, name, kind, page_id) values
+      (${account!.agency_id}, ${subAccountId}, ${funnel!.id}, 1, 'optin', 'Opt-in', 'page', ${optin}),
+      (${account!.agency_id}, ${subAccountId}, ${funnel!.id}, 2, 'thank_you', 'Thank you', 'page', ${thanks})`;
+
+  await page.goto(`/s/${subAccountId}/pages/${thanks}?builder=new`);
+  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(crumbs.getByRole("link", { name: "Funnels" })).toHaveAttribute("href", `/s/${subAccountId}/funnels`);
+  await expect(crumbs.getByRole("link", { name: "Free guide" })).toHaveAttribute("href", `/s/${subAccountId}/funnels/${funnel!.id}`);
+  await expect(page.getByRole("link", { name: "Back to Free guide" })).toBeVisible();
+  // The switcher lists the funnel's steps in order, the current one ticked.
+  await crumbs.getByRole("button", { name: "Switch step" }).click();
+  const items = page.getByRole("menuitem");
+  await expect(items.nth(0)).toHaveText(/Opt-in/);
+  await expect(items.nth(1)).toHaveText(/Thank you/);
+  await expect(page.getByRole("menuitem", { name: "All pages" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // The Pages panel: the funnel's steps first, then the account's other pages.
+  await page.getByRole("button", { name: "Pages", exact: true }).click();
+  const steps = page.getByRole("region", { name: "Steps of this funnel" });
+  await expect(steps.getByRole("link", { name: /Thank you/ })).toHaveAttribute("aria-current", "page");
+  await expect(steps.getByRole("link", { name: /Other page/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Other page/ })).toHaveAttribute("href", `/s/${subAccountId}/pages/${other}`);
+  await steps.getByRole("link", { name: /Opt-in/ }).click();
+  await page.waitForURL(`**/pages/${optin}`);
+  await page.goto(`/s/${subAccountId}/pages/${optin}?builder=new`);
+  await expect(page.getByRole("button", { name: "Switch step" })).toHaveText(/Opt-in/);
+
+  // A page in no funnel or website: Pages / its title, as before.
+  await page.goto(`/s/${subAccountId}/pages/${other}?builder=new`);
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Pages" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch page" })).toHaveText(/Other page/);
 });

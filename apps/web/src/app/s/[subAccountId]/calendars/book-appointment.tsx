@@ -36,6 +36,7 @@ export function BookAppointmentButton({
   triggerVariant?: "primary" | "secondary";
 }) {
   const [cal, setCal] = useState(calendarId ?? calendars[0]?.id ?? "");
+  const [repeat, setRepeat] = useState("");
   const picked = calendars.find((c) => c.id === cal);
   if (!calendars.length) return null;
   return (
@@ -85,6 +86,21 @@ export function BookAppointmentButton({
         <Field label="Date" name="date" type="date" min={today} defaultValue={today} required />
         <Field label="Time" name="time" type="time" step={300} required />
       </div>
+      <div className="grid grid-cols-2 gap-3">
+        <SelectField label="Repeat" name="repeatEvery" value={repeat} onChange={(e) => setRepeat(e.target.value)}>
+          <option value="">Doesn&apos;t repeat</option>
+          <option value="week">Every week</option>
+          <option value="2weeks">Every 2 weeks</option>
+          <option value="4weeks">Every 4 weeks</option>
+          <option value="month">Every month</option>
+        </SelectField>
+        {repeat ? <Field label="Bookings in all" name="repeatTimes" type="number" min={2} max={12} defaultValue={4} required hint="2 to 12" /> : null}
+      </div>
+      {repeat ? (
+        <p className="-mt-2 text-xs text-muted-foreground">
+          The same time each time. If any of them clashes, nothing is booked. The confirmation goes out once; each booking gets its reminders.
+        </p>
+      ) : null}
       <div>
         <Label htmlFor="book-notes" hint="optional">
           Notes

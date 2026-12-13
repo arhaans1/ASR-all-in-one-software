@@ -84,6 +84,20 @@ A group without a course can let portal members join by themselves. In the group
 
 Someone your team removed from the group can't rejoin this way. A course's group comes with its course, so it can't be opened to joining.
 
+The **main community** has the same **Joining** setting: it decides whether people who aren't members yet can join from your portal's About page (see [Courses](/help/courses), "Show an About page to visitors").
+
+## Invite links
+
+Share a link that lets people straight into the main community or a group, even when joining is closed or by request. Open the space's **Settings**, **Invite links**, and click **Make invite link**. You can give it:
+
+- a **Name** only your team sees (for example "Launch webinar"),
+- **Works until**: the last day it works,
+- **Most joins**: it stops after that many people.
+
+Copy the link and share it anywhere. Someone who isn't a member yet enters their name and email and gets a sign-in link by email that opens the space. A member who is signed in clicks **Join**. Each link shows how many people joined by it. **Turn off** pauses a link (people who joined stay), and **Delete** removes it for good.
+
+People your team removed from the space or blocked can't join with a link. A course's group has no invite links, because it comes with its course. Only admins can make and change invite links.
+
 ## Members and access
 
 - **Members** tab: who is in the space and when they joined. **Add member** adds someone by email.
@@ -125,6 +139,8 @@ Members sign in to your portal at `/learn/<account>` (the **Where members sign i
 - **Chats** (when member chat is on).
 - **Leaderboard**: their level and the top 20 for the last 7 days, 30 days or all time.
 - **Profile / My account**: bio, link and email settings, subscriptions and documents.
+
+The magnifying glass at the top of every portal page searches everything at once: posts, comments, members, courses and lessons. Members only find what they could open anyway: posts and comments in their own communities and groups, members by the name the portal shows, your published courses (with "Not in your courses yet" for ones they don't have) and the lessons of their own courses.
 
 Members click **Write something…** to open the post box, then post (with one image up to 5 MB), comment, like and mention others with `@Name`. Team posts show the account's colour and a **Team** mark. Other members see their first name and last initial, level and what they write, never their email.
 
@@ -189,6 +205,7 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - `remove_community_post_image`, `pin_community_post`, `delete_community_post`: moderate posts.
 - `add_people_to_portal`: **Add people** by email (up to 500), given a group and / or course, with sign-in links if you ask.
 - `add_contacts_to_group`, `give_course_to_contacts`: add existing contacts to a group or give them a course, as the bulk actions under **Members & access** do (no email is sent).
+- `list_invite_links`, `create_invite_link`, `update_invite_link`, `delete_invite_link`: see, make, change, turn off and delete invite links.
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
 ## Troubleshooting

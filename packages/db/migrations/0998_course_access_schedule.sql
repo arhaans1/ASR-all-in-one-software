@@ -1,0 +1,3 @@
+ALTER TABLE "community_course_access" ADD COLUMN "after_days" integer;--> statement-breakpoint
+ALTER TABLE "community_course_access" ADD COLUMN "opens_on" date;--> statement-breakpoint
+ALTER TABLE "community_course_access" ADD CONSTRAINT "community_course_access_schedule_check" CHECK (("community_course_access"."after_days" is null or ("community_course_access"."mode" = 'included' and "community_course_access"."after_days" between 1 and 365)) and ("community_course_access"."opens_on" is null or "community_course_access"."mode" = 'included') and ("community_course_access"."after_days" is null or "community_course_access"."opens_on" is null));

@@ -1,4 +1,4 @@
-import { studentChats } from "@asr/core";
+import { portalWords, studentChats } from "@asr/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "../_ui/auto-refresh";
@@ -19,6 +19,7 @@ export default async function Chats({ params }: { params: Promise<{ subAccountId
   const base = await portalBase(sub);
   const portal = await requirePortal(sub, "/chats");
   const data = await portalTx((tx) => studentChats(tx, sub, portal.contactId));
+  const words = portalWords(portal.home.branding);
   if (!data?.enabled) notFound();
   return (
     <PortalShell sub={sub} tab="chats" home={portal.home}>
@@ -27,11 +28,11 @@ export default async function Chats({ params }: { params: Promise<{ subAccountId
         <div className="flex items-end justify-between gap-3">
           <h1 className="text-xl font-bold">Chats</h1>
           <Link href={`${base}/members`} className="text-sm font-medium hover:underline" style={{ color: portal.color }}>
-            Message a member
+            Message a {words.member}
           </Link>
         </div>
         {!data.chats.length ? (
-          <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">No conversations yet. Open Members and press Message to start one.</p>
+          <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">No conversations yet. Open {words.Members} and press Message to start one.</p>
         ) : (
           <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
             {data.chats.map((c) => (
@@ -58,7 +59,7 @@ export default async function Chats({ params }: { params: Promise<{ subAccountId
             ))}
           </ul>
         )}
-        <p className="text-center text-xs text-black/45">Chats are private between you and the other member.</p>
+        <p className="text-center text-xs text-black/45">Chats are private between you and the other {words.member}.</p>
       </div>
     </PortalShell>
   );

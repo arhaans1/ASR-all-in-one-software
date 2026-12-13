@@ -15,7 +15,9 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Rename and delete saved sections (Saved panel; MCP `rename_section_template`, `delete_section_template`) | #666 | merged |
 | Make global for the builder's own parts (sections, rows, columns, elements), kept in step across pages; MCP `make_node_global`, `insert_node global_id` | #678 | merged |
 | MCP `update_node detach`; `globalId` in the outline | #681 | merged |
-| Changed-elsewhere protection: saves refused when the page changed since it was loaded, with Load the latest / Keep my version; `asr:page-changed` | this PR | see its state on GitHub |
+| Changed-elsewhere protection: saves refused when the page changed since it was loaded, with Load the latest / Keep my version; `asr:page-changed` | #685 | merged |
+| Website header menu and footer on published section pages (both renderers), the signed-in preview and the builder's canvas; the site footer replaces the plain © line (asked by W3) | #690 | merged |
+| Breadcrumb, page switcher and Pages panel start from the page's funnel (steps in order) or website; MCP `get_page_tree` `place` | this PR | see its state on GitHub |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.

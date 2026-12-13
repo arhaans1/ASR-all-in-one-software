@@ -7,6 +7,7 @@ import {
   createWebsitePage,
   deleteFolder,
   deletePage,
+  deletePages,
   deleteWebsite,
   duplicatePage,
   copyWebsiteToAccount,
@@ -238,6 +239,42 @@ export async function removeWebsitePageAction(subAccountId: string, websiteId: s
     purgeAccountPages(subAccountId);
     refresh(subAccountId, websiteId);
     return null;
+  });
+}
+
+/** Ticked pages on a website's Pages tab: publish them, move them to a folder, or take them out of the website (kept). */
+export async function websitePagesBulkAction(
+  subAccountId: string,
+  websiteId: string,
+  pageIds: string[],
+  op: { kind: "publish" } | { kind: "move"; folderId: string | null } | { kind: "remove" },
+): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const ids = [...new Set(pageIds)].slice(0, 200);
+    if (!ids.length) throw new UserFacingError("Tick the pages first.");
+    await asUser(async (tx) => {
+      if (op.kind === "move") return void (await moveToFolder(tx, subAccountId, "page", ids, op.folderId));
+      for (const id of ids) {
+        if (op.kind === "publish") await publishPage(tx, subAccountId, id);
+        else await removePageFromWebsite(tx, subAccountId, websiteId, id);
+      }
+    });
+    if (op.kind !== "move") purgeAccountPages(subAccountId);
+    refresh(subAccountId, websiteId);
+    return ids.length;
+  });
+}
+
+/** Ticked pages on All pages or a website's Pages tab, deleted for good (funnel steps are skipped). */
+export async function deletePagesAction(subAccountId: string, pageIds: string[], websiteId?: string): Promise<DataResult<{ deleted: number; skipped: string[] }>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const r = await asUser((tx) => deletePages(tx, subAccountId, pageIds));
+    purgeAccountPages(subAccountId);
+    revalidatePath(`/s/${subAccountId}/pages`);
+    refresh(subAccountId, websiteId);
+    return r;
   });
 }
 

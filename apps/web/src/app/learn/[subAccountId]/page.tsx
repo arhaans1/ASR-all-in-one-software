@@ -1,4 +1,5 @@
-import { communityFeed, safePortalNext } from "@asr/core";
+import { communityFeed, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Users } from "lucide-react";
@@ -12,6 +13,8 @@ import { CommunityBanner } from "./_ui/community-banner";
 import { brandFor, portalFor } from "./_ui/load";
 import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_ui/shell";
 import { WelcomeCard } from "./_ui/welcome";
+import { OnboardingChecklist } from "./_ui/onboarding";
+import { AboutPage } from "./_ui/about";
 import { requestLinkAction } from "./actions";
 import { portalBase, portalHome } from "@/lib/portal-base";
 
@@ -54,17 +57,16 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
     const team = base ? await teamPortalLogin(subAccountId) : null;
     if (team && !sp.signedout) redirect(`/s/${subAccountId}/open-portal`);
     const color = brandColor({ branding: { primaryColor: brand.primaryColor ?? undefined } });
-    return (
-      <main className="relative isolate flex min-h-screen flex-col items-center justify-center bg-[var(--portal-canvas,#f6f6f8)] px-4 py-10 text-[var(--portal-ink,#0b0b10)]" style={{ "--brand": color } as CSSProperties}>
-        {brand.loginBackgroundUrl ? (
-          // Branding → Sign-in background, behind the box (its own layer, so the box keeps the theme's colours).
-          <div aria-hidden="true" data-testid="login-background" className="absolute inset-0 -z-10 bg-cover bg-center" style={{ backgroundImage: `url("${brand.loginBackgroundUrl.replace(/"/g, "%22")}")` }} />
-        ) : null}
-        <div className="w-full max-w-sm overflow-hidden rounded-3xl bg-white p-8 shadow-sm ring-1 ring-black/5">
-          {brand.coverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={brand.coverUrl} alt="" data-testid="portal-cover" className="-mx-8 -mt-8 mb-6 aspect-[16/5] w-[calc(100%+4rem)] max-w-none object-cover" />
-          ) : null}
+    // Branding → About page on (docs/COURSES.md "About page"): what's inside and joining, beside signing in.
+    const about = await withService(getDatabase(), async (tx) => {
+      const a = await portalAbout(tx, subAccountId);
+      if (a) await recordAboutVisit(tx, subAccountId);
+      return a;
+    }).catch((error) => {
+      console.error("about page failed", error);
+      return null;
+    });
+    const logo = (
           <div className="flex flex-col items-center text-center">
             {brand.logoUrl ? (
               <PortalLogo logo={brand.logoUrl} dark={brand.logoDarkUrl} alt={brand.businessName} className="h-14 max-w-[200px] object-contain" />
@@ -73,10 +75,13 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                 {brand.businessName.trim().charAt(0).toUpperCase() || "?"}
               </span>
             )}
-            <h1 className="mt-5 text-xl font-bold tracking-tight">Sign in to {brand.businessName}</h1>
+            {about ? <h1 className="mt-5 text-2xl font-bold tracking-tight">{brand.businessName}</h1> : <h1 className="mt-5 text-xl font-bold tracking-tight">Sign in to {brand.businessName}</h1>}
             {brand.tagline ? <p className="mt-1 text-sm font-medium text-black/70">{brand.tagline}</p> : null}
-            <p className="mt-1 text-sm text-black/55">Use the Google account or email address you signed up with.</p>
+            {about ? null : <p className="mt-1 text-sm text-black/55">Use the Google account or email address you signed up with.</p>}
           </div>
+    );
+    const signIn = (
+      <>
           {sp.expired ? <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">That link has expired. Request a new one below.</p> : null}
           {sp.google && GOOGLE_MESSAGES[sp.google] ? (
             <p role="alert" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -103,6 +108,46 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className="mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-[15px] outline-none focus:border-black/40" /></label>
             <SubmitButton className="w-full">Email me a sign-in link</SubmitButton>
           </ActionForm>
+      </>
+    );
+    const background = brand.loginBackgroundUrl ? (
+      // Branding → Sign-in background, behind the box (its own layer, so the box keeps the theme's colours).
+      <div aria-hidden="true" data-testid="login-background" className="absolute inset-0 -z-10 bg-cover bg-center" style={{ backgroundImage: `url("${brand.loginBackgroundUrl.replace(/"/g, "%22")}")` }} />
+    ) : null;
+    if (about) {
+      return (
+        <main className="relative isolate flex min-h-screen flex-col items-center bg-[var(--portal-canvas,#f6f6f8)] px-4 py-10 text-[var(--portal-ink,#0b0b10)]" style={{ "--brand": color } as CSSProperties}>
+          {background}
+          <AboutPage
+            sub={subAccountId}
+            about={about}
+            brand={brand}
+            color={color}
+            header={
+              <>
+          {brand.coverUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={brand.coverUrl} alt="" data-testid="portal-cover" className="-mx-6 -mt-6 mb-6 aspect-[16/5] w-[calc(100%+3rem)] sm:-mx-8 sm:-mt-8 sm:w-[calc(100%+4rem)] max-w-none object-cover" />
+          ) : null}
+                {logo}
+              </>
+            }
+            signIn={signIn}
+          />
+          <LegalLinks legal={brand} className="mt-6" />
+        </main>
+      );
+    }
+    return (
+      <main className="relative isolate flex min-h-screen flex-col items-center justify-center bg-[var(--portal-canvas,#f6f6f8)] px-4 py-10 text-[var(--portal-ink,#0b0b10)]" style={{ "--brand": color } as CSSProperties}>
+        {background}
+        <div className="w-full max-w-sm overflow-hidden rounded-3xl bg-white p-8 shadow-sm ring-1 ring-black/5">
+          {brand.coverUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={brand.coverUrl} alt="" data-testid="portal-cover" className="-mx-8 -mt-8 mb-6 aspect-[16/5] w-[calc(100%+4rem)] max-w-none object-cover" />
+          ) : null}
+          {logo}
+          {signIn}
         </div>
         <LegalLinks legal={brand} className="mt-6" />
       </main>
@@ -127,7 +172,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           {/* The welcome banner (Branding) takes the place of the main community's own banner. */}
           {feed && !portal.home.branding?.welcomeBannerUrl ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
           {feed ? (
-            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={portalHome(base)} channel={ch} color={color} me={me} teamLabel={portal.home.branding?.teamAlias} />
+            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={portalHome(base)} channel={ch} color={color} me={me} words={portalWords(portal.home.branding)} />
           ) : (
             <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-10">
               <span className="mx-auto flex size-14 items-center justify-center rounded-2xl" style={{ backgroundColor: `${color}14` }}>
@@ -142,6 +187,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           )}
         </div>
         <aside className="space-y-4">
+          {portal.home.onboarding?.checklist ? <OnboardingChecklist sub={subAccountId} items={portal.home.onboarding.checklist} base={base} home={portalHome(base)} color={color} /> : null}
           {feed ? (
             <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5" aria-label="About this community">
               <div className="h-20" style={{ background: `linear-gradient(135deg, ${color}, ${color}99)` }} />
@@ -150,7 +196,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                 {feed.community.description ? <p className="mt-1 text-sm whitespace-pre-wrap text-black/60">{feed.community.description}</p> : null}
                 <dl className="mt-4 grid grid-cols-3 divide-x divide-black/5 rounded-xl bg-black/[0.03] py-2.5 text-center">
                   {[
-                    [general?.members ?? 0, general?.members === 1 ? "Member" : "Members"],
+                    [general?.members ?? 0, general?.members === 1 ? portalWords(portal.home.branding).Member : portalWords(portal.home.branding).Members],
                     [space.courses.length, space.courses.length === 1 ? "Course" : "Courses"],
                     [space.groups.length, space.groups.length === 1 ? "Group" : "Groups"],
                   ].map(([n, label]) => (

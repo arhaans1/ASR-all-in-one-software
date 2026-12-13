@@ -155,4 +155,29 @@ test("All pages: tick pages to add them to a website or publish them; duplicate 
     { slug: "lonely-copy", published: false },
     { slug: "welcome-copy", published: false },
   ]);
+
+  // The copy's Pages tab: tick every page and publish them, then take one out of the website (the page is kept).
+  const pagesTable = page.getByTestId("website-pages");
+  await expect(pagesTable.locator("tr[data-site-page]")).toHaveCount(2);
+  await pagesTable.getByRole("checkbox", { name: "Select every page shown" }).check();
+  await expect(page.locator("[data-site-bulk-bar]")).toContainText("2 pages ticked");
+  await page.locator("[data-site-bulk-bar]").getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByText("2 pages published.")).toBeVisible();
+  const liveCopies = await db<{ n: number }[]>`select count(*)::int as n from pages where website_id = ${copyId} and published_content is not null`;
+  expect(liveCopies[0]!.n).toBe(2);
+  await pagesTable.getByRole("checkbox", { name: "Select Lonely page (copy)" }).check();
+  await page.locator("[data-site-bulk-bar]").getByRole("button", { name: "Remove from website" }).click();
+  await expect(page.getByText("1 page taken out of the website. The pages are kept.")).toBeVisible();
+  await expect(pagesTable.locator("tr[data-site-page]")).toHaveCount(1);
+  const [kept] = await db<{ website_id: string | null }[]>`select website_id from pages where sub_account_id = ${subAccountId} and slug = 'lonely-copy'`;
+  expect(kept!.website_id).toBeNull();
+
+  // All pages: tick the page taken out and delete it for good.
+  await page.goto(`/s/${subAccountId}/pages`);
+  await page.locator('tr[data-page-row="Lonely page (copy)"]').getByRole("checkbox", { name: "Select Lonely page (copy)" }).check();
+  await page.locator("[data-bulk-bar]").getByRole("button", { name: "Delete…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete pages" }).click();
+  await expect(page.getByText("1 page deleted.")).toBeVisible();
+  const gone = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId} and slug = 'lonely-copy'`;
+  expect(gone[0]!.n).toBe(0);
 });
