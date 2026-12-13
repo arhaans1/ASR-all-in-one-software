@@ -85,7 +85,7 @@ A calendar can cap how many bookings visitors make on one day, for example "at m
   Booking sections in pages, `GET /api/book/<calendar>/slots` and MCP `get_free_slots`). The full days come from
   `app.calendar_full_days`, a visitor function that returns only the dates.
 - **How it's enforced.** The database checks every visitor's new booking and every move to another day by the
-  visitor's manage link (`app.appointment_day_limit` trigger, migration 0978), so two visitors can't both take a
+  visitor's manage link (`app.appointment_day_limit` trigger, migration 0990), so two visitors can't both take a
   day's last booking. A full day is refused with "That day is fully booked. Please pick another day." A booking moved
   within its own day still counts once, so the visitor can always move it to another time that same day.
 - **The team isn't limited.** Booking for a contact, moves and status changes in the app, the MCP staff tools and the

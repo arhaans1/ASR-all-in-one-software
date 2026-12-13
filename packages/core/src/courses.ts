@@ -95,6 +95,8 @@ export const courseDetailsInput = z.object({
   lessonsInOrder: z.boolean().optional(),
   /** How lessons with a video are completed (docs/COURSES.md "Completing with the video"). */
   videoCompletion: z.enum(VIDEO_COMPLETION).optional(),
+  /** A video lesson is complete once this share of it has been watched (50-100); null turns it off (docs/COURSES.md "Watch time"). */
+  completeAtPercent: z.coerce.number().int().min(50, "Pick 50% to 100%").max(100, "Pick 50% to 100%").nullable().optional(),
   /** Members open the course themselves at this community level (2-9); null turns it off (docs/COURSES.md "Unlock at a level"). */
   unlockLevel: z.coerce.number().int().min(2, "Pick a level from 2 to 9").max(9, "Pick a level from 2 to 9").nullable().optional(),
 });
@@ -114,6 +116,7 @@ export async function updateCourse(tx: UserTx, subAccountId: string, courseId: s
       ...(d.lessonsInOrder === undefined ? {} : { lessonsInOrder: d.lessonsInOrder }),
       ...(d.videoCompletion === undefined ? {} : { videoCompletion: d.videoCompletion }),
       ...(d.unlockLevel === undefined ? {} : { unlockLevel: d.unlockLevel }),
+      ...(d.completeAtPercent === undefined ? {} : { completeAtPercent: d.completeAtPercent }),
     })
     .where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId)))
     .catch(denied);
@@ -648,6 +651,21 @@ export async function saveVideoPosition(tx: UserTx, subAccountId: string, contac
   const dur = duration != null && Number.isFinite(duration) && duration >= 1 ? Math.min(86400, Math.round(duration)) : null;
   const [row] = await tx.execute<{ ok: boolean }>(sql`select app.student_save_video_position(${subAccountId}, ${contactId}, ${lessonId}, ${pos}, ${dur}) as ok`);
   return !!row?.ok;
+}
+
+/**
+ * Records a page load in the member portal (docs/COURSES.md "Portal visits": app.student_portal_visit, run withService
+ * after the signed session is checked). In its own savepoint, and a failure is only logged: it never blocks the page.
+ */
+export async function recordPortalVisit(tx: UserTx, subAccountId: string, contactId: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/i.test(contactId)) return;
+  try {
+    await tx.transaction(async (sp) => {
+      await sp.execute(sql`select app.student_portal_visit(${subAccountId}, ${contactId})`);
+    });
+  } catch (e) {
+    console.error("portal visit", (e as Error).message);
+  }
 }
 
 /** Grades a student's quiz (app.student_submit_quiz); passing completes the lesson. Null when they can't open it. */

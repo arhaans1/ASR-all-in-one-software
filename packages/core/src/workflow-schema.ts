@@ -42,6 +42,9 @@ export const TRIGGER_TYPES = {
   community_access_granted: "Community access granted",
   community_access_removed: "Community access removed",
   portal_login: "Signed in to the student portal",
+  member_inactive: "Member inactive for X days (no portal visits or lessons)",
+  lesson_watched: "Watched X% of a lesson's video",
+  level_reached: "Reached a community level",
   contact_created: "Contact created",
   tag_added: "Tag added",
   tag_removed: "Tag removed",
@@ -122,6 +125,15 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("community_access_removed"), communityId: z.string().nullable() }),
   /** Every sign-in to the student portal (the emailed link or Google). */
   z.object({ type: z.literal("portal_login") }),
+  /**
+   * A member (with access to the course, or any member when null) hasn't visited the portal, finished a lesson or
+   * watched a video for `days` days. Once per quiet spell (docs/COURSES.md "Learning automations").
+   */
+  z.object({ type: z.literal("member_inactive"), courseId: z.string().nullable(), days: z.coerce.number().int().min(1, "At least 1 day").max(365, "At most 365 days").default(7) }),
+  /** A member's watched share of a lesson's video reaches `percent` (once per lesson). */
+  z.object({ type: z.literal("lesson_watched"), courseId: z.string().nullable(), percent: z.coerce.number().int().min(1, "At least 1%").max(100, "At most 100%").default(50) }),
+  /** A member's community points reach level `level` (2-9; levels as in the portal's leaderboard), once per level. */
+  z.object({ type: z.literal("level_reached"), level: z.coerce.number().int().min(2, "Level 1 is where everyone starts").max(9, "Level 9 is the top").default(2) }),
   /** The contact picked minRating..maxRating stars on a review request's private rating page (once per request). */
   z.object({
     type: z.literal("review_rated"),

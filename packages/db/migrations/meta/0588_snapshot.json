@@ -1,5 +1,5 @@
 {
-  "id": "f0d11158-0157-49cf-90a5-a5d2b2fbb230",
+  "id": "86071c60-19ab-420e-8759-6baca09d1adb",
   "prevId": "522be642-2b27-449d-a62b-75945925ca0d",
   "version": "7",
   "dialect": "postgresql",
@@ -8560,12 +8560,6 @@
           "notNull": true,
           "default": 1
         },
-        "max_per_day": {
-          "name": "max_per_day",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "assign_lead": {
           "name": "assign_lead",
           "type": "text",
@@ -8687,10 +8681,6 @@
         "calendars_seats_check": {
           "name": "calendars_seats_check",
           "value": "\"calendars\".\"seats_per_slot\" between 1 and 500 and (\"calendars\".\"seats_per_slot\" = 1 or \"calendars\".\"kind\" = 'single')"
-        },
-        "calendars_max_per_day_check": {
-          "name": "calendars_max_per_day_check",
-          "value": "\"calendars\".\"max_per_day\" is null or \"calendars\".\"max_per_day\" between 1 and 100"
         },
         "calendars_assign_lead_check": {
           "name": "calendars_assign_lead_check",
@@ -16673,6 +16663,12 @@
           "notNull": true,
           "default": "'manual'"
         },
+        "complete_at_percent": {
+          "name": "complete_at_percent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -16765,6 +16761,10 @@
         "courses_video_completion_check": {
           "name": "courses_video_completion_check",
           "value": "\"courses\".\"video_completion\" in ('manual', 'auto', 'required')"
+        },
+        "courses_complete_at_percent_check": {
+          "name": "courses_complete_at_percent_check",
+          "value": "\"courses\".\"complete_at_percent\" is null or \"courses\".\"complete_at_percent\" between 50 and 100"
         }
       },
       "isRLSEnabled": false
@@ -17186,6 +17186,199 @@
       },
       "isRLSEnabled": false
     },
+    "public.lesson_watch_stats": {
+      "name": "lesson_watch_stats",
+      "schema": "",
+      "columns": {
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enrollment_id": {
+          "name": "enrollment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lesson_id": {
+          "name": "lesson_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seconds_watched": {
+          "name": "seconds_watched",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "max_position": {
+          "name": "max_position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_position": {
+          "name": "last_position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "duration_seconds": {
+          "name": "duration_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "coverage": {
+          "name": "coverage",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "repeat('0', 100)"
+        },
+        "percent_watched": {
+          "name": "percent_watched",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "sessions": {
+          "name": "sessions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "first_watched_at": {
+          "name": "first_watched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_watched_at": {
+          "name": "last_watched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "lesson_watch_stats_lesson_idx": {
+          "name": "lesson_watch_stats_lesson_idx",
+          "columns": [
+            {
+              "expression": "lesson_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "lesson_watch_stats_sub_account_idx": {
+          "name": "lesson_watch_stats_sub_account_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "lesson_watch_stats_enrollment_id_course_enrollments_id_fk": {
+          "name": "lesson_watch_stats_enrollment_id_course_enrollments_id_fk",
+          "tableFrom": "lesson_watch_stats",
+          "tableTo": "course_enrollments",
+          "columnsFrom": [
+            "enrollment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "lesson_watch_stats_lesson_id_course_lessons_id_fk": {
+          "name": "lesson_watch_stats_lesson_id_course_lessons_id_fk",
+          "tableFrom": "lesson_watch_stats",
+          "tableTo": "course_lessons",
+          "columnsFrom": [
+            "lesson_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "lesson_watch_stats_sub_account_fk": {
+          "name": "lesson_watch_stats_sub_account_fk",
+          "tableFrom": "lesson_watch_stats",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "lesson_watch_stats_enrollment_id_lesson_id_pk": {
+          "name": "lesson_watch_stats_enrollment_id_lesson_id_pk",
+          "columns": [
+            "enrollment_id",
+            "lesson_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "lesson_watch_stats_coverage_check": {
+          "name": "lesson_watch_stats_coverage_check",
+          "value": "\"lesson_watch_stats\".\"coverage\" ~ '^[01]{100}$'"
+        },
+        "lesson_watch_stats_numbers_check": {
+          "name": "lesson_watch_stats_numbers_check",
+          "value": "\"lesson_watch_stats\".\"seconds_watched\" >= 0 and \"lesson_watch_stats\".\"max_position\" between 0 and 86400 and \"lesson_watch_stats\".\"last_position\" between 0 and 86400 and \"lesson_watch_stats\".\"percent_watched\" between 0 and 100 and \"lesson_watch_stats\".\"sessions\" >= 1"
+        },
+        "lesson_watch_stats_duration_check": {
+          "name": "lesson_watch_stats_duration_check",
+          "value": "\"lesson_watch_stats\".\"duration_seconds\" is null or \"lesson_watch_stats\".\"duration_seconds\" between 1 and 86400"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.portal_settings": {
       "name": "portal_settings",
       "schema": "",
@@ -17396,6 +17589,128 @@
         "portal_settings_text_check": {
           "name": "portal_settings_text_check",
           "value": "coalesce(length(\"portal_settings\".\"portal_name\"), 0) <= 80 and coalesce(length(\"portal_settings\".\"tagline\"), 0) <= 160 and coalesce(length(\"portal_settings\".\"member_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"team_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"welcome_message\"), 0) <= 2000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.portal_visits": {
+      "name": "portal_visits",
+      "schema": "",
+      "columns": {
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact_id": {
+          "name": "contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_at": {
+          "name": "first_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "page_views": {
+          "name": "page_views",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "portal_visits_sub_account_day_idx": {
+          "name": "portal_visits_sub_account_day_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "portal_visits_contact_id_contacts_id_fk": {
+          "name": "portal_visits_contact_id_contacts_id_fk",
+          "tableFrom": "portal_visits",
+          "tableTo": "contacts",
+          "columnsFrom": [
+            "contact_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "portal_visits_sub_account_fk": {
+          "name": "portal_visits_sub_account_fk",
+          "tableFrom": "portal_visits",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "portal_visits_contact_id_day_pk": {
+          "name": "portal_visits_contact_id_day_pk",
+          "columns": [
+            "contact_id",
+            "day"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "portal_visits_page_views_check": {
+          "name": "portal_visits_page_views_check",
+          "value": "\"portal_visits\".\"page_views\" >= 1"
         }
       },
       "isRLSEnabled": false
