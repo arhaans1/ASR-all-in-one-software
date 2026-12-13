@@ -36,6 +36,8 @@ Admin-only, with the Opportunities module (the same as the pipeline editor on th
 | `reorder_pipeline_stages` | Every stage id of the pipeline, once each, in the new order. |
 | `delete_pipeline_stage` | `stage_id`; if it has deals, `move_deals_to_stage_id` (same pipeline) moves them first. A pipeline keeps at least one stage. |
 | `list_lost_reasons` | Reasons given for lost deals, most used first (`limit`, default 20). Any Opportunities user, read-only; pass one as `lost_reason` to `update_opportunity`. |
+| `get_deal_history` | `opportunity_id`. When the deal was added and each stage / pipeline move and value, owner and status change, oldest first, with `at` and `by` (null: an automation, import or form). Read-only; see docs/CONTACTS.md "Deal history". |
+| `update_business_details` | `phone`, `address` (either or both; an empty string clears one). The account's business phone and address for `{{location.phone}}` / `{{location.address}}` (Settings → Account); `get_workspace` returns them. Needs `settings.edit`. |
 
 Every pipeline reply is `{ id, name, allowDuplicateDeals, openDeals, stages: [{ id, name, position }], url }`, where `url` is the
 pipeline's board. Stage ids feed `create_opportunity` and the workflow steps `create_opportunity` and
@@ -919,7 +921,7 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 |---|---|
 | `create_form_from_spec` | Creates a form from fields by kind and label (`full_name`, `email`, `phone` as WhatsApp, questions, hidden link fields such as `utm_campaign`), button text, tags and `submit_action` (`next_step`, the default on a funnel page, which adds the form to the funnel so it follows the steps; `message`; or `redirect`). With `embed` (`inline`, `popup`, `cta`) it also puts it on `page_id`. Returns `form_id`, where it sends people, input names and the editor link. |
 | `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`; on a page tree a button element is `{section_id: <node id>, path: "href"}`, and `"all"` includes every button element). Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent. |
-| `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. Read-only. |
+| `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. With `with_numbers` (and `days`, 1 to 90, default 30) each form pop-up also gets `numbers`: `views`, `visitors` (people who saw it) and `submissions`, the form's numbers wherever it shows. Read-only. |
 | `set_page_popups` | Replaces all of a page's pop-ups (up to 10; keep ids to keep them). A pop-up without a form shows a message (heading, text, image and a button). |
 | `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
 | `embed_calendar` | Puts a calendar on a page (a booking section). On a funnel page a booking goes on to the next step. |

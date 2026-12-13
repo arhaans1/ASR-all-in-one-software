@@ -13,6 +13,7 @@ export * from "./companies";
 export * from "./chat-widget";
 export * from "./custom-objects";
 export * from "./opportunities";
+export * from "./deal-history";
 export * from "./deal-bulk";
 export * from "./team";
 export * from "./teams";

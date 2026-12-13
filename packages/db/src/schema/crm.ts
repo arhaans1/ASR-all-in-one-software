@@ -494,6 +494,34 @@ export const dealStageMoves = pgTable(
 );
 
 /**
+ * A deal's other changes for its History (docs/CONTACTS.md "Deal history"): value, owner and status, with who and
+ * when. Written only by the app.opportunity_change trigger (stage moves are in deal_stage_moves). Old and new values are
+ * kept as text: the amount, the owner's profile id, or the status.
+ */
+export const dealChanges = pgTable(
+  "deal_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    opportunityId: uuid("opportunity_id").notNull().references(() => opportunities.id, { onDelete: "cascade" }),
+    /** "value", "owner" or "status". */
+    field: text("field").notNull(),
+    oldValue: text("old_value"),
+    newValue: text("new_value"),
+    changedBy: uuid("changed_by").references(() => profiles.id, { onDelete: "set null" }),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "deal_changes_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    index("deal_changes_opportunity_idx").on(t.opportunityId, t.changedAt),
+  ],
+);
+
+/**
  * Account-wide reusable values (support email, booking link, office hours…), inserted into
  * messages and pages as {{custom_values.<key>}}. Change once, updates everywhere.
  */
