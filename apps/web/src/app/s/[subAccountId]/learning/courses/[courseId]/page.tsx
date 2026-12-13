@@ -96,7 +96,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             courseId={courseId}
             canEdit={manager}
             importable={manager ? importable : []}
-            modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", thumbnailUrl: l.thumbnailUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
+            modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, thumbnailUrl: m.thumbnailUrl ?? "", lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", thumbnailUrl: l.thumbnailUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment), freePreview: l.freePreview })) }))}
           />
           <aside className="space-y-4 xl:sticky xl:top-6">
             <Card>

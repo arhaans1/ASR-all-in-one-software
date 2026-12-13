@@ -1,6 +1,6 @@
 {
-  "id": "fd06f240-9087-465b-b7eb-27dcc8ac4f6c",
-  "prevId": "aa5a0fbc-eb97-426d-b877-069332e022d2",
+  "id": "4c0eb4c7-65c1-4f2f-98c1-4205321fffdc",
+  "prevId": "6fe7f9c1-220d-47a9-9877-e92a2ab2f1df",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16178,6 +16178,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "thumbnail_url": {
+          "name": "thumbnail_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16264,6 +16270,10 @@
         "course_modules_drip_check": {
           "name": "course_modules_drip_check",
           "value": "\"course_modules\".\"drip_days\" between 0 and 3650"
+        },
+        "course_modules_thumbnail_check": {
+          "name": "course_modules_thumbnail_check",
+          "value": "\"course_modules\".\"thumbnail_url\" is null or (\"course_modules\".\"thumbnail_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"course_modules\".\"thumbnail_url\") <= 1000)"
         }
       },
       "isRLSEnabled": false

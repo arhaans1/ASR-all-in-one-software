@@ -47,7 +47,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 const lessonShape = z.object({
   title: z.string().trim().min(1).max(200),
   video_url: z.string().max(1000).optional().describe("https link: YouTube, Vimeo, Loom, Wistia, Bunny, Google Drive or a video file"),
-  thumbnail_url: z.string().max(1000).optional().describe("Optional lesson thumbnail shown in the portal's lesson list: an https image link (upload_media, or pick_library_media's url); \"\" removes it"),
+  thumbnail_url: z.string().max(1000).optional().describe("Optional lesson thumbnail shown in the portal's lesson list (1280×720): an https image link (upload_media, or pick_library_media's url); for a YouTube lesson its own thumbnail is https://img.youtube.com/vi/<video id>/hqdefault.jpg; \"\" removes it"),
   body: z.string().max(20_000).optional().describe("The lesson text (plain text; line breaks are kept)"),
   attachments: z.array(z.object({ name: z.string().min(1).max(120), url: z.string().max(1000) })).max(20).optional().describe("Downloads (https links); replaces the lesson's attachments"),
   images: z.array(z.string().max(1000)).max(10).optional().describe("Image links (https, e.g. from upload_media) shown in the lesson under the text"),
@@ -79,6 +79,7 @@ const moduleShape = z.object({
     .nullable()
     .optional()
     .describe("YYYY-MM-DD: the module opens on this date (midnight in the account's time zone) instead of after drip_days; null goes back to drip_days"),
+  thumbnail_url: z.string().max(1000).optional().describe("Optional module image, shown as the module's header in the portal (1280×720): an https image link; \"\" removes it"),
   lessons: z.array(lessonShape).max(100).optional(),
 });
 const courseShape = {
@@ -125,7 +126,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       adminUrl: `${ctx.origin}/s/${sub}/learning/courses/${c.id}`,
       portalUrl: `${portal}/learn/${sub}/c/${c.id}`,
       group: c.group ? { ...c.group, adminUrl: `${ctx.origin}/s/${sub}/learning/community/${c.group.id}`, portalUrl: `${portal}/learn/${sub}/community/${c.group.id}` } : null,
-      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, thumbnailUrl: l.thumbnailUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview })) })),
+      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, thumbnailUrl: m.thumbnailUrl, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, thumbnailUrl: l.thumbnailUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview })) })),
     };
   }
 
@@ -192,6 +193,9 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
         if (m.drip_days || m.drip_on) await updateModule(tx, sub, mod.id, { title: m.title, dripDays: m.drip_days ?? 0, ...dripOn });
       } else if ((m.drip_days !== undefined && m.drip_days !== mod.dripDays) || (m.drip_on !== undefined && m.drip_on !== mod.dripOn) || m.title !== mod.title) {
         await updateModule(tx, sub, mod.id, { title: m.title, dripDays: m.drip_days ?? mod.dripDays, ...dripOn });
+      }
+      if (m.thumbnail_url !== undefined && (m.thumbnail_url || null) !== (mod.thumbnailUrl ?? null)) {
+        await updateModule(tx, sub, mod.id, { title: m.title, dripDays: m.drip_days ?? mod.dripDays, thumbnailUrl: m.thumbnail_url });
       }
       for (const l of m.lessons ?? []) {
         const found = mod.lessons.find((x) => same(x.title, l.title));

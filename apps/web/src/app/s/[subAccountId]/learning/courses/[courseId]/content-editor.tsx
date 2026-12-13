@@ -5,8 +5,8 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { assignmentSchema, type Assignment } from "@asr/core/course-assignment";
 import { quizSchema, type Quiz } from "@asr/core/course-quiz";
-import { videoEmbed } from "@asr/core/course-video";
-import { ChevronDown, ChevronRight, ClipboardPen, Clock, Copy, Eye, FileText, GripVertical, Import, ListChecks, Loader2, Paperclip, Plus, Trash2, Video } from "lucide-react";
+import { isVimeoLink, videoEmbed, youtubeThumbnail } from "@asr/core/course-video";
+import { ChevronDown, ChevronRight, ClipboardPen, Clock, Copy, Eye, FileText, GripVertical, ImageIcon, Import, ListChecks, Loader2, Paperclip, Plus, Trash2, Video } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -15,14 +15,14 @@ import { ImageUploadButton } from "@/components/image-upload-button";
 import { Button, Card, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
-import { courseContentAction, writeQuizQuestionsAction } from "../actions";
+import { courseContentAction, videoThumbnailAction, writeQuizQuestionsAction } from "../actions";
 import { QuizEditor } from "./quiz-editor";
 import { VideoLinkCheck } from "@/components/video/video-link-check";
 
 type Lesson = { id: string; title: string; videoUrl: string; thumbnailUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null; assignment: Assignment | null; freePreview: boolean };
 /** A week from today (YYYY-MM-DD), the first date offered when a module switches to opening on a date. */
 const nextWeek = () => new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
-type Mod = { id: string; title: string; dripDays: number; dripOn: string | null; lessons: Lesson[] };
+type Mod = { id: string; title: string; dripDays: number; dripOn: string | null; thumbnailUrl: string; lessons: Lesson[] };
 export type Importable = { id: string; title: string; courseTitle: string; moduleTitle: string };
 
 const M = (id: string) => `m:${id}`;
@@ -50,6 +50,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit, import
   const [editing, setEditing] = useState<Lesson | null>(null);
   const [layout, setLayout] = useState(modules);
   const [importTo, setImportTo] = useState<Mod | null>(null);
+  const [moduleImage, setModuleImage] = useState<Mod | null>(null);
   useEffect(() => setLayout(modules), [modules]);
   const storeKey = `course-collapsed:${courseId}`;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -189,8 +190,10 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit, import
                         <Input type="number" min={0} defaultValue={m.dripDays} disabled={!canEdit} aria-label="Unlock after days" className="h-7 w-16 text-xs" onBlur={(e) => Number(e.target.value) !== m.dripDays && run({ op: "updateModule", id: m.id, title: m.title, dripDays: Number(e.target.value) })} />
                       )}
                     </label>
+                    {m.thumbnailUrl.startsWith("https://") ? <span data-module-thumb aria-hidden="true" className="aspect-video w-12 rounded border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(m.thumbnailUrl)})` }} /> : null}
                     {canEdit ? (
                       <div className="ml-auto flex">
+                        <Icon label={`Image for ${m.title}`} onClick={() => setModuleImage(m)}><ImageIcon /></Icon>
                         <Icon label="Delete module" onClick={() => confirm(`Delete “${m.title}” and its lessons?`) && run({ op: "deleteModule", id: m.id })}><Trash2 /></Icon>
                       </div>
                     ) : null}
@@ -229,6 +232,22 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit, import
       <Sheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)} title="Lesson">
         {editing ? <LessonForm key={editing.id} subAccountId={subAccountId} lesson={editing} canEdit={canEdit} pending={pending} onSave={(l) => run({ op: "updateLesson", ...l }, () => { toast.success("Lesson saved."); setEditing(null); })} onDelete={() => run({ op: "deleteLesson", id: editing.id }, () => setEditing(null))} /> : null}
       </Sheet>
+      <Dialog open={!!moduleImage} onOpenChange={(o) => !o && setModuleImage(null)} title={moduleImage ? `Image for ${moduleImage.title}` : "Module image"} description="Optional. Shown as the module's header in the member portal. 1280×720 (16:9) works best.">
+        {moduleImage ? (
+          <ModuleImageForm
+            key={moduleImage.id}
+            subAccountId={subAccountId}
+            url={moduleImage.thumbnailUrl}
+            pending={pending}
+            onSave={(url) => {
+              run({ op: "updateModule", id: moduleImage.id, title: moduleImage.title, dripDays: moduleImage.dripDays, thumbnailUrl: url }, () => {
+                toast.success(url ? "Module image saved." : "Module image removed.");
+                setModuleImage(null);
+              });
+            }}
+          />
+        ) : null}
+      </Dialog>
       <Dialog open={!!importTo} onOpenChange={(o) => !o && setImportTo(null)} title="Import lesson from another course" description="A copy of the lesson, with its video, text, downloads, quiz and assignment, goes at the end of this module. Students' progress isn't copied.">
         {importTo ? <ImportLesson importable={importable} pending={pending} onImport={(lessonId) => run({ op: "importLesson", moduleId: importTo.id, lessonId }, () => { toast.success(`Lesson imported into “${importTo.title}”.`); setImportTo(null); })} /> : null}
       </Dialog>
@@ -306,6 +325,51 @@ function Icon({ label, onClick, disabled, children }: { label: string; onClick: 
   return <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">{children}</button>;
 }
 
+/** A module's header image in the portal (docs/COURSES.md "Module images"): a link, an upload or a Library image. */
+function ModuleImageForm({ subAccountId, url, pending, onSave }: { subAccountId: string; url: string; pending: boolean; onSave: (url: string) => void }) {
+  const [v, setV] = useState(url);
+  return (
+    <div className="space-y-3">
+      <Label htmlFor="mth">Image link</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input id="mth" type="url" value={v} placeholder="https://…" className="min-w-0 flex-1 basis-48" onChange={(e) => setV(e.target.value)} />
+        <ImageUploadButton folder="lms_banners" subAccountId={subAccountId} onUploaded={setV} />
+        <LibraryPicker kind="image" ariaLabel="Add a module image from Library" subAccountId={subAccountId} onPick={(f) => setV(f.url)} />
+      </div>
+      {v.startsWith("https://") ? <div className="aspect-video w-48 rounded-md border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(v)})` }} role="img" aria-label="Module image preview" /> : null}
+      <div className="flex justify-end gap-2">
+        {url ? <Button type="button" variant="secondary" disabled={pending} onClick={() => onSave("")}>Remove image</Button> : null}
+        <Button type="button" disabled={pending || v.trim() === url} onClick={() => onSave(v.trim())}>Save image</Button>
+      </div>
+    </div>
+  );
+}
+
+/** "Use the video's thumbnail": YouTube's own image straight away, Vimeo's from its oEmbed on the server. */
+function VideoThumbButton({ subAccountId, videoUrl, onFound }: { subAccountId: string; videoUrl: string; onFound: (url: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const yt = youtubeThumbnail(videoUrl);
+  if (!yt && !isVimeoLink(videoUrl)) return null;
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      disabled={busy}
+      onClick={async () => {
+        if (yt) return onFound(yt);
+        setBusy(true);
+        const r = await videoThumbnailAction(subAccountId, videoUrl);
+        setBusy(false);
+        if (r.ok) onFound(r.data);
+        else toast.error(r.error);
+      }}
+    >
+      {busy ? <Loader2 className="size-4 animate-spin" /> : <Video className="size-4" />} Use the video&apos;s thumbnail
+    </Button>
+  );
+}
+
 function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }: { subAccountId: string; lesson: Lesson; canEdit: boolean; pending: boolean; onSave: (l: Lesson) => void; onDelete: () => void }) {
   const [l, setL] = useState(lesson);
   const embed = videoEmbed(l.videoUrl);
@@ -323,11 +387,12 @@ function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }
         {embed && embed.kind !== "link" ? <div className="mt-2 overflow-hidden rounded-lg border border-line"><WrappedPlayer url={l.videoUrl} title={l.title} /></div> : null}
       </div>
       <div>
-        <Label htmlFor="lth" hint="optional: shown with the lesson in the member portal's lesson list (16:9 works best)">Thumbnail</Label>
+        <Label htmlFor="lth" hint="optional: shown with the lesson in the member portal's lesson list (1280×720)">Thumbnail</Label>
         <div className="flex flex-wrap items-center gap-2">
           <Input id="lth" type="url" value={l.thumbnailUrl} disabled={!canEdit} placeholder="https://…" className="min-w-0 flex-1 basis-48" onChange={(e) => setL({ ...l, thumbnailUrl: e.target.value })} />
           {canEdit ? <ImageUploadButton folder="lms_banners" subAccountId={subAccountId} onUploaded={(url) => setL({ ...l, thumbnailUrl: url })} /> : null}
           {canEdit ? <LibraryPicker kind="image" ariaLabel="Add a thumbnail from Library" subAccountId={subAccountId} onPick={(f) => setL({ ...l, thumbnailUrl: f.url })} /> : null}
+          {canEdit ? <VideoThumbButton subAccountId={subAccountId} videoUrl={l.videoUrl} onFound={(url) => setL({ ...l, thumbnailUrl: url })} /> : null}
         </div>
         {l.thumbnailUrl.startsWith("https://") ? (
           <div className="mt-2 flex items-center gap-3">
