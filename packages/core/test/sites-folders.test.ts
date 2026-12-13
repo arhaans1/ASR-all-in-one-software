@@ -13,6 +13,7 @@ import {
   createSubAccount,
   createWebsite,
   deleteFolder,
+  deletePages,
   duplicateWebsite,
   funnelListTotals,
   getSiteChrome,
@@ -203,6 +204,26 @@ describe("copy website to another client account", () => {
     expect(f!.settings.redirectUrl).toBe(`/p/${other}/cp-about`);
     // The original account is untouched.
     expect((await as((tx) => getWebsite(tx, sub, site)))!.pages.map((p) => p.id).sort()).toEqual([home, about].sort());
+  });
+});
+
+describe("delete pages", () => {
+  it("deletes ticked pages, keeps funnel steps, and takes deleted pages out of their website's menu", async () => {
+    const a = await page("del-a");
+    const b = await page("del-b");
+    const stepPage = await page("del-step");
+    const f = await funnel("Del funnel");
+    await step(f, 0, stepPage);
+    const site = await as((tx) => createWebsite(tx, scope(), { name: "Del site" }));
+    await as((tx) => addPagesToWebsite(tx, sub, site, [a, b], { inMenu: true }));
+    await as((tx) => updateWebsite(tx, sub, site, { homePageId: a }));
+    const r = await as((tx) => deletePages(tx, sub, [a, stepPage]));
+    expect(r).toEqual({ deleted: 1, skipped: ["del-step"] });
+    const left = await t.admin.execute<{ id: string }>(sql`select id from pages where id in (${a}, ${b}, ${stepPage})`);
+    expect(left.map((x) => x.id).sort()).toEqual([b, stepPage].sort());
+    const w = (await as((tx) => getWebsite(tx, sub, site)))!;
+    expect(w.nav.items.map((i) => i.pageId)).toEqual([b]);
+    expect(w.homePageId).toBeNull();
   });
 });
 

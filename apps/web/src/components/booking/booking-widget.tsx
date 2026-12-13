@@ -146,6 +146,7 @@ export function BookingWidget({
   info = true,
   surface,
   dark = false,
+  onBooked,
 }: {
   calendar: BookingCalendarData;
   preview?: boolean;
@@ -163,6 +164,8 @@ export function BookingWidget({
   surface?: string;
   /** On a dark page: translucent inputs instead of white ones. */
   dark?: boolean;
+  /** Called once a booking (or a paid booking's hold) went through, e.g. so a pop-up doesn't open by itself again. */
+  onBooked?: () => void;
 }) {
   // Lengths to choose from (docs/CALENDARS.md): the visitor picks one; the times, the end and the booking follow it.
   // Moving a booking keeps its own length (the page passes the calendar with it).
@@ -273,6 +276,7 @@ export function BookingWidget({
         body: JSON.stringify({ startsAt: slot.toISOString(), ...(calendar.durationMinutes !== base.durationMinutes ? { durationMinutes: calendar.durationMinutes } : {}), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string };
+      if (res.ok) onBooked?.();
       // A paid calendar: never show "You're booked!" before they've paid.
       if (res.ok && typeof body.checkoutUrl === "string") {
         if (!/^https?:\/\//.test(body.checkoutUrl)) {

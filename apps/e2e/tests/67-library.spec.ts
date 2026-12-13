@@ -231,8 +231,12 @@ test("Library: tabs switch without a page request, back and forward work, and lo
   await expect(files.getByRole("button", { name: /^Preview Ad brief/ })).toHaveCount(100);
   await expect(files.getByRole("button", { name: "Preview Ad brief 1.pdf" })).toBeVisible();
   await expect(files.getByRole("button", { name: "Preview Ad brief 105.pdf" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Load more files" }).click();
-  await expect(files.getByRole("button", { name: /^Preview Ad brief/ })).toHaveCount(105);
+  // The list is drawn on the server first; a click before the page is ready does nothing, so click again until it loads.
+  await expect(async () => {
+    const more = page.getByRole("button", { name: "Load more files" });
+    if ((await more.count()) && (await more.isEnabled())) await more.click({ timeout: 1_000 }).catch(() => {});
+    await expect(files.getByRole("button", { name: /^Preview Ad brief/ })).toHaveCount(105, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Load more files" })).toHaveCount(0);
 
   // Switching tabs and folders: the address changes, but no request for the Library page goes to the server.

@@ -31,6 +31,7 @@ import {
   pageContentSchema,
   pagePopups,
   pagePopupsSchema,
+  popupCalendarIds,
   popupFormNumbers,
   freeButton,
   deleteProduct,
@@ -343,6 +344,34 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     const loose = await as((tx) => createPage(tx, scope(), { title: "Loose", content: { ...emptyPage(), sections: [{ ...blankSection("cta"), id: "c1" } as StoredSection] } }));
     await expect(as((tx) => setButtonAction(tx, subAccountId, { pageId: loose.id, buttons: [{ sectionId: "c1" }], action: { type: "step", step: "next" } }))).rejects.toThrow(/isn't a step of a funnel/);
     expect((await as((tx) => setButtonAction(tx, subAccountId, { pageId: loose.id, buttons: [{ sectionId: "c1" }], action: { type: "scroll", to: "contact" } }))).href).toBe("#contact");
+  });
+
+  it("a Book a call pop-up shows a calendar, and the page's free buttons can open it", async () => {
+    const page = await as((tx) =>
+      createPage(tx, scope(), { title: "Call page", content: { ...emptyPage(), sections: [{ ...blankSection("cta"), id: "c1", ctaHref: "" } as StoredSection, { ...blankSection("cta"), id: "c2", ctaHref: "https://example.com" } as StoredSection] } }),
+    );
+    const cal = await as((tx) => createCalendarQuick(tx, scope(), { name: "Strategy call", durationMinutes: 45 }));
+    const made = await as((tx) => embedCalendar(tx, scope(), { pageId: page.id, calendarId: cal.calendarId, mode: "cta" }));
+    expect(made).toMatchObject({ mode: "cta", added: true, sectionId: null, buttons: [{ sectionId: "c1", path: "ctaHref" }], skippedButtons: [{ sectionId: "c2" }] });
+    expect(made.popup).toMatchObject({ id: expect.stringMatching(/^pp-/), name: "Strategy call", heading: null, formId: null, calendarId: cal.calendarId, size: "lg", href: expect.stringMatching(/^#popup:pp-/) });
+    let saved = (await as((tx) => getPage(tx, subAccountId, page.id)))!;
+    expect(saved.content.sections.find((s) => s.id === "c1")).toMatchObject({ ctaHref: made.popup!.href });
+    expect(saved.content.sections.find((s) => s.id === "c2")).toMatchObject({ ctaHref: "https://example.com" });
+    expect(saved.content.sections.some((s) => s.type === "booking")).toBe(false);
+    expect(popupCalendarIds(saved.content)).toEqual([cal.calendarId]);
+    // Again: the same pop-up is updated, not added twice.
+    const again = await as((tx) => embedCalendar(tx, scope(), { pageId: page.id, calendarId: cal.calendarId, mode: "popup", heading: "Pick a time" }));
+    expect(again).toMatchObject({ added: false, popup: { id: made.popup!.id, heading: "Pick a time" } });
+    expect((await as((tx) => listPagePopups(tx, subAccountId, page.id))).length).toBe(1);
+
+    // Checks: a form or a calendar, not both; only the account's own calendars.
+    expect(() => pagePopupsSchema.parse([{ id: "pp-abcd", name: "Both", formId: FORM_ID, calendarId: cal.calendarId }])).toThrow(/not both/);
+    expect(() => pagePopupsSchema.parse([{ id: "pp-abcd", name: "None", formId: null }])).toThrow(/a form or a calendar/);
+    await expect(as((tx) => setPagePopups(tx, subAccountId, page.id, [{ name: "Other", formId: null, calendarId: FORM_ID }]))).rejects.toThrow(/no calendar with that id/);
+    const kept = await as((tx) => setPagePopups(tx, subAccountId, page.id, [{ id: made.popup!.id, name: "Call", formId: null, calendarId: cal.calendarId }]));
+    expect(kept).toMatchObject([{ id: made.popup!.id, calendarId: cal.calendarId }]);
+    saved = (await as((tx) => getPage(tx, subAccountId, page.id)))!;
+    expect(pagePopups(saved.content)[0]).toMatchObject({ name: "Call", calendarId: cal.calendarId });
   });
 
   it("cta with every button leaves a hero button that opens a different pop-up", async () => {

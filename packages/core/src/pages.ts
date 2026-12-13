@@ -10,6 +10,7 @@ import { cleanTracking, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { checkEmailTypo } from "./lead-check";
 import { cleanPopupImage } from "./popup-header";
+import { popupCalendarIds } from "./page-popup-links";
 import { isFontName } from "./form-theme";
 import { createForm } from "./forms";
 import { syncHtmlForms } from "./html-form-sync";
@@ -359,7 +360,7 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   // (HTML pages are served as written.)
   const json = isHtmlPage(content) ? "" : JSON.stringify(content);
   const merges = json.includes("{{");
-  const booking = !!json && content.sections.some((s) => s.type === "booking" && s.calendarId);
+  const booking = !!json && (content.sections.some((s) => s.type === "booking" && s.calendarId) || popupCalendarIds(content).length > 0);
   if (merges || booking) {
     const [v] = await tx.execute<{ v: PageValues | null }>(sql`select app.published_page_values(${options.valuesPageId ?? r.id}::uuid) as v`);
     const values = v?.v;

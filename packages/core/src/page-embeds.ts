@@ -489,7 +489,10 @@ export async function setPagePopups(
   const main = pagePopups(page.content).find((p) => p.id === MAIN_POPUP_ID);
   const keepMain = main && !opts.removeMain && !list.some((p) => p.id === MAIN_POPUP_ID) ? [main] : [];
   const withIds = [...keepMain, ...list.map((p) => ({ ...p, id: p.id ?? newPopupId() }))];
-  for (const p of withIds) if (p.formId && !(await getForm(tx, subAccountId, p.formId))) throw new UserFacingError(`"${p.name}": no form with that id in this account.`);
+  for (const p of withIds) {
+    if (p.formId && !(await getForm(tx, subAccountId, p.formId))) throw new UserFacingError(`"${p.name}": no form with that id in this account.`);
+    if (p.calendarId && !(await getCalendar(tx, subAccountId, p.calendarId))) throw new UserFacingError(`"${p.name}": no calendar with that id in this account.`);
+  }
   const content = withPagePopups(page.content, withIds);
   await saveDraft(tx, subAccountId, pageId, content);
   return pagePopups(content).map((p) => ({ ...p, href: popupHref(p.id) }));
@@ -657,20 +660,63 @@ export const embedCalendarInput = z.object({
   placement: placementInput.optional(),
   heading: z.string().trim().max(200).nullable().optional(),
   subheading: z.string().trim().max(500).nullable().optional(),
+  /** inline (default): a booking section; popup: a "Book a call" pop-up; cta: a pop-up the page's buttons open. */
+  mode: z.enum(["inline", "popup", "cta"]).optional(),
+  /** popup / cta: the pop-up's name, header and when it opens by itself (see page-popups.ts). */
+  popup: z.record(z.string(), z.unknown()).optional(),
+  /** popup / cta: which pop-up to update (else the one already showing this calendar, else a new one). */
+  popupId: z.string().max(30).optional(),
+  /** cta: the buttons that open it ("all" by default: free buttons only, as for forms). */
+  buttons: buttonTargetsInput.optional(),
 });
 
-/** Puts a booking calendar on a page (a booking section; the one already showing it, or `sectionId`, is updated). */
+/**
+ * Puts a booking calendar on a page: a booking section (the one already showing it, or `sectionId`, is updated), or
+ * a "Book a call" pop-up (`mode` popup), which the page's buttons can open (`mode` cta, like embedForm's).
+ */
 export async function embedCalendar(tx: UserTx, scope: Scope, raw: z.input<typeof embedCalendarInput>) {
   const input = embedCalendarInput.parse(raw);
   const sub = scope.subAccountId;
   const page = await sectionPage(tx, sub, input.pageId);
   const cal = await getCalendar(tx, sub, input.calendarId);
   if (!cal) throw new UserFacingError("No calendar with that id in this account.");
-  const text = { ...(input.heading !== undefined ? { heading: input.heading ?? "" } : {}), ...(input.subheading !== undefined ? { subheading: input.subheading } : {}) };
-  const placed = placeSection(page.content, "booking", input.sectionId, (s) => s.type === "booking" && s.calendarId === cal.id, { calendarId: cal.id, ...text }, input.placement);
-  await saveDraft(tx, sub, input.pageId, placed.content);
   const place = await pageFunnelPlace(tx, sub, input.pageId);
-  return { pageId: input.pageId, calendarId: cal.id, sectionId: placed.sectionId, added: placed.added, afterBooking: place?.nextUrl ? `the funnel's next step (${place.nextStepName})` : "the calendar's confirmation message" };
+  const afterBooking = place?.nextUrl ? `the funnel's next step (${place.nextStepName})` : "the calendar's confirmation message";
+  const mode = input.mode ?? "inline";
+  if (mode === "inline") {
+    const text = { ...(input.heading !== undefined ? { heading: input.heading ?? "" } : {}), ...(input.subheading !== undefined ? { subheading: input.subheading } : {}) };
+    const placed = placeSection(page.content, "booking", input.sectionId, (s) => s.type === "booking" && s.calendarId === cal.id, { calendarId: cal.id, ...text }, input.placement);
+    await saveDraft(tx, sub, input.pageId, placed.content);
+    return { pageId: input.pageId, calendarId: cal.id, mode, sectionId: placed.sectionId, added: placed.added, popup: null, buttons: [], skippedButtons: [], afterBooking };
+  }
+  const list = pagePopups(page.content);
+  const current = (input.popupId ? list.find((p) => p.id === input.popupId) : list.find((p) => p.calendarId === cal.id)) ?? null;
+  if (input.popupId && !current) throw new UserFacingError("There's no pop-up with that id on the page (list_page_popups).");
+  if (current?.id === MAIN_POPUP_ID) throw new UserFacingError('The main pop-up ("#popup") shows a form; put the calendar in another pop-up.');
+  const id = current?.id ?? newPopupId();
+  const given = (input.popup ?? {}) as Partial<PagePopupInput>;
+  const entry = {
+    ...(current ?? { name: cal.name.slice(0, 80), heading: input.heading ?? null, subheading: input.subheading ?? null, size: "lg" }),
+    ...given,
+    id,
+    formId: null,
+    message: null,
+    calendarId: cal.id,
+    ...(input.heading !== undefined ? { heading: input.heading } : {}),
+    ...(input.subheading !== undefined ? { subheading: input.subheading } : {}),
+  } as PagePopupInput;
+  let content = withPagePopups(page.content, current ? list.map((p) => (p.id === id ? (entry as PagePopupEntry) : p)) : [...list, entry as PagePopupEntry]);
+  const popup = { ...(pagePopups(content).find((p) => p.id === id) as PagePopupEntry), href: popupHref(id) };
+  let wired: Wired[] = [];
+  let skipped: Wired[] = [];
+  if (mode === "cta") {
+    const r = wirePageButtons(content, input.buttons ?? "all", popup.href);
+    content = r.content;
+    wired = r.wired;
+    skipped = r.skipped;
+  }
+  await saveDraft(tx, sub, input.pageId, content);
+  return { pageId: input.pageId, calendarId: cal.id, mode, sectionId: null, added: !current, popup, buttons: wired, skippedButtons: skipped, afterBooking };
 }
 
 /** Updates the section `sectionId` (it must be of `type`), else the first matching one, else adds a new one. */

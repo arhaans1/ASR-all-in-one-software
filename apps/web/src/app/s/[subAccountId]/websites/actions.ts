@@ -7,6 +7,7 @@ import {
   createWebsitePage,
   deleteFolder,
   deletePage,
+  deletePages,
   deleteWebsite,
   duplicatePage,
   copyWebsiteToAccount,
@@ -262,6 +263,18 @@ export async function websitePagesBulkAction(
     if (op.kind !== "move") purgeAccountPages(subAccountId);
     refresh(subAccountId, websiteId);
     return ids.length;
+  });
+}
+
+/** Ticked pages on All pages or a website's Pages tab, deleted for good (funnel steps are skipped). */
+export async function deletePagesAction(subAccountId: string, pageIds: string[], websiteId?: string): Promise<DataResult<{ deleted: number; skipped: string[] }>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const r = await asUser((tx) => deletePages(tx, subAccountId, pageIds));
+    purgeAccountPages(subAccountId);
+    revalidatePath(`/s/${subAccountId}/pages`);
+    refresh(subAccountId, websiteId);
+    return r;
   });
 }
 
