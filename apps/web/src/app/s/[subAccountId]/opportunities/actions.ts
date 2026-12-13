@@ -32,6 +32,7 @@ import {
   reorderStages,
   updateOpportunity,
   UserFacingError,
+  dealHistory,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import type { UserTx } from "@asr/db";
@@ -229,6 +230,17 @@ export async function saveCardFieldsAction(subAccountId: string, fields: string[
     await asUser((tx) => savePreferences(tx, ctx.userId, { dealCard: fields }));
     revalidatePath(boardPath(subAccountId));
     return null;
+  });
+}
+
+export type DealHistoryRow = { id: string; at: string; kind: string; text: string; by: string | null };
+
+/** The deal window's History: stage, value, owner and status changes with who and when (docs/CONTACTS.md "Deal history"). */
+export async function dealHistoryAction(subAccountId: string, dealId: string): Promise<DataResult<DealHistoryRow[]>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "opportunities");
+    const rows = await asUser((tx) => dealHistory(tx, subAccountId, dealId));
+    return rows.map((r) => ({ id: r.id, at: r.at.toISOString(), kind: r.kind, text: r.text, by: r.by }));
   });
 }
 

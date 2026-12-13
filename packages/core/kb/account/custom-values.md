@@ -38,6 +38,8 @@ Each value on the page shows its merge tag with a copy button. Paste the tag whe
 
 For example: `Book your visit here: {{custom_values.booking_link}}`.
 
+The business name, phone and address have their own merge fields: `{{location.name}}`, `{{location.phone}}` and `{{location.address}}`. Set the phone and address in [Settings](/help/account-settings) › **Account**.
+
 ## Change or delete a value
 
 - Click **Edit** next to a value, change its **Name**, **Value** or **Folder**, and click **Save**. "The merge tag stays the same, so existing messages keep working." You see "Saved. Every message using it now shows the new value."
