@@ -83,7 +83,11 @@ the domain's root opens the site's home page). The menu, footer and look are a d
 page renderer reads it with `getSiteChrome(tx, pageId, { base })` (withAnon → `app.page_site_chrome`): the site's
 published menu with each linked page's current address (only published pages; `base` is "" on the client's domain and
 `/p/<account>` on the app's address), the active item marked. A page in no site, or a site not published, gets null
-and renders exactly as before. Publishing a site, or a page joining or leaving one, marks the account's edge cache.
+and renders exactly as before. Both renderers show it: `PublishedPageBody` (`components/page/published-page.tsx`)
+and light pages (`lib/page-lite-document.ts`, `LitePageData.chrome`, so the browser takes over the same HTML), with
+`<SiteHeader>` above the page's sections and `<SiteFooter>` below them (`loadSiteChrome` in `components/site-chrome.tsx`;
+plain HTML and CSS). Website (HTML) pages are whole documents served as written, so they keep their own header and
+footer. The signed-in preview (`/preview/...`) shows the site's draft menu and footer (`getDraftSiteChrome`). Publishing a site, or a page joining or leaving one, marks the account's edge cache.
 Deleting a website keeps its pages (in no site); its page folders go with it.
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
