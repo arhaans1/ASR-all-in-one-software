@@ -13,6 +13,12 @@ import {
   MAX_COMMUNITY_IMAGE_BYTES,
   removeCommunityImage,
   deleteStudentLessonComment,
+  moderatorClosePoll,
+  moderatorDecideJoin,
+  moderatorDecidePost,
+  moderatorDeleteComment,
+  moderatorDeletePost,
+  moderatorPin,
   processPlanChange,
   processSubscriptionCancel,
   saveStudentProfile,
@@ -355,4 +361,49 @@ export async function blockMemberAction(subAccountId: string, otherId: string, o
   const contactId = await member(subAccountId);
   await withService(getDatabase(), (tx) => blockMember(tx, subAccountId, contactId, otherId, on));
   revalidatePath(`/learn/${subAccountId}/chats`, "layout");
+}
+
+// ── Moderating in the portal (docs/COMMUNITY.md "Roles and moderation") ──────────────────────
+// Owners, admins and moderators; every app.student_mod_* function checks the viewer's role in that community itself.
+
+async function moderate(subAccountId: string, fn: (contactId: string) => Promise<unknown>): Promise<{ error?: string }> {
+  const contactId = await member(subAccountId);
+  try {
+    await fn(contactId);
+  } catch (error) {
+    if (!(error instanceof UserFacingError)) console.error("portal moderation failed", error);
+    return { error: error instanceof UserFacingError ? error.message : "That didn't work. Please try again." };
+  }
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+  return {};
+}
+
+export async function modPinAction(subAccountId: string, postId: string, pinned: boolean) {
+  return moderate(subAccountId, (me) => withService(getDatabase(), (tx) => moderatorPin(tx, subAccountId, me, postId, pinned)));
+}
+
+export async function modClosePollAction(subAccountId: string, postId: string, closed: boolean) {
+  return moderate(subAccountId, (me) => withService(getDatabase(), (tx) => moderatorClosePoll(tx, subAccountId, me, postId, closed)));
+}
+
+export async function modDeletePostAction(subAccountId: string, postId: string) {
+  return moderate(subAccountId, async (me) => {
+    const image = await withService(getDatabase(), (tx) => moderatorDeletePost(tx, subAccountId, me, postId));
+    await removeCommunityImage(image, subAccountId);
+  });
+}
+
+export async function modDeleteCommentAction(subAccountId: string, commentId: string) {
+  return moderate(subAccountId, (me) => withService(getDatabase(), (tx) => moderatorDeleteComment(tx, subAccountId, me, commentId)));
+}
+
+export async function modDecidePostAction(subAccountId: string, pendingId: string, approve: boolean) {
+  return moderate(subAccountId, async (me) => {
+    const r = await withService(getDatabase(), (tx) => moderatorDecidePost(tx, subAccountId, me, pendingId, approve));
+    if (!approve) await removeCommunityImage(r.imageUrl, subAccountId);
+  });
+}
+
+export async function modDecideJoinAction(subAccountId: string, requestId: string, approve: boolean) {
+  return moderate(subAccountId, (me) => withService(getDatabase(), (tx) => moderatorDecideJoin(tx, subAccountId, me, requestId, approve)));
 }

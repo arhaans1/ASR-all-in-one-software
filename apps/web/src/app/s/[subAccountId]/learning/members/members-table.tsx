@@ -12,7 +12,7 @@ import { bulkMembersAction } from "./actions";
 
 type Member = Omit<PortalMember, "lastActive"> & { lastActive: string | null };
 type Option = { id: string; label: string };
-type BulkAction = "course" | "group" | "link" | "remove" | "block";
+type BulkAction = "course" | "group" | "moderator" | "unmoderator" | "link" | "remove" | "block";
 
 /**
  * Members & access's list (docs/COURSES.md "Courses & Community area"): tick people, then give a course, add to a
@@ -31,6 +31,7 @@ export function MembersTable({
   groups,
   canRemove,
   canGive,
+  canModerate,
 }: {
   subAccountId: string;
   timeZone: string;
@@ -44,6 +45,8 @@ export function MembersTable({
   groups: Option[];
   canRemove: boolean;
   canGive: boolean;
+  /** Can make people moderators (docs/COMMUNITY.md "Roles and moderation"). */
+  canModerate: boolean;
 }) {
   const router = useRouter();
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -58,7 +61,7 @@ export function MembersTable({
       else n.add(id);
       return n;
     });
-  const options = action === "course" ? courses : action === "group" ? groups : [];
+  const options = action === "course" ? courses : action === "group" || action === "moderator" || action === "unmoderator" ? groups : [];
   const date = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone });
   const apply = async () => {
     if (!action || !picked.size) return;
@@ -88,13 +91,15 @@ export function MembersTable({
               <option value="">Choose an action…</option>
               {canGive && showCourses && courses.length ? <option value="course">Give a course</option> : null}
               {canGive && showGroups && groups.length ? <option value="group">Add to a group</option> : null}
+              {canModerate && groups.length ? <option value="moderator">Make moderator</option> : null}
+              {canModerate && groups.length ? <option value="unmoderator">Remove as moderator</option> : null}
               <option value="link">Send sign-in link</option>
               {canRemove ? <option value="remove">Remove from everything</option> : null}
               {canRemove ? <option value="block">Remove and block</option> : null}
             </Select>
             {options.length ? (
-              <Select aria-label={action === "course" ? "Course to give" : "Group to add them to"} value={target} onChange={(e) => setTarget(e.target.value)} className="h-8 w-auto max-w-56 text-sm">
-                <option value="">{action === "course" ? "Pick a course…" : "Pick a group…"}</option>
+              <Select aria-label={action === "course" ? "Course to give" : action === "group" ? "Group to add them to" : "Where they moderate"} value={target} onChange={(e) => setTarget(e.target.value)} className="h-8 w-auto max-w-56 text-sm">
+                <option value="">{action === "course" ? "Pick a course…" : action === "group" ? "Pick a group…" : "Moderator of…"}</option>
                 {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
               </Select>
             ) : null}
@@ -167,7 +172,14 @@ export function MembersTable({
                 ) : null}
                 <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{m.lastActive ? date.format(new Date(m.lastActive)) : "Not yet"}</td>
                 <td className="px-3 py-2 align-top">
-                  {m.blocked ? <Badge tone="danger">Blocked</Badge> : m.team ? <Badge tone="brand">Team</Badge> : <Badge>Member</Badge>}
+                  <div className="flex flex-wrap gap-1">
+                    {m.blocked ? <Badge tone="danger">Blocked</Badge> : m.team ? <Badge tone="brand">Team</Badge> : <Badge>Member</Badge>}
+                    {m.roles.length ? (
+                      <span title={m.roles.map((r) => `${r.role === "admin" ? "Admin" : "Moderator"} of ${r.name}`).join(", ")}>
+                        <Badge tone="brand">{m.roles.some((r) => r.role === "admin") ? "Admin" : "Moderator"}{m.roles.length > 1 ? ` · ${m.roles.length}` : ""}</Badge>
+                      </span>
+                    ) : null}
+                  </div>
                 </td>
                 {canRemove ? (
                   <td className="px-3 py-2 text-right align-top">
