@@ -5,6 +5,7 @@ import { aiBuildTools } from "./tools-ai-build";
 import { customPageTools } from "./tools-custom-pages";
 import { platformAdminTools } from "./tools-platform-admin";
 import { supportAccessTools } from "./tools-support-access";
+import { readExtraTools } from "./tools-read-extras";
 import { calendarTools } from "./tools-calendars";
 import { communityTools } from "./tools-community";
 import { crmTools } from "./tools-crm";
@@ -146,5 +147,6 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   customPageTools(tool, ctx);
   platformAdminTools(tool, ctx);
   supportAccessTools(tool, ctx);
+  readExtraTools(tool, ctx);
   return server;
 }

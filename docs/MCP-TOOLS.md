@@ -1177,3 +1177,12 @@ call runs as you; the database checks the role again.
 | `grant_support_access` | Agency owners and admins: `staff_user_id`, `hours` (1 to 720, default 24), optional `sub_account_id` (one client account only) and `reason`. |
 | `extend_support_access` / `revoke_support_access` | `grant_id`: more `hours` from now, or end it now (also ends an owner visit). |
 | `get_my_profile` / `update_my_profile` | Your own name, phone and time zone (`full_name`, `phone`, `time_zone`; fields left out stay). The email and password change in the app only. |
+
+## Invoices, old versions and learning analytics (reads)
+
+| Tool | What it does |
+|---|---|
+| `get_tax_invoice` / `get_credit_note` | One GST invoice or credit note in full (seller, buyer, place of supply, lines, taxes). Ids from `list_tax_invoices`. Needs Payments. |
+| `get_agency_invoice` | One invoice from ASR to an agency: `agency_id` for your own agency (ids from `get_agency_billing`); the platform owner leaves it out. |
+| `get_doc_version` / `get_sheet_version` | An old version in full (Markdown or HTML for docs; tabs and cells for sheets). Ids from `list_doc_versions` / `list_sheet_versions`. |
+| `get_learning_analytics` | Courses & Community › Analytics › Overview: members, activity, average completion, 12 weeks of posts, comments and visitors, and the weekday × hour heatmap on the account's clock. |
