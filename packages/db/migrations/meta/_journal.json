@@ -3886,6 +3886,13 @@
       "when": 1797155880341,
       "tag": "0936_conversation_delete_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 555,
+      "version": "7",
+      "when": 1797156244193,
+      "tag": "0937_notify_team_people_fns",
+      "breakpoints": true
     }
   ]
 }

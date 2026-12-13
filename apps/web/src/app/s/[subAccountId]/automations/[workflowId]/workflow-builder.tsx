@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, elseIfTest, emailEventSource, emailSteps, MAX_ELSE_IF, type ElseIfBranch, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL, type SendWindow } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, elseIfTest, emailEventSource, emailSteps, MAX_ELSE_IF, type ElseIfBranch, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL, type SendWindow, notifyRecipients, type NotifyRecipient } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, ChevronRight, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -2174,24 +2174,80 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
         </div>
       );
     }
-    case "notify_team":
+    case "notify_team": {
+      // Any mix (docs/AUTOMATIONS-MCP.md, notify_team); older steps only had `to`.
+      const who = notifyRecipients(s);
+      const userIds = s.userIds ?? [];
+      const pick = (k: NotifyRecipient, on: boolean) => {
+        const next = on ? [...new Set([...who, k])] : who.filter((x) => x !== k);
+        onChange({ recipients: next, to: next.length === 1 && next[0] === "emails" ? "emails" : "admins" });
+      };
+      const toggleUser = (id: string, on: boolean) => onChange({ userIds: on ? [...new Set([...userIds, id])] : userIds.filter((x) => x !== id) });
+      const choices: { key: NotifyRecipient; label: string; hint?: string }[] = [
+        { key: "admins", label: "The account's admins" },
+        { key: "host", label: "The appointment's host", hint: "the assigned closer, round robin included" },
+        { key: "owner", label: "The contact's owner" },
+        { key: "members", label: "These team members" },
+        { key: "emails", label: "These email addresses" },
+      ];
       return (
         <div className={cn(box, "space-y-3")}>
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="w-56">
-              <Label htmlFor={f("to")}>Send to</Label>
-              <Select id={f("to")} value={s.to} disabled={disabled} onChange={(e) => onChange({ to: e.target.value as "admins" })}>
-                <option value="admins">The account's admins</option>
-                <option value="emails">These email addresses</option>
-              </Select>
+          <fieldset>
+            <legend className="text-sm font-medium">Send to</legend>
+            <div className="mt-1 grid gap-1.5 sm:grid-cols-2">
+              {choices.map((c) => (
+                <label key={c.key} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={who.includes(c.key)} disabled={disabled} onChange={(e) => pick(c.key, e.target.checked)} />
+                  <span>
+                    {c.label}
+                    {c.hint ? <span className="text-muted"> ({c.hint})</span> : null}
+                  </span>
+                </label>
+              ))}
             </div>
-            {s.to === "emails" ? <div className="min-w-60 flex-1"><Label htmlFor={f("em")}>Emails</Label><Input id={f("em")} value={s.emails} disabled={disabled} placeholder="sales@yourclinic.in, owner@yourclinic.in" onChange={(e) => onChange({ emails: e.target.value })} /></div> : null}
+          </fieldset>
+          {who.includes("members") ? (
+            <div>
+              <Label>Team members</Label>
+              {options.people.length === 0 ? <p className="text-sm text-muted">Nobody on this account&apos;s team yet.</p> : null}
+              <div className="mt-1 grid gap-1.5 sm:grid-cols-2">
+                {options.people.map((p) => (
+                  <label key={p.id} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={userIds.includes(p.id)} disabled={disabled} onChange={(e) => toggleUser(p.id, e.target.checked)} />
+                    {p.name}
+                  </label>
+                ))}
+                {userIds.filter((id) => !options.people.some((p) => p.id === id)).map((id) => (
+                  <label key={id} className="flex items-center gap-2 text-sm text-muted">
+                    <input type="checkbox" checked disabled={disabled} onChange={() => toggleUser(id, false)} />
+                    Someone no longer on the team
+                  </label>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {who.includes("emails") ? <div><Label htmlFor={f("em")}>Emails</Label><Input id={f("em")} value={s.emails} disabled={disabled} placeholder="sales@yourclinic.in, owner@yourclinic.in" onChange={(e) => onChange({ emails: e.target.value })} /></div> : null}
+          <div className="w-56">
+            <Label htmlFor={f("ch")}>Send by</Label>
+            <Select id={f("ch")} value={s.channel ?? "email"} disabled={disabled} onChange={(e) => onChange({ channel: e.target.value as "email" })}>
+              <option value="email">Email</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="both">Email and WhatsApp</option>
+            </Select>
           </div>
+          {(s.channel ?? "email") !== "email" ? <p className="text-xs text-muted">WhatsApp to team members isn&apos;t available yet: for now only the email goes out, and the run&apos;s log says so.</p> : null}
           <div><Label htmlFor={f("sub")}>Subject</Label><Input id={f("sub")} value={s.subject} disabled={disabled} onChange={(e) => onChange({ subject: e.target.value })} /></div>
           <div><Label htmlFor={f("body")}>Message</Label><Textarea id={f("body")} rows={3} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
-          <p className="text-xs text-muted">An email to your team with a link to the contact. Merge fields work.</p>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={s.includeLead ?? false} disabled={disabled} onChange={(e) => onChange({ includeLead: e.target.checked })} />
+            Include the lead&apos;s details (name, email, phone, their latest form answers and the appointment)
+          </label>
+          <p className="text-xs text-muted">
+            Each person gets one message, with a link to the contact. Anyone without an email is skipped and named in the run&apos;s log. Merge fields work, including {"{{appointment.date}}"}, {"{{appointment.time}}"} (the calendar&apos;s time zone), {"{{appointment.calendar_name}}"}, {"{{appointment.meeting_link}}"}, {"{{appointment.host_name}}"} and {"{{form.answers}}"}.
+          </p>
         </div>
       );
+    }
     case "create_opportunity": {
       const pipeline = options.pipelines.find((p) => p.id === s.pipelineId);
       return (

@@ -17,12 +17,12 @@ import { newInboundKey } from "./inbound-webhook";
 import { planOf, queueLimit } from "./plans";
 import { createAiClient, decryptSecret, modelOrDefault, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
-import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, MANUAL_ACTION_LABELS, GOAL_WORDS, sendWindowSchema, WINDOWED_STEPS, windowDays, type SendWindow } from "./workflow-schema";
+import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS, notifyRecipients, MANUAL_ACTION_LABELS, GOAL_WORDS, sendWindowSchema, WINDOWED_STEPS, windowDays, type SendWindow } from "./workflow-schema";
 import { sendCustomWebhook, sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { nextTimeWindow, ymdInZone, zonedTimeToUtc } from "./availability";
-import { formatBookingTime } from "./calendar-notifications";
+import { formatBookingParts, formatBookingTime } from "./calendar-notifications";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { findPlaceholders, listPlaceholders } from "./placeholders";
 import { workflowWatchLink } from "./paid-vsl";
@@ -53,7 +53,13 @@ export const workflowInput = z
       if (s.type === "update_opportunity" && s.owner === "user" && !UUID.test(s.userId)) ctx.addIssue({ code: "custom", message: "Choose the team member for the “Update deal” step", path: ["steps"] });
       if (s.type === "update_opportunity" && !s.title && !s.value && s.owner === "keep") ctx.addIssue({ code: "custom", message: "The “Update deal” step changes nothing: fill in a name, a value or an owner", path: ["steps"] });
       if (s.type === "ai_prompt" && s.saveTo !== "none" && !/^[a-z0-9_]{1,60}$/.test(s.target)) ctx.addIssue({ code: "custom", message: s.saveTo === "field" ? "Choose the contact field for the “Ask AI” answer" : "Choose the custom value for the “Ask AI” answer", path: ["steps"] });
-      if (s.type === "notify_team" && s.to === "emails" && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s.emails)) ctx.addIssue({ code: "custom", message: "Add the email addresses to notify", path: ["steps"] });
+      if (s.type === "notify_team") {
+        const who = notifyRecipients(s);
+        if (!who.length) ctx.addIssue({ code: "custom", message: "Choose who the “Notify team” step tells", path: ["steps"] });
+        if (who.includes("emails") && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s.emails)) ctx.addIssue({ code: "custom", message: "Add the email addresses to notify", path: ["steps"] });
+        if (who.includes("members") && !s.userIds.length) ctx.addIssue({ code: "custom", message: "Choose the team members to notify", path: ["steps"] });
+        if (s.channel === "whatsapp" && who.length === 1 && who[0] === "emails") ctx.addIssue({ code: "custom", message: "WhatsApp needs team members, not typed email addresses", path: ["steps"] });
+      }
       if (s.type === "if_else") {
         const conditions = [s, ...(s.branches ?? [])];
         for (const c of conditions) {
@@ -514,11 +520,43 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
   if (!a) return {};
   return {
     start_time: formatBookingTime(a.starts_at, a.timezone || "Asia/Kolkata"),
+    ...formatBookingParts(a.starts_at, a.timezone || "Asia/Kolkata"),
     meeting_location: a.meeting_url || a.location || "",
     meeting_link: a.meeting_url ?? "",
     calendar_name: a.calendar ?? "",
     host_name: a.host_name ?? "",
   };
+}
+
+type NotifyPerson = { user_id: string; email: string | null; name: string; reason: string };
+type NotifyContext = {
+  appointment: (AppointmentRow & { status: string; answers: { label: string; value: string }[] | null }) | null;
+  form: { form: string; answers: { label: string; value: string }[] | null } | null;
+};
+
+/** "Notify team" merge fields: {{appointment.*}} for the appointment the run is about, {{form.name}} / {{form.answers}}. */
+export function notifyMergeFields(c: NotifyContext | null): { appointment: Record<string, string> | null; form: Record<string, string> } {
+  const a = c?.appointment ?? null;
+  const answers = [...(c?.form?.answers ?? []), ...(a?.answers ?? [])].filter((x) => x && `${x.value ?? ""}`.trim());
+  return {
+    appointment: a ? { ...appointmentMergeFields(a), status: a.status } : null,
+    form: { name: c?.form?.form ?? "", answers: answers.map((x) => `${x.label}: ${Array.isArray(x.value) ? x.value.join(", ") : x.value}`).join("\n") },
+  };
+}
+
+/** "Include the lead's details": who they are, what they answered and the appointment, as plain lines. */
+export function leadDetails(contact: Record<string, string>, c: NotifyContext | null): string {
+  const lines = ["Lead details", `Name: ${contact.name || "(no name)"}`];
+  if (contact.email) lines.push(`Email: ${contact.email}`);
+  if (contact.phone) lines.push(`Phone: ${contact.phone}`);
+  const f = notifyMergeFields(c);
+  if (f.appointment) {
+    const a = f.appointment;
+    lines.push(`Appointment: ${a.calendar_name || "Appointment"}, ${a.start_time}${a.host_name ? ` with ${a.host_name}` : ""}${a.status && a.status !== "booked" ? ` (${a.status.replace("_", " ")})` : ""}`);
+    if (a.meeting_link) lines.push(`Meeting link: ${a.meeting_link}`);
+  }
+  if (f.form.answers) lines.push("", f.form.name ? `Answers (${f.form.name}):` : "Answers:", f.form.answers);
+  return lines.join("\n");
 }
 
 const MAX_STEPS_PER_RUN = 25;
@@ -1025,22 +1063,50 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             detail = `${describeStep(step)}: skipped (event time passed)`;
             break;
           }
-          const recipients =
-            step.to === "admins"
-              ? (await run((tx) => tx.execute<{ email: string }>(sql`select * from app.workflow_team_emails(${e.id})`))).map((r) => r.email)
-              : step.emails.split(/[\s,;]+/).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)).slice(0, 10);
+          const who = notifyRecipients(step);
+          const typed = who.includes("emails") ? step.emails.split(/[\s,;]+/).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)).slice(0, 10) : [];
+          const people = who.some((w) => w !== "emails")
+            ? await run((tx) => tx.execute<NotifyPerson>(sql`select * from app.workflow_notify_people(${e.id}, ${textArray(who)}, ${textArray(step.userIds.filter((u) => UUID.test(u)))}::uuid[])`))
+            : [];
+          // {{appointment.*}} here is the appointment this run is about (for appointment triggers, the one that fired
+          // it, even when cancelled); {{form.*}} the lead's latest answers.
+          const about = await run((tx) => tx.execute<{ c: NotifyContext | null }>(sql`select app.workflow_notify_context(${e.id}) as c`))
+            .then(([row]) => row?.c ?? null)
+            .catch((error) => (console.error("notify context", error), null));
+          const fields = notifyMergeFields(about);
+          const local = { ...ctx, ...(fields.appointment ? { appointment: { ...((ctx as Record<string, unknown>).appointment as object | undefined), ...fields.appointment } } : {}), form: fields.form };
+          const say = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), local);
+          const lead = step.includeLead ? leadDetails(ctx.contact as Record<string, string>, about) : "";
           const link = origin ? `\n\nOpen the contact: ${origin}/s/${e.sub_account_id}/contacts/${e.contact_id}` : "";
+          const subject = say(step.subject);
+          const text = `${say(step.body)}${lead ? `\n\n${lead}` : ""}${link}`;
+
+          // One message per person: named people first, then typed addresses nobody already has.
+          const emailTo = new Map<string, string>();
+          const skipped: string[] = [];
+          for (const p of people) {
+            if (p.email) emailTo.set(p.email.toLowerCase(), p.email);
+            else skipped.push(`${p.name} (no email)`);
+          }
+          for (const t of typed) if (!emailTo.has(t.toLowerCase())) emailTo.set(t.toLowerCase(), t);
+          const wantEmail = step.channel !== "whatsapp";
           let sent = 0;
-          for (const to of recipients) {
-            try {
-              await (deps.notify ?? sendPlatformEmail)({ to, subject: render(step.subject), text: `${render(step.body)}${link}` });
-              sent += 1;
-            } catch (error) {
-              console.error("notify team failed", error);
+          if (wantEmail) {
+            for (const to of emailTo.values()) {
+              try {
+                await (deps.notify ?? sendPlatformEmail)({ to, subject, text });
+                sent += 1;
+              } catch (error) {
+                console.error("notify team failed", error);
+              }
             }
           }
-          if (!recipients.length || !sent) kind = "send_failed";
-          detail = `${describeStep(step)}: ${sent ? `emailed ${sent}` : recipients.length ? "couldn't send" : "nobody to notify"}`;
+          const notes: string[] = [];
+          if (step.channel !== "email") notes.push("WhatsApp to team members isn't available yet");
+          if (skipped.length) notes.push(`skipped ${skipped.join(", ")}`);
+          const tried = wantEmail ? emailTo.size : 0;
+          if (!tried || !sent) kind = "send_failed";
+          detail = `${describeStep(step)}: ${sent ? `emailed ${sent}` : tried ? "couldn't send" : "nobody to notify"}${notes.length ? `; ${notes.join("; ")}` : ""}`;
           break;
         }
         case "add_tag":
