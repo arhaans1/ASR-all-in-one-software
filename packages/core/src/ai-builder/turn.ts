@@ -3,6 +3,7 @@ import type { AiChatClient, AiChatTool, AiChatToolCall } from "../ai-chat";
 import { createChatClient } from "../ai-chat";
 import { UserFacingError } from "../errors";
 import { getFunnel } from "../funnels";
+import { getWebsite } from "../websites";
 import { prepareAiRequest, recordAiUsage } from "../page-ai";
 import { runBuildLoop, toChatMessages, type BuildEvent, type BuildSelection, type BuildStop, type ToolOutcome } from "./agent";
 import { buildContextNote, buildSystemPrompt } from "./prompts";
@@ -37,11 +38,13 @@ export type BuildEffects = {
   before: Map<string, Record<string, unknown> | null>;
   assets: BuildAsset[];
   funnelId: string | null;
+  /** The website the build made or worked in (create_website, add_page_to_website…). */
+  websiteId: string | null;
   published: boolean;
 };
 
 export function newBuildEffects(): BuildEffects {
-  return { touchedPageIds: new Set(), before: new Map(), assets: [], funnelId: null, published: false };
+  return { touchedPageIds: new Set(), before: new Map(), assets: [], funnelId: null, websiteId: null, published: false };
 }
 
 export type BuildTurnInput = { text?: string; images?: string[]; selection?: BuildSelection | null; continue?: boolean };
@@ -143,7 +146,7 @@ export async function runBuildTurn(opts: {
       const cp = await createBuildCheckpoint(tx, scope, sessionId, { turn: start.turn, summary, touchedPageIds: touched, before: effects.before, assets: effects.assets });
       version = cp?.version ?? null;
     }
-    const target = start.session.targetKind ? null : newTarget(effects);
+    const target = retarget(start.session, newTarget(effects));
     const message = failure ? (failure instanceof UserFacingError ? failure.message : "The AI provider returned an error. Try again.") : null;
     await updateBuildSession(tx, sub, sessionId, { status: failure ? "error" : "idle", lastError: message, ...(target ?? {}) });
     if (result && result.modelCalls > 0) {
@@ -162,13 +165,22 @@ export async function runBuildTurn(opts: {
   return { stop, version: finish.version };
 }
 
-/** What the build is about once it has made something: its funnel, else its page(s). */
+/** What the build is about once it has made something: its funnel, else its website, else its page(s). */
 function newTarget(effects: BuildEffects): Pick<BuildSession, "targetKind" | "targetId"> | null {
   if (effects.funnelId) return { targetKind: "funnel", targetId: effects.funnelId };
+  if (effects.websiteId) return { targetKind: "website", targetId: effects.websiteId };
   const pages = effects.assets.filter((a) => a.kind === "page");
   if (pages.length === 1) return { targetKind: "page", targetId: pages[0]!.id };
   if (pages.length > 1) return { targetKind: "website", targetId: null };
   return null;
+}
+
+/** The target is set once; loose pages (a page, or several with no website) give way to a funnel or website made later. */
+function retarget(session: BuildSession, next: Pick<BuildSession, "targetKind" | "targetId"> | null) {
+  if (!next) return null;
+  if (!session.targetKind) return next;
+  const loose = session.targetKind === "page" || (session.targetKind === "website" && !session.targetId);
+  return loose && next.targetId && next.targetKind !== "page" ? next : null;
 }
 
 /** The pages of this build so far: the target funnel's steps, then the pages its versions hold. */
@@ -180,6 +192,11 @@ export async function buildPages(tx: UserTx, session: BuildSession) {
   if (session.targetKind === "funnel" && session.targetId) {
     const f = await getFunnel(tx, sub, session.targetId);
     for (const s of f?.steps ?? []) if (s.pageId && !seen.has(s.pageId)) (seen.add(s.pageId), ids.push({ id: s.pageId, step: s.name }));
+  }
+  if (session.targetKind === "website" && session.targetId) {
+    const w = await getWebsite(tx, sub, session.targetId);
+    const list = [...(w?.pages ?? [])].sort((a, b) => Number(b.isHome) - Number(a.isHome));
+    for (const p of list) if (!seen.has(p.id)) (seen.add(p.id), ids.push({ id: p.id }));
   }
   if (session.targetKind === "page" && session.targetId && !seen.has(session.targetId)) (seen.add(session.targetId), ids.push({ id: session.targetId }));
   for (const c of await listBuildCheckpoints(tx, sub, session.id)) {

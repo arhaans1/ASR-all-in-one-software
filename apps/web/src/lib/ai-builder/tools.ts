@@ -25,6 +25,7 @@ import { pageManageTools } from "../mcp/tools-pages-manage";
 import { pageTreeTools } from "../mcp/tools-page-tree";
 import { embedTools } from "../mcp/tools-embeds";
 import { productTools } from "../mcp/tools-products";
+import { siteTools } from "../mcp/tools-sites";
 import { trackingTools } from "../mcp/tools-tracking";
 
 /**
@@ -33,8 +34,8 @@ import { trackingTools } from "../mcp/tools-tracking";
  * (row-level security applies, "log in as" included) and to the build's one client account.
  */
 
-/** The MCP tools a build may use. Deleting, sending messages and account settings stay out. */
-const ALLOWED = [
+/** The app MCP tools a build may use (nothing that deletes, sends messages or changes account settings). */
+export const BUILDER_TOOLS = [
   "get_brand_kit",
   "list_pages",
   "get_page",
@@ -62,6 +63,15 @@ const ALLOWED = [
   "get_funnel_look",
   "publish_funnel",
   "publish_page",
+  // Websites: a set of pages with one home page, menu, footer and domain (docs/FUNNELS.md "Websites").
+  "list_websites",
+  "get_website",
+  "create_website",
+  "update_website",
+  "add_page_to_website",
+  "create_page_in_website",
+  "set_page_in_menu",
+  "publish_website",
   "list_forms",
   "get_form",
   "create_form",
@@ -113,7 +123,7 @@ const TREE_TOOLS = new Set(["list_element_types", "get_page_tree", "insert_node"
 const SECTION_EMBEDS = new Set(["embed_form", "list_page_popups", "set_page_popups", "embed_calendar", "embed_order_form"]);
 
 /** Tools that go live: they need the person's go-ahead in the chat first (person_confirmed). */
-const PUBLISHING = new Set(["publish_funnel", "publish_page"]);
+const PUBLISHING = new Set(["publish_funnel", "publish_page", "publish_website"]);
 
 /** Tools that change one page's draft (page_id): the page's draft before is kept for the version history. */
 const PAGE_WRITES = new Set(["update_website_page", "edit_page_html", "update_page", "update_section", "set_page_seo", "set_page_popup", "update_page_details", "insert_node", "update_node", "move_node", "duplicate_node", "remove_node", "embed_form", "set_page_popups", "embed_calendar", "embed_order_form", "create_form_from_spec"]);
@@ -144,9 +154,9 @@ function collect(ctx: McpCtx): Map<string, Registered> {
   const tool: ToolFn = (name, description, input, run, opts = {}) => {
     all.set(name, { name, description, shape: input, run: run as (args: never) => Promise<unknown>, strict: !!opts.strict });
   };
-  for (const group of [pageTools, pageManageTools, engageTools, calendarTools, productTools, moreTools, trackingTools, crmTools, mediaTools, libraryTools, customPageTools, pageTreeTools, embedTools]) group(tool, ctx);
+  for (const group of [pageTools, pageManageTools, engageTools, calendarTools, productTools, moreTools, trackingTools, crmTools, mediaTools, libraryTools, customPageTools, pageTreeTools, embedTools, siteTools]) group(tool, ctx);
   const allowed = new Map<string, Registered>();
-  for (const name of ALLOWED) {
+  for (const name of BUILDER_TOOLS) {
     const t = all.get(name);
     if (t) allowed.set(name, t);
   }
@@ -282,10 +292,24 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
           if (pageId) meta.pageId = pageId;
           break;
         }
+        case "create_website":
+          effects.assets.push({ kind: "website", id: String(r.id), name: String(args.name) });
+          effects.websiteId = String(r.id);
+          break;
+        case "create_page_in_website":
+          created(String(r.id), String(args.title));
+          meta.pageId = r.id;
+          break;
         case "publish_funnel":
         case "publish_page":
+        case "publish_website":
           effects.published = true;
           break;
+      }
+      if (typeof args.website_id === "string" || (call.name === "create_website" && r.id)) {
+        const websiteId = typeof args.website_id === "string" ? args.website_id : String(r.id);
+        effects.websiteId ??= websiteId;
+        meta.websiteId = websiteId;
       }
       if (typeof args.funnel_id === "string") {
         effects.funnelId ??= args.funnel_id;
@@ -334,6 +358,16 @@ function summarize(name: string, args: Record<string, unknown>, r: Record<string
       return "Published the funnel";
     case "publish_page":
       return "Published the page";
+    case "create_website":
+      return `Created website${q(args.name)}`;
+    case "add_page_to_website":
+      return `Added ${(args.page_ids as unknown[]).length === 1 ? "a page" : `${(args.page_ids as unknown[]).length} pages`} to the website`;
+    case "create_page_in_website":
+      return `Added page${q(args.title)} to the website`;
+    case "update_website":
+      return "Updated the website";
+    case "publish_website":
+      return "Published the website";
     case "get_page_html":
       return args.search ? `Looked for${q(args.search)}` : "Read the page";
     default:
