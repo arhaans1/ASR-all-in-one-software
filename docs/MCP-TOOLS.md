@@ -1224,3 +1224,22 @@ One call saves a whole HTML page and the forms written in it, for any AI buildin
 | `get_booking_form_snippet` | A starting `<form data-asr-booking>` for a calendar (time picker, contact inputs, its questions) and the booking.js tag, plus the plain embed address. Read-only. |
 
 `create_website_page` and `update_website_page` sync forms the same way and return `forms` when the page has any.
+
+## Bulk actions (Contacts, Deals and the Inbox)
+
+The same core functions and module checks as the bulk bars in the app, as the person (RLS). Contact tools take
+`contact_ids` (up to 5,000) or a `tag` and / or `smart_list_id` (every matching contact, like "Select all matching"),
+not both.
+
+| Tool | What it does |
+|---|---|
+| `bulk_set_contact_owner` | `user_id` (someone on the account's team) or null to clear. Returns `matched` and `changed`. |
+| `bulk_set_contact_field` | `field` (`company_name`, `source` or a custom field key) to `value`, or null to clear; checked like the contact form. |
+| `bulk_set_contact_dnd` | Do not disturb `on` / off for `channels` (email, whatsapp); each change is noted on the contact. |
+| `bulk_add_contacts_to_pipeline` | A new open deal in `stage_id` per contact; contacts with an open deal in that pipeline are skipped. Needs Opportunities. |
+| `bulk_delete_contacts` | Deletes the contacts with their history. Admins only; destructive. |
+| `create_broadcast_for_contacts` | A draft broadcast to exactly these contacts; nothing is sent. Returns its id and link. Needs Conversations. |
+| `bulk_update_deals` | Up to 500 `deal_ids`: `stage_id` and / or `status` (with `lost_reason`). |
+| `bulk_assign_deal_owner` / `bulk_tag_deal_contacts` / `bulk_add_deal_contacts_to_automation` | Owner (or null), a tag on the deals' contacts (`remove` to take it off), or an automation for them (each contact once). |
+| `bulk_delete_deals` | Deletes the deals; the contacts stay. Destructive. |
+| `bulk_update_conversations` | Up to 200 `conversation_ids`: `read`, `unread`, `close`, `reopen`, `star`, `unstar` or `assign` (with `user_id`, null for nobody). |

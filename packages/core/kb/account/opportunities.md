@@ -186,6 +186,7 @@ Click **Export** to download the deals of the pipeline and status on screen as a
 - `get_deal_history`: a deal's history: when it was added and each stage, value, owner and status change, with when and who.
 - `create_pipeline`, `rename_pipeline`, `delete_pipeline`: manage pipelines. `set_pipeline_duplicate_deals` turns **Allow duplicate deals** on or off.
 - `add_pipeline_stage`, `rename_pipeline_stage`, `reorder_pipeline_stages`, `delete_pipeline_stage`: manage stages.
+- The list view's bulk bar, on up to 500 deals: `bulk_update_deals` (move to a stage and / or mark won, lost or abandoned), `bulk_assign_deal_owner`, `bulk_tag_deal_contacts`, `bulk_add_deal_contacts_to_automation` and `bulk_delete_deals`.
 
 ## Troubleshooting
 
