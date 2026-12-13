@@ -147,6 +147,16 @@ Press **Cc / Bcc** next to the subject and type addresses separated by commas. U
 
 If Do not disturb is on for email or WhatsApp on the contact's page, nothing can be sent to them on that channel: the composer shows a red notice and the send button is disabled. Turn it off on their contact page if they've asked to hear from you again. A WhatsApp or email reply that is just STOP (or UNSUBSCRIBE, OPT OUT) turns it on for that channel; START or UNSTOP turns it off. See [Contacts](/help/contacts).
 
+## Block messages from a contact
+
+To stop someone reaching your inbox (spam or abuse), open their conversation, click the **⋯** menu and choose **Block messages from this contact**, or click **Block contact** on their contact page. You need "Send messages" in the account.
+
+- New messages from them on WhatsApp, email, website chat, Facebook and Instagram (DMs, story replies and comments) are dropped: they don't show in Conversations, raise no unread count or notification, and start no automations or AI replies. They aren't kept, so unblocking doesn't bring them back.
+- Their conversation leaves the inbox. Earlier messages stay, and you can still send to them from their contact page.
+- Nothing is sent to them, and nothing changes on Facebook, Instagram or WhatsApp: they aren't blocked there.
+- Their later messages don't create a new contact. One exception: if they write to a different Facebook Page or Instagram account you've connected for the first time, that may create a new contact; block that one too.
+- **Conversations → Blocked** lists everyone blocked, with **Unblock contact**. You can also unblock from the conversation or their contact page.
+
 ## AI help: Suggest a reply and Summarise
 
 Both use the account's own AI key (added under **Settings → AI**) and count toward the plan's monthly AI requests.
@@ -181,6 +191,7 @@ If your team uses the MCP connector (see [MCP connector](/help/mcp-connector)), 
 - `list_whatsapp_numbers`: the account's WhatsApp (QR) numbers.
 - `list_snippets`, `fill_snippet`, `create_snippet`, `update_snippet`, `delete_snippet`: saved replies.
 - `set_contact_dnd`: turn Do not disturb on or off for a contact.
+- `set_contact_messages_blocked`, `list_blocked_contacts`: block or unblock a contact's messages, and see who is blocked.
 - `get_conversation_report`: inbox activity and reply times over 7, 30 or 90 days.
 
 The AI app should ask you before sending anything.

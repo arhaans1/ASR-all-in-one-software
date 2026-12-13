@@ -197,7 +197,7 @@ export async function dashboardConversations(
       count(*) over ()::int as total
     from public.conversations cv
     join public.contacts ct on ct.id = cv.contact_id
-    where cv.sub_account_id = ${subAccountId}::uuid and cv.unread_count > 0
+    where cv.sub_account_id = ${subAccountId}::uuid and cv.unread_count > 0 and ct.messages_blocked_at is null
     order by cv.last_message_at desc nulls last
     limit 5`);
   return {
