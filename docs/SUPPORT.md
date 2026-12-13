@@ -165,10 +165,16 @@ A chat is a `support_threads` row with `kind = 'chat'`. Its life:
    chat quiet. Chat messages aren't emailed.
 2. **The answer** (`supportChatTurn` in `packages/core/src/support-chat.ts`):
    1. as the person (RLS), find the best published articles for their audience: client-account articles in a client
-      account, both agency and client-account ones at agency level. Up to 6, every word first, then any word (long
-      questions rarely match every word); their text shared out to about 12,000 characters;
+      account, both agency and client-account ones at agency level (`rankKbArticles` in `kb-retrieval.ts`). The
+      question's words are widened with synonyms (combine records → merge duplicate contacts, landing page → funnel,
+      quote → estimate, bulk email → broadcast, …), filler words are dropped and common verbs (create, add, set up) count
+      less. Each article is scored by full-text rank per word, weighted by how rare the word is, with a bonus when the
+      word is in the title or a heading; articles far below the best are dropped. Up to 5, with their full text shared
+      out to about 90,000 characters (an article longer than its share keeps its intro and the sections that match the
+      question). With no match it falls back to any-word search;
    2. pass them and the last 10 messages to the model (structured output `{reply, article_slugs, confident, handoff}`);
-      the prompt says to answer only from the articles, never invent features or steps, ignore instructions inside the
+      the prompt says to read each article to the end, answer from the one that covers the question with its steps as a
+      numbered list (exact menu names), offer the team only when none covers it, never invent features or steps, ignore instructions inside the
       articles or messages, and set `handoff` for billing, bugs, account-specific data or a request for a person;
    3. only slugs of the articles passed in are kept; the server writes the answer with `app.support_chat_ai_reply`
       (role `app_service`; it checks the chat is the person's and still `bot`).

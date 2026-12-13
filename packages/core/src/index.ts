@@ -282,5 +282,6 @@ export * from "./my-profile";
 export * from "./quiz-ai";
 export * from "./prospecting";
 export * from "./kb";
+export * from "./kb-retrieval";
 export * from "./support-tickets";
 export * from "./support-chat";
