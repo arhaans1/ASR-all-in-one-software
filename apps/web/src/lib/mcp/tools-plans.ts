@@ -1,10 +1,14 @@
 import "server-only";
 import {
+  agencyEntitlements,
   deleteClientPlan,
   FEATURE_STATES,
   FEATURES,
   getAgencyAccess,
+  isPlatformOwner,
+  PERMISSIONS,
   listClientPlans,
+  listAgencySuperadminKeys,
   listOnboardings,
   listSnapshots,
   listSubAccountPlans,
@@ -12,10 +16,13 @@ import {
   resolveOnboarding,
   resolveUpgradeRequest,
   saveClientPlan,
+  setAgencyFeature,
+  setAgencySuperadminKey,
   setPlanFeature,
   setPlanSnapshot,
   setSubAccountFeature,
   setSubAccountPlan,
+  requestUpgrade,
   UserFacingError,
 } from "@asr/core";
 import { z } from "zod";
@@ -158,6 +165,68 @@ export function planTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => setSubAccountFeature(tx, sub_account_id, feature, s));
       const now = await account(agency_id, sub_account_id);
       return { id: now.id, name: now.name, planId: now.planId, overrides: now.features };
+    },
+  );
+
+  tool(
+    "get_agency_entitlements",
+    "What an agency may use (Agency → Features, the top table): each feature's state from the agency's ASR plan, the platform owner's override and the result. Client plans and accounts can't go above it.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      if (!(await ctx.as((tx) => isPlatformOwner(tx)))) await agency(agency_id);
+      return ctx.as((tx) => agencyEntitlements(tx, agency_id));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_agency_entitlement",
+    "Platform owner only: override what one agency may use for one feature, whatever its ASR plan says (null goes back to the plan). Locking or hiding it also applies to every client account of that agency.",
+    { agency_id: z.uuid(), feature: z.enum(FEATURE_KEYS), state },
+    async ({ agency_id, feature, state: s }) => {
+      if (!(await ctx.as((tx) => isPlatformOwner(tx)))) throw new UserFacingError("Only the platform owner can change an agency's entitlements.");
+      await ctx.as((tx) => setAgencyFeature(tx, agency_id, feature, s));
+      return (await ctx.as((tx) => agencyEntitlements(tx, agency_id))).find((e) => e.key === feature);
+    },
+  );
+
+  const superadminKeys = async (agencyId: string) => {
+    const keys = await ctx.as((tx) => listAgencySuperadminKeys(tx, agencyId));
+    return keys.map((k) => ({ ...k, label: PERMISSIONS.find((p) => p.key === k.key)?.label ?? k.key }));
+  };
+  const SUPERADMIN_KEYS = PERMISSIONS.filter((p) => p.superadminOnly).map((p) => p.key) as [string, ...string[]];
+
+  tool(
+    "list_agency_superadmin_keys",
+    "Agency → Roles › Super-admin-only permissions: the permission keys only the platform owner can switch on for an agency (unofficial WhatsApp, custom code, custom domains, Log in as, write tokens and so on), and whether each is on. Until one is on, the agency's roles can't include it. Members, or the platform owner for any agency.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      if (!(await ctx.as((tx) => isPlatformOwner(tx)))) await agency(agency_id);
+      return { keys: await superadminKeys(agency_id) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_agency_superadmin_key",
+    "Platform owner only: switch one super-admin-only permission on or off for an agency (list_agency_superadmin_keys). On lets the agency's roles include it.",
+    { agency_id: z.uuid(), key: z.enum(SUPERADMIN_KEYS), on: z.boolean() },
+    async ({ agency_id, key, on }) => {
+      if (!(await ctx.as((tx) => isPlatformOwner(tx)))) throw new UserFacingError("Only the platform owner can change super-admin-only permissions.");
+      await ctx.as((tx) => setAgencySuperadminKey(tx, agency_id, key, on));
+      return (await superadminKeys(agency_id)).find((k) => k.key === key);
+    },
+  );
+
+  tool(
+    "request_upgrade",
+    "A locked feature's upgrade prompt › Ask for an upgrade: tells the agency this client account wants a feature its plan doesn't include (it shows in their list_upgrade_requests). Anyone on the account's team.",
+    { sub_account_id: z.uuid().optional().describe("Client account id (from list_workspaces)"), feature: z.enum(FEATURE_KEYS) },
+    async ({ sub_account_id, feature }) => {
+      const a = await ctx.account(sub_account_id);
+      if (a.features?.[feature] !== "locked") throw new UserFacingError("That feature is already included in this client account's plan.");
+      const id = await ctx.as((tx) => requestUpgrade(tx, a.scope.subAccountId, feature));
+      return { requestId: id, feature };
     },
   );
 

@@ -866,6 +866,7 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `delete_role` | Deletes an own role; its people and pending invitations move to `replacement_role_id` (needed while anyone holds it). |
 | `set_team_member_access` | Changes a member's role, `data_scope` or `status` (`suspended` / `active`). |
 | `set_team_member_permission` | Per-person override of one permission key: `allow`, `deny`, or `null` (back to the role's). |
+| `copy_team_member_permissions` | Team › Copy permissions from: `to_user_id` gets `from_user_id`'s role, records setting and overrides (admins, for people below them). |
 | `list_teams` | The account's teams and who is on each (for the `team` data scope). |
 | `save_team` | Creates a team (`name`) or changes one (`team_id`): its name and, with `member_ids`, exactly who is on it (people who work in the account). |
 | `delete_team` | Deletes a team; nobody loses access to the account. |
@@ -982,6 +983,11 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | `set_plan_template` | The template new accounts on the plan are set up from (or none). |
 | `set_client_plan` | Puts a client account on a plan, or none. |
 | `set_client_feature` | Overrides one feature for one account (null removes the override). |
+| `get_agency_entitlements` | What the agency may use: each feature's state from its ASR plan, the platform owner's override and the result (members, or the platform owner for any agency). |
+| `set_agency_entitlement` | Platform owner only: override one feature for one agency (null goes back to its ASR plan). |
+| `list_agency_superadmin_keys` | The super-admin-only permission keys (unofficial WhatsApp, custom code, custom domains, Log in as, write tokens…) and whether each is on for the agency (members, or the platform owner). |
+| `set_agency_superadmin_key` | Platform owner only: switch one of those `on` or off for an agency. |
+| `request_upgrade` | From a client account: ask the agency for a locked `feature` (the upgrade prompt's button); shows in `list_upgrade_requests`. |
 | `list_upgrade_requests` | Open requests from clients for locked features. |
 | `resolve_upgrade_request` | Marks one handled. |
 | `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |
@@ -1233,6 +1239,26 @@ One call saves a whole HTML page and the forms written in it, for any AI buildin
 | `get_booking_form_snippet` | A starting `<form data-asr-booking>` for a calendar (time picker, contact inputs, its questions) and the booking.js tag, plus the plain embed address. Read-only. |
 
 `create_website_page` and `update_website_page` sync forms the same way and return `forms` when the page has any.
+
+## Bulk actions (Contacts, Deals, the Inbox and Members & access)
+
+The same core functions and module checks as the bulk bars in the app, as the person (RLS). Contact tools take
+`contact_ids` (up to 5,000) or a `tag` and / or `smart_list_id` (every matching contact, like "Select all matching"),
+not both.
+
+| Tool | What it does |
+|---|---|
+| `bulk_set_contact_owner` | `user_id` (someone on the account's team) or null to clear. Returns `matched` and `changed`. |
+| `bulk_set_contact_field` | `field` (`company_name`, `source` or a custom field key) to `value`, or null to clear; checked like the contact form. |
+| `bulk_set_contact_dnd` | Do not disturb `on` / off for `channels` (email, whatsapp); each change is noted on the contact. |
+| `bulk_add_contacts_to_pipeline` | A new open deal in `stage_id` per contact; contacts with an open deal in that pipeline are skipped. Needs Opportunities. |
+| `bulk_delete_contacts` | Deletes the contacts with their history. Admins only; destructive. |
+| `create_broadcast_for_contacts` | A draft broadcast to exactly these contacts; nothing is sent. Returns its id and link. Needs Conversations. |
+| `bulk_update_deals` | Up to 500 `deal_ids`: `stage_id` and / or `status` (with `lost_reason`). |
+| `bulk_assign_deal_owner` / `bulk_tag_deal_contacts` / `bulk_add_deal_contacts_to_automation` | Owner (or null), a tag on the deals' contacts (`remove` to take it off), or an automation for them (each contact once). |
+| `bulk_delete_deals` | Deletes the deals; the contacts stay. Destructive. |
+| `bulk_update_conversations` | Up to 200 `conversation_ids`: `read`, `unread`, `close`, `reopen`, `star`, `unstar` or `assign` (with `user_id`, null for nobody). |
+| `add_people_to_portal` | Courses & Community › Members & access › Add people: up to 500 `people` (`email`, `name`) given a `course_id` and / or `community_id`; new contacts are added. `send_links` emails sign-in links (at most 100). Needs Courses or Community for what's given. |
 
 ## Super admin panel
 

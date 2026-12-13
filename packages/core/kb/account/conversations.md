@@ -198,6 +198,7 @@ If your team uses the MCP connector (see [MCP connector](/help/mcp-connector)), 
 - `assign_conversation`: assign or unassign a thread.
 - `set_conversation_status`: close or reopen a thread.
 - `update_conversation`: star, unstar or mark unread.
+- `bulk_update_conversations`: the bulk bar on up to 200 threads: mark read or unread, close, reopen, star, unstar or assign.
 - `list_whatsapp_numbers`: the account's WhatsApp (QR) numbers. `remove_whatsapp_number`, `set_default_whatsapp_number` and `set_whatsapp_number_owner` manage them.
 - `disconnect_channel`: disconnect a channel (email, WhatsApp API, mailbox or website chat).
 - `list_snippets`, `fill_snippet`, `create_snippet`, `update_snippet`, `delete_snippet`: saved replies.

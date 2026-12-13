@@ -266,6 +266,7 @@ person (RLS applies) and use the same core functions as the app, so the rules, c
 | `list_meta_pages` | `meta_ads.launch` | Pages, Instagram accounts and pixels a linked ad account can use, plus its saved ad identity |
 | `search_meta_interests` | `meta_ads.launch` | detailed targeting search (`targetingsearch`) |
 | `search_meta_locations` | `meta_ads.launch` | country / region / city search |
+| `check_meta_placements` | `meta_ads.launch` | the builder's "Check placements with Meta": positions Meta wouldn't use for the objective and goal, plus its recommendations; creates nothing |
 | `list_meta_campaigns`, `get_meta_campaign` | the module | launcher campaigns, status, Meta ids, errors, live status and review notes |
 | `create_meta_campaign` | `meta_ads.launch` | the builder's payload (`campaign`, `budget`, `adset`, `ad`, optional `identity`) in the chosen ad account; saved, then created in Meta **paused** (`create_in_meta: false` only saves a draft) |
 | `launch_meta_campaign` | `meta_ads.launch` | create a saved draft in Meta, or carry on after a failure / while a video is processing; safe to repeat |
