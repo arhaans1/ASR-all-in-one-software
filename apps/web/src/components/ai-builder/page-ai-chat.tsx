@@ -1,0 +1,179 @@
+"use client";
+
+import { Loader2, Send, Sparkles, Square, X } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { toast } from "sonner";
+import { Button, cn, Textarea } from "@/components/ui";
+import { pageChatAction } from "@/app/s/[subAccountId]/build/actions";
+import { streamBuildTurn } from "@/lib/ai-builder/stream";
+
+type Line = { key: string; role: "user" | "assistant" | "tool" | "error"; text: string };
+
+/**
+ * The page builder's AI chat (docs/AI-BUILDER.md "In the page editor"): shown in the builder's AI panel (its
+ * `#builder-ai-slot`, docs/HANDOVER-W1-BUILDER.md). Messages go to this page's Build with AI chat (the same sessions,
+ * versions and tools, with the account's own AI key); "Ask AI" on a block sends that block with the next message.
+ * After a change it fires `asr:page-changed`, so the builder shows the new draft.
+ */
+export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pageId: string }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [nodeId, setNodeId] = useState<string | null>(null);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [live, setLive] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
+
+  // The slot is in the builder's AI panel, which comes and goes with the panel.
+  useEffect(() => {
+    const find = () => setSlot(document.getElementById("builder-ai-slot"));
+    find();
+    const observer = new MutationObserver(find);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+
+  // "Ask AI" on a block in the canvas.
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const d = (e as CustomEvent<{ pageId?: string; nodeId?: string }>).detail;
+      if (d?.pageId === pageId && d.nodeId) setNodeId(d.nodeId);
+    };
+    window.addEventListener("asr:page-ai", onAsk);
+    return () => window.removeEventListener("asr:page-ai", onAsk);
+  }, [pageId]);
+
+  const add = (role: Line["role"], value: string) => setLines((l) => [...l, { key: `${Date.now()}-${l.length}`, role, text: value }]);
+
+  const send = async () => {
+    const message = text.trim();
+    if (busy || message.length < 2) return;
+    const selection = nodeId ? { pageId, nodeId, label: "the block picked with Ask AI" } : null;
+    setBusy(true);
+    setText("");
+    setNodeId(null);
+    add("user", message);
+    let changed = false;
+    const controller = new AbortController();
+    abort.current = controller;
+    try {
+      let id = sessionId;
+      if (!id) {
+        const res = await pageChatAction(subAccountId, pageId);
+        if (!res.ok) throw new Error(res.error);
+        id = res.data.id;
+        setSessionId(id);
+      }
+      // A message that runs out of time goes on by itself (a few times at most).
+      for (let round = 0; round < 6; round++) {
+        let stop: string | null = null;
+        await streamBuildTurn(
+          subAccountId,
+          id,
+          round === 0 ? { text: message, selection, editor: "builder" } : { continue: true, editor: "builder" },
+          (ev) => {
+            if (ev.type === "text") setLive((l) => l + String(ev.delta ?? ""));
+            else if (ev.type === "assistant") {
+              setLive("");
+              if (String(ev.text ?? "").trim()) add("assistant", String(ev.text));
+            } else if (ev.type === "tool_end") {
+              add(ev.ok ? "tool" : "error", String(ev.summary ?? ""));
+              const meta = ev.meta as { pageId?: string } | undefined;
+              if (ev.ok && meta?.pageId === pageId) changed = true;
+            } else if (ev.type === "done") stop = String(ev.stop ?? "done");
+            else if (ev.type === "error") add("error", String(ev.message ?? "Something went wrong."));
+          },
+          controller.signal,
+        );
+        if (stop !== "time") break;
+      }
+    } catch (error) {
+      if ((error as Error).name === "AbortError") add("error", "Stopped.");
+      else {
+        add("error", (error as Error).message);
+        toast.error((error as Error).message);
+      }
+    } finally {
+      setBusy(false);
+      setLive("");
+      abort.current = null;
+      if (changed) window.dispatchEvent(new CustomEvent("asr:page-changed", { detail: { pageId } }));
+    }
+  };
+
+  if (!slot) return null;
+  return createPortal(
+    <section aria-label="AI chat" className="mt-4 space-y-2 border-t border-line pt-4">
+      <div className="flex items-center gap-2">
+        <Sparkles className="size-4 text-brand" />
+        <h3 className="text-sm font-semibold">Chat with AI</h3>
+        {sessionId ? (
+          <Link href={`/s/${subAccountId}/build/${sessionId}`} className="ml-auto text-xs text-muted underline-offset-2 hover:underline">
+            Open in Build with AI
+          </Link>
+        ) : null}
+      </div>
+      <p className="text-xs text-muted">Changes this page with your account&apos;s AI key. Nothing goes live until you publish.</p>
+      {lines.length || live ? (
+        <ol className="max-h-72 space-y-1.5 overflow-y-auto text-sm">
+          {lines.map((l) => (
+            <li
+              key={l.key}
+              className={cn("rounded-md px-2 py-1", l.role === "user" && "bg-brand/10", l.role === "tool" && "text-xs text-muted", l.role === "error" && "text-xs text-red-700 dark:text-red-300")}
+            >
+              {l.text}
+            </li>
+          ))}
+          {live ? <li className="px-2 py-1 text-muted">{live}</li> : null}
+        </ol>
+      ) : null}
+      {nodeId ? (
+        <p className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs">
+          Selected block
+          <button type="button" aria-label="Clear the selected block" onClick={() => setNodeId(null)} className="text-muted hover:text-ink">
+            <X className="size-3" />
+          </button>
+        </p>
+      ) : null}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+        className="space-y-2"
+      >
+        <label htmlFor="page-ai-chat" className="sr-only">
+          Ask AI to change this page
+        </label>
+        <Textarea
+          id="page-ai-chat"
+          rows={3}
+          maxLength={20_000}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          placeholder={nodeId ? "What should change in this block?" : "e.g. Add an FAQ before the last button"}
+        />
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" disabled={busy || text.trim().length < 2}>
+            {busy ? <Loader2 className="animate-spin" /> : <Send />} {busy ? "Working…" : "Send"}
+          </Button>
+          {busy ? (
+            <Button type="button" size="sm" variant="secondary" onClick={() => abort.current?.abort()}>
+              <Square /> Stop
+            </Button>
+          ) : null}
+        </div>
+      </form>
+    </section>,
+    slot,
+  );
+}

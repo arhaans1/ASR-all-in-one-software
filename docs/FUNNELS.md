@@ -1292,7 +1292,7 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   cards and boxes, text, headings, secondary text, lines, button gradient and button text, card and button corners), each
   "Default" until set and cleared again with Clear) and AI (rewrite a ready-made section, write a new one, with the
   account's AI connection; the canvas's "Ask AI" also fires a `asr:page-ai` window event with the page and node ids for
-  the AI chat).
+  the AI chat, which changes the page through Build with AI; docs/AI-BUILDER.md "In the page editor").
 - **Canvas:** the page drawn by `PageRenderer` inside an iframe (the app's styles mirrored into it), with node ids on
   every part. Hover outlines and tags (sections green, rows and columns blue, elements purple), and on the selected part
   a toolbar above it: drag to move, select the part around it, duplicate, ask AI, delete (a grey strip above the page,

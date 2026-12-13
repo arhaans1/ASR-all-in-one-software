@@ -396,6 +396,12 @@ export function startMocks(port: number) {
       const home = /"Home" page_id ([0-9a-f-]{36})/.exec(askedText)?.[1] ?? "00000000-0000-4000-8000-000000000000";
       if (turnResults.length) say("Done. Have a look at the preview.");
       else callTool({ name: "edit_page_html", args: { page_id: home, edits: [{ find: "Gentle dental care in Pune", replace: "Gentle, unhurried dental care in Pune" }] } });
+    } else if (/Make this heading friendlier\./.test(askedText)) {
+      // The page builder's AI chat (spec 236): "Ask AI" on a block sends it as the selection, with its node_id.
+      const sel = /selected one element in the preview: .*?page_id ([0-9a-f-]{36}).*?node_id ([^\s,.\]]+)/.exec(askedText);
+      if (turnResults.length) say("Done. The heading is friendlier now.");
+      else if (!sel) say("Which block should I change?");
+      else callTool({ name: "update_node", args: { page_id: sel[1], node_id: sel[2], props: { text: "Come on in, friend" } } });
     } else if (/Publish it\.\s*$/.test(askedText)) say(madeSite ? "This will make the Smile Dental website live: Home and About us. Shall I publish it?" : "This will make the Free masterclass funnel live: Opt-in, Thank you and Replay sales page, and switch on its form. Shall I publish it?");
     else if (/Yes, publish\.\s*$/.test(askedText)) {
       const first = /"id":"([0-9a-f-]{36})"/.exec(results[0] ?? "")?.[1];
