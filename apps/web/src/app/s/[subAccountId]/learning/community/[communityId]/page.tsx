@@ -1,4 +1,4 @@
-import { accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalOrigin } from "@asr/core";
+import { accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalOrigin } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,7 +15,7 @@ import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { PostImageField } from "./post-image-field";
 import { MediaUrlInput } from "@/components/library-picker";
-import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
+import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -32,7 +32,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           const c = await getCommunity(tx, subAccountId, communityId);
           if (!c) return null;
           const settings = tab === "settings";
-          const [posts, scheduled, pending, members, requests, courses, grants, products, events, portal, canRemove, blocked, groupCourses, roles] = await oneByOne(
+          const [posts, scheduled, pending, members, requests, courses, grants, products, events, portal, canRemove, blocked, groupCourses, roles, teamCount] = await oneByOne(
             () => tab === "feed" ? listPosts(tx, communityId, channelId) : [],
             () => tab === "feed" ? listScheduledPosts(tx, subAccountId, communityId) : [],
             () => tab === "feed" ? listPendingPosts(tx, subAccountId, communityId) : [],
@@ -49,8 +49,9 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             () => tab === "members" ? listBlockedMembers(tx, subAccountId) : [],
             () => settings && c.kind === "group" ? listGroupCourses(tx, communityId).catch(() => []) : [],
             () => tab === "members" ? listCommunityRoles(tx, subAccountId, communityId) : [],
+            () => tab === "members" ? communityTeamCount(tx, communityId) : 0,
           );
-          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, portalProblem: portal?.problem ?? null };
+          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, portalProblem: portal?.problem ?? null };
         })
       : Promise.resolve(null),
   );
@@ -58,7 +59,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles } = data;
+  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount } = data;
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const manager = canManage(ctx.level);
   // Moderators delete and pin posts: managers plus staff given "Moderate the community".
@@ -70,7 +71,24 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   return (
     <>
       <Link href={`/s/${subAccountId}/learning/community`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Community</Link>
-      <PageHeader title={c.name} description={c.description ?? undefined} actions={c.status === "published" ? <Badge tone="success">Live</Badge> : <Badge>Draft — members can't see it yet</Badge>} />
+      <PageHeader
+        title={c.name}
+        description={c.description ?? undefined}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {c.status === "published" ? <Badge tone="success">Live</Badge> : <Badge>Draft — members can't see it yet</Badge>}
+            {manager ? (
+              <ActionForm action={publishCommunityAction.bind(null, subAccountId, communityId, c.status !== "published")}>
+                {c.status === "published" ? (
+                  <SubmitButton variant="ghost" size="sm" confirm="Unpublish? Members can't open it until you publish it again.">Unpublish</SubmitButton>
+                ) : (
+                  <SubmitButton size="sm">Publish</SubmitButton>
+                )}
+              </ActionForm>
+            ) : null}
+          </div>
+        }
+      />
       <nav className="mb-6 flex gap-1 border-b border-line">
         {tabs.map(([key, label]) => (
           <Link key={key} href={`${base}?tab=${key}`} className={cn("-mb-px border-b-2 px-3 py-2 text-sm", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>{label}</Link>
@@ -332,6 +350,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               </tbody>
             </table>
           </div>
+          {teamCount && c.kind === "group" ? (
+            <p className="text-xs text-muted" data-testid="team-count-note">
+              {`Your team (${teamCount}) can open this group in the portal too, so the portal shows ${plural(members.filter((m) => m.status === "active").length + teamCount, "member")}. Team access isn't listed here.`}
+            </p>
+          ) : null}
           </div>
           <div className="space-y-6">
             <Card data-testid="community-roles">
@@ -408,8 +431,8 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   <MediaUrlInput kind="image" upload="lms_banners" id="community-cover" name="coverImageUrl" defaultValue={c.coverImageUrl ?? ""} placeholder="https://…" />
                   {c.coverImageUrl ? <div className="mt-2 aspect-[4/1] max-w-md rounded-lg border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(c.coverImageUrl)})` }} role="img" aria-label="Current banner" /> : null}
                 </div>
-                <div><Label htmlFor="status">Visibility</Label><Select id="status" name="status" defaultValue={c.status}><option value="draft">Draft (hidden from members)</option><option value="published">Live</option></Select></div>
-                <SubmitButton>Save</SubmitButton>
+                <p className="text-xs text-muted">{c.status === "published" ? "Live: members see it in the portal. Unpublish at the top of the page hides it." : "Draft: members can't see it yet. Click Publish at the top of the page when it's ready."}</p>
+                <SubmitButton>Save details</SubmitButton>
               </ActionForm>
             </CardBody>
           </Card>
@@ -422,7 +445,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <option value="">No course (a standalone group)</option>
                     {courses.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
                   </Select>
-                  <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
+                  <SubmitButton variant="secondary" size="sm">Save course link</SubmitButton>
                 </ActionForm>
               </CardBody>
             </Card>
@@ -435,7 +458,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <input type="checkbox" name="memberChat" defaultChecked={c.memberChat} className="mt-0.5 accent-brand" />
                     <span>Let members message each other<span className="block text-xs text-muted">Members get a Chats tab and a Message button on the Members page. Chats are private between the two members: your team doesn&apos;t see them. Members can block someone, and get an email when a new message waits.</span></span>
                   </label>
-                  <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
+                  <SubmitButton variant="secondary" size="sm">Save member chat</SubmitButton>
                 </ActionForm>
               </CardBody>
             </Card>
@@ -469,7 +492,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <Label htmlFor="joinQuestions">Questions when they ask (optional, one per line, up to 3)</Label>
                     <Textarea id="joinQuestions" name="joinQuestions" rows={3} defaultValue={c.joinQuestions.join("\n")} placeholder={"What do you want to get out of this group?"} />
                   </div>
-                  <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
+                  <SubmitButton variant="secondary" size="sm">Save joining</SubmitButton>
                 </ActionForm>
               </CardBody>
             </Card>
@@ -482,7 +505,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   <input type="checkbox" name="postApproval" defaultChecked={c.postApproval} className="mt-0.5 accent-brand" />
                   <span>Check members&apos; posts before they go up<span className="block text-xs text-muted">New posts by members wait under &ldquo;Waiting for approval&rdquo; on the Feed until an admin or moderator approves them. Members see their own waiting posts. Comments and your team&apos;s posts aren&apos;t checked.</span></span>
                 </label>
-                <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
+                <SubmitButton variant="secondary" size="sm">Save post approval</SubmitButton>
               </ActionForm>
             </CardBody>
           </Card>

@@ -1,5 +1,5 @@
 import "server-only";
-import { ensurePortalCommunity, portalBrand, studentChatUnread, studentHome, studentNotifications, studentSpace, type PortalBrand, type StudentHome, type StudentSpace } from "@asr/core";
+import { ensurePortalCommunity, portalBrand, PREVIEW_NEW_MEMBER, studentChatUnread, studentHome, studentNotifications, studentSpace, type PortalBrand, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { getDatabase, withService } from "@asr/db";
@@ -31,7 +31,9 @@ export type Portal = {
  */
 export const portalFor = cache(async function portalFor(sub: string, contactId: string, preview = false): Promise<Portal | null> {
   const data = await portalTx(async (tx) => {
-    const home = await studentHome(tx, sub, contactId);
+    const found = await studentHome(tx, sub, contactId);
+    // "Preview as a new member who has nothing": no contact, so an empty profile (docs/COURSES.md "Preview as member").
+    const home = preview && contactId === PREVIEW_NEW_MEMBER && found ? { ...found, student: { first_name: null, email: null } } : found;
     if (!home?.student) return null;
     let space = await studentSpace(tx, sub, contactId);
     // Members land in the main community, so make it if the team hasn't opened Community yet.

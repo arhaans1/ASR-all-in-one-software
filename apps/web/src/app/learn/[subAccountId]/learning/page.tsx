@@ -4,6 +4,7 @@ import Link from "next/link";
 import { requirePortal } from "../_ui/load";
 import { fromPrice } from "../_ui/locked";
 import { PaidBanner, PortalShell } from "../_ui/shell";
+import { DraftBadge } from "../_ui/draft-badge";
 import { portalTx } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +58,7 @@ export default async function Learning({ params, searchParams }: { params: Promi
                     </span>
                   )}
                   {bundle ? <span className="absolute top-3 left-3 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">Bundle · {bundle} courses</span> : null}
+                  {c.status === "draft" ? <DraftBadge className={`absolute left-3 ${bundle ? "top-10" : "top-3"}`} /> : null}
                 </div>
                 <div className="flex flex-1 flex-col p-4">
                   <p className="leading-snug font-semibold">{c.title}</p>
