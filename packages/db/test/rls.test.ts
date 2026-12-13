@@ -378,7 +378,7 @@ describe("pages and AI keys", () => {
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
     expect(callable.map((r) => r.name)).toEqual([
-      "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
+      "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_full_days", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
       "get_published_page", "page_ab_running", "page_ab_variant", "page_image_variants", "page_site_chrome", "page_slug_redirect", "portal_route", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
@@ -7036,6 +7036,37 @@ describe("portal branding (portal_settings, docs/COURSES.md \"Portal branding\")
     } finally {
       await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
       await t.admin.delete(portalSettings).where(eq(portalSettings.subAccountId, ids.subA1));
+    }
+  });
+});
+
+describe("watch time and portal visits (lesson_watch_stats, portal_visits; docs/COURSES.md \"Watch time\", \"Portal visits\")", () => {
+  it("only the portal's server functions write them; Courses (and Community, for visits) read; other agencies and visitors see nothing", async () => {
+    const { lessonWatchStats, portalVisits } = await import("../src/schema");
+    const sam = subAccountMembers;
+    const [contact] = await t.admin.execute<{ id: string }>(sql`insert into contacts (agency_id, sub_account_id, first_name, email)
+      values (${ids.agencyA}, ${ids.subA1}, 'Visitor', 'visits-rls@example.com') returning id`);
+    try {
+      // Nobody writes them as a user, not even the account's admin.
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(portalVisits).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, contactId: contact!.id, day: "2026-12-01" })))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_portal_visit(${ids.subA1}::uuid, ${contact!.id}::uuid)`)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.student_portal_visit(${ids.subA1}::uuid, ${contact!.id}::uuid)`)))).toBe("42501");
+      await withService(t.admin, (tx) => tx.execute(sql`select app.student_portal_visit(${ids.subA1}::uuid, ${contact!.id}::uuid)`));
+      expect((await as(ids.clientAdmin, (tx) => tx.select().from(portalVisits))).map((r) => r.pageViews)).toEqual([1]);
+      // A member with only Contacts: nothing; with Community: visits, but not watch stats (Courses).
+      expect(await as(ids.clientUser, (tx) => tx.select().from(portalVisits))).toEqual([]);
+      await t.admin.update(sam).set({ modules: ["contacts", "community"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      expect(await as(ids.clientUser, (tx) => tx.select().from(portalVisits))).toHaveLength(1);
+      expect(await as(ids.clientUser, (tx) => tx.select().from(lessonWatchStats))).toEqual([]);
+      expect(await as(ids.clientUser, (tx) => tx.update(portalVisits).set({ pageViews: 99 }).returning()).catch(() => [])).toEqual([]);
+      // Another agency and visitors: nothing.
+      expect(await as(ids.ownerB, (tx) => tx.select().from(portalVisits))).toEqual([]);
+      expect(await withAnon(t.admin, (tx) => tx.select().from(portalVisits)).catch(() => [])).toEqual([]);
+      expect(await withAnon(t.admin, (tx) => tx.select().from(lessonWatchStats)).catch(() => [])).toEqual([]);
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_save_video_position(${ids.subA1}::uuid, ${contact!.id}::uuid, gen_random_uuid(), 10, 100)`)))).toBe("42501");
+    } finally {
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      await t.admin.execute(sql`delete from contacts where id = ${contact!.id}`);
     }
   });
 });

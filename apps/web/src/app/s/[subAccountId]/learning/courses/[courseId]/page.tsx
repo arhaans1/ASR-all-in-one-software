@@ -394,6 +394,16 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                   <p className="mt-1 text-xs text-muted">For YouTube videos and video files played in the lesson. A required quiz or assignment still decides.</p>
                 </div>
                 <div>
+                  <Label htmlFor="completeAtPercent">Complete at a share watched</Label>
+                  <Select id="completeAtPercent" name="completeAtPercent" defaultValue={course.completeAtPercent ? String(course.completeAtPercent) : ""}>
+                    <option value="">Off</option>
+                    {[50, 75, 80, 90, 95, 100].map((n) => (
+                      <option key={n} value={n}>{n}% watched{n === 90 ? " (suggested)" : ""}</option>
+                    ))}
+                  </Select>
+                  <p className="mt-1 text-xs text-muted">A video lesson counts as complete once members have really watched this much of it. Skipping ahead doesn&apos;t count.</p>
+                </div>
+                <div>
                   <Label htmlFor="unlockLevel">Unlock at a community level</Label>
                   <Select id="unlockLevel" name="unlockLevel" defaultValue={course.unlockLevel ? String(course.unlockLevel) : ""}>
                     <option value="">Off (bought or added only)</option>

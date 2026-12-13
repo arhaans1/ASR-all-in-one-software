@@ -5,7 +5,7 @@
 import { canContain, isTreeContent, parsePageContent, readPageContent, type PageContent } from "../page-schema";
 import { catalogItem, type NodeTemplate } from "./catalog";
 import { MAX_TREE_NODES, type Device, type NodeProps, type PageNode } from "./types";
-import { countNodes, findNode, isLayoutType, locateNode, mergeProps, nodeFromSection, walkTree } from "./walk";
+import { countNodes, findNode, isBlockType, isLayoutType, locateNode, mergeProps, nodeFromSection, walkTree } from "./walk";
 
 export { findNode, locateNode, resolveProps, walkTree, blocksOf, sectionsOf, nodeFromSection, sectionFromNode, isBlockType, isNativeType, isLayoutType } from "./walk";
 export { canContain };
@@ -249,3 +249,63 @@ export function withTree(content: PageContent, root: PageNode[]): PageContent {
 }
 
 export { isTreeContent };
+
+// ---- Copies of global sections made from the builder's own parts (docs/FUNNELS.md "Saved sections") ----------------
+
+/** JSON with sorted keys, to compare parts whatever order their keys are in. */
+export function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  if (v && typeof v === "object")
+    return `{${Object.keys(v)
+      .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
+  return JSON.stringify(v);
+}
+
+/** What a copy shares with its global section: everything but ids, inner links, and the top's name and visibility. */
+export function copyBody(n: PageNode, top = true): Record<string, unknown> {
+  const { id: _id, globalId: _g, children, ...rest } = n;
+  const out: Record<string, unknown> = { ...rest };
+  if (top) {
+    delete out.hidden;
+    delete out.name;
+  }
+  if (children) out.children = children.map((c) => copyBody(c, false));
+  return out;
+}
+
+/** Whether two copies (or a copy and its global section's node) hold the same content. */
+export const sameCopy = (a: PageNode, b: PageNode) => stableJson(copyBody(a)) === stableJson(copyBody(b));
+
+/** The global section's node as a page's copy: the copy's id, link, name and visibility, and its ids where the parts line up. */
+export function copyFrom(global: PageNode, existing: PageNode): PageNode {
+  const adopt = (g: PageNode, e: PageNode | undefined, top: boolean): PageNode => {
+    const { globalId: _g, ...rest } = structuredClone(g);
+    const out: PageNode = { ...rest, id: e?.id ?? newNodeId() };
+    if (top) {
+      delete out.hidden;
+      delete out.name;
+      if (e?.hidden) out.hidden = e.hidden;
+      if (e?.name) out.name = e.name;
+      if (existing.globalId) out.globalId = existing.globalId;
+    }
+    if (g.children) out.children = g.children.map((c, i) => adopt(c, e?.children?.[i]?.type === c.type ? e.children[i] : undefined, false));
+    return out;
+  };
+  return adopt(global, existing, true);
+}
+
+/** The copies of global sections made from the builder's own parts in a tree (not blocks), outermost only. */
+export function globalCopies(root: readonly PageNode[]): PageNode[] {
+  const out: PageNode[] = [];
+  const visit = (nodes: readonly PageNode[]) => {
+    for (const n of nodes) {
+      if (n.globalId && !isBlockType(n.type)) out.push(n);
+      else if (n.children) visit(n.children);
+    }
+  };
+  visit(root);
+  return out;
+}

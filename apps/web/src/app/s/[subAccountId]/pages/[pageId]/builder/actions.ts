@@ -1,6 +1,6 @@
 "use server";
 
-import { deleteGlobalSection, deleteSectionTemplate, listPages, renameGlobalSection, renameSectionTemplate, savePageContent, saveSectionTemplate, type PageContent } from "@asr/core";
+import { createGlobalNode, deleteGlobalSection, deleteSectionTemplate, listPages, renameGlobalSection, renameSectionTemplate, savePageContent, saveSectionTemplate, type PageContent } from "@asr/core";
 import type { PageNode } from "@asr/core/page-tree/types";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -60,5 +60,18 @@ export async function deleteSavedAction(subAccountId: string, kind: "global" | "
       await deleteSectionTemplate(tx, subAccountId, id);
       return 0;
     });
+  });
+}
+
+export type GlobalNodeItem = { id: string; name: string; label: string; node: PageNode; pageCount: number };
+
+/**
+ * Makes one of the builder's own parts (a section, row, column or element) a global section (docs/FUNNELS.md "Saved
+ * sections"), as the person (RLS). The page must be saved with it first. Returns the global section's id.
+ */
+export async function createGlobalNodeAction(subAccountId: string, pageId: string, nodeId: string, name: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    return asUser((tx) => createGlobalNode(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, pageId, nodeId, name));
   });
 }

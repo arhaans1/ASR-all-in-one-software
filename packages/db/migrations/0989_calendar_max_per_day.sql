@@ -1,0 +1,2 @@
+ALTER TABLE "calendars" ADD COLUMN "max_per_day" integer;--> statement-breakpoint
+ALTER TABLE "calendars" ADD CONSTRAINT "calendars_max_per_day_check" CHECK ("calendars"."max_per_day" is null or "calendars"."max_per_day" between 1 and 100);

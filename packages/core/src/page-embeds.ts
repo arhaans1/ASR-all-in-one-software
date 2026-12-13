@@ -323,6 +323,117 @@ export function wirePageButtons(content: PageContent, targets: ButtonTargets, hr
   return { content: { ...content, root: nextRoot, sections: r.sections }, wired: [...wired, ...r.wired], skipped: [...skipped, ...r.skipped] };
 }
 
+// ── A button's "When clicked" ───────────────────────────────────────────────────────────────────────────────────────
+
+/** What a button does when clicked, as the builder's "When clicked" shows it. */
+export type ButtonAction =
+  | { type: "none" }
+  | { type: "popup"; popupId: string; popupName: string | null; onPage: boolean }
+  | { type: "scroll"; to: string }
+  | { type: "step"; stepName: string; pageId: string | null }
+  | { type: "link"; url: string };
+
+type StepChoice = { name: string; pageId: string | null; url: string | null; current: boolean };
+
+/** Reads a button's link the way the builder's "When clicked" does (click-action-field.tsx). */
+export function describeButtonHref(href: string, popups: PagePopupEntry[], steps: StepChoice[]): ButtonAction {
+  const v = href.trim();
+  if (!v || v === "#") return { type: "none" };
+  const popupId = popupIdFromHref(v);
+  if (popupId) {
+    const p = popups.find((x) => x.id === popupId);
+    return { type: "popup", popupId, popupName: p?.name ?? null, onPage: Boolean(p) };
+  }
+  const step = steps.find((s) => s.url && s.url === v);
+  if (step) return { type: "step", stepName: step.name, pageId: step.pageId };
+  if (v.startsWith("#")) return { type: "scroll", to: v.slice(1) };
+  return { type: "link", url: v };
+}
+
+export type PageButton = { sectionId: string; path: string; label: string; where: string; href: string; action: ButtonAction };
+
+/**
+ * Every button on a section page (the draft) and what it does: section buttons (call to action, hero, pricing plans,
+ * the menu's button…) as section id + path, and on a page tree its button elements as node id + "href".
+ */
+export async function listPageButtons(tx: UserTx, subAccountId: string, pageId: string): Promise<PageButton[]> {
+  const page = await sectionPage(tx, subAccountId, pageId);
+  const popups = pagePopups(page.content);
+  const steps = (await pageFunnelPlace(tx, subAccountId, pageId))?.steps ?? [];
+  const out: PageButton[] = [];
+  const add = (sectionId: string, path: string, label: string, where: string, href: string) => out.push({ sectionId, path, label, where, href, action: describeButtonHref(href, popups, steps) });
+  if (page.content.root?.length)
+    walkTree(page.content.root, (n) => {
+      if (n.type === "button") add(n.id, "href", String(n.props.label ?? "Button"), "button element", typeof n.props.href === "string" ? n.props.href : "");
+    });
+  for (const s of page.content.sections) for (const b of sectionButtonPaths(s)) add(s.id, b.path, b.label, `${s.type} section`, pathValue(s, b.path));
+  return out;
+}
+
+/** Section types "Scroll to" can go to: the first of that type, or "contact" (the last section). */
+const scrollTargets = (content: PageContent) => [...new Set([...content.sections.map((s) => s.type as string), "contact"])];
+
+export const buttonActionInput = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("popup"), popupId: z.string().max(30).optional() }),
+  z.object({ type: z.literal("scroll"), to: z.string().min(1).max(40) }),
+  z.object({ type: z.literal("step"), step: z.string().min(1).max(200) }),
+  z.object({ type: z.literal("link"), url: z.string().trim().min(1).max(2000) }),
+  z.object({ type: z.literal("none") }),
+]);
+export type ButtonActionInput = z.infer<typeof buttonActionInput>;
+
+export const setButtonActionInput = z.object({
+  pageId: z.uuid(),
+  buttons: z.array(z.object({ sectionId: z.string().min(1).max(64), path: z.string().max(40).optional() })).min(1).max(40),
+  action: buttonActionInput,
+});
+
+/**
+ * Sets what buttons do when clicked (the builder's "When clicked"), on the page's draft: open one of the page's
+ * pop-ups, scroll to a section of the page, go to a step of the page's funnel (by name, page id, or "next"), go to a
+ * link, or nothing. Only the named buttons change.
+ */
+export async function setButtonAction(tx: UserTx, subAccountId: string, raw: z.input<typeof setButtonActionInput>) {
+  const input = setButtonActionInput.parse(raw);
+  const page = await sectionPage(tx, subAccountId, input.pageId);
+  const a = input.action;
+  let href: string;
+  if (a.type === "popup") {
+    const id = a.popupId ?? MAIN_POPUP_ID;
+    const popups = pagePopups(page.content);
+    if (!popups.some((p) => p.id === id))
+      throw new UserFacingError(popups.length ? `This page has no pop-up "${id}". Its pop-ups: ${popups.map((p) => `${p.id}${p.name ? ` (${p.name})` : ""}`).join(", ")}.` : "This page has no pop-ups yet: add one first (embed_form or set_page_popups).");
+    href = popupHref(id);
+  } else if (a.type === "scroll") {
+    const to = a.to.replace(/^#/, "").toLowerCase();
+    const targets = scrollTargets(page.content);
+    if (!targets.includes(to)) throw new UserFacingError(`There's no ${to} section on this page to scroll to. It can scroll to: ${targets.join(", ")}.`);
+    href = `#${to}`;
+  } else if (a.type === "step") {
+    const place = await pageFunnelPlace(tx, subAccountId, input.pageId);
+    if (!place) throw new UserFacingError("This page isn't a step of a funnel. Use a link instead.");
+    if (a.step.toLowerCase() === "next") {
+      if (!place.nextUrl) throw new UserFacingError("This page is the funnel's last step (or the next step isn't published yet).");
+      href = place.nextUrl;
+    } else {
+      const want = a.step.trim().toLowerCase();
+      const step = place.steps.find((s) => s.pageId === a.step || s.name.trim().toLowerCase() === want);
+      if (!step) throw new UserFacingError(`The funnel has no page step "${a.step}". Its steps: ${place.steps.map((s) => s.name).join(", ")}.`);
+      if (step.current) throw new UserFacingError("That's this page itself.");
+      if (!step.url) throw new UserFacingError(`The step "${step.name}" has no page address yet.`);
+      href = step.url;
+    }
+  } else if (a.type === "link") {
+    if (!/^(https?:\/\/[^\s]+|\/[^\s]*|tel:[+\d\s()-]+|mailto:[^\s]+)$/i.test(a.url)) throw new UserFacingError("The link must be a full https:// address, a /path on the same site, tel: or mailto:.");
+    href = a.url;
+  } else href = "";
+  const r = wirePageButtons(page.content, input.buttons, href);
+  await saveDraft(tx, subAccountId, input.pageId, r.content);
+  const popups = pagePopups(r.content);
+  const place = a.type === "step" ? await pageFunnelPlace(tx, subAccountId, input.pageId) : null;
+  return { href, action: describeButtonHref(href, popups, place?.steps ?? []), buttons: r.wired };
+}
+
 // ── Pop-ups ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** A page's pop-ups (the old single one first, as "main"). */

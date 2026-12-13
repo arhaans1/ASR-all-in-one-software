@@ -37,6 +37,11 @@ export const courses = pgTable(
      * (done when the video ends) or 'required' (Mark as complete shows once the video has ended).
      */
     videoCompletion: text("video_completion").notNull().default("manual"),
+    /**
+     * A video lesson counts as complete once this share of it has been watched (50-100; null: off), from the watch
+     * coverage in lesson_watch_stats, so skipping ahead doesn't count (docs/COURSES.md "Watch time").
+     */
+    completeAtPercent: integer("complete_at_percent"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -46,6 +51,7 @@ export const courses = pgTable(
     check("courses_status_check", sql`${t.status} in ('draft', 'published')`),
     check("courses_unlock_level_check", sql`${t.unlockLevel} is null or ${t.unlockLevel} between 2 and 9`),
     check("courses_video_completion_check", sql`${t.videoCompletion} in ('manual', 'auto', 'required')`),
+    check("courses_complete_at_percent_check", sql`${t.completeAtPercent} is null or ${t.completeAtPercent} between 50 and 100`),
     index("courses_sub_account_idx").on(t.subAccountId),
   ],
 );
@@ -178,6 +184,69 @@ export const lessonVideoPositions = pgTable(
     foreignKey({ name: "lesson_video_positions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     check("lesson_video_positions_position_check", sql`${t.positionSeconds} between 0 and 86400`),
     check("lesson_video_positions_duration_check", sql`${t.durationSeconds} is null or ${t.durationSeconds} between 1 and 86400`),
+  ],
+);
+
+/**
+ * How much of a lesson's video a student has watched (docs/COURSES.md "Watch time"), per enrollment and lesson. Written
+ * only by the student portal (app.student_save_video_position) from its position saves: `seconds_watched` grows by the
+ * time between saves at most, and `coverage` marks which hundredths of the video were played (100 characters, 0 or 1),
+ * so skipping ahead adds nothing. Read by the team with Courses.
+ */
+export const lessonWatchStats = pgTable(
+  "lesson_watch_stats",
+  {
+    ...tenantColumns,
+    enrollmentId: uuid("enrollment_id")
+      .notNull()
+      .references(() => courseEnrollments.id, { onDelete: "cascade" }),
+    lessonId: uuid("lesson_id")
+      .notNull()
+      .references(() => courseLessons.id, { onDelete: "cascade" }),
+    secondsWatched: integer("seconds_watched").notNull().default(0),
+    maxPosition: integer("max_position").notNull().default(0),
+    lastPosition: integer("last_position").notNull().default(0),
+    durationSeconds: integer("duration_seconds"),
+    coverage: text("coverage").notNull().default(sql`repeat('0', 100)`),
+    /** Watched share (0-100), kept with coverage for sorting and reports. */
+    percentWatched: integer("percent_watched").notNull().default(0),
+    sessions: integer("sessions").notNull().default(1),
+    firstWatchedAt: timestamp("first_watched_at", { withTimezone: true }).notNull().defaultNow(),
+    lastWatchedAt: timestamp("last_watched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.enrollmentId, t.lessonId] }),
+    foreignKey({ name: "lesson_watch_stats_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("lesson_watch_stats_coverage_check", sql`${t.coverage} ~ '^[01]{100}$'`),
+    check("lesson_watch_stats_numbers_check", sql`${t.secondsWatched} >= 0 and ${t.maxPosition} between 0 and 86400 and ${t.lastPosition} between 0 and 86400 and ${t.percentWatched} between 0 and 100 and ${t.sessions} >= 1`),
+    check("lesson_watch_stats_duration_check", sql`${t.durationSeconds} is null or ${t.durationSeconds} between 1 and 86400`),
+    index("lesson_watch_stats_lesson_idx").on(t.lessonId),
+    index("lesson_watch_stats_sub_account_idx").on(t.subAccountId),
+  ],
+);
+
+/**
+ * A member's days in the portal (docs/COURSES.md "Portal visits"): one row per contact and day (the account's time
+ * zone), with the first and last page load and how many pages. Written only by the portal (app.student_portal_visit);
+ * team members' own portal identities and previews are left out. Read by the team with Courses or Community.
+ */
+export const portalVisits = pgTable(
+  "portal_visits",
+  {
+    ...tenantColumns,
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+    pageViews: integer("page_views").notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ columns: [t.contactId, t.day] }),
+    foreignKey({ name: "portal_visits_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("portal_visits_page_views_check", sql`${t.pageViews} >= 1`),
+    index("portal_visits_sub_account_day_idx").on(t.subAccountId, t.day),
   ],
 );
 

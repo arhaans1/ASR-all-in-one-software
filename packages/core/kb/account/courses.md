@@ -17,6 +17,7 @@ Courses and your community share one menu item, **Courses & Community**, with th
 - **Courses**: every course, **Build with AI** and **New course**. A course opens in its editor with its own tabs, as before.
 - **Community**: the main community and your groups, and recent activity.
 - **Members & access**: everyone in the portal in one list, with their groups, courses, progress, when they were last active and whether they're a member or on your team.
+- **Analytics**: how many members you have and how active they are, when they're most active, and how each course and lesson is doing (see "Track progress" below).
 - **Branding** (account admins): the member portal's name, logos, images, colours, theme, font and words (see "Brand your portal" below).
 - **Domain** (account admins): the portal's link, a short address name for it (see "Choose your portal's address"), and your own domain for it, like learn.yourbusiness.com (see "Use your own domain" below).
 - **Settings** (account admins): member chat, which spaces check members' posts first, and how points and levels work.
@@ -25,7 +26,11 @@ You see the tabs your access allows: with only Community you don't see **Courses
 
 ### Members & access
 
-- **Filters**: search by name or email, or narrow to a group, a course, members or team, **Not started** (has a course but hasn't finished a lesson) or **Inactive 30 days** (no lesson opened and no post or comment in 30 days).
+- **Columns**: groups, courses (lessons done of total), progress, courses completed, modules completed, lessons completed, watch time, last active, active days (days they opened the portal), posts, comments, likes received, level, joined and last post.
+- **Sort**: click a column heading (Person, Progress, Lessons, Watch time, Last active, Active days, Posts, Level or Joined); click it again to reverse.
+- **Filters**: search by name or email, or narrow to a group, a course, members or team, **Not started** (has a course but hasn't finished a lesson) or **Inactive 30 days** (no portal visit, lesson opened, post or comment in 30 days).
+- **One person's learning**: click a name (or **Learning** on their contact page) to see each of their courses module by module and lesson by lesson (completed date, how much of each video they watched, quiz scores, assignments, certificate), their posts and comments, and their level. With **Edit courses and give access** you can **Mark complete** or **Reset** a lesson, or **Reset course** (quiz results and certificates are kept). Each change is logged and noted on their contact.
+- **Export CSV**: downloads everyone matching your filters, in the same order, with every column. Your own team shows as **Team** (pick **Members** under Role to leave them out).
 - **Bulk actions**: tick people (or everyone shown), then **Give a course**, **Add to a group**, **Send sign-in link** (up to 100 at a time), **Remove from everything** or **Remove and block**. Giving a course or a group sends no email; send sign-in links when they're ready.
 - **Add people**: type or paste email addresses, one per line (a name before or after each is fine), or pick a CSV file with an email column. Choose a course and / or a group to give them, and whether to email each a sign-in link. New addresses become contacts; existing contacts are matched by email. Up to 500 people at a time.
 - **Remove member** is on each row too, and **Blocked** people are listed under the table with **Unblock** (see "Remove a member" below).
@@ -113,6 +118,7 @@ On the **Settings** tab:
 - **Details**: **Course name**, **Description**, **Cover image link** and **Visibility** (**Draft (hidden from students)** or **Published**).
 - **Lessons in order**: each lesson opens once the one before it is complete (with a required quiz or assignment, once that is passed or approved).
 - **Lessons with a video**: **Students mark them complete** (default), **Complete when the video ends**, or **Watch to the end, then mark complete**. This works for YouTube videos, video files and Google Drive videos; other players behave as "Students mark them complete".
+- **Complete at a share watched**: a video lesson counts as complete once a member has really watched that much of it, like **90%** (suggested). Skipping ahead doesn't count, and a required quiz or assignment still has to be passed. Off by default.
 - **Students can comment under lessons** (on by default).
 - **Certificate of completion**: **Give students a certificate when they finish every lesson**, with an optional **Signed by** line (for example "Dr. Nivetha, Founder"; without it the business name is used).
 - **Unlock at a community level**: **Off (bought or added only)**, or level 2 to 9. Members who reach that level in your community (points for posts, comments, likes and finished lessons) open the course themselves, free. It can still be sold.
@@ -271,12 +277,16 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 ## Track progress
 
 - **Progress** tab: students with access now, how many **Started**, how many **Finished**, the **Average progress**, and **By lesson**: how many students finished each lesson, in course order, so a big drop shows where students stop.
+- **Analytics** tab → **Overview**: members, new members in the last 30 days (compared with the 30 before), members active in the last 7 and 30 days, average course completion, members who visited and member posts and comments each week, and a chart of the days and hours members are most active.
+- **Analytics** tab → **Courses**: for each course, students, how many started and completed, the completion rate, average progress, the average time to complete, and the last 30 days. Click a course to see how far its students got (0%, 1–25%, up to 100%) and, for each lesson, how many completed it, how many watched its video, the average share watched, how many watched 25%, 50%, 75% and 95% of it, and minutes per viewer. **Where viewers stop** shows, for a lesson's video, the share of viewers who watched each part, so you can see where they drop off.
+- **Analytics** tab → **Courses** → a course → **Export lesson progress**: a spreadsheet with a row per student and a column per lesson, showing the date they completed it or how much of its video they watched.
+- Watch numbers count only what members really played: skipping ahead doesn't count. They work for YouTube videos, video files and Google Drive videos. Your team's own visits and previews are never counted.
 - **Comments** tab: the latest 100 threads with the lesson and student. Reply as yourself or **Remove** a comment.
 - Students' names in comments show as first name and last initial; your team shows with a **Team** badge. Students can post up to 30 comments a day.
 
 ## How it connects
 
-- **Automations** triggers: "Course access granted", "Course access removed", "Course started (opened for the first time)", "Lesson completed", "Course module completed", "Course completed (every lesson done)", "Quiz submitted (passed or failed)" and "Signed in to the student portal". Steps: **Give course access** and **Remove course access**, and a condition for "they have access to a course".
+- **Automations** triggers: "Course access granted", "Course access removed", "Course started (opened for the first time)", "Lesson completed", "Course module completed", "Course completed (every lesson done)", "Quiz submitted (passed or failed)", "Signed in to the student portal", "Member inactive for X days" (no portal visits, lessons or videos; once each time they go quiet), "Watched X% of a lesson's video" (once per lesson) and "Reached a community level" (only levels reached while the automation is on). Team members and previews never start them. Steps: **Give course access** and **Remove course access**, and a condition for "they have access to a course".
 - **Payments**: products give courses; refunds with access removal and ended subscriptions take them away.
 - **Community**: each course has a group that students join with the course.
 
@@ -291,6 +301,10 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
 - `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change).
 - `add_domain` with `purpose: "portal"`, then `verify_domain`: connect the portal's own domain (`list_domains` shows each domain's purpose).
+- `get_course_progress`: a course's students, completions, how far students got, each lesson's watching (how many watched and how much) and quiz results.
+- `list_learning_members`: the Members & access table with every column, filters and sort.
+- `get_member_learning`: one person's courses lesson by lesson, posts, comments and level.
+- `set_member_lesson_progress`, `reset_member_course`: mark a lesson complete or reset it, or reset a whole course for someone.
 - `list_portal_links`: the portal's link and the share links for each course, group and upcoming event.
 - `set_portal_address`: give the portal a short address name (/learn/<name>); `get_portal_branding` shows it and the portal's link.
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.

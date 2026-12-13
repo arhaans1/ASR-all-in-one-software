@@ -2,8 +2,10 @@ import { globalSections, pages, type UserTx } from "@asr/db";
 import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { parseTreeNodes, SECTION_LABELS, SECTION_TONES, sectionSchema, type Section, type SectionType, type StoredSection } from "./page-schema";
-import { createNode, sectionAround, walkTree } from "./page-tree/ops";
+import { parsePageContent, parseTreeNodes, SECTION_LABELS, SECTION_TONES, sectionSchema, type Section, type SectionType, type StoredSection } from "./page-schema";
+import { copyBody, copyFrom, createNode, globalCopies, sectionAround, walkTree } from "./page-tree/ops";
+import { isBlockType, isNativeType, locateNode, sectionsOf } from "./page-tree/walk";
+import { ELEMENT_TYPES, LAYOUT_TYPES } from "./page-tree/types";
 import { nodeLabel } from "./page-tree/catalog";
 import type { PageNode } from "./page-tree/types";
 
@@ -46,6 +48,10 @@ const same = (a: unknown, b: unknown) => stable(a) === stable(b);
 
 const usesGlobal = (column: typeof pages.content | typeof pages.publishedContent, id: string) =>
   sql`coalesce(${column} -> 'sections', '[]'::jsonb) @> ${JSON.stringify([{ globalId: id }])}::jsonb`;
+
+/** A page tree holding a copy of the global section (anywhere in it). */
+const usesGlobalNode = (column: typeof pages.content | typeof pages.publishedContent, id: string) =>
+  sql`coalesce((${column} -> 'root')::text, '') like ${`%"globalId": "${id}"%`}`;
 
 export async function listGlobalSections(tx: UserTx, subAccountId: string): Promise<GlobalSection[]> {
   const rows = await tx
@@ -124,9 +130,25 @@ export async function deleteGlobalSection(tx: UserTx, subAccountId: string, id: 
   const using = await tx
     .select({ id: pages.id, content: pages.content, publishedContent: pages.publishedContent })
     .from(pages)
-    .where(and(eq(pages.subAccountId, subAccountId), or(usesGlobal(pages.content, id), usesGlobal(pages.publishedContent, id))));
+    .where(
+      and(
+        eq(pages.subAccountId, subAccountId),
+        or(usesGlobal(pages.content, id), usesGlobal(pages.publishedContent, id), usesGlobalNode(pages.content, id), usesGlobalNode(pages.publishedContent, id)),
+      ),
+    );
   const strip = (c: unknown) => {
-    const content = c as { sections?: StoredSection[] } | null;
+    const content = c as { sections?: StoredSection[]; root?: PageNode[] } | null;
+    let hit = false;
+    // A page tree: its copies (the builder's own parts, or blocks) are unlinked; the sections index follows.
+    if (content?.root) {
+      const root = structuredClone(content.root);
+      walkTree(root, (n) => {
+        if (n.globalId !== id) return;
+        delete n.globalId;
+        hit = true;
+      });
+      return hit ? { ...content, root, sections: sectionsOf(root) } : null;
+    }
     if (!content?.sections?.some((s) => s.globalId === id)) return null;
     return { ...content, sections: content.sections.map((s) => (s.globalId === id ? ({ ...body(s), id: s.id, ...(s.hideOn ? { hideOn: s.hideOn } : {}) } as StoredSection) : s)) };
   };
@@ -317,4 +339,190 @@ export async function deleteSectionTemplate(tx: UserTx, subAccountId: string, id
     .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "template"), eq(globalSections.id, id)))
     .returning({ id: globalSections.id });
   if (!rows.length) throw new UserFacingError("That saved section no longer exists.");
+}
+
+/*
+ * Global sections made from the page builder's own parts (docs/FUNNELS.md "Saved sections"): a section, row, column or
+ * element (not a ready-made block, which is a global section as above) kept as the node itself in a `kind = 'global'`
+ * row (its native `type` tells it from a block's).
+ * Each page holds a copy in its tree with `globalId` and its own node ids; copies are compared without ids, and a copy
+ * brought up to date keeps its ids where the parts line up. Name, visibility per device and id stay the page's own.
+ */
+
+export type GlobalNode = { id: string; name: string; type: string; label: string; node: PageNode; pageCount: number; updatedAt: Date };
+
+/** The node a tree global section holds (a native type), or null for a block global section or a row that can't be read. */
+function storedNode(section: unknown): PageNode | null {
+  const type = (section as { type?: unknown } | null)?.type;
+  if (typeof type !== "string" || !isNativeType(type)) return null;
+  try {
+    return templateNode(section);
+  } catch {
+    return null;
+  }
+}
+
+/** The account's global sections made from the builder's own parts (the block ones are listGlobalSections). */
+export async function listGlobalNodes(tx: UserTx, subAccountId: string): Promise<GlobalNode[]> {
+  const rows = await tx
+    .select({
+      id: globalSections.id,
+      name: globalSections.name,
+      section: globalSections.section,
+      updatedAt: globalSections.updatedAt,
+      pageCount: sql<number>`(select count(*)::int from public.pages p where p.sub_account_id = global_sections.sub_account_id
+        and coalesce((p.content -> 'root')::text, '') like '%"globalId": "' || global_sections.id::text || '"%')`,
+    })
+    .from(globalSections)
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "global"), inArray(sql`${globalSections.section} ->> 'type'`, [...LAYOUT_TYPES, ...ELEMENT_TYPES])))
+    .orderBy(asc(globalSections.name), asc(globalSections.createdAt));
+  return rows.flatMap((r) => {
+    const node = storedNode(r.section);
+    return node ? [{ id: r.id, name: r.name, type: node.type, label: nodeLabel(node), node, pageCount: Number(r.pageCount), updatedAt: r.updatedAt }] : [];
+  });
+}
+
+/**
+ * Makes one part of a page-tree page (a section, row, column or element; `createGlobalSection` for ready-made blocks)
+ * a global section and links the page's copy to it. Returns its id.
+ */
+export async function createGlobalNode(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, pageId: string, nodeId: string, name: string): Promise<string> {
+  const label = nameInput.parse(name);
+  const [page] = await tx.select({ content: pages.content }).from(pages).where(and(eq(pages.subAccountId, scope.subAccountId), eq(pages.id, pageId)));
+  if (!page) throw new UserFacingError("That page no longer exists.");
+  const content = parsePageContent(page.content);
+  if (content.version !== 2 || !content.root) throw new UserFacingError("Open the page in the page builder first, then make the part global.");
+  const root = structuredClone(content.root);
+  const found = locateNode(root, nodeId);
+  if (!found) throw new UserFacingError("Save the page first, then make the part global.");
+  if (found.ancestors.some((a) => a.globalId)) throw new UserFacingError("This is already part of a global section.");
+  if (isBlockType(found.node.type)) return createGlobalSection(tx, scope, pageId, nodeId, name);
+  if (found.node.globalId) throw new UserFacingError("This is already part of a global section.");
+  // Global sections inside it become this one's own parts.
+  walkTree([found.node], (n) => void delete n.globalId);
+  const node = templateNode(found.node);
+  if (JSON.stringify(node).length > 190_000) throw new UserFacingError("That part of the page is too big to save.");
+  try {
+    const [row] = await tx
+      .insert(globalSections)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, kind: "global", name: label, section: node as unknown as Record<string, unknown>, createdBy: scope.userId })
+      .returning({ id: globalSections.id });
+    found.node.globalId = row!.id;
+    await tx
+      .update(pages)
+      .set({ content: sql`${pages.content} || ${JSON.stringify({ root, sections: sectionsOf(root) })}::jsonb` })
+      .where(and(eq(pages.subAccountId, scope.subAccountId), eq(pages.id, pageId)));
+    return row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to pages here.");
+    throw error;
+  }
+}
+
+/** A tree with each copy of these global sections brought up to date; null when nothing changed. */
+function refreshCopies(root: readonly PageNode[], current: Map<string, PageNode>, which?: readonly string[]): PageNode[] | null {
+  let hit = false;
+  const walk = (nodes: readonly PageNode[]): PageNode[] =>
+    nodes.map((n) => {
+      const g = n.globalId && !isBlockType(n.type) ? current.get(n.globalId) : undefined;
+      if (g && (!which || which.includes(n.globalId!))) {
+        if (same(copyBody(n), copyBody(g))) return n;
+        hit = true;
+        return copyFrom(g, n);
+      }
+      return n.children ? { ...n, children: walk(n.children) } : n;
+    });
+  const next = walk(root);
+  return hit ? next : null;
+}
+
+/**
+ * syncGlobalSections for the page builder's own parts: after a page-tree page's draft was saved or published, its copies
+ * that were edited (`edited`; all differing ones when left out) become the global section and go to the other pages'
+ * drafts; the rest are brought up to date; with `publish`, the live versions of the other published pages get them.
+ */
+export async function syncGlobalNodes(
+  tx: UserTx,
+  subAccountId: string,
+  pageId: string,
+  root: PageNode[],
+  opts: { edited?: string[]; publish?: boolean } = {},
+): Promise<{ root: PageNode[]; changed: boolean }> {
+  const copies = globalCopies(root);
+  const ids = [...new Set(copies.map((n) => n.globalId!).filter((g) => uuid.safeParse(g).success))];
+  if (!ids.length) return { root, changed: false };
+  const rows = await tx
+    .select({ id: globalSections.id, section: globalSections.section })
+    .from(globalSections)
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "global"), inArray(globalSections.id, ids)));
+  const current = new Map<string, PageNode>();
+  for (const r of rows) {
+    const n = storedNode(r.section);
+    if (n) current.set(r.id, n);
+  }
+  const edited = opts.edited ? new Set(opts.edited) : null;
+  const updated = new Set<string>();
+  for (const c of copies) {
+    const g = c.globalId!;
+    if (!current.has(g) || updated.has(g) || (edited && !edited.has(g))) continue;
+    if (same(copyBody(c), copyBody(current.get(g)!))) continue;
+    let node: PageNode;
+    try {
+      node = templateNode(c);
+    } catch {
+      continue;
+    }
+    delete node.name;
+    delete node.hidden;
+    await tx
+      .update(globalSections)
+      .set({ section: node as unknown as Record<string, unknown> })
+      .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.id, g)));
+    current.set(g, node);
+    updated.add(g);
+  }
+  const next = refreshCopies(root, current);
+
+  const toDrafts = [...updated];
+  const toLive = opts.publish ? [...current.keys()] : [];
+  if (toDrafts.length || toLive.length) {
+    const others = await tx
+      .select({ id: pages.id, content: pages.content, publishedContent: pages.publishedContent })
+      .from(pages)
+      .where(
+        and(
+          eq(pages.subAccountId, subAccountId),
+          ne(pages.id, pageId),
+          or(...toDrafts.map((g) => usesGlobalNode(pages.content, g)), ...toLive.map((g) => usesGlobalNode(pages.publishedContent, g))),
+        ),
+      );
+    const apply = (c: unknown, which: string[]) => {
+      const content = c as { root?: PageNode[] } | null;
+      if (!content?.root || !which.length) return null;
+      const r = refreshCopies(content.root, current, which);
+      return r ? { ...content, root: r, sections: sectionsOf(r) } : null;
+    };
+    for (const p of others) {
+      const draft = apply(p.content, toDrafts);
+      const live = p.publishedContent ? apply(p.publishedContent, toLive) : null;
+      if (!draft && !live) continue;
+      await tx
+        .update(pages)
+        .set({ ...(draft ? { content: draft as Record<string, unknown> } : {}), ...(live ? { publishedContent: live as Record<string, unknown> } : {}) })
+        .where(eq(pages.id, p.id));
+    }
+  }
+  return { root: next ?? root, changed: !!next };
+}
+
+/** A new copy of a global section made from the builder's own parts, linked to it (new ids), to add to a page. */
+export async function globalNodeCopy(tx: UserTx, subAccountId: string, id: string): Promise<PageNode> {
+  if (!uuid.safeParse(id).success) throw new UserFacingError("No global section with that id (see list_global_sections).");
+  const [row] = await tx
+    .select({ section: globalSections.section })
+    .from(globalSections)
+    .where(and(eq(globalSections.subAccountId, subAccountId), eq(globalSections.kind, "global"), eq(globalSections.id, id)));
+  const node = row ? storedNode(row.section) : null;
+  if (!node) throw new UserFacingError("No global section with that id (see list_global_sections). Global sections made from ready-made blocks go in with update_section's global_section_id.");
+  return { ...createNode(node, { freshIds: true }), globalId: id };
 }
