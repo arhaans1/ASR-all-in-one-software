@@ -896,7 +896,8 @@ In the editor:
 - **⋯ → Pop-ups** lists the page's pop-ups (form or message, header, offer, when it opens by itself, how often, size,
   position and the link that opens it) and adds new ones: a new form, a form the account has, or a message.
 - A button's link (in a section's settings) is a **When clicked** choice: go to a link, open a pop-up (one of the
-  page's, a form the account has, or **Create new form**), scroll to a section, or go to another funnel step. A pop-up
+  page's, a form the account has, or **Create new form**; or a "Book a call" pop-up with **Book a call: new calendar**
+  or a calendar the account has), scroll to a section, or go to another funnel step. A pop-up
   made from a button is wired to that button on the server (call to action, hero and pricing buttons, and on a page
   tree its button elements; other links choose one of the page's pop-ups). "Scroll to" links are `#form`, `#booking`,
   `#checkout`, `#pricing`…: the first section of that type at the page's top level carries the anchor. On a builder page
