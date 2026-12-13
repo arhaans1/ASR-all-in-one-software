@@ -21,6 +21,11 @@ test("dashboard: opens first, shows today's work, and remembers each person's la
   await expect(page.locator("[data-dashboard-widget=conversations]").getByText("Can I come at 5?")).toBeVisible();
   await expect(page.locator("[data-dashboard-widget=leads]").getByText("Meera Nair")).toBeVisible();
   await expect(page.locator("[data-dashboard-widget=leads]").getByText("Instagram")).toBeVisible();
+  // Money in whole rupees, as on the Payments and Deals pages, and the card links read as links.
+  const numbers = page.locator("[data-dashboard-widget=numbers]");
+  await expect(numbers.getByText("Revenue", { exact: true }).locator("xpath=following-sibling::p[1]")).toHaveText("₹0");
+  await expect(numbers.getByRole("link", { name: "Reporting" })).toHaveCSS("text-decoration-line", "underline");
+  await expect(tasks.getByRole("link", { name: "All tasks" })).toHaveCSS("text-decoration-line", "underline");
 
   // Hide "Newest contacts" and move "Unread conversations" to the top.
   await page.getByRole("button", { name: "Customize" }).click();
