@@ -873,7 +873,11 @@ In the editor:
 - A button's link (in a section's settings) is a **When clicked** choice: go to a link, open a pop-up (one of the
   page's, a form the account has, or **Create new form**), scroll to a section, or go to another funnel step. A pop-up
   made from a button is wired to that button on the server (call to action, hero and pricing buttons, and on a page
-  tree its button elements; other links choose one of the page's pop-ups).
+  tree its button elements; other links choose one of the page's pop-ups). "Scroll to" links are `#form`, `#booking`,
+  `#checkout`, `#pricing`…: the first section of that type at the page's top level carries the anchor. On a builder page
+  a form, booking calendar or order form placed inside a section has none, so the page's script finds the first one
+  shown (never one in a pop-up) and scrolls to it, on click and on arriving with that `#…` (`scrollFallbackTarget` in
+  `components/page/page-popups.tsx`).
 - Form, booking calendar and order form sections have **Create new form / calendar / product** under their picker.
   Once one is chosen, a link next to it opens it in a new tab: **Edit form**, **Edit calendar**, or **See checkout**
   (the product's checkout page).

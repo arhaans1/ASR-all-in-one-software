@@ -88,6 +88,7 @@ Choose one trigger per workflow. Available triggers:
 - Course access granted, Course access removed
 - Community access granted, Community access removed
 - Signed in to the student portal
+- Member inactive for X days (no portal visits, lessons or videos), Watched X% of a lesson's video, Reached a community level
 
 **Contacts and tasks**
 - Contact created
@@ -268,6 +269,7 @@ Each rule is saved as an automation in the "Lead scoring" folder and turned on. 
 - `create_workflow`: builds a workflow in one call (trigger, steps, exit goals, re-entry and time window), saved as a draft.
 - `update_workflow`: changes the name, trigger, steps or exit goals.
 - `set_workflow_status`: turns a workflow on or pauses it.
+- `regenerate_workflow_webhook`: a new Inbound webhook URL (the old one stops at once).
 - `test_workflow`: runs it for one contact, skipping waits.
 - `list_workflow_versions`, `restore_workflow_version`: version history.
 - `move_workflows_to_folder`: puts workflows in a folder.

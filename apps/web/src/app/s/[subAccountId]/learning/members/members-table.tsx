@@ -1,6 +1,7 @@
 "use client";
 
-import type { PortalMember } from "@asr/core";
+import type { MemberSort, PortalMember } from "@asr/core";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -8,9 +9,13 @@ import { toast } from "sonner";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { Badge, Button, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { watchTime } from "@/lib/watch-time";
 import { bulkMembersAction } from "./actions";
 
-type Member = Omit<PortalMember, "lastActive"> & { lastActive: string | null };
+type Member = Omit<PortalMember, "lastActive" | "stats"> & {
+  lastActive: string | null;
+  stats: Omit<PortalMember["stats"], "joinedAt" | "lastPostAt"> & { joinedAt: string | null; lastPostAt: string | null };
+};
 type Option = { id: string; label: string };
 type BulkAction = "course" | "group" | "moderator" | "unmoderator" | "link" | "remove" | "block";
 
@@ -32,6 +37,9 @@ export function MembersTable({
   canRemove,
   canGive,
   canModerate,
+  sort,
+  dir,
+  query,
 }: {
   subAccountId: string;
   timeZone: string;
@@ -47,6 +55,10 @@ export function MembersTable({
   canGive: boolean;
   /** Can make people moderators (docs/COMMUNITY.md "Roles and moderation"). */
   canModerate: boolean;
+  sort: MemberSort;
+  dir: "asc" | "desc";
+  /** The page's other search params (filters), kept on the sort links. */
+  query: string;
 }) {
   const router = useRouter();
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -63,6 +75,25 @@ export function MembersTable({
     });
   const options = action === "course" ? courses : action === "group" || action === "moderator" || action === "unmoderator" ? groups : [];
   const date = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone });
+  const day = (d: string | null) => (d ? date.format(new Date(d)) : "—");
+  const base = `/s/${subAccountId}/learning/members`;
+  /** A column header that sorts the list (a link, so it works before the page's script loads). */
+  const sortTh = (by: MemberSort, children: string, className?: string) => {
+    const active = sort === by;
+    const next = active ? (dir === "asc" ? "desc" : "asc") : by === "name" ? "asc" : "desc";
+    const params = new URLSearchParams(query);
+    params.set("sort", by);
+    params.set("dir", next);
+    return (
+      <th key={by} className={cn("px-3 py-2", className)} aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined}>
+        <Link href={`${base}?${params}`} className={cn("inline-flex items-center gap-1 whitespace-nowrap hover:text-ink", active && "text-ink")} data-sort={by}>
+          {children}
+          {active ? dir === "asc" ? <ArrowUp className="size-3" aria-hidden /> : <ArrowDown className="size-3" aria-hidden /> : null}
+        </Link>
+      </th>
+    );
+  };
+  const num = (n: number) => (n ? n.toLocaleString("en-IN") : "—");
   const apply = async () => {
     if (!action || !picked.size) return;
     if ((action === "remove" || action === "block") && !window.confirm(`Remove ${picked.size === 1 ? "this person" : `these ${picked.size} people`} from every course and group${action === "block" ? " and block them from rejoining" : ""}? Nothing is refunded.`)) return;
@@ -110,24 +141,35 @@ export function MembersTable({
         ) : null}
       </div>
       <div className="overflow-x-auto rounded-xl border border-line bg-surface shadow-xs">
-        <table className="w-full min-w-[760px] text-sm">
+        <table className="w-full min-w-[1500px] text-sm">
           <thead className="border-b border-line bg-surface-muted/50 text-left text-xs font-medium text-muted">
             <tr>
               <th className="w-10 px-3 py-2">
                 <input type="checkbox" aria-label="Select everyone shown" checked={all} onChange={() => setPicked(all ? new Set() : new Set(members.map((m) => m.contactId)))} className="accent-brand" />
               </th>
-              <th className="px-3 py-2">Person</th>
+              {sortTh("name", "Person")}
               {showGroups ? <th className="px-3 py-2">Groups</th> : null}
               {showCourses ? <th className="px-3 py-2">Courses</th> : null}
-              {showCourses ? <th className="px-3 py-2">Progress</th> : null}
-              <th className="px-3 py-2">Last active</th>
+              {showCourses ? sortTh("progress", "Progress") : null}
+              {showCourses ? <th className="px-3 py-2 text-right whitespace-nowrap">Courses done</th> : null}
+              {showCourses ? <th className="px-3 py-2 text-right">Modules</th> : null}
+              {showCourses ? sortTh("lessons", "Lessons", "text-right") : null}
+              {showCourses ? sortTh("watch", "Watch time", "text-right") : null}
+              {sortTh("lastActive", "Last active")}
+              {sortTh("activeDays", "Active days", "text-right")}
+              {showGroups ? sortTh("posts", "Posts", "text-right") : null}
+              {showGroups ? <th className="px-3 py-2 text-right">Comments</th> : null}
+              {showGroups ? <th className="px-3 py-2 text-right">Likes</th> : null}
+              {showGroups ? sortTh("level", "Level", "text-right") : null}
+              {sortTh("joined", "Joined")}
+              {showGroups ? <th className="px-3 py-2 whitespace-nowrap">Last post</th> : null}
               <th className="px-3 py-2">Role</th>
               {canRemove ? <th className="px-3 py-2"><span className="sr-only">Actions</span></th> : null}
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
             {members.length === 0 ? (
-              <tr><td colSpan={8} className="px-3 py-6 text-center text-muted">Nobody matches these filters.</td></tr>
+              <tr><td colSpan={20} className="px-3 py-6 text-center text-muted">Nobody matches these filters.</td></tr>
             ) : null}
             {members.map((m) => (
               <tr key={m.contactId} className={cn(picked.has(m.contactId) && "bg-brand/5")} data-member={m.email ?? m.name}>
@@ -135,7 +177,7 @@ export function MembersTable({
                   <input type="checkbox" aria-label={`Select ${m.name}`} checked={picked.has(m.contactId)} onChange={() => toggle(m.contactId)} className="accent-brand" />
                 </td>
                 <td className="max-w-56 px-3 py-2 align-top">
-                  <Link href={`/s/${subAccountId}/contacts/${m.contactId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">{m.name}</Link>
+                  <Link href={`/s/${subAccountId}/learning/members/${m.contactId}`} className="block truncate font-medium text-ink hover:text-brand hover:underline">{m.name}</Link>
                   {m.email && m.email !== m.name ? <p className="truncate text-xs text-muted">{m.email}</p> : null}
                 </td>
                 {showGroups ? (
@@ -170,7 +212,26 @@ export function MembersTable({
                     )}
                   </td>
                 ) : null}
+                {showCourses ? (
+                  <>
+                    <td className="px-3 py-2 text-right align-top tabular-nums" data-col="courses-done">{num(m.stats.coursesCompleted)}</td>
+                    <td className="px-3 py-2 text-right align-top tabular-nums" data-col="modules">{num(m.stats.modulesCompleted)}</td>
+                    <td className="px-3 py-2 text-right align-top tabular-nums" data-col="lessons">{num(m.stats.lessonsCompleted)}</td>
+                    <td className="px-3 py-2 text-right align-top tabular-nums whitespace-nowrap" data-col="watch">{watchTime(m.stats.watchSeconds)}</td>
+                  </>
+                ) : null}
                 <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{m.lastActive ? date.format(new Date(m.lastActive)) : "Not yet"}</td>
+                <td className="px-3 py-2 text-right align-top tabular-nums" data-col="active-days">{num(m.stats.activeDays)}</td>
+                {showGroups ? (
+                  <>
+                    <td className="px-3 py-2 text-right align-top tabular-nums" data-col="posts">{num(m.stats.posts)}</td>
+                    <td className="px-3 py-2 text-right align-top tabular-nums" data-col="comments">{num(m.stats.comments)}</td>
+                    <td className="px-3 py-2 text-right align-top tabular-nums" data-col="likes">{num(m.stats.likesReceived)}</td>
+                    <td className="px-3 py-2 text-right align-top tabular-nums" data-col="level">{m.stats.level}</td>
+                  </>
+                ) : null}
+                <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{day(m.stats.joinedAt)}</td>
+                {showGroups ? <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{day(m.stats.lastPostAt)}</td> : null}
                 <td className="px-3 py-2 align-top">
                   <div className="flex flex-wrap gap-1">
                     {m.blocked ? <Badge tone="danger">Blocked</Badge> : m.team ? <Badge tone="brand">Team</Badge> : <Badge>Member</Badge>}

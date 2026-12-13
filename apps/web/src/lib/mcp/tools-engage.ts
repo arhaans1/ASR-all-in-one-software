@@ -57,6 +57,7 @@ import {
   workflowFolderByPath,
   workflowFolderLabel,
   listWorkflowVersions,
+  regenerateInboundKey,
   restoreWorkflowVersion,
   testWorkflow,
   formStats,
@@ -551,6 +552,16 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => setWorkflowStatus(tx, a.scope.subAccountId, workflow_id, status));
     return { ok: true };
   });
+  tool(
+    "regenerate_workflow_webhook",
+    "A new URL for an automation's \"Inbound webhook\" trigger (people who can edit automations). The old URL stops working at once, so update whatever posts to it. Returns the new URL; keep it private.",
+    { ...subArg, workflow_id: z.uuid() },
+    async ({ sub_account_id, workflow_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const key = await ctx.as((tx) => regenerateInboundKey(tx, a.scope.subAccountId, workflow_id));
+      return { webhook_url: `${ctx.origin}/api/hooks/workflows/${key}` };
+    },
+  );
   // ── Automation folders (docs/AUTOMATIONS-MCP.md "Folders"): they nest, like GHL's workflow folders ──
   const folderPath = z.string().max(250).describe('A folder path, names separated by "/", e.g. "Clients / Onboarding" (names case ignored; "" = the top, no folder)');
   tool(

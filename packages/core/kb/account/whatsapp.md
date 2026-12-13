@@ -196,6 +196,17 @@ Up to 5 files (10 MB each) can be sent from the inbox over both the API and QR. 
 - `list_whatsapp_templates`: templates, their review status and folder (`folder` narrows to one folder, `""` to templates in no folder; `refresh: true` syncs from Meta, admins).
 - `get_whatsapp_template`: one template with its variables.
 - `create_whatsapp_template`: write a template and submit it to Meta (admins; or save a draft with `submit: false`).
+- `update_whatsapp_template`: change a draft or rejected template and submit it again (admins).
+- `delete_whatsapp_template`: delete a template here and at Meta (admins).
+- `set_whatsapp_business_account`: link the WhatsApp Business Account your templates live in (admins).
+- `create_whatsapp_template_folder`, `update_whatsapp_template_folder`, `delete_whatsapp_template_folder`, `move_whatsapp_templates`: organise templates in folders (admins).
+- `retry_whatsapp_registration`: register the API number with Meta again, with its 6-digit PIN if it has one (admins).
+- `remove_whatsapp_number`: unlink a WhatsApp (QR) number (its owner or an admin).
+- `set_default_whatsapp_number`, `set_whatsapp_number_owner`: the default number and who owns each number (admins).
+- `list_whatsapp_groups`, `save_whatsapp_groups`, `turn_off_whatsapp_group`: choose which groups a linked number records and sends to.
+- `disconnect_channel` with `channel: "whatsapp"`: disconnect the API number.
+
+Linking a number (scanning the QR code) and connecting the API (Facebook sign-in or a token) happen in the app.
 
 ## Troubleshooting
 
