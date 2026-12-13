@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mock, newWorkspace } from "./helpers";
 
 /**
- * Account → Your calendar: Connected calendar and Zoom stacked on the left, "What it does" on the right (no gap under
+ * My profile → Calendar: Connected calendar and Zoom stacked on the left, "What it does" on the right (no gap under
  * the row), official Google Calendar / Zoom logos on the buttons, and "Connect Zoom" reaching Zoom's approval screen
  * (Composio's link page, stood in for here). A rejected Composio API key says it's a setup problem, not "try again".
  */

@@ -177,7 +177,7 @@ export async function disconnectMyCalendar(tx: UserTx, userId: string) {
 // ── Server side (withService) ───────────────────────────────────────────────────────────
 
 /**
- * Google Calendar through Composio's managed Google app, for people who connect it on Account → Your calendar
+ * Google Calendar through Composio's managed Google app, for people who connect it on My profile → Calendar
  * while ASR's own Google OAuth app waits for Google's verification. On when COMPOSIO_API_KEY is set; set
  * GOOGLE_CALENDAR_VIA_COMPOSIO=off to stop offering it and stop using those connections (a person's direct
  * Google connection always wins anyway; events already made stay in their Google Calendar).

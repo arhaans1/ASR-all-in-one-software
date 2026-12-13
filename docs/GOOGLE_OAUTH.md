@@ -1,27 +1,41 @@
-# Google sign-in app (Calendar, Meet; YouTube later)
+# Google sign-in app (Calendar, Meet and sign-in only)
 
 One Google OAuth app, owned by ASR Media Pro, is used for:
 
-- **Your calendar** (Account → Your calendar) and booking-calendar sync: free/busy, and adding /
+- **Your calendar** (My profile → Calendar) and booking-calendar sync: free/busy, and adding /
   moving / removing the events we create, with **Google Meet links** for calendars set to
   "Google Meet". Scopes: `openid`, `email`, `calendar.events`, `calendar.freebusy`.
 - **Sign in with Google** (dashboard and student portal): `openid`, `email`, `profile`.
 
+**Until Google verifies this app, "Connect Google Calendar" on My profile → Calendar goes through
+Composio** (its managed Google app; set `COMPOSIO_API_KEY`, and `GOOGLE_CALENDAR_VIA_COMPOSIO=off` turns
+it off). Composio is the main path. Only when Composio refuses because of a setup problem on our side
+(a rejected key, a missing auth config) does the button fall back to this app (`googleDirectFallback`),
+and until verification that only works for the test users listed on the consent screen. A direct
+connection always wins over a Composio one.
+
 **Scopes in the current verification request: `openid`, `email`, `profile`, `calendar.events`,
 `calendar.freebusy`.** Nothing else.
 
-**YouTube is a later, separate request.** "Connect YouTube" for webinars needs the sensitive
-`youtube.force-ssl` scope, so it is left out of this review and switched off in the app: unless
-`YOUTUBE_OAUTH_ENABLED=true` is set, the button is hidden, `/api/youtube-oauth/start` and
-`/callback` answer 404, the app never asks Google for that scope, and webinars use a pasted YouTube
-stream link (start the stream in YouTube Studio, paste its link in Video link). To add it later:
-enable YouTube Data API v3, add the scope and the `/api/youtube-oauth/callback` redirect URI, submit
-a new verification for that scope (justification and demo below), and set `YOUTUBE_OAUTH_ENABLED=true`
-in Vercel once Google approves.
+**No YouTube permission.** The app does not ask Google for any YouTube access (the
+`youtube.force-ssl` scope and "Connect YouTube" were removed on 13 Dec 2026, so verification covers
+Calendar and sign-in only). Live webinars take a **YouTube live link** instead: the host goes live in
+YouTube Studio (Create → Go live → Webcam),
+copies the stream's share link and pastes it in the webinar's Setup (or with the MCP tool
+`set_webinar_live_link`); the watch page plays it in the wrapped player. Watch, `/live/` and
+`youtu.be` links are accepted; a channel page is refused.
 
-**Status (4 Dec):** Arhaan approved adding YouTube to the verification; `youtube.force-ssl` is in
-the consent screen's Data access, and `YOUTUBE_OAUTH_ENABLED=true` is set in Vercel Production. The
-privacy policy shows its YouTube section only while the flag is on.
+**To finish in Google Cloud console (Arhaan):**
+- **Data access**: remove `youtube.force-ssl` so the verification request lists only `openid`,
+  `email`, `profile`, `calendar.events`, `calendar.freebusy`.
+- **Clients → the web client**: the `/api/youtube-oauth/callback` redirect URI can be deleted (the
+  route no longer exists).
+- **Library**: YouTube Data API v3 can be disabled.
+- **Vercel**: `YOUTUBE_OAUTH_ENABLED` does nothing any more and can be deleted.
+
+One client account (ASR Media Pro's own) still has a YouTube sign-in saved from before. Its webinar
+Setup tab shows "Old YouTube connection" with a button that deletes it and revokes it at Google
+(also the MCP tool `disconnect_youtube`).
 
 Cost: free. Google charges nothing for the Calendar API at our volume, and Meet links come with the
 host's own Google account.
@@ -29,7 +43,7 @@ host's own Google account.
 ## 1. Create the app (Google Cloud console, free)
 
 1. <https://console.cloud.google.com> → create a project, e.g. "ASR All-in-One".
-2. **APIs & Services → Library**: enable **Google Calendar API** (YouTube Data API v3 only when YouTube is added later).
+2. **APIs & Services → Library**: enable **Google Calendar API** (nothing else).
 3. **Google Auth Platform → Branding** (OAuth consent screen):
    - App name: ASR All-in-One. Support email: an ASR address.
    - App logo: 120×120 px PNG (needed for verification).
@@ -39,13 +53,13 @@ host's own Google account.
 4. **Audience**: User type **External**, publishing status **In production** (while it's still
    "Testing", only listed test users can connect, and their tokens expire after 7 days).
 5. **Data access**: add only the scopes above (`openid`, `email`, `profile`, `calendar.events`,
-   `calendar.freebusy`). Don't add `youtube.force-ssl` to this review.
+   `calendar.freebusy`). No YouTube scope.
 6. **Clients → Create client → Web application**, with these authorized redirect URIs:
    - `https://crm.asrmediapro.com/api/calendar-oauth/google/callback`
    - `https://crm.asrmediapro.com/api/learn-oauth/google/callback` (students: "Continue with Google" on course portals)
    - (optional, for testing) `https://asr-all-in-one.vercel.app/api/calendar-oauth/google/callback`
 7. Put the client ID and secret in Vercel as `GOOGLE_OAUTH_CLIENT_ID` and
-   `GOOGLE_OAUTH_CLIENT_SECRET`, and redeploy. Leave `YOUTUBE_OAUTH_ENABLED` unset.
+   `GOOGLE_OAUTH_CLIENT_SECRET`, and redeploy.
 
 Until the app is verified, people see "Google hasn't verified this app" (they can continue via
 Advanced), and at most 100 people can connect.
@@ -64,16 +78,12 @@ usually in a few days to a few weeks. It needs:
 | Terms of service | Public link (recommended) |
 | Logo, app name, support email | As on the consent screen; the name must match the home page |
 | Scope justification | One or two sentences per scope, e.g. "calendar.events: create, move and delete the booking events (with Meet links) in the host's own calendar"; "calendar.freebusy: hide times the host is busy" |
-| Demo video | Unlisted YouTube video: the consent screen (with the app name and URL visible), then each scope in use (connect "Your calendar", book a slot, the event with its Meet link appearing in Google Calendar, a busy time hiding a slot) |
+| Demo video | Unlisted YouTube video: the consent screen (with the app name and URL visible), then each scope in use (connect Google under My profile → Calendar, book a slot, the event with its Meet link appearing in Google Calendar, a busy time hiding a slot) |
 | Contact | Developer contact emails that Google can reach |
 
 Submit from **Google Auth Platform → Verification center**.
 
 ## Notes
-
-- For the later YouTube request: justification "youtube.force-ssl: create and manage the client's own
-  YouTube live broadcasts for webinars"; demo: connecting YouTube on a live webinar and the stream
-  key appearing.
 
 - Meet links are made with the Calendar API (`conferenceData.createRequest`, type
   `hangoutsMeet`) in the host's own calendar. No separate Meet API or paid Workspace plan is
