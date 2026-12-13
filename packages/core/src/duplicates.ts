@@ -165,6 +165,7 @@ export async function duplicateCourse(tx: UserTx, scope: Scope, courseId: string
           title: l.title,
           position: l.position,
           videoUrl: l.videoUrl,
+          thumbnailUrl: l.thumbnailUrl,
           body: l.body,
           attachments: l.attachments,
           quiz: l.quiz,

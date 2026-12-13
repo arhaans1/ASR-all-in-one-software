@@ -14,6 +14,7 @@ import { PersonAvatar } from "@/components/person-avatar";
 import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { PostImageField } from "./post-image-field";
+import { MediaUrlInput } from "@/components/library-picker";
 import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
@@ -402,6 +403,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               <ActionForm action={updateCommunityAction.bind(null, subAccountId, communityId)} className="space-y-4">
                 <Field label="Name" name="name" defaultValue={c.name} required />
                 <div><Label htmlFor="desc">Description</Label><Textarea id="desc" name="description" rows={2} defaultValue={c.description ?? ""} /></div>
+                <div>
+                  <Label htmlFor="community-cover" hint="optional: shown across the top of the community in the member portal. A wide image (about 1600 × 400) works best.">Banner image</Label>
+                  <MediaUrlInput kind="image" upload="lms_banners" id="community-cover" name="coverImageUrl" defaultValue={c.coverImageUrl ?? ""} placeholder="https://…" />
+                  {c.coverImageUrl ? <div className="mt-2 aspect-[4/1] max-w-md rounded-lg border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(c.coverImageUrl)})` }} role="img" aria-label="Current banner" /> : null}
+                </div>
                 <div><Label htmlFor="status">Visibility</Label><Select id="status" name="status" defaultValue={c.status}><option value="draft">Draft (hidden from members)</option><option value="published">Live</option></Select></div>
                 <SubmitButton>Save</SubmitButton>
               </ActionForm>

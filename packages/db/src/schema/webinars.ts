@@ -8,7 +8,7 @@ const tenantColumns = {
 };
 
 /**
- * A webinar. "live": one session at a set time, streamed on the client's own YouTube Live / Zoom.
+ * A webinar. "live": one session at a set time, streamed on the client's own YouTube live link (pasted) or Zoom.
  * "evergreen": a recorded video replayed at set times every day, in sync for everyone in a session.
  */
 export const webinars = pgTable(
@@ -47,7 +47,7 @@ export const webinars = pgTable(
     liveState: jsonb("live_state").$type<Record<string, unknown>>().notNull().default({}),
     /** Reminder emails: on/off and custom subject/text per kind (confirmation, 24h, 1h, 15m, start, replay_attended, replay_missed). */
     reminders: jsonb("reminders").$type<Record<string, unknown>>().notNull().default({}),
-    /** Live webinars made with "Connect YouTube": broadcast and stream ids, ingest address, encrypted stream key. */
+    /** Left from the old "Connect YouTube" (removed): broadcast and stream ids, ingest address, encrypted stream key. Cleared by Disconnect. */
     youtube: jsonb("youtube").$type<Record<string, unknown> | null>(),
     /** Unguessable name of the realtime channel attendees listen on for "something changed". */
     liveTopic: text("live_topic").notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
@@ -220,8 +220,9 @@ export const webinarLiveMessages = pgTable(
 );
 
 /**
- * A client account's YouTube channel, connected once with Google (YouTube Data API, free), so the
- * app can create unlisted live streams for live webinars. Tokens are encrypted with APP_ENCRYPTION_KEY.
+ * A YouTube sign-in saved by the old "Connect YouTube" (removed: the app no longer asks Google for YouTube
+ * access; live webinars take a pasted YouTube live link). Kept only so a saved one can be removed and revoked.
+ * Tokens are encrypted with APP_ENCRYPTION_KEY.
  */
 export const youtubeConnections = pgTable(
   "youtube_connections",

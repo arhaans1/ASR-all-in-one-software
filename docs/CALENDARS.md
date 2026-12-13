@@ -316,7 +316,7 @@ two team members.
   hours, or the calendar's).
 - The calendar's own bookings and connected calendar block it, as on a one-person calendar.
 - Each member's other bookings block it: their round robin bookings, bookings on other collective
-  calendars they're on, and their own connected Google or Outlook calendar (Account → Your calendar).
+  calendars they're on, and their own connected Google or Outlook calendar (My profile → Calendar).
 - A collective booking makes every member busy on their other team calendars too, so a round robin
   calendar won't give one of them another booking at that time.
 

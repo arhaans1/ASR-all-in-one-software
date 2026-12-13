@@ -87,9 +87,9 @@ Admin-only, with the Courses or Community module (the same as the course builder
 | `duplicate_course` | `course_id`: a draft copy with every module and lesson (docs/DUPLICATE.md), returned like `create_course`. |
 | `list_courses`, `get_course` | Unchanged. |
 | `enroll_student` | Also emails the student a 7-day sign-in link to the portal unless `send_invite` is false; returns `invite` (status and reason, as for `add_community_member`). |
-| `create_community` | `name`, `description`, `status`, `channels`, `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
+| `create_community` | `name`, `description`, `cover_image_url` (the banner across the top in the member portal; https, e.g. from `upload_media` or `pick_library_media`; `""` removes it), `status`, `channels`, `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
 | `update_community` | `community_id` and only what changes. |
-| `list_communities` | Communities and course groups with counts and portal links. |
+| `list_communities` | Communities and course groups with counts, banner (`coverImageUrl`) and portal links. |
 
 Course settings: `description`, `cover_image_url` (https, e.g. from `upload_media`), `status` (`published` shows it
 in the student portal), `certificate_enabled`, `certificate_signer`, `comments_enabled`, `group: true` (the course
@@ -97,7 +97,7 @@ gets its own discussion group; its students join it), and `modules`:
 
 ```json
 { "modules": [
-  { "title": "Start here", "lessons": [{ "title": "Welcome", "video_url": "https://youtu.be/…", "body": "…", "images": ["https://…/roadmap.png"] }] },
+  { "title": "Start here", "lessons": [{ "title": "Welcome", "video_url": "https://youtu.be/…", "thumbnail_url": "https://…/welcome.png", "body": "…", "images": ["https://…/roadmap.png"] }] },
   { "title": "The method", "drip_days": 7, "lessons": [{ "title": "Step 1", "attachments": [{ "name": "Workbook", "url": "https://…/workbook.pdf" }],
     "quiz": { "questions": [{ "prompt": "…", "options": ["A", "B"], "correct": [1] }], "pass_percent": 70, "required": true },
     "assignment": { "prompt": "Write your plan for week 1", "required": false } }] }
@@ -110,7 +110,8 @@ module. `drip_days` opens a module that many days after enrolling; `drip_on: "YY
 instead. `lessons_in_order: true` opens each lesson once the ones before it are complete. `video_completion` (`manual`, `auto`, `required`) sets how lessons with a video are completed (docs/COURSES.md "Completing with the video"). `unlock_level: 2`–`9` lets members open the course themselves, free, at that community level (null turns it off). Lesson text is plain text (line breaks kept);
 `images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
 adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it. `free_preview: true` lets
-signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview").
+signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview"). `thumbnail_url` is the lesson's optional
+thumbnail in the portal's lesson list (docs/COURSES.md "Lesson thumbnails"); `""` removes it.
 
 Channels are matched by name (missing ones added, `team_only` updated). `course_id` makes the community that
 course's group (null unlinks). To sell access, link a product with `set_product_access` (Products below).
@@ -627,7 +628,7 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
 
-## Webinars: settings, questions, host console and YouTube
+## Webinars: settings, questions, host console and the YouTube live link
 
 The webinar editor and host console. Needs the Webinars module. Webinar ids come from `list_webinars`; registrations,
 analytics and watch time are `list_webinar_registrations` and `get_webinar_analytics`.
@@ -643,9 +644,9 @@ analytics and watch time are `list_webinar_registrations` and `get_webinar_analy
 | `answer_webinar_question` | `question_id`, `answer` (the attendee sees it in the room; `""` removes it) and/or `hidden`. |
 | `get_webinar_live` | `webinar_id` of a live webinar: the host console (status, minutes in, what's showing, chat mode, viewers, registered, moments, poll votes, the latest chat messages, attendees online). |
 | `webinar_host_action` | `webinar_id`, `op`: `start`, `end`, `offer` / `poll` (`id`, `null` hides), `handout` (`id`), `announce` (`text`), `chat` (`mode`), `mute` (`registration_id`, `muted`), `say` (`body`, `reply_to`, `private`), `flag` (`id`, `field`, `value`). Start and end also switch the YouTube broadcast made here (a `warning` when YouTube refuses). |
-| `get_webinar_youtube` | Admins, `webinar_id`: YouTube connection, the live stream made here (watch and Studio links, server addresses) and whether YouTube receives the encoder. The stream key stays in the app. |
-| `create_webinar_youtube_live` | `webinar_id` of a live webinar with YouTube connected (Connect YouTube is on the webinar's Setup tab): makes the YouTube broadcast and stream and fills in the stream link. |
-| `disconnect_youtube` | Disconnects the account's YouTube channel: deletes and revokes the saved sign-in and clears every webinar's stored broadcast. |
+| `get_webinar_live_link` | `webinar_id`: a live webinar's YouTube live link (pasted; the app never connects to YouTube), its video id and short watch link, or null when not set. |
+| `set_webinar_live_link` | Admins, `webinar_id`, `live_link` (`""` removes it): the stream's link from YouTube Studio (Create → Go live → Webcam, then Share). Takes `youtube.com/watch?v=…`, `youtube.com/live/…` or `youtu.be/…`; a channel page is refused. Live webinars only; the watch page plays it. |
+| `disconnect_youtube` | Removes a YouTube sign-in saved by the old "Connect YouTube" (no longer used): deletes and revokes it, and clears every webinar's stored broadcast. |
 
 ## Payments: refunds, subscriptions, tax invoices, gateways
 
@@ -892,6 +893,22 @@ at `/account/notifications`.
 | `list_my_push_devices` | Your devices that get notifications: `id`, `label`, `added_at`, `last_notified_at`, plus `enabled_on_server` (whether push is set up) and `settings_url`. Read-only. |
 | `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
 | `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |
+
+## Forms, pop-ups, calendars and order forms on pages
+
+Made and placed on a section page in one go, without leaving the page (docs/FUNNELS.md "Pop-ups" and "Create in
+place"; `packages/core/src/page-embeds.ts`, `page-popups.ts`). The same functions as the page builder's "Create new
+form / calendar / order form" drawers and "Build with AI". They change the page's draft; `publish_page` makes it live.
+
+| Tool | What it does |
+|---|---|
+| `create_form_from_spec` | Creates a form from fields by kind and label (`full_name`, `email`, `phone` as WhatsApp, questions, hidden link fields such as `utm_campaign`), button text, tags and `submit_action` (`next_step`, the default on a funnel page, which adds the form to the funnel so it follows the steps; `message`; or `redirect`). With `embed` (`inline`, `popup`, `cta`) it also puts it on `page_id`. Returns `form_id`, where it sends people, input names and the editor link. |
+| `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`). Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent. |
+| `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. Read-only. |
+| `set_page_popups` | Replaces all of a page's pop-ups (up to 10; keep ids to keep them). A pop-up without a form shows a message (heading, text, image and a button). |
+| `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
+| `embed_calendar` | Puts a calendar on a page (a booking section). On a funnel page a booking goes on to the next step. |
+| `embed_order_form` | Puts an order form (checkout section) on a page, for an existing product or a new one-time product (`product`: name, price), with an optional order bump and upsell. Charges nothing itself. |
 
 ## Folders and websites
 

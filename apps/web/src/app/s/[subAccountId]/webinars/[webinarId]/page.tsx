@@ -14,7 +14,7 @@ import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { answerQuestionAction, deleteWebinarAction, saveWebinarAction } from "../actions";
 import { WebinarEditor, type EditorWebinar } from "./editor";
-import { YouTubeCard } from "./youtube-card";
+import { OldYouTubeConnectionCard } from "./youtube-card";
 
 export const metadata = { title: "Webinar" };
 // Times on this page are in the webinar's own time zone, the one its sessions are set in.
@@ -33,7 +33,7 @@ function localValue(d: Date | null, tz: string) {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
 
-export default async function WebinarPage({ params, searchParams }: { params: Promise<{ subAccountId: string; webinarId: string }>; searchParams: Promise<{ tab?: string; youtube?: string }> }) {
+export default async function WebinarPage({ params, searchParams }: { params: Promise<{ subAccountId: string; webinarId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { subAccountId, webinarId } = await params;
   const sp = await searchParams;
   const wantedTab = sp.tab;
@@ -50,7 +50,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
         ])
       : Promise.resolve(null),
   );
-  // The YouTube card (live webinars, Setup tab, admins): its connection loads alongside, and is used only where the card shows.
+  // A YouTube sign-in left from the old "Connect YouTube" (Setup tab, admins): shown only so it can be removed.
   const youtube = startLoading(validId && tab === "setup" ? asUser((tx) => youtubeConnection(tx, subAccountId)) : Promise.resolve(null));
   const ctx = await requireModule(subAccountId, "webinars");
   if (!validId) notFound();
@@ -109,7 +109,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
             <WebinarEditor initial={initial} joinLink={`${origin}/w/join/${w.id}`} tab={tab} onSave={saveWebinarAction.bind(null, subAccountId, w.id)} />
             <div className="space-y-6">
-              {w.kind === "live" && tab === "setup" ? <YouTubeCard conn={await youtube()} subAccountId={subAccountId} webinar={w} notice={sp.youtube} /> : null}
+              {tab === "setup" ? <OldYouTube load={youtube} subAccountId={subAccountId} webinarId={w.id} /> : null}
               <Card>
                 <CardHeader title="Registration page" description="Share it, use it in ads, or link a page's button to it." />
                 <CardBody className="space-y-2 text-sm">
@@ -348,4 +348,9 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
       )}
     </>
   );
+}
+
+async function OldYouTube({ load, subAccountId, webinarId }: { load: () => Promise<Awaited<ReturnType<typeof youtubeConnection>>>; subAccountId: string; webinarId: string }) {
+  const conn = await load();
+  return conn ? <OldYouTubeConnectionCard conn={conn} subAccountId={subAccountId} webinarId={webinarId} /> : null;
 }

@@ -149,7 +149,7 @@ export function libraryTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
 
   tool(
     "pick_library_media",
-    "Images and/or videos in a client account's Library to put in a media field (\"Add from Library\" in the app): a course cover, lesson video, Paid VSL or webinar video, page image or video, pop-up image and so on. Only live files with a public address (they show and play on published pages and in the member portal); never private documents. Put a file's url in the field's link (e.g. update_course cover_image_url, a lesson's video_url, update_paid_vsl_funnel video_url, a page section's imageUrl / videoUrl). kind: image, video or media (either). path: one folder (or Unfiled); search: by name in every folder. Newest first, 60 at a time (nextCursor).",
+    "Images and/or videos in a client account's Library to put in a media field (\"Add from Library\" in the app): a course cover, community banner, lesson video or thumbnail, Paid VSL or webinar video, page image or video, pop-up image and so on. Only live files with a public address (they show and play on published pages and in the member portal); never private documents. Put a file's url in the field's link (e.g. update_course cover_image_url, update_community cover_image_url, a lesson's video_url or thumbnail_url, update_paid_vsl_funnel video_url, a page section's imageUrl / videoUrl). kind: image, video or media (either). path: one folder (or Unfiled); search: by name in every folder. Newest first, 60 at a time (nextCursor).",
     {
       ...subArg,
       kind: z.enum(["image", "video", "media"]).default("media"),

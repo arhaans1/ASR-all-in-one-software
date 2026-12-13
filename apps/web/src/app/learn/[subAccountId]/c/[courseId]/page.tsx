@@ -217,11 +217,13 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                                 style={on ? { borderColor: color } : undefined}
                               >
                                 {l.completed ? <CheckCircle2 className="size-4 shrink-0" style={{ color }} /> : on ? <PlayCircle className="size-4 shrink-0" style={{ color }} /> : <Circle className="size-4 shrink-0 text-black/25" />}
+                                <LessonThumb url={l.thumbnail_url} />
                                 <span className="truncate">{l.title}</span>
                               </Link>
                             ) : (
                               <span className="flex items-center gap-2.5 py-2 pr-4 pl-4 text-sm text-black/40" title={m.unlocked ? "Complete the lessons before this one to open it" : undefined}>
                                 <Lock className="size-3.5 shrink-0" />
+                                <LessonThumb url={l.thumbnail_url} dim />
                                 <span className="truncate">{l.title}</span>
                               </span>
                             )}
@@ -315,4 +317,10 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
       )}
     </PortalShell>
   );
+}
+
+/** A lesson's optional thumbnail in the lesson list (docs/COURSES.md "Lesson thumbnails"). */
+function LessonThumb({ url, dim }: { url: string | null | undefined; dim?: boolean }) {
+  if (!url || !url.startsWith("https://")) return null;
+  return <span data-lesson-thumb aria-hidden="true" className={`aspect-video w-14 shrink-0 rounded bg-black/[0.04] bg-cover bg-center ring-1 ring-black/5 ${dim ? "opacity-50" : ""}`} style={{ backgroundImage: `url(${JSON.stringify(url)})` }} />;
 }

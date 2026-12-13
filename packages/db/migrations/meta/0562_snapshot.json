@@ -1,5 +1,5 @@
 {
-  "id": "e4a00317-1e1d-4b9e-8350-4d8796a81f8b",
+  "id": "57b92637-2d0c-41dc-86c1-bf54979315e1",
   "prevId": "1af5a0e1-0a99-4891-810e-9c18a19f63f6",
   "version": "7",
   "dialect": "postgresql",
@@ -6013,13 +6013,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'global'"
-        },
         "section": {
           "name": "section",
           "type": "jsonb",
@@ -6107,10 +6100,6 @@
         "global_sections_name_check": {
           "name": "global_sections_name_check",
           "value": "char_length(btrim(\"global_sections\".\"name\")) between 1 and 80"
-        },
-        "global_sections_kind_check": {
-          "name": "global_sections_kind_check",
-          "value": "\"global_sections\".\"kind\" in ('global', 'template')"
         },
         "global_sections_section_check": {
           "name": "global_sections_section_check",
@@ -15985,6 +15974,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "thumbnail_url": {
+          "name": "thumbnail_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "body": {
           "name": "body",
           "type": "text",
@@ -16114,7 +16109,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "course_lessons_thumbnail_check": {
+          "name": "course_lessons_thumbnail_check",
+          "value": "\"course_lessons\".\"thumbnail_url\" is null or (\"course_lessons\".\"thumbnail_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"course_lessons\".\"thumbnail_url\") <= 1000)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.course_modules": {
