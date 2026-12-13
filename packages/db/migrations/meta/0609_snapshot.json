@@ -1,6 +1,6 @@
 {
-  "id": "ff6e7b52-20e5-4f2c-b249-d6c9dca7f1cf",
-  "prevId": "d60192cd-e029-4f01-b141-0f815cdca3b9",
+  "id": "df73851c-4663-4885-bc62-3d03aff8a370",
+  "prevId": "ca87c7ff-3f4f-429b-a7f1-8ac4b43eb435",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8566,6 +8566,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "duration_options": {
+          "name": "duration_options",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "assign_lead": {
           "name": "assign_lead",
           "type": "text",
@@ -8691,6 +8697,10 @@
         "calendars_max_per_day_check": {
           "name": "calendars_max_per_day_check",
           "value": "\"calendars\".\"max_per_day\" is null or \"calendars\".\"max_per_day\" between 1 and 100"
+        },
+        "calendars_duration_options_check": {
+          "name": "calendars_duration_options_check",
+          "value": "\"calendars\".\"duration_options\" is null or (cardinality(\"calendars\".\"duration_options\") between 1 and 4 and 5 <= all(\"calendars\".\"duration_options\") and 480 >= all(\"calendars\".\"duration_options\"))"
         },
         "calendars_assign_lead_check": {
           "name": "calendars_assign_lead_check",
