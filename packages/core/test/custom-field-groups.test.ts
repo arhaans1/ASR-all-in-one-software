@@ -263,6 +263,9 @@ describe("forms: save answers on the contact", () => {
     const after = await as(owner, (tx) => listCustomFields(tx, subAccountId));
     expect(after).toHaveLength(before);
     expect(after.find((d) => d.key === keyOf("budget"))!.options).toEqual(["Under 50k", "50k+", "1L+"]);
+    // The renamed question's field takes the new wording, so the contact shows the question as it reads now.
+    expect(after.find((d) => d.key === keyOf("goal"))!.label).toBe("What do you want most?");
+    expect(after.find((d) => d.key === keyOf("story"))!.label).toBe("Tell us more");
 
     // A visitor's answers land in those fields.
     const pub = (await visitor((tx) => getPublicForm(tx, formId)))!;
@@ -317,6 +320,15 @@ describe("forms: save answers on the contact", () => {
     const k3 = (await as(owner, (tx) => getForm(tx, subAccountId, three)))!.fields[1]!.customFieldKey;
     expect(k3).toBe("are_you_the_decision_maker_2");
     expect((await as(owner, (tx) => listCustomFields(tx, subAccountId))).find((f) => f.key === k3)!.label).toBe("Are you the decision maker? (2)");
+    // Renaming a shared question leaves the shared field as it is (the other form still asks it that way); saving a
+    // form whose field had to get " (2)" doesn't rename it onto the other field's label either.
+    const a = (await as(owner, (tx) => getForm(tx, subAccountId, one)))!;
+    await as(owner, (tx) => saveForm(tx, subAccountId, one, { name: a.name, fields: a.fields.map((f) => (f.id === "q1" ? { ...f, label: "Do you decide?" } : f)), settings: { ...a.settings, validateLeads: false } }));
+    const c = (await as(owner, (tx) => getForm(tx, subAccountId, three)))!;
+    await as(owner, (tx) => saveForm(tx, subAccountId, three, { name: c.name, fields: c.fields, settings: { ...c.settings, validateLeads: false } }));
+    const labels = await as(owner, (tx) => listCustomFields(tx, subAccountId));
+    expect(labels.find((f) => f.key === k1)!.label).toBe("Are you the decision maker?");
+    expect(labels.find((f) => f.key === k3)!.label).toBe("Are you the decision maker? (2)");
     // Existing contacts are unaffected by any of this.
     await as(owner, (tx) => createContact(tx, { ...scope(), userId: owner }, { firstName: "Old" }));
   });
