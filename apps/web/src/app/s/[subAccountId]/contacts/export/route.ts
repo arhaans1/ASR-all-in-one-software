@@ -1,4 +1,5 @@
-import { decodeFilter, exportContacts, exportContactsByIds, formatCustomValue, listCustomFields, toCsv } from "@asr/core";
+import { decodeFilter, exportContacts, exportContactsByIds, listCustomFields, toCsv } from "@asr/core";
+import { contactsCsvTable } from "@/lib/csv-tables";
 import type { NextRequest } from "next/server";
 import { asUser, requireModule } from "@/lib/session";
 
@@ -45,25 +46,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 }
 
 function csvResponse(ctx: Ctx, rows: Rows, fields: Awaited<ReturnType<typeof listCustomFields>>) {
+  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   // Days in the account's time zone (the server runs in UTC).
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: ctx.subAccount.timezone || "Asia/Kolkata" });
-  const header = ["First name", "Last name", "Email", "Phone", "Company", "Tags", "Source", ...fields.map((f) => f.label), "Added"];
-  const body = rows.map((c) => [
-    c.firstName,
-    c.lastName,
-    c.email,
-    c.phone,
-    c.companyName,
-    c.tags.join(", "),
-    c.source,
-    ...fields.map((f) => formatCustomValue(f, c.customFields[f.key])),
-    day.format(c.createdAt),
-  ]);
-
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: tz });
   const slug = ctx.subAccount.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "contacts";
   const date = day.format(new Date());
   // Byte-order mark so Excel reads Indian names and ₹ correctly.
-  return new Response(`﻿${toCsv([header, ...body])}`, {
+  return new Response(`﻿${toCsv(contactsCsvTable(rows, fields, tz))}`, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${slug}-contacts-${date}.csv"`,
