@@ -716,7 +716,7 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | Tool | What it does |
 |---|---|
 | `reschedule_appointment` | Moves a booked appointment (`appointment_id`) to `starts_at` (ISO with offset), same length, like the team's **Move** on the Calendars page: not held to booking hours or notice, but a clash with another booking is refused. Reminders go out again, the contact gets a note, and the connected Google / Outlook event (and Zoom meeting) moves too. Returns `{ moved, calendar_sync }`. |
-| `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). |
+| `set_appointment_status` | Now also adds or removes the connected Google / Outlook event, as the app does; `calendar_sync` says how it went (`failed` never fails the tool). Optional `reason` (up to 500 characters) is saved with a cancellation; any other status clears it. `list_appointments` returns it as `cancelReason`. |
 | `update_opportunity` | Besides `stage_id` and `status` / `lost_reason`: `title`, `value` and `contact_id`. Only what's passed changes; returns the deal with a link that opens it on the board. |
 | `delete_opportunity` | Deletes a deal (the contact stays). |
 | `list_team_invitations` | Pending invitations to the client account's team (admins): email, sent, expires, expired. |

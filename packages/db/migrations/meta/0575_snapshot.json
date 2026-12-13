@@ -1,5 +1,5 @@
 {
-  "id": "467e8746-6d27-4bd3-a128-ef006101d008",
+  "id": "9c57ff5e-c689-4f3b-b53c-9c4b53b8de81",
   "prevId": "af99ad4b-4390-4354-b616-0df75bd60011",
   "version": "7",
   "dialect": "postgresql",
@@ -7669,6 +7669,12 @@
         "rescheduled_at": {
           "name": "rescheduled_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancel_reason": {
+          "name": "cancel_reason",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -17427,12 +17433,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "icon_url": {
-          "name": "icon_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -17589,10 +17589,6 @@
         "communities_join_questions_check": {
           "name": "communities_join_questions_check",
           "value": "cardinality(\"communities\".\"join_questions\") <= 3"
-        },
-        "communities_icon_url_check": {
-          "name": "communities_icon_url_check",
-          "value": "\"communities\".\"icon_url\" is null or (\"communities\".\"icon_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"communities\".\"icon_url\") <= 1000)"
         }
       },
       "isRLSEnabled": false
@@ -17645,12 +17641,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "emoji": {
-          "name": "emoji",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -17705,12 +17695,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "community_channels_emoji_check": {
-          "name": "community_channels_emoji_check",
-          "value": "\"community_channels\".\"emoji\" is null or char_length(\"community_channels\".\"emoji\") between 1 and 16"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.community_comments": {
