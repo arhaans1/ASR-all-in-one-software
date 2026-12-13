@@ -110,3 +110,16 @@ export function popupHeaderOf(p: Pick<PagePopupEntry, "heading" | "image" | "kic
 export function popupStorageKey(p: Pick<PagePopupEntry, "id" | "formId">): string {
   return p.id === MAIN_POPUP_ID && p.formId ? `asr_popup_${p.formId}` : `asr_popup_${p.id}`;
 }
+
+/**
+ * The editor's copy of a v1 page with these pop-ups, without checking them (withPagePopups in page-popups.ts checks;
+ * saving the page checks too, so a half-typed pop-up shows as a save error instead of blocking the typing).
+ */
+export function applyPagePopups<T extends WithPopups>(content: T, list: PagePopupEntry[]): T {
+  const main = list.find((p) => p.id === MAIN_POPUP_ID && p.formId);
+  const rest = list.filter((p) => p.id !== MAIN_POPUP_ID);
+  const next = { ...content, popup: main ? toLegacyPopup(main) : null } as T;
+  if (rest.length) next.popups = rest;
+  else delete next.popups;
+  return next;
+}

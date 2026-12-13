@@ -761,6 +761,19 @@ under Calendars, a product under Payments.
 - `embedForm` puts a form on a page **inline** (a form section), as a **pop-up**, or as a pop-up the page's buttons
   open (**cta**); doing it again updates what's there instead of adding a second one.
 
+In the editor:
+
+- **⋯ → Pop-ups** lists the page's pop-ups (form or message, header, offer, when it opens by itself, how often, size,
+  position and the link that opens it) and adds new ones: a new form, a form the account has, or a message.
+- A button's link (in a section's settings) is a **When clicked** choice: go to a link, open a pop-up (one of the
+  page's, a form the account has, or **Create new form**), scroll to a section, or go to another funnel step. A pop-up
+  made from a button is wired to that button on the server (call to action, hero and pricing buttons; other links
+  choose one of the page's pop-ups).
+- Form, booking calendar and order form sections have **Create new form / calendar / product** under their picker.
+
+Each drawer first saves the editor's changes, then the server creates the record, puts it in the page's draft and
+the editor reloads with it (`apps/web/src/components/page-embeds/actions.ts`, as the signed-in person: RLS applies).
+
 ## Page fonts
 
 Section pages use the **Modern** (sans) or **Classic** (serif) font by default. **Google fonts** in the page editor's

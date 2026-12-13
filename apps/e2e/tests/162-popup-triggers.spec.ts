@@ -19,11 +19,11 @@ test("pages: the pop-up opens by itself after a delay, once per visit, never aft
   await db`update pages set content = jsonb_set(jsonb_set(content, '{sections}', ${db.json([{ id: "t1", type: "text", heading: "Big offer", body: "Read on." }])}::jsonb), '{popup}', ${db.json({ formId: form!.id, heading: "Get the guide", subheading: null })}::jsonb) where id = ${pageId}`;
   await page.reload();
 
-  // Set it up in the editor's Popup form dialog.
+  // Set it up in the editor's Pop-ups dialog.
   await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Popup form" }).click();
-  const dialog = page.getByRole("dialog", { name: /Popup/ });
-  await dialog.getByLabel("Open by itself").selectOption("delay");
+  await page.getByRole("menuitem", { name: "Pop-ups" }).click();
+  const dialog = page.getByRole("dialog", { name: "Pop-ups" });
+  await dialog.getByLabel("Opens by itself").selectOption("delay");
   await dialog.getByLabel("Seconds on the page").fill("1");
   await expect(dialog.getByLabel("How often")).toHaveValue("visit");
   await page.keyboard.press("Escape");

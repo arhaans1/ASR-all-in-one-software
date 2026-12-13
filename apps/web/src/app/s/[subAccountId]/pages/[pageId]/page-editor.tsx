@@ -1,7 +1,7 @@
 "use client";
 
 import { FORM_FONTS } from "@asr/core/form-theme";
-import { AI_SECTION_TYPES, blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
+import { AI_SECTION_TYPES, blankSection, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
   ArrowDown, ArrowUp, Check, ClipboardCopy, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink, Undo2, Redo2, History, LayoutTemplate, Megaphone, AlignLeft, LayoutGrid, Columns2, ListOrdered, PanelsTopLeft, Hash, CircleHelp, Users, ImageIcon, Video, Images, GalleryHorizontal, Music, Award, MapPin, Quote, Star, MousePointerClick, ClipboardList, CalendarDays, ShoppingCart, BadgeIndianRupee, Timer, Gauge, Receipt, Lock, SeparatorHorizontal, Share2, PanelBottom, Code } from "lucide-react";
 import Link from "next/link";
@@ -18,9 +18,11 @@ import { cn } from "@/components/ui/cn";
 import { changeKey, emptyHistory, isTextTarget, recordChange, redoStep, undoStep } from "@/lib/edit-history";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { addPopupFormAction, copySectionAction, copyTargetsAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, setFunnelBookDelayAction, updatePageDetailsAction, type GlobalSectionItem } from "../actions";
+import { copySectionAction, copyTargetsAction, deletePageAction, duplicatePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, setFunnelBookDelayAction, updatePageDetailsAction, type GlobalSectionItem } from "../actions";
 import { GlobalSectionsDialog, MakeGlobalDialog } from "./global-sections";
 import { SectionSettings } from "./section-settings";
+import { PageEmbedsProvider, PopupsPanel, sectionHrefs } from "@/components/page-embeds";
+import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
@@ -93,7 +95,6 @@ export function PageEditor({
   const [popupOpen, setPopupOpen] = useState(false);
   // "Phone preview" (docs/FUNNELS.md "Undo and redo, phone preview"): the saved draft in a phone-sized frame.
   const [phoneAt, setPhoneAt] = useState<number | null>(null);
-  const [creatingPopup, startCreatingPopup] = useTransition();
   const router = useRouter();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [aiBusy, startAi] = useTransition();
@@ -300,9 +301,13 @@ export function PageEditor({
   const copySection = sections.find((s) => s.id === copyFor);
 
   const settingsSection = sections.find((s) => s.id === settingsFor);
+  // The builder's "create in place" drawers save the editor's changes first, then the server adds the form, calendar
+  // or order form to the draft and the page reloads (docs/FUNNELS.md "Create in place").
+  const saveFirst = async () => save === "saved" || (await flush());
   const rewriteSection = sections.find((s) => s.id === rewriteFor);
 
   return (
+    <PageEmbedsProvider subAccountId={subAccountId} pageId={pageId} saveFirst={saveFirst} popups={pagePopups(content)} sections={sections}>
     <div>
       <div className="sticky top-14 z-30 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-line bg-canvas/90 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:top-0 lg:-mx-8 lg:px-8">
         <SaveBadge state={save} />
@@ -440,7 +445,7 @@ export function PageEditor({
               </Link>
             </DropdownItem>
             <DropdownItem onSelect={() => setPopupOpen(true)}>
-              <PanelTop /> Popup form
+              <PanelTop /> Pop-ups
             </DropdownItem>
             <DropdownItem onSelect={() => setManageGlobals(true)}>
               <Layers /> Global sections
@@ -625,131 +630,8 @@ export function PageEditor({
         </div>
       </Dialog>
 
-      <Dialog open={popupOpen} onOpenChange={setPopupOpen} title="Popup form" description={`Buttons linking to ${POPUP_HREF} open this form: a dialog on computers, a sheet from the bottom on phones.`}>
-        <div className="space-y-4">
-          <div>
-            <Label htmlFor="popup-form">Form</Label>
-            <Select
-              id="popup-form"
-              value={content.popup?.formId ?? ""}
-              onChange={(e) => {
-                const formId = e.target.value || null;
-                change({ ...content, popup: formId ? { heading: "Reserve your spot", subheading: null, ...content.popup, formId } : null });
-              }}
-            >
-              <option value="">No popup</option>
-              {formOptions.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </Select>
-            <p className="mt-1 text-xs text-muted">
-              Tags and where visitors go after submitting (e.g. the thank-you page) are set on the form itself.
-              {content.popup?.formId ? (
-                <>
-                  {" "}
-                  <Link href={`/s/${subAccountId}/forms/${content.popup.formId}`} className="font-medium text-brand hover:underline">
-                    Edit this form
-                  </Link>
-                </>
-              ) : null}
-            </p>
-          </div>
-          {content.popup?.formId ? (
-            <>
-              <div>
-                <Label htmlFor="popup-heading" hint="the program's title">Heading</Label>
-                <Input id="popup-heading" value={content.popup.heading ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, heading: e.target.value || null } })} />
-              </div>
-              <div>
-                <Label htmlFor="popup-image" hint="https link, a transparent PNG works best">Image (bundle or collage)</Label>
-                <div className="flex items-center gap-1">
-                  <Input id="popup-image" type="url" placeholder="https://…" value={content.popup.image ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, image: e.target.value.trim() || null } })} />
-                  <MediaPicker onPick={(url) => change({ ...content, popup: { ...content.popup!, image: url } })} />
-                </div>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <Label htmlFor="popup-kicker">Line above the offer</Label>
-                  <Input id="popup-kicker" placeholder="Take your next step" value={content.popup.kicker ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, kicker: e.target.value || null } })} />
-                </div>
-                <div>
-                  <Label htmlFor="popup-price" hint="e.g. 1999">Price</Label>
-                  <Input id="popup-price" placeholder="1999" value={content.popup.price ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, price: e.target.value || null } })} />
-                </div>
-              </div>
-              <div>
-                <Label htmlFor="popup-offer" hint="instead of “Get <heading> for ₹<price>”">Offer line</Label>
-                <Input id="popup-offer" value={content.popup.offer ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, offer: e.target.value || null } })} />
-              </div>
-              <div>
-                <Label htmlFor="popup-sub">Text under the heading</Label>
-                <Input id="popup-sub" value={content.popup.subheading ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, subheading: e.target.value || null } })} />
-              </div>
-              <p className="text-xs text-muted">Empty fields use the form&apos;s own pop-up header (Forms → the form → Pop-up header).</p>
-              <div className="space-y-3 rounded-lg border border-line p-3" data-popup-auto>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <Label htmlFor="popup-auto">Open by itself</Label>
-                    <Select
-                      id="popup-auto"
-                      value={content.popup.autoOpen ?? "off"}
-                      onChange={(e) => change({ ...content, popup: { ...content.popup!, autoOpen: e.target.value as "off" | "delay" | "scroll" | "exit" } })}
-                    >
-                      <option value="off">No, only from buttons</option>
-                      <option value="delay">After some seconds</option>
-                      <option value="scroll">After scrolling down</option>
-                      <option value="exit">When they&apos;re about to leave (computers)</option>
-                    </Select>
-                  </div>
-                  {content.popup.autoOpen === "delay" ? (
-                    <div>
-                      <Label htmlFor="popup-delay" hint="1 to 300">Seconds on the page</Label>
-                      <Input id="popup-delay" type="number" min={1} max={300} value={content.popup.autoDelay ?? 10} onChange={(e) => change({ ...content, popup: { ...content.popup!, autoDelay: Math.min(300, Math.max(1, Math.round(Number(e.target.value) || 10))) } })} />
-                    </div>
-                  ) : content.popup.autoOpen === "scroll" ? (
-                    <div>
-                      <Label htmlFor="popup-scroll" hint="10 to 100">How far down (%)</Label>
-                      <Input id="popup-scroll" type="number" min={10} max={100} step={5} value={content.popup.autoScroll ?? 50} onChange={(e) => change({ ...content, popup: { ...content.popup!, autoScroll: Math.min(100, Math.max(10, Math.round(Number(e.target.value) || 50))) } })} />
-                    </div>
-                  ) : null}
-                </div>
-                {content.popup.autoOpen && content.popup.autoOpen !== "off" ? (
-                  <div>
-                    <Label htmlFor="popup-repeat">How often</Label>
-                    <Select id="popup-repeat" value={content.popup.autoRepeat ?? "visit"} onChange={(e) => change({ ...content, popup: { ...content.popup!, autoRepeat: e.target.value as "visit" | "week" | "always" } })}>
-                      <option value="visit">Once per visit</option>
-                      <option value="week">Once a week</option>
-                      <option value="always">Every time the page opens</option>
-                    </Select>
-                    <p className="mt-1 text-xs text-muted">It doesn&apos;t open by itself again for someone who has sent the form.</p>
-                  </div>
-                ) : null}
-              </div>
-              {!sections.some((s) => ("ctaHref" in s && s.ctaHref === POPUP_HREF) || (s.type === "pricing" && s.plans.some((p) => p.ctaHref === POPUP_HREF))) ? (
-                <p className="rounded-lg bg-surface-muted p-3 text-xs text-muted">No button opens it yet. Set a button&apos;s link to {POPUP_HREF} in its section settings.</p>
-              ) : null}
-            </>
-          ) : (
-            <Button
-              variant="secondary"
-              disabled={creatingPopup}
-              onClick={() =>
-                startCreatingPopup(async () => {
-                  if (save !== "saved" && !(await flush())) return;
-                  const res = await addPopupFormAction(subAccountId, pageId);
-                  if (!res.ok) return void toast.error(res.error);
-                  toast.success("Popup form created: name, WhatsApp number, email and consent.");
-                  setPopupOpen(false);
-                  router.refresh();
-                })
-              }
-            >
-              {creatingPopup ? <Loader2 className="animate-spin" /> : <Plus />} Create a popup form for me
-            </Button>
-          )}
-        </div>
+      <Dialog open={popupOpen} onOpenChange={setPopupOpen} title="Pop-ups" description="Forms or messages that open over the page: from a button, after a few seconds, on scroll or when the visitor is about to leave. A dialog on computers, a sheet from the bottom on phones.">
+        <PopupsPanel popups={pagePopups(content)} onChange={(list) => change(applyPagePopups(content, list))} usedHrefs={sectionHrefs(sections)} />
       </Dialog>
 
       <Dialog open={phoneAt !== null} onOpenChange={(o) => !o && setPhoneAt(null)} title="Phone preview" description="Your saved draft at phone width (390 px). Links and forms work as on the live page.">
@@ -828,6 +710,7 @@ export function PageEditor({
         />
       </Dialog>
     </div>
+    </PageEmbedsProvider>
   );
 }
 
