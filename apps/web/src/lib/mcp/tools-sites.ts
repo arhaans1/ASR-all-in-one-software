@@ -293,13 +293,13 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "delete_website",
-    "Delete a website. Its pages are kept (in no website), its page folders and menu go. Ask the user first.",
-    { ...subArg, website_id: z.uuid() },
-    async ({ sub_account_id, website_id }) => {
+    "Delete a website. Its page folders, menu and footer go; its pages are kept (in no website) unless `delete_pages` is true, which deletes them for good too (pages that are a funnel step are kept and listed in `kept`). Ask the user first.",
+    { ...subArg, website_id: z.uuid(), delete_pages: z.boolean().optional().describe("Also delete the website's pages for good. Default false.") },
+    async ({ sub_account_id, website_id, delete_pages }) => {
       const a = await account(sub_account_id);
-      await ctx.as((tx) => deleteWebsite(tx, a.scope.subAccountId, website_id));
+      const r = await ctx.as((tx) => deleteWebsite(tx, a.scope.subAccountId, website_id, { pages: !!delete_pages }));
       purgeAccountPages(a.scope.subAccountId);
-      return { deleted: true };
+      return { deleted: true, pages_deleted: r.pagesDeleted, kept: r.kept };
     },
     { destructive: true },
   );

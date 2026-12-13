@@ -10,7 +10,8 @@ import { Badge, Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { aiBuildHref } from "@/lib/ai-builder-links";
-import { copyWebsiteToAccountAction, createSiteFolderAction, publishWebsiteAction, createWebsiteAction, deleteSiteFolderAction, deleteWebsiteAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction } from "./actions";
+import { copyWebsiteToAccountAction, createSiteFolderAction, publishWebsiteAction, createWebsiteAction, deleteSiteFolderAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction } from "./actions";
+import { DeleteWebsiteDialog } from "./[websiteId]/website-forms";
 
 export type BrowserWebsite = {
   id: string;
@@ -491,16 +492,7 @@ export function WebsitesBrowser({
         </form>
       </Dialog>
 
-      <Dialog open={!!deleteFor} onOpenChange={(o) => !o && setDeleteFor(null)} title={`Delete "${deleteFor?.name ?? ""}"?`} description="Only the website goes: its menu, footer and page folders. Its pages stay (in no website) and keep their addresses.">
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setDeleteFor(null)}>
-            Cancel
-          </Button>
-          <Button variant="danger" disabled={busy} onClick={() => run(() => deleteWebsiteAction(subAccountId, deleteFor!.id), "Website deleted. Its pages are kept.", () => setDeleteFor(null))}>
-            Delete website
-          </Button>
-        </div>
-      </Dialog>
+      <DeleteWebsiteDialog subAccountId={subAccountId} site={deleteFor} onOpenChange={(o) => !o && setDeleteFor(null)} onDone={() => setDeleteFor(null)} />
     </div>
   );
 }
