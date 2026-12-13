@@ -19,6 +19,7 @@ import {
   savePageQuickSettings,
   websiteStats,
   deleteFolder,
+  deleteFunnels,
   deleteWebsite,
   duplicateWebsite,
   FOLDER_KINDS,
@@ -346,6 +347,19 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
     if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
     return a;
   }
+
+  tool(
+    "delete_funnels",
+    "Delete several funnels at once (admins), as the Funnels list's bulk Delete: only the funnels go; their pages, forms, automations, pipelines and webinars stay. To also delete what a funnel's template made, use delete_funnel with delete_parts, one at a time. Ask the user first.",
+    { ...subArg, funnel_ids: z.array(z.uuid()).min(1).max(500) },
+    async ({ sub_account_id, funnel_ids }) => {
+      const a = await admin(sub_account_id);
+      const deleted = await ctx.as((tx) => deleteFunnels(tx, a.scope.subAccountId, funnel_ids));
+      purgeAccountPages(a.scope.subAccountId);
+      return { deleted };
+    },
+    { destructive: true },
+  );
 
   tool(
     "get_funnel_step",

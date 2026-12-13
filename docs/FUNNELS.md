@@ -63,7 +63,9 @@ The Funnels list (`funnels/page.tsx`, `listFunnelsOverview` in `packages/core/sr
 with its folder, steps, first page, domain and its last-30-day numbers: unique visitors across its pages, opt-ins made
 on them (forms, webinar sign-ups and bookings; each visitor once) and sales by those visitors afterwards (after
 refunds), in one query, read as the person (RLS). Search matches the name, a step page's name or address, or the
-domain; filters: status (live / draft) and type; sort: updated, name, visitors, sales.
+domain; filters: status (live / draft) and type; sort: updated, name, visitors, sales. Admins tick funnels (or every
+funnel shown, with the box in the header) to move them to a folder or **Delete…** them together (`deleteFunnels`, MCP
+`delete_funnels`): only the funnels go, as the row's Delete; their pages, forms and automations stay.
 
 **Folders** (`asset_folders`, `packages/core/src/folders.ts`, migrations 0950–0951) organise the Funnels list
 (`kind` funnel → `funnels.folder_id`), the Websites list (website → `websites.folder_id`) and the pages inside one
@@ -870,7 +872,8 @@ MCP: `embed_calendar` with `mode` `popup` or `cta` (the page's free buttons open
 **Buy now pop-ups** show a product's order form (its checkout) instead (`productId`; a pop-up shows one form, calendar
 or order form, and the main pop-up keeps its form). In the Pop-ups panel pick it under **Buy now: an order form…**
 (medium by default; the order form's own card sits on the pop-up), and **Edit products in Payments** opens Payments in
-a new tab. The buyer fills in their details and pays from it, as in an Order form section: one-time payments go to the
+a new tab. A pop-up whose form, calendar or product can't be found, or whose product is archived, never opens on the
+live page; the panel says so under its picker (and `list_page_popups` with `opens` false and the `problem`). The buyer fills in their details and pays from it, as in an Order form section: one-time payments go to the
 gateway's page, and so do subscriptions, which elsewhere open Razorpay's own window (that window can't be used under
 the pop-up). The checkout is rendered by the app on the server with the page (`loadPageCheckouts`, `popupProductIds`),
 so a page with one is never a light page ("Speed"). The editor's preview shows it but it can't be filled in. Through
@@ -1284,7 +1287,8 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   the AI chat).
 - **Canvas:** the page drawn by `PageRenderer` inside an iframe (the app's styles mirrored into it), with node ids on
   every part. Hover outlines and tags (sections green, rows and columns blue, elements purple), and on the selected part
-  a toolbar: drag to move, select the part around it, duplicate, ask AI, delete. Text is edited in place. Drag and drop
+  a toolbar above it: drag to move, select the part around it, duplicate, ask AI, delete (a grey strip above the page,
+  in the editor only, leaves room for it, so it never covers the first headline). Text is edited in place. Drag and drop
   is the builder's own (pointer events, no library): the innermost part under the pointer that takes the item, between
   its children by their middles, else before / after it, climbing outwards; an element dropped at the top of the page
   gets a section (and a row and column), and "2 columns" dropped into a new section's empty column take its row's place.

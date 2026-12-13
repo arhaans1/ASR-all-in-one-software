@@ -246,6 +246,7 @@ The report shows the account's main currency; sales in other currencies are note
 With the [MCP connector](/help/mcp-connector), an AI app can:
 
 - `connect_payment_gateway`, `get_payment_gateway_status`, `disconnect_payment_gateway`: connect, check or remove Razorpay or Stripe keys.
+- `export_csv` with `kind: "transactions"`: the same CSV as **Export** on Transactions, with the same filters (search, dates, type, status, product, gateway).
 - `list_products`, `create_product`, `update_product`, `duplicate_product`, `set_product_access`: manage products, billing, GST, stock, bumps, upsells and access.
 - `list_coupons`, `create_coupon`, `update_coupon`: manage coupon codes.
 - `list_orders`: recent orders, optionally for one contact.

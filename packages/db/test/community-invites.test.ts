@@ -5,7 +5,7 @@ import { communityInvites, subAccountMembers, subAccounts } from "../src/schema"
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * Invite links (1000/1001, docs/COURSES.md "Invite links"): account managers make links for the main community or a
+ * Invite links (1002/1003, 1004: who joined by which link; docs/COURSES.md "Invite links"): account managers make links for the main community or a
  * group without a course; anyone with a link joins until it's off, past its date or out of uses. The token and the
  * count are the database's own; removed, blocked and team identities never get in this way.
  */
@@ -195,5 +195,26 @@ describe("invite links: joining", () => {
     const link = await makeLink(u.admin, general);
     expect(await visitorJoin(link.token, "about@example.com")).toBe("joined");
     expect((await one<{ joins: number }>(sql`select coalesce(sum(joins), 0)::int as joins from portal_about_stats where sub_account_id = ${subId}`))!.joins).toBe(1);
+  });
+});
+
+describe("invite links: who joined by which link (1004)", () => {
+  it("records the link on the membership, keeps members when it's deleted, and only takes the space's own links", async () => {
+    const link = await makeLink(u.admin, group, { label: "Podcast" });
+    const other = await makeLink(u.admin, general, { label: "Main" });
+    expect(await visitorJoin(link.token, "podcast@example.com")).toBe("joined");
+    const row = (await one<{ invite_id: string | null; id: string }>(sql`select m.id, m.invite_id from community_members m join contacts c on c.id = m.contact_id
+      where m.community_id = ${group} and c.email = 'podcast@example.com'`))!;
+    expect(row.invite_id).toBe(link.id);
+    // The team reads it under RLS, as the Members tab and the link's card do.
+    const seen = await as(u.helper, (tx) =>
+      tx.execute<{ invite_id: string }>(sql`select invite_id from community_members where id = ${row.id}`),
+    );
+    expect([...seen][0]!.invite_id).toBe(link.id);
+    // The team can't point a membership at another space's link, or at another account's.
+    expect(await pgError(as(u.admin, (tx) => tx.execute(sql`update community_members set invite_id = ${other.id} where id = ${row.id}`)))).toBe("22023");
+    // Deleting the link keeps the member and clears the link.
+    await as(u.admin, (tx) => tx.delete(communityInvites).where(sql`id = ${link.id}`));
+    expect(await one(sql`select status, invite_id from community_members where id = ${row.id}`)).toEqual({ status: "active", invite_id: null });
   });
 });
