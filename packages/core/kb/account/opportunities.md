@@ -176,6 +176,7 @@ Click **Export** to download the deals of the pipeline and status on screen as a
 
 - `list_pipelines`: pipelines with their stages.
 - `list_opportunities`: deals by stage (open by default), for one pipeline or all.
+- `import_opportunities`: import deals into a pipeline from spreadsheet rows (up to 500 per call), adding missing contacts if you can import contacts.
 - `create_opportunity`: add a deal for a contact in a stage. It's refused when the contact already has an open deal in that pipeline (naming that deal); `allow_duplicate: true` adds it anyway only in a pipeline that allows duplicate deals. With `product_id` and no value, the deal takes the product's price.
 - `update_opportunity`: move a deal and/or mark it won, lost (with a reason) or abandoned.
 - `create_pipeline`, `rename_pipeline`, `delete_pipeline`: manage pipelines. `set_pipeline_duplicate_deals` turns **Allow duplicate deals** on or off.

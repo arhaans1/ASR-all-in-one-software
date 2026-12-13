@@ -52,6 +52,7 @@ import { siteTools } from "./tools-sites";
 import { socialTools } from "./tools-social";
 import { studioTools } from "./tools-studio";
 import { whatsappTools } from "./tools-whatsapp";
+import { importTools } from "./tools-imports";
 import { workspaceTools } from "./tools-workspace";
 
 export type { McpIdentity } from "./context";
@@ -128,6 +129,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   projectTools(tool, ctx);
   studioTools(tool, ctx);
   whatsappTools(tool, ctx);
+  importTools(tool, ctx);
   metaAdsTools(tool, ctx);
   pushTools(tool, ctx);
   return server;
