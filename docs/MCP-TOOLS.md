@@ -975,6 +975,8 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | `set_plan_template` | The template new accounts on the plan are set up from (or none). |
 | `set_client_plan` | Puts a client account on a plan, or none. |
 | `set_client_feature` | Overrides one feature for one account (null removes the override). |
+| `get_agency_entitlements` | What the agency may use: each feature's state from its ASR plan, the platform owner's override and the result (members, or the platform owner for any agency). |
+| `set_agency_entitlement` | Platform owner only: override one feature for one agency (null goes back to its ASR plan). |
 | `list_upgrade_requests` | Open requests from clients for locked features. |
 | `resolve_upgrade_request` | Marks one handled. |
 | `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |

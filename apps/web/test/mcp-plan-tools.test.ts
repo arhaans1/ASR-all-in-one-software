@@ -11,11 +11,15 @@ const T1 = "55555555-2222-4333-8444-555555555555";
 const REQ = "66666666-2222-4333-8444-555555555555";
 const calls: { name: string; args: unknown[] }[] = [];
 let plans = [{ id: P1, name: "Growth", price: 4999, currency: "INR", interval: "month", accounts: 2, snapshot_id: null as string | null, features: { social: "locked" } as Record<string, string> }];
+let owner = false;
 let subs = [{ id: SUB, name: "Smile Dental", planId: null as string | null, features: {} as Record<string, string> }];
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
+    isPlatformOwner: async () => owner,
+    agencyEntitlements: async (_tx: unknown, id: string) => [{ key: "social", label: "Social planner", planState: "enabled", override: id === AG ? "locked" : null, state: "locked" }],
+    setAgencyFeature: async (_tx: unknown, ...a: unknown[]) => void calls.push({ name: "setAgencyFeature", args: a }),
     getAgencyAccess: async (_tx: unknown, _u: string, id: string) => (id === AG ? { role: "owner" } : null),
     listClientPlans: async () => plans,
     listSubAccountPlans: async () => subs,
@@ -107,5 +111,19 @@ describe("MCP client plans", () => {
     await setup()("dismiss_client_onboarding")({ agency_id: AG, onboarding_id: "o1" });
     expect(called("resolveOnboarding")[0]!.args).toEqual(["o1"]);
     await expect(setup()("dismiss_client_onboarding")({ agency_id: AG, onboarding_id: "o2" })).rejects.toThrow(/needing attention/);
+  });
+
+  it("shows an agency's entitlements to its members or the owner, and lets only the owner change them", async () => {
+    owner = false;
+    const t = setup();
+    expect(await t("get_agency_entitlements")({ agency_id: AG })).toEqual([{ key: "social", label: "Social planner", planState: "enabled", override: "locked", state: "locked" }]);
+    await expect(t("get_agency_entitlements")({ agency_id: OTHER })).rejects.toThrow(/not a member/);
+    await expect(t("set_agency_entitlement")({ agency_id: AG, feature: "social", state: "locked" })).rejects.toThrow(/Only the platform owner/);
+    expect(called("setAgencyFeature")).toHaveLength(0);
+    owner = true;
+    expect(await t("get_agency_entitlements")({ agency_id: OTHER })).toHaveLength(1);
+    expect(await t("set_agency_entitlement")({ agency_id: OTHER, feature: "social", state: null })).toMatchObject({ key: "social" });
+    expect(called("setAgencyFeature")[0]!.args).toEqual([OTHER, "social", null]);
+    owner = false;
   });
 });

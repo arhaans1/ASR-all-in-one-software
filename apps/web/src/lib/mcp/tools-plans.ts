@@ -1,9 +1,11 @@
 import "server-only";
 import {
+  agencyEntitlements,
   deleteClientPlan,
   FEATURE_STATES,
   FEATURES,
   getAgencyAccess,
+  isPlatformOwner,
   listClientPlans,
   listOnboardings,
   listSnapshots,
@@ -12,6 +14,7 @@ import {
   resolveOnboarding,
   resolveUpgradeRequest,
   saveClientPlan,
+  setAgencyFeature,
   setPlanFeature,
   setPlanSnapshot,
   setSubAccountFeature,
@@ -158,6 +161,28 @@ export function planTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => setSubAccountFeature(tx, sub_account_id, feature, s));
       const now = await account(agency_id, sub_account_id);
       return { id: now.id, name: now.name, planId: now.planId, overrides: now.features };
+    },
+  );
+
+  tool(
+    "get_agency_entitlements",
+    "What an agency may use (Agency → Features, the top table): each feature's state from the agency's ASR plan, the platform owner's override and the result. Client plans and accounts can't go above it.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      if (!(await ctx.as((tx) => isPlatformOwner(tx)))) await agency(agency_id);
+      return ctx.as((tx) => agencyEntitlements(tx, agency_id));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_agency_entitlement",
+    "Platform owner only: override what one agency may use for one feature, whatever its ASR plan says (null goes back to the plan). Locking or hiding it also applies to every client account of that agency.",
+    { agency_id: z.uuid(), feature: z.enum(FEATURE_KEYS), state },
+    async ({ agency_id, feature, state: s }) => {
+      if (!(await ctx.as((tx) => isPlatformOwner(tx)))) throw new UserFacingError("Only the platform owner can change an agency's entitlements.");
+      await ctx.as((tx) => setAgencyFeature(tx, agency_id, feature, s));
+      return (await ctx.as((tx) => agencyEntitlements(tx, agency_id))).find((e) => e.key === feature);
     },
   );
 
