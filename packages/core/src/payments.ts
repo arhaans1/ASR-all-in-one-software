@@ -714,6 +714,31 @@ export async function setProductStatus(tx: UserTx, subAccountId: string, product
     .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
 }
 
+/**
+ * Deletes a product nobody has bought (the MCP tool delete_product; docs/PAYMENTS.md). One with a paid or refunded
+ * order or a started subscription can't be deleted: archive it instead (setProductStatus), which stops new sales and
+ * keeps its history. One that another product offers as its order bump, upsell or downsell can't go until that's
+ * changed. Pages and links that pointed at it show it as unavailable. As the signed-in person (RLS: managers only).
+ */
+export async function deleteProduct(tx: UserTx, subAccountId: string, productId: string): Promise<{ id: string; name: string }> {
+  const [p] = await tx.select({ id: products.id, name: products.name }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
+  if (!p) throw new UserFacingError("Product not found.");
+  const [sold] = await tx.execute<{ n: number }>(sql`
+    select ((select count(*) from public.orders where sub_account_id = ${subAccountId} and product_id = ${productId} and status in ('paid', 'refunded'))
+      + (select count(*) from public.subscriptions where sub_account_id = ${subAccountId} and product_id = ${productId} and status <> 'pending'))::int as n`);
+  if (Number(sold?.n ?? 0) > 0)
+    throw new UserFacingError(`"${p.name}" has been bought, so it can't be deleted. Archive it instead: that stops new sales and keeps its orders.`);
+  const offeredBy = await tx.execute<{ name: string }>(sql`
+    select name from public.products where sub_account_id = ${subAccountId} and id <> ${productId}
+      and (bump_product_id = ${productId} or upsell_product_id = ${productId} or downsell_product_id = ${productId}) order by name limit 5`);
+  if (offeredBy.length)
+    throw new UserFacingError(`"${p.name}" is the order bump, upsell or downsell of ${offeredBy.map((o) => `"${o.name}"`).join(", ")}. Change that first.`);
+  await tx.update(products).set({ bumpProductId: null, upsellProductId: null, downsellProductId: null }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
+  const gone = await tx.delete(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))).returning({ id: products.id });
+  if (!gone.length) throw new UserFacingError("Only admins of this account can delete products.");
+  return { id: p.id, name: p.name };
+}
+
 export async function listOrders(tx: UserTx, subAccountId: string, opts: { contactId?: string; limit?: number } = {}) {
   const where = [eq(orders.subAccountId, subAccountId)];
   if (opts.contactId) where.push(eq(orders.contactId, opts.contactId));

@@ -34,7 +34,7 @@ import {
   type PageContent,
   type SectionType,
   type StoredSection,
-} from "@asr/core";
+  type FormSyncResult, syncPageFunnelsQuietly } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -152,12 +152,16 @@ export async function deleteGlobalSectionAction(subAccountId: string, id: string
   });
 }
 
-/** Saves a website page's draft HTML. */
-export async function saveHtmlPageAction(subAccountId: string, pageId: string, html: string): Promise<DataResult<null>> {
+/** Saves a website page's draft HTML; its `data-asr-form` forms are synced (the HTML comes back with new forms' ids). */
+export async function saveHtmlPageAction(subAccountId: string, pageId: string, html: string): Promise<DataResult<{ html: string; forms: FormSyncResult[] }>> {
   return runDataAction(async () => {
     await scopeFor(subAccountId);
-    await asUser((tx) => saveHtmlPage(tx, subAccountId, pageId, html));
-    return null;
+    return asUser(async (tx) => {
+      const saved = await saveHtmlPage(tx, subAccountId, pageId, html);
+      // A form on a funnel step's page goes on to the funnel's next step.
+      if (saved.forms.length) await syncPageFunnelsQuietly(tx, subAccountId, pageId);
+      return saved;
+    });
   });
 }
 

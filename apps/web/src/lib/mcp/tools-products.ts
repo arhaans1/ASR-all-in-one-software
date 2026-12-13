@@ -1,5 +1,5 @@
 import "server-only";
-import { createCoupon, createProduct, CURRENCIES, describeCoupon, getProduct, isRecurringProvider, listCoupons, listPaymentAccounts, listProducts, PROVIDER_KEYS, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateProduct, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
+import { createCoupon, createProduct, CURRENCIES, deleteProduct, describeCoupon, getProduct, isRecurringProvider, listCoupons, listPaymentAccounts, listProducts, PROVIDER_KEYS, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateProduct, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -205,6 +205,18 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
         return out(tx, a.scope.subAccountId, product_id);
       });
     },
+  );
+
+  tool(
+    "delete_product",
+    "Delete a product nobody has bought (a test product, a mistake). One with paid or refunded orders or a subscription can't be deleted: archive it with update_product status archived, which stops new sales and keeps its history. One that another product offers as its order bump, upsell or downsell has to be removed from that product first. Pages and links that showed it then show it as unavailable. Ask the user first.",
+    { ...subArg, product_id: z.uuid() },
+    async ({ sub_account_id, product_id }) => {
+      const a = await admin(sub_account_id);
+      const gone = await ctx.as((tx) => deleteProduct(tx, a.scope.subAccountId, product_id));
+      return { deleted: true, ...gone };
+    },
+    { destructive: true },
   );
 
   tool(

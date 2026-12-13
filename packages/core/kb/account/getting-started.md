@@ -26,9 +26,9 @@ The sidebar has up to four sections. You only see the sections and items you hav
 This is where the work happens. It lists:
 
 - **Dashboard**: today's work and the account's key numbers. See [Dashboard](/help/dashboard).
-- One item for each module you can open, in this order: **Contacts**, **Opportunities**, **Conversations**, **Calendars**, **Pages & websites**, **Automations**, **Payments**, **Webinars**, **Reporting**, **Courses**, **Community**, **Reputation**, **Social planner**, **Meta Ads**, **Project Studio** and **Docs**.
+- One item for each module you can open, in this order: **Contacts**, **Opportunities**, **Conversations**, **Calendars**, **All pages** (the Pages & websites module), **Automations**, **Payments**, **Webinars**, **Reporting**, **Courses**, **Community**, **Reputation**, **Social planner**, **Meta Ads**, **Project Studio** and **Docs**.
 - Some items come with the module they belong to:
-  - **Funnels** and **Forms** appear right after **Pages & websites** (they use the same permission).
+  - **Funnels**, **Websites** and **Forms** appear right after **All pages** (they use the same permission).
   - **Broadcasts** appears right after **Conversations** (it uses the Conversations permission).
   - **Library** (your images, videos and files) appears after Project Studio, Pages & websites, Conversations or Automations, whichever comes first for you. People who only have Client onboarding see it at the end of the list.
 - **Client onboarding** and **Projects** are not sidebar items. They show as the **Onboarding** and **Project overview** tabs at the top of the Dashboard.

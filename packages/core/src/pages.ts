@@ -12,6 +12,7 @@ import { checkEmailTypo } from "./lead-check";
 import { cleanPopupImage } from "./popup-header";
 import { isFontName } from "./form-theme";
 import { createForm } from "./forms";
+import { syncHtmlForms } from "./html-form-sync";
 import { syncGlobalSections } from "./global-sections";
 import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
@@ -316,6 +317,8 @@ export type PublishedPage = {
 
 type PageValues = {
   custom_values: Record<string, string>;
+  /** The business phone and address, only when the page uses them (0972). */
+  location?: { phone: string | null; address: string | null } | null;
   funnel: { name: string; settings: unknown; webinar_id?: string | null; next?: NextStepCandidate[] } | null;
 };
 
@@ -338,7 +341,7 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   // A section that no longer parses is left out rather than taking the whole live page down.
   let content = readPageContent(r.content).content;
   let afterBooking: string | null = null;
-  // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}; a booking calendar's next step.
+  // {{custom_values.*}}, {{location.name}} (and .phone, .address) and, on a funnel's pages, {{funnel.*}}; a booking calendar's next step.
   // (HTML pages are served as written.)
   const json = isHtmlPage(content) ? "" : JSON.stringify(content);
   const merges = json.includes("{{");
@@ -348,7 +351,7 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
     const values = v?.v;
     const origin = appOrigin();
     const funnel = values?.funnel ? funnelMergeFields(values.funnel.name, parseFunnelSettings(values.funnel.settings), null, values.funnel.webinar_id && origin ? `${origin}${webinarJoinPath(values.funnel.webinar_id)}` : null) : null;
-    if (merges) content = fillPageContent(content, { custom_values: values?.custom_values ?? {}, location: { name: r.sub_account_name }, ...(funnel ? { funnel } : {}) } as MergeContext);
+    if (merges) content = fillPageContent(content, { custom_values: values?.custom_values ?? {}, location: { name: r.sub_account_name, phone: values?.location?.phone ?? undefined, address: values?.location?.address ?? undefined }, ...(funnel ? { funnel } : {}) } as MergeContext);
     if (booking && funnel) afterBooking = firstNextStep(values?.funnel?.next ?? [], { origin, subAccountId, merge: funnel });
   }
   return {
@@ -374,17 +377,26 @@ export function renderSiteHtml(html: string, pageId: string) {
 }
 
 /** Creates a draft website page from a whole HTML document. */
+/**
+ * A new website page from HTML. `<form data-asr-form>` forms in it are created or updated from the HTML's inputs
+ * (docs/CUSTOM-PAGES.md "Forms from your HTML"); `forms` says what happened to each.
+ */
 export async function createHtmlPage(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: { title: string; slug?: string; html: string }) {
-  const html = pageHtmlSchema.parse(input.html);
-  return createPage(tx, scope, { title: input.title, slug: input.slug || undefined, content: { theme: { primaryColor: "#4f46e5", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [], html } });
+  const synced = await syncHtmlForms(tx, scope.subAccountId, pageHtmlSchema.parse(input.html), { pageTitle: input.title });
+  const html = pageHtmlSchema.parse(synced.html);
+  const page = await createPage(tx, scope, { title: input.title, slug: input.slug || undefined, content: { theme: { primaryColor: "#4f46e5", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [], html } });
+  return { ...page, html, forms: synced.forms };
 }
 
-/** Replaces a website page's draft HTML (publish to make it live). */
+/** Replaces a website page's draft HTML (publish to make it live); its `data-asr-form` forms are synced as in createHtmlPage. */
 export async function saveHtmlPage(tx: UserTx, subAccountId: string, pageId: string, html: string) {
   const page = await getPage(tx, subAccountId, pageId);
   if (!page) throw new UserFacingError("That page no longer exists.");
   if (!isHtmlPage(page.content)) throw new UserFacingError("This page is built from sections, not HTML.");
-  await savePageContent(tx, subAccountId, pageId, { ...page.content, html: pageHtmlSchema.parse(html) });
+  const synced = await syncHtmlForms(tx, subAccountId, pageHtmlSchema.parse(html), { pageTitle: page.title, previousHtml: typeof page.content.html === "string" ? page.content.html : undefined });
+  const saved = pageHtmlSchema.parse(synced.html);
+  await savePageContent(tx, subAccountId, pageId, { ...page.content, html: saved });
+  return { html: saved, forms: synced.forms };
 }
 
 export const CONTACT_KEYS: Record<string, "email" | "phone" | "name" | "first_name" | "last_name"> = {

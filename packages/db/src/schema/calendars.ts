@@ -142,6 +142,8 @@ export const appointments = pgTable(
     /** Paid bookings on a funnel page: the funnel's next step (on the site they booked on), where they go once paid. */
     afterUrl: text("after_url"),
     rescheduledAt: timestamp("rescheduled_at", { withTimezone: true }),
+    /** Why it was cancelled (optional; the visitor's manage link, the team or the MCP tool). Cleared when it's booked again. */
+    cancelReason: text("cancel_reason"),
     /** Paid bookings: the checkout order; the booking is "pending_payment" until it's paid. Foreign key in SQL (0201). */
     orderId: uuid("order_id"),
     /** The visitor's tracking when this was made (native tracker, T5): the same keys as the contact's Tracking details. */

@@ -12,20 +12,24 @@ import {
   POPUP_TRIGGERS,
   type PagePopupEntry,
 } from "@asr/core/page-popups";
-import { ChevronDown, Copy, Loader2, MessageSquare, Plus, Trash2 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { BarChart3, ChevronDown, Copy, ExternalLink, Eye, Loader2, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { MediaPicker } from "../media-picker";
+import { previewPagePopup } from "../page/page-popups";
 import { Button } from "../ui/button";
 import { Input, Label, Select, Textarea } from "../ui/form";
-import { formPopupAction } from "./actions";
+import type { PopupFormNumbers } from "@asr/core";
+import { formPopupAction, popupNumbersAction } from "./actions";
 import { usePageEmbeds } from "./embeds-context";
 import { FormDrawer } from "./form-drawer";
 
 /**
  * Every pop-up on the page (docs/FUNNELS.md "Pop-ups"): its form or message, header, when it opens by itself and how
  * often, size and position, and the link that opens it. Changes go into the editor's copy (`onChange`) and are saved
- * with the page; "Create new form" and "Use a form I have" go through the server and reload the page.
+ * with the page; "Create new form" and "Use a form I have" go through the server and reload the page. Form pop-ups
+ * show their form's last 30 days (people who saw it, submissions) and link to the form and its analytics. Preview
+ * shows a pop-up over the page in the editor as it stands, with sending off.
  */
 export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopupEntry[]; onChange: (list: PagePopupEntry[]) => void; usedHrefs: Set<string> }) {
   const embeds = usePageEmbeds();
@@ -34,6 +38,19 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
   const [creating, setCreating] = useState(false);
   const [busy, start] = useTransition();
   const set = (id: string, patch: Partial<PagePopupEntry>) => onChange(popups.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const formIdsKey = [...new Set(popups.map((p) => p.formId).filter((id): id is string => Boolean(id)))].sort().join(",");
+  const [numbers, setNumbers] = useState<Record<string, PopupFormNumbers>>({});
+  const subAccountId = embeds?.subAccountId;
+  useEffect(() => {
+    if (!subAccountId || !formIdsKey) return;
+    let live = true;
+    void popupNumbersAction(subAccountId, formIdsKey.split(",")).then((r) => {
+      if (live && r.ok) setNumbers(r.data);
+    });
+    return () => {
+      live = false;
+    };
+  }, [subAccountId, formIdsKey]);
 
   const addExisting = (formId: string) =>
     start(async () => {
@@ -64,6 +81,11 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                   {p.formId ? (forms.find((f) => f.id === p.formId)?.name ?? "Form") : "Message"} · {p.trigger === "click" ? "from buttons" : POPUP_TRIGGER_LABELS[p.trigger].toLowerCase()}
                   {usedHrefs.has(href) ? "" : p.trigger === "click" ? " · no button opens it yet" : ""}
                 </span>
+                {p.formId && numbers[p.formId] ? (
+                  <span className="block truncate text-xs text-muted" data-popup-numbers>
+                    {numbersLine(numbers[p.formId]!)}
+                  </span>
+                ) : null}
               </span>
               <ChevronDown className={open ? "size-4 rotate-180 text-muted" : "size-4 text-muted"} />
             </button>
@@ -95,6 +117,16 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                         </option>
                       ))}
                     </Select>
+                    {embeds ? (
+                      <div className="mt-1.5 flex flex-wrap gap-3 text-xs">
+                        <a className="inline-flex items-center gap-1 font-medium text-brand hover:underline" href={`/s/${embeds.subAccountId}/forms/${p.formId}`} target="_blank" rel="noreferrer">
+                          <ExternalLink className="size-3" /> Edit form
+                        </a>
+                        <a className="inline-flex items-center gap-1 font-medium text-brand hover:underline" href={`/s/${embeds.subAccountId}/forms/${p.formId}/analytics`} target="_blank" rel="noreferrer">
+                          <BarChart3 className="size-3" /> Form analytics
+                        </a>
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -208,7 +240,17 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                     </div>
                   </div>
                 )}
-                <div className="flex justify-end">
+                <div className="flex justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      if (previewPagePopup(p)) return;
+                      toast.error(p.formId ? "Save the page first, then preview this form." : "Add a heading or text first.");
+                    }}
+                  >
+                    <Eye /> Preview
+                  </Button>
                   <Button size="sm" variant="danger" onClick={() => onChange(popups.filter((x) => x.id !== p.id))}>
                     <Trash2 /> Remove pop-up
                   </Button>
@@ -242,6 +284,12 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
       <FormDrawer open={creating} onOpenChange={setCreating} title="New pop-up form" embed={{ mode: "popup" }} />
     </div>
   );
+}
+
+/** "Last 30 days: 42 saw it · 7 sent (17%)" (people, not views; the form's numbers wherever it shows). */
+export function numbersLine(n: PopupFormNumbers): string {
+  const rate = n.visitors ? ` (${Math.round(Math.min(1, n.submissions / n.visitors) * 100)}%)` : "";
+  return `Last 30 days: ${n.visitors.toLocaleString("en-IN")} saw it · ${n.submissions.toLocaleString("en-IN")} sent${rate}`;
 }
 
 /** Every link a page's sections hold (keys ending in "Href", at any depth): which pop-ups a button opens already. */

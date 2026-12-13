@@ -140,11 +140,13 @@ export const moduleInput = z.object({
     }, "Pick a date")
     .nullable()
     .optional(),
+  /** An optional header image in the portal (docs/COURSES.md "Module images"; "" removes it); left out keeps it. */
+  thumbnailUrl: httpsUrl.optional(),
 });
 
 export async function updateModule(tx: UserTx, subAccountId: string, moduleId: string, input: z.input<typeof moduleInput>) {
-  const { dripOn, ...d } = moduleInput.parse(input);
-  await tx.update(courseModules).set({ ...d, ...(dripOn === undefined ? {} : { dripOn }) }).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.id, moduleId))).catch(denied);
+  const { dripOn, thumbnailUrl, ...d } = moduleInput.parse(input);
+  await tx.update(courseModules).set({ ...d, ...(dripOn === undefined ? {} : { dripOn }), ...(thumbnailUrl === undefined ? {} : { thumbnailUrl: thumbnailUrl || null }) }).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.id, moduleId))).catch(denied);
 }
 
 export async function deleteModule(tx: UserTx, subAccountId: string, moduleId: string) {
@@ -547,7 +549,9 @@ export type StudentHome = {
     teamAlias?: string;
   } | null;
   student: { first_name: string | null; email: string | null } | null;
-  courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number }[];
+  courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number;
+    /** The first open lesson not yet completed, for "Continue learning" (0948); null when all are done or locked. */
+    next_lesson?: { id: string; title: string; thumbnail_url: string | null } | null }[];
   /** Unread notifications for the portal's bell (added by the portal loader). */
   unread_notifications?: number;
   /** Member chat: unread messages; undefined / null when chat is off (no Chats tab). */
@@ -567,7 +571,7 @@ export type StudentCourse = {
   /** Lessons with a video: marked by the student, completed when the video ends, or Mark as complete only after it ends. */
   video_completion: VideoCompletion;
   /** `open`: the student can watch it now (module unlocked and, with lessons in order, every lesson before it complete). */
-  modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; thumbnail_url: string | null; completed: boolean; open: boolean }[] }[];
+  modules: { id: string; title: string; thumbnail_url?: string | null; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; thumbnail_url: string | null; completed: boolean; open: boolean }[] }[];
 };
 export type StudentLesson = {
   id: string;
