@@ -122,6 +122,10 @@ export const calendarInput = z.object({
   productId: z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable()).optional(),
   /** Group bookings: people who can book the same time (1 = one booking per time). Left out = unchanged. */
   seatsPerSlot: z.coerce.number().int().min(1, "At least 1 person per time").max(500, "Up to 500 people per time").optional(),
+  /** Most bookings a day on the booking page (empty = no limit). Left out = unchanged. */
+  maxPerDay: z
+    .preprocess((v) => (v === "" || v === 0 || v === "0" ? null : v), z.coerce.number().int().min(1, "At least 1 booking a day").max(100, "Up to 100 bookings a day").nullable())
+    .optional(),
 });
 export type CalendarInput = z.infer<typeof calendarInput>;
 
@@ -407,7 +411,8 @@ export type PublicCalendar = AvailabilitySettings & {
 /** For visitors (withAnon). */
 export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise<PublicCalendar | null> {
   if (!/^[0-9a-f-]{36}$/i.test(calendarId)) return null;
-  const rows = await tx.execute<Record<string, unknown>>(sql`select * from app.get_public_calendar(${calendarId})`);
+  // Most bookings a day: the dates that already have them (one round trip with the calendar).
+  const rows = await tx.execute<Record<string, unknown>>(sql`select g.*, app.calendar_full_days(g.id) as full_days from app.get_public_calendar(${calendarId}) g`);
   const r = rows[0];
   if (!r) return null;
   return {
@@ -424,6 +429,7 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     weeklyHours: (r.weekly_hours as AvailabilitySettings["weeklyHours"]) ?? {},
     blockedDates: (r.blocked_dates as string[]) ?? [],
     dateHours: (r.date_hours as DateHours | null) ?? {},
+    fullDays: (r.full_days as string[] | null) ?? [],
     bookingQuestions: Array.isArray(r.booking_questions) ? (r.booking_questions as BookingQuestion[]) : [],
     seatsPerSlot: Math.max(1, Number(r.seats_per_slot ?? 1) || 1),
     location: r.location as string | null,
@@ -518,10 +524,15 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     if (code === "P0004") throw new UserFacingError("Online payment for this calendar isn't working right now. Please contact us directly.");
     if (code === "P0005") throw new UserFacingError("Enter your email address: it's needed for the payment.");
     if (code === "P0006") throw new UserFacingError("You've already booked this time.");
+    if (code === DAY_FULL) throw new UserFacingError(DAY_FULL_MESSAGE);
     throw error;
   }
   return { calendar: cal, start, appointmentId };
 }
+
+/** Most bookings a day: the database refuses a visitor's booking or move into a full day with this code. */
+export const DAY_FULL = "P0007";
+export const DAY_FULL_MESSAGE = "That day is fully booked. Please pick another day.";
 
 const pgUuidArray = (ids: string[]) => sql`array[${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}]::uuid[]`;
 export { pgUuidArray };

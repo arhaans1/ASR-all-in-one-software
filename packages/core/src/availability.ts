@@ -26,6 +26,8 @@ export type AvailabilitySettings = {
   seatsPerSlot?: number;
   /** Group bookings: seats already taken at each start time (ISO), from countSeats. */
   taken?: Record<string, number>;
+  /** Most bookings a day: calendar-zone dates (YYYY-MM-DD) that already have them, so no time is open there. */
+  fullDays?: string[];
 };
 
 export type Busy = { start: Date; end: Date };
@@ -105,7 +107,7 @@ export function availableSlots(cal: AvailabilitySettings, busy: Busy[], now = ne
   const earliest = now.getTime() + cal.minNoticeMinutes * 60_000;
   const buffer = cal.bufferMinutes * 60_000;
   const seats = cal.seatsPerSlot ?? 1;
-  const blocked = new Set(cal.blockedDates);
+  const blocked = new Set([...cal.blockedDates, ...(cal.fullDays ?? [])]);
   const today = ymdInZone(now, cal.timezone);
   const span = Math.min(days ?? cal.maxDaysAhead, cal.maxDaysAhead);
   for (let i = 0; i <= span; i++) {
@@ -170,6 +172,13 @@ export function leaveOut<T extends Pick<AvailabilitySettings, "seatsPerSlot" | "
   const taken = { ...cal.taken };
   delete taken[key];
   return { cal: { ...cal, taken }, busy: busy.filter((b) => !(b.start.getTime() === own.start.getTime() && b.end.getTime() === own.end.getTime())) };
+}
+
+/** Most bookings a day: a booking being moved still counts on its own day, so that day isn't full for it. */
+export function openOwnDay<T extends Pick<AvailabilitySettings, "fullDays" | "timezone">>(cal: T, own: Date): T {
+  if (!cal.fullDays?.length) return cal;
+  const day = ymdInZone(own, cal.timezone);
+  return { ...cal, fullDays: cal.fullDays.filter((d) => d !== day) };
 }
 
 export const DEFAULT_WEEKLY_HOURS: WeeklyHours = {
