@@ -67,7 +67,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
   };
 
   return (
-    <div className="space-y-3" data-popups-panel>
+    <div className="@container space-y-3" data-popups-panel>
       {popups.length === 0 ? <p className="text-sm text-muted">No pop-ups yet. Add one, then set a button&apos;s &ldquo;When clicked&rdquo; to open it.</p> : null}
       {popups.map((p) => {
         const href = popupHref(p.id);
@@ -91,7 +91,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
             </button>
             {open ? (
               <div className="space-y-3 border-t border-line p-3">
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 @md:grid-cols-2">
                   <div>
                     <Label htmlFor={`pp-name-${p.id}`} hint="for your team">Name</Label>
                     <Input id={`pp-name-${p.id}`} value={p.name} maxLength={80} onChange={(e) => set(p.id, { name: e.target.value })} />
@@ -132,7 +132,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                   <div className="space-y-2">
                     <Input aria-label="Heading" placeholder="Heading" value={p.message?.heading ?? ""} onChange={(e) => set(p.id, { message: { ...p.message, heading: e.target.value || null } })} />
                     <Textarea aria-label="Text" rows={3} placeholder="Text" value={p.message?.body ?? ""} onChange={(e) => set(p.id, { message: { ...p.message, body: e.target.value || null } })} />
-                    <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="grid gap-2 @md:grid-cols-2">
                       <Input aria-label="Button text" placeholder="Button text" value={p.message?.ctaLabel ?? ""} onChange={(e) => set(p.id, { message: { ...p.message, ctaLabel: e.target.value || null } })} />
                       <Input aria-label="Button link" placeholder="Button link" value={p.message?.ctaHref ?? ""} onChange={(e) => set(p.id, { message: { ...p.message, ctaHref: e.target.value || null } })} />
                     </div>
@@ -140,7 +140,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                   </div>
                 )}
                 {p.formId ? (
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-3 @md:grid-cols-2">
                     <div>
                       <Label htmlFor={`pp-heading-${p.id}`} hint="above the form">Heading</Label>
                       <Input id={`pp-heading-${p.id}`} value={p.heading ?? ""} onChange={(e) => set(p.id, { heading: e.target.value || null })} />
@@ -149,7 +149,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                       <Label htmlFor={`pp-sub-${p.id}`}>Text under it</Label>
                       <Input id={`pp-sub-${p.id}`} value={p.subheading ?? ""} onChange={(e) => set(p.id, { subheading: e.target.value || null })} />
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="@md:col-span-2">
                       <Label htmlFor={`pp-image-${p.id}`} hint="https link, a transparent PNG works best">Image (bundle or collage)</Label>
                       <div className="flex gap-2">
                         <Input id={`pp-image-${p.id}`} type="url" placeholder="https://…" value={p.image ?? ""} onChange={(e) => set(p.id, { image: e.target.value.trim() || null })} />
@@ -164,13 +164,13 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                       <Label htmlFor={`pp-price-${p.id}`} hint="e.g. 1999">Price</Label>
                       <Input id={`pp-price-${p.id}`} placeholder="1999" value={p.price ?? ""} onChange={(e) => set(p.id, { price: e.target.value || null })} />
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="@md:col-span-2">
                       <Label htmlFor={`pp-offer-${p.id}`} hint="instead of “Get <heading> for ₹<price>”">Offer line</Label>
                       <Input id={`pp-offer-${p.id}`} value={p.offer ?? ""} onChange={(e) => set(p.id, { offer: e.target.value || null })} />
                     </div>
                   </div>
                 ) : null}
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 @md:grid-cols-2">
                   <div>
                     <Label htmlFor={`pp-trigger-${p.id}`}>Opens by itself</Label>
                     <Select id={`pp-trigger-${p.id}`} value={p.trigger} onChange={(e) => set(p.id, { trigger: e.target.value as PagePopupEntry["trigger"] })}>
@@ -217,7 +217,7 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                   ) : null}
                 </div>
                 {p.id === MAIN_POPUP_ID ? null : (
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-3 @md:grid-cols-2">
                     <div>
                       <Label htmlFor={`pp-size-${p.id}`}>Size</Label>
                       <Select id={`pp-size-${p.id}`} value={p.size} onChange={(e) => set(p.id, { size: e.target.value as PagePopupEntry["size"] })}>
@@ -292,7 +292,11 @@ export function numbersLine(n: PopupFormNumbers): string {
   return `Last 30 days: ${n.visitors.toLocaleString("en-IN")} saw it · ${n.submissions.toLocaleString("en-IN")} sent${rate}`;
 }
 
-/** Every link a page's sections hold (keys ending in "Href", at any depth): which pop-ups a button opens already. */
+/**
+ * Every link a page holds (keys ending in "Href", at any depth): which pop-ups a button opens already. Pass the
+ * sections and, on a page tree, the tree too (`sectionHrefs([content.sections, content.root])`): its button elements
+ * keep their link in `props.href`.
+ */
 export function sectionHrefs(sections: unknown[]): Set<string> {
   const out = new Set<string>();
   const walk = (v: unknown) => {
