@@ -1,4 +1,4 @@
-import { BOOKING_SCRIPT_TAG, usesBookingScript, buildTrackingParts, LATIN_LETTERS, pageImageVariants, selfHostPageFonts, speedUpHtml, formsScriptTag, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedTracking, type TrackingValues } from "@asr/core";
+import { BOOKING_SCRIPT_TAG, nextStepMeta, usesBookingScript, buildTrackingParts, LATIN_LETTERS, pageImageVariants, selfHostPageFonts, speedUpHtml, formsScriptTag, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedTracking, type TrackingValues } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
 
 // Images in the project's public storage get resized copies: their stored copies, else /api/thumb (docs/FUNNELS.md "Speed").
@@ -13,7 +13,7 @@ const STORAGE = process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLI
  * short-lived cookie instead (docs/FUNNELS.md "Speed"). Its Google Fonts come from this site, cut to the page's characters.
  */
 export async function siteHtmlDocument(input: {
-  page: { id: string; content: { html?: string; headCode?: string; bodyCode?: string; seo?: { noindex?: boolean } } };
+  page: { id: string; content: { html?: string; headCode?: string; bodyCode?: string; seo?: { noindex?: boolean } }; afterBooking?: string | null };
   tracking: PublishedTracking | null;
   paid?: BrowserPixelEvent | null;
   clientDomain: boolean;
@@ -31,6 +31,9 @@ export async function siteHtmlDocument(input: {
   // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
   // Shown as the domain's 404 page: still a 404, kept out of search results.
+  // On a funnel step: its booking forms go on to the funnel's next step once booked (booking.js reads this).
+  const next = nextStepMeta(page.afterBooking);
+  if (next) withCode = addToHead(withCode, next);
   if (input.notFound || page.content.seo?.noindex) withCode = addToHead(withCode, '<meta name="robots" content="noindex">');
   const tracker = trackerScript(input.fields, { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names });
   // The forms script: later when the page only has pop-up buttons, at once for custom or embedded forms.
