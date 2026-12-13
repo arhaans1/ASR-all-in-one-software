@@ -1,4 +1,4 @@
-import type { StudentJoinInfo } from "@asr/core";
+import type { PortalWords, StudentJoinInfo } from "@asr/core";
 import { Users } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { cancelJoinAction, joinGroupAction } from "../actions";
@@ -7,7 +7,7 @@ import { cancelJoinAction, joinGroupAction } from "../actions";
  * A group members can join themselves (docs/COMMUNITY.md "Joining groups"): one click for an open group; for a group
  * by request, the questions and a Request button, or "Request sent" with Cancel while it waits.
  */
-export function JoinGroup({ sub, communityId, info }: { sub: string; communityId: string; info: StudentJoinInfo }) {
+export function JoinGroup({ sub, communityId, info, words }: { sub: string; communityId: string; info: StudentJoinInfo; words: PortalWords }) {
   return (
     <div data-join-group className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8">
       <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-black/5">
@@ -16,7 +16,7 @@ export function JoinGroup({ sub, communityId, info }: { sub: string; communityId
       {info.pending ? (
         <div className="mt-4 text-center">
           <p className="text-[15px] font-semibold">Request sent</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-black/60">You&apos;ll get in once the team approves it.</p>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-black/60">You&apos;ll get in once the {words.team} {words.teamPlural ? "approve" : "approves"} it.</p>
           <form action={cancelJoinAction.bind(null, sub, communityId)} className="mt-4">
             <button className="text-sm text-black/50 underline hover:text-black">Cancel my request</button>
           </form>
@@ -28,7 +28,7 @@ export function JoinGroup({ sub, communityId, info }: { sub: string; communityId
         </ActionForm>
       ) : (
         <ActionForm action={joinGroupAction.bind(null, sub, communityId)} className="mx-auto mt-4 max-w-md space-y-3">
-          <p className="text-center text-[15px] text-black/75">Ask to join. The team looks at each request.</p>
+          <p className="text-center text-[15px] text-black/75">Ask to join. The {words.team} {words.teamPlural ? "look" : "looks"} at each request.</p>
           {info.questions.map((q, i) => (
             <label key={i} className="block text-sm">
               <span className="font-medium">{q}</span>

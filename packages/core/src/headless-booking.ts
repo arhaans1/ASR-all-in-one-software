@@ -1,6 +1,9 @@
 import { availableSlots, collectiveAvailableSlots, teamAvailableSlots, ymdInZone, type AvailabilitySettings, type Busy, type WeeklyHours } from "./availability";
 import type { BookingQuestion } from "@asr/db";
-import { labelName, normName } from "./headless-forms";
+import { questionInputName } from "./booking-prefill";
+import { normName } from "./input-names";
+
+export { questionInputName };
 
 /**
  * Booking from your own page design (docs/CUSTOM-PAGES.md "Booking from your own design"): the open times as data
@@ -40,8 +43,6 @@ export function checkTimeZone(tz: unknown): string | null {
   }
 }
 
-/** The input name for a booking question: its label in snake_case ("What's your budget?" → whats_your_budget). */
-export const questionInputName = (q: Pick<BookingQuestion, "id" | "label">) => labelName(q.label).slice(0, 60) || q.id;
 
 /** Answers by question id, from answers the page sent by question id or by input name. Unknown names are left out. */
 export function bookingAnswersByName(questions: Pick<BookingQuestion, "id" | "label">[], raw: Record<string, unknown>): Record<string, string> {
@@ -87,3 +88,4 @@ export function bookingFormSnippet(cal: { id: string; bookingQuestions: BookingQ
     `</form>`,
   ].join("\n");
 }
+

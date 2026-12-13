@@ -133,6 +133,14 @@ The **Share** card on the settings page has:
 
 Visitors pick a day on the month calendar and a time (shown in their own time zone), enter their name, email, phone (with a country picker) and any booking questions, then click **Confirm booking**. Their time zone is picked up from their device; they can click it to search for another (a city or "GMT+5:30"). On a computer your logo, the host and the meeting's details sit on the left, beside the month and the day's times; on a phone it's one column with large buttons, and **Confirm booking** stays at the bottom of the screen. They see "You're booked!" with the date and time, the meeting link, **Add to calendar** (Google, Outlook or an Apple Calendar file) and a link to change the booking. Inside a funnel, the booking calendar takes the funnel's look (colours, fonts, buttons and corners). If a calendar is paused, visitors see "This calendar isn't taking bookings right now."
 
+### Fill in the visitor's details
+
+Add the visitor's details to the booking link and the form is already filled in, so they don't type them again: `?name=Asha%20Rao&email=asha@example.com&phone=%2B919876543210`. Booking questions work too, by their label in snake_case (for example `whats_your_budget=50000`). The visitor can still change anything before they book.
+
+- In emails and automations, use merge fields: `https://your-booking-link?name={{contact.name}}&email={{contact.email}}`.
+- In [Conversations](/help/conversations), booking links from the **Links** menu already include the contact's name, email and phone.
+- For the embed, add the details to the iframe's `src`. A booking calendar on a funnel page reads them from the page's own link.
+
 ### Booking calendar inside a funnel
 
 When the booking calendar is on a funnel's page, people who book go straight to the funnel's **next step** (usually your thank-you page with your own instructions) instead of seeing "You're booked!". The next step is the first step after the booking page that's published: a page, or a checkout or link step. A call-booking funnel's "Not a fit" page is skipped, so its booking page goes to the confirmation page. There's nothing to set up: change the order of the steps and the booking follows.
@@ -224,10 +232,15 @@ Each calendar's settings page also has an **Appointments** card with the next 90
 1. Click **Book appointment** on the Calendars page (or in the Appointments card on a contact's page).
 2. Pick the **Calendar** and the **Contact**. On a round robin calendar, pick who it's **With**.
 3. Set the **Date** and **Time** (in the account's time zone) and optional notes.
-4. Untick **Send them the booking confirmation** if you don't want it sent.
-5. Click **Book**.
+4. To book a series (weekly sessions, for example), pick how often in **Repeat** (every week, 2 weeks, 4 weeks or month) and how many **Bookings in all** (2 to 12).
+5. Untick **Send them the booking confirmation** if you don't want it sent.
+6. Click **Book**.
 
 Booking hours, notice and the booking window don't apply here, and paused calendars can be booked. Paid calendars take no payment this way. A clash with another booking is still refused. Reminders, the "Appointment booked" automation, the Google / Outlook event and the meeting link work as for any booking, and the contact gets a note.
+
+### Repeat bookings
+
+Each booking in a series is at the same time of day. A booking on the 31st moves to the last day of shorter months. If any one of them clashes with another booking, nothing is booked and you're told which one clashed. The confirmation goes out once, for the first booking. Every booking still gets its own reminders, Google / Outlook event and meeting link. The "Appointment booked" automation starts once for the series. Each booking can be moved or cancelled on its own afterwards.
 
 ## How it connects
 

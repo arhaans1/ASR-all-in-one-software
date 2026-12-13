@@ -16,7 +16,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     importContacts: async (_tx: unknown, scope: unknown, rows: unknown, options: unknown) => (log("contacts", scope, rows, options), { created: 1, updated: 0, skipped: 0, errors: [] }),
     importOpportunities: async (_tx: unknown, _scope: unknown, rows: unknown, options: unknown) => (log("deals", rows, options), { created: 1, updated: 0, skipped: 0, contactsCreated: 1, errors: [] }),
     normalizeContactPhones: async (_tx: unknown, sub: string, o: unknown) => (log("phones", sub, o), { checked: 3, changed: 2, left: 1, sample: [{ id: "x", from: "98765 43210", to: "+919876543210" }] }),
-    bookAppointmentForContact: async (_tx: unknown, scope: unknown, input: unknown) => (log("book", scope, input), { appointmentId: "appt-1", calendarName: "Discovery call" }),
+    bookAppointmentForContact: async (_tx: unknown, scope: unknown, input: unknown) => (log("book", scope, input), { appointmentId: "appt-1", appointmentIds: (input as { repeat?: unknown }).repeat ? ["appt-1", "appt-2"] : ["appt-1"], calendarName: "Discovery call" }),
     pushAppointment: async (_tx: unknown, id: string) => (log("push", id), "created"),
     disconnectCalendar: async (_tx: unknown, sub: string, id: string) => log("disconnect", sub, id),
   };
@@ -93,9 +93,14 @@ describe("MCP team calendar tools", () => {
     const r = await setup()("book_appointment_for_contact")({ calendar_id: CAL, contact_id: CONTACT, starts_at: "2026-12-20T15:30:00+05:30", host_user_id: null, notes: "", send_confirmation: false });
     expect(r).toEqual({ appointment_id: "appt-1", calendar: "Discovery call", calendar_sync: "created" });
     expect(calls).toEqual([
-      ["book", { subAccountId: SUB, userId: "me" }, { calendarId: CAL, contactId: CONTACT, startsAt: new Date("2026-12-20T10:00:00Z"), hostUserId: null, notes: "", sendConfirmation: false }],
+      ["book", { subAccountId: SUB, userId: "me" }, { calendarId: CAL, contactId: CONTACT, startsAt: new Date("2026-12-20T10:00:00Z"), hostUserId: null, notes: "", sendConfirmation: false, repeat: null }],
       ["push", "appt-1"],
     ]);
+    calls.length = 0;
+    const s = await setup()("book_appointment_for_contact")({ calendar_id: CAL, contact_id: CONTACT, starts_at: "2026-12-20T15:30:00+05:30", repeat_every: "week", repeat_times: 2 });
+    expect(s).toEqual({ appointment_id: "appt-1", appointment_ids: ["appt-1", "appt-2"], calendar: "Discovery call", calendar_sync: ["created", "created"] });
+    expect(calls.map((c) => c[0])).toEqual(["book", "push", "push"]);
+    expect((calls[0]![2] as { repeat: unknown }).repeat).toEqual({ every: "week", times: 2 });
   });
 
   it("disconnects a calendar's sync", async () => {

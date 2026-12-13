@@ -1,8 +1,8 @@
-import { appointments, calendars, contactNotes, contacts, memberships, subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { appointments, calendars, contactNotes, contacts, memberships, subAccountMembers, withUser, workflowEnrollments, workflows, type UserTx } from "@asr/db";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { bookAppointmentForContact, createAgency, createCalendar, createSubAccount, saveCalendarTeam, teamBookingCalendars } from "../src";
+import { bookAppointmentForContact, createAgency, createCalendar, createSubAccount, repeatStarts, saveCalendarTeam, teamBookingCalendars } from "../src";
 
 let t: TestDb;
 let owner: string;
@@ -84,5 +84,54 @@ describe("the team books an appointment for a contact", () => {
     await expect(as(owner, (tx) => bookAppointmentForContact(tx, { subAccountId, userId: owner }, { calendarId: consult, contactId: meera, startsAt: new Date(Date.now() - 3 * 86_400_000) }))).rejects.toThrow(
       "Pick a time from today on.",
     );
+  });
+});
+
+describe("repeat bookings", () => {
+  it("works out the same local time every week, 2 weeks, 4 weeks or month", () => {
+    const start = ist("2027-01-31", "10:30");
+    expect(repeatStarts(start, "Asia/Kolkata", "week", 3).map((d) => d.toISOString())).toEqual(["2027-01-31T05:00:00.000Z", "2027-02-07T05:00:00.000Z", "2027-02-14T05:00:00.000Z"]);
+    expect(repeatStarts(start, "Asia/Kolkata", "2weeks", 2)[1]!.toISOString()).toBe("2027-02-14T05:00:00.000Z");
+    expect(repeatStarts(start, "Asia/Kolkata", "4weeks", 2)[1]!.toISOString()).toBe("2027-02-28T05:00:00.000Z");
+    // The 31st falls on the month's last day, then back to the 31st.
+    expect(repeatStarts(start, "Asia/Kolkata", "month", 3).map((d) => d.toISOString())).toEqual(["2027-01-31T05:00:00.000Z", "2027-02-28T05:00:00.000Z", "2027-03-31T05:00:00.000Z"]);
+    // Across a daylight saving change the local time stays the same.
+    const ny = repeatStarts(new Date("2027-03-07T14:00:00Z"), "America/New_York", "week", 2);
+    expect(ny[1]!.toISOString()).toBe("2027-03-14T13:00:00.000Z");
+  });
+
+  it("books the series with one confirmation, one note and one automation run", async () => {
+    const [c] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Kiran", email: "kiran@example.com" }).returning({ id: contacts.id });
+    const [wf] = await t.admin.insert(workflows).values({ agencyId, subAccountId, name: "Booked", status: "active", trigger: { type: "appointment_booked" } }).returning({ id: workflows.id });
+    const base = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
+    const r = await as(owner, (tx) =>
+      bookAppointmentForContact(tx, { subAccountId, userId: owner }, { calendarId: consult, contactId: c!.id, startsAt: ist(base, "11:00"), repeat: { every: "week", times: 4 } }),
+    );
+    expect(r.appointmentIds).toHaveLength(4);
+    expect(r.appointmentId).toBe(r.appointmentIds[0]);
+    const rows = await t.admin.select().from(appointments).where(eq(appointments.contactId, c!.id)).orderBy(appointments.startsAt);
+    expect(rows.map((a) => a.startsAt.getTime() - rows[0]!.startsAt.getTime())).toEqual([0, 7, 14, 21].map((d) => d * 86_400_000));
+    expect(rows.map((a) => a.remindersSent)).toEqual([[], ["confirmation"], ["confirmation"], ["confirmation"]]);
+    expect(rows.every((a) => a.source === "team" && a.status === "booked")).toBe(true);
+    const notes = await t.admin.select().from(contactNotes).where(eq(contactNotes.contactId, c!.id));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.body).toMatch(/^Booked "Consultation" 4 times \(every week\): /);
+    const runs = await t.admin.select().from(workflowEnrollments).where(and(eq(workflowEnrollments.workflowId, wf!.id), eq(workflowEnrollments.contactId, c!.id)));
+    expect(runs).toHaveLength(1);
+  });
+
+  it("books nothing when one of them clashes, and says which", async () => {
+    const [c] = await t.admin.insert(contacts).values({ agencyId, subAccountId, firstName: "Lata" }).returning({ id: contacts.id });
+    const base = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
+    // Something already at the third week's time.
+    const third = repeatStarts(ist(base, "15:00"), "Asia/Kolkata", "week", 3)[2]!;
+    await as(owner, (tx) => bookAppointmentForContact(tx, { subAccountId, userId: owner }, { calendarId: consult, contactId: meera, startsAt: third, sendConfirmation: false }));
+    await expect(
+      as(owner, (tx) => bookAppointmentForContact(tx, { subAccountId, userId: owner }, { calendarId: consult, contactId: c!.id, startsAt: ist(base, "15:00"), repeat: { every: "week", times: 3 } })),
+    ).rejects.toThrow(/^Booking 3 of 3 \(.+\) clashes with another booking on this calendar\. Nothing was booked\.$/);
+    expect(await t.admin.select().from(appointments).where(eq(appointments.contactId, c!.id))).toHaveLength(0);
+    await expect(
+      as(owner, (tx) => bookAppointmentForContact(tx, { subAccountId, userId: owner }, { calendarId: consult, contactId: c!.id, startsAt: ist(base, "15:00"), repeat: { every: "week", times: 13 } })),
+    ).rejects.toThrow("Repeat it at most 12 times.");
   });
 });

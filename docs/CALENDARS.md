@@ -52,6 +52,22 @@ time are in the client account's time zone.
   fires, the event goes to the connected Google / Outlook calendar (with a Meet or Zoom link when the calendar makes
   one), and the contact gets a note.
 
+### Repeat bookings
+
+**Repeat** in the Book appointment dialog books the same time again every week, 2 weeks, 4 weeks or month,
+2 to 12 bookings in all (`repeat` in `bookAppointmentForContact`; `repeatStarts` works out the times in the
+calendar's time zone, so the local time stays the same across daylight saving changes, and a 31st falls on the
+month's last day).
+
+- All or nothing: the bookings are written in one transaction, so if one clashes nothing is booked, and the error
+  names which one ("Booking 3 of 6 (…) clashes with another booking on this calendar. Nothing was booked.").
+- One confirmation, for the first booking (the others are marked as confirmed); each booking gets its reminders,
+  its Google / Outlook event and its meeting link. One contact note lists every time.
+- The "Appointment booked" automation starts once for the series: the later inserts find the contact's run
+  already active (`app.enroll_contact`'s `ON CONFLICT ... DO NOTHING`).
+- Each booking is its own appointment afterwards: moved, cancelled or marked on its own.
+- MCP: `book_appointment_for_contact` takes `repeat_every` and `repeat_times`.
+
 ## Group bookings
 
 A one-person calendar can take several bookings at the same time, for a class, group session or workshop.
@@ -157,6 +173,27 @@ widget (`components/booking/booking-widget.tsx`) laid out with container queries
 - **Look:** in a funnel it takes the page's theme (docs/FUNNELS.md "Funnel theme": the brand colour, button gradient,
   text and corners, the card's surface, lines, muted text, dark inputs on dark pages). The standalone page is a clean
   white card in the business's brand colour. Moving a booking (the visitor's manage link) shows only the month and times.
+
+## Fill in the visitor's details
+
+A booking link can fill in the booking form, so someone who already gave their details (on an opt-in page, in a
+message) doesn't type them again. Add them to the link's query:
+
+- `name` (or `full_name`, or `first_name` and `last_name`), `email` and `phone`;
+- booking questions by their input name (the label in snake_case, as in "Booking from your own design") or id. A
+  choice question takes only one of its options.
+
+For example `/book/<calendar>?name=Asha%20Rao&email=asha@example.com&phone=%2B919876543210`. It works on the booking page,
+the embed (put the query on the iframe's `src`) and Booking sections in funnel pages (the page's own query). The form is
+only filled in: the visitor can change anything, and what is booked is what they send. Values that don't look right (a
+bad email, letters in a phone number, an option that isn't offered, a merge tag left unfilled like
+`{{contact.email}}`) are left out. It's read in the browser (`bookingPrefill` in `packages/core/src/booking-prefill.ts`),
+so the page stays the same for everyone and can be cached, and the details never reach the server until the visitor
+books. Moving a booking on the manage link fills in nothing.
+
+In Conversations, the **Links** menu's booking calendars already carry the contact's name, email and phone (not for a
+WhatsApp group, and no name when the contact has none). In emails and automations, add them with merge fields, for
+example `?email={{contact.email}}`.
 
 ## Booking page brand
 

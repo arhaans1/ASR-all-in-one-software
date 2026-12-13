@@ -24,6 +24,8 @@ import {
   replyToLessonComment,
   reviewAssignment,
   setBundleCourses,
+  setCourseUnlockLevel,
+  makeCoursePrivate,
   setEnrollmentStatus,
   updateCourse,
   updateLesson,
@@ -105,8 +107,8 @@ export async function updateCourseAction(sub: string, courseId: string, _: Actio
         certificateSigner: formText(form, "certificateSigner"),
         commentsEnabled: form.get("commentsEnabled") === "on",
         lessonsInOrder: form.get("lessonsInOrder") === "on",
+        unlockEmails: form.get("unlockEmails") === "on",
         videoCompletion: (["manual", "auto", "required"] as const).find((v) => v === formText(form, "videoCompletion")) ?? "manual",
-        unlockLevel: formText(form, "unlockLevel") ? Number(formText(form, "unlockLevel")) : null,
         completeAtPercent: formText(form, "completeAtPercent") ? Number(formText(form, "completeAtPercent")) : null,
       }),
     );
@@ -238,6 +240,27 @@ export async function setBundleAction(sub: string, courseId: string, _: ActionSt
     revalidatePath(path(sub, courseId));
     revalidatePath(path(sub));
     return { message: ids.length ? "Bundle saved. Its students have the included courses now." : "This is a normal course again." };
+  });
+}
+
+/** "Who gets this course" → community level (docs/COURSES.md "Who gets a course"). */
+export async function setUnlockLevelAction(sub: string, courseId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const level = formText(form, "unlockLevel") ? Number(formText(form, "unlockLevel")) : null;
+    await asUser((tx) => setCourseUnlockLevel(tx, sub, courseId, level));
+    revalidatePath(path(sub, courseId));
+    return { message: level ? `Saved. Members open the course themselves at level ${level}.` : "Saved. No community level opens the course." };
+  });
+}
+
+/** "Make private": no group gives, shows or unlocks the course and no level opens it. */
+export async function makePrivateAction(sub: string, courseId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => makeCoursePrivate(tx, sub, courseId));
+    revalidatePath(path(sub, courseId));
+    return { message: "The course is private: only people you add, buyers and automations get it." };
   });
 }
 

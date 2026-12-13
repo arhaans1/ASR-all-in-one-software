@@ -84,6 +84,8 @@ A group without a course can let portal members join by themselves. In the group
 
 Someone your team removed from the group can't rejoin this way. A course's group comes with its course, so it can't be opened to joining.
 
+The **main community** has the same **Joining** setting: it decides whether people who aren't members yet can join from your portal's About page (see [Courses](/help/courses), "Show an About page to visitors").
+
 ## Members and access
 
 - **Members** tab: who is in the space and when they joined. **Add member** adds someone by email.
@@ -125,6 +127,8 @@ Members sign in to your portal at `/learn/<account>` (the **Where members sign i
 - **Chats** (when member chat is on).
 - **Leaderboard**: their level and the top 20 for the last 7 days, 30 days or all time.
 - **Profile / My account**: bio, link and email settings, subscriptions and documents.
+
+The magnifying glass at the top of every portal page searches everything at once: posts, comments, members, courses and lessons. Members only find what they could open anyway: posts and comments in their own communities and groups, members by the name the portal shows, your published courses (with "Not in your courses yet" for ones they don't have) and the lessons of their own courses.
 
 Members click **Write something…** to open the post box, then post (with one image up to 5 MB), comment, like and mention others with `@Name`. Team posts show the account's colour and a **Team** mark. Other members see their first name and last initial, level and what they write, never their email.
 

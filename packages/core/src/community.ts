@@ -519,7 +519,7 @@ export type Leaderboard = {
   levels: { level: number; members: number }[];
 };
 export type MemberCard = { contact_id: string; name: string; points: number; level: number; bio: string | null; link: string | null; joined_at: string | null; me: boolean };
-export type StudentProfile = { name: string; bio: string | null; link: string | null; notify_replies: boolean; notify_announcements: boolean; points: number; level: number };
+export type StudentProfile = { name: string; bio: string | null; link: string | null; notify_replies: boolean; notify_announcements: boolean; notify_unlocks?: boolean; points: number; level: number };
 
 export const leaderboardPeriod = (v: unknown): LeaderboardPeriod => (v === "7d" || v === "30d" ? v : v === "all" ? "all" : "30d");
 
@@ -577,7 +577,7 @@ export async function sendReplyNotice(tx: UserTx, commentId: string, origin: str
 // ── In-portal notifications (docs/COMMUNITY.md "Notifications") ───────────────────────────────
 
 export type StudentNotification = {
-  kind: "comment" | "lesson_reply" | "team_post" | "event" | "mention" | "assignment";
+  kind: "comment" | "lesson_reply" | "team_post" | "event" | "mention" | "assignment" | "unlock";
   id: string;
   /** assignment: the review, "approved" or "changes". */
   status?: string;
@@ -591,6 +591,9 @@ export type StudentNotification = {
   course_id?: string;
   lesson_id?: string;
   starts_at?: string;
+  /** unlock: the course's title (and module_id, the module that opened). */
+  course?: string;
+  module_id?: string;
 };
 
 /** The member's notifications from the last 30 days (newest 30) and how many are unread. Portal only (withService). */
@@ -609,5 +612,6 @@ export function notificationHref(base: string, n: StudentNotification) {
   if ((n.kind === "comment" || n.kind === "team_post" || n.kind === "mention") && n.community_id && n.post_id) return `${base}/community/${n.community_id}/p/${n.post_id}`;
   if ((n.kind === "lesson_reply" || n.kind === "assignment") && n.course_id && n.lesson_id) return `${base}/c/${n.course_id}?l=${n.lesson_id}`;
   if (n.kind === "event") return `${base}/calendar`;
+  if (n.kind === "unlock" && n.course_id) return `${base}/c/${n.course_id}`;
   return base || "/";
 }

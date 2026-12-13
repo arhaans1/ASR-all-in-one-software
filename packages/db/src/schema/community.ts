@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { broadcasts } from "./broadcasts";
 import { contacts } from "./crm";
 import { courses } from "./courses";
@@ -38,7 +38,8 @@ export const communities = pgTable(
     /**
      * Who can join a group from the portal (docs/COMMUNITY.md "Joining groups"): closed (the team adds people, or they
      * buy it), open (any portal member joins with one click) or request (they answer `join_questions`; the team approves).
-     * Groups without a course only: a course's group comes with the course.
+     * Groups without a course only (a course's group comes with the course), and the main community: signed-out
+     * visitors join it from the portal's About page.
      */
     joinMode: text("join_mode").notNull().default("closed"),
     /** Up to 3 questions people answer when they ask to join. */
@@ -54,7 +55,8 @@ export const communities = pgTable(
     check("communities_kind_check", sql`${t.kind} = 'group' or (${t.kind} = 'general' and ${t.courseId} is null)`),
     check("communities_member_chat_check", sql`not ${t.memberChat} or ${t.kind} = 'general'`),
     check("communities_join_mode_check", sql`${t.joinMode} in ('closed', 'open', 'request')`),
-    check("communities_join_group_check", sql`${t.joinMode} = 'closed' or (${t.kind} = 'group' and ${t.courseId} is null)`),
+    // The main community too (docs/COURSES.md "About page"): signed-out visitors join it from the About page.
+    check("communities_join_group_check", sql`${t.joinMode} = 'closed' or ${t.courseId} is null`),
     check("communities_join_questions_check", sql`cardinality(${t.joinQuestions}) <= 3`),
     check("communities_icon_url_check", sql`${t.iconUrl} is null or (${t.iconUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.iconUrl}) <= 1000)`),
     uniqueIndex("communities_general_key").on(t.subAccountId).where(sql`kind = 'general'`),
@@ -315,9 +317,21 @@ export const memberProfiles = pgTable(
     link: text("link"),
     notifyReplies: boolean("notify_replies").notNull().default(true),
     notifyAnnouncements: boolean("notify_announcements").notNull().default(true),
+    /** Email me when a new module of my course opens (docs/COURSES.md "When a module opens"). */
+    notifyUnlocks: boolean("notify_unlocks").notNull().default(true),
     lastReplyEmailAt: timestamp("last_reply_email_at", { withTimezone: true }),
     /** When the member last opened their notifications (the bell); newer ones count as unread. */
     notificationsSeenAt: timestamp("notifications_seen_at", { withTimezone: true }),
+    /** Onboarding (docs/COURSES.md "Onboarding"): first seen with it on (the checklist's week starts here). */
+    onboardedAt: timestamp("onboarded_at", { withTimezone: true }),
+    /** Closed the welcome pop-up. */
+    welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
+    /** Accepted the guidelines; before portal_settings.guidelines_updated_at means they changed since. */
+    guidelinesAcceptedAt: timestamp("guidelines_accepted_at", { withTimezone: true }),
+    /** Hid the first-week checklist. */
+    checklistClosedAt: timestamp("checklist_closed_at", { withTimezone: true }),
+    /** First opened a live call's link from the portal's Calendar (the checklist's "Join a live call"). */
+    firstLiveCallAt: timestamp("first_live_call_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -480,6 +494,10 @@ export const communityCourseAccess = pgTable(
     courseId: uuid("course_id").notNull(),
     mode: text("mode").notNull().default("included"),
     level: integer("level"),
+    /** `included` only: members get it this many days after joining the group (docs/COURSES.md "Who gets a course"). */
+    afterDays: integer("after_days"),
+    /** `included` only: members get it on this date (midnight in the account's time zone). */
+    opensOn: date("opens_on"),
     position: integer("position").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -491,6 +509,10 @@ export const communityCourseAccess = pgTable(
     foreignKey({ name: "community_course_access_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
     check("community_course_access_mode_check", sql`${t.mode} in ('included', 'level', 'paid')`),
     check("community_course_access_level_check", sql`(${t.mode} = 'level') = (${t.level} is not null) and (${t.level} is null or ${t.level} between 2 and 9)`),
+    check(
+      "community_course_access_schedule_check",
+      sql`(${t.afterDays} is null or (${t.mode} = 'included' and ${t.afterDays} between 1 and 365)) and (${t.opensOn} is null or ${t.mode} = 'included') and (${t.afterDays} is null or ${t.opensOn} is null)`,
+    ),
     index("community_course_access_course_idx").on(t.courseId),
   ],
 );

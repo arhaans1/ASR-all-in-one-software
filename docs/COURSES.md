@@ -52,7 +52,7 @@ kit, then the agency, so with nothing set the portal looks as it always did:
 | Brand colour, accent colour | Buttons, tabs, badges; the accent colours progress bars | Brand kit colours 1 and 2, else the agency's colour |
 | Theme | Light, dark, or the member's device ("system") | Light |
 | Font | One of ten Google Fonts (Inter, Poppins, Montserrat, Lato, Open Sans, Roboto, Nunito, DM Sans, Playfair Display, Merriweather) | The app's own |
-| What you call members / your team | The Members tab and page title; the "Team" badge on posts | "Members", "Team" |
+| What you call members / your team | Across the portal (`portalWords` in `packages/core/src/portal-words.ts`): the Members tab, page and search, member counts (About page, community, groups), chats, My account, joining and approval notes, assignment feedback, and the badge on the team's posts and lesson replies. Entered as plurals ("Students", "Coaches"); the singular ("Student", "Coach" on the badge) comes from the ending, and words are lower-cased inside sentences ("the coaches look at each request") unless written like "VIPs" | "Members", "Team" |
 | Portal name, logos, brand colour (again) | Emails from the portal: sign-in links, reply and chat notices, event reminders | The account's usual email look (Settings → Logo, business name) |
 
 The tab has one **Save branding** button, recommended sizes under each image (upload, or pick from the Library), and a
@@ -362,6 +362,25 @@ it again; turning the setting off opens everything that has dripped.
 - AI connector: `create_course` takes `lessons_in_order`, and modules take `drip_on: "YYYY-MM-DD"` (null goes back to
   `drip_days`).
 
+### When a module opens
+
+When a module opens for a member by drip (days after enrolling, or on its date), the member hears about it:
+
+- **Bell**: "A new module is open in <course>: <module>" for 30 days, linking to the course (`'unlock'` items in
+  `app.student_notifications`; worked out from enrolments and drip, nothing stored).
+- **Email** from the client's own email, once per member and module: "New in <course>: <module>" with the number of
+  lessons and a link to the course on the portal's address. The jobs tick (`runModuleUnlockEmails` in
+  `packages/core/src/module-unlocks.ts`) asks `app.module_unlocks_due` for modules that opened in the last 2 days, and
+  records each send with `app.module_unlock_mark` in `module_unlock_notices` (team-readable, written only by the jobs
+  runner). Modules open from the start (drip 0, or a date before the member enrolled) and modules without lessons
+  never count. Only for published courses, members with an email who haven't unsubscribed, aren't blocked from the
+  portal and aren't team members.
+- Members turn the email off in **My account** ("Email me when a new module of my course opens";
+  `member_profiles.notify_unlocks`, `app.student_save_notify_unlocks`, audited). The team turns it off per course:
+  Settings → **Tell members when a module opens** (`courses.unlock_emails`, on by default; MCP `unlock_emails`).
+- No push: push notifications are for team members' devices only, so members get the bell and the email.
+- Migrations 0994 (table and columns) and 0995 (RLS, functions; additive).
+
 ## Progress
 
 The course's **Progress** tab (GHL's course analytics): students with access now, how many **started** (finished at
@@ -372,7 +391,7 @@ person: Courses module). MCP: `get_course_progress` (with quiz results; docs/MCP
 
 ## Unlock at a level
 
-GHL / Skool-style gamification: course **Settings → Unlock at a community level** (Off, or level 2 to 9). Members of
+GHL / Skool-style gamification: course **Settings → Who gets this course → At a community level** (Off, or level 2 to 9). Members of
 the portal whose all-time community level (docs/COMMUNITY.md "Points and levels": posts, comments, likes on their
 posts and finished lessons) has reached it open the course themselves, free:
 
@@ -589,6 +608,78 @@ back) never count. Runs are added directly, like "Deal stuck in a stage" (0327),
 - The level table (`LEVEL_POINTS`, `POINTS_FOR`, `levelFor`) moved to `packages/core/src/community-levels.ts`, which
   the automation builder imports in the browser.
 
+## About page
+
+Signed-out visitors to the portal's home (`/learn/<account>`, or the portal domain's `/`) can see an **About page**
+instead of only the sign-in form (0989 / 0990). It's off until the team turns it on: the **main community's** Settings
+→ **About page** (Courses & Community → Community → the main community), with an optional description (up to 4,000
+characters) and the last 30 days' visits, joins and join requests. MCP: `set_portal_branding` (`about_page`,
+`about_text`), `get_portal_branding` (`aboutStats`).
+
+- **What it shows**: the portal's cover, logo, name and tagline (Branding), the description, how many members (people
+  with portal access, never the team's own identities), the published courses (cover, lessons, and the prices of the
+  products that give access), the published groups (and course groups of published courses), and the next 5 events
+  (title, time, length; never the join link). `app.portal_about(sub)`, `app_service` only, returns nothing while the
+  page is off, so the old sign-in page shows.
+- **Joining** follows the main community's **Joining** setting (Settings → Joining, which until now was for groups only):
+  - **Only people you add, or who buy it**: no join form; the page shows the sign-in form only.
+  - **Anyone: they enter their name and email…**: first name, last name and email. They become members of the main community (source `join`)
+    and get a sign-in link by email.
+  - **Anyone can ask; you approve on Members**: the same form plus up to 3 questions. The request waits on the main community's
+    Members tab (**Asking to join**, also `list_community_waiting` / `decide_join_request`); approving lets them in and
+    emails them a sign-in link.
+- `app.portal_join(sub, first, last, email, answers)` (`app_service`, after the server's honeypot and per-IP limit of 5
+  joins per 10 minutes) checks the email and the answers, finds the contact the usual way (`app.match_contact`) or adds
+  one (source "Community: About page"), and never changes an existing contact. It never says who already has access:
+  a member gets the same "check your email" message and a fresh sign-in link. Blocked contacts, the team's own portal
+  identities and people removed from the main community get "Joining isn't open right now".
+- **Counting**: each signed-out page load with the About page on is a visit; each open join and each request is counted
+  by day in `portal_about_stats` (RLS: Courses or Community module to read; only the service functions write).
+- Code: `packages/core/src/portal-about.ts`, `apps/web/src/app/learn/[subAccountId]/_ui/about.tsx`,
+  `joinCommunityAction` in `apps/web/src/app/learn/[subAccountId]/actions.ts`.
+
+## Onboarding
+
+What members see when they first sign in to the portal (0991 / 0992), set on the **main community's** Settings →
+**Onboarding** (or MCP `set_portal_branding`: `welcome_popup`, `welcome_title`, `welcome_text`, `guidelines`,
+`checklist`). Each part is off until the team turns it on. Members who joined before see it once too.
+
+- **Welcome pop-up**: once per member, over whichever portal page they open first. An optional title and text (without
+  its own text, Branding's welcome message; `{first_name}` becomes their first name); without a title it says "Welcome to <business>, <name>!". It closes with
+  its button, the cross or Escape (`welcomed_at`).
+- **Community guidelines** (up to 4,000 characters): a pop-up that can't be skipped until the member ticks "I've read
+  the guidelines…" and accepts (`guidelines_accepted_at`, kept in the activity log). Changing the text sets
+  `portal_settings.guidelines_updated_at` (a trigger, `app.portal_guidelines_changed`), so everyone accepted before that
+  date sees "Our community guidelines have changed" and accepts again. Saving other fields leaves the date alone.
+- **First-week checklist**: a "Your first week" card on the Community tab for 7 days from the first time the member saw
+  onboarding (`onboarded_at`): accept the guidelines (when there are some), finish your profile (a bio), introduce
+  yourself (a first post), start your first course (a finished lesson or some video watched; only for members with a
+  course) and join a live call (only once there's an event in a space they're in; recorded when they open an event's
+  link from the portal's Calendar, which now goes through `/calendar/<event>/join` and `app.student_event_join`).
+  Items tick off from what they did; the card goes
+  away when everything is done, after the week, or when they click **Hide** (`checklist_closed_at`).
+- The member's state is on `member_profiles` (new columns, same RLS: the Community module reads them). The portal reads
+  it with `app.student_onboarding(sub, contact)` and saves with `app.student_onboarding_done(sub, contact, 'welcome' |
+  'guidelines' | 'checklist')`, both `app_service` after the signed student session. The team's own portal identities
+  never see it; in "Preview as member" the pop-ups show but nothing is saved.
+- Code: `packages/core/src/portal-onboarding.ts`, `apps/web/src/app/learn/[subAccountId]/_ui/onboarding.tsx`,
+  `onboardingDoneAction` in `apps/web/src/app/learn/[subAccountId]/actions.ts`, `onboardingAction` in
+  `apps/web/src/app/s/[subAccountId]/learning/community/actions.ts`.
+
+## Portal search
+
+The magnifying glass in the portal's header opens `/learn/<account>/search` (0993): one search across posts, comments,
+members, courses and lessons, 2–100 characters, case ignored, up to 10 of each, grouped on one page.
+
+- Only what the member could open anyway (`app.student_search(sub, contact, q)`, `app_service` after the signed
+  student session): posts and comments in communities they're in (`app.community_is_member`), members of the portal
+  (`app.portal_members`, matched on the name the portal shows: first name and last initial, never the rest), published
+  courses (marked "Not in your courses yet" without access; drafts never), and lessons of the courses they have
+  (`app.course_visible`, so the team's drafts only for the team's own identity).
+- `%` and `_` are searched as plain text. Results link to the post (comments too), the Members tab filtered by the
+  name, the course, or the lesson (`/c/<course>?l=<lesson>`).
+- Code: `packages/core/src/portal-search.ts`, `apps/web/src/app/learn/[subAccountId]/search/page.tsx`.
+
 ## Google Drive videos
 
 A Google Drive link (`/file/d/<id>/view`, `open?id=`, `uc?id=`; `driveFileId` in `packages/core/src/course-video.ts`)
@@ -672,18 +763,44 @@ never edited.
 - The AI connector lists, answers and removes comments: `list_lesson_comments`, `reply_lesson_comment`,
   `delete_lesson_comment` (docs/MCP-TOOLS.md "Lesson comments").
 
+## Who gets a course
+
+Course → Settings starts with **Who gets this course**: every way members get it, in one place (Courses & Community
+Phase 6e). A line at the top sums it up ("Members get it: Cohort A: everyone in it, 7 days after joining · at
+community level 3 · buy now"), or says **Private: only people you add, buyers through a link and automations get it**.
+
+- **Everyone in a group**: the groups that give it (below), each **straight away**, **days after joining** (1-365, from
+  when the member joined that group) or **on a date** (midnight in the account's time zone), or **Unlocks at a level**
+  or **Buy now (shows the price)** in that group.
+- **At a community level**: the course's own unlock level ("Unlock at a level" below), saved with **Save level**.
+- **Buy now**: the active products that sell the course, with their buy page; without one, a link to create a product.
+- **Private**: **Make private** (with a confirmation) stops every group and the level from giving, showing or unlocking
+  it (`makeCoursePrivate`, as the person; it checks afterwards that RLS let every row go). People who got it only
+  through a group lose it; everyone else keeps it.
+- People the team adds on the Students tab, buyers through a payment link, subscriptions and automations always get it.
+
+Scheduled group access: `community_course_access.after_days` / `opens_on` (migration 0996, `included` only, checked).
+`app.group_course_opens_at` works out when it opens for a member; joining the group or setting the rule gives it to
+members it has already opened for, and the jobs tick's `app.run_group_course_schedule` (`runGroupCourseSchedule`) gives
+it to the rest as their day comes: members who reached it in the last 7 days and don't have the course, never back to
+someone the team took it from after it opened. Another group counts for "keep it when leaving a group" only once it
+has opened for the member. Members who already have it keep it when the opening moves later. The portal's group page
+shows "Opens in N days" / "Opens on 3 Feb" (`opens_at` in `app.student_group_courses`). Migration 0997 (additive).
+MCP: `set_group_course` takes `mode` `after_days` with `after_days`, or `on_date` with `opens_on`; `make_course_private`.
+
 ## Courses in a group
 
 A group can give courses to its members. On the group's page (Courses & Community → Community → the group →
-**Courses in this group**), or from the course's Settings tab (**Groups that give this course**), pick how each course
-comes with the group:
+**Courses in this group**), or from the course's **Who gets this course** card, pick how each course comes with the
+group:
 
-- **Everyone in the group gets it**: every active member of the group is enrolled while they are in the group, with
-  source `group`. Leaving or being removed from the group takes away only that access: a course they bought, were added
-  to by the team, got from an automation, a bundle or another group that gives it stays.
+- **Everyone in the group** (straight away, days after joining, or on a date; "Who gets a course" above): every active
+  member of the group is enrolled while they are in the group, with source `group`. Leaving or being removed from the
+  group takes away only that access: a course they bought, were added to by the team, got from an automation, a bundle
+  or another group that gives it stays.
 - **Unlocks at level N** (2 to 9): members of the group get it when they reach that community level (the same unlock as
   a course's own "Unlock at a community level").
-- **Paid (shows the price)**: the course shows in the group with its price, and members buy it as usual.
+- **Buy now (shows the price)**: the course shows in the group with its price, and members buy it as usual.
 
 The group's own course (the one the group was made for) can't be added. Members see the courses on the group's page in
 the portal under **Courses in this group**: "Open" when they have it, "Unlocks at level N", or the price. Team members

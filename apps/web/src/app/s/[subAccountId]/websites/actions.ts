@@ -241,6 +241,30 @@ export async function removeWebsitePageAction(subAccountId: string, websiteId: s
   });
 }
 
+/** Ticked pages on a website's Pages tab: publish them, move them to a folder, or take them out of the website (kept). */
+export async function websitePagesBulkAction(
+  subAccountId: string,
+  websiteId: string,
+  pageIds: string[],
+  op: { kind: "publish" } | { kind: "move"; folderId: string | null } | { kind: "remove" },
+): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const ids = [...new Set(pageIds)].slice(0, 200);
+    if (!ids.length) throw new UserFacingError("Tick the pages first.");
+    await asUser(async (tx) => {
+      if (op.kind === "move") return void (await moveToFolder(tx, subAccountId, "page", ids, op.folderId));
+      for (const id of ids) {
+        if (op.kind === "publish") await publishPage(tx, subAccountId, id);
+        else await removePageFromWebsite(tx, subAccountId, websiteId, id);
+      }
+    });
+    if (op.kind !== "move") purgeAccountPages(subAccountId);
+    refresh(subAccountId, websiteId);
+    return ids.length;
+  });
+}
+
 export async function duplicateWebsitePageAction(subAccountId: string, websiteId: string, pageId: string, folderId: string | null): Promise<DataResult<{ id: string; slug: string }>> {
   return runDataAction(async () => {
     const scope = await scopeFor(subAccountId);

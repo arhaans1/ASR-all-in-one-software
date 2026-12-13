@@ -77,7 +77,8 @@ of the account's public links into the message box at the cursor (with a space b
 text), on any channel, for the contact to open:
 
 - **Payment links:** active products (`/pay/<product>`, the product's checkout);
-- **Booking calendars:** active calendars (`/book/<calendar>`);
+- **Booking calendars:** active calendars (`/book/<calendar>`), with the contact's name, email and phone in the link so
+  the booking form is already filled in (docs/CALENDARS.md "Fill in the visitor's details"; none for WhatsApp groups);
 - **Forms:** active forms (`/f/<form>`);
 - **Pages:** published pages (`/p/<account>/<address>`), newest first;
 - **Webinars:** published webinars (`/w/<webinar>`, registration);

@@ -1,4 +1,4 @@
-import { accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl } from "@asr/core";
+import { aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,7 +15,7 @@ import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { PostImageField } from "./post-image-field";
 import { MediaUrlInput } from "@/components/library-picker";
-import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
+import { aboutPageAction, addMemberAction, onboardingAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -51,7 +51,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             () => tab === "members" ? listCommunityRoles(tx, subAccountId, communityId) : [],
             () => tab === "members" ? communityTeamCount(tx, communityId) : 0,
           );
-          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, portalProblem: portal?.problem ?? null };
+          // The main community: the portal's About page, where signed-out visitors join it (docs/COURSES.md "About page").
+          const about = settings && c.kind === "general"
+            ? await oneByOne(() => getPortalSettings(tx, subAccountId), () => aboutStats(tx, subAccountId)).then(([p, stats]) => ({ enabled: p.aboutPage, text: p.aboutText, stats, settings: p }))
+            : null;
+          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, portalProblem: portal?.problem ?? null };
         })
       : Promise.resolve(null),
   );
@@ -59,7 +63,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount } = data;
+  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about } = data;
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const manager = canManage(ctx.level);
   // Moderators delete and pin posts: managers plus staff given "Moderate the community".
@@ -407,7 +411,8 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               ["details", "Details"],
               c.kind === "group" ? ["course", "Course"] : ["main", "Main community"],
               ...(c.kind === "group" ? [["courses", "Courses in this group"]] : []),
-              ...(c.kind === "group" && !c.courseId ? [["joining", "Joining"]] : []),
+              ...(c.kind === "general" ? [["about", "About page"], ["onboarding", "Onboarding"]] : []),
+              ...(!c.courseId ? [["joining", "Joining"]] : []),
               ["posts", "Posts"],
               ["access", "Who gets access"],
               ["channels", "Channels"],
@@ -474,23 +479,78 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               <ul className="divide-y divide-line">
                 {groupCourses.length === 0 ? <li className="px-5 py-3 text-sm text-muted">This group doesn&apos;t give any other course yet.</li> : null}
                 {groupCourses.map((g) => (
-                  <GroupCourseRow key={g.courseId} subAccountId={subAccountId} communityId={communityId} courseId={g.courseId} title={g.courseTitle} hint={g.courseStatus === "published" ? undefined : "Draft: members see it once you publish it"} mode={g.mode} level={g.level} />
+                  <GroupCourseRow key={g.courseId} subAccountId={subAccountId} communityId={communityId} courseId={g.courseId} title={g.courseTitle} hint={g.courseStatus === "published" ? undefined : "Draft: members see it once you publish it"} rule={g.rule} level={g.level} afterDays={g.afterDays} opensOn={g.opensOn} />
                 ))}
               </ul>
               <AddGroupCourse subAccountId={subAccountId} communityId={communityId} options={courses.filter((x) => x.id !== c.courseId && !groupCourses.some((g) => g.courseId === x.id)).map((x) => ({ id: x.id, label: x.status === "published" ? x.title : `${x.title} (draft)` }))} />
             </Card>
           ) : null}
-          {c.kind === "group" && !c.courseId ? (
+          {about ? (
+            <Card className="relative" data-testid="about-settings"><span id="about" aria-hidden className="pointer-events-none absolute -top-6" />
+              <CardHeader
+                title="About page"
+                description={`What signed-out visitors see at the portal's address: your cover, logo and text, the member count, your published courses (with prices), groups and upcoming events, and joining below. Last 30 days: ${plural(about.stats.visits, "visit")}, ${plural(about.stats.joins, "join")}, ${plural(about.stats.requests, "request")}.`}
+              />
+              <CardBody>
+                <ActionForm action={aboutPageAction.bind(null, subAccountId, communityId)} className="space-y-3">
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input type="checkbox" name="aboutPage" defaultChecked={about.enabled} className="mt-0.5 accent-brand" />
+                    <span>Show the About page to signed-out visitors<span className="block text-xs text-muted">Off: they see only the sign-in form, as before.</span></span>
+                  </label>
+                  <div>
+                    <Label htmlFor="aboutText">About text (optional, up to 4,000 characters)</Label>
+                    <Textarea id="aboutText" name="aboutText" rows={5} maxLength={4000} defaultValue={about.text ?? ""} placeholder="Who it's for, what members get and how it works." />
+                  </div>
+                  <SubmitButton variant="secondary" size="sm">Save About page</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : null}
+          {about ? (
+            <Card className="relative" data-testid="onboarding-settings"><span id="onboarding" aria-hidden className="pointer-events-none absolute -top-6" />
+              <CardHeader title="Onboarding" description="What members see when they first sign in to the portal. Members who joined earlier see it once too." />
+              <CardBody>
+                <ActionForm action={onboardingAction.bind(null, subAccountId, communityId)} className="space-y-4">
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input type="checkbox" name="welcomePopup" defaultChecked={about.settings.welcomePopup} className="mt-0.5 accent-brand" />
+                    <span>Show a welcome pop-up once<span className="block text-xs text-muted">Write {"{first_name}"} to greet each member by name.</span></span>
+                  </label>
+                  <div>
+                    <Label htmlFor="welcomeTitle">Pop-up title (optional)</Label>
+                    <Input id="welcomeTitle" name="welcomeTitle" maxLength={120} defaultValue={about.settings.welcomeTitle ?? ""} placeholder="Welcome, {first_name}!" />
+                  </div>
+                  <div>
+                    <Label htmlFor="welcomeText">Pop-up text (optional, up to 2,000 characters)</Label>
+                    <Textarea id="welcomeText" name="welcomeText" rows={4} maxLength={2000} defaultValue={about.settings.welcomeText ?? ""} placeholder="Empty: your Branding welcome message." />
+                  </div>
+                  <div>
+                    <Label htmlFor="guidelines">Community guidelines (optional, up to 4,000 characters)</Label>
+                    <Textarea id="guidelines" name="guidelines" rows={6} maxLength={4000} defaultValue={about.settings.guidelines ?? ""} placeholder={"Be kind.\nNo selling in posts.\nKeep client details private."} />
+                    <p className="mt-1 text-xs text-muted">
+                      Members accept them once before they carry on. Changing the text asks everyone to accept again.
+                      {about.settings.guidelinesUpdatedAt ? ` Last changed ${about.settings.guidelinesUpdatedAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.` : ""}
+                    </p>
+                  </div>
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input type="checkbox" name="checklist" defaultChecked={about.settings.checklist} className="mt-0.5 accent-brand" />
+                    <span>Show a first-week checklist<span className="block text-xs text-muted">On the Community tab for 7 days: accept the guidelines, finish their profile, introduce themselves, start their first course and join a live call (when you have courses and events). It goes away once it&apos;s done.</span></span>
+                  </label>
+                  <SubmitButton variant="secondary" size="sm">Save onboarding</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : null}
+          {!c.courseId ? (
             <Card className="relative"><span id="joining" aria-hidden className="pointer-events-none absolute -top-6" />
-              <CardHeader title="Joining" description="Members who are signed in to the portal see this group in Groups." />
+              <CardHeader title="Joining" description={c.kind === "general" ? "Who can join from the portal's About page (turn it on above). Removed and blocked people can't join again." : "Members who are signed in to the portal see this group in Groups."} />
               <CardBody>
                 <ActionForm action={joinSettingsAction.bind(null, subAccountId, communityId)} className="space-y-3">
                   <div>
                     <Label htmlFor="joinMode">Who can join</Label>
                     <Select id="joinMode" name="joinMode" defaultValue={c.joinMode}>
                       <option value="closed">Only people you add, or who buy it</option>
-                      <option value="open">Any member: they join with one click</option>
-                      <option value="request">Any member can ask; you approve</option>
+                      <option value="open">{c.kind === "general" ? "Anyone: they enter their name and email and get a sign-in link" : "Any member: they join with one click"}</option>
+                      <option value="request">{c.kind === "general" ? "Anyone can ask; you approve on Members" : "Any member can ask; you approve"}</option>
                     </Select>
                   </div>
                   <div>
