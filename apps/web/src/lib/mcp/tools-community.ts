@@ -623,7 +623,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_portal_branding",
-    "The member portal's branding (Courses & Community → Branding): portal name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, what members and the team are called, the welcome message, and the About page for signed-out visitors (aboutPage, aboutText; aboutStats: its visits, joins and join requests in the last 30 days). Empty fields fall back to the brand kit, then the agency.",
+    "The member portal's branding (Courses & Community → Branding): portal name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, what members and the team are called, the welcome message, the About page for signed-out visitors (aboutPage, aboutText; aboutStats: its visits, joins and join requests in the last 30 days) and onboarding (welcomePopup, welcomeTitle, welcomeText, guidelines with guidelinesUpdatedAt, checklist). Empty fields fall back to the brand kit, then the agency.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await portalAccount(sub_account_id);
@@ -681,6 +681,11 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       welcome_message: text(2000),
       about_page: z.boolean().optional().describe("Signed-out visitors to the portal see the About page (what's inside, member count, joining the main community by its join_mode) instead of only a sign-in form"),
       about_text: text(4000).describe("The About page's text (plain), under the business name and tagline"),
+      welcome_popup: z.boolean().optional().describe("Onboarding: each member sees a welcome pop-up once when they open the portal"),
+      welcome_title: text(120).describe("The welcome pop-up's title; {first_name} becomes the member's first name"),
+      welcome_text: text(2000).describe("The welcome pop-up's text; {first_name} becomes the member's first name"),
+      guidelines: text(4000).describe("Community guidelines every member accepts once before carrying on; changing the text asks everyone to accept again"),
+      checklist: z.boolean().optional().describe("A first-week checklist on the portal's Community tab (accept the guidelines, add a bio, first post, first comment, first lesson)"),
     },
     async (args) => {
       const a = await portalAccount(args.sub_account_id, "Only account admins can change the portal's branding.");
@@ -704,6 +709,11 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
           welcomeMessage: args.welcome_message,
           aboutPage: args.about_page,
           aboutText: args.about_text,
+          welcomePopup: args.welcome_popup,
+          welcomeTitle: args.welcome_title,
+          welcomeText: args.welcome_text,
+          guidelines: args.guidelines,
+          checklist: args.checklist,
         }),
       );
       return { settings };

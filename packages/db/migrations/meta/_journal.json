@@ -4124,6 +4124,20 @@
       "when": 1797178798642,
       "tag": "0990_portal_about_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 589,
+      "version": "7",
+      "when": 1797178799642,
+      "tag": "0991_portal_onboarding",
+      "breakpoints": true
+    },
+    {
+      "idx": 590,
+      "version": "7",
+      "when": 1797178800642,
+      "tag": "0992_portal_onboarding_fns",
+      "breakpoints": true
     }
   ]
 }

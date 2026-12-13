@@ -36,6 +36,12 @@ export async function getPortalSettings(tx: UserTx, subAccountId: string): Promi
     welcomeMessage: row.welcomeMessage,
     aboutPage: row.aboutPage,
     aboutText: row.aboutText,
+    welcomePopup: row.welcomePopup,
+    welcomeTitle: row.welcomeTitle,
+    welcomeText: row.welcomeText,
+    guidelines: row.guidelines,
+    guidelinesUpdatedAt: row.guidelinesUpdatedAt,
+    checklist: row.checklist,
   };
 }
 
@@ -82,6 +88,11 @@ export const portalSettingsInput = z.object({
   welcomeMessage: optText(2000, "The welcome message"),
   aboutPage: z.boolean().optional(),
   aboutText: optText(4000, "The About text"),
+  welcomePopup: z.boolean().optional(),
+  welcomeTitle: optText(120, "The welcome title"),
+  welcomeText: optText(2000, "The welcome text"),
+  guidelines: optText(4000, "The guidelines"),
+  checklist: z.boolean().optional(),
 });
 export type PortalSettingsInput = z.input<typeof portalSettingsInput>;
 

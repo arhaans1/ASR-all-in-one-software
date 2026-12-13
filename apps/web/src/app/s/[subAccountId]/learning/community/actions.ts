@@ -5,7 +5,7 @@ import {
   addTeamComment,
   approveJoinRequest,
   joinRequestTarget,
-  savePortalSettings,
+  getPortalSettings, savePortalSettings,
   approvePendingPost,
   declineJoinRequest,
   declinePendingPost,
@@ -381,6 +381,27 @@ export async function aboutPageAction(sub: string, id: string, _: ActionState, f
     await asUser((tx) => savePortalSettings(tx, s, { aboutPage: on, aboutText: String(form.get("aboutText") ?? "") }));
     revalidatePath(path(sub, id));
     return { message: on ? "The About page is on: signed-out visitors see it at the portal's address." : "The About page is off: signed-out visitors see only the sign-in form." };
+  });
+}
+
+/** Onboarding in the portal (docs/COURSES.md "Onboarding"): the welcome pop-up, the guidelines and the first-week checklist. */
+export async function onboardingAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const before = await asUser((tx) => getPortalSettings(tx, sub));
+    const guidelines = String(form.get("guidelines") ?? "");
+    const saved = await asUser((tx) =>
+      savePortalSettings(tx, s, {
+        welcomePopup: form.get("welcomePopup") === "on",
+        welcomeTitle: String(form.get("welcomeTitle") ?? ""),
+        welcomeText: String(form.get("welcomeText") ?? ""),
+        guidelines,
+        checklist: form.get("checklist") === "on",
+      }),
+    );
+    revalidatePath(path(sub, id));
+    const changed = before.guidelines !== null && saved.guidelines !== null && before.guidelines !== saved.guidelines;
+    return { message: changed ? "Saved. The guidelines changed, so members accept them again next time they open the portal." : "Saved." };
   });
 }
 

@@ -320,6 +320,14 @@ export const memberProfiles = pgTable(
     lastReplyEmailAt: timestamp("last_reply_email_at", { withTimezone: true }),
     /** When the member last opened their notifications (the bell); newer ones count as unread. */
     notificationsSeenAt: timestamp("notifications_seen_at", { withTimezone: true }),
+    /** Onboarding (docs/COURSES.md "Onboarding"): first seen with it on (the checklist's week starts here). */
+    onboardedAt: timestamp("onboarded_at", { withTimezone: true }),
+    /** Closed the welcome pop-up. */
+    welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
+    /** Accepted the guidelines; before portal_settings.guidelines_updated_at means they changed since. */
+    guidelinesAcceptedAt: timestamp("guidelines_accepted_at", { withTimezone: true }),
+    /** Hid the first-week checklist. */
+    checklistClosedAt: timestamp("checklist_closed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -36,6 +36,7 @@ import {
   studentCancelJoin,
   studentChangePlan,
   studentJoinGroup,
+  studentOnboardingDone,
   studentUnlockCourse,
   toggleLike,
   votePoll,
@@ -209,6 +210,18 @@ async function member(subAccountId: string) {
   const contactId = await currentStudent(subAccountId);
   if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   return contactId;
+}
+
+/**
+ * The member closed the welcome pop-up, accepted the guidelines or hid the checklist (docs/COURSES.md "Onboarding"). In
+ * a team member's preview there's no student session: nothing is saved, and the pop-up just closes on their screen.
+ */
+export async function onboardingDoneAction(subAccountId: string, what: "welcome" | "guidelines" | "checklist"): Promise<void> {
+  if (!["welcome", "guidelines", "checklist"].includes(what)) return;
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) return;
+  await withService(getDatabase(), (tx) => studentOnboardingDone(tx, subAccountId, contactId, what));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
 export async function memberPostAction(subAccountId: string, communityId: string, _: ActionState, form: FormData): Promise<ActionState> {

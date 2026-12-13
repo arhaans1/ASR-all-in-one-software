@@ -228,6 +228,16 @@ Whether visitors can join from the page follows the main community's **Joining**
 
 The form never says who already has access: a member who fills it in just gets a new sign-in link. People you blocked or removed from the main community can't join this way.
 
+## Welcome new members
+
+Open **Courses & Community → Community → the main community → Settings → Onboarding** to choose what members see the first time they sign in to your portal. Each part is optional; click **Save onboarding** when you're done.
+
+- **Show a welcome pop-up once**: a title and a short message. Write `{first_name}` to greet each member by name. Members see it once and close it.
+- **Community guidelines**: your house rules. Members must tick "I've read the guidelines and agree to follow them" and click **Accept and continue** before they carry on. If you change the text later, everyone is asked to accept the new version.
+- **Show a first-week checklist**: a "Your first week" card on the Community tab with simple first steps: accept the guidelines, add a bio, write a first post, comment on a post and finish a first lesson (for members with a course). Each item ticks itself off. The card disappears once everything is done, after 7 days, or when the member clicks **Hide**.
+
+Members who joined before you turned these on also see them once. Your team never sees them in the portal, and **Preview as member** shows them without saving anything.
+
 ## Choose your portal's address
 
 Without your own domain, your portal's link ends with a long code. Give it a short name instead, like **/learn/smile-dental**: open **Courses & Community → Domain**, type the name under **Portal address** (a suggestion from your business name is filled in) and click **Use this address**.
@@ -313,7 +323,7 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 - `set_course_order`, `duplicate_lesson`, `import_lesson`: reorder a course in one go (lessons can change module), copy a lesson, or import one from another course.
 - `enroll_student`: give someone access to a course by email.
 - `list_group_courses`, `set_group_course`: see and set the courses a group gives its members.
-- `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change), including the About page (`about_page`, `about_text`) and its visit and join counts.
+- `get_portal_branding`, `set_portal_branding`: read or change the portal's Branding (only the fields you pass change), including the About page (`about_page`, `about_text`) and its visit and join counts, and onboarding (`welcome_popup`, `welcome_title`, `welcome_text`, `guidelines`, `checklist`).
 - `add_domain` with `purpose: "portal"`, then `verify_domain`: connect the portal's own domain (`list_domains` shows each domain's purpose).
 - `get_course_progress`: a course's students, completions, how far students got, each lesson's watching (how many watched and how much) and quiz results.
 - `list_learning_members`: the Members & access table with every column, filters and sort.

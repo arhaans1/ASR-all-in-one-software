@@ -15,7 +15,7 @@ import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { PostImageField } from "./post-image-field";
 import { MediaUrlInput } from "@/components/library-picker";
-import { aboutPageAction, addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
+import { aboutPageAction, addMemberAction, onboardingAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -53,7 +53,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           );
           // The main community: the portal's About page, where signed-out visitors join it (docs/COURSES.md "About page").
           const about = settings && c.kind === "general"
-            ? await oneByOne(() => getPortalSettings(tx, subAccountId), () => aboutStats(tx, subAccountId)).then(([p, stats]) => ({ enabled: p.aboutPage, text: p.aboutText, stats }))
+            ? await oneByOne(() => getPortalSettings(tx, subAccountId), () => aboutStats(tx, subAccountId)).then(([p, stats]) => ({ enabled: p.aboutPage, text: p.aboutText, stats, settings: p }))
             : null;
           return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, portalProblem: portal?.problem ?? null };
         })
@@ -411,7 +411,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               ["details", "Details"],
               c.kind === "group" ? ["course", "Course"] : ["main", "Main community"],
               ...(c.kind === "group" ? [["courses", "Courses in this group"]] : []),
-              ...(c.kind === "general" ? [["about", "About page"]] : []),
+              ...(c.kind === "general" ? [["about", "About page"], ["onboarding", "Onboarding"]] : []),
               ...(!c.courseId ? [["joining", "Joining"]] : []),
               ["posts", "Posts"],
               ["access", "Who gets access"],
@@ -502,6 +502,40 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <Textarea id="aboutText" name="aboutText" rows={5} maxLength={4000} defaultValue={about.text ?? ""} placeholder="Who it's for, what members get and how it works." />
                   </div>
                   <SubmitButton variant="secondary" size="sm">Save About page</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : null}
+          {about ? (
+            <Card className="relative" data-testid="onboarding-settings"><span id="onboarding" aria-hidden className="pointer-events-none absolute -top-6" />
+              <CardHeader title="Onboarding" description="What members see when they first sign in to the portal. Members who joined earlier see it once too." />
+              <CardBody>
+                <ActionForm action={onboardingAction.bind(null, subAccountId, communityId)} className="space-y-4">
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input type="checkbox" name="welcomePopup" defaultChecked={about.settings.welcomePopup} className="mt-0.5 accent-brand" />
+                    <span>Show a welcome pop-up once<span className="block text-xs text-muted">Write {"{first_name}"} to greet each member by name.</span></span>
+                  </label>
+                  <div>
+                    <Label htmlFor="welcomeTitle">Pop-up title (optional)</Label>
+                    <Input id="welcomeTitle" name="welcomeTitle" maxLength={120} defaultValue={about.settings.welcomeTitle ?? ""} placeholder="Welcome, {first_name}!" />
+                  </div>
+                  <div>
+                    <Label htmlFor="welcomeText">Pop-up text (optional, up to 2,000 characters)</Label>
+                    <Textarea id="welcomeText" name="welcomeText" rows={4} maxLength={2000} defaultValue={about.settings.welcomeText ?? ""} placeholder="Start with the Getting started course, then say hello in the community." />
+                  </div>
+                  <div>
+                    <Label htmlFor="guidelines">Community guidelines (optional, up to 4,000 characters)</Label>
+                    <Textarea id="guidelines" name="guidelines" rows={6} maxLength={4000} defaultValue={about.settings.guidelines ?? ""} placeholder={"Be kind.\nNo selling in posts.\nKeep client details private."} />
+                    <p className="mt-1 text-xs text-muted">
+                      Members accept them once before they carry on. Changing the text asks everyone to accept again.
+                      {about.settings.guidelinesUpdatedAt ? ` Last changed ${about.settings.guidelinesUpdatedAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.` : ""}
+                    </p>
+                  </div>
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input type="checkbox" name="checklist" defaultChecked={about.settings.checklist} className="mt-0.5 accent-brand" />
+                    <span>Show a first-week checklist<span className="block text-xs text-muted">On the Community tab for 7 days: accept the guidelines, add a bio, write a first post, comment on a post and finish a first lesson (for members with a course). It goes away once it&apos;s done.</span></span>
+                  </label>
+                  <SubmitButton variant="secondary" size="sm">Save onboarding</SubmitButton>
                 </ActionForm>
               </CardBody>
             </Card>

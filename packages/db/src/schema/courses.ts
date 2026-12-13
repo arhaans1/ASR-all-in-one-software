@@ -454,6 +454,16 @@ export const portalSettings = pgTable(
     /** The About page's text (plain, up to 4,000 characters), under the name and tagline. */
     aboutText: text("about_text"),
     /**
+     * Onboarding (docs/COURSES.md "Onboarding"): a welcome pop-up each member sees once, community guidelines they accept
+     * once (and again when the text changes: guidelines_updated_at, set by a trigger) and a first-week checklist.
+     */
+    welcomePopup: boolean("welcome_popup").notNull().default(false),
+    welcomeTitle: text("welcome_title"),
+    welcomeText: text("welcome_text"),
+    guidelines: text("guidelines"),
+    guidelinesUpdatedAt: timestamp("guidelines_updated_at", { withTimezone: true }),
+    checklist: boolean("checklist").notNull().default(false),
+    /**
      * The portal's address without its own domain (docs/COURSES.md "Portal address"): <app address>/learn/<slug> instead of
      * the account's id. Unique across all accounts; 3–32 lowercase letters, numbers and hyphens, so never an id.
      */
@@ -474,7 +484,7 @@ export const portalSettings = pgTable(
     check("portal_settings_font_check", sql`${t.font} is null or ${t.font} in ('Inter', 'Poppins', 'Montserrat', 'Lato', 'Open Sans', 'Roboto', 'Nunito', 'DM Sans', 'Playfair Display', 'Merriweather')`),
     check(
       "portal_settings_text_check",
-      sql`coalesce(length(${t.portalName}), 0) <= 80 and coalesce(length(${t.tagline}), 0) <= 160 and coalesce(length(${t.memberAlias}), 0) <= 40 and coalesce(length(${t.teamAlias}), 0) <= 40 and coalesce(length(${t.welcomeMessage}), 0) <= 2000 and coalesce(length(${t.aboutText}), 0) <= 4000`,
+      sql`coalesce(length(${t.portalName}), 0) <= 80 and coalesce(length(${t.tagline}), 0) <= 160 and coalesce(length(${t.memberAlias}), 0) <= 40 and coalesce(length(${t.teamAlias}), 0) <= 40 and coalesce(length(${t.welcomeMessage}), 0) <= 2000 and coalesce(length(${t.aboutText}), 0) <= 4000 and coalesce(length(${t.welcomeTitle}), 0) <= 120 and coalesce(length(${t.welcomeText}), 0) <= 2000 and coalesce(length(${t.guidelines}), 0) <= 4000`,
     ),
   ],
 );

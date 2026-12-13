@@ -8,6 +8,7 @@ import { ASSIGNMENT_ANSWER_MAX, ASSIGNMENT_FEEDBACK_MAX, assignmentSchema, type 
 import { QUIZ_MAX_OPTIONS, QUIZ_MAX_QUESTIONS, quizSchema, type QuizResult, type StudentQuiz } from "./course-quiz";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { memberPortalUrl, safePortalNext } from "./portal-address";
+import type { MemberOnboarding } from "./portal-onboarding";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
 
@@ -552,6 +553,8 @@ export type StudentHome = {
   unread_notifications?: number;
   /** Member chat: unread messages; undefined / null when chat is off (no Chats tab). */
   unread_chats?: number | null;
+  /** What the member still has to see of onboarding (added by the portal loader; docs/COURSES.md "Onboarding"). */
+  onboarding?: MemberOnboarding | null;
   /** The business's own privacy and terms links (added by the portal loader from app.portal_brand). */
   legal?: { privacyUrl: string | null; termsUrl: string | null };
 };

@@ -13,6 +13,7 @@ import { CommunityBanner } from "./_ui/community-banner";
 import { brandFor, portalFor } from "./_ui/load";
 import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_ui/shell";
 import { WelcomeCard } from "./_ui/welcome";
+import { OnboardingChecklist } from "./_ui/onboarding";
 import { AboutPage } from "./_ui/about";
 import { requestLinkAction } from "./actions";
 import { portalBase, portalHome } from "@/lib/portal-base";
@@ -186,6 +187,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           )}
         </div>
         <aside className="space-y-4">
+          {portal.home.onboarding?.checklist ? <OnboardingChecklist sub={subAccountId} items={portal.home.onboarding.checklist} base={base} home={portalHome(base)} color={color} /> : null}
           {feed ? (
             <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5" aria-label="About this community">
               <div className="h-20" style={{ background: `linear-gradient(135deg, ${color}, ${color}99)` }} />
