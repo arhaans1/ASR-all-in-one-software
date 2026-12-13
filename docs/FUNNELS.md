@@ -1276,8 +1276,11 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   and keeps it 30 seconds per instance. A burst of visitors starts many fresh proxy instances: when each asked the
   database itself, 300 visits at once used up the pooler's 200 client connections (live burst test, 11 Dec 2026). The
   database is the fallback when that answer can't be had, and a lookup that fails is never remembered.
-- **Still through the proxy** (each rule is listed in `NEEDS_PROXY`): visitors in an A/B test (cookie `_asr_ab`), a
-  thank-you page after paying (`?asr_ty=`), a paid video's watch link (`?v=`), Next's own navigation requests, form
+- **Portal domains** (docs/COURSES.md "Portal domain"): a domain with `purpose = 'portal'` serves the member portal. Its
+  cached copy is a 307 to `/login` (signed-out visitors); members carry `asr_learn` (path `/` there), which sends their
+  visits through the proxy, and `/api/site-route` answers `portal: true` so the proxy rewrites them to `/learn/<account>/…`.
+- **Still through the proxy** (each rule is listed in `NEEDS_PROXY`): visitors in an A/B test (cookie `_asr_ab`), signed-in members on a
+  portal domain (cookie `asr_learn`), a thank-you page after paying (`?asr_ty=`), a paid video's watch link (`?v=`), Next's own navigation requests, form
   posts (`next-action`), anyone signed in to the app, every other path (`/f/…`, `/pay/…`, `/robots.txt`…) and slugs that
   aren't page slugs. Those keep the per-visit lookups.
 - **A cache MISS** renders the copy in one database transaction (`withAnon`): which account and page live at the address

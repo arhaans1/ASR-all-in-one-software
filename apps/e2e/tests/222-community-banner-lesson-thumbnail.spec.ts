@@ -63,7 +63,7 @@ test("a group's uploaded banner and a lesson's thumbnail show in the member port
   await main.getByRole("link", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.locator("span").getByText("Live", { exact: true })).toBeVisible();
-  await page.getByLabel("Upload an image").setInputFiles({ name: "banner.png", mimeType: "image/png", buffer: png(160, 40, [20, 120, 200]) });
+  await page.getByLabel("Upload an image").first().setInputFiles({ name: "banner.png", mimeType: "image/png", buffer: png(160, 40, [20, 120, 200]) });
   await expect(page.getByText("Image uploaded. It's in your Library too.")).toBeVisible();
   await expect(page.getByLabel(/^Banner image/)).toHaveValue(/\/media\/[0-9a-f-]{36}\/lms_banners\/[0-9a-f-]{36}\.png$/);
   const [asset] = await db`select folder from media_assets where sub_account_id = ${subAccountId} and name = 'banner.png'`;

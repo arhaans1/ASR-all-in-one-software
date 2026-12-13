@@ -1,13 +1,13 @@
 import "server-only";
-import { portalLinkMessage, portalOrigin, portalTarget, sendStudentLink, UserFacingError, type PortalLinkResult } from "@asr/core";
+import { portalLinkMessage, portalTarget, portalUrl, sendStudentLink, UserFacingError, type PortalLinkResult } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 
 export type PortalLinkOutcome = { status: PortalLinkResult | "blocked"; reason: string | null; message: string; portalUrl: string };
 
 /**
  * Emails someone a sign-in link to the student portal after the team gave them access to a course or community
- * (`invite`: a welcome email whose link works 7 days) or when the team sends one again. The link is on the account's
- * own domain when the team member can see a live one (portalOrigin), else on the app's address. The course or community is
+ * (`invite`: a welcome email whose link works 7 days) or when the team sends one again. The link is at the portal's own
+ * address (docs/COURSES.md "Portal address"), else on the app's address (`origin`). The course or community is
  * read as the team member (`as`: RLS), so they must be able to see it; only then is the link sent the same way the
  * portal's own sign-in form sends it (withService: app.student_lookup and app.queue_system_email).
  */
@@ -18,18 +18,17 @@ export async function emailPortalLink(
   target: { courseId: string } | { communityId: string },
   opts: { invite: boolean; origin: string },
 ): Promise<PortalLinkOutcome> {
-  const [t, origin] = await as(async (tx) => [await portalTarget(tx, subAccountId, target), await portalOrigin(tx, subAccountId, opts.origin)] as const);
+  const [t, link] = await as(async (tx) => [await portalTarget(tx, subAccountId, target), await portalUrl(tx, subAccountId, opts.origin)] as const);
   if (!t) throw new UserFacingError("courseId" in target ? "That course wasn't found." : "That community wasn't found.");
-  const portalUrl = `${origin}/learn/${subAccountId}`;
-  if (t.problem) return { status: "blocked", reason: t.problem, message: portalLinkMessage("no_access", t.problem, opts.invite), portalUrl };
+  if (t.problem) return { status: "blocked", reason: t.problem, message: portalLinkMessage("no_access", t.problem, opts.invite), portalUrl: link };
   let status: PortalLinkResult;
   try {
-    status = await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin, {}, opts.invite ? { invite: t.name } : {}));
+    status = await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, opts.origin, {}, opts.invite ? { invite: t.name } : {}));
   } catch (error) {
     console.error("portal link failed", error);
     status = "failed";
   }
-  return { status, reason: null, message: portalLinkMessage(status, null, opts.invite), portalUrl };
+  return { status, reason: null, message: portalLinkMessage(status, null, opts.invite), portalUrl: link };
 }
 
 /**

@@ -37,6 +37,7 @@ export function generateStaticParams() {
 
 type Found =
   | { kind: "app" }
+  | { kind: "portal"; subAccountId: string }
   | { kind: "page"; subAccountId: string; slug: string; page: PublishedPage; tracking: PublishedTracking | null; ab: boolean; images: PageImages }
   | { kind: "moved"; subAccountId: string; to: string; permanent: boolean }
   | { kind: "missing"; subAccountId: string; notFound: { slug: string; page: PublishedPage; tracking: PublishedTracking | null } | null };
@@ -50,6 +51,7 @@ async function find(host: string, asked: string): Promise<Found> {
   return withAnon(getDatabase(), async (tx): Promise<Found> => {
     const site = await resolveDomain(tx, host);
     if (!site) return { kind: "app" };
+    if (site.purpose === "portal") return { kind: "portal", subAccountId: site.subAccountId };
     const slug = asked === HOME_ROUTE_SLUG ? site.homeSlug : asked;
     const page = slug ? await getPublishedPage(tx, site.subAccountId, slug) : null;
     if (page && slug) {
@@ -92,6 +94,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
   if (found.kind === "app") {
     await tagPublicRender(tags, 300);
     return new Response(null, { status: 307, headers: timing({ location: path === "/" ? "/login" : `/login?next=${encodeURIComponent(path)}` }) });
+  }
+
+  // The account's member portal domain (docs/COURSES.md "Portal domain"): signed-in members carry the portal's cookie, so
+  // their visits go through the proxy and never reach this copy; everyone else signs in first.
+  if (found.kind === "portal") {
+    await tagPublicRender(tags, 300);
+    return new Response(null, { status: 307, headers: timing({ location: "/login" }) });
   }
 
   // An old address or one of the domain's own redirects. The cached copy can't see the visit's query string, so the

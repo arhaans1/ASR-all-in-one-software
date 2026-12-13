@@ -1,6 +1,8 @@
 import "server-only";
 import {
   addDomain,
+  canManage,
+  visibleModules,
   addDomainToVercel,
   checkDomainOnVercel,
   dnsRecordsFor,
@@ -57,6 +59,18 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
     return a;
   }
 
+  /**
+   * Admins with Pages & websites, or with Courses or Community for the member portal's domain (docs/COURSES.md "Portal
+   * domain"): without Pages & websites, RLS shows them only the portal's domain (domains_select_portal).
+   */
+  async function adminAny(subAccountId?: string) {
+    const a = await ctx.account(subAccountId);
+    const visible = (key: string) => a.features?.[key] !== "locked" && visibleModules(a.level, a.modules ?? []).some((m) => m.key === key);
+    if (!visible("funnels") && !visible("courses") && !visible("community")) requireModuleAccess(a, "funnels");
+    if (!canManage(a.level)) throw new UserFacingError(ADMIN_ONLY);
+    return a;
+  }
+
   async function find(tx: UserTx, sub: string, ref: { domain_id?: string; hostname?: string }) {
     if (!ref.domain_id && !ref.hostname) throw new UserFacingError("Pass domain_id or hostname.");
     const host = ref.hostname ? normalizeHostname(ref.hostname) : null;
@@ -78,8 +92,8 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
       dnsRecords: records.map((r) => ({ ...r, fqdn: r.name === "@" ? registrableDomain(d.hostname) : `${r.name}.${registrableDomain(d.hostname)}` })),
       dns: d.status === "active" ? "configured" : "waiting",
       ...(extra.ssl ? { ssl: extra.ssl } : {}),
-      homePageId: d.homePageId,
-      homePage: d.homePageTitle,
+      purpose: d.purpose,
+      ...(d.purpose === "portal" ? {} : { homePageId: d.homePageId, homePage: d.homePageTitle }),
       url: `https://${d.hostname}/`,
       automaticChecks: vercelDomainsConfigured(),
     };
@@ -110,20 +124,28 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
 
   tool(
     "add_domain",
-    "Connect a domain or subdomain (e.g. offers.example.com) to a client account and, optionally, choose the page or funnel that opens at its root. Returns the exact DNS records to set at the registrar (type, name, value), the status, and the live link. Idempotent: a domain already in this account is returned (and checked again). Then call verify_domain until status is active.",
-    { ...subArg, hostname: z.string().min(3).max(253), home_page_id: z.uuid().optional(), funnel_id: z.uuid().optional().describe("Open this funnel's first page at the root") },
-    async ({ sub_account_id, hostname, home_page_id, funnel_id }) => {
-      const a = await admin(sub_account_id);
+    "Connect a domain or subdomain (e.g. offers.example.com) to a client account and, optionally, choose the page or funnel that opens at its root. purpose \"portal\" (e.g. learn.example.com) serves the account's member portal (courses and community) at the domain instead of pages: one per account, no home page. Returns the exact DNS records to set at the registrar (type, name, value), the status, and the live link. Idempotent: a domain already in this account is returned (and checked again). Then call verify_domain until status is active.",
+    {
+      ...subArg,
+      hostname: z.string().min(3).max(253),
+      home_page_id: z.uuid().optional(),
+      funnel_id: z.uuid().optional().describe("Open this funnel's first page at the root"),
+      purpose: z.enum(["site", "portal"]).optional().describe("site (default): published pages. portal: the member portal at the domain's root"),
+    },
+    async ({ sub_account_id, hostname, home_page_id, funnel_id, purpose = "site" }) => {
+      const a = purpose === "portal" ? await adminAny(sub_account_id) : await admin(sub_account_id);
+      if (purpose === "portal" && (home_page_id || funnel_id)) throw new UserFacingError("A portal domain opens the member portal: leave out home_page_id and funnel_id.");
       const sub = a.scope.subAccountId;
       const host = normalizeHostname(hostname);
       const { existing, id, home } = await ctx.as(async (tx) => {
-        const home = await homeFor(tx, sub, home_page_id, funnel_id);
+        const home = purpose === "portal" ? undefined : await homeFor(tx, sub, home_page_id, funnel_id);
         const existing = (await listDomains(tx, sub)).find((d) => d.hostname === host);
         if (existing) {
+          if (existing.purpose !== purpose) throw new UserFacingError(`${host} is already connected here as a ${existing.purpose === "portal" ? "portal" : "pages"} domain. Remove it first to use it for ${purpose === "portal" ? "the portal" : "pages"}.`);
           if (home !== undefined && home !== existing.homePageId) await setDomainHomePage(tx, sub, existing.id, home);
           return { existing, id: existing.id, home };
         }
-        return { existing: null, id: (await addDomain(tx, a.scope, host, home ?? null)).id, home };
+        return { existing: null, id: (await addDomain(tx, a.scope, host, home ?? null, purpose)).id, home };
       });
       // Register with the host for automatic HTTPS, outside the database transaction (as the app does).
       const registered = existing ? null : await addDomainToVercel(host);
@@ -139,7 +161,7 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
     "Check a connected domain now: whether its DNS records are in place (status active) and whether HTTPS works yet (ssl). Returns any DNS records still missing.",
     { ...subArg, domain_id: z.uuid().optional(), hostname: z.string().max(253).optional() },
     async ({ sub_account_id, domain_id, hostname }) => {
-      const a = await admin(sub_account_id);
+      const a = await adminAny(sub_account_id);
       const sub = a.scope.subAccountId;
       const before = await ctx.as((tx) => find(tx, sub, { domain_id, hostname }));
       await check(sub, before);
@@ -167,11 +189,13 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
 
   tool(
     "list_domains",
-    "A client account's connected domains with their status, DNS records still needed and home page.",
+    "A client account's connected domains with their status, DNS records still needed, purpose (site: pages; portal: the member portal) and home page.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
-      requireModuleAccess(a, "funnels");
+      const sees = (key: string) => a.features?.[key] !== "locked" && visibleModules(a.level, a.modules ?? []).some((m) => m.key === key);
+      // Without Pages & websites, admins with Courses or Community see the portal's domain (RLS).
+      if (!sees("funnels") && !(canManage(a.level) && (sees("courses") || sees("community")))) requireModuleAccess(a, "funnels");
       return (await ctx.as((tx) => listDomains(tx, a.scope.subAccountId))).map((d) => out(d));
     },
     { readOnly: true },
@@ -276,7 +300,7 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
     "Disconnect a domain from a client account (admins): its pages stop opening at that address (they stay at their app links), and its redirects, robots.txt and site settings go with it. Only when the user clearly asks.",
     { ...subArg, domain_id: z.uuid().optional(), hostname: z.string().max(253).optional() },
     async ({ sub_account_id, domain_id, hostname }) => {
-      const a = await admin(sub_account_id);
+      const a = await adminAny(sub_account_id);
       const sub = a.scope.subAccountId;
       const removed = await ctx.as(async (tx) => {
         const d = await find(tx, sub, { domain_id, hostname });

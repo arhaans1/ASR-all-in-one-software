@@ -23,6 +23,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
   const route = await withAnon(getDatabase(), async (tx): Promise<SiteRoute> => {
     const site = await resolveDomain(tx, host);
     if (!site) return { subAccountId: null, slug: null, kind: null, dynamic: false };
+    // The member portal's domain: the proxy sends every visit to the portal.
+    if (site.purpose === "portal") return { subAccountId: site.subAccountId, slug: null, kind: null, dynamic: false, portal: true };
     const slug = asked === HOME_ROUTE_SLUG ? site.homeSlug : asked;
     if (!slug) return { subAccountId: site.subAccountId, slug: null, kind: null, dynamic: false };
     const page = await getPublishedPage(tx, site.subAccountId, slug);

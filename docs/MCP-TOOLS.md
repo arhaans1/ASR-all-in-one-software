@@ -89,7 +89,7 @@ Admin-only, with the Courses or Community module (the same as the course builder
 | `duplicate_course` | `course_id`: a draft copy with every module and lesson (docs/DUPLICATE.md), returned like `create_course`. |
 | `list_courses`, `get_course` | Unchanged. |
 | `enroll_student` | Also emails the student a 7-day sign-in link to the portal unless `send_invite` is false; returns `invite` (status and reason, as for `add_community_member`). |
-| `create_community` | `name`, `description`, `cover_image_url` (the banner across the top in the member portal; https, e.g. from `upload_media` or `pick_library_media`; `""` removes it), `status`, `channels`, `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
+| `create_community` | `name`, `description`, `cover_image_url` (the banner across the top in the member portal; https, e.g. from `upload_media` or `pick_library_media`; `""` removes it), `icon_url` (a square icon beside the name in the portal, about 280 × 280; `""` removes it), `status`, `channels` (each `name`, `team_only`, `emoji`: one emoji shown instead of `#`, `""` removes it), `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
 | `update_community` | `community_id` and only what changes. |
 | `list_communities` | Communities and course groups with counts (`members` without the team, `team`: the team's own portal access), banner (`coverImageUrl`) and portal links. |
 
@@ -153,6 +153,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 |---|---|
 | `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
 | `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
+| `update_community_post` | Edits a post (moderators, account admins, or the team member who wrote it): `title` (`""` removes it), `body`, `image_url` (`""` removes it) or `channel` (id or name, same community). Only what's passed changes; a member's uploaded image that's replaced is removed from storage. Members aren't notified. |
 | `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
 | `pin_community_post` | Pins or unpins a post. |
 | `list_community_events` | Upcoming (default) or past events. |
@@ -341,11 +342,11 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 
 | Tool | What it does |
 |---|---|
-| `add_domain` | `hostname` (e.g. offers.example.com; a pasted link is fine), optional `home_page_id` or `funnel_id` for the root. A domain already in this account is returned and checked again (`created: false`). |
+| `add_domain` | `hostname` (e.g. offers.example.com; a pasted link is fine), optional `home_page_id` or `funnel_id` for the root. `purpose: "portal"` (e.g. learn.example.com) serves the member portal at the domain instead (one per account, no home page; admins with Courses or Community; docs/COURSES.md "Portal domain"). A domain already in this account is returned and checked again (`created: false`). |
 | `verify_domain` | `domain_id` or `hostname`: checks now. `status` active means DNS is in place; `ssl` active means HTTPS answers. |
 | `remove_domain` | `domain_id` or `hostname` (admins): disconnects the domain and releases it at the host; its redirects, robots.txt and site settings go with it, and pages stay at their app links. Only when the user clearly asks. |
 | `attach_domain` | What opens at the root: `home_page_id` (null clears it) or `funnel_id` (its first page). Other published pages open at `https://<domain>/<slug>`. |
-| `list_domains` | Every connected domain with its status and the records still needed. |
+| `list_domains` | Every connected domain with its status, `purpose` (`site` or `portal`) and the records still needed. |
 | `list_redirects` | `domain_id` or `hostname`: its URL redirects (`hiddenByPage` marks one a published page at the same address overrides), its own robots.txt, what `/robots.txt` serves, and the sitemap link. |
 | `add_redirect` | `path` (the old address, e.g. `/old-offer`; a pasted link is cut to its address), `target` (a path on the domain or a full link), optional `permanent` (default true = 301; false = 302). Saving the same address again changes its target. |
 | `remove_redirect` | `redirect_id` from `list_redirects`. |
@@ -750,6 +751,10 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
 | `set_course_order` | Sets the whole order at once (every module, each with all its lesson ids); a lesson listed under another module moves there. |
 | `duplicate_lesson` | Copies a lesson right below it as "… (copy)" (not students' progress). |
+| `create_module` | Adds one module at the end of a course: `title`, drip (`drip_days`, or a `drip_on` date) and an optional module image (`thumbnail_url`, or `thumbnail_library_file_id` from the Library). Returns its id and the course outline. |
+| `update_module` | Changes one module by id: rename (`title`), drip (`drip_days`, `drip_on`; null goes back to drip days) or module image (`thumbnail_url`, `""` removes it, or `thumbnail_library_file_id`). Only what's passed changes. |
+| `create_lesson` | Adds one lesson at the end of a module: `title`, video (`video_url`, or `video_library_file_id` for a Library video), text (`body`), thumbnail (`thumbnail_url` or `thumbnail_library_file_id`), `attachments`, `images`, `quiz`, `assignment`, `free_preview`. |
+| `update_lesson` | Changes one lesson by id with the same fields as `create_lesson`, including a rename (`title`); `""` removes a video or thumbnail, null removes a quiz or assignment. Only what's passed changes. A Library id and a link for the same field are refused together. |
 | `import_lesson` | Copies a lesson from another course in the account to the end of a module. |
 | `set_bundle_courses` | Makes `bundle_id` a bundle of `course_ids` in order (replaces the list; empty makes it a normal course). Students get added courses at once and lose removed ones unless something else gives them access. |
 | `set_student_access` | `revoked` takes a student's access away (progress kept), `active` gives it back; `enrollment_id` from `get_course`'s students. |
@@ -821,7 +826,9 @@ never hand out keys they don't hold. Nobody changes their own access.
 | Tool | What it does |
 |---|---|
 | `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
-| `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. |
+| `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. Also `portalAddress` (its /learn/<name>, or null) and `portalUrl` (the link members use). |
+| `list_portal_links` | The portal's share links (Courses & Community → Overview → Share links): its own link, then each published course, live group and upcoming event (with `startsAt`). Signed-out visitors sign in, then land on that page. |
+| `set_portal_address` | The portal's address name (account admins; Courses & Community → Domain → Portal address): `<app>/learn/<name>` instead of the account's id, old links keep working. 3–32 lowercase letters, numbers and hyphens, unique; `""` goes back to the id. A live portal domain still comes first. |
 | `set_portal_branding` | Change the portal's Branding (account admins); only what's passed changes, `""` or null clears a field. Images are https (sizes in the tool description), colours `#rrggbb`, theme `light` / `dark` / `system`, one of the ten fonts. |
 | `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `level`, `paid`) and `level`. |
 | `set_group_course` | Sets how a group gives a course (`mode` `included`, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |

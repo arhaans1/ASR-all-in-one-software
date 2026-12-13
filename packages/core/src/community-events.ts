@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { zonedTimeToUtc } from "./availability";
 import { deliverMessage } from "./conversations";
+import { memberPortalUrl } from "./portal-address";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import type { TransportFactory } from "./messaging-providers";
 
@@ -164,11 +165,11 @@ function eventWhen(at: string | Date, timezone: string) {
 }
 
 /** The reminder email for one member (docs/COMMUNITY.md "Event reminders"). */
-export function eventReminderEmail(r: Omit<DueReminder, "event_id" | "contact_id" | "email">) {
+export function eventReminderEmail(r: Omit<DueReminder, "event_id" | "contact_id" | "email">, portal: string | null = r.origin ? `${r.origin}/learn/${r.sub_account_id}` : null) {
   const when = eventWhen(r.starts_at, r.timezone);
   const subject = r.kind === "1h" ? `Starting soon: ${r.title}` : `Reminder: ${r.title} is coming up`;
   const where = r.location ? (/^https?:\/\//i.test(r.location) ? `Join here: ${r.location}` : `Where: ${r.location}`) : null;
-  const calendar = r.origin ? `${r.origin}/learn/${r.sub_account_id}/calendar` : null;
+  const calendar = portal ? `${portal}/calendar` : null;
   const body = [
     `Hi ${r.first_name?.trim() || "there"},`,
     r.kind === "1h" ? `${r.title} in ${r.community_name} starts within the hour: ${when}.` : `${r.title} in ${r.community_name} is on ${when}.`,
@@ -186,13 +187,15 @@ export async function runCommunityEventReminders(run: Runner, deps: { transport?
   const due = await run((tx) => tx.execute<DueReminder>(sql`select * from app.community_event_reminders_due(200)`));
   let sent = 0;
   for (const r of due) {
-    const { subject, body } = eventReminderEmail(r);
     await run(async (tx) => {
+      // The portal's own address (docs/COURSES.md "Portal address"); the app's address the event was made on otherwise.
+      const portal = await memberPortalUrl(tx, r.sub_account_id, r.origin ?? process.env.APP_URL ?? "");
+      const { subject, body } = eventReminderEmail(r, /^https?:\/\//.test(portal) ? portal : null);
       const [mark] = await tx.execute<{ ok: boolean }>(sql`select app.community_event_mark_reminder(${r.event_id}, ${r.contact_id}, ${r.kind}) as ok`);
       if (!mark?.ok) return;
       const [m] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${r.sub_account_id}, ${r.contact_id}, ${subject}, ${body}) as id`);
       if (m?.id) {
-        await deliverMessage(tx, { messageId: m.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body }, deps);
+        await deliverMessage(tx, { messageId: m.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body, portal: true }, deps);
         sent += 1;
       }
     });

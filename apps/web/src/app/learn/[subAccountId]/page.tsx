@@ -1,4 +1,4 @@
-import { communityFeed } from "@asr/core";
+import { communityFeed, safePortalNext } from "@asr/core";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Users } from "lucide-react";
@@ -13,6 +13,7 @@ import { brandFor, portalFor } from "./_ui/load";
 import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_ui/shell";
 import { WelcomeCard } from "./_ui/welcome";
 import { requestLinkAction } from "./actions";
+import { portalBase, portalHome } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 // The layout's "%s · business" template doesn't reach a page in its own segment (Next.js), so the home page sets its
@@ -33,19 +34,24 @@ const GOOGLE_MESSAGES: Record<string, string> = {
   off: "Google sign-in isn't available right now. Use the email link below.",
 };
 
-export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; signedout?: string }> }) {
+export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; signedout?: string; next?: string }> }) {
   const { subAccountId } = await params;
+  const base = await portalBase(subAccountId);
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
   const viewer = await portalViewer(subAccountId);
   const portal = viewer ? await portalFor(subAccountId, viewer.contactId, viewer.preview) : null;
   const sp = await searchParams;
+  // A share link opened signed out comes back here with ?next= (docs/COURSES.md "Share links").
+  const next = safePortalNext(sp.next);
+  if (portal && next) redirect(`${base}${next}`);
 
   if (!portal) {
     const brand = await brandFor(subAccountId);
     if (!brand) notFound();
     // Someone on the team uses their own app login here (docs/COURSES.md "Team in the portal"): straight in, unless
-    // they just signed out of the portal, when it's a button.
-    const team = await teamPortalLogin(subAccountId);
+    // they just signed out of the portal, when it's a button. Not on the account's portal domain: the app's login and
+    // its /s/… pages live on the app's own address (docs/COURSES.md "Portal domain").
+    const team = base ? await teamPortalLogin(subAccountId) : null;
     if (team && !sp.signedout) redirect(`/s/${subAccountId}/open-portal`);
     const color = brandColor({ branding: { primaryColor: brand.primaryColor ?? undefined } });
     return (
@@ -82,7 +88,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               Continue as {team.email ?? "team member"}
             </a>
           ) : null}
-          <a href={`/learn/${subAccountId}/google`} className="mt-5 flex h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#dadce0] bg-white text-[15px] font-medium text-[#3c4043] hover:bg-[#f8f9fa]">
+          <a href={`/learn/${subAccountId}/google${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="mt-5 flex h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#dadce0] bg-white text-[15px] font-medium text-[#3c4043] hover:bg-[#f8f9fa]">
             <svg viewBox="0 0 48 48" className="size-[18px]" aria-hidden="true">
               <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
               <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
@@ -93,6 +99,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           </a>
           <div className="mt-5 flex items-center gap-3 text-xs text-black/40"><span className="h-px flex-1 bg-black/10" /> or get an email link <span className="h-px flex-1 bg-black/10" /></div>
           <ActionForm action={requestLinkAction.bind(null, subAccountId)} className="mt-5 space-y-3">
+            {next ? <input type="hidden" name="next" value={next} /> : null}
             <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className="mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-[15px] outline-none focus:border-black/40" /></label>
             <SubmitButton className="w-full">Email me a sign-in link</SubmitButton>
           </ActionForm>
@@ -120,7 +127,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           {/* The welcome banner (Branding) takes the place of the main community's own banner. */}
           {feed && !portal.home.branding?.welcomeBannerUrl ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
           {feed ? (
-            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={`/learn/${subAccountId}`} channel={ch} color={color} me={me} teamLabel={portal.home.branding?.teamAlias} />
+            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={portalHome(base)} channel={ch} color={color} me={me} teamLabel={portal.home.branding?.teamAlias} />
           ) : (
             <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-10">
               <span className="mx-auto flex size-14 items-center justify-center rounded-2xl" style={{ backgroundColor: `${color}14` }}>
@@ -128,7 +135,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               </span>
               <h1 className="mt-4 text-xl font-bold">Welcome{firstName ? `, ${firstName}` : ""}</h1>
               <p className="mx-auto mt-1 max-w-sm text-sm text-black/60">Join a course to get into the community and its groups.</p>
-              <Link href={`/learn/${subAccountId}/learning`} className="mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: color }}>
+              <Link href={`${base}/learning`} className="mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: color }}>
                 See the courses
               </Link>
             </div>
@@ -154,7 +161,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                     </div>
                   ))}
                 </dl>
-                <Link href={`/learn/${subAccountId}/members`} className="mt-3 block rounded-xl py-2 text-center text-sm font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]">
+                <Link href={`${base}/members`} className="mt-3 block rounded-xl py-2 text-center text-sm font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]">
                   See members
                 </Link>
               </div>
@@ -164,7 +171,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold">Continue learning</h2>
-                <Link href={`/learn/${subAccountId}/learning`} className="text-xs font-medium text-black/50 hover:text-black">All</Link>
+                <Link href={`${base}/learning`} className="text-xs font-medium text-black/50 hover:text-black">All</Link>
               </div>
               <ul className="mt-3 space-y-3">
                 {myCourses.slice(0, 4).map((c) => {
@@ -174,7 +181,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                   const image = next?.thumbnail_url ?? c.cover_image_url;
                   return (
                     <li key={c.id}>
-                      <Link href={next ? `/learn/${subAccountId}/c/${c.id}?l=${next.id}` : `/learn/${subAccountId}/c/${c.id}`} className="group flex items-center gap-3">
+                      <Link href={next ? `${base}/c/${c.id}?l=${next.id}` : `${base}/c/${c.id}`} className="group flex items-center gap-3">
                         <span
                           data-continue-thumb
                           className={`shrink-0 rounded-lg bg-cover bg-center ${next?.thumbnail_url ? "aspect-video h-11" : "size-11"}`}
@@ -201,12 +208,13 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               <ul className="mt-2 space-y-0.5">
                 {myGroups.slice(0, 6).map((g) => (
                   <li key={g.id}>
-                    <Link href={`/learn/${subAccountId}/groups/${g.id}`} className="-mx-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-black/[0.04]">
+                    <Link href={`${base}/groups/${g.id}`} className="-mx-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-black/[0.04]">
                       <span
                         className="flex size-7 shrink-0 items-center justify-center rounded-md bg-cover bg-center text-white"
-                        style={g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.cover_image_url)})` } : { backgroundColor: color }}
+                        data-group-icon
+                        style={g.icon_url || g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.icon_url || g.cover_image_url)})` } : { backgroundColor: color }}
                       >
-                        {g.cover_image_url ? null : <Users className="size-3.5" aria-hidden="true" />}
+                        {g.icon_url || g.cover_image_url ? null : <Users className="size-3.5" aria-hidden="true" />}
                       </span>
                       <span className="min-w-0 flex-1 truncate">{g.name}</span>
                       <span className="shrink-0 text-xs text-black/40 tabular-nums">{g.members}</span>

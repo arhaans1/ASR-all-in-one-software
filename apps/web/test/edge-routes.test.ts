@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { AB_COOKIE } from "../src/lib/edge-routes";
+import { AB_COOKIE, LEARN_COOKIE } from "../src/lib/edge-routes";
 
 // Clients' domains without the proxy (docs/FUNNELS.md "Speed (edge cache)"): the CDN rewrites a client domain's page
 // visits to the edge-cached /cdn/site/<host>/<slug> and the proxy skips exactly those. Checked with Next's own matching.
@@ -12,7 +12,7 @@ vi.mock("@/lib/supabase/env", () => ({ supabaseEnv: () => ({ url: "https://x.sup
 // Next's request helpers expect the runtime's AsyncLocalStorage (Next sets it up when it serves requests).
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage ??= AsyncLocalStorage;
 const { config } = await import("../src/proxy");
-const { AB_COOKIE: CONFIG_AB_COOKIE, clientDomainRewrites, RESERVED_PATHS } = await import("../next.config");
+const { AB_COOKIE: CONFIG_AB_COOKIE, LEARN_COOKIE: CONFIG_LEARN_COOKIE, clientDomainRewrites, RESERVED_PATHS } = await import("../next.config");
 const { unstable_doesMiddlewareMatch, unstable_getResponseFromNextConfig, getRewrittenUrl } = await import("next/experimental/testing/server");
 
 const env = { APP_URL: "https://crm.example.test", APP_HOSTNAMES: "app.agency.test" };
@@ -47,6 +47,9 @@ describe("a client domain's page visits", () => {
   it("use the proxy when the visit needs it, and are then not rewritten", async () => {
     const cases: Visit[] = [
       { host: "lp.client.test", path: "/offer", cookies: { [AB_COOKIE]: "1" } },
+      // A signed-in member on a portal domain (docs/COURSES.md "Portal domain"): the proxy sends them to the portal.
+      { host: "learn.client.test", path: "/", cookies: { [LEARN_COOKIE]: "x" } },
+      { host: "learn.client.test", path: "/calendar", cookies: { [LEARN_COOKIE]: "x" } },
       { host: "lp.client.test", path: "/thank-you?asr_ty=o.abc" },
       { host: "lp.client.test", path: "/watch?v=token" },
       { host: "lp.client.test", path: "/offer", headers: { rsc: "1" } },
@@ -107,5 +110,10 @@ describe("reserved paths", () => {
 
   it("uses the same split test cookie in next.config and the app", () => {
     expect(CONFIG_AB_COOKIE).toBe(AB_COOKIE);
+  });
+
+  it("uses the same portal cookie in next.config, the proxy's matcher and the app", () => {
+    expect(CONFIG_LEARN_COOKIE).toBe(LEARN_COOKIE);
+    expect(JSON.stringify(config.matcher)).toContain(`"key":"${LEARN_COOKIE}"`);
   });
 });

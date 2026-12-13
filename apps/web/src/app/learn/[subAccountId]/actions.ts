@@ -46,6 +46,7 @@ import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { portalBase, portalCookiePaths, portalHome } from "@/lib/portal-base";
 import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
 
 const recent = new Map<string, number[]>();
@@ -60,7 +61,8 @@ export async function requestLinkAction(subAccountId: string, _: ActionState, fo
   if (recent.size > 5000) recent.clear();
   try {
     const origin = await requestOrigin();
-    await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin));
+    const next = String(form.get("next") ?? "") || null;
+    await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin, {}, { next }));
   } catch (error) {
     console.error("student link failed", error);
   }
@@ -69,7 +71,7 @@ export async function requestLinkAction(subAccountId: string, _: ActionState, fo
 
 export async function setLessonDoneAction(subAccountId: string, courseId: string, lessonId: string, done: boolean): Promise<void> {
   const contactId = await currentStudent(subAccountId);
-  if (!contactId) redirect(`/learn/${subAccountId}`);
+  if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   await withService(getDatabase(), (tx) => setLessonDone(tx, subAccountId, contactId, lessonId, done));
   revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
 }
@@ -89,7 +91,7 @@ export async function submitQuizAction(
   answers: Record<string, number[]>,
 ): Promise<{ result: QuizResult } | { error: string }> {
   const contactId = await currentStudent(subAccountId);
-  if (!contactId) redirect(`/learn/${subAccountId}`);
+  if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   try {
     const result = await withService(getDatabase(), (tx) => submitQuiz(tx, subAccountId, contactId, lessonId, answers));
     if (!result) return { error: "This quiz isn't available." };
@@ -105,7 +107,7 @@ export async function submitQuizAction(
 /** Hands in the signed-in student's answer to the lesson's assignment (again only after the team asked for changes). */
 export async function submitAssignmentAction(subAccountId: string, courseId: string, lessonId: string, answer: string): Promise<{ ok: true } | { error: string }> {
   const contactId = await currentStudent(subAccountId);
-  if (!contactId) redirect(`/learn/${subAccountId}`);
+  if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   try {
     const status = await withService(getDatabase(), (tx) => submitAssignment(tx, subAccountId, contactId, lessonId, answer));
     if (!status) return { error: "This assignment isn't available." };
@@ -123,7 +125,7 @@ export async function submitAssignmentAction(subAccountId: string, courseId: str
 /** A student's comment (or reply) under a lesson. */
 export async function addLessonCommentAction(subAccountId: string, courseId: string, lessonId: string, parentId: string | null, body: string): Promise<{ ok: true } | { error: string }> {
   const contactId = await currentStudent(subAccountId);
-  if (!contactId) redirect(`/learn/${subAccountId}`);
+  if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   try {
     const id = await withService(getDatabase(), (tx) => addStudentLessonComment(tx, subAccountId, contactId, lessonId, parentId, body));
     if (!id) return { error: "Comments aren't open on this lesson." };
@@ -139,7 +141,7 @@ export async function addLessonCommentAction(subAccountId: string, courseId: str
 
 export async function deleteLessonCommentAction(subAccountId: string, courseId: string, commentId: string): Promise<{ ok: boolean }> {
   const contactId = await currentStudent(subAccountId);
-  if (!contactId) redirect(`/learn/${subAccountId}`);
+  if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   const ok = await withService(getDatabase(), (tx) => deleteStudentLessonComment(tx, subAccountId, contactId, commentId));
   revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
   return { ok };
@@ -149,20 +151,25 @@ export async function deleteLessonCommentAction(subAccountId: string, courseId: 
 export async function exitPreviewAction(subAccountId: string): Promise<void> {
   const jar = await cookies();
   const back = jar.get(LEARN_PREVIEW_BACK_COOKIE)?.value ?? "";
-  jar.delete({ name: LEARN_PREVIEW_COOKIE, path: `/learn/${subAccountId}` });
-  jar.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path: `/learn/${subAccountId}` });
+  for (const path of portalCookiePaths(subAccountId, await portalBase(subAccountId))) {
+    jar.delete({ name: LEARN_PREVIEW_COOKIE, path });
+    jar.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path });
+  }
   redirect(/^\/s\/[0-9a-f-]{36}\/learning(\/(courses|community|members)(\/[0-9a-f-]{36})?)?(\?tab=[a-z]+)?$/i.test(back) && back.startsWith(`/s/${subAccountId}/`) ? back : `/s/${subAccountId}/learning/courses`);
 }
 
 export async function signOutAction(subAccountId: string): Promise<void> {
-  (await cookies()).delete({ name: LEARN_COOKIE, path: `/learn/${subAccountId}` });
+  const base = await portalBase(subAccountId);
+  // The session cookie is for the whole portal domain there (the access route), else for /learn/<slug or account>.
+  const jar = await cookies();
+  for (const path of portalCookiePaths(subAccountId, base)) jar.delete({ name: LEARN_COOKIE, path });
   // "signedout": the sign-in page doesn't sign a team member straight back in with their app login.
-  redirect(`/learn/${subAccountId}?signedout=1`);
+  redirect(portalHome(base, "?signedout=1"));
 }
 
 async function member(subAccountId: string) {
   const contactId = await currentStudent(subAccountId);
-  if (!contactId) redirect(`/learn/${subAccountId}`);
+  if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   return contactId;
 }
 
@@ -255,7 +262,7 @@ export async function unlockCourseAction(subAccountId: string, courseId: string)
   const contactId = await member(subAccountId);
   const result = await withService(getDatabase(), (tx) => studentUnlockCourse(tx, subAccountId, contactId, courseId));
   revalidatePath(`/learn/${subAccountId}`, "layout");
-  redirect(`/learn/${subAccountId}/c/${courseId}${result === "unlocked" ? "?unlocked=1" : ""}`);
+  redirect(`${await portalBase(subAccountId)}/c/${courseId}${result === "unlocked" ? "?unlocked=1" : ""}`);
 }
 
 export async function deleteOwnAction(subAccountId: string, communityId: string, kind: "post" | "comment", id: string, postId: string): Promise<void> {
@@ -266,7 +273,7 @@ export async function deleteOwnAction(subAccountId: string, communityId: string,
   } else await withService(getDatabase(), (tx) => deleteOwn(tx, subAccountId, contactId, kind, id));
   // Before the redirect (which throws): otherwise the feed it lands on still shows the post.
   revalidatePath(`/learn/${subAccountId}`, "layout");
-  if (kind === "post") redirect(`/learn/${subAccountId}/community/${communityId}`);
+  if (kind === "post") redirect(`${await portalBase(subAccountId)}/community/${communityId}`);
 }
 
 /** Joins an open group, or asks to join one by request (docs/COMMUNITY.md "Joining groups"). */
