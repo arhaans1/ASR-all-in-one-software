@@ -192,11 +192,11 @@ The Content tab of a course (`content-editor.tsx`) is a drag and drop builder (d
 
 ## Lesson thumbnails
 
-A lesson can have an optional thumbnail (`course_lessons.thumbnail_url`, 0940: an https link of at most 1,000
+A lesson can have an optional thumbnail (`course_lessons.thumbnail_url`, 0942: an https link of at most 1,000
 characters, checked by the table too). The lesson form has **Upload** (`ImageUploadButton`: the image goes into the
 Library's "LMS banners" folder with the person's own session and Library checks, as every image upload does) and **Add
 from Library**. The portal's lesson list shows it beside the lesson (`app.student_course` returns each lesson's
-`thumbnail_url`, 0941); lessons without one look as before. Duplicating a lesson or a course copies it. MCP: a lesson's
+`thumbnail_url`, 0943); lessons without one look as before. Duplicating a lesson or a course copies it. MCP: a lesson's
 `thumbnail_url` in `create_course` / `update_course` (`""` removes it); `get_course` returns `thumbnailUrl`.
 
 The course cover image field has the same **Upload** button (`MediaUrlInput upload="lms_banners"`).

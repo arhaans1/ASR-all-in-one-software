@@ -1,6 +1,6 @@
 "use server";
 
-import { adminCreateAgency, archiveAgency, INVITE_VALID_DAYS, restoreAgency, updateAgency, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan } from "@asr/core";
+import { adminCreateAgency, archiveAgency, INVITE_VALID_DAYS, restoreAgency, updateAgency, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setPlatformAgency } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -124,5 +124,14 @@ export async function savePlatformTaxAction(_: ActionState, form: FormData): Pro
       }),
     );
     revalidatePath("/admin/gst");
+  });
+}
+
+/** Super admin: mark (or unmark) the platform's own agency. Its sign-in emails always look like ASR Media Pro's. */
+export async function setPlatformAgencyAction(agencyId: string, on: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    await asUser((tx) => setPlatformAgency(tx, agencyId, on));
+    revalidatePath(`/admin/agencies/${agencyId}`);
   });
 }

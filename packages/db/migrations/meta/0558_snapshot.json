@@ -1,5 +1,5 @@
 {
-  "id": "26af1b55-8aa2-40f5-943d-9bc4599929b8",
+  "id": "b97fb5a4-fe04-4056-bfa5-70073a806a41",
   "prevId": "46343e05-4956-4a19-80e1-560a4c55cd65",
   "version": "7",
   "dialect": "postgresql",
@@ -85,9 +85,33 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "is_platform": {
+          "name": "is_platform",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "agencies_one_platform": {
+          "name": "agencies_one_platform",
+          "columns": [
+            {
+              "expression": "is_platform",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"agencies\".\"is_platform\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
@@ -15533,12 +15557,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "thumbnail_url": {
-          "name": "thumbnail_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "body": {
           "name": "body",
           "type": "text",
@@ -15668,12 +15686,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "course_lessons_thumbnail_check": {
-          "name": "course_lessons_thumbnail_check",
-          "value": "\"course_lessons\".\"thumbnail_url\" is null or (\"course_lessons\".\"thumbnail_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"course_lessons\".\"thumbnail_url\") <= 1000)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.course_modules": {

@@ -34,7 +34,7 @@ included. A course's students are synced into its group's members (source `cours
 Every space can have a banner (`communities.cover_image_url`, an https link; a course's group starts with the course's
 cover). Settings → Details has **Banner image** (saved with **Save details**) with **Upload** (into the Library's "LMS banners" folder, as the person)
 and **Add from Library**; `updateCommunity` takes `coverImageUrl` ("" removes it, left out keeps it). The portal shows
-it across the top of the main community (`app.community_feed` returns `community.cover_image_url`, 0941) and of a group
+it across the top of the main community (`app.community_feed` returns `community.cover_image_url`, 0943) and of a group
 (the groups list already had it); nothing shows without one. MCP: `cover_image_url` on `create_community` and
 `update_community`; `list_communities` and both tools return `coverImageUrl`.
 

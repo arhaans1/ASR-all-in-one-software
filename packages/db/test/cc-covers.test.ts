@@ -5,7 +5,7 @@ import { subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * Community banners and lesson thumbnails (0940/0941, docs/COMMUNITY.md "Banner", docs/COURSES.md "Lesson thumbnails"):
+ * Community banners and lesson thumbnails (0942/0943, docs/COMMUNITY.md "Banner", docs/COURSES.md "Lesson thumbnails"):
  * the portal's community feed returns the banner, the student's course returns each lesson's thumbnail, and the
  * thumbnail column only takes https links.
  */

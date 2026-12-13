@@ -2,7 +2,7 @@
 -- "Lesson thumbnails").
 --
 -- Additive: 0193's app.community_feed and 0617's app.student_course replaced with the same signatures and grants; each
--- returns one more key (the community's cover_image_url, each lesson's thumbnail_url from 0940), nothing else changes.
+-- returns one more key (the community's cover_image_url, each lesson's thumbnail_url from 0942), nothing else changes.
 
 CREATE OR REPLACE FUNCTION app.community_feed(p_sub_account_id uuid, p_contact_id uuid, p_community_id uuid, p_channel_id uuid, p_limit int) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$

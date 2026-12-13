@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Script from "next/script";
 import { notFound, redirect } from "next/navigation";
+import { treeCss } from "@asr/core/page-tree/style";
 import { PageRenderer } from "@/components/page/page-renderer";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
@@ -46,8 +47,8 @@ export default async function PagePreview({ params, searchParams }: { params: Pa
           Back to editor
         </Link>
       </div>
-      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={SAMPLE_ORDER} />
-      {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
+      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={SAMPLE_ORDER} treeStyle={page.content.root ? treeCss(page.content.root) : null} />
+      {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.root ?? page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
     </>
   );
 }
@@ -77,8 +78,8 @@ async function LinkPreview({ subAccountId, pageId, token }: { subAccountId: stri
       <div role="status" className="sticky top-0 z-50 bg-zinc-900 px-4 py-2 text-center text-sm text-white">
         Preview of &ldquo;{found.title}&rdquo;{found.publishedAt ? "" : " (not published yet)"}. Forms, bookings and order forms here are real.
       </div>
-      <PageRenderer content={content} businessName={found.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} />
-      {content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
+      <PageRenderer content={content} businessName={found.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} treeStyle={content.root ? treeCss(content.root) : null} />
+      {content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(content.root ?? content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
     </>
   );
 }
