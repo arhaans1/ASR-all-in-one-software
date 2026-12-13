@@ -86,7 +86,39 @@ published menu with each linked page's current address (only published pages; `b
 and renders exactly as before. Publishing a site, or a page joining or leaving one, marks the account's edge cache.
 Deleting a website keeps its pages (in no site); its page folders go with it.
 
-## Editing the steps (Overview tab)
+## Steps tab
+
+A funnel's page has the tabs **Steps · Stats · Sales · Tracking · Settings · A/B tests · Publishing** (old links with
+`?tab=overview` open Steps, `?tab=products` opens Sales). The Steps tab (`steps-workspace.tsx`) is two columns:
+
+- **Left: the steps**, numbered and joined by a line, each with its icon, address (or link), the last 30 days' key number
+  (opt-in rate on opt-in, registration and booking pages; sales on sales, order and upsell pages; else views) and a
+  status dot. Drag a card to reorder (the forms' "next step" follows, `syncFunnelFormRedirects`); **+ Add step** at the end.
+- **Right: the selected step's panel.** Clicking a step switches the panel without reloading (the step and sub-tab
+  are kept in the address as `?step=…&panel=…`). The header shows the name (rename with the pencil), status (Draft,
+  Published, Unpublished changes), page type, the full live address (the connected domain's when there is one, with a
+  QR code), **Preview**, **Edit with AI** (W2's builder; "coming soon" until `AI_BUILDER_PATH` in
+  `lib/ai-builder-links.ts` is set), **Edit page**, and **Publish** for a draft page in a live funnel. Sub-tabs:
+  **Overview** (thumbnail, 30-day numbers, address, next step, forms, tracking and A/B status), **Page settings** (name,
+  address, search title and description, share image, hide from search, where the forms send people), **Stats**,
+  **Tracking** (the funnel's Meta dataset, Conversions API token, which automatic events this page sends, and the page's
+  own head / body code) and **A/B test**. Everything is loaded once with the page (`funnelStepDetails`, `funnelStats`).
+
+**Quick actions** sit on every step card and in the panel header: a **pencil** to change the address inline (Enter
+saves, Escape cancels, with a note that the old address keeps working with a 308), a **gear** opening the quick-settings
+drawer (name, address, search and share details, head / body code, and where the page's forms send people; one save,
+`saveFunnelStepSettings`), **open the live page** in a new tab (off, with a tooltip, until the page is published:
+Preview shows the draft), **edit** and **preview** in a new tab, **copy the address**, and a menu with **Duplicate step**,
+**Move to another funnel** (`moveFunnelStepToFunnel`: the step goes to the end of the other funnel with its page,
+address and stats; both funnels' forms are re-pointed), **Move up / down**, and **Remove or delete…** (the page stays
+under Pages, or, with "Delete the page too", it's deleted and its address stops working). Over MCP: `get_funnel_step`,
+`update_funnel_step_settings`, `move_funnel_step_to_funnel`, `delete_funnel_step` (docs/MCP-TOOLS.md).
+
+The **Settings** tab also lists what the funnel created (forms, automations, pipeline, webinar, tags), the Funnel look
+and **Delete funnel**. **Sales** shows the funnel's product, its checkout and offer steps, and each step's 30-day sales
+and revenue; **A/B tests** lists each page step's split test.
+
+## Editing the steps
 
 Admins edit the steps on the funnel page (`funnel-steps.ts`; the same `funnel_steps` RLS as the rest of
 the funnel, so only account admins can write):
@@ -771,7 +803,7 @@ The AI connector uses `set_page_fonts` (`heading_font`, `body_font`; null clears
 
 ## Funnel look
 
-A funnel's **Overview** tab (admins) has a **Funnel look** card: brand colour, Light / Dark, Modern / Classic and the
+A funnel's **Settings** tab (admins) has a **Funnel look** card: brand colour, Light / Dark, Modern / Classic and the
 Google fonts for headings and text. **Apply to all pages** sets them on every section page of the funnel at once, as
 GHL's funnel-wide settings do, so the opt-in, sales, checkout and thank-you pages match. It changes the drafts;
 **Publish funnel** makes them live. Website (HTML) pages keep their own look, and the card says how many there are.

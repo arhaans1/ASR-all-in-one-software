@@ -9,6 +9,8 @@ import { PageThumb } from "@/components/page-thumb";
 import { Badge, Button, buttonClass, formatMoney, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { aiBuildHref } from "@/lib/ai-builder-links";
+import { AiButton } from "@/components/ai-button";
 import { copyFunnelRowAction, createFolderAction, deleteFolderAction, deleteFunnelRowAction, duplicateFunnelRowAction, moveToFolderAction, renameFolderAction } from "./actions";
 
 export type BrowserFunnel = {
@@ -38,7 +40,6 @@ type View = "all" | "live" | "draft" | "none" | `folder:${string}`;
 type Sort = "updated" | "name" | "visitors" | "sales";
 
 /** Where the Lovable-style builder lives (W2). */
-const aiBuildHref = (sub: string) => `/s/${sub}/ai-build?target=funnel`;
 
 const num = (v: number) => v.toLocaleString("en-IN");
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
@@ -310,9 +311,7 @@ export function FunnelsBrowser({
               <FolderPlus /> New folder
             </Button>
             {admin ? (
-              <Link href={aiBuildHref(subAccountId)} className={buttonClass("secondary", "sm")}>
-                <Sparkles /> Build with AI
-              </Link>
+              <AiButton href={aiBuildHref(subAccountId, "funnel")} label="Build with AI" />
             ) : null}
             {create}
           </div>

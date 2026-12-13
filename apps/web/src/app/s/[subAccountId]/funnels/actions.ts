@@ -29,6 +29,9 @@ import {
   renameFolder,
   deleteFolder,
   moveToFolder,
+  saveFunnelStepSettings,
+  moveFunnelStepToFunnel,
+  deletePage,
   type FolderKind,
   type FunnelSettings,
   type ProviderKey,
@@ -224,12 +227,44 @@ export async function duplicateFunnelStepAction(subAccountId: string, funnelId: 
   });
 }
 
-export async function removeFunnelStepAction(subAccountId: string, funnelId: string, stepId: string, force: boolean): Promise<DataResult<null>> {
+export async function removeFunnelStepAction(subAccountId: string, funnelId: string, stepId: string, force: boolean, alsoDeletePage = false): Promise<DataResult<null>> {
   return runDataAction(async () => {
     await adminScope(subAccountId);
-    await asUser((tx) => removeFunnelStep(tx, subAccountId, funnelId, stepId, { force }));
+    await asUser(async (tx) => {
+      const r = await removeFunnelStep(tx, subAccountId, funnelId, stepId, { force });
+      // "Delete the page too" (the step menu's Delete): its address stops working.
+      if (alsoDeletePage && r?.pageKept) await deletePage(tx, subAccountId, r.pageKept);
+    });
+    if (alsoDeletePage) purgeAccountPages(subAccountId);
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
     return null;
+  });
+}
+
+/** The step's quick settings drawer and Page settings tab: name, address, search and share details, page code. */
+export async function saveFunnelStepSettingsAction(
+  subAccountId: string,
+  funnelId: string,
+  stepId: string,
+  input: { name?: string; slug?: string; seoTitle?: string; seoDescription?: string; seoImage?: string | null; noindex?: boolean; headCode?: string; bodyCode?: string },
+): Promise<DataResult<{ changed: string[]; previousSlug: string | null }>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    const r = await asUser((tx) => saveFunnelStepSettings(tx, subAccountId, funnelId, stepId, input));
+    if (r.changed.includes("address")) purgeAccountPages(subAccountId);
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return r;
+  });
+}
+
+/** The step menu's "Move to another funnel". */
+export async function moveFunnelStepToFunnelAction(subAccountId: string, funnelId: string, stepId: string, toFunnelId: string): Promise<DataResult<{ funnelName: string }>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    const r = await asUser((tx) => moveFunnelStepToFunnel(tx, subAccountId, funnelId, stepId, toFunnelId));
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    revalidatePath(`${base(subAccountId)}/${toFunnelId}`);
+    return { funnelName: r!.funnelName };
   });
 }
 

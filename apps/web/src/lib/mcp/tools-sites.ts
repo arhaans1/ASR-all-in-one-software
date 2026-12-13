@@ -1,7 +1,17 @@
 import "server-only";
 import {
   addPagesToWebsite,
+  canManage,
   createFolder,
+  deletePage,
+  funnelStats,
+  funnelStepDetails,
+  funnelStepPageType,
+  getFunnel,
+  listDomains,
+  moveFunnelStepToFunnel,
+  removeFunnelStep,
+  saveFunnelStepSettings,
   createWebsite,
   deleteFolder,
   deleteWebsite,
@@ -20,6 +30,7 @@ import {
   UserFacingError,
 } from "@asr/core";
 import { z } from "zod";
+import { purgeAccountPages } from "@/lib/public-cache";
 import { requireModuleAccess } from "./access";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -275,6 +286,115 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id);
       await ctx.as((tx) => deleteWebsite(tx, a.scope.subAccountId, website_id));
       return { deleted: true };
+    },
+    { destructive: true },
+  );
+
+  // ── Funnel step quick actions (the step cards and the step panel on a funnel's Steps tab) ──
+
+  async function admin(subAccountId?: string) {
+    const a = await account(subAccountId);
+    if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
+    return a;
+  }
+
+  tool(
+    "get_funnel_step",
+    "One funnel step as the step panel shows it: name, type, status (draft, published, unpublished changes), its live address (on the connected domain when there is one), preview and edit links, 30-day views, unique visitors, opt-ins, sales and revenue, search and share details, whether it has its own head / body code, the forms on the page and the next step they send people to, and its A/B test. Step ids come from list_funnel_steps.",
+    { ...subArg, funnel_id: z.uuid(), step_id: z.uuid() },
+    async ({ sub_account_id, funnel_id, step_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const f = await getFunnel(tx, sub, funnel_id);
+        if (!f) throw new UserFacingError("No funnel with that id.");
+        const i = f.steps.findIndex((s) => s.id === step_id);
+        if (i < 0) throw new UserFacingError("That step isn't in this funnel (list_funnel_steps).");
+        const s = f.steps[i]!;
+        const [details, stats, domains] = [await funnelStepDetails(tx, sub, funnel_id), await funnelStats(tx, sub, funnel_id, 30), await listDomains(tx, sub).catch(() => [])];
+        const d = details.find((x) => x.stepId === step_id)!;
+        const st = stats.steps.find((x) => x.stepId === step_id);
+        const domain = domains.find((x) => x.status === "active");
+        const appUrl = s.slug ? `${ctx.origin}/p/${sub}/${s.slug}` : null;
+        return {
+          id: s.id,
+          position: i + 1,
+          name: s.name,
+          kind: s.kind,
+          pageType: s.kind === "page" ? funnelStepPageType(s.key) : null,
+          pageId: s.pageId,
+          slug: s.slug,
+          status: s.kind !== "page" ? null : !s.publishedAt ? "draft" : d.changed ? "unpublished_changes" : "published",
+          liveUrl: s.slug ? (domain ? `https://${domain.hostname}/${domain.homePageId === s.pageId ? "" : s.slug}` : appUrl) : (s.url ?? null),
+          appUrl,
+          previewUrl: s.pageId ? `${ctx.origin}/preview/${sub}/${s.pageId}` : null,
+          editUrl: s.pageId ? `${ctx.origin}/s/${sub}/pages/${s.pageId}` : null,
+          stats30d: st ? { views: st.views, uniques: st.uniques, optIns: st.optIns, sales: st.sales, revenue: Object.fromEntries(Object.entries(st.revenue ?? {}).map(([c, v]) => [c, v / 100])) } : null,
+          seo: d.pageId ? d.seo : null,
+          hasHeadCode: !!d.headCode,
+          hasBodyCode: !!d.bodyCode,
+          forms: d.forms,
+          nextStep: d.next,
+          abTest: d.ab,
+          updatedAt: iso(d.updatedAt),
+        };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "update_funnel_step_settings",
+    "A funnel step's quick settings in one save (admins), like the step's settings drawer: name, web address (slug; the old address keeps working with a 308 redirect and the funnel's forms follow), search title and description, social share image (https://), hide from search engines, and the page's own head / body code (needs the custom code permission). Omitted fields keep their value. Search, share and code go live when the page is published (publish_page). Returns what changed.",
+    {
+      ...subArg,
+      funnel_id: z.uuid(),
+      step_id: z.uuid(),
+      name: z.string().min(1).max(80).optional(),
+      slug: z.string().min(1).max(64).optional().describe("New web address: lowercase letters, numbers and dashes"),
+      seo_title: z.string().max(200).optional(),
+      seo_description: z.string().max(500).optional(),
+      share_image: z.string().max(2000).nullable().optional().describe("https:// image for link previews; null or \"\" clears it"),
+      noindex: z.boolean().optional(),
+      head_code: z.string().optional(),
+      body_code: z.string().optional(),
+    },
+    async ({ sub_account_id, funnel_id, step_id, name, slug, seo_title, seo_description, share_image, noindex, head_code, body_code }) => {
+      const a = await admin(sub_account_id);
+      const r = await ctx.as((tx) =>
+        saveFunnelStepSettings(tx, a.scope.subAccountId, funnel_id, step_id, { name, slug, seoTitle: seo_title, seoDescription: seo_description, seoImage: share_image, noindex, headCode: head_code, bodyCode: body_code }),
+      );
+      // The old address redirects now, not when the edge-cached copy runs out.
+      if (r.changed.includes("address")) purgeAccountPages(a.scope.subAccountId);
+      return { changed: r.changed, ...(r.previousSlug ? { previousSlug: r.previousSlug, note: `The old address /${r.previousSlug} now redirects (308) to /${slug}.` } : {}) };
+    },
+  );
+
+  tool(
+    "move_funnel_step_to_funnel",
+    "Move a step to another funnel of the account (admins): it leaves this funnel and goes to the end of the other one (or position, 1 = first), with its page, address and stats. Both funnels' forms are re-pointed to their next steps. Template funnels keep at least one step.",
+    { ...subArg, funnel_id: z.uuid().describe("The funnel the step is in now"), step_id: z.uuid(), to_funnel_id: z.uuid(), position: z.number().int().min(1).optional() },
+    async ({ sub_account_id, funnel_id, step_id, to_funnel_id, position }) => {
+      const a = await admin(sub_account_id);
+      const r = await ctx.as((tx) => moveFunnelStepToFunnel(tx, a.scope.subAccountId, funnel_id, step_id, to_funnel_id, { position: position ? position - 1 : undefined }));
+      return { stepId: r!.stepId, funnelId: r!.funnelId, funnelName: r!.funnelName, position: r!.position + 1 };
+    },
+  );
+
+  tool(
+    "delete_funnel_step",
+    "Remove a step from a funnel AND delete its page (admins), like the step menu's \"Delete the page too\": the page's address stops working. To keep the page, use remove_funnel_step instead. If forms or automations still point at the page, nothing happens and they are listed: ask the user, then call again with force: true. Only when the user asks.",
+    { ...subArg, funnel_id: z.uuid(), step_id: z.uuid(), force: z.boolean().default(false) },
+    async ({ sub_account_id, funnel_id, step_id, force }) => {
+      const a = await admin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const out = await ctx.as(async (tx) => {
+        const r = await removeFunnelStep(tx, sub, funnel_id, step_id, { force });
+        if (r?.pageKept) await deletePage(tx, sub, r.pageKept);
+        return { removed: r?.removed ?? step_id, pageDeleted: !!r?.pageKept };
+      });
+      if (out.pageDeleted) purgeAccountPages(sub);
+      return out;
     },
     { destructive: true },
   );
