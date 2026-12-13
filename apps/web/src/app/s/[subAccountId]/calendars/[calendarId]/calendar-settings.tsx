@@ -40,6 +40,8 @@ type Settings = {
   productId: string | null;
   /** Group bookings: people who can book the same time (1 = one booking per time). */
   seatsPerSlot: number;
+  /** Most bookings a day on the booking page (null = no limit). */
+  maxPerDay: number | null;
   /** The person on the booking page: name and https photo. */
   hostName: string | null;
   hostPhotoUrl: string | null;
@@ -248,6 +250,23 @@ export function CalendarSettings({
                   {s.seatsPerSlot > 1
                     ? `A group or class: up to ${s.seatsPerSlot} people can book the same time. The booking page shows the seats left. Put one shared meeting link in Location.`
                     : "Set more than 1 for a group or class (one-person calendars only)."}
+                </p>
+              </div>
+              <div>
+                <Label htmlFor="maxPerDay" hint="empty = no limit">Most bookings a day</Label>
+                <Input
+                  id="maxPerDay"
+                  type="number"
+                  min={1}
+                  max={100}
+                  placeholder="No limit"
+                  value={s.maxPerDay ?? ""}
+                  onChange={(e) => set("maxPerDay", e.target.value === "" ? null : Number(e.target.value))}
+                />
+                <p className="mt-1 text-xs text-muted">
+                  {s.maxPerDay
+                    ? `Once a day has ${s.maxPerDay} booking${s.maxPerDay === 1 ? "" : "s"}, the booking page shows no more times that day. You can still book over it yourself.`
+                    : "Leave empty to take as many bookings a day as your hours allow."}
                 </p>
               </div>
               <div>

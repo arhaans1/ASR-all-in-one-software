@@ -1,6 +1,6 @@
 {
-  "id": "4fc3e314-c11a-49ef-bca0-79d70318058d",
-  "prevId": "98aa67a6-83c1-4552-8297-9ce8e522f7a2",
+  "id": "0a24c1c7-6f50-4dde-b8fb-c5411e7f10bb",
+  "prevId": "60dd8954-3961-4a5c-8060-e5680fed0857",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8560,6 +8560,12 @@
           "notNull": true,
           "default": 1
         },
+        "max_per_day": {
+          "name": "max_per_day",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "assign_lead": {
           "name": "assign_lead",
           "type": "text",
@@ -8681,6 +8687,10 @@
         "calendars_seats_check": {
           "name": "calendars_seats_check",
           "value": "\"calendars\".\"seats_per_slot\" between 1 and 500 and (\"calendars\".\"seats_per_slot\" = 1 or \"calendars\".\"kind\" = 'single')"
+        },
+        "calendars_max_per_day_check": {
+          "name": "calendars_max_per_day_check",
+          "value": "\"calendars\".\"max_per_day\" is null or \"calendars\".\"max_per_day\" between 1 and 100"
         },
         "calendars_assign_lead_check": {
           "name": "calendars_assign_lead_check",
@@ -18661,6 +18671,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "after_days": {
+          "name": "after_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "opens_on": {
+          "name": "opens_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -18767,6 +18789,10 @@
         "community_course_access_level_check": {
           "name": "community_course_access_level_check",
           "value": "(\"community_course_access\".\"mode\" = 'level') = (\"community_course_access\".\"level\" is not null) and (\"community_course_access\".\"level\" is null or \"community_course_access\".\"level\" between 2 and 9)"
+        },
+        "community_course_access_schedule_check": {
+          "name": "community_course_access_schedule_check",
+          "value": "(\"community_course_access\".\"after_days\" is null or (\"community_course_access\".\"mode\" = 'included' and \"community_course_access\".\"after_days\" between 1 and 365)) and (\"community_course_access\".\"opens_on\" is null or \"community_course_access\".\"mode\" = 'included') and (\"community_course_access\".\"after_days\" is null or \"community_course_access\".\"opens_on\" is null)"
         }
       },
       "isRLSEnabled": false

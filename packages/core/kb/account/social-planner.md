@@ -202,6 +202,17 @@ page, **Refresh numbers** updates them now (at most every 2 minutes). Some numbe
 - **Brand kit**: Write with AI uses the account's brand kit ([Account settings](/help/account-settings)).
 - **Conversations**: comments and DMs land in [Conversations](/help/conversations).
 
+## Use it from AI apps (MCP)
+
+- `list_social_accounts`, `list_social_posts`: connected accounts and posts with their status and numbers.
+- `create_social_post`, `update_social_post`, `review_social_post`, `delete_social_post`: write, change, approve or remove posts.
+- `reschedule_social_post`: move a post to another time (as dragging it on the calendar).
+- `retry_social_post`: try a failed post again now.
+- `refresh_social_insights`: update a published post's numbers now.
+- `import_social_posts`: bulk upload up to 100 posts, as the CSV upload does.
+- `remove_social_account`, `update_social_settings`, `turn_on_social_comments`: disconnect an account, turn client approval on or off, and turn on comments and messages. Connecting accounts happens in the app.
+- `list_social_feeds`, `save_social_feed`, `set_social_feed_status`, `delete_social_feed`: RSS feeds.
+
 ## Troubleshooting
 
 - **"No Facebook Page or Instagram account is connected yet."** Connect one under **Accounts** (needs "Connect

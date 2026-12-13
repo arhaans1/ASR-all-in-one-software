@@ -65,7 +65,7 @@ Settings: `description`, `duration_minutes`, `slot_interval_minutes`, `buffer_mi
 is closed), `blocked_dates`, `date_hours`, `booking_questions`, `location`, `confirmation_message` (shown after
 booking), `redirect_url` (free bookings: an https page visitors go to once booked, e.g. a funnel's thank-you page;
 `null` turns it off), `tags`, `blocked_tags`, `meeting_link` (none / google_meet / zoom), `product_id` (paid bookings: an
-active one-time product), `seats_per_slot`, `host_name` and `host_photo_url` (the person and https photo shown as "Your
+active one-time product), `seats_per_slot`, `max_per_day` (most bookings a day, 1 to 100; `null` = no limit), `host_name` and `host_photo_url` (the person and https photo shown as "Your
 host" on the booking page; `null` removes them), `status` (active / paused), and:
 
 - `team`: `kind` single (one `host`), round_robin or collective (everyone attends), with `members` given by user
@@ -156,9 +156,17 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | Tool | What it does |
 |---|---|
 | `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
+| `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (`email_community_post` does that). |
+
 | `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
 | `update_community_post` | Edits a post (moderators, account admins, or the team member who wrote it): `title` (`""` removes it), `body`, `image_url` (`""` removes it) or `channel` (id or name, same community). Only what's passed changes; a member's uploaded image that's replaced is removed from storage. Members aren't notified. |
 | `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
+| `reschedule_community_post` | Moves a scheduled post: `scheduled_id`, `publish_at` (YYYY-MM-DDTHH:MM on the account's clock). |
+| `post_scheduled_community_post_now` | Posts a scheduled post right away; the connected person becomes its author. |
+| `email_community_post` | "Email members": emails a live post to members with announcement emails on, as a broadcast (admins; once per post). Returns `recipients`. |
+| `remove_community_post_image` | Removes a post's image and keeps the post (moderators); the uploaded file goes too. |
+| `add_contacts_to_group` | Adds existing contacts (`contact_ids`, up to 500) to the main community or a group. No email. |
+| `give_course_to_contacts` | Gives a course to existing contacts (up to 500; needs Courses). No email; `send_portal_link` sends a sign-in link. |
 | `pin_community_post` | Pins or unpins a post. |
 | `list_community_events` | Upcoming (default) or past events. |
 | `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
@@ -311,7 +319,7 @@ Needs the Funnels module (docs/FUNNELS.md "Global sections").
 
 | Tool | What it does |
 |---|---|
-| `list_global_sections` | The account's global sections with `id`, `name`, `type`, `pageCount` (pages whose draft uses it) and the `section`. `update_section` with `global_section_id` (and optional `position`) adds one to a page; replacing a section that has a `globalId` changes it on every page using it (drafts now, live pages when published). `update_page` drops the links. A section's `hideOn` (`"mobile"`: computers only, `"desktop"`: phones only) stays with the page, not the global section; its `tone` (background: `soft`, `brand`, `dark`, `light`) goes with the global section. |
+| `list_global_sections` | The account's global sections with `id`, `name`, `type`, `pageCount` (pages whose draft uses it) and the `section`; global sections made from the page builder's own parts (`make_node_global`) come with an `outline` instead and go onto pages with `insert_node` `global_id`. `update_section` with `global_section_id` (and optional `position`) adds one to a page; replacing a section that has a `globalId` changes it on every page using it (drafts now, live pages when published). `update_page` drops the links. A section's `hideOn` (`"mobile"`: computers only, `"desktop"`: phones only) stays with the page, not the global section; its `tone` (background: `soft`, `brand`, `dark`, `light`) goes with the global section. |
 | `make_section_global` | `page_id`, `section_id` (a saved section, from `get_page`), `name`: makes it a global section, like **Make global** in the editor; the page's section is linked to it. Returns `globalSectionId`. |
 | `rename_global_section` | `global_section_id`, `name`. |
 | `delete_global_section` | `global_section_id`: deletes it; every page using it keeps its copy (draft and live) as its own. Returns `pagesKeepingTheirCopy`. |
@@ -590,7 +598,7 @@ it is admin-only).
 
 Needs the Social planner module. Every change runs as the connected person, so the planner's rules apply (RLS and
 `app.social_post_rules`; approval when the account requires it). Accounts are connected in the app, and posts go out
-from the planner's publisher at their time. There's no "post now".
+from the planner's publisher at their time (`retry_social_post` sends a failed one again at once).
 
 | Tool | What it does |
 |---|---|
@@ -600,6 +608,13 @@ from the planner's publisher at their time. There's no "post now".
 | `update_social_post` | `post_id` and only what changes; `action` sets its new status. A failed post scheduled again retries the accounts that failed. |
 | `review_social_post` | `approve` (scheduled for its time, or now) or `reject` with a `note` (back to a draft). |
 | `delete_social_post` | Removes it from the planner; anything published stays on Facebook / Instagram. |
+| `reschedule_social_post` | `post_id` and a new `scheduled_at`; status and approval stay (the calendar's drag and drop). |
+| `retry_social_post` | A failed or partly failed post: its failed accounts are queued and published at once. |
+| `refresh_social_insights` | Reads a published post's numbers now (at most every 2 minutes) and returns the post. |
+| `import_social_posts` | Bulk upload: `rows` (`date`, `time` in the account's time zone, `text`, `first_comment`, `media` as Library names or links), `account_ids` and `action`. Up to 100; problem rows come back by row number and the rest are added. |
+| `remove_social_account` | Disconnects a Page or Instagram account; posts queued only for it go. |
+| `update_social_settings` | `require_approval`: posts must be approved before they're scheduled. |
+| `turn_on_social_comments` | Comments and messages into Conversations for the accounts' Pages (`account_ids`, empty = all). Needs `social.manage`. |
 | `list_social_feeds` | The RSS feeds (address, accounts, action, daily time, text, on / off, last check, error, posts made); with `feed_id`, that feed's latest items and what became of them. |
 | `save_social_feed` | Adds a feed (`url`) or changes one (`feed_id`; only what you pass changes): `name`, `account_ids`, `action` (draft, approval, schedule; Instagram only gets drafts), `post_at` (HH:MM, one a day), `template` (`{{title}}`, `{{link}}`, `{{summary}}`), `active`. The address is read first. |
 | `set_social_feed_status` | `active` (on / off) and / or `check_now` (read within a minute). |
@@ -996,6 +1011,8 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 | `create_form_from_spec` | Creates a form from fields by kind and label (`full_name`, `email`, `phone` as WhatsApp, questions, hidden link fields such as `utm_campaign`), button text, tags and `submit_action` (`next_step`, the default on a funnel page, which adds the form to the funnel so it follows the steps; `message`; or `redirect`). With `embed` (`inline`, `popup`, `cta`) it also puts it on `page_id`. Returns `form_id`, where it sends people, input names and the editor link. |
 | `embed_form` | Puts an existing form on a page: `inline` (a form section), `popup`, or `cta` (a pop-up the page's buttons open: `buttons` `"all"` or `[{section_id, path}]`; on a page tree a button element is `{section_id: <node id>, path: "href"}`). `"all"` (the default) only takes over free buttons: ones with no link yet (empty or `#`), already opening this pop-up, or opening a pop-up the page doesn't have. Buttons that go somewhere else (a page, a section, another pop-up, a checkout) are left alone and listed in `skippedButtons`; name them in `buttons` to take them over. Pop-up options: name, header (heading, image, kicker, price, offer), `trigger` (`click`, `delay`, `scroll`, `exit`), `frequency`, `size` and `position`. Idempotent: `changed` is `"created"` or `"updated"`, `updated` is `true` when it was already on the page, and `changes` lists what was done in words. |
 | `list_page_popups` | A page's pop-ups with their `href`: `#popup` for the first ("main"), `#popup:<id>` for the others. With `with_numbers` (and `days`, 1 to 90, default 30) each form pop-up also gets `numbers`: `views`, `visitors` (people who saw it) and `submissions`, the form's numbers wherever it shows. Read-only. |
+| `list_page_buttons` | Every button on a section page (draft) and what it does when clicked, as the builder's **When clicked** shows it: `section_id` and `path` (a section's `ctaHref`, `secondaryCtaHref`, `plans.<n>.ctaHref`; on a page tree a button element's node id with `href`), `label`, `where`, `href` and `action`: `none`, `popup` (`popup_id`, `popup_name`, `on_page`), `scroll` (`to`), `step` (`step_name`, `page_id`) or `link` (`url`). Read-only. |
+| `set_button_action` | Sets what the named `buttons` (`[{section_id, path}]` from `list_page_buttons`) do when clicked, on the draft: `popup` (`popup_id`, default the main one), `scroll` (`to`: a section type the page has, or `contact`), `step` (a page step of the page's funnel by name, page id or `"next"`), `link` (`url`: https, a `/path`, `tel:` or `mailto:`) or `none`. Refuses targets the page or funnel doesn't have, naming what it has. Returns `href`, `action` and `buttons`. |
 | `set_page_popups` | Replaces a page's pop-ups (up to 10; keep ids to keep them; one left out is removed). A pop-up without a form shows a message (heading, text, image and a button). The main pop-up (`#popup`, the page's original one) is kept when it's left out; `remove_main: true` removes it. |
 | `get_page` (pop-ups) | Besides `content`, also returns `popup` (the main pop-up as stored) and `popups` (every pop-up with its `href`, as `list_page_popups` gives) at the top level. |
 | `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
@@ -1027,6 +1044,7 @@ opt-ins, opt-in rate, sales and revenue.
 | `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
 | `delete_website` | Deletes the site; its pages stay (in no website). Ask first. |
+| `duplicate_website` | A draft copy: "<name> (copy)" (or `name`) with a draft copy of each page ("<address>-copy"), its page folders, and its menu, footer and look pointing at the copies. No domain, not published; up to 100 pages. Returns `id`, `name`, `pages`, `url`. |
 | `create_page_in_website` | A new blank draft page (brand kit colour and font) in a website: `title`, optional `slug`, `folder_id`, `in_menu` (default true), `menu_parent_id` (a sub-item). |
 | `update_page_settings` | A page's quick settings (the gear on a website's page rows): `title`, `slug` (the old address 308-redirects; funnel steps use `update_funnel_step_settings`), `seo_title`, `seo_description`, `seo_image`, `noindex`, `head_code` / `body_code` (custom code permission). Returns what changed. |
 | `get_website_stats` | Views and unique visitors of a website's pages over `days` (default 30): totals, per day and per page. |
@@ -1054,13 +1072,14 @@ block).
 |---|---|
 | `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
 | `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections. Read-only. |
-| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
+| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), or a global section made from the builder's own parts (`global_id`, a linked copy), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column. Returns `nodeId`, the new ids `inside` it and the outline. |
 | `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). |
 | `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
 | `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
 | `remove_node` | Removes a node and everything inside it. |
 | `list_section_templates` | The account's saved sections (templates): id, name, node type and a short outline. Read-only. |
 | `save_section_template` | Saves one node of a page (`node_id`: a section, row, column, element or block) under `name` as a saved section, to copy onto pages with `insert_node` `template_id`. The page doesn't change; links to global sections inside it are dropped. Rename or delete one with `rename_section_template` / `delete_section_template`. |
+| `make_node_global` | `page_id`, `node_id`, `name`: makes one node (a section, row, column, element or block) a global section, like Make global in the builder; the page's node becomes a linked copy. Copies on other pages (`insert_node` `global_id`; blocks: `update_section` `global_section_id`) stay the same: editing one and saving changes the others' drafts, and their live pages when each is published. Rename or delete with `rename_global_section` / `delete_global_section` (each page keeps its copy, unlinked). |
 | `rename_section_template` | `template_id`, `name`. |
 | `delete_section_template` | `template_id`: deletes the saved section. Pages it was added to keep their copies (they were never linked). Only when the user asks. |
 

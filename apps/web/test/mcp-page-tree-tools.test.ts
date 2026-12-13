@@ -1,4 +1,4 @@
-import { createAgency, createPage, createSubAccount, emptyPage, getPage, blankSection, type StoredSection } from "@asr/core";
+import { createAgency, createPage, createSubAccount, emptyPage, getPage, getPageTree, blankSection, listGlobalNodes, type StoredSection } from "@asr/core";
 import { subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../../packages/db/test/helpers";
@@ -126,6 +126,31 @@ describe("MCP page tree tools", () => {
     await expect(call("delete_section_template", { template_id: saved.templateId })).rejects.toThrow(/no longer exists/);
     const after = await call("get_page_tree", { page_id: pageId, outline: true });
     expect((after.outline as { text?: string }[]).filter((l) => l.text === "Saved headline")).toHaveLength(2);
+  });
+
+  it("makes a part global and keeps its copies in step across pages", async () => {
+    const call = setup(owner);
+    const as = <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+    const other = (await as((tx) => createPage(tx, { agencyId, subAccountId, userId: owner }, { title: "Other", content: emptyPage() }))).id;
+    const section = await call("insert_node", { page_id: pageId, element: "section" });
+    const column = (section.inside as { id: string; type: string }[]).find((x) => x.type === "column")!.id;
+    await call("insert_node", { page_id: pageId, parent_id: column, element: "headline", props: { text: "Global headline" } });
+    const made = await call("make_node_global", { page_id: pageId, node_id: section.nodeId, name: "Banner" });
+    await expect(call("make_node_global", { page_id: pageId, node_id: column, name: "Inner" })).rejects.toThrow(/already part of a global/);
+    const globalId = made.globalId as string;
+    expect((await as((tx) => listGlobalNodes(tx, subAccountId))).map((g) => [g.id, g.name])).toContainEqual([globalId, "Banner"]);
+
+    // Two linked copies on another page; editing the second one changes the first, and this page's copy.
+    const first = await call("insert_node", { page_id: other, global_id: globalId });
+    const second = await call("insert_node", { page_id: other, global_id: globalId });
+    const headlineOf = async (page: string, id: string) => (await as((tx) => getPageTree(tx, subAccountId, page)))!.content.root.find((n) => n.id === id)!;
+    const inner = (second.inside as { id: string; type: string }[]).find((x) => x.type === "heading")!.id;
+    await call("update_node", { page_id: other, node_id: inner, props: { text: "Changed everywhere" } });
+    const texts = (n: { children?: unknown[]; props: Record<string, unknown> }): string[] => [...(typeof n.props.text === "string" ? [n.props.text] : []), ...((n.children ?? []) as never[]).flatMap(texts)];
+    expect(texts(await headlineOf(other, first.nodeId as string))).toContain("Changed everywhere");
+    expect(texts(await headlineOf(pageId, section.nodeId as string))).toContain("Changed everywhere");
+    expect((await headlineOf(other, first.nodeId as string)).globalId).toBe(globalId);
+    await expect(call("insert_node", { page_id: other, global_id: "00000000-0000-4000-8000-000000000000" })).rejects.toThrow(/No global section/);
   });
 
   it("explains bad changes, and needs the funnels module and access to the page", async () => {

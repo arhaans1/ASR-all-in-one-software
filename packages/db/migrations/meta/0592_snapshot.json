@@ -1,5 +1,5 @@
 {
-  "id": "e3c97134-ccae-40a9-afbd-bf8f1e7b9d4d",
+  "id": "890ae935-095f-4288-882a-24a0127aa2a7",
   "prevId": "86071c60-19ab-420e-8759-6baca09d1adb",
   "version": "7",
   "dialect": "postgresql",
@@ -8560,6 +8560,12 @@
           "notNull": true,
           "default": 1
         },
+        "max_per_day": {
+          "name": "max_per_day",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "assign_lead": {
           "name": "assign_lead",
           "type": "text",
@@ -8681,6 +8687,10 @@
         "calendars_seats_check": {
           "name": "calendars_seats_check",
           "value": "\"calendars\".\"seats_per_slot\" between 1 and 500 and (\"calendars\".\"seats_per_slot\" = 1 or \"calendars\".\"kind\" = 'single')"
+        },
+        "calendars_max_per_day_check": {
+          "name": "calendars_max_per_day_check",
+          "value": "\"calendars\".\"max_per_day\" is null or \"calendars\".\"max_per_day\" between 1 and 100"
         },
         "calendars_assign_lead_check": {
           "name": "calendars_assign_lead_check",
@@ -17379,87 +17389,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.portal_about_stats": {
-      "name": "portal_about_stats",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "day": {
-          "name": "day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "visits": {
-          "name": "visits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "joins": {
-          "name": "joins",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "requests": {
-          "name": "requests",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "portal_about_stats_sub_account_fk": {
-          "name": "portal_about_stats_sub_account_fk",
-          "tableFrom": "portal_about_stats",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "portal_about_stats_sub_account_id_day_pk": {
-          "name": "portal_about_stats_sub_account_id_day_pk",
-          "columns": [
-            "sub_account_id",
-            "day"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "portal_about_stats_counts_check": {
-          "name": "portal_about_stats_counts_check",
-          "value": "\"portal_about_stats\".\"visits\" >= 0 and \"portal_about_stats\".\"joins\" >= 0 and \"portal_about_stats\".\"requests\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.portal_settings": {
       "name": "portal_settings",
       "schema": "",
@@ -17580,19 +17509,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "about_page": {
-          "name": "about_page",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "about_text": {
-          "name": "about_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "slug": {
           "name": "slug",
           "type": "text",
@@ -17682,7 +17598,7 @@
         },
         "portal_settings_text_check": {
           "name": "portal_settings_text_check",
-          "value": "coalesce(length(\"portal_settings\".\"portal_name\"), 0) <= 80 and coalesce(length(\"portal_settings\".\"tagline\"), 0) <= 160 and coalesce(length(\"portal_settings\".\"member_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"team_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"welcome_message\"), 0) <= 2000 and coalesce(length(\"portal_settings\".\"about_text\"), 0) <= 4000"
+          "value": "coalesce(length(\"portal_settings\".\"portal_name\"), 0) <= 80 and coalesce(length(\"portal_settings\".\"tagline\"), 0) <= 160 and coalesce(length(\"portal_settings\".\"member_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"team_alias\"), 0) <= 40 and coalesce(length(\"portal_settings\".\"welcome_message\"), 0) <= 2000"
         }
       },
       "isRLSEnabled": false
@@ -18187,7 +18103,7 @@
         },
         "communities_join_group_check": {
           "name": "communities_join_group_check",
-          "value": "\"communities\".\"join_mode\" = 'closed' or \"communities\".\"course_id\" is null"
+          "value": "\"communities\".\"join_mode\" = 'closed' or (\"communities\".\"kind\" = 'group' and \"communities\".\"course_id\" is null)"
         },
         "communities_join_questions_check": {
           "name": "communities_join_questions_check",

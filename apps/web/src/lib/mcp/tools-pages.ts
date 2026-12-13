@@ -70,6 +70,7 @@ import {
   unpublishPage,
   UserFacingError,
   withIds,
+  listGlobalNodes,
   listGlobalSections,
   createGlobalSection,
   renameGlobalSection,
@@ -82,6 +83,7 @@ import {
 } from "@asr/core";
 import { emailLogoPreview } from "@asr/core/email-footer";
 import { requireModuleAccess } from "./access";
+import { treeOutline } from "./tools-page-tree";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 import type { UserTx } from "@asr/db";
@@ -267,13 +269,16 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_global_sections",
-    "The account's global sections (docs/FUNNELS.md \"Global sections\"): sections saved once and used on several pages, such as a header menu or footer, with how many pages use each. Insert one with update_section's global_section_id; on pages they carry a globalId.",
+    "The account's global sections (docs/FUNNELS.md \"Global sections\"): parts saved once and used on several pages, such as a header menu or footer, with how many pages use each. Ready-made sections (with `section`) go in with update_section's global_section_id; the page builder's own parts (sections, rows, columns, elements; with `outline`, made with make_node_global) with insert_node's global_id. On pages their copies carry a globalId.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);
       requireModuleAccess(a, "funnels");
-      const list = await ctx.as((tx) => listGlobalSections(tx, a.scope.subAccountId));
-      return list.map((g) => ({ id: g.id, name: g.name, type: g.type, pageCount: g.pageCount, section: g.section }));
+      const [blocks, parts] = await ctx.as(async (tx) => [await listGlobalSections(tx, a.scope.subAccountId), await listGlobalNodes(tx, a.scope.subAccountId)] as const);
+      return [
+        ...blocks.map((g) => ({ id: g.id, name: g.name, type: g.type, pageCount: g.pageCount, section: g.section })),
+        ...parts.map((g) => ({ id: g.id, name: g.name, type: g.type, label: g.label, pageCount: g.pageCount, outline: treeOutline([g.node]) })),
+      ];
     },
   );
 

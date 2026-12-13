@@ -9,6 +9,7 @@ import {
   deletePage,
   deleteWebsite,
   duplicatePage,
+  duplicateWebsite,
   moveToFolder,
   publishPage,
   publishWebsite,
@@ -73,6 +74,16 @@ export async function publishWebsiteAction(subAccountId: string, websiteId: stri
     purgeAccountPages(subAccountId);
     refresh(subAccountId, websiteId);
     return r.published;
+  });
+}
+
+/** A draft copy of a website with copies of its pages, folders, menu, footer and look (docs/FUNNELS.md "Websites"). */
+export async function duplicateWebsiteAction(subAccountId: string, websiteId: string): Promise<DataResult<{ id: string; name: string; pages: number }>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const copy = await asUser((tx) => duplicateWebsite(tx, scope, websiteId));
+    refresh(subAccountId);
+    return copy;
   });
 }
 
@@ -155,6 +166,22 @@ export async function addExistingPagesAction(subAccountId: string, websiteId: st
     const ids = await asUser((tx) => addPagesToWebsite(tx, subAccountId, websiteId, pageIds, opts));
     purgeAccountPages(subAccountId);
     refresh(subAccountId, websiteId);
+    revalidatePath(`/s/${subAccountId}/pages`);
+    return ids.length;
+  });
+}
+
+/** All pages → Publish for the ticked pages (each page's draft goes live). */
+export async function publishPagesAction(subAccountId: string, pageIds: string[]): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const ids = [...new Set(pageIds)].slice(0, 200);
+    await asUser(async (tx) => {
+      for (const id of ids) await publishPage(tx, subAccountId, id);
+    });
+    purgeAccountPages(subAccountId);
+    revalidatePath(`/s/${subAccountId}/pages`);
+    refresh(subAccountId);
     return ids.length;
   });
 }

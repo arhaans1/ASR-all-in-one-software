@@ -1,5 +1,5 @@
 import "server-only";
-import { changePageTree, deleteSectionTemplate, getPageTree, listSectionTemplates, renameSectionTemplate, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
+import { changePageTree, createGlobalNode, deleteSectionTemplate, getPageTree, globalNodeCopy, listSectionTemplates, renameSectionTemplate, savePageTree, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
 import { CATALOG_CATEGORIES, ELEMENT_CATALOG, NODE_TYPE_LABELS, nodeLabel } from "@asr/core/page-tree/catalog";
 import { NATIVE_PROPS, nodeStyleSchema } from "@asr/core/page-tree/native";
 import {
@@ -144,7 +144,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "insert_node",
-    'Add to a section page\'s draft: a library element by key (element, e.g. "section", "columns-2", "headline", "button", "image", "form", "block:hero"; see list_element_types) or a node you describe (node: { type, props, children }, ids are made). parent_id: the section, row or column to put it in (null or left out: the top of the page; an element there is wrapped in a section, row and column). index: its place among the parent\'s children (0 = first; default the end). template_id: a saved section (list_section_templates) instead, copied with new ids. props given with element are applied on top of its defaults. Returns the new node\'s id and the page outline. Publish the page to make it live.',
+    'Add to a section page\'s draft: a library element by key (element, e.g. "section", "columns-2", "headline", "button", "image", "form", "block:hero"; see list_element_types) or a node you describe (node: { type, props, children }, ids are made). parent_id: the section, row or column to put it in (null or left out: the top of the page; an element there is wrapped in a section, row and column). index: its place among the parent\'s children (0 = first; default the end). template_id: a saved section (list_section_templates) instead, copied with new ids. global_id: a global section made from the page builder\'s own parts (list_global_sections, the ones with an outline) instead, added as a linked copy. props given with element are applied on top of its defaults. Returns the new node\'s id and the page outline. Publish the page to make it live.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -153,14 +153,19 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       element: z.string().max(60).optional(),
       node: nodeInput.optional(),
       template_id: z.uuid().optional().describe("A saved section's id (list_section_templates)"),
+      global_id: z.uuid().optional().describe("A global section's id (list_global_sections, one with an outline): a linked copy"),
       props: z.record(z.string(), z.unknown()).optional().describe("With element: props to set on the new node (style merges)"),
     },
-    async ({ sub_account_id, page_id, parent_id, index, element, node, template_id, props }) => {
+    async ({ sub_account_id, page_id, parent_id, index, element, node, template_id, global_id, props }) => {
       const sub = await writable(sub_account_id);
-      if ([element, node, template_id].filter(Boolean).length !== 1) throw new UserFacingError("Give one of element (a library key), node or template_id.");
+      if ([element, node, template_id, global_id].filter(Boolean).length !== 1) throw new UserFacingError("Give one of element (a library key), node, template_id or global_id.");
       let made: PageNode;
       try {
-        made = template_id ? await ctx.as((tx) => sectionTemplateCopy(tx, sub, template_id)) : element ? createFromCatalog(element) : createNode(node!, { freshIds: true });
+        made = global_id
+          ? await ctx.as((tx) => globalNodeCopy(tx, sub, global_id))
+          : template_id
+            ? await ctx.as((tx) => sectionTemplateCopy(tx, sub, template_id))
+            : element ? createFromCatalog(element) : createNode(node!, { freshIds: true });
       } catch (e) {
         if (e instanceof UserFacingError) throw e;
         throw new UserFacingError((e as Error).message);
@@ -203,6 +208,25 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
         return saveSectionTemplate(tx, a.scope, name, n);
       });
       return { ok: true, templateId: saved.id, name: saved.name, type: saved.type };
+    },
+  );
+
+  tool(
+    "make_node_global",
+    "Make one part of a section page (node_id from get_page_tree: a section, row, column, element or ready-made block) a global section under a name, like Make global in the page builder: the page's part becomes a linked copy, and copies added to other pages (insert_node global_id; update_section's global_section_id for blocks) stay the same everywhere. Editing any copy and saving changes the others' drafts; their live pages change when each is published. Global sections inside it become its own parts.",
+    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64), name: z.string().trim().min(1).max(80) },
+    async ({ sub_account_id, page_id, node_id, name }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const id = await ctx.as(async (tx) => {
+        // A v1 page is stored as a tree first (its part ids are kept).
+        const page = await getPageTree(tx, a.scope.subAccountId, page_id);
+        if (!page) throw new UserFacingError("No page with that id.");
+        if (!findNode(page.content.root, node_id)) throw new UserFacingError(`There's no node "${node_id}" on the page.`);
+        if (page.upgraded) await savePageTree(tx, a.scope.subAccountId, page_id, page.content.root);
+        return createGlobalNode(tx, a.scope, page_id, node_id, name);
+      });
+      return { ok: true, globalId: id, name };
     },
   );
 

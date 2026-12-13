@@ -7,14 +7,17 @@ import {
   embedOrderForm,
   FIELD_KINDS,
   formInputNames,
+  listPageButtons,
   listPagePopups,
   popupFormNumbers,
   POPUP_FREQUENCIES,
   POPUP_POSITIONS,
   POPUP_SIZES,
   POPUP_TRIGGERS,
+  setButtonAction,
   setPagePopups,
   UserFacingError,
+  type ButtonAction,
   type FormSpecField,
   type PagePopupInput,
 } from "@asr/core";
@@ -92,6 +95,10 @@ const toPopup = (p: PopupArg | undefined): Partial<PagePopupInput> => {
 };
 
 const placement = (p: { position?: number; after_section_id?: string } | undefined) => (p ? { position: p.position, afterSectionId: p.after_section_id } : undefined);
+
+/** A button's action in the tools' snake_case. */
+const actionOut = (a: ButtonAction) =>
+  a.type === "popup" ? { type: a.type, popup_id: a.popupId, popup_name: a.popupName, on_page: a.onPage } : a.type === "step" ? { type: a.type, step_name: a.stepName, page_id: a.pageId } : a;
 
 export function embedTools(tool: ToolFn, ctx: McpCtx) {
   const editor = (sub: string, pageId: string) => `${ctx.origin}/s/${sub}/pages/${pageId}`;
@@ -176,6 +183,46 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
         }),
       );
       return { ...r, editor_url: editor(a.scope.subAccountId, page_id) };
+    },
+  );
+
+  tool(
+    "list_page_buttons",
+    'Every button on a section page (the draft) and what it does when clicked, as the page builder\'s "When clicked" shows it. Each has section_id and path (a section\'s button: ctaHref, secondaryCtaHref, plans.<n>.ctaHref; on a page tree a button element\'s node id with path href), its label, where it is, its href, and action: none, popup (popup_id, popup_name, on_page false when the page has no such pop-up), scroll (to: a section type such as form, booking, pricing), step (a funnel step: step_name) or link (url). Pass section_id and path to set_button_action or embed_form buttons.',
+    { ...subArg, page_id: z.uuid() },
+    async ({ sub_account_id, page_id }) => {
+      const a = await funnelsAccess(sub_account_id);
+      const list = await ctx.as((tx) => listPageButtons(tx, a.scope.subAccountId, page_id));
+      return list.map((b) => ({ section_id: b.sectionId, path: b.path, label: b.label, where: b.where, href: b.href, action: actionOut(b.action) }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_button_action",
+    'Set what buttons do when clicked (the page builder\'s "When clicked"), on a section page\'s draft (publish_page makes it live). buttons: [{section_id, path}] from list_page_buttons (path defaults to the section\'s first button). action: popup (popup_id from list_page_popups; default the main "#popup"), scroll (to: a section type on the page such as form, booking, checkout, pricing, faq, or contact for the last section), step (a page step of the page\'s funnel: its name, its page id, or "next"), link (url: https://…, a /path, tel: or mailto:) or none. Only the named buttons change.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      buttons: z.array(z.object({ section_id: z.string().min(1).max(64), path: z.string().max(40).optional() })).min(1).max(40),
+      action: z.discriminatedUnion("type", [
+        z.object({ type: z.literal("popup"), popup_id: z.string().max(30).optional() }),
+        z.object({ type: z.literal("scroll"), to: z.string().min(1).max(40) }),
+        z.object({ type: z.literal("step"), step: z.string().min(1).max(200).describe('A page step\'s name, its page id, or "next"') }),
+        z.object({ type: z.literal("link"), url: z.string().min(1).max(2000) }),
+        z.object({ type: z.literal("none") }),
+      ]),
+    },
+    async ({ sub_account_id, page_id, buttons, action }) => {
+      const a = await funnelsAccess(sub_account_id);
+      const r = await ctx.as((tx) =>
+        setButtonAction(tx, a.scope.subAccountId, {
+          pageId: page_id,
+          buttons: buttons.map((b) => ({ sectionId: b.section_id, path: b.path })),
+          action: action.type === "popup" ? { type: "popup", popupId: action.popup_id } : action,
+        }),
+      );
+      return { href: r.href, action: actionOut(r.action), buttons: r.buttons.map((b) => ({ section_id: b.sectionId, path: b.path, label: b.label })), editor_url: editor(a.scope.subAccountId, page_id) };
     },
   );
 

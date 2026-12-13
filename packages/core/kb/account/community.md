@@ -188,6 +188,10 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - `create_community`: create a group with its channels, optionally as a course's group, and publish it.
 - `update_community`: change a community's name, description, banner image (`cover_image_url`), status, channels and course link.
 - `list_community_roles`, `set_community_role`: see who moderates a community or group, and make contacts moderators (or take it away).
+- `create_community_post`, `reschedule_community_post`, `post_scheduled_community_post_now`, `delete_scheduled_community_post`: post as the team now or later, move a scheduled post, post it now or delete it.
+- `email_community_post`: **Email members** for a live post (admins, once per post).
+- `remove_community_post_image`, `pin_community_post`, `delete_community_post`: moderate posts.
+- `add_contacts_to_group`, `give_course_to_contacts`: add existing contacts to a group or give them a course, as the bulk actions under **Members & access** do (no email is sent).
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
 ## Troubleshooting
