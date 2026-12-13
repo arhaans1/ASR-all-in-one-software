@@ -817,6 +817,15 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 <div>
                   <Label htmlFor="trig-tag">Tag</Label>
                   <Input id="trig-tag" value={trigger.tag} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, tag: e.target.value }); touch(); }} placeholder="e.g. hot-lead" />
+                  <label className="mt-2 flex items-center gap-2 text-sm text-ink">
+                    <input type="checkbox" disabled={!canEdit} checked={trigger.includeGroups === true} onChange={(e) => { setTrigger({ ...trigger, includeGroups: e.target.checked || undefined }); touch(); }} className="size-4 accent-brand" />
+                    Also start for WhatsApp groups
+                  </label>
+                  <p className="mt-1 text-xs text-muted">
+                    {trigger.includeGroups
+                      ? "WhatsApp groups with this tag start it too, and its WhatsApp (QR) messages post in the group. Use it to send a sequence to groups, for example with the tag “wa group”."
+                      : "WhatsApp groups you turned on (Conversations → Channels → Groups) don't start it, so nothing posts in a group by accident."}
+                  </p>
                 </div>
               ) : null}
             </CardBody>

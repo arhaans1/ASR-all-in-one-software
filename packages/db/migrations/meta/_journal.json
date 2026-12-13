@@ -3774,6 +3774,13 @@
       "when": 1797071018877,
       "tag": "0920_deal_value_from_product",
       "breakpoints": true
+    },
+    {
+      "idx": 539,
+      "version": "7",
+      "when": 1797071019877,
+      "tag": "0921_wa_group_triggers",
+      "breakpoints": true
     }
   ]
 }

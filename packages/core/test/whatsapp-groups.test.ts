@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  audienceSize,
   createAgency,
   createContact,
   createSubAccount,
@@ -182,6 +183,40 @@ describe("WhatsApp groups", () => {
     expect(runs.map((r) => r.workflowId)).toEqual([wf]); // not "Customer replied"
     expect(await runDueWorkflows(run, { fetch: worker })).toMatchObject({ completed: 1 });
     expect(sends.at(-1)).toEqual({ channel: samQr, to: ZUMBA, text: "Thanks Zumba batch!" });
+  });
+
+  it("a group starts only group-message workflows and tag workflows that include groups; never broadcasts", async () => {
+    const active = async (name: string, trigger: Parameters<typeof saveWorkflow>[3]["trigger"]) => {
+      const id = await as(owner, (tx) => createWorkflow(tx, scope(), name));
+      await as(owner, (tx) => saveWorkflow(tx, subAccountId, id, { name, trigger, steps: [{ id: "a", type: "add_tag", tag: name }] }));
+      await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, id, "active"));
+      return id;
+    };
+    const welcome = await active("welcome", { type: "contact_created" });
+    const tagged = await active("tagged", { type: "tag_added", tag: "wa group" });
+    const groupSeq = await active("group-seq", { type: "tag_added", tag: "WA Group", includeGroups: true });
+    const vip = await active("vip", { type: "tag_added", tag: "vip" });
+    const enrolled = async (contactId: string) =>
+      (await t.admin.select({ w: workflowEnrollments.workflowId }).from(workflowEnrollments).where(eq(workflowEnrollments.contactId, contactId))).map((r) => r.w);
+
+    // Turning a group on adds a contact tagged "wa group": only the workflow that opted in starts.
+    const YOGA = "120363000000000009@g.us";
+    await as(owner, (tx) => saveWhatsAppGroups(tx, scope(), shared, [{ jid: YOGA, name: "Yoga club" }]));
+    const yoga = await groupContact(YOGA);
+    expect(await enrolled(yoga.id)).toEqual([groupSeq]);
+    // A tag added later (e.g. a bulk "Tag contacts") doesn't start that tag's workflow for a group.
+    await t.admin.update(contacts).set({ tags: ["wa group", "vip"] }).where(eq(contacts.id, yoga.id));
+    expect(await enrolled(yoga.id)).toEqual([groupSeq]);
+
+    // People still start all of them.
+    const asha = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Asha", phone: "+919811100009", tags: ["wa group", "vip"] }))).id;
+    expect((await enrolled(asha)).sort()).toEqual([welcome, tagged, groupSeq, vip].sort());
+
+    // Broadcasts never include a group, even when the audience is its tag.
+    expect(await as(owner, (tx) => audienceSize(tx, subAccountId, { tags: ["yoga only"], excludeTags: [] }, "whatsapp"))).toBe(0);
+    await t.admin.update(contacts).set({ tags: ["yoga only"] }).where(eq(contacts.id, yoga.id));
+    expect(await as(owner, (tx) => audienceSize(tx, subAccountId, { tags: ["yoga only"], excludeTags: [] }, "whatsapp"))).toBe(0);
+    await as(owner, (tx) => saveWhatsAppGroups(tx, scope(), shared, []));
   });
 
   it("turning a group off from its contact page", async () => {
