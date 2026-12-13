@@ -477,9 +477,11 @@ const simpleSteps = [
       urlButtons: z.array(z.object({ index: z.number().int().min(0).max(9), param: z.string().max(500) })).max(2).default([]),
       /**
        * channel "qr": which number it goes from. "auto": the conversation's number, the contact owner's, then the
-       * default; "owner": the contact owner's number first; or one number's id ("this number"). Down numbers fall back.
+       * default; "owner": the contact owner's number first; "closer": the booked closer's number first (the team member
+       * the contact's appointment is assigned to, else its calendar's owner), then the contact owner's; or one number's
+       * id ("this number"). Down numbers fall back.
        */
-      qrFrom: z.union([z.enum(["auto", "owner"]), z.uuid()]).default("auto"),
+      qrFrom: z.union([z.enum(["auto", "owner", "closer"]), z.uuid()]).default("auto"),
     })
     .superRefine((s, ctx) => {
       if (s.channel === "api" && s.template) {

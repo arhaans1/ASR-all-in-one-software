@@ -1144,12 +1144,13 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
                 <Select id={f("from")} value={s.qrFrom} disabled={disabled} className="w-64" onChange={(e) => onChange({ qrFrom: e.target.value })}>
                   <option value="auto">Automatic (conversation&apos;s number, then owner&apos;s, then default)</option>
                   <option value="owner">The contact owner&apos;s number</option>
+                  <option value="closer">The booked closer&apos;s number</option>
                   {options.qrNumbers.map((n) => (
                     <option key={n.id} value={n.id}>
                       This number: {n.name}
                     </option>
                   ))}
-                  {s.qrFrom !== "auto" && s.qrFrom !== "owner" && !options.qrNumbers.some((n) => n.id === s.qrFrom) ? <option value={s.qrFrom}>A removed number (default sends instead)</option> : null}
+                  {s.qrFrom !== "auto" && s.qrFrom !== "owner" && s.qrFrom !== "closer" && !options.qrNumbers.some((n) => n.id === s.qrFrom) ? <option value={s.qrFrom}>A removed number (default sends instead)</option> : null}
                 </Select>
               </div>
             ) : null}

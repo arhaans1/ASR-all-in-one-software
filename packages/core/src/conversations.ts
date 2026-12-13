@@ -413,9 +413,9 @@ export type QueuedMessage = {
   /** The person asked for this message just now (a sign-in link): it goes out even with Do not disturb on. */
   requested?: boolean;
   /**
-   * WhatsApp (QR): which number to send from (app.whatsapp_qr_route). channelId: this number; ownerFirst: the contact
-   * owner's number; userId: this person's number (a booking's team member). Otherwise the conversation's number, the
-   * contact owner's, the sender's, then the default.
+   * WhatsApp (QR): which number to send from (app.whatsapp_qr_route). channelId: this number; userId: this person's
+   * number (a booking's team member, or an automation's booked closer); ownerFirst: then the contact owner's number.
+   * Otherwise the conversation's number, the contact owner's, the sender's, then the default.
    */
   qr?: { channelId?: string | null; userId?: string | null; ownerFirst?: boolean };
 };
