@@ -864,6 +864,7 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `delete_role` | Deletes an own role; its people and pending invitations move to `replacement_role_id` (needed while anyone holds it). |
 | `set_team_member_access` | Changes a member's role, `data_scope` or `status` (`suspended` / `active`). |
 | `set_team_member_permission` | Per-person override of one permission key: `allow`, `deny`, or `null` (back to the role's). |
+| `copy_team_member_permissions` | Team › Copy permissions from: `to_user_id` gets `from_user_id`'s role, records setting and overrides (admins, for people below them). |
 | `list_teams` | The account's teams and who is on each (for the `team` data scope). |
 | `save_team` | Creates a team (`name`) or changes one (`team_id`): its name and, with `member_ids`, exactly who is on it (people who work in the account). |
 | `delete_team` | Deletes a team; nobody loses access to the account. |
@@ -977,6 +978,7 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | `set_client_feature` | Overrides one feature for one account (null removes the override). |
 | `get_agency_entitlements` | What the agency may use: each feature's state from its ASR plan, the platform owner's override and the result (members, or the platform owner for any agency). |
 | `set_agency_entitlement` | Platform owner only: override one feature for one agency (null goes back to its ASR plan). |
+| `request_upgrade` | From a client account: ask the agency for a locked `feature` (the upgrade prompt's button); shows in `list_upgrade_requests`. |
 | `list_upgrade_requests` | Open requests from clients for locked features. |
 | `resolve_upgrade_request` | Marks one handled. |
 | `list_client_onboardings` | New client accounts from onboarding (by hand, template or checkout), and the duplicates or failures needing attention. |

@@ -158,6 +158,7 @@ The session ends by itself after one hour. Every change you make while logged in
 - `list_roles`: roles you can give in this account (built in, agency and this account's own).
 - `create_role`: create a role template for this account (admins).
 - `invite_team_member`: invite someone with a role (admins).
+- `copy_team_member_permissions`: give someone the same role, records setting and permission changes as another team member (admins).
 - `list_account_people`: everyone who can open the account (for owners and assignees).
 
 ## Troubleshooting

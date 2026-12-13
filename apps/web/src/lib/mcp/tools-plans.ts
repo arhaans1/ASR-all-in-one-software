@@ -19,6 +19,7 @@ import {
   setPlanSnapshot,
   setSubAccountFeature,
   setSubAccountPlan,
+  requestUpgrade,
   UserFacingError,
 } from "@asr/core";
 import { z } from "zod";
@@ -183,6 +184,18 @@ export function planTools(tool: ToolFn, ctx: McpCtx) {
       if (!(await ctx.as((tx) => isPlatformOwner(tx)))) throw new UserFacingError("Only the platform owner can change an agency's entitlements.");
       await ctx.as((tx) => setAgencyFeature(tx, agency_id, feature, s));
       return (await ctx.as((tx) => agencyEntitlements(tx, agency_id))).find((e) => e.key === feature);
+    },
+  );
+
+  tool(
+    "request_upgrade",
+    "A locked feature's upgrade prompt › Ask for an upgrade: tells the agency this client account wants a feature its plan doesn't include (it shows in their list_upgrade_requests). Anyone on the account's team.",
+    { sub_account_id: z.uuid().optional().describe("Client account id (from list_workspaces)"), feature: z.enum(FEATURE_KEYS) },
+    async ({ sub_account_id, feature }) => {
+      const a = await ctx.account(sub_account_id);
+      if (a.features?.[feature] !== "locked") throw new UserFacingError("That feature is already included in this client account's plan.");
+      const id = await ctx.as((tx) => requestUpgrade(tx, a.scope.subAccountId, feature));
+      return { requestId: id, feature };
     },
   );
 

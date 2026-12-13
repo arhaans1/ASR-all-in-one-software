@@ -47,6 +47,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     }),
     resolveOnboarding: async (_tx: unknown, id: string) => void calls.push({ name: "resolveOnboarding", args: [id] }),
     resolveUpgradeRequest: async (_tx: unknown, id: string) => void calls.push({ name: "resolveUpgradeRequest", args: [id] }),
+    requestUpgrade: async (_tx: unknown, ...a: unknown[]) => (calls.push({ name: "requestUpgrade", args: a }), REQ),
   };
 });
 
@@ -55,7 +56,7 @@ const { planTools } = await import("../src/lib/mcp/tools-plans");
 function setup() {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
-  const ctx = { userId: "u", origin: "https://crm.example.test", as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}), account: async () => ({}) };
+  const ctx = { userId: "u", origin: "https://crm.example.test", as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}), account: async () => ({ features: { social: "locked", courses: "enabled" }, scope: { agencyId: AG, subAccountId: SUB, userId: "u" } }) };
   planTools(tool, ctx as never);
   return (name: string) => tools.get(name)!;
 }
@@ -125,5 +126,12 @@ describe("MCP client plans", () => {
     expect(await t("set_agency_entitlement")({ agency_id: OTHER, feature: "social", state: null })).toMatchObject({ key: "social" });
     expect(called("setAgencyFeature")[0]!.args).toEqual([OTHER, "social", null]);
     owner = false;
+  });
+
+  it("asks the agency for a locked feature only", async () => {
+    const t = setup();
+    expect(await t("request_upgrade")({ sub_account_id: SUB, feature: "social" })).toEqual({ requestId: REQ, feature: "social" });
+    expect(calls.find((c) => c.name === "requestUpgrade")!.args).toEqual([SUB, "social"]);
+    await expect(t("request_upgrade")({ sub_account_id: SUB, feature: "courses" })).rejects.toThrow(/already included/);
   });
 });
