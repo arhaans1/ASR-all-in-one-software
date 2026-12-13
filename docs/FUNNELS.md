@@ -1230,13 +1230,16 @@ there (More → Classic editor, or `?builder=classic`), and links back. `PAGE_BU
 classic editor, or to client account ids (comma-separated) gives only those the builder; `?builder=new` opens the
 builder for one visit either way (the e2e run sets `off`, so the older specs keep the classic editor). A page is saved as content v2 on its first change in the builder.
 
-- **Top bar:** back to Pages, the page switcher, Desktop / Tablet / Mobile (the canvas is that wide, so the page's own
+- **Top bar:** the breadcrumb and page switcher, which start where the page lives (`pagePlace`): Funnels › the funnel ›
+  its step, switching between the funnel's steps in order; Websites › the site › the page, switching between the site's
+  pages; Pages / the page otherwise (back goes to the funnel, the website or Pages). Desktop / Tablet / Mobile (the canvas is that wide, so the page's own
   breakpoints apply), zoom (Fit, 50–125 %), Undo / Redo, "Saved · just now", History (page versions), Preview, Save,
   Publish / Update live, and More (page details & SEO, tracking code, A/B test, duplicate, global sections, the classic
   editor, unpublish, delete).
 - **Left rail:** Add (the element library: Layout, Basic, Forms & booking, Advanced, and every section type as a block;
   drag onto the page or click to add after the selection), Layers (the tree: click to select, drag to reorder, the eye
-  hides a part on the device being edited, double-click renames), Pages, Saved (global sections), Media (Library images
+  hides a part on the device being edited, double-click renames), Pages (the funnel's steps or the website's pages first,
+  then the account's other pages), Saved (global sections), Media (Library images
   and videos), Theme (brand colour, light / dark, fonts) and AI (rewrite a ready-made section, write a new one, with the
   account's AI connection; the canvas's "Ask AI" also fires a `asr:page-ai` window event with the page and node ids for
   the AI chat).
