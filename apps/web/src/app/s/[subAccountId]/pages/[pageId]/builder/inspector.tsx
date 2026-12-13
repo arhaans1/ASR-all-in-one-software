@@ -2,7 +2,7 @@
 
 import { ICONS } from "@asr/core/page-schema";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
-import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
+import { DEVICES, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, resolveProps } from "@asr/core/page-tree/walk";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, EyeOff } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -36,6 +36,7 @@ export function Inspector({
   onRename,
   saved,
   blockContent,
+  onAddTab,
 }: {
   node: PageNode;
   path: PageNode[];
@@ -53,6 +54,8 @@ export function Inspector({
   saved: SaveFor;
   /** A block's (ready-made section's) settings: the section settings form. */
   blockContent: ReactNode;
+  /** Tabs: adds a tab at the end (and selects it). */
+  onAddTab?: () => void;
 }) {
   const block = isBlockType(node.type);
   return (
@@ -79,7 +82,7 @@ export function Inspector({
           block ? (
             <div className="p-3">{blockContent}</div>
           ) : (
-            <ContentFields node={node} onProps={onProps} />
+            <ContentFields node={node} onProps={onProps} onAddTab={onAddTab} />
           )
         ) : tab === "style" ? (
           <StyleFields node={node} device={device} swatches={swatches} onProps={onProps} onClearOverride={onClearOverride} />
@@ -91,7 +94,7 @@ export function Inspector({
   );
 }
 
-function ContentFields({ node, onProps }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void }) {
+function ContentFields({ node, onProps, onAddTab }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onAddTab?: () => void }) {
   const p = node.props;
   const set = (k: string) => (v: unknown) => onProps({ [k]: v === "" ? null : v }, { key: k });
   const id = (k: string) => `f-${node.id}-${k}`;
@@ -136,6 +139,33 @@ function ContentFields({ node, onProps }: { node: PageNode; onProps: (patch: Pro
           </Field>
           <Field label="Line up content" htmlFor={id("va")}>
             <SelectInput id={id("va")} value={p.verticalAlign as "top" | undefined} onChange={set("verticalAlign")} options={[["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"]]} empty="Top (default)" />
+          </Field>
+        </Group>
+      );
+    case "tab_group":
+      return (
+        <Group title="Tabs">
+          <Field label="Look" htmlFor={id("variant")}>
+            <SelectInput id={id("variant")} value={p.variant as "underline" | undefined} onChange={set("variant")} options={[["underline", "Line under the open tab"], ["pills", "Pills"]]} empty="Line under the open tab (default)" />
+          </Field>
+          <Field label="Tab names" htmlFor={id("align")}>
+            <SelectInput id={id("align")} value={p.align as "left" | undefined} onChange={set("align")} options={[["left", "Left"], ["center", "Centre"], ["right", "Right"], ["stretch", "Full width"]]} empty="Left (default)" />
+          </Field>
+          <p className="text-xs text-muted">
+            {node.children?.length ?? 0} of {MAX_TABS} tabs. Click a tab&apos;s name on the page to open it and edit the name; drop any element into its panel.
+          </p>
+          {onAddTab && (node.children?.length ?? 0) < MAX_TABS ? (
+            <button type="button" onClick={onAddTab} className="w-full rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
+              Add tab
+            </button>
+          ) : null}
+        </Group>
+      );
+    case "tab":
+      return (
+        <Group title="Tab">
+          <Field label="Name" htmlFor={id("label")}>
+            <TextInput id={id("label")} value={str(p.label)} onChange={set("label")} placeholder="Tab" />
           </Field>
         </Group>
       );
@@ -268,6 +298,8 @@ const STYLE_FOR: Record<string, { text: boolean; box: boolean; layout: boolean }
   section: { text: true, box: true, layout: true },
   row: { text: false, box: true, layout: true },
   column: { text: true, box: true, layout: true },
+  tab_group: { text: true, box: true, layout: false },
+  tab: { text: true, box: true, layout: true },
   heading: { text: true, box: true, layout: false },
   paragraph: { text: true, box: true, layout: false },
   button: { text: true, box: true, layout: false },

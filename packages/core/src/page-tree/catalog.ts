@@ -40,6 +40,22 @@ const NATIVE_ITEMS: CatalogItem[] = [
   { key: "columns-2", label: "2 columns", category: "layout", icon: "columns-2", description: "A row with two columns", template: () => row(2) },
   { key: "columns-3", label: "3 columns", category: "layout", icon: "columns-3", description: "A row with three columns", template: () => row(3) },
   { key: "columns-4", label: "4 columns", category: "layout", icon: "columns-4", description: "A row with four columns", template: () => row(4) },
+  {
+    key: "tabs",
+    label: "Tabs",
+    category: "layout",
+    icon: "folder-kanban",
+    description: "Tabs whose panels hold any elements: rows, images, buttons, forms…",
+    template: () => ({
+      type: "tab_group",
+      props: { variant: "underline" },
+      children: ["First tab", "Second tab", "Third tab"].map((label, i) => ({
+        type: "tab",
+        props: { label, style: { padding: [20, 0, 0, 0] } },
+        children: [{ type: "paragraph", props: { html: `<p>What visitors see on the ${["first", "second", "third"][i]} tab. Drop any element here.</p>` } }],
+      })),
+    }),
+  },
   { key: "spacer", label: "Spacer", category: "layout", icon: "move-vertical", description: "Empty space", template: () => ({ type: "spacer", props: { height: 40 } }) },
   { key: "headline", label: "Headline", category: "basic", icon: "heading-1", description: "A big heading", template: () => ({ type: "heading", props: { text: "Your headline", level: 2, style: { fontSize: 40, fontWeight: 800, lineHeight: 1.1 } } }) },
   { key: "subheadline", label: "Sub-headline", category: "basic", icon: "heading-2", description: "A smaller heading", template: () => ({ type: "heading", props: { text: "A sub-headline that says a little more", level: 3, style: { fontSize: 22, fontWeight: 500, lineHeight: 1.35 } } }) },
@@ -92,6 +108,8 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
   section: "Section",
   row: "Row",
   column: "Column",
+  tab_group: "Tabs",
+  tab: "Tab",
   heading: "Headline",
   paragraph: "Paragraph",
   button: "Button",
@@ -103,4 +121,5 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
   ...SECTION_LABELS,
 };
 
-export const nodeLabel = (node: Pick<PageNode, "type" | "name">) => node.name || NODE_TYPE_LABELS[node.type] || node.type;
+export const nodeLabel = (node: Pick<PageNode, "type" | "name"> & { props?: PageNode["props"] }) =>
+  node.name || (node.type === "tab" && typeof node.props?.label === "string" && node.props.label ? `Tab: ${node.props.label}` : NODE_TYPE_LABELS[node.type] || node.type);

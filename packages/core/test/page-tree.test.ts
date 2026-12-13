@@ -204,6 +204,56 @@ describe("ops", () => {
   });
 });
 
+describe("Tabs (tab_group > tab)", () => {
+  const base = { ...emptyPage(), sections: undefined };
+  const tab = (id: string, children: PageNode[] = []): PageNode => ({ id, type: "tab", props: { label: id }, children });
+  const group = (tabs: PageNode[]): PageNode[] => [
+    { id: "sec", type: "section", props: {}, children: [{ id: "tg", type: "tab_group", props: { variant: "pills", align: "center" }, children: tabs }] },
+  ];
+
+  it("holds tabs only, whose panels hold rows, elements and blocks", () => {
+    const ok = group([tab("t1", [{ id: "r", type: "row", props: {}, children: [{ id: "c", type: "column", props: {}, children: [{ id: "h", type: "heading", props: { text: "Hi" } }] }] }]), tab("t2", [createFromCatalog("faq")].map((n) => ({ ...n, id: "f" })))]);
+    const parsed = parsePageContent({ ...base, version: 2, root: ok });
+    expect(findNode(parsed.root!, "tg")!.children!.map((t) => t.id)).toEqual(["t1", "t2"]);
+    expect(findNode(parsed.root!, "h")).toBeTruthy();
+    expect(parsed.sections!.map((x) => x.id)).toEqual(["f"]);
+    expect(() => parsePageContent({ ...base, version: 2, root: group([{ id: "h", type: "heading", props: {} } as PageNode]) })).toThrow(/can't go in a tab_group/);
+    expect(() => parsePageContent({ ...base, version: 2, root: [{ id: "s", type: "section", props: {}, children: [tab("t1")] }] })).toThrow(/can't go in a section/);
+    expect(() => parsePageContent({ ...base, version: 2, root: group([tab("t1", [{ id: "tg2", type: "tab_group", props: {}, children: [tab("t2")] }])]) })).toThrow(/can't go in a tab/);
+    expect(() => parsePageContent({ ...base, version: 2, root: group([tab("t1")]).map((s) => ({ ...s, children: [{ id: "x", type: "tab_group", props: { variant: "zigzag" } }] })) })).toThrow();
+  });
+
+  it("keeps at most 8 tabs", () => {
+    const nine = group(Array.from({ length: 9 }, (_, i) => tab(`t${i}`)));
+    expect(() => parsePageContent({ ...base, version: 2, root: nine })).toThrow(/at most 8 tabs/);
+    expect(readPageContent({ ...base, version: 2, root: nine }).content.root![0]!.children![0]!.children).toHaveLength(8);
+    let root = group(Array.from({ length: 7 }, (_, i) => tab(`t${i}`)));
+    root = insertNode(root, { parentId: "tg", node: createNode({ type: "tab", props: { label: "8" } }) }).root;
+    expect(() => insertNode(root, { parentId: "tg", node: createNode({ type: "tab" }) })).toThrow(/at most 8 tabs/);
+    expect(() => duplicateNode(root, "t0")).toThrow(/at most 8 tabs/);
+    const other = [...root, ...group([tab("x1")]).map((s) => ({ ...s, id: "sec2", children: [{ ...s.children![0]!, id: "tg2" }] }))];
+    expect(() => moveNode(other, "x1", { parentId: "tg" })).toThrow(/at most 8 tabs/);
+    expect(moveNode(root, "t0", { parentId: "tg", index: 8 })[0]!.children![0]!.children!.at(-1)!.id).toBe("t0");
+  });
+
+  it("puts an element dropped straight in the group into a new tab, and a lone tab into tabs in a section", () => {
+    const { root } = insertNode(group([tab("t1")]), { parentId: "tg", node: createNode({ id: "b", type: "button", props: { label: "Go" } }) });
+    const added = findNode(root, "tg")!.children![1]!;
+    expect(added).toMatchObject({ type: "tab", props: { label: "New tab" }, children: [{ id: "b" }] });
+    const top = insertNode([], { parentId: null, node: tab("lone") }).root;
+    expect(top[0]!.children![0]!.children![0]!.children![0]).toMatchObject({ type: "tab_group", children: [{ id: "lone" }] });
+    expect(() => withTree(emptyPage(), top)).not.toThrow();
+  });
+
+  it("styles panels and names with CSS only", () => {
+    const css = treeCss(group([tab("t1"), tab("t2")]));
+    expect(css).toContain(".asr-tabs>.asr-tab{display:none;");
+    expect(css).toContain(".asr-tabs>.asr-tab-r:nth-of-type(2):checked~.asr-tab:nth-of-type(3){display:flex}");
+    expect(css).toContain(".asr-tabs>.asr-tab-r:nth-of-type(8):checked~.asr-tabs-bar>.asr-tab-l:nth-of-type(8)");
+    expect(css).toContain(".n-tg>.asr-tabs-bar{justify-content:center}");
+  });
+});
+
 describe("treeCss", () => {
   it("writes desktop rules, then tablet and phone changes, and hiding per device", () => {
     let root = updateNodeProps(layout(), "h", { style: { fontSize: 48, color: "brand" } });

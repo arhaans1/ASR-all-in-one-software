@@ -3,7 +3,7 @@
 import { videoEmbed } from "@asr/core/course-video";
 import { POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent } from "@asr/core/page-links";
 import { cleanRichText } from "@asr/core/page-tree/rich-text";
-import type { PageNode } from "@asr/core/page-tree/types";
+import { MAX_TABS, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, nodeClass } from "@asr/core/page-tree/walk";
 import { ArrowRight, Award, Calendar, Check, Clock, Heart, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap, type LucideIcon } from "lucide-react";
 import { useContext, type CSSProperties, type ReactNode } from "react";
@@ -263,6 +263,52 @@ function Spacer({ node }: { node: PageNode }) {
   return <div {...attrs} aria-hidden />;
 }
 
+/**
+ * Tabs without script: one hidden radio per tab, then the bar of tab names (labels for the radios), then the panels;
+ * the tree style sheet shows the panel of the checked radio. In the editor a name is click-to-edit and the canvas
+ * checks the radio of the tab around the selected part.
+ */
+function TabGroup({ node }: { node: PageNode }) {
+  const ctx = useContext(TreeRenderContext);
+  const editing = useEditing();
+  const variant = node.props.variant === "pills" ? "pills" : "underline";
+  const attrs = useNodeAttrs(node, `asr-tabs asr-tabs-${variant}`);
+  const tabs = (node.children ?? []).filter((c) => c.type === "tab").slice(0, MAX_TABS);
+  const group = `asr-tabs-${node.id}`;
+  return (
+    <div {...attrs}>
+      {tabs.map((t, i) => (
+        <input key={t.id} type="radio" className="asr-tab-r" name={group} id={`asr-tab-${t.id}`} defaultChecked={i === 0} {...(ctx?.editor ? { "data-tab-radio": t.id } : {})} />
+      ))}
+      <div className="asr-tabs-bar">
+        {tabs.map((t, i) => {
+          const label = str(t.props.label);
+          return (
+            <label key={t.id} htmlFor={`asr-tab-${t.id}`} className="asr-tab-l" {...(ctx?.editor ? { "data-tab-for": t.id } : {})}>
+              {editing ? (
+                <SectionIdContext.Provider value={t.id}>
+                  <T value={label} path={["label"]} placeholder={`Tab ${i + 1}`} />
+                </SectionIdContext.Provider>
+              ) : (
+                label || `Tab ${i + 1}`
+              )}
+            </label>
+          );
+        })}
+      </div>
+      {tabs.length ? tabs.map((t) => <TabPanel key={t.id} node={t} />) : <Empty label="Empty tabs: add a tab" />}
+    </div>
+  );
+}
+
+function TabPanel({ node }: { node: PageNode }) {
+  return (
+    <div {...useNodeAttrs(node, "asr-tab")}>
+      <Children nodes={node.children} empty="Drop elements here" />
+    </div>
+  );
+}
+
 function BlockNode({ node }: { node: PageNode }) {
   const ctx = useContext(TreeRenderContext)!;
   const attrs = useNodeAttrs(node, "asr-el asr-blk");
@@ -286,6 +332,8 @@ export function TreeNode({ node }: { node: PageNode }) {
           <Children nodes={node.children} empty="Drop elements here" />
         </div>
       );
+    case "tab_group":
+      return <TabGroup node={node} />;
     case "heading":
       return <Heading node={node} />;
     case "paragraph":

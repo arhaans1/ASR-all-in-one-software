@@ -8,7 +8,8 @@ const NATIVE = new Set<string>([...LAYOUT_TYPES, ...ELEMENT_TYPES]);
 /** A native node (layout or element); anything else is a block (a v1 section type). */
 export const isNativeType = (type: string) => NATIVE.has(type);
 export const isBlockType = (type: string) => !NATIVE.has(type);
-export const isLayoutType = (type: string) => type === "section" || type === "row" || type === "column";
+const LAYOUT = new Set<string>(LAYOUT_TYPES);
+export const isLayoutType = (type: string) => LAYOUT.has(type);
 
 /** A CSS-safe class for a node id (ids are letters, digits, - and _): the tree's style sheet addresses nodes by it. */
 export const nodeClass = (id: string) => `n-${id.replace(/[^A-Za-z0-9_-]/g, "")}`;

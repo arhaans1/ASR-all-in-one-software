@@ -4,7 +4,7 @@
 
 import { canContain, isTreeContent, parsePageContent, readPageContent, type PageContent } from "../page-schema";
 import { catalogItem, type NodeTemplate } from "./catalog";
-import { MAX_TREE_NODES, type Device, type NodeProps, type PageNode } from "./types";
+import { MAX_TABS, MAX_TREE_NODES, type Device, type NodeProps, type PageNode } from "./types";
 import { countNodes, findNode, isBlockType, isLayoutType, locateNode, mergeProps, nodeFromSection, walkTree } from "./walk";
 
 export { findNode, locateNode, resolveProps, walkTree, blocksOf, sectionsOf, nodeFromSection, sectionFromNode, isBlockType, isNativeType, isLayoutType } from "./walk";
@@ -67,6 +67,10 @@ export function sectionAround(node: PageNode): PageNode {
   const column: PageNode = { id: newNodeId(), type: "column", props: {}, children: [] };
   const row: PageNode = { id: newNodeId(), type: "row", props: {}, children: [column] };
   if (node.type === "row") return { id: newNodeId(), type: "section", props: { style: { padding: [48, 0, 48, 0] } }, children: [node] };
+  if (node.type === "tab") {
+    column.children = [{ id: newNodeId(), type: "tab_group", props: {}, children: [node] }];
+    return { id: newNodeId(), type: "section", props: { style: { padding: [48, 0, 48, 0] } }, children: [row] };
+  }
   if (node.type === "column") {
     row.children = [node];
     return { id: newNodeId(), type: "section", props: { style: { padding: [48, 0, 48, 0] } }, children: [row] };
@@ -82,6 +86,11 @@ function childrenOf(root: PageNode[], parentId: string | null): { list: PageNode
   if (!isLayoutType(parent.type)) throw new TreeOpError(`A ${parent.type} can't hold other parts.`);
   parent.children ??= [];
   return { list: parent.children, parentType: parent.type };
+}
+
+/** A tab group holds at most MAX_TABS tabs. */
+function assertRoom(parentType: string | null, list: PageNode[]) {
+  if (parentType === "tab_group" && list.length >= MAX_TABS) throw new TreeOpError(`A Tabs element can have at most ${MAX_TABS} tabs.`);
 }
 
 function assertIdsFree(root: PageNode[], node: PageNode) {
@@ -104,8 +113,10 @@ export function insertNode(root: PageNode[], input: { parentId: string | null; i
   if (!canContain(parentType, node.type)) {
     if (parentType === null && input.wrap !== false) node = sectionAround(node);
     else if (parentType === "row" && node.type !== "column" && input.wrap !== false && canContain("column", node.type)) node = { id: newNodeId(), type: "column", props: {}, children: [node] };
+    else if (parentType === "tab_group" && input.wrap !== false && canContain("tab", node.type)) node = { id: newNodeId(), type: "tab", props: { label: "New tab" }, children: [node] };
     else throw new TreeOpError(`A ${node.type} can't go ${parentType ? `in a ${parentType}` : "at the top of the page"}.`);
   }
+  assertRoom(parentType, list);
   assertIdsFree(next, node);
   if (countNodes(next) + countNodes([node]) > MAX_TREE_NODES) throw new TreeOpError(`A page can have at most ${MAX_TREE_NODES} parts.`);
   const at = input.index === undefined ? list.length : Math.max(0, Math.min(list.length, Math.trunc(input.index)));
@@ -191,6 +202,7 @@ export function moveNode(root: PageNode[], id: string, to: { parentId: string | 
   if (to.parentId === id || (to.parentId && found.node.children && locateNode(found.node.children, to.parentId))) throw new TreeOpError("A part can't move inside itself.");
   const { list, parentType } = childrenOf(next, to.parentId);
   if (!canContain(parentType, found.node.type)) throw new TreeOpError(`A ${found.node.type} can't go ${parentType ? `in a ${parentType}` : "at the top of the page"}.`);
+  if (found.siblings !== list) assertRoom(parentType, list);
   found.siblings.splice(found.index, 1);
   const at = to.index === undefined ? list.length : Math.max(0, Math.min(list.length, Math.trunc(to.index)));
   list.splice(at, 0, found.node);
@@ -202,6 +214,7 @@ export function duplicateNode(root: PageNode[], id: string): { root: PageNode[];
   const next = clone(root);
   const found = locateNode(next, id);
   if (!found) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  assertRoom(found.parent?.type ?? null, found.siblings);
   const copy = createNode(found.node, { freshIds: true });
   delete copy.globalId;
   if (countNodes(next) + countNodes([copy]) > MAX_TREE_NODES) throw new TreeOpError(`A page can have at most ${MAX_TREE_NODES} parts.`);

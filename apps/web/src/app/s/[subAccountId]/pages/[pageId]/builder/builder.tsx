@@ -5,7 +5,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { cleanPageTokens, PAGE_TOKEN_COLORS, PAGE_TOKEN_SIZES, type PageTokens } from "@asr/core/page-tokens";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
-import { clearNodeOverride, createFromCatalog, createNode, duplicateNode, findNode, globalCopies, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { clearNodeOverride, createFromCatalog, createNode, duplicateNode, findNode, insertNode, globalCopies, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
@@ -325,6 +325,14 @@ export function PageBuilder({
         return res.root;
       }, null);
       if (newId) select(newId);
+    },
+    [change, select],
+  );
+  const addTab = useCallback(
+    (groupId: string) => {
+      const n = findNode(latest.current.root, groupId)?.children?.length ?? 0;
+      const tab = createNode({ type: "tab", props: { label: `Tab ${n + 1}`, style: { padding: [20, 0, 0, 0] } }, children: [] });
+      if (change((r) => insertNode(r, { parentId: groupId, node: tab }).root, null, groupId)) select(tab.id);
     },
     [change, select],
   );
@@ -933,6 +941,7 @@ export function PageBuilder({
                 onHidden={(d, hidden) => change((r) => setNodeHidden(r, selected.id, d, hidden), null, selected.id)}
                 onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
                 saved={saveFor(selected)}
+                onAddTab={selected.type === "tab_group" ? () => addTab(selected.id) : undefined}
                 blockContent={
                   isBlockType(selected.type) ? (
                     <SectionSettings
