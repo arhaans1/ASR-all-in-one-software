@@ -488,3 +488,30 @@ export const communityCourseAccess = pgTable(
     index("community_course_access_course_idx").on(t.courseId),
   ],
 );
+
+/**
+ * Roles in a community (docs/COMMUNITY.md "Roles and moderation"): `owner`, `admin` or `moderator` of the main community
+ * or one group. Members without a row are plain members, except the team: the account owner's portal contact is owner
+ * and other team contacts with "Moderate the community" are admins without a row (app.community_role). A row overrides
+ * that. Owners, admins and moderators moderate inline in the portal (app.student_mod_*).
+ */
+export const communityRoles = pgTable(
+  "community_roles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    communityId: uuid("community_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    role: text("role").notNull().default("moderator"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("community_roles_key").on(t.communityId, t.contactId),
+    foreignKey({ name: "community_roles_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_roles_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "community_roles_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    check("community_roles_role_check", sql`${t.role} in ('owner', 'admin', 'moderator')`),
+    index("community_roles_contact_idx").on(t.contactId),
+  ],
+);

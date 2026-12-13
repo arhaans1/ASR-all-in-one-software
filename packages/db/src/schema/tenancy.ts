@@ -12,6 +12,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { authUsers } from "drizzle-orm/supabase";
@@ -53,8 +54,16 @@ export const agencies = pgTable("agencies", {
   /** Archived by a platform admin (app.archive_agency): hidden and nobody can sign in; restorable for 30 days, then purged. */
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   deletedBy: uuid("deleted_by"),
+  /**
+   * The platform's own agency (ASR Media Pro): its sign-in emails always use the platform's look and address, even with
+   * an app domain. Set only by platform admins (app.set_platform_agency); at most one.
+   */
+  isPlatform: boolean("is_platform").notNull().default(false),
   ...timestamps,
-}, (t) => [check("agencies_client_grace_days_check", sql`${t.clientGraceDays} between 0 and 60`)]);
+}, (t) => [
+  check("agencies_client_grace_days_check", sql`${t.clientGraceDays} between 0 and 60`),
+  uniqueIndex("agencies_one_platform").on(t.isPlatform).where(sql`${t.isPlatform}`),
+]);
 
 export type AgencyBranding = {
   logoUrl?: string;

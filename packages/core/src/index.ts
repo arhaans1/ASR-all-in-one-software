@@ -146,6 +146,7 @@ export * from "./community-events";
 export * from "./community-scheduled";
 export * from "./community-approval";
 export * from "./community-join";
+export * from "./community-roles";
 export * from "./member-chat";
 export * from "./community-images";
 export * from "./thumbnails";

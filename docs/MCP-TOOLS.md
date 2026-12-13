@@ -379,12 +379,13 @@ Agency owners (`agency_id`; changes need the White-label branding and domains pe
 
 | Tool | What it does |
 | --- | --- |
-| `get_agency_email_settings` | The agency's sending domains (status, DNS records, `usedByClientAccounts`) and `signInEmails`: `on` (the Send Email Hook is switched on), `branded`, `brand`, `from`, `sendingDomain`. |
+| `get_agency_email_settings` | The agency's sending domains (status, DNS records, `usedByClientAccounts`) and `signInEmails`: `on` (the Send Email Hook is switched on), `whiteLabel` (active app domain, not the platform's agency), `platformAgency`, `appDomain`, `appDomainStatus`, `branded` (white label + verified default domain + SES ready), `look`, `from`, `linkHost`, `sendingDomain`, `note` (why). |
 | `add_agency_email_domain` | `domain` (a subdomain like mail.youragency.com). Returns the DNS records. Idempotent (`created: false`). |
 | `verify_agency_email_domain` | `domain_id` or `domain`: asks Amazon SES now; returns the domain, `problem` and `signInEmails`. |
 | `set_agency_default_email_domain` | `domain_id` or `domain` (verified): client accounts without their own domain and sign-in emails use it (`noreply@`). Neither, or `domain_id: null`: back to the platform's. |
 | `remove_agency_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES. |
 | `send_test_sign_in_email` | `kind` magiclink / recovery / invite / email (code), optional `to` (default: your own email). A marked sample whose link and code don't work, sent the way real ones are; returns `via` (ses / resend) and `from`. The smoke test for branded sign-in emails. Only when the user asks. |
+| `set_platform_agency` | Super admins only: `agency_id`, `on` (default true). Marks the platform's own agency (ASR Media Pro): its sign-in emails always look like ASR Media Pro's, even with its own app domain. Marking one unmarks any other. `list_all_agencies` shows `platformAgency`. |
 
 ## Brand kit
 
@@ -794,6 +795,8 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `level`, `paid`) and `level`. |
 | `set_group_course` | Sets how a group gives a course (`mode` `included`, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |
 | `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
+| `list_community_roles` | Who was made a moderator or admin of a community or group by hand (the account owner and team members who moderate have their role without a row). |
+| `set_community_role` | Makes contacts moderators (or admins) of the main community or one group, or takes the role away (`role: null`); they moderate in the member portal. |
 | `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
 | `delete_community_channel` | Deletes a channel with every post in it (admins); a community keeps at least one channel. |
 

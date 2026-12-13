@@ -1,4 +1,4 @@
-import { communityPost, studentPolls } from "@asr/core";
+import { communityPost, studentCommunityRoles, studentPolls } from "@asr/core";
 import { ArrowLeft, Heart } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,6 +8,8 @@ import { PortalShell } from "../../../../_ui/shell";
 import { ConfirmSubmit } from "../../../../_ui/confirm-submit";
 import { PortalPoll } from "../../../../_ui/poll";
 import { PersonAvatar } from "../../../../_ui/level";
+import { ModDeleteComment, ModPostMenu } from "../../../../_ui/moderation";
+import { authorRole, canRemove, RoleBadge } from "../../../../_ui/role-badge";
 import { deleteOwnAction, likeAction, memberCommentAction } from "../../../../actions";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
@@ -22,11 +24,10 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
   const { contactId, home, space, color } = await requirePortal(subAccountId);
   const post = await portalTx((tx) => communityPost(tx, subAccountId, contactId, postId));
   if (!post || post.community_id !== communityId) notFound();
-  const poll = (await portalTx((tx) => studentPolls(tx, subAccountId, contactId, [post.id]))).get(post.id);
+  const [poll, roles] = await portalTx(async (tx) => [(await studentPolls(tx, subAccountId, contactId, [post.id])).get(post.id), await studentCommunityRoles(tx, subAccountId, contactId, communityId)] as const);
   const general = space.general?.id === communityId;
   const back = general ? `/learn/${subAccountId}` : `/learn/${subAccountId}/groups/${communityId}`;
-  const badge = (team: boolean) =>
-    team ? <span className="rounded-full px-1.5 py-px text-[10px] font-bold tracking-wide text-white uppercase" style={{ backgroundColor: color }}>Team</span> : null;
+  const badge = (author: { team: boolean; contact_id?: string }) => <RoleBadge role={authorRole(author, roles.roles)} color={color} />;
   const me = (home.student.first_name ?? home.student.email ?? "You").trim() || "You";
   return (
     <PortalShell sub={subAccountId} tab={general ? "community" : "groups"} home={home}>
@@ -34,11 +35,12 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
         <Link href={back} className="inline-flex items-center gap-1.5 text-sm text-black/55 hover:text-black"><ArrowLeft className="size-4" /> Back to {general ? "the community" : (space.groups.find((g) => g.id === communityId)?.name ?? "the group")}</Link>
         <article className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5 sm:p-6">
           <div className="flex items-center gap-3">
-            <PersonAvatar name={post.author.name} team={post.author.team} brand={color} />
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-sm"><span className="truncate font-semibold">{post.author.name}</span>{badge(post.author.team)}</p>
-              <p className="text-xs text-black/45">{TIME.format(new Date(post.created_at))}</p>
+            <PersonAvatar name={post.author.name} team={authorRole(post.author, roles.roles) === "team"} brand={color} />
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 text-sm"><span className="truncate font-semibold">{post.author.name}</span>{badge(post.author)}</p>
+              <p className="text-xs text-black/45">{TIME.format(new Date(post.created_at))}{post.pinned ? " · Pinned" : ""}</p>
             </div>
+            {roles.me ? <ModPostMenu sub={subAccountId} postId={post.id} pinned={post.pinned} poll={poll ? { closed: poll.closed } : null} canDelete={canRemove(roles.me, post.author, roles.roles)} after={back} /> : null}
           </div>
           {post.title ? <h1 className="mt-4 text-xl leading-snug font-bold">{post.title}</h1> : null}
           <p className={`${post.title ? "mt-2" : "mt-4"} text-[15px] leading-relaxed whitespace-pre-wrap text-black/80`}>{post.body}</p>
@@ -66,15 +68,16 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
             <ul className="mt-4 space-y-4">
               {post.comments.map((c) => (
                 <li key={c.id} className="flex gap-3">
-                  <PersonAvatar name={c.author.name} team={c.author.team} brand={color} size="sm" />
+                  <PersonAvatar name={c.author.name} team={authorRole(c.author, roles.roles) === "team"} brand={color} size="sm" />
                   <div className="min-w-0 flex-1">
                     <div className="rounded-2xl rounded-tl-sm bg-black/[0.035] px-3.5 py-2.5">
-                      <p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author.team)}</p>
+                      <p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>
                       <p className="mt-0.5 text-[15px] whitespace-pre-wrap">{c.body}</p>
                     </div>
                     <p className="mt-1 flex items-center gap-3 px-1 text-xs text-black/45">
                       <span>{TIME.format(new Date(c.created_at))}</span>
                       {c.mine ? <form action={deleteOwnAction.bind(null, subAccountId, communityId, "comment", c.id, post.id)}><ConfirmSubmit message="Delete your comment?" className="text-red-600 hover:underline">Delete</ConfirmSubmit></form> : null}
+                      {!c.mine && canRemove(roles.me, c.author, roles.roles) ? <ModDeleteComment sub={subAccountId} commentId={c.id} /> : null}
                     </p>
                   </div>
                 </li>

@@ -40,6 +40,8 @@ import {
   setPostPinned,
   portalOrigin,
   UserFacingError,
+  listCommunityRoles,
+  setCommunityRole,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
@@ -499,6 +501,29 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
         if (!c || c.kind !== "group") throw new UserFacingError("No group with that id in this client account (list_communities shows them).");
         await setGroupCourse(tx, a.scope, { communityId: community_id, courseId: course_id, mode, level: level ?? null });
         return { courses: (await listGroupCourses(tx, community_id)).map((g) => ({ courseId: g.courseId, title: g.courseTitle, mode: g.mode, level: g.level })) };
+      });
+    },
+  );
+
+  tool(
+    "list_community_roles",
+    "Who moderates a community or group (docs/COMMUNITY.md \"Roles and moderation\"): people made a moderator or admin there by hand. Without a role set, the account owner is owner and team members who can moderate the community are admins of every community and group. Owners, admins and moderators moderate in the member portal.",
+    { ...subArg, community_id: z.uuid() },
+    async ({ sub_account_id, community_id }) => {
+      const a = await account(sub_account_id);
+      return ctx.as(async (tx) => ({ roles: await listCommunityRoles(tx, a.scope.subAccountId, community_id) }));
+    },
+  );
+
+  tool(
+    "set_community_role",
+    "Make contacts moderators (or admins) of the main community or one group, or take the role away with role null (admins and people who can moderate the community). Moderators pin and delete members' posts, remove comments, approve waiting posts and join requests and close polls, in the member portal. Only works while they're members there.",
+    { ...subArg, community_id: z.uuid(), contact_ids: z.array(z.uuid()).min(1).max(500), role: z.enum(["moderator", "admin"]).nullable() },
+    async ({ sub_account_id, community_id, contact_ids, role }) => {
+      const a = await account(sub_account_id);
+      return ctx.as(async (tx) => {
+        const changed = await setCommunityRole(tx, a.scope, community_id, contact_ids, role);
+        return { changed, roles: await listCommunityRoles(tx, a.scope.subAccountId, community_id) };
       });
     },
   );
