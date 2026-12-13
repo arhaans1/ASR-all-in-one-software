@@ -160,3 +160,23 @@ export async function vimeoThumbnail(raw: string, fetchFn: typeof fetch = fetch)
     return null;
   }
 }
+
+/**
+ * A live webinar's "YouTube live link": the host's own stream, pasted from YouTube Studio (no YouTube sign-in or
+ * permission: the app never asks Google for YouTube access). Watch, /live/ and youtu.be links (and embed / shorts);
+ * the watch page plays it in the wrapped player. Never a channel page.
+ */
+export const YOUTUBE_LIVE_LINK_HELP = "Paste the YouTube link of the stream itself: youtube.com/watch?v=…, youtube.com/live/… or youtu.be/…";
+
+/** Why a link can't be a live webinar's YouTube live link, or null when it can (empty is fine: not set yet). */
+export function youtubeLiveLinkError(raw: string | null | undefined): string | null {
+  const v = (raw ?? "").trim();
+  if (!v) return null;
+  if (youtubeId(v)) return null;
+  if (/^https?:\/\/(www\.|m\.)?youtube\.com\/(@|channel\/|c\/|user\/)/i.test(v))
+    return "That's your channel's page, not the stream. In YouTube Studio open the stream, click Share and copy its link (youtube.com/live/… or youtu.be/…).";
+  return `That isn't a YouTube live link. ${YOUTUBE_LIVE_LINK_HELP}.`;
+}
+
+/** The short watch link for a YouTube video id (what the MCP tools hand back). */
+export const youtubeWatchUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`;

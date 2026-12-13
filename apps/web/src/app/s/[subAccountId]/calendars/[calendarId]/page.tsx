@@ -55,7 +55,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
   const meetNote = !oauthApp("google") && !googleViaComposio()
     ? "Google sign-in isn't switched on yet (ASR needs to add its Google OAuth app), so no links can be made yet."
     : missing.length
-      ? `No link until ${missing.map(nameOf).join(", ")} connect${missing.length === 1 ? "s" : ""} Google under Account → Your calendar (or connect this calendar to Google below).`
+      ? `No link until ${missing.map(nameOf).join(", ")} connect${missing.length === 1 ? "s" : ""} Google under My profile → Calendar (or connect this calendar to Google below).`
       : null;
   const zoomMissing = hostIds.filter((id) => !zoomHosts.includes(id));
   const zoomNote = !zoomConfigured()
@@ -63,7 +63,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     : !hostIds.length
       ? "Choose a host (or round-robin team) first; meetings are made in the host's own Zoom account."
       : zoomMissing.length
-        ? `No Zoom link until ${zoomMissing.map(nameOf).join(", ")} connect${zoomMissing.length === 1 ? "s" : ""} Zoom under Account → Your calendar.`
+        ? `No Zoom link until ${zoomMissing.map(nameOf).join(", ")} connect${zoomMissing.length === 1 ? "s" : ""} Zoom under My profile → Calendar.`
         : null;
   // Each card remounts only when its OWN saved data changes, so saving one card never discards unsaved edits in another.
   const settingsInitial = {
