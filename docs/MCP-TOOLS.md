@@ -803,6 +803,20 @@ the tool says so instead of reporting success. Ask the user before deleting.
 | `delete_project` | Deletes a project with its board, updates and notes. |
 | `delete_team_note` | Deletes one of the client account's team notes. |
 
+## Imports and the team's bookings
+
+Like **Contacts → Import** and **Opportunities → Import**: the AI app maps the spreadsheet's columns and sends up to
+500 rows per call (one batch of the import wizard); call again with the next rows. Bad rows come back by line
+(`first_line` is the sheet line of the first row, default 2) and the rest still import. Ask the user before importing.
+
+| Tool | What it does |
+|---|---|
+| `import_contacts` | `rows` of `first_name`, `last_name`, `full_name`, `email`, `phone`, `company_name`, `source`, `tags` (comma-separated), `custom` (by key). `on_duplicate` `skip` / `update` (fills in empty values and adds tags), `add_tags` on every row. Contacts in the plan. |
+| `import_opportunities` | `pipeline_id`, `rows` of `title`, `stage` (by name; empty = first), `status`, `value`, `currency`, `lost_reason`, contact fields and deal `custom`. Contacts found by email then phone; `create_contacts` (needs Import contacts) adds missing ones. `on_duplicate` for a contact's deal of the same name. |
+| `fix_contact_phones` | Admins. `apply: false` (default) previews how many phones without a country code become +91…; `apply: true` changes them. |
+| `book_appointment_for_contact` | Needs Book and move appointments. `calendar_id`, `contact_id`, `starts_at` (ISO with offset), `host_user_id` (round robin), `notes`, `send_confirmation`. Not held to booking hours, notice or a paused calendar, no payment; a clash is refused. Added to the connected Google / Outlook calendar (`calendar_sync`). |
+| `disconnect_calendar_sync` | `calendar_id`: removes the calendar's own Google / Outlook connection. |
+
 ## Contact extras
 
 | Tool | What it does |
