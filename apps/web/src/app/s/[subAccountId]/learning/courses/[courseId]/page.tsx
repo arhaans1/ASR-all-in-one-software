@@ -459,10 +459,13 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                   <input type="checkbox" name="lessonsInOrder" defaultChecked={course.lessonsInOrder} className="mt-0.5 size-4" />
                   <span>Lessons in order<span className="block text-xs text-muted">Each lesson opens once the one before it is complete (with a required quiz or assignment, once that is passed or approved).</span></span>
                 </label>
-                <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" name="unlockEmails" defaultChecked={course.unlockEmails} className="mt-0.5 size-4" />
-                  <span>Email members when a module opens<span className="block text-xs text-muted">For modules on a drip schedule. Members also see it under the bell, and can turn the email off in My account.</span></span>
-                </label>
+                <div>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" name="unlockEmails" defaultChecked={course.unlockEmails} className="mt-0.5 size-4" aria-describedby="unlock-emails-hint" />
+                    <span>Tell members when a module opens</span>
+                  </label>
+                  <p id="unlock-emails-hint" className="ml-6 text-xs text-muted">For modules on a drip schedule: members get an email and see it under the bell. They can turn the email off in My account.</p>
+                </div>
                 <div>
                   <Label htmlFor="videoCompletion">Lessons with a video</Label>
                   <Select id="videoCompletion" name="videoCompletion" defaultValue={course.videoCompletion}>
