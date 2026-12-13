@@ -1,5 +1,6 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 /*
  * Clients' own domains without the proxy (docs/FUNNELS.md "Speed (edge cache)"). Kept in this file because next.config
@@ -193,9 +194,28 @@ const nextConfig: NextConfig = {
   },
 };
 
+/**
+ * The public keys that sign Supabase access tokens, fetched once at build time and built in as SUPABASE_JWKS_BUILT, so
+ * a fresh server instance verifies its first request without waiting for Supabase (lib/supabase/jwks.ts). Skipped
+ * (and harmless) when Supabase can't be reached from the build, or isn't a hosted project.
+ */
+async function buildTimeSigningKeys(): Promise<string | null> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url?.startsWith("https://") || !key) return null;
+  try {
+    const res = await fetch(`${url}/auth/v1/.well-known/jwks.json`, { headers: { apikey: key }, signal: AbortSignal.timeout(3_000) });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { keys?: unknown };
+    return Array.isArray(body.keys) && body.keys.length ? JSON.stringify({ keys: body.keys }) : null;
+  } catch {
+    return null;
+  }
+}
+
 // Sentry: uploads source maps (readable production stack traces) when SENTRY_AUTH_TOKEN is set at
 // build time, then removes them from the deployment. Without the token the build works as before.
-export default withSentryConfig(nextConfig, {
+const sentryConfig = withSentryConfig(nextConfig, {
   org: process.env.SENTRY_ORG,
   project: process.env.SENTRY_PROJECT,
   authToken: process.env.SENTRY_AUTH_TOKEN,
@@ -205,3 +225,9 @@ export default withSentryConfig(nextConfig, {
   // No tunnel: the browser sends straight to Sentry (a tunnel would route every event through our functions).
   tunnelRoute: false,
 });
+
+export default async function config(phase: string): Promise<NextConfig> {
+  if (phase !== PHASE_PRODUCTION_BUILD) return sentryConfig;
+  const keys = await buildTimeSigningKeys();
+  return keys ? { ...sentryConfig, env: { ...sentryConfig.env, SUPABASE_JWKS_BUILT: keys } } : sentryConfig;
+}
