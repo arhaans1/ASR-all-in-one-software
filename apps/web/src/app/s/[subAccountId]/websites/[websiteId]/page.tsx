@@ -1,4 +1,4 @@
-import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listPages, oneByOne, unassignedPages, websiteStats } from "@asr/core";
+import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listPages, listWebsites, oneByOne, unassignedPages, websiteStats } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -187,10 +187,11 @@ async function DomainSiteSettings({ subAccountId, domainId, hostname }: { subAcc
 }
 
 async function PagesTab({ subAccountId, websiteId, pages, folders, nav, edit }: { subAccountId: string; websiteId: string; pages: SitePage[]; folders: { id: string; name: string; count: number }[]; nav: { items: { id: string; label: string; pageId?: string | null }[] }; edit: boolean }) {
-  const [others, canCode] = await asUser((tx) =>
+  const [others, canCode, sites] = await asUser((tx) =>
     oneByOne(
       () => (edit ? unassignedPages(tx, subAccountId) : Promise.resolve([])),
       () => (edit ? canEditCustomCode(tx, subAccountId) : Promise.resolve(false)),
+      () => (edit ? listWebsites(tx, subAccountId) : Promise.resolve([])),
     ),
   );
   return (
@@ -201,6 +202,7 @@ async function PagesTab({ subAccountId, websiteId, pages, folders, nav, edit }: 
       folders={folders}
       menuParents={nav.items.map((i) => ({ id: i.id, label: i.label }))}
       otherPages={others}
+      otherSites={sites.filter((s) => s.id !== websiteId).map((s) => ({ id: s.id, name: s.name }))}
       edit={edit}
       canCode={canCode}
     />

@@ -207,6 +207,23 @@ describe("copy website to another client account", () => {
   });
 });
 
+describe("move pages between websites", () => {
+  it("takes moved pages out of the old website's menu and home page", async () => {
+    const x = await page("mv-x");
+    const y = await page("mv-y");
+    const from = await as((tx) => createWebsite(tx, scope(), { name: "Mv from" }));
+    const to = await as((tx) => createWebsite(tx, scope(), { name: "Mv to" }));
+    await as((tx) => addPagesToWebsite(tx, sub, from, [x, y], { inMenu: true }));
+    expect((await as((tx) => getWebsite(tx, sub, from)))!.homePageId).toBe(x);
+    await as((tx) => addPagesToWebsite(tx, sub, to, [x]));
+    const f = (await as((tx) => getWebsite(tx, sub, from)))!;
+    expect(f.pages.map((p) => p.id)).toEqual([y]);
+    expect(f.nav.items.map((i) => i.pageId)).toEqual([y]);
+    expect(f.homePageId).toBeNull();
+    expect((await as((tx) => getWebsite(tx, sub, to)))!.homePageId).toBe(x);
+  });
+});
+
 describe("delete pages", () => {
   it("deletes ticked pages, keeps funnel steps, and takes deleted pages out of their website's menu", async () => {
     const a = await page("del-a");

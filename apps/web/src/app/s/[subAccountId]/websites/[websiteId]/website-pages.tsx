@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, ChevronRight, Copy, CopyPlus, ExternalLink, Eye, FileText, Folder, FolderPlus, Home, Loader2, MoreHorizontal, Pencil, Plus, Rocket, Search, Settings2, SquarePen, Trash2, Unlink } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, CopyPlus, ExternalLink, Eye, FileText, Folder, FolderPlus, Globe, Home, Loader2, MoreHorizontal, Pencil, Plus, Rocket, Search, Settings2, SquarePen, Trash2, Unlink } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -70,6 +70,7 @@ export function WebsitePages({
   folders,
   menuParents,
   otherPages,
+  otherSites = [],
   edit,
   canCode,
 }: {
@@ -79,6 +80,8 @@ export function WebsitePages({
   folders: FolderRow[];
   menuParents: { id: string; label: string }[];
   otherPages: { id: string; title: string; slug: string }[];
+  /** The account's other websites, for Move to website. */
+  otherSites?: { id: string; name: string }[];
   edit: boolean;
   canCode: boolean;
 }) {
@@ -259,6 +262,25 @@ export function WebsitePages({
                 </DropdownItem>
               ))}
             </DropdownMenu>
+            {otherSites.length ? (
+              <DropdownMenu
+                trigger={
+                  <Button size="sm" variant="secondary" disabled={busy}>
+                    <Globe /> Move to website
+                  </Button>
+                }
+              >
+                <DropdownLabel>Move to website</DropdownLabel>
+                {otherSites.map((site) => (
+                  <DropdownItem
+                    key={site.id}
+                    onSelect={() => run(() => addExistingPagesAction(subAccountId, site.id, ticked.map((p) => p.id), { inMenu: false }), (n: number) => `${pl(n)} moved to ${site.name}. Add them to its menu there.`, () => setPicked(new Set()))}
+                  >
+                    {site.name}
+                  </DropdownItem>
+                ))}
+              </DropdownMenu>
+            ) : null}
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => bulk({ kind: "remove" }, (n) => `${pl(n)} taken out of the website. The pages are kept.`)}>
               <Unlink /> Remove from website
             </Button>

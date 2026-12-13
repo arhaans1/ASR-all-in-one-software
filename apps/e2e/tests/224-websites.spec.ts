@@ -172,6 +172,17 @@ test("All pages: tick pages to add them to a website or publish them; duplicate 
   const [kept] = await db<{ website_id: string | null }[]>`select website_id from pages where sub_account_id = ${subAccountId} and slug = 'lonely-copy'`;
   expect(kept!.website_id).toBeNull();
 
+  // Move the other page to the first website.
+  await pagesTable.getByRole("checkbox", { name: "Select Welcome (copy)" }).check();
+  await page.locator("[data-site-bulk-bar]").getByRole("button", { name: "Move to website" }).click();
+  await page.getByRole("menuitem", { name: "Studio", exact: true }).click();
+  await expect(page.getByText("1 page moved to Studio. Add them to its menu there.")).toBeVisible();
+  await expect(pagesTable).toBeHidden();
+  const [movedCopy] = await db<{ website_id: string | null }[]>`select website_id from pages where sub_account_id = ${subAccountId} and slug = 'welcome-copy'`;
+  expect(movedCopy!.website_id).toBe(websiteId);
+  const [copySite] = await db<{ home_page_id: string | null }[]>`select home_page_id from websites where id = ${copyId}`;
+  expect(copySite!.home_page_id).toBeNull();
+
   // All pages: tick the page taken out and delete it for good.
   await page.goto(`/s/${subAccountId}/pages`);
   await page.locator('tr[data-page-row="Lonely page (copy)"]').getByRole("checkbox", { name: "Select Lonely page (copy)" }).check();
