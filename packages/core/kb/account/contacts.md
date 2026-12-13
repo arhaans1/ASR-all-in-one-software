@@ -206,6 +206,8 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 
 - `search_contacts`: find contacts by name, email or phone, by tag, or by field conditions.
 - `get_contact`: a contact's details, notes and deals.
+- `import_contacts`: import rows from a spreadsheet (up to 500 per call), skipping or updating contacts with the same email.
+- `fix_contact_phones`: preview or fix phone numbers saved without a country code (admins).
 - `create_contact`, `update_contact`, `delete_contact`: add, change or delete a contact.
 - `tag_contacts`, `list_tags`: add or remove tags; list tags with counts.
 - `create_tag`, `update_tag`, `delete_tag`, `get_tag_uses`: add a tag before anyone has it, rename it everywhere, delete it, and see what uses it.
