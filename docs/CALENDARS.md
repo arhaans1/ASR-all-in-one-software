@@ -251,7 +251,7 @@ Each menu has a link to copy (with a QR code) and **Open**.
   settings) create, change and delete them.
 - **Database:** `booking_menus` (`calendar_ids uuid[]` in the order shown, at most 20; `status` active / inactive),
   tenant columns with the composite key to `sub_accounts`, RLS (`has_module(…, 'calendars')` to read;
-  `can_manage_sub_account` and Calendars to write), `audit` and `set_updated_at` triggers (migrations 1004 / 1005).
+  `can_manage_sub_account` and Calendars to write), `audit` and `set_updated_at` triggers (migrations 1005 / 1006).
   Visitors read it only through `app.get_public_booking_menu(menu_id)` (SECURITY DEFINER, granted to `anon`): an active
   menu of a live account, with its active calendars that belong to the same account, in order, and nothing else about
   them. Prices come from the same server-side `bookingPrice` as the booking page. Code:
