@@ -24,6 +24,7 @@ import {
   listPosts,
   postImageUrl,
   updateCourse,
+  updatePost,
 } from "../src";
 
 let t: TestDb;
@@ -153,5 +154,36 @@ describe("images on member posts", () => {
     expect(await as((tx) => getPost(tx, subAccountId, b))).toBeNull();
     expect(await as((tx) => deletePost(tx, subAccountId, a))).toBeNull(); // no image left
     expect(await as((tx) => getPost(tx, subAccountId, a))).toBeNull();
+  });
+});
+
+describe("editing a post", () => {
+  it("moderators, admins and the team member who wrote it edit text, image and channel; other staff can't", async () => {
+    const channelId = (await server((tx) => communityFeed(tx, subAccountId, priya, generalId, null)))!.channels.find((c) => !c.team_only)!.id;
+    const editor = await t.createUser("editor@example.com");
+    const other = await t.createUser("other@example.com");
+    await t.admin.insert(subAccountMembers).values([
+      { agencyId, subAccountId, userId: editor, role: "user", modules: ["community"] },
+      { agencyId, subAccountId, userId: other, role: "user", modules: ["community"] },
+    ]);
+    // Staff can moderate by default; both of these can't, so only writing the post lets them edit it.
+    for (const userId of [editor, other]) {
+      const [m] = await t.admin.select().from(memberships).where(and(eq(memberships.userId, userId), eq(memberships.subAccountId, subAccountId)));
+      await as((tx) => setMembershipOverride(tx, m!.id, "community.moderate", "deny"));
+    }
+    const asUser = <T>(id: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: id }, fn);
+    const mine = await asUser(editor, (tx) => createTeamPost(tx, { agencyId, subAccountId, userId: editor }, generalId, { channelId, title: "Draft", body: "First words", imageUrl: IMAGE }));
+
+    // Only what's passed changes; the writer can edit their own post.
+    expect(await asUser(editor, (tx) => updatePost(tx, subAccountId, mine, { body: "Better words" }))).toBeNull();
+    expect(await as((tx) => getPost(tx, subAccountId, mine))).toMatchObject({ title: "Draft", body: "Better words", imageUrl: IMAGE });
+    // Other staff without Moderate can't.
+    await expect(asUser(other, (tx) => updatePost(tx, subAccountId, mine, { body: "Hijacked" }))).rejects.toThrow("Only moderators, account admins or the post's writer");
+    // The admin replaces the image (the old address comes back for removal), clears the title, and the channel must be in this community.
+    expect(await as((tx) => updatePost(tx, subAccountId, mine, { title: "", imageUrl: "" }))).toBe(IMAGE);
+    expect(await as((tx) => getPost(tx, subAccountId, mine))).toMatchObject({ title: null, body: "Better words", imageUrl: null });
+    await expect(as((tx) => updatePost(tx, subAccountId, mine, { channelId: "00000000-0000-4000-8000-000000000000" }))).rejects.toThrow("isn't in this post's community");
+    await expect(as((tx) => updatePost(tx, subAccountId, mine, { imageUrl: "http://plain.example/x.png" }))).rejects.toThrow("https://");
+    await expect(as((tx) => updatePost(tx, subAccountId, mine, { body: "  " }))).rejects.toThrow();
   });
 });

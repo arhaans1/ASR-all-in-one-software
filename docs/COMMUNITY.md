@@ -219,6 +219,10 @@ contact)` returns the role (`team` for a team contact without moderation, null f
   `app.student_mod_close_poll`, `app.student_mod_queue`, `app.student_mod_decide_post` (as
   `app.community_approve_post`) and `app.student_mod_decide_join` (as `app.community_approve_join`).
 
+Editing a post (`updatePost`; MCP `update_community_post`): its title, text, image or channel (same community), only
+what's passed. The posts update policy allows it for account admins, staff with "Moderate the community" and the team
+member who wrote it. A member's uploaded image that the edit replaces is removed from storage, as when a post is deleted.
+
 ## Polls
 
 A team post can carry a poll (GHL Communities' polls): open **Add a poll** under the post box and type 2 to 6 answers,

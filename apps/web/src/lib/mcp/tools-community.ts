@@ -13,6 +13,8 @@ import {
   approveJoinRequest,
   approvePendingPost,
   createTeamPost,
+  removeCommunityImage,
+  updatePost,
   declineJoinRequest,
   declinePendingPost,
   deleteChannel,
@@ -136,6 +138,39 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
         const id = await createTeamPost(tx, a.scope, community_id, input);
         return { id, url: adminUrl(sub, community_id) };
       });
+    },
+  );
+
+  tool(
+    "update_community_post",
+    "Edit a community post (moderators, account admins, or the team member who wrote it): title, text (body), image (image_url: https, e.g. from upload_media or pick_library_media; \"\" removes it) or channel (id or name, in the same community). Only what's passed changes. Members aren't notified of the edit.",
+    {
+      ...subArg,
+      post_id: z.uuid(),
+      title: z.string().max(200).optional().describe("\"\" removes the title"),
+      body: z.string().min(1).max(10_000).optional(),
+      image_url: z.string().max(1000).optional(),
+      channel: z.string().min(1).max(80).optional().describe("Move it to this channel (id or name)"),
+    },
+    async ({ sub_account_id, post_id, title, body, image_url, channel }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const replaced = await ctx.as(async (tx) => {
+        const post = await getPost(tx, sub, post_id);
+        if (!post) throw new UserFacingError("No post with that id (list_community_posts shows them).");
+        let channelId: string | undefined;
+        if (channel) {
+          const c = await community(tx, sub, post.communityId);
+          const ch = c.channels.find((x) => x.id === channel) ?? c.channels.find((x) => x.name.toLowerCase() === channel.trim().toLowerCase());
+          if (!ch) throw new UserFacingError(`No channel "${channel}" in this community. Channels: ${c.channels.map((x) => x.name).join(", ")}.`);
+          channelId = ch.id;
+        }
+        return updatePost(tx, sub, post_id, { title, body, imageUrl: image_url, channelId });
+      });
+      // A member's uploaded image that the edit replaced is removed from storage (as delete_community_post does).
+      await removeCommunityImage(replaced, sub);
+      const post = await ctx.as((tx) => getPost(tx, sub, post_id));
+      return { post: post && { id: post.id, communityId: post.communityId, channelId: post.channelId, title: post.title, body: post.body, imageUrl: post.imageUrl, pinned: post.pinned }, url: post ? adminUrl(sub, post.communityId) : null };
     },
   );
 

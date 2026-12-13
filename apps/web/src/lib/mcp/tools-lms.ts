@@ -33,6 +33,7 @@ import {
   updateCourse,
   updateLesson,
   updateModule,
+  libraryMediaUrl,
   portalOrigin,
   UserFacingError,
 } from "@asr/core";
@@ -533,6 +534,111 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       const { a, sub } = await editableCourse(sub_account_id, course_id);
       const id = await ctx.as((tx) => importLesson(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, course_id, module_id, lesson_id));
       return { lessonId: id };
+    },
+  );
+
+  // One module or lesson at a time, by id (create_course / update_course match by title and can't rename).
+  const moduleFields = {
+    drip_days: moduleShape.shape.drip_days,
+    drip_on: moduleShape.shape.drip_on,
+    thumbnail_url: moduleShape.shape.thumbnail_url,
+    thumbnail_library_file_id: z.uuid().optional().describe("An image in the Library (pick_library_media kind image) to use as the module image, instead of thumbnail_url"),
+  };
+  const { title: _lessonTitle, ...lessonRest } = lessonShape.shape;
+  const lessonFields = {
+    ...lessonRest,
+    video_library_file_id: z.uuid().optional().describe("A video in the Library (pick_library_media kind video) to use as the lesson video, instead of video_url"),
+    thumbnail_library_file_id: z.uuid().optional().describe("An image in the Library (pick_library_media kind image) to use as the lesson thumbnail, instead of thumbnail_url"),
+  };
+  type ModuleFields = { drip_days?: number; drip_on?: string | null; thumbnail_url?: string; thumbnail_library_file_id?: string };
+  type LessonFields = Omit<Lesson, "title"> & { video_library_file_id?: string; thumbnail_library_file_id?: string };
+
+  /** Library file ids become the file's public address, read as the person (RLS). */
+  async function fromLibrary<T extends { video_url?: string; thumbnail_url?: string; video_library_file_id?: string; thumbnail_library_file_id?: string }>(sub: string, f: T): Promise<T> {
+    if (f.video_library_file_id && f.video_url !== undefined) throw new UserFacingError("Pass video_url or video_library_file_id, not both.");
+    if (f.thumbnail_library_file_id && f.thumbnail_url !== undefined) throw new UserFacingError("Pass thumbnail_url or thumbnail_library_file_id, not both.");
+    const out = { ...f };
+    if (f.video_library_file_id) out.video_url = await ctx.as((tx) => libraryMediaUrl(tx, sub, f.video_library_file_id!, "video"));
+    if (f.thumbnail_library_file_id) out.thumbnail_url = await ctx.as((tx) => libraryMediaUrl(tx, sub, f.thumbnail_library_file_id!, "image"));
+    return out;
+  }
+
+  async function saveModule(sub: string, stored: { id: string; title: string; dripDays: number }, title: string, f: ModuleFields) {
+    const m = await fromLibrary(sub, f);
+    if (title === stored.title && m.drip_days === undefined && m.drip_on === undefined && m.thumbnail_url === undefined) return;
+    await ctx.as((tx) =>
+      updateModule(tx, sub, stored.id, {
+        title,
+        dripDays: m.drip_days ?? stored.dripDays,
+        ...(m.drip_on === undefined ? {} : { dripOn: m.drip_on }),
+        ...(m.thumbnail_url === undefined ? {} : { thumbnailUrl: m.thumbnail_url }),
+      }),
+    );
+  }
+
+  const lessonOut = async (sub: string, courseId: string, lessonId: string) => {
+    const c = await ctx.as((tx) => getCourse(tx, sub, courseId));
+    for (const m of c?.modules ?? []) {
+      const l = m.lessons.find((x) => x.id === lessonId);
+      if (l) return { moduleId: m.id, id: l.id, title: l.title, videoUrl: l.videoUrl, thumbnailUrl: l.thumbnailUrl, hasQuiz: !!l.quiz, hasAssignment: !!l.assignment, freePreview: l.freePreview, adminUrl: `${ctx.origin}/s/${sub}/learning/courses/${courseId}` };
+    }
+    throw new UserFacingError("The lesson wasn't saved.");
+  };
+
+  tool(
+    "create_module",
+    "Add one module at the end of a course: title, drip (drip_days after enrolling, or a drip_on date) and an optional module image (thumbnail_url, or thumbnail_library_file_id from the Library). Returns the module's id; add lessons with create_lesson. update_course can also add several modules and lessons at once.",
+    { ...subArg, course_id: z.uuid(), title: z.string().trim().min(1).max(200), ...moduleFields },
+    async ({ sub_account_id, course_id, title, ...f }) => {
+      const { a, sub } = await editableCourse(sub_account_id, course_id);
+      const id = await ctx.as((tx) => addModule(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, course_id, title));
+      await saveModule(sub, { id, title, dripDays: 0 }, title, f);
+      const c = await ctx.as((tx) => getCourse(tx, sub, course_id));
+      const m = c?.modules.find((x) => x.id === id);
+      return { moduleId: id, module: m && { id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, thumbnailUrl: m.thumbnailUrl }, outline: c ? outline(c) : [] };
+    },
+  );
+
+  tool(
+    "update_module",
+    "Change one module by id: rename it (title), its drip (drip_days, or drip_on YYYY-MM-DD; null goes back to drip_days) or its module image (thumbnail_url, \"\" removes it, or thumbnail_library_file_id). Only what's passed changes. Reorder with move_course_content; delete with delete_course_content.",
+    { ...subArg, course_id: z.uuid(), module_id: z.uuid(), title: z.string().trim().min(1).max(200).optional(), ...moduleFields },
+    async ({ sub_account_id, course_id, module_id, title, ...f }) => {
+      const { sub, course } = await editableCourse(sub_account_id, course_id);
+      const stored = course.modules.find((m) => m.id === module_id);
+      if (!stored) throw new UserFacingError("No module with that id in this course (get_course shows them).");
+      await saveModule(sub, stored, title ?? stored.title, f);
+      const c = await ctx.as((tx) => getCourse(tx, sub, course_id));
+      const m = c?.modules.find((x) => x.id === module_id);
+      return { module: m && { id: m.id, title: m.title, dripDays: m.dripDays, dripOn: m.dripOn, thumbnailUrl: m.thumbnailUrl } };
+    },
+  );
+
+  tool(
+    "create_lesson",
+    "Add one lesson at the end of a module: title, video (video_url: YouTube, Vimeo, Loom, Wistia, Bunny, Google Drive or a video file; or video_library_file_id for a Library video), text (body), thumbnail (thumbnail_url or thumbnail_library_file_id), downloads, images, quiz, assignment and free preview. Returns the lesson. update_lesson changes it later.",
+    { ...subArg, course_id: z.uuid(), module_id: z.uuid(), title: z.string().trim().min(1).max(200), ...lessonFields },
+    async ({ sub_account_id, course_id, module_id, title, ...f }) => {
+      const { a, sub, course } = await editableCourse(sub_account_id, course_id);
+      if (!course.modules.some((m) => m.id === module_id)) throw new UserFacingError("No module with that id in this course (get_course shows them).");
+      const l = await fromLibrary(sub, f as LessonFields);
+      const id = await ctx.as((tx) => addLesson(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, course_id, module_id, title));
+      await ctx.as((tx) => saveLesson(tx, sub, { id, title, videoUrl: null, body: null, attachments: [] }, { ...l, title }));
+      return { lesson: await lessonOut(sub, course_id, id) };
+    },
+  );
+
+  tool(
+    "update_lesson",
+    "Change one lesson by id: rename it (title), its video (video_url, \"\" removes it, or video_library_file_id), text (body), thumbnail (thumbnail_url, \"\" removes it, or thumbnail_library_file_id), downloads (attachments replaces them), images, quiz or assignment (null removes it) and free preview. Only what's passed changes. Move it with move_course_content; delete it with delete_course_content.",
+    { ...subArg, course_id: z.uuid(), lesson_id: z.uuid(), title: z.string().trim().min(1).max(200).optional(), ...lessonFields },
+    async ({ sub_account_id, course_id, lesson_id, title, ...f }) => {
+      const { sub, course } = await editableCourse(sub_account_id, course_id);
+      const stored = course.modules.flatMap((m) => m.lessons).find((x) => x.id === lesson_id);
+      if (!stored) throw new UserFacingError("No lesson with that id in this course (get_course shows them).");
+      const l = await fromLibrary(sub, f as LessonFields);
+      await ctx.as((tx) => saveLesson(tx, sub, stored, { ...l, title: title ?? stored.title }));
+      return { lesson: await lessonOut(sub, course_id, lesson_id) };
     },
   );
 

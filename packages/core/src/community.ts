@@ -325,6 +325,31 @@ export async function addTeamComment(tx: UserTx, scope: Scope, postId: string, b
   return row!.id;
 }
 
+/**
+ * Edits a post's title, text, image or channel (moderators, account admins, or the team member who wrote it; RLS).
+ * Only what's passed changes; imageUrl "" or null removes the image. Returns the image address it replaced, if any,
+ * so the caller can remove a member-uploaded file (removeCommunityImage).
+ */
+export async function updatePost(tx: UserTx, subAccountId: string, postId: string, input: { title?: string; body?: string; imageUrl?: string | null; channelId?: string }) {
+  const [before] = await tx.select({ communityId: communityPosts.communityId, imageUrl: communityPosts.imageUrl }).from(communityPosts).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId)));
+  if (!before) throw new UserFacingError("No post with that id (list_community_posts shows them).");
+  if (input.channelId) {
+    const [ch] = await tx.select({ id: communityChannels.id }).from(communityChannels).where(and(eq(communityChannels.communityId, before.communityId), eq(communityChannels.id, input.channelId)));
+    if (!ch) throw new UserFacingError("That channel isn't in this post's community.");
+  }
+  const imageUrl = input.imageUrl === undefined ? undefined : postImageUrl(input.imageUrl);
+  const set = {
+    ...(input.title === undefined ? {} : { title: input.title.trim().slice(0, 200) || null }),
+    ...(input.body === undefined ? {} : { body: text(10_000).parse(input.body) }),
+    ...(imageUrl === undefined ? {} : { imageUrl }),
+    ...(input.channelId ? { channelId: input.channelId } : {}),
+  };
+  if (!Object.keys(set).length) return null;
+  const done = await tx.update(communityPosts).set(set).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId))).returning({ id: communityPosts.id });
+  if (!done.length) throw new UserFacingError("Only moderators, account admins or the post's writer can edit it.");
+  return imageUrl !== undefined && before.imageUrl && before.imageUrl !== imageUrl ? before.imageUrl : null;
+}
+
 export async function setPostPinned(tx: UserTx, subAccountId: string, postId: string, pinned: boolean) {
   const rows = await tx.update(communityPosts).set({ pinned }).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId))).returning({ id: communityPosts.id });
   if (!rows.length) throw new UserFacingError("Only admins can pin posts.");

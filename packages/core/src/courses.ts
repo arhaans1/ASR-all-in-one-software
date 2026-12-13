@@ -124,7 +124,12 @@ export async function deleteCourse(tx: UserTx, subAccountId: string, courseId: s
 
 export async function addModule(tx: UserTx, scope: Omit<Scope, "userId">, courseId: string, title: string) {
   const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(courseModules).where(eq(courseModules.courseId, courseId))) as [{ n: number }];
-  await tx.insert(courseModules).values({ ...scope, courseId, title: z.string().trim().min(1, "Name the module").max(200).parse(title), position: n }).catch(denied);
+  const [row] = await tx
+    .insert(courseModules)
+    .values({ ...scope, courseId, title: z.string().trim().min(1, "Name the module").max(200).parse(title), position: n })
+    .returning({ id: courseModules.id })
+    .catch(denied);
+  return row!.id;
 }
 
 export const moduleInput = z.object({

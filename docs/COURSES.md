@@ -221,6 +221,11 @@ The Content tab of a course (`content-editor.tsx`) is a drag and drop builder (d
   offered) copies a lesson from another course in the same account to the end of a module. Progress, comments and
   submissions are never copied.
 - MCP: `set_course_order`, `duplicate_lesson`, `import_lesson` (and `move_course_content` for one step up or down).
+- MCP, one module or lesson at a time by id: `create_module`, `update_module`, `create_lesson`, `update_lesson` (rename,
+  drip, module image, video, text, thumbnail, downloads, quiz, assignment, free preview). `create_course` and
+  `update_course` match modules and lessons by title, so they add or update but can't rename. A Library file id
+  (`video_library_file_id`, `thumbnail_library_file_id`) becomes the file's public address (`libraryMediaUrl`: public
+  images and videos of the account only, read as the person).
 
 ## Lesson thumbnails
 

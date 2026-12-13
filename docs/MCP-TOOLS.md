@@ -151,6 +151,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 |---|---|
 | `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
 | `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
+| `update_community_post` | Edits a post (moderators, account admins, or the team member who wrote it): `title` (`""` removes it), `body`, `image_url` (`""` removes it) or `channel` (id or name, same community). Only what's passed changes; a member's uploaded image that's replaced is removed from storage. Members aren't notified. |
 | `delete_scheduled_community_post` | Deletes a scheduled post before it goes out. |
 | `pin_community_post` | Pins or unpins a post. |
 | `list_community_events` | Upcoming (default) or past events. |
@@ -724,6 +725,10 @@ on for the person; `reputation.send` to send, `reputation.manage` for settings a
 | `move_course_content` | Moves a module within its course or a lesson within its module `up` / `down` by `steps`; returns the new outline. |
 | `set_course_order` | Sets the whole order at once (every module, each with all its lesson ids); a lesson listed under another module moves there. |
 | `duplicate_lesson` | Copies a lesson right below it as "… (copy)" (not students' progress). |
+| `create_module` | Adds one module at the end of a course: `title`, drip (`drip_days`, or a `drip_on` date) and an optional module image (`thumbnail_url`, or `thumbnail_library_file_id` from the Library). Returns its id and the course outline. |
+| `update_module` | Changes one module by id: rename (`title`), drip (`drip_days`, `drip_on`; null goes back to drip days) or module image (`thumbnail_url`, `""` removes it, or `thumbnail_library_file_id`). Only what's passed changes. |
+| `create_lesson` | Adds one lesson at the end of a module: `title`, video (`video_url`, or `video_library_file_id` for a Library video), text (`body`), thumbnail (`thumbnail_url` or `thumbnail_library_file_id`), `attachments`, `images`, `quiz`, `assignment`, `free_preview`. |
+| `update_lesson` | Changes one lesson by id with the same fields as `create_lesson`, including a rename (`title`); `""` removes a video or thumbnail, null removes a quiz or assignment. Only what's passed changes. A Library id and a link for the same field are refused together. |
 | `import_lesson` | Copies a lesson from another course in the account to the end of a module. |
 | `set_bundle_courses` | Makes `bundle_id` a bundle of `course_ids` in order (replaces the list; empty makes it a normal course). Students get added courses at once and lose removed ones unless something else gives them access. |
 | `set_student_access` | `revoked` takes a student's access away (progress kept), `active` gives it back; `enrollment_id` from `get_course`'s students. |
