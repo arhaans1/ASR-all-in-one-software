@@ -89,19 +89,24 @@ export default async function AgencyEmailPage({ params }: { params: Promise<{ ag
       <Card className="mt-6">
         <CardHeader
           title="Sign-in emails"
-          description="Sign-in links, codes, invitations and password resets for people in your team and client accounts carry your name and logo once you've added a logo (Settings) or a verified domain above. With your domain used for client accounts, they come from noreply@ that domain."
+          description="Sign-in links, codes, invitations and password resets for people in your team and client accounts carry your name and logo, come from noreply@ your default sending domain and open on your app domain once you're white label (your own app domain is active) and that sending domain is verified. Until then they're fully ASR Media Pro's."
         />
         <CardBody className="space-y-3 text-sm">
           {signIn ? (
             <>
               <p>
                 <span className="text-muted">Look: </span>
-                {signIn.branded ? `${signIn.brand.name}${signIn.brand.logoUrl ? ", with your logo" : ""}` : "ASR Media Pro (add a logo or a domain to brand them)"}
+                {signIn.branded && signIn.sesReady ? `${signIn.brand.name}${signIn.brand.logoUrl ? ", with your logo" : ""}` : signIn.look}
               </p>
               <p>
                 <span className="text-muted">From: </span>
-                {signIn.from ?? (signIn.branded ? `${signIn.brand.name}, from the platform's address` : "ASR Media Pro")}
+                {signIn.from}
               </p>
+              <p>
+                <span className="text-muted">Links open on: </span>
+                {signIn.linkHost ?? "the platform's address"}
+              </p>
+              <p className="text-muted">{signIn.reason}</p>
               {!signIn.hookOn ? <p className="text-warning">Not switched on for the platform yet: sign-in emails still use the default sender.</p> : null}
               {canEdit ? (
                 <ActionForm action={sendSignInTestAction.bind(null, agencyId)}>

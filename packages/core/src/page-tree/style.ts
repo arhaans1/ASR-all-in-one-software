@@ -1,0 +1,247 @@
+// The page tree's CSS (docs/FUNNELS.md "Page builder"): one small style sheet per page from the nodes' style props,
+// with tablet and phone changes in media queries (tablet ≤ 1023 px, phone ≤ 767 px) and per-device hiding. Nodes are
+// addressed by a class, `n-<id>`, so published HTML carries no editor attributes. Values come from the schema's strict
+// patterns (colours, numbers, https links), and are checked again here, so nothing else can reach the CSS. No zod.
+
+import { DEVICES, MOBILE_MAX, TABLET_MAX, type Device, type NodeStyle, type PageNode } from "./types";
+import { isBlockType, nodeClass, resolveProps } from "./walk";
+
+const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+const color = (v: unknown): string | null => (typeof v !== "string" ? null : v === "brand" ? "var(--p)" : v === "transparent" ? "transparent" : HEX.test(v) ? v : null);
+const num = (v: unknown, min: number, max: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v * 100) / 100 : null);
+const url = (v: unknown): string | null => (typeof v === "string" && /^https:\/\/[^\s"'<>`()\\]+$/.test(v) ? v : null);
+const size = (v: unknown): string | null => (typeof v === "string" && /^(auto|\d{1,4}(\.\d+)?(px|%|vw|vh|rem|em))$/.test(v) ? v : null);
+const box = (v: unknown, min: number, max: number): string | null => {
+  if (!Array.isArray(v) || v.length !== 4) return null;
+  const n = v.map((x) => num(x, min, max));
+  return n.every((x) => x !== null) ? n.map((x) => `${x}px`).join(" ") : null;
+};
+const SHADOWS: Record<string, string> = {
+  none: "none",
+  sm: "0 1px 2px rgba(0,0,0,.08)",
+  md: "0 4px 12px rgba(0,0,0,.1)",
+  lg: "0 12px 28px rgba(0,0,0,.14)",
+  xl: "0 24px 56px rgba(0,0,0,.2)",
+};
+const FONT = /^[A-Za-z0-9 ]{1,40}$/;
+
+type Decls = Record<string, string>;
+/** Rules for one device: selector suffix ("" is the node itself) → declarations. */
+type Rules = Record<string, Decls>;
+
+function add(rules: Rules, sel: string, prop: string, value: string | null | undefined) {
+  if (value === null || value === undefined) return;
+  (rules[sel] ??= {})[prop] = value;
+}
+
+/** Text, background, spacing, border and size declarations of a style. */
+function styleDecls(rules: Rules, s: NodeStyle | undefined, sel: { outer: string; inner: string; text: string }) {
+  if (!s) return;
+  add(rules, sel.text, "color", color(s.color));
+  add(rules, sel.text, "font-family", typeof s.fontFamily === "string" && FONT.test(s.fontFamily) ? `"${s.fontFamily}", var(--page-font, inherit)` : null);
+  add(rules, sel.text, "font-size", num(s.fontSize, 6, 200) !== null ? `${num(s.fontSize, 6, 200)}px` : null);
+  add(rules, sel.text, "font-weight", num(s.fontWeight, 100, 900)?.toString());
+  add(rules, sel.text, "line-height", num(s.lineHeight, 0.6, 4)?.toString());
+  add(rules, sel.text, "letter-spacing", num(s.letterSpacing, -10, 40) !== null ? `${num(s.letterSpacing, -10, 40)}px` : null);
+  add(rules, sel.outer, "text-align", s.textAlign && /^(left|center|right|justify)$/.test(s.textAlign) ? s.textAlign : null);
+  add(rules, sel.text, "text-transform", s.textTransform && /^(none|uppercase|lowercase|capitalize)$/.test(s.textTransform) ? s.textTransform : null);
+  add(rules, sel.text, "font-style", s.fontStyle === "italic" || s.fontStyle === "normal" ? s.fontStyle : null);
+  const bg = color(s.background);
+  add(rules, sel.inner, "background-color", bg);
+  const layers: string[] = [];
+  const overlay = color(s.overlay);
+  if (overlay) layers.push(`linear-gradient(${overlay},${overlay})`);
+  if (s.gradient && color(s.gradient.from) && color(s.gradient.to)) layers.push(`linear-gradient(${num(s.gradient.angle, 0, 360) ?? 180}deg,${color(s.gradient.from)},${color(s.gradient.to)})`);
+  const image = url(s.backgroundImage);
+  if (image) layers.push(`url("${image}")`);
+  if (layers.length) {
+    add(rules, sel.inner, "background-image", layers.join(","));
+    if (image) {
+      add(rules, sel.inner, "background-size", s.backgroundSize && /^(cover|contain|auto)$/.test(s.backgroundSize) ? s.backgroundSize : "cover");
+      add(rules, sel.inner, "background-position", s.backgroundPosition && /^(center|top|bottom|left|right)$/.test(s.backgroundPosition) ? s.backgroundPosition : "center");
+      add(rules, sel.inner, "background-repeat", "no-repeat");
+    }
+  }
+  add(rules, sel.inner, "padding", box(s.padding, 0, 600));
+  add(rules, sel.outer, "margin", box(s.margin, -600, 600));
+  if (num(s.borderWidth, 0, 40) !== null) {
+    add(rules, sel.inner, "border-width", `${num(s.borderWidth, 0, 40)}px`);
+    add(rules, sel.inner, "border-style", s.borderStyle && /^(solid|dashed|dotted|none)$/.test(s.borderStyle) ? s.borderStyle : "solid");
+    add(rules, sel.inner, "border-color", color(s.borderColor) ?? "currentColor");
+  } else if (s.borderStyle === "none") add(rules, sel.inner, "border-style", "none");
+  add(rules, sel.inner, "border-radius", num(s.radius, 0, 999) !== null ? `${num(s.radius, 0, 999)}px` : null);
+  add(rules, sel.inner, "box-shadow", s.shadow ? (SHADOWS[s.shadow] ?? null) : null);
+  add(rules, sel.inner, "width", size(s.width));
+  add(rules, sel.inner, "max-width", num(s.maxWidth, 0, 4000) !== null ? `${num(s.maxWidth, 0, 4000)}px` : null);
+  add(rules, sel.inner, "min-height", num(s.minHeight, 0, 3000) !== null ? `${num(s.minHeight, 0, 3000)}px` : null);
+  add(rules, sel.inner, "gap", num(s.gap, 0, 400) !== null ? `${num(s.gap, 0, 400)}px` : null);
+  add(rules, sel.outer, "opacity", num(s.opacity, 0, 1)?.toString());
+}
+
+const ALIGN: Record<string, string> = { top: "flex-start", center: "center", bottom: "flex-end", stretch: "stretch" };
+
+/** The rules one node needs on one device. `parent` is its parent as that device shows it (rows size their columns). */
+function nodeRules(node: PageNode, device: Device, parent: { node: PageNode; props: Record<string, unknown> } | null): Rules {
+  const rules: Rules = {};
+  const p = resolveProps(node, device) as Record<string, unknown> & { style?: NodeStyle };
+  const self = { outer: "", inner: "", text: "" };
+  switch (node.type) {
+    case "section": {
+      styleDecls(rules, p.style, self);
+      if (p.layout !== "full") add(rules, ">.asr-sec-in", "max-width", `${num(p.contentWidth, 320, 2400) ?? 1152}px`);
+      break;
+    }
+    case "row": {
+      styleDecls(rules, p.style, self);
+      add(rules, "", "align-items", ALIGN[String(p.verticalAlign ?? "stretch")] ?? "stretch");
+      const stackOn = p.stackOn ?? "mobile";
+      const stacked = stackOn !== "never" && (device === "mobile" || (device === "tablet" && stackOn === "tablet"));
+      add(rules, "", "flex-direction", stacked ? (p.reverseOnStack ? "column-reverse" : "column") : "row");
+      break;
+    }
+    case "column": {
+      styleDecls(rules, p.style, self);
+      add(rules, "", "justify-content", ALIGN[String(p.verticalAlign ?? "top")] ?? "flex-start");
+      const row = parent?.node.type === "row" ? parent : null;
+      if (row) {
+        const stackOn = row.props.stackOn ?? "mobile";
+        const stacked = stackOn !== "never" && (device === "mobile" || (device === "tablet" && stackOn === "tablet"));
+        if (stacked) add(rules, "", "flex", "0 0 auto");
+        else {
+          // Columns grow in proportion to their width; unset ones share what's left equally.
+          const cols = (row.node.children ?? []).filter((c) => c.type === "column");
+          const widths = cols.map((c) => num(resolveProps(c, device).width, 5, 100));
+          const set = widths.reduce<number>((a, w) => a + (w ?? 0), 0);
+          const unset = widths.filter((w) => w === null).length;
+          const share = unset ? Math.max(5, (100 - set) / unset) : 0;
+          const mine = num(p.width, 5, 100) ?? share;
+          add(rules, "", "flex", `${Math.round(mine * 100) / 100} 1 0%`);
+        }
+      }
+      break;
+    }
+    case "heading":
+      styleDecls(rules, p.style, { outer: "", inner: "", text: " .asr-h" });
+      break;
+    case "video_embed":
+      styleDecls(rules, p.style, { outer: "", inner: " .asr-vid-in", text: "" });
+      break;
+    case "button":
+      styleDecls(rules, p.style, { outer: "", inner: ">.asr-btn", text: ">.asr-btn" });
+      if (p.fullWidth) add(rules, ">.asr-btn", "width", "100%");
+      break;
+    case "picture": {
+      styleDecls(rules, p.style, { outer: "", inner: " img", text: " figcaption" });
+      const align = p.style?.textAlign;
+      if (align === "center") add(rules, " img", "margin-inline", "auto");
+      else if (align === "right") add(rules, " img", "margin-inline", "auto 0");
+      else if (align === "left") add(rules, " img", "margin-inline", "0 auto");
+      break;
+    }
+    case "icon": {
+      styleDecls(rules, p.style, { outer: "", inner: " .asr-ico", text: " .asr-ico" });
+      const s = num(p.size, 8, 400);
+      if (s !== null) {
+        add(rules, " svg", "width", `${s}px`);
+        add(rules, " svg", "height", `${s}px`);
+      }
+      break;
+    }
+    case "spacer": {
+      styleDecls(rules, p.style, self);
+      add(rules, "", "height", `${num(p.height, 0, 1000) ?? 40}px`);
+      break;
+    }
+    case "list":
+      styleDecls(rules, p.style, self);
+      add(rules, " .asr-mk", "color", color(p.markerColor) ?? null);
+      break;
+    default:
+      if (!isBlockType(node.type)) styleDecls(rules, p.style, self);
+  }
+  return rules;
+}
+
+const MEDIA: Record<Device, string | null> = { desktop: null, tablet: `@media (max-width:${TABLET_MAX}px)`, mobile: `@media (max-width:${MOBILE_MAX}px)` };
+const ONLY: Record<Device, string> = {
+  desktop: `@media (min-width:${TABLET_MAX + 1}px)`,
+  tablet: `@media (min-width:${MOBILE_MAX + 1}px) and (max-width:${TABLET_MAX}px)`,
+  mobile: `@media (max-width:${MOBILE_MAX}px)`,
+};
+
+const css = (sel: string, decls: Decls) => `${sel}{${Object.entries(decls).map(([k, v]) => `${k}:${v}`).join(";")}}`;
+
+export { nodeClass };
+
+/**
+ * The layout's base rules, in their own cascade layer: after Tailwind's, so they win over its utilities, and below the
+ * nodes' own rules (unlayered), which "revert-layer" sends back to these.
+ */
+export const TREE_BASE_CSS =
+  "@layer asr-tree{" +
+  ".asr-sec{position:relative;width:100%}" +
+  ".asr-sec-in{margin:0 auto;width:100%;padding-inline:20px;display:flex;flex-direction:column;gap:24px}" +
+  ".asr-row{display:flex;gap:24px;width:100%}" +
+  ".asr-col{display:flex;flex-direction:column;gap:16px;min-width:0}" +
+  ".asr-el{min-width:0}" +
+  ".asr-h{margin:0;font-weight:700;line-height:1.15;text-wrap:balance}" +
+  ".asr-h1{font-size:clamp(34px,5.2vw,56px);line-height:1.05;font-weight:800}.asr-h2{font-size:clamp(28px,4vw,40px)}.asr-h3{font-size:clamp(20px,2.4vw,26px);font-weight:600}.asr-h4{font-size:20px;font-weight:600}.asr-h5{font-size:18px;font-weight:600}.asr-h6{font-size:16px;font-weight:600}" +
+  ".asr-h a{color:inherit;text-decoration:none}" +
+  ".asr-p{line-height:1.65}.asr-p p{margin:0 0 .8em}.asr-p p:last-child{margin-bottom:0}.asr-p a{text-decoration:underline}.asr-p ul{list-style:disc;padding-left:1.4em}.asr-p ol{list-style:decimal;padding-left:1.4em}" +
+  ".asr-btn{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-weight:600;line-height:1.2;transition:transform .15s}.asr-btn:hover{transform:translateY(-2px)}" +
+  ".asr-btn-sm{padding:8px 16px;font-size:13px}.asr-btn-md{padding:12px 24px;font-size:15px}.asr-btn-lg{padding:16px 32px;font-size:17px}.asr-btn-xl{padding:20px 40px;font-size:19px}" +
+  ".asr-btn-primary{background-color:var(--p);background-image:var(--btn-bg,none);color:var(--on-p);border-radius:var(--btn-r,9999px);box-shadow:0 10px 24px -10px var(--p)}" +
+  ".asr-btn-outline{border:2px solid currentColor;color:var(--p-text);border-radius:var(--btn-r,9999px)}" +
+  ".asr-btn-ghost{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 25%,transparent);border-radius:var(--btn-r,9999px)}" +
+  ".asr-btn-link{padding:0;color:var(--p-text);text-decoration:underline;text-underline-offset:3px}" +
+  ".asr-btn small{font-size:.75em;font-weight:500;opacity:.85}.asr-btn svg{width:1.1em;height:1.1em}" +
+  ".asr-vid-in{position:relative;width:100%;overflow:hidden;border-radius:16px;background:#000}.asr-vid-in iframe,.asr-vid-in video{position:absolute;inset:0;width:100%;height:100%;border:0}" +
+  ".asr-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}.asr-list li{display:flex;gap:10px;align-items:flex-start}.asr-mk{flex:none;margin-top:.2em;color:var(--p-text)}" +
+  ".asr-ico{display:inline-flex;color:var(--p-text)}" +
+  ".asr-pic{margin:0}.asr-pic img{display:block;max-width:100%;height:auto}.asr-pic figcaption{margin-top:8px;font-size:14px;opacity:.7}" +
+  ".asr-col>.asr-blk>section,.asr-sec-in>.asr-blk>section{padding-top:0;padding-bottom:0}.asr-col>.asr-blk .max-w-6xl{max-width:none;padding-inline:0}" +
+  "}";
+
+/**
+ * The page tree's style sheet (with the base rules when the page has layout or native elements). `showHidden` (the editor) keeps hidden nodes on screen (dimmed) instead of removing them.
+ */
+export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean } = {}): string {
+  const out: Record<Device, string[]> = { desktop: [], tablet: [], mobile: [] };
+  const hide: Record<Device, string[]> = { desktop: [], tablet: [], mobile: [] };
+  const visit = (nodes: readonly PageNode[], parent: PageNode | null) => {
+    for (const node of nodes) {
+      const cls = `.${nodeClass(node.id)}`;
+      let prev: Rules = {};
+      for (const device of DEVICES) {
+        const parentCtx = parent ? { node: parent, props: resolveProps(parent, device) } : null;
+        const rules = nodeRules(node, device, parentCtx);
+        for (const [suffix, decls] of Object.entries(rules)) {
+          const changed: Decls = {};
+          for (const [k, v] of Object.entries(decls)) if (prev[suffix]?.[k] !== v) changed[k] = v;
+          if (Object.keys(changed).length) out[device].push(css(`${cls}${suffix}`, changed));
+        }
+        // A value set on a bigger screen but not on this one goes back to the default.
+        for (const [suffix, decls] of Object.entries(prev)) {
+          const reset: Decls = {};
+          for (const k of Object.keys(decls)) if (rules[suffix]?.[k] === undefined) reset[k] = "revert-layer";
+          if (Object.keys(reset).length) out[device].push(css(`${cls}${suffix}`, reset));
+        }
+        prev = rules;
+        if (node.hidden?.[device]) hide[device].push(cls);
+      }
+      if (node.children?.length) visit(node.children, node);
+    }
+  };
+  visit(root, null);
+  let sheet = root.some((n) => !isBlockType(n.type)) ? TREE_BASE_CSS : "";
+  for (const device of DEVICES) {
+    const body = out[device].join("");
+    if (body) sheet += MEDIA[device] ? `${MEDIA[device]}{${body}}` : body;
+  }
+  for (const device of DEVICES) {
+    if (!hide[device].length) continue;
+    const rule = opts.showHidden ? "{opacity:.35;outline:1px dashed #94a3b8}" : "{display:none!important}";
+    sheet += `${ONLY[device]}{${hide[device].join(",")}${rule}}`;
+  }
+  return sheet;
+}

@@ -57,8 +57,8 @@ describe("authEmails", () => {
   it("recovery lands on set-password; ASR's look without a brand", () => {
     const [e] = authEmails(payload("recovery"), { origin: "https://crm.asrmediapro.com", next: "/" }, null);
     expect(e!.text).toContain("type=recovery&next=%2Fauth%2Fset-password");
-    expect(e!.subject).toBe("Reset your ASR All-in-One password");
-    expect(e!.fromName).toBeUndefined();
+    expect(e!.subject).toBe("Reset your ASR Media Pro password");
+    expect(e!.fromName).toBe("ASR Media Pro");
   });
   it("magic link and invite", () => {
     expect(authEmails(payload("magiclink"), target, brand)[0]!.text).toContain("type=magiclink");
