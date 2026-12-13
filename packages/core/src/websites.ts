@@ -1,4 +1,4 @@
-import { assetFolders, domains, pages, websites, type SiteChrome, type SiteFooter, type SiteNav, type SiteNavItem, type SiteTheme, type UserTx } from "@asr/db";
+import { assetFolders, calendars, domains, forms, pages, products, subAccounts, websites, type SiteChrome, type SiteFooter, type SiteNav, type SiteNavItem, type SiteTheme, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -8,6 +8,8 @@ import { savePageSeoAndCode } from "./funnel-steps";
 import { pageFunnelStep } from "./page-funnel-step";
 import { copyName, duplicatePage } from "./duplicates";
 import { createFolder } from "./folders";
+import { createForm } from "./forms";
+import { swapIds } from "./funnels";
 import { createPage, emptyPage, publishPage, updatePageDetails } from "./pages";
 
 /**
@@ -536,6 +538,118 @@ export async function duplicateWebsite(tx: UserTx, scope: Scope, websiteId: stri
       })
       .where(eq(websites.id, row.id));
     return { id: row.id, name, pages: pageMap.size };
+  });
+}
+
+/** What copyWebsiteToAccount left for the person to set up again in the other account. */
+export type WebsiteCopyGap = "calendar" | "product" | "outsideLinks" | "customCode";
+
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * "Copy to another client account" for a website (like a funnel's, docs/FUNNELS.md "Websites"): a draft copy in another
+ * client account of the same agency where the person is an admin with Pages & websites on. It keeps the website's
+ * name and page addresses (made unique there), its page folders, menu, footer and look. Forms shown on its pages
+ * are copied too (the copies are the target's own); booking calendars and products belong to the first account, so
+ * they're cleared and listed in `gaps`, as are menu links to pages outside the site and, without the custom code
+ * permission there, page code. Links to the site's own pages point at the copies. No domain, not published.
+ */
+export async function copyWebsiteToAccount(
+  tx: UserTx,
+  scope: Scope,
+  websiteId: string,
+  targetSubAccountId: string,
+): Promise<{ id: string; name: string; pages: number; forms: number; gaps: WebsiteCopyGap[] }> {
+  if (!z.string().uuid().safeParse(targetSubAccountId).success) throw new UserFacingError("Pick a client account.");
+  if (targetSubAccountId === scope.subAccountId) throw new UserFacingError("Pick another client account (Duplicate makes a copy in this one).");
+  return guarded(async () => {
+    const w = await websiteRow(tx, scope.subAccountId, websiteId);
+    const [target] = await tx.select({ agencyId: subAccounts.agencyId }).from(subAccounts).where(and(eq(subAccounts.id, targetSubAccountId), isNull(subAccounts.deletedAt)));
+    if (!target || target.agencyId !== scope.agencyId) throw new UserFacingError("You can only copy a website to another client account of the same agency.");
+    const [ok] = await tx.execute<{ ok: boolean; code: boolean }>(
+      sql`select app.can_manage_sub_account(${targetSubAccountId}::uuid) and app.has_module(${targetSubAccountId}::uuid, 'funnels') as ok, app.can(${targetSubAccountId}::uuid, 'funnels.custom_code') as code`,
+    );
+    if (!ok?.ok) throw new UserFacingError("You need to be an admin of that client account, with Pages & websites turned on there.");
+    const sitePages = await tx
+      .select()
+      .from(pages)
+      .where(and(eq(pages.subAccountId, scope.subAccountId), eq(pages.websiteId, websiteId)))
+      .orderBy(asc(pages.createdAt));
+    if (sitePages.length > MAX_COPY_PAGES) throw new UserFacingError(`A website of more than ${MAX_COPY_PAGES} pages can't be copied in one go.`);
+    const to = { ...scope, subAccountId: targetSubAccountId };
+    const gaps = new Set<WebsiteCopyGap>();
+
+    const names = (await tx.select({ name: websites.name }).from(websites).where(eq(websites.subAccountId, targetSubAccountId))).map((r) => r.name);
+    const name = names.some((n) => n.toLowerCase() === w.name.toLowerCase()) ? copyName(w.name, names, 80) : w.name;
+    const [row] = await tx
+      .insert(websites)
+      .values({ agencyId: scope.agencyId, subAccountId: targetSubAccountId, name, theme: w.theme, createdBy: scope.userId })
+      .returning({ id: websites.id });
+    if (!row) throw new UserFacingError("Only people who can edit pages there can add websites.");
+
+    // Ids the pages mention: forms are copied; calendars and products stay behind (cleared).
+    const ids = new Map<string, string>();
+    const mentioned = [...new Set(sitePages.flatMap((p) => JSON.stringify(p.content ?? {}).match(UUID_RE) ?? []).map((x) => x.toLowerCase()))];
+    const formRows = mentioned.length ? await tx.select().from(forms).where(and(eq(forms.subAccountId, scope.subAccountId), inArray(forms.id, mentioned))) : [];
+    for (const f of formRows) ids.set(f.id, await createForm(tx, to, f.name, { fields: f.fields as never, settings: f.settings as never }));
+    const left = mentioned.filter((id) => !ids.has(id));
+    if (left.length) {
+      const cals = await tx.select({ id: calendars.id }).from(calendars).where(and(eq(calendars.subAccountId, scope.subAccountId), inArray(calendars.id, left)));
+      const prods = await tx.select({ id: products.id }).from(products).where(and(eq(products.subAccountId, scope.subAccountId), inArray(products.id, left)));
+      if (cals.length) gaps.add("calendar");
+      if (prods.length) gaps.add("product");
+      for (const r of [...cals, ...prods]) ids.set(r.id, "");
+    }
+
+    const folders = await tx
+      .select({ id: assetFolders.id, name: assetFolders.name })
+      .from(assetFolders)
+      .where(and(eq(assetFolders.subAccountId, scope.subAccountId), eq(assetFolders.kind, "page"), eq(assetFolders.websiteId, websiteId)))
+      .orderBy(asc(assetFolders.position), asc(assetFolders.name));
+    const folderMap = new Map<string, string>();
+    for (const f of folders) folderMap.set(f.id, await createFolder(tx, to, { kind: "page", name: f.name, websiteId: row.id }));
+
+    // Pages: drafts at the same addresses where free ("-2", "-3" when taken).
+    const taken = new Set((await tx.select({ slug: pages.slug }).from(pages).where(eq(pages.subAccountId, targetSubAccountId))).map((r) => r.slug));
+    const pageMap = new Map<string, string>();
+    const slugs = new Map<string, string>();
+    const copied: { id: string; content: unknown }[] = [];
+    for (const p of sitePages) {
+      let slug = p.slug;
+      for (let n = 2; taken.has(slug); n++) slug = `${p.slug.slice(0, 60)}-${n}`;
+      taken.add(slug);
+      const { headCode, bodyCode, ...rest } = (p.content ?? {}) as Record<string, unknown>;
+      if (!ok.code && (headCode || bodyCode)) gaps.add("customCode");
+      const content = ok.code ? p.content : rest;
+      const [c] = await tx
+        .insert(pages)
+        .values({ agencyId: scope.agencyId, subAccountId: targetSubAccountId, title: p.title, slug, content: emptyPage(p.title), websiteId: row.id, siteFolderId: p.siteFolderId ? (folderMap.get(p.siteFolderId) ?? null) : null, createdBy: scope.userId })
+        .returning({ id: pages.id });
+      pageMap.set(p.id, c!.id);
+      slugs.set(p.slug, slug);
+      copied.push({ id: c!.id, content });
+    }
+    for (const [from, toId] of pageMap) ids.set(from, toId);
+    // Links to the site's pages on the app's address follow the copies.
+    const paths: [RegExp, string][] = [...slugs].map(([from, slug]) => [new RegExp(`/p/${escapeRe(scope.subAccountId)}/${escapeRe(from)}(?=["?#/\\\\]|$)`, "g"), `/p/${targetSubAccountId}/${slug}`]);
+    for (const p of copied) await tx.update(pages).set({ content: swapIds(p.content, ids, paths) as never }).where(eq(pages.id, p.id));
+    for (const f of formRows) await tx.update(forms).set({ settings: swapIds(f.settings, ids, paths) }).where(eq(forms.id, ids.get(f.id)!));
+
+    // Menu and footer: links to the copies; links to pages outside the site can't come along.
+    const keep = <T extends { pageId?: string | null }>(x: T) => !x.pageId || pageMap.has(x.pageId) || (gaps.add("outsideLinks"), false);
+    const remap = <T extends { pageId?: string | null }>(x: T): T => (x.pageId ? { ...x, pageId: pageMap.get(x.pageId)! } : x);
+    const nav = cleanSiteNav(w.nav);
+    const footer = cleanSiteFooter(w.footer);
+    await tx
+      .update(websites)
+      .set({
+        nav: { items: nav.items.filter(keep).map((i) => ({ ...remap(i), children: (i.children ?? []).filter(keep).map(remap) })), cta: nav.cta && keep(nav.cta) ? remap(nav.cta) : null },
+        footer: { ...footer, links: (footer.links ?? []).filter(keep).map(remap) },
+        homePageId: w.homePageId ? (pageMap.get(w.homePageId) ?? null) : null,
+      })
+      .where(eq(websites.id, row.id));
+    return { id: row.id, name, pages: pageMap.size, forms: formRows.length, gaps: [...gaps] };
   });
 }
 

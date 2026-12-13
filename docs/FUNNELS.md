@@ -89,7 +89,12 @@ Deleting a website keeps its pages (in no site); its page folders go with it.
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
 search (name or domain), pages and 30-day views. A row's menu has **Duplicate** (`duplicateWebsite`: "<name> (copy)" with
 a draft copy of every page via `duplicatePage`, the page folders, and the menu, footer and look pointing at the copies;
-links to pages outside the site stay; no domain, not published; up to 100 pages). A website has six tabs:
+links to pages outside the site stay; no domain, not published; up to 100 pages) and, for admins of another client account
+of the same agency, **Copy to another client account…** (`copyWebsiteToAccount`, MCP `copy_website_to_account`: the same
+draft made there, keeping the name unless it's taken, each page's address unless it's taken ("-2"), and copies of the forms
+its pages show, re-pointed like a funnel copy (`swapIds`, also `/p/<account>/<slug>` links to the site's pages). Booking
+calendars and products are cleared, menu and footer links to pages outside the site are left out, and page code is left
+out without `funnels.custom_code` there; the toast lists them as things to set again). A website has six tabs:
 
 - **Pages**: a page tree (the site's folders, each with its pages, and the top level; drag a page row onto a folder)
   and a table of pages (address, an "In menu" switch, status Draft / Live / Unpublished changes, views, updated).
