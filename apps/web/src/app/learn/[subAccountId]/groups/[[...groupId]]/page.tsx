@@ -3,6 +3,7 @@ import { Lock, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Feed } from "../../_ui/feed";
+import { CommunityBanner } from "../../_ui/community-banner";
 import { JoinGroup } from "../../_ui/join";
 import { requirePortal } from "../../_ui/load";
 import { LOCKED_GROUP, Locked, fromPrice } from "../../_ui/locked";
@@ -63,6 +64,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
           <PaidBanner show={sp.paid === "1" && !!selected?.access} what="this group" />
           {selected ? (
             <>
+              <CommunityBanner url={selected.cover_image_url} name={selected.name} />
               <div>
                 <h1 className="text-xl font-bold">{selected.name}</h1>
                 <p className="mt-0.5 text-sm text-black/60">

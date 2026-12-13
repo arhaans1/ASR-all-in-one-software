@@ -70,6 +70,7 @@ On the **Content** tab:
 3. Click **Add lesson** inside the module and fill in:
    - **Title**
    - **Video link**: YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4. Links from other sites are shown as a link. Google Drive videos play in your own player, without Drive's buttons or links; share the file as **Anyone with the link** (Viewer).
+   - **Thumbnail** (optional): click **Upload** or **Add from Library**, or paste an https:// image link. Members see it next to the lesson in the course's lesson list in the portal. A 16:9 image works best. **Remove thumbnail** takes it off.
    - **Lesson notes**: shown under the video.
    - **Downloads**: **Add download** with a **Download name** and **Download link** (workbooks, PDFs).
    - **Free preview**: anyone signed in to your portal can watch it before buying.
@@ -212,7 +213,7 @@ Click **Open member portal** at the top of **Courses & Community** to open your 
 
 - `list_courses`: courses with lesson and student counts.
 - `get_course`: a course's modules, lessons and students.
-- `create_course`, `update_course`: build or change a course in one call (modules with drip, lessons with video, notes, quiz, assignment, free preview, settings) and publish it.
+- `create_course`, `update_course`: build or change a course in one call (modules with drip, lessons with video, thumbnail, notes, quiz, assignment, free preview, settings) and publish it.
 - `duplicate_course`: copy a course as a new draft.
 - `set_course_order`, `duplicate_lesson`, `import_lesson`: reorder a course in one go (lessons can change module), copy a lesson, or import one from another course.
 - `enroll_student`: give someone access to a course by email.

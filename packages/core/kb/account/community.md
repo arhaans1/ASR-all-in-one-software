@@ -28,6 +28,10 @@ Open it from **Courses & Community** in the account's menu, then the **Community
 2. Enter a **Name** and click **Create**. It starts with Announcements (team only), General and Wins channels.
 3. Open the group's **Settings** to set details, visibility, channels and who gets access.
 
+### Banner image
+
+Give the main community or any group a **Banner image** in **Settings** → **Details**: click **Upload** to add one from your device (it's saved in your Library too), **Add from Library** to pick one, or paste an https:// link. Click **Save**. Members see it across the top of the community or group in the member portal. A wide image of about 1600 × 400 pixels works best; the sides may be trimmed on phones. Clear the link and save to remove it.
+
 Each space has the tabs **Feed**, **Events**, **Members** and (for admins) **Settings**. On wide screens, Settings lists its sections (Details, Joining, Posts, Who gets access, Channels and so on) on the left; click one to jump to it.
 
 ## Post to members (Feed)
@@ -170,7 +174,7 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 
 - `list_communities`: communities and course groups with member and post counts and their portal links.
 - `create_community`: create a group with its channels, optionally as a course's group, and publish it.
-- `update_community`: change a community's name, description, status, channels and course link.
+- `update_community`: change a community's name, description, banner image (`cover_image_url`), status, channels and course link.
 - `list_community_roles`, `set_community_role`: see who moderates a community or group, and make contacts moderators (or take it away).
 - `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
