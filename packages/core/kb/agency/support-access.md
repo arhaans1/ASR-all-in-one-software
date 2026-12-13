@@ -92,6 +92,13 @@ they can, and every change is logged under your name too."
 - [Agency activity](/help/agency-activity): every grant, visit and "log in as" change, with the real person.
 - [Account team](/help/account-team): the client account's Team page, where "Log in as" lives.
 
+## Use it from AI apps (MCP)
+
+- `list_support_access`: the grants and owner visits (active, expired or revoked) and the ASR staff you can give access to.
+- `grant_support_access`: give someone on ASR's support team access to the agency, or one client account, for a number
+  of hours.
+- `extend_support_access`, `revoke_support_access`: more time, or end it now.
+
 ## Troubleshooting
 
 - **The Give access button is greyed out.** There's nobody on the platform team to pick yet.

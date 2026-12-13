@@ -193,6 +193,16 @@ sees each as **On** or **Off**. See [Agency team and roles](/help/agency-team-an
 
 - `list_all_agencies`: super admin only, every agency on the platform with its plan, client accounts, team size and
   whether it's deleted.
+- `get_platform_agency`: one agency with its plan and limits, branding, emails this month and (for the owner) its client
+  accounts.
+- `create_agency`: create an agency and email its owner the invite link.
+- `set_agency_plan`, `admin_update_agency`: change its plan, or its name, logo and brand colour.
+- `delete_agency`, `restore_agency`: delete (type its exact name) and bring back within 7 days.
+- `list_owner_visits`, `open_agency_as_owner`, `close_owner_visit`: the owner's 4-hour visits.
+- `get_platform_gst`, `save_platform_gst`, `list_agency_invoices`: ASR's GST details and invoices to agencies (owner).
+- `get_platform_revenue`: platform revenue (owner).
+- `get_platform_email_usage`: built-in emails per agency in a month.
+- `send_platform_test_email`: a platform email test to yourself.
 
 ## Troubleshooting
 

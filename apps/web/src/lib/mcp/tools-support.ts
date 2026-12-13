@@ -263,6 +263,23 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "ask_asr_about_client_ticket",
+    "The agency's team, on a client account's ticket: ask ASR support about it. Opens a new ticket on ASR's desk about that client account, with your question and the client's first message; the client doesn't see it. Ask the user before sending.",
+    { ticket: ticketArg, question: z.string().min(1).max(10000) },
+    async ({ ticket, question }) => {
+      const { thread: t, messages } = await thread(ticket);
+      if (t.desk !== "agency") throw new UserFacingError("That's not a client's ticket on your agency's desk.");
+      await answerer(t);
+      const first = messages.find((m) => m.authorKind === "customer")?.body ?? "";
+      const body = `${question.trim()}\n\n--- From ${t.subAccountName ?? "a client account"}'s ticket #${t.number} ---\n${t.subject}\n\n${first}`.slice(0, 20_000);
+      const opened = await ctx.as((tx) =>
+        openSupportTicket(tx, { agencyId: t.agencyId, subAccountId: t.subAccountId, subject: `Client ticket #${t.number}: ${t.subject}`.slice(0, 200), body }),
+      );
+      return { id: opened.id, url: `${ctx.origin}/agency/${t.agencyId}/help/tickets/${opened.id}` };
+    },
+  );
+
+  tool(
     "list_support_staff",
     "ASR support staff: the support team (owner, admins and support staff), for assigning tickets.",
     {},
