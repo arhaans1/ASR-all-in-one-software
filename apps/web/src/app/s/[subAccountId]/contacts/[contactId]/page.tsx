@@ -26,6 +26,7 @@ import {
   contactBilling,
   billingDetailsLink,
   contactDocuments,
+  canRemoveMembers,
   contactCourses,
   contactCommunities,
   listCourses,
@@ -138,6 +139,7 @@ export default async function ContactPage({
         () => (canSeeCommunity ? contactCommunities(tx, subAccountId, contactId) : Promise.resolve([])),
         () => (canSeeCourses ? listCourses(tx, subAccountId) : Promise.resolve([])),
         () => (canSeeCommunity ? listCommunities(tx, subAccountId) : Promise.resolve([])),
+        () => (canSeeCourses && canSeeCommunity ? canRemoveMembers(tx, subAccountId) : Promise.resolve(false)),
       ),
     ),
     asUser((tx) =>
@@ -153,7 +155,7 @@ export default async function ContactPage({
   ]);
   if (!base) notFound();
   const { contact: c, notes, tasks, fields, groups, records, billing, calls, activity } = base;
-  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, paymentFailures, courseAccess, communityAccess, courseChoices, communityChoices] = cards;
+  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, paymentFailures, courseAccess, communityAccess, courseChoices, communityChoices, canRemove] = cards;
   const [history, people, metaEvents, recordChoices] = admin;
   const name = contactDisplayName(c);
   const recordGroups: [string, typeof recordChoices][] = [];
@@ -434,6 +436,10 @@ export default async function ContactPage({
               communityChoices={communityChoices}
               canCourses={canSeeCourses}
               canCommunity={canSeeCommunity}
+              canRemove={canRemove}
+              blockedAt={c.portalBlockedAt}
+              name={name}
+              timeZone={ctx.subAccount.timezone}
             />
           ) : null}
           {canSeeReviews ? (

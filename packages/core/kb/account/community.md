@@ -139,6 +139,8 @@ A bell in the portal shows new notifications from the last 30 days: comments on 
 
 Moderators (and admins) can delete any post or comment in the Feed, on a post's page or in **Recent activity**, and **Remove image** from a post (the text stays). Members can delete their own posts and comments.
 
+**Remove member** on the **Members** tab takes someone out of every community, group and course in this account at once (no refund), and **Block from rejoining** keeps a later purchase, automation or join request from letting them back in. Blocked people are listed under **Blocked**, with **Unblock**. See **Remove a member** in [Courses](/help/courses). It needs **Edit courses and give access** and **Moderate the community**.
+
 ## How it connects
 
 - **Payments**: products give the main community or a group; refunds and ended subscriptions can take access away. See [Payments](/help/payments).
@@ -151,6 +153,7 @@ Moderators (and admins) can delete any post or comment in the Feed, on a post's 
 - `list_communities`: communities and course groups with member and post counts and their portal links.
 - `create_community`: create a group with its channels, optionally as a course's group, and publish it.
 - `update_community`: change a community's name, description, status, channels and course link.
+- `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
 ## Troubleshooting
 

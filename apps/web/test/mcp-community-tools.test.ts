@@ -41,6 +41,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     declinePendingPost: async (_tx: unknown, _sub: string, id: string) => (calls.push(["declinePost", id]), ""),
     approveJoinRequest: async (_tx: unknown, _sub: string, id: string) => (calls.push(["approveJoin", id]), "c1"),
     declineJoinRequest: async (_tx: unknown, _sub: string, id: string) => void calls.push(["declineJoin", id]),
+    removeMember: async (_tx: unknown, contact: string, opts: { block: boolean }) => (calls.push(["removeMember", contact, opts]), { courses: 2, communities: 1, blocked: opts.block }),
+    unblockMember: async (_tx: unknown, contact: string) => (calls.push(["unblock", contact]), true),
+    listBlockedMembers: async () => [{ contactId: "c1", name: "Asha Rao", email: "asha@x.test", blockedAt: new Date("2026-12-13T05:00:00Z"), blockedBy: "Owner" }],
   };
 });
 
@@ -114,6 +117,15 @@ describe("MCP community tools", () => {
     await setup()("add_community_member")({ community_id: COM, email: "new@x.test", name: "New Person" });
     await setup()("set_community_member_status")({ member_id: "m1", status: "removed" });
     expect(calls).toEqual([["addMember", COM, { email: "new@x.test", name: "New Person" }], ["memberStatus", "m1", "removed"]]);
+  });
+
+  it("removes a member from everything, blocks and unblocks", async () => {
+    const out = (await setup()("remove_member")({ contact_id: "c1", block: true })) as { courses: number; blocked: boolean; message: string };
+    expect(out).toMatchObject({ ok: true, courses: 2, communities: 1, blocked: true });
+    expect(out.message).toBe("Removed from 2 courses and 1 community. Blocked from rejoining. Nothing was refunded.");
+    expect(await setup()("unblock_member")({ contact_id: "c1" })).toEqual({ ok: true, unblocked: true });
+    expect(((await setup()("list_blocked_members")({})) as { blocked: { contactId: string }[] }).blocked.map((b) => b.contactId)).toEqual(["c1"]);
+    expect(calls).toEqual([["removeMember", "c1", { block: true }], ["unblock", "c1"]]);
   });
 
   it("emails the new member an invite to the portal, and a fresh sign-in link later", async () => {

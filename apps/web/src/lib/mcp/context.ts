@@ -1,5 +1,5 @@
 import "server-only";
-import { getSubAccountAccess, UserFacingError, type SubAccountAccess } from "@asr/core";
+import { getSubAccountAccess, isMemberBlocked, MEMBER_BLOCKED_MESSAGE, UserFacingError, type SubAccountAccess } from "@asr/core";
 import { getDatabase, withService, withUser, type UserTx } from "@asr/db";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -73,6 +73,7 @@ export function toolRegistrar(server: McpServer): ToolFn {
           if (error instanceof z.ZodError) return fail(`Invalid input: ${error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
           const code = (error as { cause?: { code?: string } }).cause?.code;
           if (code === "42501") return fail("Your role doesn't allow that here.");
+          if (isMemberBlocked(error)) return fail(MEMBER_BLOCKED_MESSAGE);
           console.error("mcp tool error", name, error);
           return fail("Something went wrong on our side. Try again.");
         }

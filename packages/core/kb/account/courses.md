@@ -118,6 +118,22 @@ Students get a course in any of these ways:
 
 On the **Students** tab, each student shows their progress, when they joined and when they were last seen. **Remove access** closes the course for them (and its group, unless they were added to the group by hand); **Restore access** gives it back.
 
+## Remove a member (and block them)
+
+When someone is abusive, spams or breaks your rules, you can take away everything they have in one step, without a refund.
+
+1. Open the course's **Students** tab (or the community's **Members** tab, or their contact page).
+2. Click **Remove member** next to them.
+3. Leave **Block from rejoining** ticked if they shouldn't get back in, then click **Remove member**.
+
+They lose every course and every community and group in this account, however they got it (a purchase, the team, an automation, a bundle). A note is added to their contact.
+
+- **Nothing is refunded** and subscriptions aren't cancelled. To stop future charges, cancel the subscription in [Payments](/help/payments).
+- **Blocked** people don't get access back from a later purchase, an automation or a join request, and the team gets "Unblock them first" when trying to add them. Their purchases are still recorded.
+- **Unblock** them on their contact page or in the **Blocked** list on the Students or Members tab. Nothing is given back by itself; give access again if you want them back.
+- Their posts and comments stay; delete any you need to from the Feed.
+- You need **Edit courses and give access** and **Moderate the community** to remove or unblock someone. Your team's own access isn't affected.
+
 ## The member portal (student portal)
 
 Your portal is at `/learn/<account>`; copy the link from the **Student portal** card. Students sign in with their email: they enter it and click **Email me a sign-in link**, and get a link from the account's email (it works for a day, and keeps them signed in for 30 days). Google sign-in also appears when it's available. Only people with access to a published course or group can sign in.
@@ -161,6 +177,7 @@ Click **Open member portal** on the Courses or Community page to open your porta
 - `create_course`, `update_course`: build or change a course in one call (modules with drip, lessons with video, notes, quiz, assignment, free preview, settings) and publish it.
 - `duplicate_course`: copy a course as a new draft.
 - `enroll_student`: give someone access to a course by email.
+- `remove_member`, `unblock_member`, `list_blocked_members`: remove someone from every course and community (optionally blocking them), unblock them, and see who is blocked.
 
 ## Troubleshooting
 

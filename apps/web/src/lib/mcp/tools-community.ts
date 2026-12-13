@@ -1,6 +1,10 @@
 import "server-only";
 import {
   accountTimeZone,
+  listBlockedMembers,
+  removedMemberMessage,
+  removeMember,
+  unblockMember,
   addMemberByEmail,
   addTeamComment,
   approveJoinRequest,
@@ -328,6 +332,39 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => setMemberStatus(tx, a.scope.subAccountId, member_id, status));
       return { ok: true, status };
     },
+  );
+
+  tool(
+    "remove_member",
+    "Remove someone from ALL of this account's courses and communities in one go (any source: payment, the team, an automation, a bundle). Nothing is refunded and subscriptions aren't cancelled. With block: true, no later purchase, automation, join request or team action gives them access until unblock_member. Adds a note to the contact. Needs Edit courses and Moderate the community. Ask the user before calling.",
+    { ...subArg, contact_id: z.uuid(), block: z.boolean().default(false) },
+    async ({ sub_account_id, contact_id, block }) => {
+      await account(sub_account_id);
+      const r = await ctx.as((tx) => removeMember(tx, contact_id, { block }));
+      return { ok: true, ...r, message: removedMemberMessage(r) };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "unblock_member",
+    "Unblock someone blocked by remove_member, so purchases, automations and the team can give them access again. Nothing is given back by itself. Needs Edit courses and Moderate the community.",
+    { ...subArg, contact_id: z.uuid() },
+    async ({ sub_account_id, contact_id }) => {
+      await account(sub_account_id);
+      return { ok: true, unblocked: await ctx.as((tx) => unblockMember(tx, contact_id)) };
+    },
+  );
+
+  tool(
+    "list_blocked_members",
+    "People blocked from this account's courses and community (name, email, when, by whom).",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await account(sub_account_id);
+      return { blocked: await ctx.as((tx) => listBlockedMembers(tx, a.scope.subAccountId)) };
+    },
+    { readOnly: true },
   );
 
   tool(

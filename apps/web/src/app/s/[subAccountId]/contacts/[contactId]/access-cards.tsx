@@ -1,6 +1,7 @@
 import { formatMoney, SUBSCRIPTION_STATUSES, type ContactCommunity, type ContactCourse, type listCommunities, type listCourses, type listOrders, type listSubscriptions, type PaymentFailure } from "@asr/core";
 import { GraduationCap, Users } from "lucide-react";
 import Link from "next/link";
+import { RemoveMemberButton, UnblockMemberButton } from "@/components/remove-member-button";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, SelectField } from "@/components/ui";
 import { zoneTime } from "@/lib/zone-time";
@@ -117,9 +118,18 @@ export function AccessCard({
   communityChoices,
   canCourses,
   canCommunity,
+  canRemove = false,
+  blockedAt = null,
+  name = "this contact",
+  timeZone,
 }: {
   subAccountId: string;
   contactId: string;
+  /** "Remove member" and "Unblock" (docs/COURSES.md "Remove a member"): needs Edit courses and Moderate the community. */
+  canRemove?: boolean;
+  blockedAt?: Date | null;
+  name?: string;
+  timeZone?: string;
   courses: ContactCourse[];
   communities: ContactCommunity[];
   courseChoices: Awaited<ReturnType<typeof listCourses>>;
@@ -137,7 +147,10 @@ export function AccessCard({
         title="Courses and communities"
         description="Access they have in your student portal."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {canRemove && !blockedAt && (haveCourse.size || haveCommunity.size) ? (
+              <RemoveMemberButton subAccountId={subAccountId} contactId={contactId} name={name} size="md" />
+            ) : null}
             {canCourses && openCourses.length ? (
               <FormDialog trigger="Give course" triggerVariant="secondary" title="Give course access" action={enrollContactAction.bind(null, subAccountId, contactId)} submitLabel="Give access">
                 <SelectField label="Course" name="courseId" required defaultValue="">
@@ -171,6 +184,14 @@ export function AccessCard({
           </div>
         }
       />
+      {blockedAt ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-danger/5 px-5 py-3 text-sm" data-testid="member-blocked">
+          <p className="text-ink">
+            <span className="font-medium">Blocked from courses and community</span> since {zoneTime(blockedAt, timeZone, { dateStyle: "medium" })}. No purchase, automation or join request gives them access.
+          </p>
+          {canRemove ? <UnblockMemberButton subAccountId={subAccountId} contactId={contactId} name={name} /> : null}
+        </div>
+      ) : null}
       {courses.length === 0 && communities.length === 0 ? (
         <CardBody className="text-sm text-muted">No course or community access yet.</CardBody>
       ) : (
