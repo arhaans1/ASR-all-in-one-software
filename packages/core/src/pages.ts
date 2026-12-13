@@ -1,5 +1,5 @@
-import { pages, type UserTx } from "@asr/db";
-import { and, eq, getTableColumns, sql } from "drizzle-orm";
+import { funnels, funnelSteps, pages, websites, type UserTx } from "@asr/db";
+import { and, asc, eq, getTableColumns, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { isGoogleDriveLink } from "./course-video";
@@ -478,4 +478,49 @@ export async function pageTreeStamp(tx: UserTx, subAccountId: string, pageId: st
   const page = await getPage(tx, subAccountId, pageId);
   if (!page || isHtmlPage(page.content)) return null;
   return treeStamp(readContentV2(page.content).root);
+}
+
+/** A page of the page's funnel or website, for the builder's breadcrumb, page switcher and Pages panel. */
+export type PlacePage = { id: string; title: string; slug: string; live: boolean };
+
+/**
+ * Where a page lives (docs/FUNNELS.md "The builder (editor)"): its website (pages.website_id) or else the first funnel
+ * with a step showing it, with that place's other pages (a funnel's in step order, titled by step name; a website's
+ * by title). null for a page in neither. Read as the person (RLS).
+ */
+export type PagePlace =
+  | { kind: "funnel"; id: string; name: string; step: string; pages: PlacePage[] }
+  | { kind: "website"; id: string; name: string; pages: PlacePage[] }
+  | null;
+
+export async function pagePlace(tx: UserTx, subAccountId: string, pageId: string): Promise<PagePlace> {
+  const [p] = await tx.select({ websiteId: pages.websiteId }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+  if (!p) return null;
+  const live = sql<boolean>`${pages.publishedAt} is not null`;
+  if (p.websiteId) {
+    const [site] = await tx.select({ id: websites.id, name: websites.name }).from(websites).where(and(eq(websites.subAccountId, subAccountId), eq(websites.id, p.websiteId)));
+    if (site) {
+      const list = await tx
+        .select({ id: pages.id, title: pages.title, slug: pages.slug, live })
+        .from(pages)
+        .where(and(eq(pages.subAccountId, subAccountId), eq(pages.websiteId, site.id)))
+        .orderBy(asc(pages.title));
+      return { kind: "website", id: site.id, name: site.name, pages: list };
+    }
+  }
+  const [step] = await tx
+    .select({ funnelId: funnels.id, name: funnels.name, step: funnelSteps.name })
+    .from(funnelSteps)
+    .innerJoin(funnels, eq(funnels.id, funnelSteps.funnelId))
+    .where(and(eq(funnelSteps.subAccountId, subAccountId), eq(funnelSteps.pageId, pageId)))
+    .orderBy(asc(funnels.createdAt), asc(funnelSteps.position))
+    .limit(1);
+  if (!step) return null;
+  const list = await tx
+    .select({ id: pages.id, title: funnelSteps.name, slug: pages.slug, live })
+    .from(funnelSteps)
+    .innerJoin(pages, eq(pages.id, funnelSteps.pageId))
+    .where(and(eq(funnelSteps.subAccountId, subAccountId), eq(funnelSteps.funnelId, step.funnelId)))
+    .orderBy(asc(funnelSteps.position));
+  return { kind: "funnel", id: step.funnelId, name: step.name, step: step.step, pages: list };
 }

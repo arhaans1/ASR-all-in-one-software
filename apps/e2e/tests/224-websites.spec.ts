@@ -37,6 +37,14 @@ test("Websites: create a site, add pages with a sub-item, quick actions, menu to
   expect(site!.status).toBe("published");
   expect(site!.published_chrome.nav.items.map((i) => i.label)).toEqual(["Home", "About", "Programs", "Contact"]);
   expect(site!.published_chrome.nav.items[2]!.children.map((c) => c.label)).toEqual(["1:1 Coaching"]);
+  // A visitor sees the site's menu and footer on its pages (the renderer: docs/FUNNELS.md "Websites").
+  const visitor = await page.context().browser()!.newPage();
+  await visitor.goto(`/p/${subAccountId}/about`);
+  const header = visitor.locator("[data-site-header]");
+  await expect(header.getByRole("link", { name: "About" })).toHaveAttribute("aria-current", "page");
+  await expect(header.getByRole("link", { name: "Contact" })).toHaveAttribute("href", `/p/${subAccountId}/contact`);
+  await expect(visitor.locator("[data-site-footer]")).toBeVisible();
+  await visitor.close();
 
   // Pencil: change About's address inline; the old one redirects.
   const about = table.locator('tr[data-site-page="About"]');
@@ -172,6 +180,17 @@ test("All pages: tick pages to add them to a website or publish them; duplicate 
   const [kept] = await db<{ website_id: string | null }[]>`select website_id from pages where sub_account_id = ${subAccountId} and slug = 'lonely-copy'`;
   expect(kept!.website_id).toBeNull();
 
+  // Move the other page to the first website.
+  await pagesTable.getByRole("checkbox", { name: "Select Welcome (copy)" }).check();
+  await page.locator("[data-site-bulk-bar]").getByRole("button", { name: "Move to website" }).click();
+  await page.getByRole("menuitem", { name: "Studio", exact: true }).click();
+  await expect(page.getByText("1 page moved to Studio. Add them to its menu there.")).toBeVisible();
+  await expect(pagesTable).toBeHidden();
+  const [movedCopy] = await db<{ website_id: string | null }[]>`select website_id from pages where sub_account_id = ${subAccountId} and slug = 'welcome-copy'`;
+  expect(movedCopy!.website_id).toBe(websiteId);
+  const [copySite] = await db<{ home_page_id: string | null }[]>`select home_page_id from websites where id = ${copyId}`;
+  expect(copySite!.home_page_id).toBeNull();
+
   // All pages: tick the page taken out and delete it for good.
   await page.goto(`/s/${subAccountId}/pages`);
   await page.locator('tr[data-page-row="Lonely page (copy)"]').getByRole("checkbox", { name: "Select Lonely page (copy)" }).check();
@@ -180,4 +199,41 @@ test("All pages: tick pages to add them to a website or publish them; duplicate 
   await expect(page.getByText("1 page deleted.")).toBeVisible();
   const gone = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId} and slug = 'lonely-copy'`;
   expect(gone[0]!.n).toBe(0);
+});
+
+test("Website Domain tab: connect a domain and set its 404 page and favicon there", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "Sitedomain");
+  await page.goto(`/s/${subAccountId}/websites`);
+  await page.getByRole("button", { name: "New website" }).first().click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Domain site");
+  await page.getByRole("dialog").getByRole("button", { name: "Create website" }).click();
+  await page.waitForURL(/websites\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  const websiteId = /websites\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  for (const [title, slug] of [["Home", "home"], ["Oops", "oops"]] as const) {
+    await page.getByRole("button", { name: "Add page" }).click();
+    await page.getByRole("dialog").getByLabel("Page name").fill(title);
+    await page.getByRole("dialog").getByLabel("Web address").fill(slug);
+    await page.getByRole("dialog").getByRole("button", { name: "Add page" }).click();
+    await expect(page.locator(`tr[data-site-page="${title}"]`)).toBeVisible();
+  }
+
+  const host = "www.site-domain-e2e.example.com";
+  await page.goto(`/s/${subAccountId}/pages/domains`);
+  await page.getByRole("button", { name: "Add domain" }).first().click();
+  await page.getByRole("dialog").getByLabel("Domain").fill(host);
+  await page.getByRole("dialog").getByRole("button", { name: "Add domain" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  await page.goto(`/s/${subAccountId}/websites/${websiteId}?tab=domain`);
+  await page.getByLabel("Connect a domain").selectOption({ label: `${host} (waiting for DNS)` });
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByText("Domain connected. Its root now opens the home page.")).toBeVisible();
+  await expect(page.getByText(`404 page and favicon of ${host}`)).toBeVisible();
+  await page.getByLabel("404 page").selectOption({ label: "Oops (not published yet)" });
+  await page.getByLabel("Favicon").fill("https://cdn.example.com/icon.png");
+  await page.getByRole("button", { name: "Save site settings" }).click();
+  await expect(page.getByText("Site settings saved.")).toBeVisible();
+  const [d] = await db<{ title: string | null; favicon_url: string | null }[]>`
+    select p.title, d.favicon_url from domains d left join pages p on p.id = d.not_found_page_id where d.hostname = ${host}`;
+  expect(d).toEqual({ title: "Oops", favicon_url: "https://cdn.example.com/icon.png" });
 });

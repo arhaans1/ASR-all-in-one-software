@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Input, Label, Select, Textarea } from "../ui/form";
+import type { ButtonTargets } from "@asr/core";
 import { Sheet } from "../ui/overlay";
 import { createCalendarInPlaceAction } from "./actions";
 import { usePageEmbeds } from "./embeds-context";
@@ -22,9 +23,10 @@ const DAYS = [
 /**
  * "Create new calendar" inside the page builder (docs/FUNNELS.md "Create in place"): name, length, the days and hours
  * it's open (in the account's time zone), where the call happens and the confirmation. Saving creates the calendar
- * (listed under Calendars) and puts it on the page; on a funnel page a booking goes on to the next step.
+ * (listed under Calendars) and puts it on the page (a booking section, or with `popupButtons` a "Book a call" pop-up
+ * those buttons open); on a funnel page a booking goes on to the next step.
  */
-export function CalendarDrawer({ open, onOpenChange, sectionId }: { open: boolean; onOpenChange: (open: boolean) => void; sectionId?: string }) {
+export function CalendarDrawer({ open, onOpenChange, sectionId, popupButtons }: { open: boolean; onOpenChange: (open: boolean) => void; sectionId?: string; popupButtons?: ButtonTargets }) {
   const embeds = usePageEmbeds();
   const [name, setName] = useState("Discovery call");
   const [duration, setDuration] = useState(30);
@@ -50,9 +52,10 @@ export function CalendarDrawer({ open, onOpenChange, sectionId }: { open: boolea
         confirmationMessage: confirmation.trim() || null,
         weeklyHours,
         sectionId,
+        popupButtons,
       });
       if (!res.ok) return void toast.error(res.error);
-      toast.success("Calendar created and added. It's listed under Calendars too.");
+      toast.success(popupButtons ? "Calendar created: the button now opens it in a pop-up. It's listed under Calendars too." : "Calendar created and added. It's listed under Calendars too.");
       onOpenChange(false);
       embeds.reload();
     });
