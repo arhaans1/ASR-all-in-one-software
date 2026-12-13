@@ -870,7 +870,8 @@ MCP: `embed_calendar` with `mode` `popup` or `cta` (the page's free buttons open
 **Buy now pop-ups** show a product's order form (its checkout) instead (`productId`; a pop-up shows one form, calendar
 or order form, and the main pop-up keeps its form). In the Pop-ups panel pick it under **Buy now: an order form…**
 (medium by default; the order form's own card sits on the pop-up), and **Edit products in Payments** opens Payments in
-a new tab. The buyer fills in their details and pays from it, as in an Order form section: one-time payments go to the
+a new tab. A pop-up whose form, calendar or product can't be found, or whose product is archived, never opens on the
+live page; the panel says so under its picker (and `list_page_popups` with `opens` false and the `problem`). The buyer fills in their details and pays from it, as in an Order form section: one-time payments go to the
 gateway's page, and so do subscriptions, which elsewhere open Razorpay's own window (that window can't be used under
 the pop-up). The checkout is rendered by the app on the server with the page (`loadPageCheckouts`, `popupProductIds`),
 so a page with one is never a light page ("Speed"). The editor's preview shows it but it can't be filled in. Through
