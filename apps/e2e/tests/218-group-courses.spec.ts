@@ -69,4 +69,32 @@ test("courses in a group: members get the course and see it on the group's page"
   await expect(page.getByText(/can unlock it from that level/)).toBeVisible();
   await m.reload();
   await expect(strip.getByRole("link", { name: /Breathwork/ })).toContainText("Unlocks at level 3");
+
+  // From the course's "Who gets this course": everyone in the group, 5 days after joining. Meera joined today, so it
+  // opens for her in 5 days; the jobs tick gives it then.
+  await page.goto(`/s/${subAccountId}/learning/courses/${courseId}?tab=settings`);
+  const access = page.getByTestId("course-access");
+  const cohort = access.locator('[data-group-course="Cohort A"]');
+  await cohort.getByLabel("How the group gives Cohort A").selectOption("after_days");
+  await cohort.getByLabel("Days after joining for Cohort A").fill("5");
+  await cohort.getByRole("button", { name: "Save Cohort A" }).click();
+  await expect(page.getByText(/that many days after joining the group/)).toBeVisible();
+  await expect(access.getByTestId("course-access-summary")).toContainText("Cohort A: everyone in it, 5 days after joining");
+  await m.reload();
+  await expect(strip.getByRole("link", { name: /Breathwork/ })).toContainText(/Opens in [45] days/);
+  // Joined 6 days ago: the tick gives it.
+  await db`update community_members set joined_at = now() - interval '6 days' where community_id = ${groupId} and contact_id = (select id from contacts where lower(email) = lower(${email}))`;
+  await db`select app.run_group_course_schedule()`;
+  await m.reload();
+  await expect(strip.getByRole("link", { name: /Breathwork/ })).toContainText("Open");
+
+  // Make private: no group gives it any more, and Meera loses what only the group gave.
+  page.once("dialog", (d) => void d.accept());
+  await access.getByRole("button", { name: "Make private" }).click();
+  await expect(page.getByText("The course is private")).toBeVisible();
+  await expect(page.getByTestId("course-access-summary")).toContainText("Private: only people you add");
+  const after = await db<{ status: string }[]>`
+    select e.status from course_enrollments e join contacts c on c.id = e.contact_id
+    where e.course_id = ${courseId} and lower(c.email) = lower(${email})`;
+  expect(after).toEqual([{ status: "revoked" }]);
 });

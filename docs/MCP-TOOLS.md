@@ -109,7 +109,7 @@ gets its own discussion group; its students join it), and `modules`:
 Modules and lessons are matched by title: missing ones are added, existing ones updated (only the fields passed),
 and nothing is deleted, so the same build can run again. A new course's empty "Module 1" becomes the first
 module. `drip_days` opens a module that many days after enrolling; `drip_on: "YYYY-MM-DD"` opens it on a date
-instead. `lessons_in_order: true` opens each lesson once the ones before it are complete. `video_completion` (`manual`, `auto`, `required`) sets how lessons with a video are completed (docs/COURSES.md "Completing with the video"). `unlock_level: 2`–`9` lets members open the course themselves, free, at that community level (null turns it off). `complete_at_percent: 50`–`100` completes a video lesson once members have watched that share of it, skipped parts not counted (null turns it off; docs/COURSES.md "Watch time"). Lesson text is plain text (line breaks kept);
+instead. `lessons_in_order: true` opens each lesson once the ones before it are complete. `unlock_emails: false` stops the "A new module is open" emails to members when a module opens by drip (on by default; docs/COURSES.md "When a module opens"). `video_completion` (`manual`, `auto`, `required`) sets how lessons with a video are completed (docs/COURSES.md "Completing with the video"). `unlock_level: 2`–`9` lets members open the course themselves, free, at that community level (null turns it off). `complete_at_percent: 50`–`100` completes a video lesson once members have watched that share of it, skipped parts not counted (null turns it off; docs/COURSES.md "Watch time"). Lesson text is plain text (line breaks kept);
 `images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
 adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it. `free_preview: true` lets
 signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview"). `thumbnail_url` is the lesson's optional
@@ -183,7 +183,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `get_community_post` | A post with its comments. |
 | `comment_on_community_post` | Comments as the team; the post's author gets the usual reply email if they want it. |
 | `delete_community_comment` | Deletes a comment (moderators, or your own). |
-| `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. |
+| `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. Approving a request to the main community (from the About page) also emails them a sign-in link. |
 
 ## Products and checkout links
 
@@ -885,13 +885,14 @@ never hand out keys they don't hold. Nobody changes their own access.
 
 | Tool | What it does |
 |---|---|
-| `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course) and member chat (main community); only what's passed changes. |
-| `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. Also `portalAddress` (its /learn/<name>, or null) and `portalUrl` (the link members use). |
+| `set_community_settings` | Post approval, who can join a group (`closed`, `open`, `request` with up to 3 questions; groups without a course, and the main community, where it decides joining from the portal's About page) and member chat (main community); only what's passed changes. |
+| `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. Also `portalAddress` (its /learn/<name>, or null), `portalUrl` (the link members use), the About page (`aboutPage`, `aboutText`) and `aboutStats` (last 30 days' visits, joins, requests), and onboarding (`welcomePopup`, `welcomeTitle`, `welcomeText`, `guidelines`, `guidelinesUpdatedAt`, `checklist`). |
 | `list_portal_links` | The portal's share links (Courses & Community → Overview → Share links): its own link, then each published course, live group and upcoming event (with `startsAt`). Signed-out visitors sign in, then land on that page. |
 | `set_portal_address` | The portal's address name (account admins; Courses & Community → Domain → Portal address): `<app>/learn/<name>` instead of the account's id, old links keep working. 3–32 lowercase letters, numbers and hyphens, unique; `""` goes back to the id. A live portal domain still comes first. |
-| `set_portal_branding` | Change the portal's Branding (account admins); only what's passed changes, `""` or null clears a field. Images are https (sizes in the tool description), colours `#rrggbb`, theme `light` / `dark` / `system`, one of the ten fonts. |
-| `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `level`, `paid`) and `level`. |
-| `set_group_course` | Sets how a group gives a course (`mode` `included`, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |
+| `set_portal_branding` | Change the portal's Branding (account admins); only what's passed changes, `""` or null clears a field. Images are https (sizes in the tool description), colours `#rrggbb`, theme `light` / `dark` / `system`, one of the ten fonts; `about_page` / `about_text` turn on and fill the signed-out About page; `welcome_popup`, `welcome_title`, `welcome_text`, `guidelines` and `checklist` set onboarding (docs/COURSES.md "Onboarding"). |
+| `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `after_days`, `on_date`, `level`, `paid`), `level`, `afterDays` and `opensOn`. |
+| `set_group_course` | Sets how a group gives a course (`mode` `included`, `after_days` with `after_days` 1-365, `on_date` with `opens_on` YYYY-MM-DD, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |
+| `make_course_private` | No group gives, shows or unlocks the course and its community level is off: only people added, buyers and automations get it (docs/COURSES.md "Who gets a course"). |
 | `close_community_poll` | Closes a post's poll (`closed: false` opens it again). |
 | `list_community_roles` | Who was made a moderator or admin of a community or group by hand (the account owner and team members who moderate have their role without a row). |
 | `set_community_role` | Makes contacts moderators (or admins) of the main community or one group, or takes the role away (`role: null`); they moderate in the member portal. |

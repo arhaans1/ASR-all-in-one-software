@@ -13,6 +13,8 @@
     "./task-repeat": "./src/task-repeat.ts",
     "./deal-filter": "./src/deal-filter.ts",
     "./lesson-images": "./src/lesson-images.ts",
+    "./group-course-rules": "./src/group-course-rules.ts",
+    "./portal-words": "./src/portal-words.ts",
     "./goal-metrics": "./src/goal-metrics.ts",
     "./gst-states": "./src/gst-states.ts",
     "./custom-field-sections": "./src/custom-field-sections.ts",

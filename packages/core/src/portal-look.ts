@@ -38,6 +38,17 @@ export type PortalSettings = {
   memberAlias: string | null;
   teamAlias: string | null;
   welcomeMessage: string | null;
+  /** Signed-out visitors see the About page (docs/COURSES.md "About page"). */
+  aboutPage: boolean;
+  aboutText: string | null;
+  /** Onboarding (docs/COURSES.md "Onboarding"): the welcome pop-up, guidelines (accepted again after they change) and first-week checklist. */
+  welcomePopup: boolean;
+  welcomeTitle: string | null;
+  welcomeText: string | null;
+  guidelines: string | null;
+  /** Set by the database when the guidelines change; read only. */
+  guidelinesUpdatedAt: Date | null;
+  checklist: boolean;
 };
 
 export const EMPTY_PORTAL_SETTINGS: PortalSettings = {
@@ -57,5 +68,13 @@ export const EMPTY_PORTAL_SETTINGS: PortalSettings = {
   memberAlias: null,
   teamAlias: null,
   welcomeMessage: null,
+  aboutPage: false,
+  aboutText: null,
+  welcomePopup: false,
+  welcomeTitle: null,
+  welcomeText: null,
+  guidelines: null,
+  guidelinesUpdatedAt: null,
+  checklist: false,
 };
 
