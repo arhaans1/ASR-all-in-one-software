@@ -163,7 +163,7 @@ export function TeamCard({
               ))}
             </Select>
             <p className="mt-1 text-xs text-muted">
-              Their own Google calendar (Account → Your calendar) blocks busy
+              Their own Google calendar (My profile → Calendar) blocks busy
               times and gets the bookings, with Meet links.
             </p>
           </div>

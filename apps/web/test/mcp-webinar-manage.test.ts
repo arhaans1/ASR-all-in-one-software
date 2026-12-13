@@ -50,15 +50,16 @@ vi.mock("@asr/core", async (importOriginal) => {
     runHostAction: async (_tx: unknown, _scope: unknown, id: string, a: { op: string }) => void calls.push(`host:${id}:${JSON.stringify(a)}`),
     youtubeConnection: async () => youtubeConn,
     disconnectYouTube: async () => (calls.push("disconnectYouTube"), void (youtubeConn = null)),
-    youtubeLiveDetails: () => ({ watchUrl: "https://youtu.be/b", studioUrl: "https://studio.youtube.com/x", ingestionAddress: "rtmp://a", rtmpsAddress: "rtmps://a", streamKey: "KEY-123" }),
-    youtubeStreamStatus: async () => ({ stream: "active" }),
-    transitionYouTubeLive: async (_tx: unknown, _s: string, _l: unknown, to: string) => void calls.push(`yt:${to}`),
+    getWebinarLiveLink: async (_tx: unknown, _s: string, id: string) => ({ webinarId: id, liveLink: rows[id]?.videoUrl ?? null }),
+    setWebinarLiveLink: async (_tx: unknown, _s: string, id: string, link: string) => {
+      calls.push(`link:${id}:${link}`);
+      return { webinarId: id, liveLink: link || null };
+    },
   };
 });
 
 const { webinarManageTools } = await import("../src/lib/mcp/tools-webinars-manage");
 const SUB = "11111111-2222-4333-8444-555555555555";
-const LIVE = { broadcastId: "b", streamId: "s", encryptedStreamKey: "x", watchUrl: "https://youtu.be/b" };
 
 function setup(level = "admin", modules = ["webinars"]) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
@@ -109,30 +110,23 @@ describe("MCP webinar management tools", () => {
     expect(calls).toEqual(["answer:q1:Yes:", "delete:w1"]);
   });
 
-  it("runs host actions and switches the YouTube broadcast on start", async () => {
-    rows.w1 = row("w1", { kind: "live", youtube: LIVE });
-    youtubeConn = { channelTitle: "Clinic" };
+  it("runs host actions", async () => {
+    rows.w1 = row("w1", { kind: "live" });
     const run = setup("user");
     await run("webinar_host_action", { webinar_id: "w1", op: "offer", id: "offer-1" });
     await run("webinar_host_action", { webinar_id: "w1", op: "say", body: "Welcome!" });
     expect(await run("webinar_host_action", { webinar_id: "w1", op: "start" })).toEqual({ ok: true, status: "live" });
-    expect(calls).toEqual([
-      'host:w1:{"op":"offer","id":"offer-1"}',
-      'host:w1:{"op":"say","body":"Welcome!","replyTo":null,"private":false}',
-      'host:w1:{"op":"start"}',
-      "yt:live",
-    ]);
+    expect(calls).toEqual(['host:w1:{"op":"offer","id":"offer-1"}', 'host:w1:{"op":"say","body":"Welcome!","replyTo":null,"private":false}', 'host:w1:{"op":"start"}']);
   });
 
-  it("keeps the YouTube stream key out of replies, admins only, and needs the Webinars module", async () => {
-    rows.w1 = row("w1", { kind: "live", youtube: LIVE });
-    await expect(setup("user")("get_webinar_youtube", { webinar_id: "w1" })).rejects.toThrow(/Only admins/);
-    await expect(setup("admin", [])("get_webinar", { webinar_id: "w1" })).rejects.toThrow(/isn't turned on/);
+  it("sets and reads the YouTube live link, needs the Webinars module, and removes an old YouTube sign-in", async () => {
+    rows.w1 = row("w1", { kind: "live", videoUrl: "https://youtu.be/abcdefghijk" });
+    expect(await setup("user")("get_webinar_live_link", { webinar_id: "w1" })).toMatchObject({ liveLink: "https://youtu.be/abcdefghijk" });
+    expect(await setup()("set_webinar_live_link", { webinar_id: "w1", live_link: "https://youtube.com/live/abcdefghijk" })).toMatchObject({ liveLink: "https://youtube.com/live/abcdefghijk" });
+    expect(calls).toEqual(["link:w1:https://youtube.com/live/abcdefghijk"]);
+    await expect(setup("admin", [])("get_webinar_live_link", { webinar_id: "w1" })).rejects.toThrow(/isn't turned on/);
     await expect(setup()("disconnect_youtube", {})).rejects.toThrow(/isn't connected/);
     youtubeConn = { channelTitle: "Clinic" };
-    const yt = await setup()("get_webinar_youtube", { webinar_id: "w1" });
-    expect(yt).toMatchObject({ connected: true, channel: "Clinic", live: { watchUrl: "https://youtu.be/b" }, status: { stream: "active" } });
-    expect(JSON.stringify(yt)).not.toContain("KEY-123");
     expect(await setup()("disconnect_youtube", {})).toEqual({ ok: true });
   });
 });

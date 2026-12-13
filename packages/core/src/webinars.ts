@@ -5,6 +5,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { deliverMessage } from "./conversations";
+import { youtubeId, youtubeLiveLinkError, youtubeWatchUrl } from "./course-video";
 import { assertNoNewDriveVideo } from "./drive-video";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { storedPhone } from "./phone";
@@ -102,6 +103,10 @@ export const webinarInput = z
     if (v.kind === "live" && (!v.startsAt || Number.isNaN(Date.parse(v.startsAt)))) ctx.addIssue({ code: "custom", message: "Pick the date and time of the live session", path: ["startsAt"] });
     if (v.kind === "evergreen" && v.dailyTimes.length === 0 && v.schedule.specificDates.length === 0 && !v.schedule.instantWatch && !v.schedule.justInTime.enabled)
       ctx.addIssue({ code: "custom", message: "Add at least one session time, date, \"just in time\" or \"watch now\"", path: ["dailyTimes"] });
+    if (v.kind === "live") {
+      const bad = youtubeLiveLinkError(v.videoUrl);
+      if (bad) ctx.addIssue({ code: "custom", message: bad, path: ["videoUrl"] });
+    }
     if (v.status === "published" && !v.videoUrl && !(v.kind === "live" && v.joinUrl)) ctx.addIssue({ code: "custom", message: "Add the video or stream link (or, for a live webinar, the Zoom or Meet link) before publishing", path: ["videoUrl"] });
     if (v.pitchAtSeconds !== null && v.pitchAtSeconds > v.durationMinutes * 60) ctx.addIssue({ code: "custom", message: "The pitch time is after the end of the webinar", path: ["pitchAtSeconds"] });
     if (v.passwordMode === "set" && v.password.trim().length < 4) ctx.addIssue({ code: "custom", message: "Use a password of at least 4 characters", path: ["password"] });
@@ -153,6 +158,40 @@ export async function updateWebinar(tx: UserTx, subAccountId: string, id: string
     })
     .where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, id)))
     .catch(denied);
+}
+
+export type WebinarLiveLink = { webinarId: string; title: string; kind: string; liveLink: string | null; videoId: string | null; watchUrl: string | null };
+
+function liveLinkOf(w: { id: string; title: string; kind: string; videoUrl: string | null }): WebinarLiveLink {
+  const id = w.kind === "live" ? youtubeId(w.videoUrl) : null;
+  return { webinarId: w.id, title: w.title, kind: w.kind, liveLink: w.kind === "live" ? w.videoUrl : null, videoId: id, watchUrl: id ? youtubeWatchUrl(id) : null };
+}
+
+/** A live webinar's YouTube live link (null when not set; evergreen webinars have none: they play their recording). */
+export async function getWebinarLiveLink(tx: UserTx, subAccountId: string, id: string): Promise<WebinarLiveLink> {
+  const [w] = await tx
+    .select({ id: webinars.id, title: webinars.title, kind: webinars.kind, videoUrl: webinars.videoUrl })
+    .from(webinars)
+    .where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, id)));
+  if (!w) throw new UserFacingError("Webinar not found");
+  return liveLinkOf(w);
+}
+
+/** Sets (or, with "", clears) a live webinar's YouTube live link: the watch page plays it. */
+export async function setWebinarLiveLink(tx: UserTx, subAccountId: string, id: string, link: string): Promise<WebinarLiveLink> {
+  const current = await getWebinarLiveLink(tx, subAccountId, id);
+  if (current.kind !== "live") throw new UserFacingError("Only live webinars take a YouTube live link. An evergreen webinar plays its recording (its video link).");
+  const v = link.trim();
+  const bad = youtubeLiveLinkError(v);
+  if (bad) throw new UserFacingError(bad);
+  const rows = await tx
+    .update(webinars)
+    .set({ videoUrl: v || null, updatedAt: new Date() })
+    .where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, id)))
+    .returning({ id: webinars.id, title: webinars.title, kind: webinars.kind, videoUrl: webinars.videoUrl })
+    .catch(denied);
+  if (!rows[0]) throw new UserFacingError("Only admins can change webinars.");
+  return liveLinkOf(rows[0]);
 }
 
 /** The moments of a webinar, including an offer saved the old way (one offer at a minute). */
