@@ -171,11 +171,22 @@ The Content tab of a course (`content-editor.tsx`) is a drag and drop builder (d
 - Modules collapse and expand (remembered per course in the browser's localStorage); collapsed modules show their lesson
   count.
 - Each lesson shows a type icon: video, quiz, assignment, downloads or text, in that order of precedence.
-- **Duplicate lesson** (`duplicateLesson`) inserts a copy right below, named "… (copy)", with the video, notes,
+- **Duplicate lesson** (`duplicateLesson`) inserts a copy right below, named "… (copy)", with the video, thumbnail, notes,
   downloads, quiz, assignment and free preview. **Import lesson** (`importLesson`, `listImportableLessons`, at most 1,000
   offered) copies a lesson from another course in the same account to the end of a module. Progress, comments and
   submissions are never copied.
 - MCP: `set_course_order`, `duplicate_lesson`, `import_lesson` (and `move_course_content` for one step up or down).
+
+## Lesson thumbnails
+
+A lesson can have an optional thumbnail (`course_lessons.thumbnail_url`, 0940: an https link of at most 1,000
+characters, checked by the table too). The lesson form has **Upload** (`ImageUploadButton`: the image goes into the
+Library's "LMS banners" folder with the person's own session and Library checks, as every image upload does) and **Add
+from Library**. The portal's lesson list shows it beside the lesson (`app.student_course` returns each lesson's
+`thumbnail_url`, 0941); lessons without one look as before. Duplicating a lesson or a course copies it. MCP: a lesson's
+`thumbnail_url` in `create_course` / `update_course` (`""` removes it); `get_course` returns `thumbnailUrl`.
+
+The course cover image field has the same **Upload** button (`MediaUrlInput upload="lms_banners"`).
 
 ## Build with AI
 

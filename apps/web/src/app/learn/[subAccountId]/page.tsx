@@ -8,6 +8,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { portalTx, portalViewer } from "@/lib/learn";
 import { teamPortalLogin } from "@/lib/team-portal";
 import { Feed } from "./_ui/feed";
+import { CommunityBanner } from "./_ui/community-banner";
 import { brandFor, portalFor } from "./_ui/load";
 import { brandColor, LegalLinks, PaidBanner, PortalShell } from "./_ui/shell";
 import { requestLinkAction } from "./actions";
@@ -104,6 +105,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
       <div className="mx-auto grid max-w-5xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           <PaidBanner show={sp.paid === "1"} what="your purchase" />
+          {feed ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
           {feed ? (
             <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={`/learn/${subAccountId}`} channel={ch} color={color} me={me} />
           ) : (

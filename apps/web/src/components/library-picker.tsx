@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
 import { pickLibraryMediaAction } from "@/app/media-actions";
+import type { MediaFolder } from "@asr/core/media-client";
+import { ImageUploadButton } from "@/components/image-upload-button";
 import { thumbUrl } from "@/lib/thumb";
 import { Button, Input, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -189,12 +191,14 @@ export function fillInput(el: HTMLInputElement | HTMLTextAreaElement | null, val
  * A link box (image or video address) with "Add from Library" beside it, for plain form fields. Takes every <input>
  * prop (`name`, `defaultValue` or `value` + `onChange`, `placeholder`, `id`, …).
  */
-export function MediaUrlInput({ kind = "image", pickerLabel, className, ...props }: ComponentProps<"input"> & { kind?: LibraryPickKind; pickerLabel?: string }) {
+export function MediaUrlInput({ kind = "image", pickerLabel, upload, className, ...props }: ComponentProps<"input"> & { kind?: LibraryPickKind; pickerLabel?: string; /** Images: also an Upload button, saving into this Library folder. */ upload?: MediaFolder }) {
   const ref = useRef<HTMLInputElement>(null);
+  const editable = !(props.disabled || props.readOnly);
   return (
-    <div className={cn("flex items-center gap-2", className)}>
-      <Input ref={ref} type="url" {...props} className="min-w-0 flex-1" />
-      {props.disabled || props.readOnly ? null : <LibraryPicker kind={kind} label={pickerLabel} onPick={(f) => fillInput(ref.current, f.url)} />}
+    <div className={cn("flex flex-wrap items-center gap-2", className)}>
+      <Input ref={ref} type="url" {...props} className="min-w-0 flex-1 basis-48" />
+      {editable && upload && kind === "image" ? <ImageUploadButton folder={upload} onUploaded={(url) => fillInput(ref.current, url)} /> : null}
+      {editable ? <LibraryPicker kind={kind} label={pickerLabel} onPick={(f) => fillInput(ref.current, f.url)} /> : null}
     </div>
   );
 }

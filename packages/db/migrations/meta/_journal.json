@@ -3907,6 +3907,20 @@
       "when": 1797163460952,
       "tag": "0938_community_roles_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 558,
+      "version": "7",
+      "when": 1797164856481,
+      "tag": "0940_lesson_thumbnails",
+      "breakpoints": true
+    },
+    {
+      "idx": 559,
+      "version": "7",
+      "when": 1797164856482,
+      "tag": "0941_cc_covers_fns",
+      "breakpoints": true
     }
   ]
 }
