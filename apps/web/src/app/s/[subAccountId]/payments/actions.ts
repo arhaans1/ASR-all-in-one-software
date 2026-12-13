@@ -194,7 +194,8 @@ export async function refundOrderAction(subAccountId: string, orderId: string, _
       }),
     );
     const result = await processRefund(<T>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn), refundId);
-    revalidatePath(path(subAccountId));
+    // Products, Transactions and the order's own page.
+    revalidatePath(path(subAccountId), "layout");
     if (result.status === "failed") throw new UserFacingError(result.error ?? "The refund didn't go through.");
     return { message: "Refund sent. It usually reaches the buyer in 5–7 working days." };
   }, "refundOrder");
@@ -309,7 +310,8 @@ export async function issueCreditNoteAction(subAccountId: string, refundId: stri
   return runAction(async () => {
     await requireModule(subAccountId, "payments");
     await asUser((tx) => requestCreditNote(tx, refundId));
-    revalidatePath(path(subAccountId));
+    // Products, Transactions and the order's own page.
+    revalidatePath(path(subAccountId), "layout");
     return { message: "Credit note issued." };
   });
 }
@@ -318,7 +320,8 @@ export async function issueInvoiceAction(subAccountId: string, orderId: string, 
   return runAction(async () => {
     await requireModule(subAccountId, "payments");
     await asUser((tx) => requestInvoice(tx, orderId));
-    revalidatePath(path(subAccountId));
+    // Products, Transactions and the order's own page.
+    revalidatePath(path(subAccountId), "layout");
     return { message: "Invoice issued." };
   });
 }

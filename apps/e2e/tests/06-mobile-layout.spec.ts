@@ -45,7 +45,7 @@ const flows: [string, (sub: string) => Promise<string[] | null>][] = [
     return [`/s/${sub}/contacts`, `/s/${sub}/contacts/${c.id}`, `/s/${sub}/opportunities`, `/s/${sub}/funnels`, `/s/${sub}/funnels/${f.id}`, `/s/${sub}/automations`, `/s/${sub}/forms`, `/s/${sub}/dashboard`];
   }],
   ["Booking", async (sub) => [`/s/${sub}/calendars?tab=calendar`, `/s/${sub}/calendars?tab=calendar&view=month`, `/s/${sub}/calendars?tab=list&range=all`, `/s/${sub}/calendars?tab=calendars`]],
-  ["Shop", async (sub) => [`/s/${sub}/payments`, `/s/${sub}/payments/invoices`, `/s/${sub}/payments/revenue`]],
+  ["Shop", async (sub) => [`/s/${sub}/payments`, `/s/${sub}/payments/invoices`, `/s/${sub}/payments/revenue`, `/s/${sub}/payments/transactions`]],
   ["Inbox", async (sub) => {
     const [c] = await db`select id from conversations where sub_account_id = ${sub} limit 1`;
     if (!c) return null;

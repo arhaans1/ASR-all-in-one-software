@@ -68,10 +68,14 @@ test("payments: order bump + coupon at checkout, then a partial refund from the 
   const [order] = await db`select o.id, o.status, o.amount, o.subtotal, o.discount, o.bump_amount, o.coupon_code, c.phone from orders o join contacts c on c.id = o.contact_id where o.sub_account_id = ${subAccountId} and c.email = ${email}`;
   expect(order).toMatchObject({ status: "paid", amount: 207000, subtotal: 230000, discount: 23000, bump_amount: 30000, coupon_code: "SMILE10" });
 
-  // Partial refund of ₹500 from the orders list.
-  await page.goto(`/s/${subAccountId}/payments`);
+  // The sale on Transactions (bump and coupon on its details), then a partial refund of ₹500 from there.
+  await page.goto(`/s/${subAccountId}/payments/transactions?q=Anil`);
   const orderRow = page.getByRole("row").filter({ hasText: "Anil Kumar" }).first();
-  await orderRow.getByRole("button", { name: "Refund" }).click();
+  await expect(orderRow.getByText("₹2,070.00")).toBeVisible();
+  await orderRow.getByRole("link", { name: /^Open sale from Anil Kumar/ }).click();
+  await page.waitForURL(new RegExp(`/payments/transactions/${order!.id}$`));
+  await expect(page.locator("[data-order-detail]").getByText("SMILE10: −₹230.00")).toBeVisible();
+  await page.getByRole("button", { name: "Refund" }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Amount").fill("500");
   await dialog.getByLabel("Reason").fill("Workbook not needed");
@@ -82,7 +86,9 @@ test("payments: order bump + coupon at checkout, then a partial refund from the 
   await expect.poll(async () => (await db`select status, amount from refunds where order_id = ${order!.id}`)[0]).toMatchObject({ amount: 50000 });
   const [after] = await db`select status, refunded_amount from orders where id = ${order!.id}`;
   expect(after).toMatchObject({ status: "paid", refunded_amount: 50000 });
-  // What's left can still be refunded.
+  // What's left can still be refunded; the refund is listed with its reason.
   await page.reload();
-  await expect(page.getByRole("row").filter({ hasText: "Anil Kumar" }).first().getByRole("button", { name: "Refund" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refund" })).toBeVisible();
+  await expect(page.locator("[data-refund]").getByText("Workbook not needed")).toBeVisible();
+  await expect(page.locator("[data-refund]").getByText("−₹500.00")).toBeVisible();
 });

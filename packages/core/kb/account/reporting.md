@@ -107,7 +107,7 @@ Good to know:
 
 ## Other reports in the app
 
-- **Revenue report** (Payments): net revenue, refunds, subscriptions, MRR and renewals. See [Payments](/help/payments).
+- **Revenue report** (Payments → Analytics): net revenue, refunds, subscriptions, MRR and renewals. See [Payments](/help/payments).
 - **Webinar analytics** (each webinar's Analytics tab). See [Webinars](/help/webinars).
 - Funnel stats, form analytics and Meta ads results live in their own features. See [Funnels and websites](/help/funnels-and-websites), [Forms](/help/forms) and [Meta Ads](/help/meta-ads).
 
@@ -126,7 +126,7 @@ With the [MCP connector](/help/mcp-connector), an AI app can use:
 ## Troubleshooting
 
 - **A tile or report shows zero**: you may not have access to that module (for example Calendars or Conversations), or your role only sees records assigned to you. Ask an admin to check your access in [Account team](/help/account-team).
-- **Revenue looks different between pages**: the Reporting tiles and attribution report count one main currency; other currencies aren't included. The attribution report shows revenue before refunds, while the Revenue report under Payments subtracts refunds.
+- **Revenue looks different between pages**: the Reporting tiles and attribution report count one main currency; other currencies aren't included. The attribution report shows revenue before refunds, while the Revenue report (Payments → Analytics) subtracts refunds.
 - **Sources show "(no tracking)"**: the contact came in without UTM parameters, a click id or a referrer. Add UTM parameters to your ad links.
 - **"Not marked" appointments**: mark them showed or no-show with **Mark appointments** so the show rate is accurate.
 - **Lost deals from long ago appear in this range**: lost and abandoned deals are dated by when they last changed, so editing an old lost deal brings it into the current range.

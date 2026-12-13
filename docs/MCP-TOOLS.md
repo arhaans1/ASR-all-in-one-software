@@ -174,6 +174,8 @@ Admin-only, with the Payments module (the same as the Payments page). One produc
 | `update_product` | `product_id` and only what changes. People who already bought keep what they have. |
 | `set_product_access` | `course_id` and/or `community_id` (null removes; left out stays). Applies to new purchases. |
 | `list_products`, `list_orders` | Unchanged. |
+| `list_transactions` | Payments → Transactions: sales, subscription and instalment payments, refunds and failed payments, newest first, in pages (`page`, `page_size` up to 200). Filters `q`, `from` / `to` (days in the account's time zone), `type`, `status`, `product_id`, `gateway`; `totals` per currency. Read-only. |
+| `get_order` | One order with its refunds and credit notes, GST invoice, subscription, upsells / downsells, and its page's `url`. Read-only. |
 
 Settings: `price` (in rupees, e.g. 699; per period for subscriptions, per instalment for instalments),
 `currency` (default INR), `billing` (one_time / subscription / instalments), `interval` (week / month / year),

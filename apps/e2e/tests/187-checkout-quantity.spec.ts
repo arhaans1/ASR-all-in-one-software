@@ -53,6 +53,6 @@ test("checkout quantity: buyers pick how many, the total follows and the order k
 
   const [order] = await db`select quantity, amount, status from orders where product_id = ${product!.id}`;
   expect(order).toMatchObject({ quantity: 3, amount: 75000, status: "paid" });
-  await page.reload();
+  await page.goto(`/s/${subAccountId}/payments/transactions`);
   await expect(page.locator("[data-order-quantity]").first()).toHaveText("× 3");
 });
