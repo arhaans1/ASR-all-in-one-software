@@ -116,6 +116,8 @@ export function CheckoutForm({
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    // In a page's "Buy now" pop-up, Razorpay's own window can't be used under the pop-up's focus trap: go to its page.
+    const inPopup = Boolean(e.currentTarget.closest("[role=dialog]"));
     setBusy(true);
     setError(null);
     try {
@@ -125,7 +127,7 @@ export function CheckoutForm({
         body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), quantity: qty, bump: withBump, coupon: applied, back, tracking: browserTracking(), handoff: handoff?.token }),
       });
       const body = (await res.json().catch(() => ({}))) as { url?: string; razorpay?: RazorpayOptions; error?: string };
-      if (res.ok && body.razorpay && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return;
+      if (res.ok && body.razorpay && !inPopup && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return;
       if (res.ok && body.url) {
         window.location.href = body.url;
         return;

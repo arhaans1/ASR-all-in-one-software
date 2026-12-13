@@ -1199,7 +1199,7 @@ export function PageRenderer({
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
     <VslContext.Provider value={vsl}>
     <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews, order }}>
-    <PopupProvider popups={pagePopups(content)} forms={forms} calendars={calendars} color={p} editing={frame !== undefined || editorTree !== undefined} pageLook={look}>
+    <PopupProvider popups={pagePopups(content)} forms={forms} calendars={calendars} checkouts={checkouts} color={p} editing={frame !== undefined || editorTree !== undefined} pageLook={look}>
     <TreeRenderContext.Provider value={treeRender}>
     <div
       style={style}

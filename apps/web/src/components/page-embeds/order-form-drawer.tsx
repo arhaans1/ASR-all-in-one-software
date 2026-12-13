@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Input, Label, Select, Textarea } from "../ui/form";
+import type { ButtonTargets } from "@asr/core";
 import { Sheet } from "../ui/overlay";
 import { orderFormInPlaceAction } from "./actions";
 import { usePageEmbeds } from "./embeds-context";
@@ -12,9 +13,22 @@ import { usePageEmbeds } from "./embeds-context";
 /**
  * "Order form" inside the page builder (docs/FUNNELS.md "Create in place"): pick a product or create a one-time one
  * (name, price in ₹), with an order bump and the upsell shown after paying. Visitors pay on the page through the
- * account's payment gateway; nothing is charged here.
+ * account's payment gateway; nothing is charged here. With `popupButtons` it goes in a "Buy now" pop-up those buttons
+ * open instead of an order form section.
  */
-export function OrderFormDrawer({ open, onOpenChange, sectionId, productId: current }: { open: boolean; onOpenChange: (open: boolean) => void; sectionId?: string; productId?: string | null }) {
+export function OrderFormDrawer({
+  open,
+  onOpenChange,
+  sectionId,
+  productId: current,
+  popupButtons,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  sectionId?: string;
+  productId?: string | null;
+  popupButtons?: ButtonTargets;
+}) {
   const embeds = usePageEmbeds();
   const products = embeds?.info?.products ?? [];
   const [mode, setMode] = useState<"pick" | "new">(current ? "pick" : "new");
@@ -39,16 +53,30 @@ export function OrderFormDrawer({ open, onOpenChange, sectionId, productId: curr
         ...(bumpId ? { bump: { productId: bumpId, headline: bumpHeadline.trim() || null } } : {}),
         ...(upsellId ? { upsell: { productId: upsellId } } : {}),
         sectionId,
+        popupButtons,
       });
       if (!res.ok) return void toast.error(res.error);
-      toast.success(mode === "new" ? "Product created and its order form added. It's under Payments too." : "Order form added.");
+      toast.success(
+        popupButtons
+          ? mode === "new"
+            ? "Product created: the button now opens its order form in a pop-up. It's under Payments too."
+            : "The button now opens that order form in a pop-up."
+          : mode === "new"
+            ? "Product created and its order form added. It's under Payments too."
+            : "Order form added.",
+      );
       onOpenChange(false);
       embeds.reload();
     });
 
   const others = products.filter((p) => p.id !== productId);
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="Order form" description="Visitors fill in their details and pay right on the page.">
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={popupButtons ? "Buy now pop-up" : "Order form"}
+      description={popupButtons ? "The button opens this order form in a pop-up: visitors fill in their details and pay there." : "Visitors fill in their details and pay right on the page."}
+    >
       <div className="space-y-5" data-embed-drawer="order">
         <div className="flex gap-4 text-sm text-ink">
           <label className="flex items-center gap-2">

@@ -61,9 +61,11 @@ const scrollToBlock = (el: HTMLElement) =>
 
 type Calendars = Record<string, BookingCalendarData | undefined>;
 
-/** A pop-up a visitor can open: a form or calendar pop-up whose form or calendar loaded, or a message pop-up. */
-const usable = (p: PagePopupEntry, forms: Record<string, PublicFormData | undefined>, calendars: Calendars) =>
-  p.formId ? Boolean(forms[p.formId]) : p.calendarId ? Boolean(calendars[p.calendarId]) : Boolean(p.message?.heading || p.message?.body);
+type Checkouts = Record<string, ReactNode>;
+
+/** A pop-up a visitor can open: a form, calendar or order form pop-up whose form, calendar or checkout loaded, or a message pop-up. */
+const usable = (p: PagePopupEntry, forms: Record<string, PublicFormData | undefined>, calendars: Calendars, checkouts: Checkouts) =>
+  p.formId ? Boolean(forms[p.formId]) : p.calendarId ? Boolean(calendars[p.calendarId]) : p.productId ? Boolean(checkouts[p.productId]) : Boolean(p.message?.heading || p.message?.body);
 
 /**
  * A page's pop-ups (docs/FUNNELS.md "Pop-ups"). "#popup" opens the main one, "#popup:<id>" the others: a dialog on
@@ -76,6 +78,7 @@ export function PopupProvider({
   popups,
   forms,
   calendars = {},
+  checkouts = {},
   color,
   editing,
   pageLook,
@@ -85,13 +88,15 @@ export function PopupProvider({
   forms: Record<string, PublicFormData | undefined>;
   /** The booking calendars "Book a call" pop-ups show (loadPageCalendars). */
   calendars?: Calendars;
+  /** The order forms "Buy now" pop-ups show, by product id (loadPageCheckouts, rendered on the server). */
+  checkouts?: Checkouts;
   color: string;
   editing: boolean;
   /** The page's look, for a form whose theme has "Match page" on. */
   pageLook?: PageLook;
   children: ReactNode;
 }) {
-  const live = editing ? [] : popups.filter((p) => usable(p, forms, calendars));
+  const live = editing ? [] : popups.filter((p) => usable(p, forms, calendars, checkouts));
   const ids = live.map((p) => p.id).join(",");
   // The pop-up shown (kept while it closes, so Radix can return focus) and whether it's open.
   const [shownId, setShownId] = useState<string | null>(null);
@@ -177,7 +182,7 @@ export function PopupProvider({
     if (!editing) return;
     const onPreview = (e: Event) => {
       const p = (e as CustomEvent<PagePopupEntry>).detail;
-      if (!p || !usable(p, forms, calendars)) return;
+      if (!p || !usable(p, forms, calendars, checkouts)) return;
       e.preventDefault();
       void loadPopupDialog();
       setPreviewing(p);
@@ -185,7 +190,7 @@ export function PopupProvider({
     };
     window.addEventListener(PREVIEW_EVENT, onPreview);
     return () => window.removeEventListener(PREVIEW_EVENT, onPreview);
-  }, [editing, forms, calendars]);
+  }, [editing, forms, calendars, checkouts]);
 
   return (
     <PopupContext.Provider value={{ open: (id) => (has(id) ? show(id ?? MAIN_POPUP_ID) : undefined), has, enabled: has(MAIN_POPUP_ID) }}>
@@ -198,6 +203,7 @@ export function PopupProvider({
           popup={current}
           form={current.formId ? forms[current.formId] : undefined}
           calendar={current.calendarId ? calendars[current.calendarId] : undefined}
+          checkout={current.productId ? checkouts[current.productId] : undefined}
           color={color}
           pageLook={pageLook}
           returnFocus={returnFocus}
@@ -211,6 +217,7 @@ export function PopupProvider({
           popup={previewing}
           form={previewing.formId ? forms[previewing.formId] : undefined}
           calendar={previewing.calendarId ? calendars[previewing.calendarId] : undefined}
+          checkout={previewing.productId ? checkouts[previewing.productId] : undefined}
           color={color}
           pageLook={pageLook}
           returnFocus={returnFocus}

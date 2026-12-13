@@ -2,6 +2,7 @@ import "server-only";
 import { buildTrackingParts, pageEventToken, publishedPageTracking, thankYouPixelEvent, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedPage, type TrackingValues } from "@asr/core";
 import { googleFontFamily, googleFontHref, pageFonts } from "@asr/core/fonts";
 import { LATIN_LETTERS, pageCharacters, selfHostedFonts } from "@asr/core/html-fonts";
+import { popupProductIds } from "@asr/core/page-popup-links";
 import { trackerCode } from "@asr/core/tracking";
 import { treeCss } from "@asr/core/page-tree/style";
 import { getDatabase, withAnon, withService } from "@asr/db";
@@ -17,10 +18,11 @@ const GEIST = "https://fonts.googleapis.com/css2?family=Geist:wght@100..900";
 
 /**
  * Pages built from sections can be light (docs/FUNNELS.md "Speed"): all of them except those with an "Order form"
- * section, whose checkout is rendered by the Next.js app on the server, or an "Order confirmation" section, which
- * reads the buyer's order on the server.
+ * section or a "Buy now" pop-up, whose checkout is rendered by the Next.js app on the server, or an "Order
+ * confirmation" section, which reads the buyer's order on the server.
  */
-export const isLightPage = (content: { html?: string; sections: { type: string }[] }) => !pageLiteOff() && !content.html && !content.sections.some((s) => s.type === "checkout" || s.type === "orderConfirmation");
+export const isLightPage = (content: { html?: string; sections: { type: string }[] } & Parameters<typeof popupProductIds>[0]) =>
+  !pageLiteOff() && !content.html && !content.sections.some((s) => s.type === "checkout" || s.type === "orderConfirmation") && !popupProductIds(content).length;
 
 /** PAGE_LITE=off: every built page is rendered by the Next.js app again (a switch if a light page misbehaves). */
 export const pageLiteOff = () => process.env.PAGE_LITE === "off";

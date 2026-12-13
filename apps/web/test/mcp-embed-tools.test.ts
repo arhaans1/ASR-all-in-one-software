@@ -123,4 +123,16 @@ describe("MCP embed tools", () => {
     await setup("admin")("set_page_popups")({ page_id: PAGE, popups: [{ name: "Call", calendar_id: "AAAAAAAA-2222-4333-8444-555555555555" }] });
     expect(calls[1]).toEqual(["popups", PAGE, [expect.objectContaining({ name: "Call", formId: null, calendarId: "AAAAAAAA-2222-4333-8444-555555555555", message: null })], { removeMain: false }]);
   });
+
+  it("embed_order_form as a Buy now pop-up its buttons open; set_page_popups takes product_id", async () => {
+    await setup("admin")("embed_order_form")({ page_id: PAGE, product_id: "BBBBBBBB-2222-4333-8444-555555555555", mode: "cta", popup: { name: "Buy", size: "md" }, buttons: [{ section_id: "s1", path: "ctaHref" }] });
+    expect(calls[0]).toEqual([
+      "order",
+      expect.objectContaining({ pageId: PAGE, productId: "BBBBBBBB-2222-4333-8444-555555555555", mode: "cta", popup: expect.objectContaining({ name: "Buy", size: "md" }), buttons: [{ sectionId: "s1", path: "ctaHref" }] }),
+    ]);
+    await setup("admin")("embed_order_form")({ page_id: PAGE, product_id: "BBBBBBBB-2222-4333-8444-555555555555", mode: "popup" });
+    expect(calls[1]).toEqual(["order", expect.objectContaining({ mode: "popup", buttons: undefined })]);
+    await setup("admin")("set_page_popups")({ page_id: PAGE, popups: [{ name: "Buy", product_id: "BBBBBBBB-2222-4333-8444-555555555555" }] });
+    expect(calls[2]).toEqual(["popups", PAGE, [expect.objectContaining({ name: "Buy", formId: null, productId: "BBBBBBBB-2222-4333-8444-555555555555", message: null })], { removeMain: false }]);
+  });
 });

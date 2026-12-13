@@ -5,9 +5,9 @@ import { MAIN_POPUP_ID, toLegacyPopup, type LegacyPopup } from "./page-popup-lin
 export * from "./page-popup-links";
 
 /**
- * A page's pop-ups (docs/FUNNELS.md "Pop-ups"): any number of them per page, each a form (or a short message with a
- * button) that opens from buttons and links, and optionally by itself (after some seconds, after scrolling, or on exit
- * intent), with its own header, how often, size and position.
+ * A page's pop-ups (docs/FUNNELS.md "Pop-ups"): any number of them per page, each a form, a booking calendar, a
+ * product's order form (or a short message with a button) that opens from buttons and links, and optionally by itself
+ * (after some seconds, after scrolling, or on exit intent), with its own header, how often, size and position.
  *
  * Stored on the page content as `popups` (v1 section pages and v2 tree pages alike). The page's first pop-up, the one
  * plain "#popup" links open, stays in the old single `popup` field on v1 pages, so everything that reads it (funnel
@@ -68,6 +68,8 @@ export const pagePopupSchema = z.object({
   formId: z.uuid().nullable(),
   /** The booking calendar it shows instead of a form (one of the account's calendars): a "Book a call" pop-up. */
   calendarId: z.uuid().nullable().optional(),
+  /** The product whose order form (checkout) it shows instead: a "Buy now" pop-up. */
+  productId: z.uuid().nullable().optional(),
   message: popupMessageSchema.nullable().optional(),
   /** The header above the form (docs/FORMS.md "Pop-up header"); empty ones fall back to the form's own. */
   heading: optionalText(200),
@@ -98,8 +100,8 @@ export const pagePopupsSchema = z
     list.forEach((p, i) => {
       if (seen.has(p.id)) ctx.addIssue({ code: "custom", message: "Two pop-ups have the same id", path: [i, "id"] });
       seen.add(p.id);
-      if (p.formId && p.calendarId) ctx.addIssue({ code: "custom", message: `"${p.name}": show a form or a calendar, not both`, path: [i] });
-      if (!p.formId && !p.calendarId && !p.message?.heading && !p.message?.body) ctx.addIssue({ code: "custom", message: `"${p.name}": choose a form or a calendar, or write a heading or text`, path: [i] });
+      if ([p.formId, p.calendarId, p.productId].filter(Boolean).length > 1) ctx.addIssue({ code: "custom", message: `"${p.name}": show one form, calendar or order form, not more`, path: [i] });
+      if (!p.formId && !p.calendarId && !p.productId && !p.message?.heading && !p.message?.body) ctx.addIssue({ code: "custom", message: `"${p.name}": choose a form, a calendar or an order form, or write a heading or text`, path: [i] });
     });
   });
 
