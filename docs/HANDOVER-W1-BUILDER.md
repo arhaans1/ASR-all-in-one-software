@@ -56,11 +56,7 @@ The status of the page builder workstream, for whoever picks it up next. The fea
    - `apps/e2e/servers/env.ts`: set `PAGE_BUILDER: "off"` in `runtimeEnv`. The older specs drive the classic editor; spec 222 opens the builder with `?builder=new`.
    - docs/FUNNELS.md "The builder (editor)": first paragraph updated to match.
    - Rebuild e2e (`pnpm --filter @asr/e2e e2e:build`), run 222, and spot-check 02, 116 and 117. Then open a PR and merge it when green.
-3. **Live acceptance on crm.asrmediapro.com.** Blocked from the cloud session: the host isn't in its network allowlist, there's no test login, and the session's ASR MCP connectors only reach a real client account ("Yash Get Paid Clients"; don't edit it) with a tool list from before #623. Needs Arhaan to either:
-   - do the click-through on the test account `ac941944-0b1b-4f23-a0f2-73196937a76a` (`/s/<id>/pages/<page>?builder=new`), or
-   - allow the host, give a test login, and point the MCP connector at the test account.
-
-   Then record the MCP transcript: `insert_node` section → `columns-2` → headline and button in column 1, image in column 2 → `move_node` → `update_node` (button colour; headline `fontSize` with `device: "mobile"`; image `hidden: { mobile: true }`) → `publish_page`. Finally check `/p/<sub>/<slug>` at 390 px and at desktop width.
+3. **Live acceptance on crm.asrmediapro.com.** The PM runs the live builder tests on the Meta demo account and reports bugs back to W1; no login is needed in the session. Fix each reported bug in its own PR, with an e2e step in `222-page-builder.spec.ts` where it can be reproduced.
 4. **Say ALL DONE** with a summary once 1–3 are done.
 
 ## Open notes / follow-ups
