@@ -26,6 +26,8 @@ import {
   updateCustomField,
   updateCustomValue,
   updateOpportunity,
+  locationMergeFields,
+  STANDARD_CONTACT_TAGS,
 } from "../src";
 
 // Every account also has the tracking fields (T4, system fields); these tests are about people's own.
@@ -174,6 +176,17 @@ describe("custom values and merge tags", () => {
     expect(renderTemplate("Hi {{contact.first_name | there}}!", {})).toBe("Hi there!");
     const known = new Set(availableMergeTags(fields, values).map((t) => t.tag));
     expect(unknownTags("{{contact.first_name}} {{custom_values.nope}} {{right_now.date}}", known)).toEqual(["custom_values.nope"]);
+  });
+
+  it("fills {{location.phone}} and {{location.address}} from Settings → Account, and lists them in the merge-field picker", () => {
+    const ctx = buildMergeContext({ contact: { firstName: "Priya", lastName: null, email: null, phone: null, companyName: null, customFields: {} }, contactFields: [], values: [], locationName: "Dr. Mehta Clinic", locationPhone: "+91 22 4000 1234", locationAddress: "12 MG Road, Bengaluru" });
+    expect(renderTemplate("{{location.name}} · {{location.phone}} · {{location.address}}", ctx)).toBe("Dr. Mehta Clinic · +91 22 4000 1234 · 12 MG Road, Bengaluru");
+    // Not set yet: the fallback, or empty.
+    const none = buildMergeContext({ contact: { firstName: "Priya", lastName: null, email: null, phone: null, companyName: null, customFields: {} }, contactFields: [], values: [], locationName: "Dr. Mehta Clinic" });
+    expect(renderTemplate("Call {{location.phone | \"us\"}}{{location.address}}", none)).toBe("Call us");
+    expect(locationMergeFields("Clinic", "  ", null)).toEqual({ name: "Clinic", phone: undefined, address: undefined });
+    const tags = STANDARD_CONTACT_TAGS.map((t) => t.tag);
+    expect(tags).toEqual(expect.arrayContaining(["location.name", "location.phone", "location.address"]));
   });
 
   it("fills {{right_now.*}} in the account's time zone, not the server's UTC (India's when none is set)", () => {

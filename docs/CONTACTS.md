@@ -214,7 +214,8 @@ Column `contact_notes.pinned_at` (migration 0816); same access as editing notes.
 
 The **Activity** card on a contact's page lists everything that happened with them, newest first (the latest 50):
 messages sent and received (and internal notes), logged calls, notes, tasks added and done, appointments booked
-(with when they are), deals added and won, payments, form submissions and automations they were added to. Chips
+(with when they are), deals added and won, deal stage and pipeline moves, value and owner changes, lost and
+reopened deals (with who made them; see "Deal history"), payments, form submissions and automations they were added to. Chips
 filter it to one kind (`?activity=call`, …); items link to where they live. Read as the person (`contactActivity`
 in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
 Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is. MCP:
@@ -477,3 +478,15 @@ Like GoHighLevel's lost reasons: when a deal is marked lost (its panel's "Why wa
 same reason typed differently ("budget", " Budget ") counted once. A new reason can still be typed (up to 500
 characters). They feed the "Deals closed" report's top lost reasons (docs/REPORTING.md). `listLostReasons`
 (`packages/core/src/opportunities.ts`), as the signed-in person (RLS).
+
+## Deal history
+The deal window (click a card on the board) has a **History** section under the deal's fields, newest first: when the
+deal was added (pipeline and stage), each stage or pipeline move, and each change of **value**, **owner** and
+**status** (Open, Won, Lost, Abandoned), with the time and who made it ("Automatic" for automations, imports, forms
+and the AI connector without a person). Stage moves come from `deal_stage_moves` (docs/REPORTING.md); the other
+changes from `deal_changes`, written by the `app.opportunity_change` trigger (migration 0972) on every update of
+`value`, `owner_user_id` or `status`, however it was made. Nobody writes either table by hand; both are read as the
+person with the Opportunities module (RLS, the deal's own data scope) and go with the deal when it's deleted
+(audited). `dealHistory` in `packages/core/src/deal-history.ts`; the app's `dealHistoryAction`; MCP:
+`get_deal_history`. The contact's **Activity** shows the same moves and changes as "Deal moved: …", "Deal updated:
+…", "Deal lost: …" and "Deal reopened: …" (won stays "Deal won").

@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Avatar } from "./avatar";
+import { mergeThread } from "./thread-merge";
 import { BlockedBanner, MessageMenu, ThreadMenu } from "./thread-menu";
 import { fillSnippetAction } from "./snippets/actions";
 import { assignConversationAction, requestPaymentAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, suggestReplyAction, summarizeConversationAction, uploadAttachmentAction } from "./actions";
@@ -243,8 +244,11 @@ export function Thread({
   const scheduling = later && channel !== "note" && channel !== "chat" && !social;
   const nowLocal = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date()).replace(" ", "T");
   const zoneTime = new Intl.DateTimeFormat("en-IN", { timeZone: timezone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const visible = c.messages.filter((m) => m.status !== "scheduled");
-  const upcoming = c.messages.filter((m) => m.status === "scheduled").sort((a, b) => new Date(a.scheduledFor!).getTime() - new Date(b.scheduledFor!).getTime());
+  // What "Send" returned: shown at once, before (or if) the page's refresh brings it (docs/CONVERSATIONS.md).
+  const [sent, setSent] = useState<typeof c.messages>([]);
+  const all = mergeThread(c.messages, sent);
+  const visible = all.filter((m) => m.status !== "scheduled");
+  const upcoming = all.filter((m) => m.status === "scheduled").sort((a, b) => new Date(a.scheduledFor!).getTime() - new Date(b.scheduledFor!).getTime());
   const cancel = (id: string) =>
     start(async () => {
       const res = await cancelScheduledAction(subAccountId, id);
@@ -256,7 +260,7 @@ export function Thread({
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [c.messages.length]);
+  }, [all.length]);
   useEffect(() => {
     if (c.unreadCount > 0) void markReadAction(subAccountId, c.id);
   }, [c.id, c.unreadCount, subAccountId]);
@@ -275,8 +279,9 @@ export function Thread({
           : { channel: channel as Exclude<Send, `dm:${string}`>, body, subject: channel === "email" ? subject : undefined, signature: channel === "email" && !!signature && addSignature, ...(channel === "email" && copies ? { cc, bcc } : {}), attachments: canAttach ? files : [], sendAt: scheduling ? sendAt : undefined, qrChannelId: channel === "whatsapp_qr" ? qrFrom : undefined },
       );
       if (!res.ok) return void toast.error(res.error);
-      if (res.data === "failed") toast.error("Couldn't send. See the message for details.");
-      if (res.data === "scheduled") {
+      setSent(res.data.messages);
+      if (res.data.status === "failed") toast.error("Couldn't send. See the message for details.");
+      if (res.data.status === "scheduled") {
         toast.success("Scheduled.");
         setLater(false);
         setSendAt("");
@@ -382,7 +387,7 @@ export function Thread({
       {c.messagesBlockedAt ? <BlockedBanner subAccountId={subAccountId} contactId={c.contactId} name={c.name} /> : null}
       {c.messages.some((m) => m.direction === "inbound" && aiChannels.includes(m.channel)) ? <AiBanner subAccountId={subAccountId} c={c} /> : null}
       <div className="flex-1 space-y-3 overflow-y-auto bg-surface-muted/40 p-4">
-        {c.messages.length === 0 ? <p className="py-10 text-center text-sm text-muted">No messages yet. Say hello below.</p> : null}
+        {all.length === 0 ? <p className="py-10 text-center text-sm text-muted">No messages yet. Say hello below.</p> : null}
         {visible.map((m) => {
           const mine = m.direction !== "inbound";
           return (

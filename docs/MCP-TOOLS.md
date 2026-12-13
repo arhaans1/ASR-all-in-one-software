@@ -36,6 +36,8 @@ Admin-only, with the Opportunities module (the same as the pipeline editor on th
 | `reorder_pipeline_stages` | Every stage id of the pipeline, once each, in the new order. |
 | `delete_pipeline_stage` | `stage_id`; if it has deals, `move_deals_to_stage_id` (same pipeline) moves them first. A pipeline keeps at least one stage. |
 | `list_lost_reasons` | Reasons given for lost deals, most used first (`limit`, default 20). Any Opportunities user, read-only; pass one as `lost_reason` to `update_opportunity`. |
+| `get_deal_history` | `opportunity_id`. When the deal was added and each stage / pipeline move and value, owner and status change, oldest first, with `at` and `by` (null: an automation, import or form). Read-only; see docs/CONTACTS.md "Deal history". |
+| `update_business_details` | `phone`, `address` (either or both; an empty string clears one). The account's business phone and address for `{{location.phone}}` / `{{location.address}}` (Settings → Account); `get_workspace` returns them. Needs `settings.edit`. |
 
 Every pipeline reply is `{ id, name, allowDuplicateDeals, openDeals, stages: [{ id, name, position }], url }`, where `url` is the
 pipeline's board. Stage ids feed `create_opportunity` and the workflow steps `create_opportunity` and
