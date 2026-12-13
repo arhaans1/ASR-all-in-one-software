@@ -1,6 +1,6 @@
 "use server";
 
-import { listPages, savePageContent, type PageContent } from "@asr/core";
+import { listPages, savePageContent, saveSectionTemplate, type PageContent } from "@asr/core";
 import type { PageNode } from "@asr/core/page-tree/types";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -25,5 +25,16 @@ export async function builderPagesAction(subAccountId: string): Promise<DataResu
     await requireModule(subAccountId, "funnels");
     const list = await asUser((tx) => listPages(tx, subAccountId));
     return list.filter((p) => !p.isHtml).map((p) => ({ id: p.id, title: p.title, slug: p.slug, live: p.publishedAt !== null }));
+  });
+}
+
+export type TemplateItem = { id: string; name: string; label: string; node: PageNode };
+
+/** Saves a part of the page as a template (docs/FUNNELS.md "Saved sections"), as the person (RLS). */
+export async function saveTemplateAction(subAccountId: string, name: string, node: PageNode): Promise<DataResult<TemplateItem>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    const t = await asUser((tx) => saveSectionTemplate(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, name, node));
+    return { id: t.id, name: t.name, label: t.label, node: t.node };
   });
 }

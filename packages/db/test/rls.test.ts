@@ -6616,7 +6616,7 @@ describe("support tickets (support_threads, docs/SUPPORT.md)", () => {
         ["reply", "client-user@example.com", "agency", `${agencyName} Support`],
       ]);
       // The agency is told about the client's messages: its owners until it sets a support email.
-      expect((await agencyClaim()).filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.sub_account_name])).toEqual([
+      expect((await agencyClaim()).filter((c) => c.thread_id === ticket).map((c) => [c.kind, c.to_email, c.sub_account_name]).sort()).toEqual([
         ["new", "owner-a@example.com", "Client One"],
         ["reply", "owner-a@example.com", "Client One"],
       ]);

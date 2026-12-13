@@ -1,0 +1,2 @@
+ALTER TABLE "global_sections" ADD COLUMN "kind" text DEFAULT 'global' NOT NULL;--> statement-breakpoint
+ALTER TABLE "global_sections" ADD CONSTRAINT "global_sections_kind_check" CHECK ("global_sections"."kind" in ('global', 'template'));

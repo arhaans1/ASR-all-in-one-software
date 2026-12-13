@@ -347,7 +347,7 @@ two team members.
 WhatsApp, as the calendar's **Booking messages** card sets them: from the jobs tick for every booking, and for one
 booking right after the visitor books (`/api/book`), moves or cancels it through the manage link (`after()`, via
 `sendBookingMessagesNow` in `apps/web/src/lib/booking-messages.ts`), so a quick book / move / cancel still gets each email.
-`app.appointment_messages_due` lists what's due (migration 0975):
+`app.appointment_messages_due` lists what's due (migration 0976):
 
 - `confirmation` for a new booking, or `rescheduled` once it was moved (any move clears `reminders_sent`): one of the
   two per booking or move, within a day. "Rescheduled" uses the calendar's confirmation subject and text when they were
