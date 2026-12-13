@@ -1000,6 +1000,8 @@ One call saves a whole HTML page and the forms written in it, for any AI buildin
 |---|---|
 | `get_custom_page_guide` | How to build a custom page for ASR: forms in your own design (`data-asr-form="auto"`), steps, scores and outcomes, pop-ups, booking and checkout links, funnels, tracking, publishing. `topic` returns one part. Read-only. |
 | `save_custom_page` | Creates (title, slug) or updates (`page_id`) a website / custom HTML page. Its `<form data-asr-form>` forms are created or updated from their inputs (`forms` in the reply: each input's field and contact field, warnings); `funnel_id` (+ `step_name`, `position`) adds a new page to a funnel (admins); `publish: true` makes it live (only when the person asked). Returns a 24-hour preview link, the editor and live addresses. |
+| `get_page_html` | A custom HTML page's draft: its outline (sections and headings) and the whole HTML (outline only over 60,000 characters), or with `search` each place a text occurs with the HTML `around` it. Read-only. |
+| `edit_page_html` | Changes part of a custom HTML page's draft with exact `find` / `replace` edits (`all` for every occurrence), in order and all or none, instead of resending the whole page. Forms in it are synced as on `save_custom_page` (`forms` in the reply). The live page changes when it's published. |
 | `get_calendar_slots` | A calendar's open times by date (`time_zone`, `days`) and its booking questions with each one's `input_name`, as booking.js forms see them. Read-only. |
 | `get_booking_form_snippet` | A starting `<form data-asr-booking>` for a calendar (time picker, contact inputs, its questions) and the booking.js tag, plus the plain embed address. Read-only. |
 
