@@ -691,7 +691,8 @@ Deleting never removes data straight away. It archives the place, which can be r
 - **YouTube data goes at once** (migration 0464). Archiving a client account or agency deletes its
   `youtube_connections` rows, and deleting a connection row (Disconnect, or the archive) clears every webinar's
   stored broadcast (`webinars.youtube`) in that account, plus its Video link when that was the broadcast's link.
-  `disconnectYouTube` also asks Google to revoke the refresh token.
+  `disconnectYouTube` also asks Google to revoke the refresh token. ("Connect YouTube" itself was removed on 13 Dec 2026;
+  live webinars take a pasted YouTube live link, docs/GOOGLE_OAUTH.md.)
 
 ## Tables
 
