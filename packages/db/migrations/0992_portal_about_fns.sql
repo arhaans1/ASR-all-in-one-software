@@ -4,7 +4,7 @@
 -- "Who can join": closed (sign in only), open (name and email: they become a member and get a sign-in link) or request
 -- (they answer up to 3 questions; the team approves on the main community's Members tab, as for groups). Every function
 -- here is for the server (app_service), called before the signed student session; nothing is granted to anon.
--- Additive: a new table (0989) with its policy and audit trigger, and new functions.
+-- Additive: a new table (0991) with its policy and audit trigger, and new functions.
 
 ALTER TABLE public.portal_about_stats ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.portal_about_stats FROM anon, authenticated;--> statement-breakpoint

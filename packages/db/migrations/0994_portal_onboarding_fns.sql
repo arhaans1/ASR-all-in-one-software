@@ -3,7 +3,7 @@
 -- accepts once (and again after the text changes), and a first-week checklist (accept the guidelines, finish your
 -- profile, introduce yourself, start your first course, join a live call) that shows for 7 days from when the member
 -- first saw it, until every item is done or they hide it. Joining a live call is recorded when the member opens an
--- event's link from the portal's Calendar (app.student_event_join). The member's state lives on member_profiles (0991). Both functions are for the
+-- event's link from the portal's Calendar (app.student_event_join). The member's state lives on member_profiles (0993). Both functions are for the
 -- portal's server after the signed student session (app_service). Team identities never see any of it.
 -- Additive: a trigger, an audit trigger for accepting the guidelines, and new functions.
 
