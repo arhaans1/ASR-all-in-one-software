@@ -4,6 +4,7 @@ import type { FormField, FormValues } from "./form-schema";
 import { checkFormField, FormValidationError, getPublicForm, submitForm, type LeadCheckOptions, type PublicForm } from "./forms";
 import { CONTACT_KEYS } from "./pages";
 import type { TrackingValues } from "./tracking";
+import { labelName, normName } from "./input-names";
 import { isTrackingKey } from "./tracking-fields";
 
 /**
@@ -23,14 +24,7 @@ import { isTrackingKey } from "./tracking-fields";
  */
 
 const COMPANY = new Set(["company", "company_name", "business", "business_name", "organisation", "organization"]);
-export const normName = (name: string) => name.trim().toLowerCase().replace(/[\s-]+/g, "_");
-export const labelName = (label: string) =>
-  label
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 60);
+export { labelName, normName };
 
 /** The input names that fill a field (normalised), most specific first. */
 export function headlessNames(f: FormField): string[] {
