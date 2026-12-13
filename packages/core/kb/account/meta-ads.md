@@ -189,6 +189,7 @@ If the account is connected to an AI app (see [MCP connector](/help/mcp-connecto
 - `list_meta_ad_accounts`: linked ad accounts and the ones the connections can see (can refresh).
 - `list_meta_pages`: Pages, Instagram accounts and pixels an ad account can use, and the saved ad identity.
 - `search_meta_interests` and `search_meta_locations`: targeting and location search.
+- `check_meta_placements`: the builder's **Check with Meta** for placements, before creating the campaign.
 - `list_meta_campaigns` and `get_meta_campaign`: campaigns, their status and errors.
 - `create_meta_campaign`: build a campaign and create it in Meta, paused (or save a draft).
 - `launch_meta_campaign`: create a saved draft in Meta, or carry on after a failure.

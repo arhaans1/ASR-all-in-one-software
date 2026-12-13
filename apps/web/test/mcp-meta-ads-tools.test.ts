@@ -82,6 +82,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     launchBuilderData: async () => ({ account: { id: "act_123456", name: "Shop", currency: "INR", timezone: null }, pages: [{ id: "111", name: "Shop page", instagram: null }], instagram: [], pixels: [] }),
     searchTargeting: async (_c: unknown, acct: string, q: string) => (calls.push(["search", acct, q]), [{ id: "6003", name: "Yoga", type: "interests", path: ["Yoga"], audience: 1000 }]),
     searchLocations: async () => [],
+    checkPlacementsWithMeta: async (_c: unknown, acct: string, input: { adset: { optimizationGoal: string } }) =>
+      (calls.push(["placements", acct, input]), input.adset.optimizationGoal === "REACH" ? null : { unavailable: ["Instagram: Reels"], recommendations: ["Use Advantage+ placements"] }),
     refreshMetaAssets: async (_tx: unknown, _sub: string, _c: unknown, id: string) => (calls.push(["refresh", id]), { accounts: [{ id: "act_123456", name: "Shop" }, { id: "act_999999", name: "New" }], linkedVisible: true, pages: [{ id: "222", name: "New page", instagram: null }], instagram: [] }),
     listMetaLaunches: async () => [view("draft")],
     getMetaLaunch: async () => view("paused"),
@@ -175,6 +177,17 @@ describe("MCP Meta Ads launcher tools", () => {
     expect(calls).toContainEqual(["search", "act_123456", "yoga"]);
   });
 
+  it("checks placements with Meta in the ad account asked for, creating nothing", async () => {
+    const run = setup()("check_meta_placements");
+    expect(await run({ sub_account_id: SUB, ad_account_id: "act_777777", ...input })).toEqual({ checked: true, unavailable: ["Instagram: Reels"], recommendations: ["Use Advantage+ placements"] });
+    const check = calls.find((c) => c[0] === "placements")!;
+    expect(check[1]).toBe("act_777777");
+    expect((check[2] as { identity: unknown }).identity).toEqual({ pageId: "555", pageName: "Courses page", instagramUserId: null, instagramUsername: null });
+    expect(calls).toContainEqual(["client", "agency"]);
+    expect(await run({ sub_account_id: SUB, ...input, adset: { ...input.adset, optimizationGoal: "REACH" } })).toEqual({ checked: false, unavailable: [], recommendations: [] });
+    expect(calls.some((c) => c[0] === "draft" || c[0] === "launch")).toBe(false);
+  });
+
   it("refreshes ad accounts, Pages and Instagram accounts past the cache when asked", async () => {
     const run = setup()("list_meta_ad_accounts");
     expect(await run({ sub_account_id: SUB, refresh: false })).toMatchObject({ accounts: [{ id: "act_123456" }] });
@@ -206,6 +219,7 @@ describe("MCP Meta Ads launcher tools", () => {
       ["launch_meta_campaign", { launch_id: LAUNCH }],
       ["list_meta_ad_accounts", {}],
       ["search_meta_interests", { q: "yoga" }],
+      ["check_meta_placements", input],
     ] as const)
       await expect(noLaunch(name)({ sub_account_id: SUB, ...args })).rejects.toThrow(/permission/);
     await expect(setup({ modules: [] })("list_meta_campaigns")({ sub_account_id: SUB })).rejects.toThrow(/isn't turned on/);
