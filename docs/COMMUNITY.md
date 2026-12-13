@@ -25,6 +25,8 @@ community and the courses, Skool-style. This page describes how it fits together
 - **Linking**: in a group's Settings, pick a course (its current students join) or "No course"
   (members stay). A course without a group gets one from its Settings → Discussion group. Deleting a
   course keeps its group, unlinked.
+- **Courses in a group**: a group can also give other courses to its members (everyone in it, at a level, or
+  shown with its price); group access follows membership. See docs/COURSES.md "Courses in a group".
 - **Drafts**: a course's group opens with the course. While the course is a draft, its group doesn't
   show in the portal and doesn't count for signing in or for the main community.
 
@@ -268,7 +270,7 @@ module, nobody writes it directly). The tick calls `app.community_event_reminder
 `app.community_event_mark_reminder` (withService only); the `community_event_moved` trigger clears records when
 `starts_at` changes.
 
-## Admin tools (team side, `/s/<sub>/community`)
+## Admin tools (team side, `/s/<sub>/learning/community`)
 
 - **Community page:** the main community and every group, plus **Recent activity**: the latest 15
   posts and comments across every space (`recentCommunityActivity`), each linking to its post, with

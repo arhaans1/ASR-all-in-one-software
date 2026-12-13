@@ -1,11 +1,11 @@
-import { communityFeed, studentJoinInfo } from "@asr/core";
+import { communityFeed, studentGroupCourses, studentJoinInfo } from "@asr/core";
 import { Lock, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Feed } from "../../_ui/feed";
 import { JoinGroup } from "../../_ui/join";
 import { requirePortal } from "../../_ui/load";
-import { LOCKED_GROUP, Locked } from "../../_ui/locked";
+import { LOCKED_GROUP, Locked, fromPrice } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { portalTx } from "@/lib/learn";
 
@@ -28,6 +28,8 @@ export default async function Groups({ params, searchParams }: { params: Promise
   const ch = typeof sp.ch === "string" ? sp.ch : null;
   const feed = selected?.access ? await portalTx((tx) => communityFeed(tx, sub, portal.contactId, selected.id, ch)) : null;
   // A locked group without anything to buy may still be joinable (docs/COMMUNITY.md "Joining groups").
+  // "Courses in this group" (docs/COURSES.md "Courses in a group"): what the group gives its members.
+  const groupCourses = selected?.access ? await portalTx((tx) => studentGroupCourses(tx, sub, portal.contactId, selected.id)).catch(() => []) : [];
   const join = selected && !selected.access ? await portalTx((tx) => studentJoinInfo(tx, sub, portal.contactId, selected.id)) : null;
   const href = (id: string) => `/learn/${sub}/groups/${id}`;
 
@@ -68,6 +70,31 @@ export default async function Groups({ params, searchParams }: { params: Promise
                   {selected.members} {selected.members === 1 ? "member" : "members"}
                 </p>
               </div>
+              {selected.access && groupCourses.length ? (
+                <div data-testid="group-courses-strip">
+                  <h2 className="mb-2 text-sm font-semibold text-black/70">Courses in this group</h2>
+                  <ul className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+                    {groupCourses.map((c) => {
+                      const price = c.mode === "paid" && !c.has_access ? fromPrice(space.courses.find((x) => x.id === c.id)?.offers ?? []) : null;
+                      const note = c.has_access ? "Open" : c.mode === "level" ? `Unlocks at level ${c.level}` : (price ?? "Locked");
+                      return (
+                        <li key={c.id} className="w-44 shrink-0">
+                          <Link href={`/learn/${sub}/c/${c.id}`} className="flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5 hover:shadow-md">
+                            <span className="block aspect-video bg-cover bg-center" style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { backgroundColor: color, opacity: 0.85 }} aria-hidden="true" />
+                            <span className="flex flex-1 flex-col gap-1 p-2.5">
+                              <span className="line-clamp-2 text-sm font-semibold">{c.title}</span>
+                              <span className="mt-auto inline-flex items-center gap-1 text-xs text-black/60">
+                                {c.has_access ? null : <Lock className="size-3" aria-hidden="true" />}
+                                {note}
+                              </span>
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
               {selected.access && feed ? (
                 <Feed sub={sub} contactId={portal.contactId} feed={feed} base={href(selected.id)} channel={ch} color={color} me={(home.student.first_name ?? home.student.email ?? "You").trim() || "You"} />
               ) : join && !join.removed ? (

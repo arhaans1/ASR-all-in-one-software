@@ -1,5 +1,5 @@
 {
-  "id": "158309b3-f92a-41cd-90eb-de5d998566c8",
+  "id": "8e88bf27-43d3-4bf2-b16c-858a9ba7c15a",
   "prevId": "6ba9d015-6b18-4c70-b759-c86bfd824789",
   "version": "7",
   "dialect": "postgresql",
@@ -2647,18 +2647,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "messages_blocked_at": {
-          "name": "messages_blocked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "messages_blocked_by": {
-          "name": "messages_blocked_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "unsubscribed_at": {
           "name": "unsubscribed_at",
           "type": "timestamp with time zone",
@@ -2799,22 +2787,6 @@
           "method": "btree",
           "with": {}
         },
-        "contacts_messages_blocked_idx": {
-          "name": "contacts_messages_blocked_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"contacts\".\"messages_blocked_at\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "contacts_sub_account_created_idx": {
           "name": "contacts_sub_account_created_idx",
           "columns": [
@@ -2938,19 +2910,6 @@
           "tableTo": "profiles",
           "columnsFrom": [
             "portal_blocked_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "contacts_messages_blocked_by_profiles_id_fk": {
-          "name": "contacts_messages_blocked_by_profiles_id_fk",
-          "tableFrom": "contacts",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "messages_blocked_by"
           ],
           "columnsTo": [
             "id"
@@ -17037,6 +16996,164 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.community_course_access": {
+      "name": "community_course_access",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "community_id": {
+          "name": "community_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "course_id": {
+          "name": "course_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'included'"
+        },
+        "level": {
+          "name": "level",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "community_course_access_course_idx": {
+          "name": "community_course_access_course_idx",
+          "columns": [
+            {
+              "expression": "course_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "community_course_access_sub_account_fk": {
+          "name": "community_course_access_sub_account_fk",
+          "tableFrom": "community_course_access",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "community_course_access_community_fk": {
+          "name": "community_course_access_community_fk",
+          "tableFrom": "community_course_access",
+          "tableTo": "communities",
+          "columnsFrom": [
+            "community_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "community_course_access_course_fk": {
+          "name": "community_course_access_course_fk",
+          "tableFrom": "community_course_access",
+          "tableTo": "courses",
+          "columnsFrom": [
+            "course_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "community_course_access_key": {
+          "name": "community_course_access_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "community_id",
+            "course_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "community_course_access_mode_check": {
+          "name": "community_course_access_mode_check",
+          "value": "\"community_course_access\".\"mode\" in ('included', 'level', 'paid')"
+        },
+        "community_course_access_level_check": {
+          "name": "community_course_access_level_check",
+          "value": "(\"community_course_access\".\"mode\" = 'level') = (\"community_course_access\".\"level\" is not null) and (\"community_course_access\".\"level\" is null or \"community_course_access\".\"level\" between 2 and 9)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.community_event_reminders": {
