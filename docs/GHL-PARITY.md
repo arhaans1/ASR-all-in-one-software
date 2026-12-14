@@ -122,6 +122,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Calendar groups / service menu | Group several calendars on one booking page | **Booking menus**: one link listing up to 20 of the account's calendars in a chosen order, each card opening its own booking page, with logo, length, price and description, embeddable (docs/CALENDARS.md "Booking menus") |
 | Block off time | Block a calendar or a user's time so it can't be booked | Same: **Block off time** on the Calendar tab, for a team member (every calendar they're on) or one calendar, a time range or whole days; booking pages leave it out like connected-calendar busy times, team calendars book someone else, the team can still book over it (docs/CALENDARS.md "Blocking off time") |
 | Daily booking limit | Maximum bookings per day on a calendar | Same: **Most bookings a day** (1 to 100) per calendar; full days leave the booking page and the database refuses more from visitors, while the team can still book over it (docs/CALENDARS.md "Most bookings a day") |
+| Look busy | Hide a share of open slots so the calendar looks busy | Same: **Look busy** (0 to 50 %) hides that share of each day's open times, always the same ones, at least one left; display only (docs/CALENDARS.md "Look busy") |
 
 ## Documents, estimates and invoices
 

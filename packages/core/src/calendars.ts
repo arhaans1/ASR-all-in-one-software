@@ -126,6 +126,8 @@ export const calendarInput = z.object({
   maxPerDay: z
     .preprocess((v) => (v === "" || v === 0 || v === "0" ? null : v), z.coerce.number().int().min(1, "At least 1 booking a day").max(100, "Up to 100 bookings a day").nullable())
     .optional(),
+  /** "Look busy": the share of each day's open times (0 to 50 %) the booking page hides. Left out = unchanged. */
+  lookBusyPercent: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int("Use a whole number").min(0, "From 0 %").max(50, "Hide at most 50 % of the times")).optional(),
   /**
    * Lengths to choose from: other lengths in minutes visitors can pick (e.g. "60, 90"), up to 4; empty = only the
    * calendar's length. Left out = unchanged.
@@ -472,6 +474,7 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     durationOptions: Array.isArray(r.duration_options) ? (r.duration_options as number[]).filter((m) => Number.isInteger(m) && m !== r.duration_minutes) : [],
     hostName: (r.host_name as string | null) ?? null,
     hostPhotoUrl: (r.host_photo_url as string | null) ?? null,
+    lookBusyPercent: Math.min(50, Math.max(0, Number(r.look_busy_percent ?? 0) || 0)),
     kind: r.kind === "round_robin" || r.kind === "collective" ? r.kind : "single",
     members: Array.isArray(r.members)
       ? (r.members as { id: string; weeklyHours: WeeklyHours | null; name?: unknown }[]).map((m) => ({

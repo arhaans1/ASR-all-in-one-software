@@ -67,6 +67,7 @@ const settings = {
     .optional()
     .describe("Lengths to choose from: other lengths in minutes visitors can pick besides duration_minutes (e.g. [60, 90]; up to 4); the booking page then asks how long. [] or null = only duration_minutes. Not for group calendars (seats_per_slot > 1). Paid calendars charge the same price for every length"),
   max_per_day: z.number().int().min(1).max(100).nullable().optional().describe("Most bookings a day (1-100): once a day has this many, the booking page shows no more times that day; null = no limit. Staff can still book over it"),
+  look_busy_percent: z.number().int().min(0).max(50).optional().describe("Look busy: the share of each day's open times (0-50 %) the booking page hides, always the same ones; 0 = off. Display only (hidden times stay bookable); not for group calendars"),
   host_name: z.string().max(120).nullable().optional().describe("The person shown on the booking page (\"Your host\"); null removes it"),
   host_photo_url: z.string().max(1000).nullable().optional().describe("https link to the host's photo on the booking page (e.g. from upload_media); null removes it"),
   status: z.enum(["active", "paused"]).optional(),
@@ -151,6 +152,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       productId: c.productId,
       seatsPerSlot: c.seatsPerSlot,
       maxPerDay: c.maxPerDay,
+      lookBusyPercent: c.lookBusyPercent,
       durationOptions: c.durationOptions ?? [],
       hostName: c.hostName,
       hostPhotoUrl: c.hostPhotoUrl,
@@ -207,6 +209,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       productId: s.product_id,
       seatsPerSlot: s.seats_per_slot,
       maxPerDay: s.max_per_day,
+      lookBusyPercent: s.look_busy_percent,
       durationOptions: s.duration_options === undefined ? undefined : s.duration_options?.length ? s.duration_options : null,
       hostName: s.host_name,
       hostPhotoUrl: s.host_photo_url,

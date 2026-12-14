@@ -58,6 +58,7 @@ On that date these hours replace the weekly hours. Up to 4 ranges per date and 2
 | **People per time** | 1 = one booking per time. More than 1 makes a group or class | 1 to 500 |
 | **Other lengths visitors can pick** | Lets the visitor choose how long, for example 30 or 60 minutes. Type the other lengths in minutes, like "60, 90"; the appointment length is chosen first. Not for group calendars | Up to 4 lengths, 5 to 480 minutes |
 | **Most bookings a day** | Once a day has this many bookings, the booking page shows no more times that day. Empty = no limit. You can still book over it yourself | 1 to 100 |
+| **Look busy** | Hides a share of each day's open times on the booking page, always the same ones, so your calendar looks in demand. At least one time a day stays. Hidden times are still free; you can book them yourself. Not shown for group calendars | 0 (off) to 50 % |
 | **Time zone** | The zone the hours are set in | |
 | **Days off** | Holidays and leave: no bookings on these dates | up to 200 dates |
 
