@@ -1,4 +1,4 @@
-import { formatMoney, getOrderDetail, getTaxProfile, listProducts, myPermissions, oneByOne, PAYMENT_PROVIDERS } from "@asr/core";
+import { formatMoney, getOrderDetail, getTaxProfile, listProducts, oneByOne, PAYMENT_PROVIDERS } from "@asr/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
@@ -25,10 +25,10 @@ export default async function TransactionPage({ params }: { params: Promise<{ su
   const { subAccountId, orderId } = await params;
   const ctx = await requireModule(subAccountId, "payments");
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
-  const [detail, perms, tax, products] = await asUser((tx) =>
+  const perms = ctx.permissions; // came with the account (requireSubAccount)
+  const [detail, tax, products] = await asUser((tx) =>
     oneByOne(
       () => getOrderDetail(tx, subAccountId, orderId),
-      () => myPermissions(tx, subAccountId),
       () => getTaxProfile(tx, subAccountId),
       () => listProducts(tx, subAccountId),
     ),

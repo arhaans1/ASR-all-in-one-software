@@ -1,4 +1,4 @@
-import { getAccountBrandKit, getAccountBusiness, getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
+import { getAccountBrandKit, getAccountBusiness, getAgencyAccess, getTaxProfile, stateName, oneByOne } from "@asr/core";
 import { notFound } from "next/navigation";
 import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -17,9 +17,11 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
   const { subAccountId } = await params;
   const asked = (await searchParams).tab;
   const tab = asked === "brand" || asked === "gst" ? asked : "account";
-  const own = startLoading(asUser((tx) => oneByOne(() => getTaxProfile(tx, subAccountId), () => myPermissions(tx, subAccountId), () => getAccountBrandKit(tx, subAccountId), () => getAccountBusiness(tx, subAccountId))));
+  const own = startLoading(asUser((tx) => oneByOne(() => getTaxProfile(tx, subAccountId), () => getAccountBrandKit(tx, subAccountId), () => getAccountBusiness(tx, subAccountId))));
   const ctx = await requireSubAccount(subAccountId);
-  const [[profile, perms, kit, business], agency] = await Promise.all([own(), asUser((tx) => getAgencyAccess(tx, ctx.userId, ctx.agency.id))]);
+  // The person's permissions come with the account (requireSubAccount): no second app.my_permissions call.
+  const perms = ctx.permissions;
+  const [[profile, kit, business], agency] = await Promise.all([own(), asUser((tx) => getAgencyAccess(tx, ctx.userId, ctx.agency.id))]);
   const canEdit = perms.includes("settings.edit") || ctx.level === "platform_admin";
   if (!canEdit && !perms.includes("settings.view") && !perms.includes("payments.view")) notFound();
   const canChangeKind = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.create");
