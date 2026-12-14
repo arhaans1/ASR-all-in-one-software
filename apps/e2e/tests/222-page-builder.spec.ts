@@ -573,7 +573,7 @@ test("page builder: an Accordion's items hold any element and open on the canvas
   await live.close();
 });
 
-test("page builder: an entrance animation plays when its part scrolls into view, nothing stays hidden without script, and a button hover effect", async ({ page, browser }) => {
+test("page builder: an entrance animation plays when its part scrolls into view, nothing stays hidden without script, a button hover effect and a background video", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderAnimation");
   const pageId = await newPage(page, subAccountId, "Animation page", "animation-page", []);
   await db`update pages set content = ${db.json({
@@ -603,8 +603,15 @@ test("page builder: an entrance animation plays when its part scrolls into view,
     const a = low?.props.animation as Record<string, unknown> | undefined;
     return a?.entrance === "fade-up" && a.duration === 0.4 && a.loop === "pulse" && Object.keys(a).length === 3;
   }, "the animation saved");
+  // A background video on the section, under Style.
+  await page.getByRole("navigation", { name: "Selected part" }).getByRole("button", { name: "Section" }).click();
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.locator('[id$="-bgVideo"]').fill("https://cdn.example.com/loop.mp4");
+  await expect(canvas.locator('[data-node-id="s1"]>.asr-bgv video')).toHaveCount(1);
+
   // A button's hover effect.
   await canvas.getByText("Hover me").click();
+  await page.getByRole("tab", { name: "advanced" }).click();
   await page.locator('[id^="hv-"][id$="-effect"]').selectOption("grow");
   await page.locator('[id^="hv-"][id$="-dur"]').fill("0.1");
   await eventually(async () => {
@@ -626,6 +633,9 @@ test("page builder: an entrance animation plays when its part scrolls into view,
   await expect(low).toHaveClass(/asr-on/);
   await expect.poll(() => low.evaluate((el) => el.getAnimations().find((a) => (a as CSSAnimation).animationName === "asr-in-fade-up")?.playState ?? "finished")).toBe("finished");
   expect(await low.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  const video = live.locator(".n-s1>.asr-bgv video");
+  await expect(video).toHaveAttribute("src", "https://cdn.example.com/loop.mp4");
+  expect(await video.evaluate((v: HTMLVideoElement) => [v.muted, v.autoplay, v.loop, v.playsInline].join())).toBe("true,true,true,true");
   const btn = live.locator(".n-btn>.asr-btn");
   await btn.scrollIntoViewIfNeeded();
   await btn.hover();

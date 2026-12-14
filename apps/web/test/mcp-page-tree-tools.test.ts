@@ -138,7 +138,7 @@ describe("MCP page tree tools", () => {
     expect(tree[0]!.children[1]!.children.map((c) => c.type)).toEqual(["paragraph", "button"]);
   });
 
-  it("animates a part: an entrance and a loop, changed key by key and removed, and a button hover effect", async () => {
+  it("animates a part: an entrance and a loop, changed key by key and removed, a button hover effect and a background video", async () => {
     const call = setup(owner);
     const added = await call("insert_node", { page_id: pageId, element: "headline", props: { animation: { entrance: "fade-up", delay: 0.5 } } });
     const id = added.nodeId as string;
@@ -151,6 +151,10 @@ describe("MCP page tree tools", () => {
     const button = await call("insert_node", { page_id: pageId, element: "button", props: { hover: { effect: "glow", color: "#16a34a" } } });
     const tree = (await call("get_page_tree", { page_id: pageId, node_id: button.nodeId as string })).root as unknown as { props: { hover?: unknown } }[];
     expect(tree[0]!.props.hover).toEqual({ effect: "glow", color: "#16a34a" });
+    const section = await call("insert_node", { page_id: pageId, element: "section", props: { backgroundVideo: "https://cdn.example.com/loop.webm" } });
+    const sec = (await call("get_page_tree", { page_id: pageId, node_id: section.nodeId as string })).root as unknown as { props: { backgroundVideo?: string } }[];
+    expect(sec[0]!.props.backgroundVideo).toBe("https://cdn.example.com/loop.webm");
+    await expect(call("update_node", { page_id: pageId, node_id: section.nodeId, props: { backgroundVideo: "https://cdn.example.com/loop.mov" } })).rejects.toThrow(/can't be saved/);
   });
 
   it("saves a part as a template and inserts copies of it", async () => {

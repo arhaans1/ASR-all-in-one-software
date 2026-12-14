@@ -12,6 +12,9 @@ const LAYOUT = new Set<string>(LAYOUT_TYPES);
 export const isLayoutType = (type: string) => LAYOUT.has(type);
 
 /** A CSS-safe class for a node id (ids are letters, digits, - and _): the tree's style sheet addresses nodes by it. */
+/** An https link to an .mp4 or .webm file, as the schema allows. */
+export const bgVideo = (v: unknown): string | null => (typeof v === "string" && /^https:\/\/[^\s"'<>`]+\.(mp4|webm)(\?[^\s"'<>`]*)?$/i.test(v) ? v : null);
+
 export const nodeClass = (id: string) => `n-${id.replace(/[^A-Za-z0-9_-]/g, "")}`;
 
 /** Calls fn for every node, depth first in page order, with its parent (null at the root) and depth (0 at the root). */

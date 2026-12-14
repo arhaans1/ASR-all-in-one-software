@@ -418,7 +418,15 @@ function StyleFields({
                   <MediaPicker onPick={(url) => set("backgroundImage")(url)} />
                 </div>,
               )}
-              {style.backgroundImage ? f("overlay", "Overlay on the image", <ColorInput id={`s-${node.id}-overlay`} value={str(style.overlay) || undefined} onChange={set("overlay")} />, "Use a see-through colour like #00000080.") : null}
+              {node.type === "section" || node.type === "row" || node.type === "column" ? (
+                <Field label="Background video" htmlFor={`s-${node.id}-bgVideo`} hint="An .mp4 or .webm link: plays muted and looped, on every device. The image shows while it loads.">
+                  <div className="flex items-center gap-1">
+                    <TextInput id={`s-${node.id}-bgVideo`} value={str(node.props.backgroundVideo)} onChange={(v) => onProps({ backgroundVideo: /^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(v.trim()) ? v.trim() : v.trim() ? undefined : null }, { key: "backgroundVideo" })} placeholder="https://….mp4" />
+                    <MediaPicker kind="video" onPick={(url) => /^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(url) && onProps({ backgroundVideo: url }, { key: "backgroundVideo" })} />
+                  </div>
+                </Field>
+              ) : null}
+              {style.backgroundImage || node.props.backgroundVideo ? f("overlay", node.props.backgroundVideo ? "Overlay on the video" : "Overlay on the image", <ColorInput id={`s-${node.id}-overlay`} value={str(style.overlay) || undefined} onChange={set("overlay")} />, "Use a see-through colour like #00000080.") : null}
             </>
           ) : null}
           <div className="grid grid-cols-2 gap-2">
