@@ -45,6 +45,7 @@ export const BUILDER_TOOLS = [
   "update_page_details",
   "set_page_seo",
   "set_page_popup",
+  "set_page_look",
   "get_preview_link",
   "list_section_types",
   "create_page",
@@ -126,8 +127,11 @@ const TREE_TOOLS = new Set(["list_element_types", "get_page_tree", "insert_node"
  */
 const SECTION_EDITS = new Set(["update_page", "update_section"]);
 
-/** Tools that place things on section pages: blocks builds only (custom HTML pages wire forms in their own code). */
-const SECTION_EMBEDS = new Set(["embed_form", "list_page_popups", "set_page_popups", "embed_calendar", "embed_order_form"]);
+/**
+ * Tools for section and tree pages: blocks builds only (custom HTML pages wire forms and set their look in their own
+ * code). set_page_look is how a tree build changes a page's colours and fonts, since update_page isn't offered there.
+ */
+const SECTION_EMBEDS = new Set(["embed_form", "list_page_popups", "set_page_popups", "embed_calendar", "embed_order_form", "set_page_look"]);
 
 /** Tools that go live: they need the person's go-ahead in the chat first (person_confirmed). */
 const PUBLISHING = new Set(["publish_funnel", "publish_page", "publish_website"]);
@@ -141,6 +145,7 @@ const PAGE_WRITES = new Set([
   "set_page_seo",
   "set_page_popup",
   "update_page_details",
+  "set_page_look",
   "insert_node",
   "update_node",
   "move_node",
@@ -276,16 +281,19 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
         if (!opts.canPublish()) throw new UserFacingError("Publishing needs the person's go-ahead in a new message. Tell them what will go live and ask them to confirm.");
         delete args.person_confirmed;
       }
+      // set_page_look with only page_id reads the look: no change to record.
+      const lookRead = call.name === "set_page_look" && Object.keys(args).every((k) => k === "page_id" || k === "sub_account_id");
       const pageId = typeof args.page_id === "string" ? args.page_id : null;
-      if (pageId && PAGE_WRITES.has(call.name)) await remember([pageId]);
+      const writes = !!pageId && PAGE_WRITES.has(call.name) && !lookRead;
+      if (writes) await remember([pageId!]);
       const funnelBefore = (call.name === "add_funnel_step" || call.name === "duplicate_funnel_step") && typeof args.funnel_id === "string" ? await funnelPages(args.funnel_id) : null;
 
       const result = (await t.run(args as never)) as Record<string, unknown> | null;
       const meta: Record<string, unknown> = {};
       const r = result ?? {};
 
-      if (pageId && PAGE_WRITES.has(call.name)) {
-        effects.touchedPageIds.add(pageId);
+      if (writes) {
+        effects.touchedPageIds.add(pageId!);
         meta.pageId = pageId;
       }
       // Forms made from the page's HTML (data-asr-form="auto") belong to this version too.
@@ -391,6 +399,8 @@ function summarize(name: string, args: Record<string, unknown>, r: Record<string
       return "Updated a section";
     case "update_page":
       return "Updated the page";
+    case "set_page_look":
+      return Object.keys(args).some((k) => k !== "page_id" && k !== "sub_account_id") ? "Changed the page's look" : "Read the page's look";
     case "create_form":
       return `Created form${q(args.name)}`;
     case "update_form":

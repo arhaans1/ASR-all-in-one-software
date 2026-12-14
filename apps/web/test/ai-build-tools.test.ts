@@ -8,6 +8,7 @@ const PAGE = "22222222-2222-4333-8444-555555555555";
 const saved: unknown[][] = [];
 const NEW_PAGE = "33333333-2222-4333-8444-555555555555";
 const upgraded: string[][] = [];
+const looks: [string, Record<string, unknown>][] = [];
 let html = "<!doctype html><html><body><h1>Old</h1></body></html>";
 
 vi.mock("@asr/db", async (importOriginal) => {
@@ -23,6 +24,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     readPageDrafts: async (_tx: unknown, _sub: string, ids: string[]) => new Map(ids.map((id) => [id, { title: "Home", slug: "home", content: { html } }])),
     createPage: async () => ({ id: NEW_PAGE, slug: "offer" }),
     upgradeBuildPagesToTree: async (_tx: unknown, _sub: string, ids: string[]) => (upgraded.push(ids), ids),
+    setPageLook: async (_tx: unknown, _sub: string, id: string, look: Record<string, unknown>) => (looks.push([id, look]), { primaryColor: look.primaryColor ?? "#333333" }),
+    getPageTree: async (_tx: unknown, _sub: string, id: string) => ({ upgraded: false, content: { version: 2, root: [], theme: { primaryColor: "#333333" }, id } }),
     saveHtmlPage: async (_tx: unknown, sub: string, id: string, next: string) => (saved.push([sub, id, next]), (html = next), { html: next, forms: [] }),
   };
 });
@@ -121,6 +124,28 @@ describe("Build with AI tools", () => {
     expect(sections.isError).toBeFalsy();
     expect(upgraded).toEqual([]);
     expect(JSON.parse(sections.content).pageTree).toBeUndefined();
+  });
+
+  it("changes a page's look in blocks builds (tree pages have no update_page), recording the draft before", async () => {
+    const blocks = (pageTree: boolean) => buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree, canPublish: () => false });
+    for (const pageTree of [true, false]) expect(blocks(pageTree).tools.map((t) => t.name)).toContain("set_page_look");
+    expect(make().tools.map((t) => t.name)).not.toContain("set_page_look");
+
+    looks.length = 0;
+    const b = blocks(true);
+    const read = await b.execute({ id: "1", name: "set_page_look", args: { page_id: PAGE } });
+    expect(read.isError).toBeFalsy();
+    expect(read.summary).toBe("Read the page's look");
+    expect(looks).toEqual([]);
+    expect([...b.effects.touchedPageIds]).toEqual([]);
+
+    const green = await b.execute({ id: "2", name: "set_page_look", args: { page_id: PAGE, primary_color: "#22c55e" } });
+    expect(green.content).not.toMatch(/^(Invalid|Something|Your)/);
+    expect(green.summary).toBe("Changed the page's look");
+    expect(green.meta).toEqual({ pageId: PAGE });
+    expect(looks).toEqual([[PAGE, expect.objectContaining({ primaryColor: "#22c55e" })]]);
+    expect([...b.effects.touchedPageIds]).toEqual([PAGE]);
+    expect(b.effects.before.get(PAGE)).toEqual({ html: "<!doctype html><html><body><h1>Old</h1></body></html>" });
   });
 
   it("publishes only when the request may", async () => {

@@ -1,5 +1,5 @@
 {
-  "id": "329f45ff-4a5d-4d55-bce0-80ae204fdfc1",
+  "id": "62bc4b11-b4f6-4ad9-8979-068dc2abc426",
   "prevId": "a6fa114c-5bfa-41e4-b343-c34f7fa7d74b",
   "version": "7",
   "dialect": "postgresql",
@@ -9027,6 +9027,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "look_busy_percent": {
+          "name": "look_busy_percent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "duration_options": {
           "name": "duration_options",
           "type": "integer[]",
@@ -9158,6 +9165,10 @@
         "calendars_max_per_day_check": {
           "name": "calendars_max_per_day_check",
           "value": "\"calendars\".\"max_per_day\" is null or \"calendars\".\"max_per_day\" between 1 and 100"
+        },
+        "calendars_look_busy_check": {
+          "name": "calendars_look_busy_check",
+          "value": "\"calendars\".\"look_busy_percent\" between 0 and 50"
         },
         "calendars_duration_options_check": {
           "name": "calendars_duration_options_check",
@@ -19172,21 +19183,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "community_comments_author_contact_idx": {
-          "name": "community_comments_author_contact_idx",
-          "columns": [
-            {
-              "expression": "author_contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -20624,111 +20620,6 @@
           "value": "\"community_poll_votes\".\"choice\" between 0 and 5"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.community_post_follows": {
-      "name": "community_post_follows",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "post_id": {
-          "name": "post_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "following": {
-          "name": "following",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "since": {
-          "name": "since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_post_follows_contact_idx": {
-          "name": "community_post_follows_contact_idx",
-          "columns": [
-            {
-              "expression": "contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_post_follows_sub_account_fk": {
-          "name": "community_post_follows_sub_account_fk",
-          "tableFrom": "community_post_follows",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_post_follows_post_fk": {
-          "name": "community_post_follows_post_fk",
-          "tableFrom": "community_post_follows",
-          "tableTo": "community_posts",
-          "columnsFrom": [
-            "post_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_post_follows_post_id_contact_id_pk": {
-          "name": "community_post_follows_post_id_contact_id_pk",
-          "columns": [
-            "post_id",
-            "contact_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.community_posts": {

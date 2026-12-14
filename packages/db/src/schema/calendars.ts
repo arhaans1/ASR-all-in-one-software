@@ -80,6 +80,11 @@ export const calendars = pgTable(
      */
     maxPerDay: integer("max_per_day"),
     /**
+     * "Look busy": the share of open times (0 to 50 %) the booking page hides each day, the same ones on every visit
+     * (docs/CALENDARS.md "Look busy"). Display only: the times stay bookable.
+     */
+    lookBusyPercent: integer("look_busy_percent").notNull().default(0),
+    /**
      * Lengths to choose from (docs/CALENDARS.md "Lengths to choose from"): other lengths in minutes a visitor can pick
      * besides `durationMinutes`, up to 4. Only for one booking per time (not group calendars). Null = only the one.
      */
@@ -110,6 +115,7 @@ export const calendars = pgTable(
     check("calendars_distribution_check", sql`${t.distribution} in ('availability', 'equal')`),
     check("calendars_seats_check", sql`${t.seatsPerSlot} between 1 and 500 and (${t.seatsPerSlot} = 1 or ${t.kind} = 'single')`),
     check("calendars_max_per_day_check", sql`${t.maxPerDay} is null or ${t.maxPerDay} between 1 and 100`),
+    check("calendars_look_busy_check", sql`${t.lookBusyPercent} between 0 and 50`),
     check(
       "calendars_duration_options_check",
       sql`${t.durationOptions} is null or (cardinality(${t.durationOptions}) between 1 and 4 and 5 <= all(${t.durationOptions}) and 480 >= all(${t.durationOptions}))`,

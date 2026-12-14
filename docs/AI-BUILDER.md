@@ -61,6 +61,9 @@ chat on the left, a live preview of every step or page on the right, version his
   sections, a funnel template's steps) are stored as a tree right after the tool ran, each section a block with the same
   props (`upgradeBuildPagesToTree`, `packages/core/src/ai-builder/tree-pages.ts`), so Select and `update_node` work on
   them from the first version. Other accounts' blocks builds use typed sections (`create_page`, `update_section`).
+  Every blocks build gets `set_page_look` (brand colour, light or dark, fonts and theme colours, like the builder's
+  Theme panel), which is how a tree build changes a page's look; a change is kept in the version history like any page
+  edit, and a call with only `page_id` just reads the look. HTML builds set their look in the page's own code.
 - **Publishing**: `publish_funnel`, `publish_website` and `publish_page` take `person_confirmed: true` and are refused unless the request is a
   new message from the person and the assistant's previous message asked about going live. The prompt tells the model to
   say exactly what will go live and ask first.
@@ -151,7 +154,7 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
 - `packages/core/test/ai-build-later-records.test.ts`: the records made after a version, what they're used for, and
   deleting them (in-use ones only after confirming).
 - `packages/core/test/ai-builder.test.ts`, `ai-build-turn.test.ts`: sessions, versions, restore and the agent loop with a
-  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in.
+  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in, and `set_page_look` in blocks builds (a change kept for the version history, a read not).
 - `apps/e2e/tests/228-build-with-ai.spec.ts`: the whole screen with the account's own OpenAI key, answered by a scripted
   stand-in (`apps/e2e/servers/mocks.ts`, `openAiChat`): a custom page with a form made from its HTML, the preview, a
   re-prompt that edits only the headline (`edit_page_html`, same form), a version per message, usage counted, and
@@ -168,7 +171,8 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   the visitor by name).
 - `apps/e2e/tests/238-build-with-ai-select-block.spec.ts`: Select in Build with AI on a builder page: the headline
   clicked in the preview goes with the message as its node id, and the AI changes only that block (`update_node`); a
-  Word brief goes in as its text; Compare with previous shows the headline before and after.
+  Word brief goes in as its text; Compare with previous shows the headline before and after; a new page made with
+  ready sections in that build is stored as a page tree, and only block edits are offered (no `update_page`).
 - `apps/e2e/tests/237-html-page-ai-chat.spec.ts`: the HTML page editor's "Ask AI": an element picked with Find in code
   and changed by the AI (`edit_page_html`), unsaved code saved first, the change loaded with the panel open, and Undo.
 - `apps/e2e/tests/236-page-builder-ai-chat.spec.ts`: "Ask AI" on a headline in the drag-and-drop builder, a message in
