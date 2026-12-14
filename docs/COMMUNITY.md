@@ -240,6 +240,22 @@ too, and the MCP tool `comment_on_community_post` takes `reply_to_comment_id`.
 - **Bell:** "replied to your comment", for replies under a member's comment on someone else's post (on their own
   post it already comes as "commented on your post"), and not repeated as a mention.
 
+## Following posts
+
+Members follow posts to hear about new comments (Skool's "Follow"). On a post's page in the portal, under the post,
+**Follow** turns it on and **Unfollow** off. Commenting on a post follows it too, from that comment on, unless the
+member chose Unfollow there. Their own posts need no button: comments there already come as "commented on your post".
+
+- The bell shows one item per followed post: the latest comment and how many came in ("Asha I and 2 others commented
+  on …"), from the last 30 days and only after the member started following. Replies under their comment and mentions
+  of them come as their own items, not again here. No emails (the reply email is unchanged).
+- `community_post_follows` (migration 1154) holds a member's choice per post (`following`, and `since` when they last
+  changed it); following because they commented needs no row. Follows go with the post when it's deleted and move to
+  the kept contact when contacts are merged.
+- Writes come only from the portal's `app.community_follow_post` (`app_service`, after the signed session; checks
+  `community_is_member`); the team reads follows under RLS (the Community module). `app.community_post` returns
+  `following`.
+
 ## Roles and moderation
 
 Three roles moderate a community or group, in the team app and right inside the member portal (Courses & Community
@@ -358,6 +374,7 @@ that page marks them all as seen. Notifications come from the last 30 days (newe
 
 - someone commented on your post (not your own comments);
 - someone replied under your comment on another member's post ("Replies to comments");
+- new comments on a post you follow, one item per post ("Following posts");
 - someone (a member or the team) replied under your question on a lesson;
 - the team posted in a community or group you're in;
 - a new event was added in a space you're in (until it ends);
@@ -470,6 +487,6 @@ and events".
 `student_members`, `student_events`, `student_chats`, `student_chat`, `student_send_chat`, `student_block_member`, `student_chat_unread`, `member_chat_notice`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
 the team's comment action after the RLS insert), `community_feed` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
-/ `community_edit_own_post` / `community_edit_own_comment` / `community_toggle_comment_like` / `community_reply_comment`
+/ `community_edit_own_post` / `community_edit_own_comment` / `community_toggle_comment_like` / `community_reply_comment` / `community_follow_post`
 (all gated by `community_is_member`), `ensure_general_community`, and moderation: `student_community_roles` and `student_mod_*` (see "Roles and moderation"). Staff use the tables under RLS
 (`community` module; admins manage).

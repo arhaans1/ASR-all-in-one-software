@@ -407,6 +407,11 @@ export function startMocks(port: number) {
       const hero = { type: "hero", eyebrow: null, heading: "Thank you for joining", subheading: "Your first class details are on the way.", ctaLabel: "See the schedule", ctaHref: "#schedule", secondaryCtaLabel: null, secondaryCtaHref: null, imageUrl: null, align: "center" };
       if (turnResults.length) say("Done. The thank-you page is ready.");
       else callTool({ name: "create_page", args: { title: "Thank you", page: { theme: { primaryColor: "#2f6f4f", style: "light", font: "sans" }, seo: { title: "Thank you", description: "Thanks for joining" }, sections: [hero] } } });
+    } else if (/Make the page green\./.test(askedText)) {
+      // A builder-blocks build changes the page's look with set_page_look (spec 238): update_page isn't offered on tree pages.
+      const target = /Building: page[^(]*\(id ([0-9a-f-]{36})\)/.exec(askedText)?.[1] ?? "00000000-0000-4000-8000-000000000000";
+      if (turnResults.length) say("Done. The page is green now.");
+      else callTool({ name: "set_page_look", args: { page_id: target, primary_color: "#16a34a" } });
     } else if (/Make this part friendlier\./.test(askedText)) {
       // The HTML editor's AI panel (spec 237): the element picked with Find in code comes with its HTML.
       const pageId = /selected one element in the preview: .*?page_id ([0-9a-f-]{36})/.exec(askedText)?.[1];
