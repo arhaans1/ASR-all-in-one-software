@@ -69,7 +69,7 @@ export default async function LearningOverviewPage({ params }: { params: Promise
         <div className="min-w-0 flex-1"><CopyLink url={portal} label="Member portal link" qrName="member-portal" /></div>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Members" value={o.members.toLocaleString("en-IN")} href={`${base}/members`} />
+        <Stat label="Members" value={o.members.toLocaleString("en-IN")} hint={o.teamMembers ? `incl. ${o.teamMembers.toLocaleString("en-IN")} team` : undefined} href={`${base}/members`} />
         <Stat label="Active this week" value={o.activeThisWeek.toLocaleString("en-IN")} href={`${base}/members`} />
         {ctx.courses ? <Stat label="Courses" value={o.courses.toLocaleString("en-IN")} hint={`${o.publishedCourses} published`} href={`${base}/courses`} /> : null}
         {ctx.courses ? <Stat label="Average completion" value={percent(o.averageCompletion)} /> : null}

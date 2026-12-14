@@ -13,7 +13,7 @@ Open it from **Courses & Community** in the account's menu, then the **Courses**
 
 Courses and your community share one menu item, **Courses & Community**, with these tabs:
 
-- **Overview**: the member portal's link (with a QR code), how many members you have and how many were active this week, your courses and their average completion, **Needs attention** (posts waiting for approval, requests to join a group, assignments to review and lesson questions without a reply) and a short **Getting set up** list.
+- **Overview**: the member portal's link (with a QR code), how many members you have (the same people as the portal's **Members** tab, including your team's own portal profiles, shown as "incl. N team") and how many were active this week, your courses and their average completion, **Needs attention** (posts waiting for approval, requests to join a group, assignments to review and lesson questions without a reply) and a short **Getting set up** list.
 - **Courses**: every course, **Build with AI** and **New course**. A course opens in its editor with its own tabs, as before.
 - **Community**: the main community and your groups, and recent activity.
 - **Members & access**: everyone in the portal in one list, with their groups, courses, progress, when they were last active and whether they're a member or on your team.
@@ -297,7 +297,9 @@ Click **Open member portal** at the top of **Courses & Community** to open your 
 
 - **Draft courses** show in your portal with a **Draft** badge, so you can check a course before you publish it. Your students never see drafts.
 
-- Team access never starts automations, and you don't count as a student or member: you're left out of the Students and Members tabs, the student counts, Progress, the leaderboard, the portal's member directory and announcement emails.
+- Team access never starts automations, and you don't count as a student: you're left out of the Students tab, the student counts, Progress, the leaderboard and announcement emails. The portal's **Members** tab does list you, with the **Team** badge, and the **Members** number on **Overview** counts the same people (shown as "incl. N team").
+- The portal shows **your own name and email** from your login, even if your contact in Contacts was changed (for example by a form you filled in).
+- One person at a time: if someone else signs in to the account on the same browser, the portal opens as them, not as you.
 - Your profile shows in Contacts with the **Team** tag. A profile made just for you doesn't count against your plan's contact limit and isn't sent broadcasts. If you were already a contact with the same email, that contact is used and keeps working as before.
 - If you lose access to Courses and Community, or leave the account, your portal access as the team ends. A course you bought or were given yourself stays.
 - It's the same login as your account here: open the portal's address while you're signed in and you go straight in, with no second password. After you sign out of the portal, it shows **Continue as** with your email.

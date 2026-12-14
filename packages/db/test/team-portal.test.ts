@@ -226,6 +226,51 @@ describe("team portal contacts", () => {
     expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select * from app.portal_directory(${subId})`)))).toBe("42501");
   });
 
+  it("the team's own name and email come from their login, not the CRM contact; the overview counts the Members tab's people (1160)", async () => {
+    const admin = (await teamContact(u.admin))!;
+    const before = (await one<{ first_name: string | null; last_name: string | null; email: string | null }>(sql`select first_name, last_name, email from contacts where id = ${admin.id}`))!;
+    await t.admin.execute(sql`update profiles set full_name = ${"  Google   Reviewer "} where id = ${u.admin}`);
+    // A form or someone on the team changes the CRM contact: the portal still shows the person's own login.
+    await t.admin.execute(sql`update contacts set first_name = 'Someone', last_name = 'Else', email = 'other@example.com' where id = ${admin.id}`);
+    type Home = { student: { first_name: string | null; name: string | null; email: string | null } };
+    const home = await withService(t.admin, async (tx) =>
+      (await tx.execute<{ h: Home }>(sql`select app.student_home(${subId}, ${admin.id}) as h`))[0]!.h,
+    );
+    expect(home.student).toEqual({ first_name: "Google", name: "Google Reviewer", email: "Client.Admin@example.com" });
+    expect((await one<{ n: string }>(sql`select app.member_display_name(${admin.id}) as n`))!.n).toBe("Google R");
+    // Without a name on the login, the contact's name is the fallback.
+    await t.admin.execute(sql`update profiles set full_name = null where id = ${u.admin}`);
+    expect((await one<{ n: string }>(sql`select app.member_display_name(${admin.id}) as n`))!.n).toBe("Someone E");
+    // A member (no app login) keeps the contact's own name and email.
+    const member = (await one<{ id: string }>(
+      sql`insert into contacts (agency_id, sub_account_id, first_name, last_name, email) values (${agencyId}, ${subId}, 'Riya', 'Shah', 'riya@example.com') returning id`,
+    ))!.id;
+    await t.admin.execute(sql`insert into course_enrollments (agency_id, sub_account_id, course_id, contact_id) values (${agencyId}, ${subId}, ${liveCourse}, ${member})`);
+    const memberHome = await withService(t.admin, async (tx) =>
+      (await tx.execute<{ h: Home }>(sql`select app.student_home(${subId}, ${member}) as h`))[0]!.h,
+    );
+    expect(memberHome.student).toEqual({ first_name: "Riya", name: "Riya Shah", email: "riya@example.com" });
+    // Whose login a portal session belongs to: the team member's, none for a member; app_service only.
+    const teamUser = (c: string) => withService(t.admin, async (tx) => (await tx.execute<{ u: string | null }>(sql`select app.student_team_user(${subId}, ${c}) as u`))[0]!.u);
+    expect(await teamUser(admin.id)).toBe(u.admin);
+    expect(await teamUser(member)).toBeNull();
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select app.student_team_user(${subId}, ${admin.id})`)))).toBe("42501");
+    // The overview: everyone on the Members tab (the team's portal profiles too), as the About card counts them.
+    type Counts = { members: number; team: number; active: number };
+    const counts = await as(u.owner, async (tx) => (await tx.execute<{ c: Counts }>(sql`select app.team_portal_counts(${subId}) as c`))[0]!.c);
+    const people = await one<{ n: number; team: number }>(sql`select count(*)::int as n, count(*) filter (where team)::int as team from app.portal_people(${subId})`);
+    const about = await one<{ n: number }>(sql`select app.community_member_count(id) as n from communities where sub_account_id = ${subId} and kind = 'general'`);
+    expect(counts.members).toBe(people!.n);
+    expect(counts.members).toBe(about!.n);
+    expect(counts.team).toBe(people!.team);
+    expect(counts.members - counts.team).toBe(1);
+    expect(counts.active).toBeGreaterThanOrEqual(1);
+    expect(await as(u.outsider, async (tx) => (await tx.execute<{ c: Counts | null }>(sql`select app.team_portal_counts(${subId}) as c`))[0]!.c)).toBeNull();
+    await t.admin.execute(sql`delete from course_enrollments where contact_id = ${member}`);
+    await t.admin.execute(sql`delete from contacts where id = ${member}`);
+    await t.admin.execute(sql`update contacts set first_name = ${before.first_name}, last_name = ${before.last_name}, email = ${before.email} where id = ${admin.id}`);
+  });
+
   it("profiles made only for the team don't count against the plan and aren't sent broadcasts; a linked customer still is", async () => {
     const admin = (await teamContact(u.admin))!;
     const owner = (await teamContact(u.owner))!;

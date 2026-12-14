@@ -15,9 +15,14 @@ type Scope = { agencyId: string; subAccountId: string; userId: string };
 const rows = <T>(r: unknown) => r as T[];
 
 export type LearningOverview = {
-  /** People with access of their own (not the team's): active course access or an active group membership. */
+  /**
+   * Everyone on the portal's Members tab (app.portal_people, 1160): people with active course access or an active group
+   * membership, and the team's own portal profiles, so it matches the portal's Members count and About card.
+   */
   members: number;
-  /** Members seen in a course, or who posted or commented, in the last 7 days. */
+  /** How many of `members` are the team's own portal profiles. */
+  teamMembers: number;
+  /** Of `members`, those who opened the portal or a lesson, or posted or commented, in the last 7 days. */
   activeThisWeek: number;
   courses: number;
   publishedCourses: number;
@@ -40,6 +45,7 @@ export async function learningOverview(tx: UserTx, subAccountId: string): Promis
     questions: number;
     community_live: boolean;
     welcome: boolean;
+    people: { members: number; team: number; active: number } | null;
   }>(
     await tx.execute(sql`
     with e as (
@@ -74,17 +80,21 @@ export async function learningOverview(tx: UserTx, subAccountId: string): Promis
         and not exists (select 1 from lesson_comments a where a.parent_id = q.id and a.author_user_id is not null)) as questions,
       exists (select 1 from communities where sub_account_id = ${subAccountId} and status = 'published') as community_live,
       exists (select 1 from community_posts p join communities x on x.id = p.community_id
-        where p.sub_account_id = ${subAccountId} and x.kind = 'general' and p.author_user_id is not null) as welcome
+        where p.sub_account_id = ${subAccountId} and x.kind = 'general' and p.author_user_id is not null) as welcome,
+      app.team_portal_counts(${subAccountId}) as people
   `),
   );
+  // The same people as the portal's Members tab (app.portal_people); the older student-only count without access to it.
+  const members = r?.people?.members ?? r?.members ?? 0;
   return {
-    members: r?.members ?? 0,
-    activeThisWeek: r?.active ?? 0,
+    members,
+    teamMembers: r?.people?.team ?? 0,
+    activeThisWeek: r?.people?.active ?? r?.active ?? 0,
     courses: r?.courses ?? 0,
     publishedCourses: r?.published ?? 0,
     averageCompletion: r?.average == null ? null : Number(r.average),
     attention: { waitingPosts: r?.waiting ?? 0, joinRequests: r?.requests ?? 0, assignmentsToReview: r?.assignments ?? 0, unansweredQuestions: r?.questions ?? 0 },
-    checklist: { coursePublished: (r?.published ?? 0) > 0, communityLive: !!r?.community_live, welcomePost: !!r?.welcome, firstMember: (r?.members ?? 0) > 0 },
+    checklist: { coursePublished: (r?.published ?? 0) > 0, communityLive: !!r?.community_live, welcomePost: !!r?.welcome, firstMember: members > 0 },
   };
 }
 

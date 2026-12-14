@@ -554,7 +554,11 @@ export type StudentHome = {
     memberAlias?: string;
     teamAlias?: string;
   } | null;
-  student: { first_name: string | null; email: string | null } | null;
+  /**
+   * The signed-in person. A team member's own portal profile shows their app login's name and email (1160), not the
+   * CRM contact's, which forms and the team can change. `name`: the full name (since 1160).
+   */
+  student: { first_name: string | null; email: string | null; name?: string | null } | null;
   courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number;
     /** The first open lesson not yet completed, for "Continue learning" (0948); null when all are done or locked. */
     next_lesson?: { id: string; title: string; thumbnail_url: string | null } | null }[];

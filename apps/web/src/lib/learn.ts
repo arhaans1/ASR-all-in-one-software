@@ -1,8 +1,10 @@
 import "server-only";
-import { verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
+import { studentTeamUser, verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
 import { getDatabase, withService, withServiceRolledBack, type UserTx } from "@asr/db";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/edge-routes";
+import { appUserId } from "@/lib/team-portal";
 
 /**
  * LEARN_PREVIEW_COOKIE: "Preview as member" (docs/COURSES.md), a team member's read-only look at the portal as one
@@ -25,8 +27,22 @@ export async function previewStudent(subAccountId: string): Promise<string | nul
 export async function currentStudent(subAccountId: string): Promise<string | null> {
   if (!validSub(subAccountId)) return null;
   if (await previewStudent(subAccountId)) return null;
-  return verifyStudentToken((await cookies()).get(LEARN_COOKIE)?.value, subAccountId);
+  const contactId = verifyStudentToken((await cookies()).get(LEARN_COOKIE)?.value, subAccountId);
+  return contactId && (await ownSession(subAccountId, contactId)) ? contactId : null;
 }
+
+/**
+ * A team member's own portal profile (docs/COURSES.md "Team in the portal") is a session for them only while they're
+ * the one signed in to the app on this browser: once someone else signs in, the old portal session ends, and the home
+ * page opens the portal as the new person. Only asked when someone is signed in to the app (members have no app login,
+ * and a portal domain doesn't get the app's cookie); once per request.
+ */
+const ownSession = cache(async (subAccountId: string, contactId: string): Promise<boolean> => {
+  const me = await appUserId();
+  if (!me) return true;
+  const owner = await withService(getDatabase(), (tx) => studentTeamUser(tx, subAccountId, contactId)).catch(() => null);
+  return !owner || owner === me;
+});
 
 /** Who the portal pages show: the signed-in student, or the student a team member previews as (read only). */
 export async function portalViewer(subAccountId: string): Promise<{ contactId: string; preview: boolean } | null> {
