@@ -30,6 +30,7 @@ import {
   renameFolder,
   setPageInMenu,
   updateWebsite,
+  websitesBulk,
 } from "../src";
 
 let t: TestDb;
@@ -280,6 +281,24 @@ describe("delete website", () => {
     const left = await t.admin.execute<{ id: string; website_id: string | null }>(sql`select id, website_id from pages where id in (${a}, ${b}, ${stepPage})`);
     expect(left).toEqual([{ id: stepPage, website_id: null }]);
     expect(await t.admin.execute(sql`select 1 from websites where id = ${site}`)).toHaveLength(0);
+  });
+});
+
+describe("websites bulk", () => {
+  it("publishes ticked websites, then deletes them with or without their pages", async () => {
+    const a = await page("wb-a", false);
+    const b = await page("wb-b", false);
+    const s1 = await as((tx) => createWebsite(tx, scope(), { name: "Wb one" }));
+    const s2 = await as((tx) => createWebsite(tx, scope(), { name: "Wb two" }));
+    await as((tx) => addPagesToWebsite(tx, sub, s1, [a]));
+    await as((tx) => addPagesToWebsite(tx, sub, s2, [b]));
+    expect(await as((tx) => websitesBulk(tx, sub, [s1, s2], { kind: "publish" }))).toEqual({ websites: 2, pages: 2, kept: [] });
+    const live = await t.admin.execute<{ status: string }>(sql`select status from websites where id in (${s1}, ${s2})`);
+    expect(live.map((r) => r.status)).toEqual(["published", "published"]);
+    expect(await as((tx) => websitesBulk(tx, sub, [s1], { kind: "delete" }))).toEqual({ websites: 1, pages: 0, kept: [] });
+    expect(await as((tx) => websitesBulk(tx, sub, [s2], { kind: "delete", pages: true }))).toEqual({ websites: 1, pages: 1, kept: [] });
+    const left = await t.admin.execute<{ id: string }>(sql`select id from pages where id in (${a}, ${b})`);
+    expect(left.map((r) => r.id)).toEqual([a]);
   });
 });
 

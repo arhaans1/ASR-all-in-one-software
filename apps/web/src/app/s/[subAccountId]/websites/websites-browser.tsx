@@ -10,8 +10,8 @@ import { Badge, Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { aiBuildHref } from "@/lib/ai-builder-links";
-import { copyWebsiteToAccountAction, createSiteFolderAction, publishWebsiteAction, createWebsiteAction, deleteSiteFolderAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction } from "./actions";
-import { DeleteWebsiteDialog } from "./[websiteId]/website-forms";
+import { copyWebsiteToAccountAction, createSiteFolderAction, publishWebsiteAction, createWebsiteAction, deleteSiteFolderAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction, websitesBulkAction } from "./actions";
+import { DeleteWebsiteDialog, deletedPagesText } from "./[websiteId]/website-forms";
 
 export type BrowserWebsite = {
   id: string;
@@ -87,6 +87,9 @@ export function WebsitesBrowser({
   const [creating, setCreating] = useState(false);
   const [deleteFor, setDeleteFor] = useState<BrowserWebsite | null>(null);
   const [copyFor, setCopyFor] = useState<BrowserWebsite | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkDelete, setBulkDelete] = useState(false);
+  const [bulkPages, setBulkPages] = useState(false);
   const { busy, run } = useRun();
 
   useEffect(() => {
@@ -118,7 +121,22 @@ export function WebsitesBrowser({
   const totals = useMemo(() => ({ pages: shown.reduce((s, w) => s + w.pageCount, 0), views: shown.reduce((s, w) => s + w.views, 0), live: shown.filter((w) => w.status === "published").length }), [shown]);
 
   const move = (ids: string[], folderId: string | null) =>
-    run(() => moveWebsitesToFolderAction(subAccountId, ids, folderId), () => `Moved to ${folderId ? folderName.get(folderId) : "no folder"}.`);
+    run(
+      () => moveWebsitesToFolderAction(subAccountId, ids, folderId),
+      (n: number) => (ids.length > 1 ? `Moved ${n} websites to ${folderId ? folderName.get(folderId) : "no folder"}.` : `Moved to ${folderId ? folderName.get(folderId) : "no folder"}.`),
+      () => ids.length > 1 && setSelected(new Set()),
+    );
+  const ws = (n: number) => `${n} website${n === 1 ? "" : "s"}`;
+  const pg = (n: number) => `${n} page${n === 1 ? "" : "s"}`;
+  // Ticked websites that are still in the list (one deleted elsewhere drops out).
+  const ticked = websites.filter((w) => selected.has(w.id)).map((w) => w.id);
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
   const drop = (folderId: string | null, key: string) =>
     edit
       ? {
@@ -250,6 +268,47 @@ export function WebsitesBrowser({
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or domain" className="pl-8" type="search" />
         </label>
 
+        {edit && ticked.length ? (
+          <div data-websites-bulk-bar className="flex flex-wrap items-center gap-2 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 text-sm">
+            <span className="font-medium text-ink">{ticked.length} selected</span>
+            <DropdownMenu
+              trigger={
+                <Button size="sm" variant="secondary" disabled={busy}>
+                  <Folder /> Move to folder
+                </Button>
+              }
+            >
+              {folders.map((fo) => (
+                <DropdownItem key={fo.id} onSelect={() => move(ticked, fo.id)}>
+                  <Folder /> {fo.name}
+                </DropdownItem>
+              ))}
+              {folders.length ? <DropdownSeparator /> : null}
+              <DropdownItem onSelect={() => move(ticked, null)}>No folder</DropdownItem>
+            </DropdownMenu>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() =>
+                run(
+                  () => websitesBulkAction(subAccountId, ticked, { kind: "publish" }),
+                  (r: { websites: number; pages: number }) => `${ws(r.websites)} published: the menu and footer are on every page${r.pages ? `, and ${pg(r.pages)} went live` : ""}.`,
+                  () => setSelected(new Set()),
+                )
+              }
+            >
+              <Rocket /> Publish
+            </Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => (setBulkPages(false), setBulkDelete(true))}>
+              <Trash2 /> Delete…
+            </Button>
+            <button type="button" className="text-muted hover:text-ink" onClick={() => setSelected(new Set())}>
+              Clear
+            </button>
+          </div>
+        ) : null}
+
         {shown.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line px-5 py-10 text-center text-sm text-muted">
             {websites.length === 0 ? (
@@ -273,6 +332,17 @@ export function WebsitesBrowser({
             <table className="w-full text-sm" data-testid="websites-table">
               <thead className="border-b border-line bg-surface-muted/50 text-left text-xs text-muted">
                 <tr>
+                  {edit ? (
+                    <th className="w-8 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={shown.every((w) => selected.has(w.id))}
+                        onChange={(e) => setSelected(e.target.checked ? new Set([...selected, ...shown.map((w) => w.id)]) : new Set([...selected].filter((id) => !shown.some((w) => w.id === id))))}
+                        aria-label="Select every website shown"
+                        className="size-4 accent-brand"
+                      />
+                    </th>
+                  ) : null}
                   <th className="px-3 py-2 font-medium">Website</th>
                   <th className="px-2 py-2 text-right font-medium">Pages</th>
                   <th className="px-2 py-2 text-right font-medium whitespace-nowrap">Views</th>
@@ -295,6 +365,11 @@ export function WebsitesBrowser({
                     onDragEnd={() => (setDragId(null), setDropOn(null))}
                     className={cn("hover:bg-surface-muted/40", dragId === w.id && "opacity-50", edit && "cursor-grab active:cursor-grabbing")}
                   >
+                    {edit ? (
+                      <td className="px-3 py-2">
+                        <input type="checkbox" checked={selected.has(w.id)} onChange={() => toggle(w.id)} aria-label={`Select ${w.name}`} className="size-4 accent-brand" />
+                      </td>
+                    ) : null}
                     <td className="w-full max-w-0 px-3 py-2">
                       <div className="flex items-center gap-3">
                         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
@@ -490,6 +565,40 @@ export function WebsitesBrowser({
             </Button>
           </div>
         </form>
+      </Dialog>
+
+      <Dialog
+        open={bulkDelete}
+        onOpenChange={setBulkDelete}
+        title={`Delete ${ws(ticked.length)}?`}
+        description="Their menus, footers and page folders go. Their pages stay (in no website) and keep their addresses, unless you delete them too."
+      >
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={bulkPages} onChange={(e) => setBulkPages(e.target.checked)} className="mt-0.5 size-4 accent-brand" />
+          <span>
+            Also delete their pages
+            <span className="block text-xs text-muted">For good: their addresses stop working. Pages that are a funnel step are kept.</span>
+          </span>
+        </label>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setBulkDelete(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={() =>
+              run(
+                () => websitesBulkAction(subAccountId, ticked, { kind: "delete", pages: bulkPages }),
+                (r: { websites: number; pages: number; kept: string[] }) =>
+                  `${ws(r.websites)} deleted. ${bulkPages ? deletedPagesText({ deleted: r.pages, skipped: r.kept }) : "Their pages are kept."}`,
+                () => (setBulkDelete(false), setSelected(new Set())),
+              )
+            }
+          >
+            {bulkPages ? "Delete websites and pages" : "Delete websites"}
+          </Button>
+        </div>
       </Dialog>
 
       <DeleteWebsiteDialog subAccountId={subAccountId} site={deleteFor} onOpenChange={(o) => !o && setDeleteFor(null)} onDone={() => setDeleteFor(null)} />
