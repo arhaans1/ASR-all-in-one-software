@@ -134,6 +134,8 @@ export const communityPosts = pgTable(
     pollClosedAt: timestamp("poll_closed_at", { withTimezone: true }),
     /** A team post emailed to members goes out as a broadcast (app.community_announce). */
     broadcastId: uuid("broadcast_id").references(() => broadcasts.id, { onDelete: "set null" }),
+    /** When the author last changed the title or text (shown as "edited"; 1151). Likes, comments and pins don't count. */
+    editedAt: timestamp("edited_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -288,6 +290,8 @@ export const communityComments = pgTable(
     authorContactId: uuid("author_contact_id"),
     authorUserId: uuid("author_user_id").references(() => profiles.id, { onDelete: "set null" }),
     body: text("body").notNull(),
+    /** When the author last changed the text (shown as "edited"; 1151). */
+    editedAt: timestamp("edited_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

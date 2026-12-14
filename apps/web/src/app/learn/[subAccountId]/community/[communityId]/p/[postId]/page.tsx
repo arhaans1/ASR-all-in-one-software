@@ -10,7 +10,8 @@ import { PortalPoll } from "../../../../_ui/poll";
 import { PersonAvatar } from "../../../../_ui/level";
 import { ModDeleteComment, ModPostMenu } from "../../../../_ui/moderation";
 import { authorRole, canRemove, RoleBadge } from "../../../../_ui/role-badge";
-import { deleteOwnAction, likeAction, memberCommentAction } from "../../../../actions";
+import { OwnCommentBlock, OwnPost } from "../../../../_ui/own-edit";
+import { deleteOwnAction, editOwnCommentAction, editOwnPostAction, likeAction, memberCommentAction } from "../../../../actions";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
@@ -40,12 +41,15 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
             <PersonAvatar name={post.author.name} team={authorRole(post.author, roles.roles) === "team"} brand={color} />
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1.5 text-sm"><span className="truncate font-semibold">{post.author.name}</span>{badge(post.author)}</p>
-              <p className="text-xs text-black/45">{TIME.format(new Date(post.created_at))}{post.pinned ? " · Pinned" : ""}</p>
+              <p className="text-xs text-black/45">{TIME.format(new Date(post.created_at))}{post.edited_at ? " · Edited" : ""}{post.pinned ? " · Pinned" : ""}</p>
             </div>
             {roles.me ? <ModPostMenu sub={subAccountId} postId={post.id} pinned={post.pinned} poll={poll ? { closed: poll.closed } : null} canDelete={canRemove(roles.me, post.author, roles.roles)} after={back} /> : null}
           </div>
-          {post.title ? <h1 className="mt-4 text-xl leading-snug font-bold">{post.title}</h1> : null}
-          <p className={`${post.title ? "mt-2" : "mt-4"} text-[15px] leading-relaxed whitespace-pre-wrap text-black/80`}>{post.body}</p>
+          <OwnPost
+            title={post.title}
+            body={post.body}
+            save={post.can_edit ? editOwnPostAction.bind(null, subAccountId, post.id, !!post.image_url) : null}
+          />
           {post.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
             <img src={post.image_url} alt="" className="mt-4 max-h-[32rem] w-full rounded-xl object-contain" />
@@ -72,15 +76,30 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
                 <li key={c.id} className="flex gap-3">
                   <PersonAvatar name={c.author.name} team={authorRole(c.author, roles.roles) === "team"} brand={color} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <div className="rounded-2xl rounded-tl-sm bg-black/[0.035] px-3.5 py-2.5">
-                      <p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>
-                      <p className="mt-0.5 text-[15px] whitespace-pre-wrap">{c.body}</p>
-                    </div>
-                    <p className="mt-1 flex items-center gap-3 px-1 text-xs text-black/45">
-                      <span>{TIME.format(new Date(c.created_at))}</span>
-                      {c.mine ? <form action={deleteOwnAction.bind(null, subAccountId, communityId, "comment", c.id, post.id)}><ConfirmSubmit message="Delete your comment?" className="text-red-600 hover:underline">Delete</ConfirmSubmit></form> : null}
-                      {!c.mine && canRemove(roles.me, c.author, roles.roles) ? <ModDeleteComment sub={subAccountId} commentId={c.id} /> : null}
-                    </p>
+                    {c.mine ? (
+                      <OwnCommentBlock
+                        body={c.body}
+                        save={editOwnCommentAction.bind(null, subAccountId, c.id)}
+                        header={<p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>}
+                        footer={
+                          <>
+                            <span>{TIME.format(new Date(c.created_at))}{c.edited_at ? " · Edited" : ""}</span>
+                            <form action={deleteOwnAction.bind(null, subAccountId, communityId, "comment", c.id, post.id)}><ConfirmSubmit message="Delete your comment?" className="text-red-600 hover:underline">Delete</ConfirmSubmit></form>
+                          </>
+                        }
+                      />
+                    ) : (
+                      <>
+                        <div className="rounded-2xl rounded-tl-sm bg-black/[0.035] px-3.5 py-2.5">
+                          <p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>
+                          <p className="mt-0.5 text-[15px] whitespace-pre-wrap">{c.body}</p>
+                        </div>
+                        <p className="mt-1 flex items-center gap-3 px-1 text-xs text-black/45">
+                          <span>{TIME.format(new Date(c.created_at))}{c.edited_at ? " · Edited" : ""}</span>
+                          {canRemove(roles.me, c.author, roles.roles) ? <ModDeleteComment sub={subAccountId} commentId={c.id} /> : null}
+                        </p>
+                      </>
+                    )}
                   </div>
                 </li>
               ))}

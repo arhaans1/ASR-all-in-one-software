@@ -4306,6 +4306,13 @@
       "when": 1797211276427,
       "tag": "1006_booking_menus_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 617,
+      "version": "7",
+      "when": 1797213064656,
+      "tag": "1151_community_edits",
+      "breakpoints": true
     }
   ]
 }
