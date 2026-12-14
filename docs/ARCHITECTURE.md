@@ -39,6 +39,10 @@ off for the same reason: it bundled another copy of Sentry into the proxy, which
 cold start); the cost is no automatic database or AI call spans in sampled traces. `apps/e2e/perf/cold-start.ts` times the first and second request on a
 fresh `next start` (Vercel skips Next's preloading of every route, so measure with it off, as that file says).
 
+`@asr/db` is `"sideEffects": false` too, and `createDatabase` passes no schema to `drizzle()`: a page (and the proxy)
+loads only the tables it queries, not all ~34 schema files. Queries use the query builder and `sql`; don't add Drizzle's
+relational `db.query.*` API, which would need the whole schema again.
+
 **Verifying the session without waiting.** The proxy and the pages check the access token with `getClaimsFast`
 (`lib/supabase/jwks.ts`), which is `auth.getClaims()` with Supabase's public signing keys kept per instance: an old copy
 is used while a new one is fetched in the background, and a fresh instance starts from the copy built in at build time

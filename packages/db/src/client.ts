@@ -1,9 +1,14 @@
 import { sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import * as schema from "./schema";
 
-export type Database = PostgresJsDatabase<typeof schema> & { $client: postgres.Sql };
+/**
+ * No Drizzle schema is passed to drizzle(): the app writes its queries with the query builder and `sql`, never the
+ * relational `db.query.*` API, and passing the schema made every server bundle (the proxy too) load and run all of its
+ * table definitions. Without it, and with `"sideEffects": false` in package.json, a page loads only the tables it uses
+ * (docs/ARCHITECTURE.md "Cold starts").
+ */
+export type Database = PostgresJsDatabase & { $client: postgres.Sql };
 /** A transaction in which row-level security applies as a specific signed-in user. */
 export type UserTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
@@ -51,7 +56,7 @@ export function createDatabase(url: string, options: { max?: number } = {}): Dat
     max: options.max ?? poolMax(),
     idle_timeout: idleTimeout(),
   });
-  return drizzle(client, { schema });
+  return drizzle(client);
 }
 
 const globalForDb = globalThis as unknown as { __asrDb?: Database };
