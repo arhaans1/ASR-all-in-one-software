@@ -178,7 +178,9 @@ export async function memberLearning(tx: UserTx, subAccountId: string, contactId
         (select count(*)::int from community_posts p where p.sub_account_id = ${subAccountId} and p.author_contact_id = ${contactId}) as posts,
         (select count(*)::int from community_comments k where k.sub_account_id = ${subAccountId} and k.author_contact_id = ${contactId}) as comments,
         (select count(*)::int from community_likes l join community_posts p on p.id = l.post_id
-          where l.sub_account_id = ${subAccountId} and p.author_contact_id = ${contactId} and l.contact_id <> ${contactId}) as likes,
+          where l.sub_account_id = ${subAccountId} and p.author_contact_id = ${contactId} and l.contact_id <> ${contactId})
+        + (select count(*)::int from community_comment_likes l join community_comments k on k.id = l.comment_id
+          where l.sub_account_id = ${subAccountId} and k.author_contact_id = ${contactId} and l.contact_id <> ${contactId}) as likes,
         (select count(*)::int from lesson_progress lp join course_enrollments e on e.id = lp.enrollment_id
           where lp.sub_account_id = ${subAccountId} and e.contact_id = ${contactId}) as lessons`),
     safe<{ days: number; last: string | null }>(tx, sql`

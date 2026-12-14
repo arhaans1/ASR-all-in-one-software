@@ -123,7 +123,7 @@ export type PortalMemberStats = {
   activeDays: number;
   posts: number;
   comments: number;
-  /** Likes on their posts from other people. */
+  /** Likes on their posts and comments from other people. */
   likesReceived: number;
   /** Community level, from the same points as the portal's leaderboard. */
   level: number;
@@ -341,10 +341,16 @@ async function memberStatsFor(tx: UserTx, subAccountId: string): Promise<Map<str
         from community_comments k where k.sub_account_id = ${subAccountId} and k.author_contact_id is not null
         group by k.author_contact_id
       ), likes as (
-        select p.author_contact_id as contact_id, count(*)::int as n
-        from community_likes l join community_posts p on p.id = l.post_id
-        where l.sub_account_id = ${subAccountId} and p.author_contact_id is not null and p.author_contact_id <> l.contact_id
-        group by p.author_contact_id
+        -- Likes on their posts and comments from other people (1152).
+        select x.contact_id, count(*)::int as n from (
+          select p.author_contact_id as contact_id
+          from community_likes l join community_posts p on p.id = l.post_id
+          where l.sub_account_id = ${subAccountId} and p.author_contact_id is not null and p.author_contact_id <> l.contact_id
+          union all
+          select k.author_contact_id
+          from community_comment_likes l join community_comments k on k.id = l.comment_id
+          where l.sub_account_id = ${subAccountId} and k.author_contact_id is not null and k.author_contact_id <> l.contact_id
+        ) x group by x.contact_id
       ), ids as (
         select contact_id from modules union select contact_id from lessons union select contact_id from watch
         union select contact_id from visits union select contact_id from posts union select contact_id from comments

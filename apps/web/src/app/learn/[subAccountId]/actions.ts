@@ -11,6 +11,7 @@ import {
   ownAssignmentPath,
   removeAssignmentFiles,
   studentLesson,
+  toggleCommentLike,
   addMemberComment,
   addStudentLessonComment,
   blockMember,
@@ -475,6 +476,13 @@ export async function saveProfileAction(subAccountId: string, _: ActionState, fo
 export async function likeAction(subAccountId: string, communityId: string, postId: string): Promise<void> {
   const contactId = await member(subAccountId);
   await withService(getDatabase(), (tx) => toggleLike(tx, subAccountId, contactId, postId));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+}
+
+/** A member likes a comment, or takes the like back (docs/COMMUNITY.md "Likes on comments"). */
+export async function commentLikeAction(subAccountId: string, commentId: string): Promise<void> {
+  const contactId = await member(subAccountId);
+  await withService(getDatabase(), (tx) => toggleCommentLike(tx, subAccountId, contactId, commentId));
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
