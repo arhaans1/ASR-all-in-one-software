@@ -108,6 +108,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     "registerIntakeUpload",
   ]),
   ...coveredBy({ removeIntakeQuestionFile: "remove_onboarding_file" }),
+  ...coveredBy({ addAgencyAlertEmail: "set_agency_alert_emails", removeAgencyAlertEmail: "set_agency_alert_emails" }),
   ...because("A person's own signature or payment: done by that person in the app", ["countersignDocument", "startAgencySubscription"]),
   ...because("Someone outside the team on a signed guest link", ["guestComment", "guestDecide"]),
   ...because("A person's own dismissal of the onboarding video over their app; the team sets the video with set_onboarding_video", [

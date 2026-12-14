@@ -23,7 +23,15 @@ export function TeamAlerts({ subAccountId, alerts }: { subAccountId: string; ale
             <p className="mt-0.5 text-muted">{a.body}</p>
             {a.link ? (
               <Link href={a.link} className="mt-1 inline-block font-medium text-brand hover:underline">
-                {a.kind === "note_mention" ? "Open the note" : a.kind?.startsWith("doc_") ? "Open the comment" : a.kind?.startsWith("social_") ? "Open the post" : "Reconnect"}
+                {a.kind === "note_mention"
+                  ? "Open the note"
+                  : a.kind?.startsWith("doc_")
+                    ? "Open the comment"
+                    : a.kind?.startsWith("social_")
+                      ? "Open the post"
+                      : a.kind === "intake_submitted" || a.kind === "onboarding_complete"
+                        ? "See their responses"
+                        : "Reconnect"}
               </Link>
             ) : null}
           </div>

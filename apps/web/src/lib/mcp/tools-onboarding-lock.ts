@@ -1,5 +1,5 @@
 import "server-only";
-import { attachIntakeQuestionFile, completeOnboarding, getAgencyAccess, getAgencyOnboardingVideo, getOnboardingLock, setAgencyOnboardingVideo, setOnboardingLock, UserFacingError } from "@asr/core";
+import { ALERT_EMAILS_MAX, attachIntakeQuestionFile, cleanAlertEmails, completeOnboarding, getAgencyAccess, getAgencyAlertEmails, getAgencyOnboardingVideo, getOnboardingLock, setAgencyAlertEmails, setAgencyOnboardingVideo, setOnboardingLock, UserFacingError } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import type { McpCtx, ToolFn } from "./context";
@@ -101,6 +101,48 @@ export function onboardingLockTools(tool: ToolFn, ctx: McpCtx) {
         stepsTicked: r.ticked,
         url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding`,
       };
+    },
+  );
+
+  // Agency settings → Alert emails (docs/ONBOARDING-REVAMP.md "Intake submitted alert").
+  const alertEmails = async (agencyId: string) => {
+    const access = await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agencyId));
+    if (!access) throw new UserFacingError("You aren't in that agency.");
+    const s = await ctx.as((tx) => getAgencyAlertEmails(tx, agencyId));
+    return {
+      emails: s.emails,
+      alwaysSentTo: s.supportEmail ?? "the agency owners' sign-in emails",
+      max: ALERT_EMAILS_MAX,
+      settingsUrl: `${ctx.origin}/agency/${agencyId}/settings#alert-emails`,
+    };
+  };
+
+  tool(
+    "get_agency_alert_emails",
+    "An agency's alert emails: extra addresses emailed when something needs the agency's attention, such as a client submitting their onboarding form. " +
+      "Those emails always go to the agency's own address too (alwaysSentTo: its support email, else its owners). The team also gets these in the app's bell (list_my_alerts).",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => alertEmails(agency_id),
+    { readOnly: true },
+  );
+
+  tool(
+    "set_agency_alert_emails",
+    `Change an agency's alert emails (Agency settings → Alert emails). Agency owners only. Pass emails to replace the whole list, or add / remove for single addresses (up to ${ALERT_EMAILS_MAX}; ` +
+      "addresses are trimmed and lower-cased, repeats dropped). Returns the saved list.",
+    {
+      agency_id: z.uuid(),
+      emails: z.array(z.string().max(254)).max(50).optional(),
+      add: z.array(z.string().max(254)).max(50).optional(),
+      remove: z.array(z.string().max(254)).max(50).optional(),
+    },
+    async ({ agency_id, emails, add, remove }) => {
+      if (!emails && !add?.length && !remove?.length) throw new UserFacingError("Pass emails, add or remove.");
+      const now = (await alertEmails(agency_id)).emails;
+      const drop = new Set(cleanAlertEmails(remove ?? []));
+      const next = [...(emails ?? now), ...(add ?? [])].filter((e) => !drop.has(e.trim().toLowerCase()));
+      await ctx.as((tx) => setAgencyAlertEmails(tx, agency_id, next));
+      return alertEmails(agency_id);
     },
   );
 }
