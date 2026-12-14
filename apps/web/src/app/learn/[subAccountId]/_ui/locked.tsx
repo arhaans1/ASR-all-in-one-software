@@ -21,7 +21,7 @@ export const fromPrice = (offers: AccessOffer[]) => (offers[0] ? offerLabel(offe
 export async function Locked({ sub, message, offers, from, color, business }: { sub: string; message: string; offers: AccessOffer[]; from: string; color: string; business: string }) {
   const base = await portalBase(sub);
   return (
-    <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-8">
+    <div className="rounded-2xl bg-white p-6 text-center shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] sm:p-8">
       <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-black/5">
         <Lock className="size-5 text-black/60" aria-hidden="true" />
       </span>

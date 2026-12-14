@@ -5,7 +5,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import type { ActionState } from "@/lib/actions";
 
 type Save = (state: ActionState, form: FormData) => Promise<ActionState>;
-const field = "w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[15px] outline-none focus:border-black/25";
+const field = "w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-base outline-none focus:border-black/25";
 const link = "rounded-full px-2.5 py-1.5 text-xs text-black/55 hover:bg-black/[0.04] hover:text-black";
 
 /**
@@ -56,7 +56,7 @@ export function OwnCommentBlock({ body, save, header, footer }: { body: string; 
           <p className="mt-0.5 text-[15px] whitespace-pre-wrap">{body}</p>
         )}
       </div>
-      <p className="mt-1 flex items-center gap-3 px-1 text-xs text-black/45">
+      <p data-tap-row className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1 px-1 text-xs text-black/45">
         {footer}
         {editing ? null : <button type="button" onClick={() => setEditing(true)} className="hover:underline">Edit</button>}
       </p>

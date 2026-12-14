@@ -4,7 +4,7 @@ import { db, newWorkspace, studentSignIn, unique } from "./helpers";
 /**
  * The member portal installs as the business's own app (docs/COURSES.md "Install the portal as an app"): its manifest
  * opens on the portal with the business's name, its service worker is scoped to the portal only (never the team app),
- * on the app's address and on the account's portal domain; "Install app" in the portal's header and My account uses
+ * on the app's address and on the account's portal domain; "Install app" in the portal's account menu and My account uses
  * the browser's prompt, shows Share → Add to Home Screen on iPhone, and "App installed" once it runs as the app.
  */
 const fakePrompt = (page: Page) =>
@@ -60,8 +60,9 @@ test("portal Install app: the portal's own manifest and service worker, prompt, 
   expect(regs).toEqual([{ scope: `${origin}${base}`, script: `${origin}${base}/portal-sw.js` }]);
   await expect(member.locator('link[rel="manifest"]')).toHaveAttribute("href", `${base}/app.webmanifest`);
 
-  // No prompt from the browser (headless): the header's Install app shows the steps, in the business's name.
-  await member.getByRole("button", { name: "Install app" }).click();
+  // No prompt from the browser (headless): Install app in the account menu shows the steps, in the business's name.
+  await member.getByRole("button", { name: "Account menu" }).click();
+  await member.getByRole("menuitem", { name: "Install app" }).click();
   const dialog = member.getByRole("dialog", { name: "Install the app" });
   await expect(dialog.getByTestId("install-browser-steps")).toBeVisible();
   await expect(dialog).toContainText(`Install ${business} on this device`);
@@ -71,10 +72,14 @@ test("portal Install app: the portal's own manifest and service worker, prompt, 
 
   // Chrome offers to install: the button shows the browser's own prompt; accepted → the button goes away.
   await fakePrompt(member);
-  await member.getByRole("button", { name: "Install app" }).click();
+  await member.getByRole("button", { name: "Account menu" }).click();
+  await member.getByRole("menuitem", { name: "Install app" }).click();
   await expect.poll(() => member.evaluate(() => (window as unknown as { __prompted?: number }).__prompted)).toBe(1);
   await expect(member.getByRole("dialog", { name: "Install the app" })).toHaveCount(0);
-  await expect(member.getByRole("button", { name: "Install app" })).toHaveCount(0);
+  await member.getByRole("button", { name: "Account menu" }).click();
+  await expect(member.getByRole("menuitem", { name: "My profile" })).toBeVisible();
+  await expect(member.getByRole("menuitem", { name: "Install app" })).toHaveCount(0);
+  await member.keyboard.press("Escape");
 
   // My account has it too (a fresh page: not installed yet in this browser's eyes).
   await member.goto(`${base}/account`);
@@ -84,13 +89,14 @@ test("portal Install app: the portal's own manifest and service worker, prompt, 
   await member.keyboard.press("Escape");
   await member.close();
 
-  // iPhone: Share → Add to Home Screen, from the header's icon button, fitting the phone's width.
+  // iPhone: Share → Add to Home Screen, from the account menu, fitting the phone's width.
   const { defaultBrowserType: _ignored, ...iPhone } = devices["iPhone 13"];
   const baseURL = test.info().project.use.baseURL;
   const iphone = await browser.newContext({ ...iPhone, baseURL });
   const phone = await iphone.newPage();
   await studentSignIn(phone, subAccountId, email);
-  await phone.getByRole("button", { name: "Install app" }).click();
+  await phone.getByRole("button", { name: "Account menu" }).click();
+  await phone.getByRole("menuitem", { name: "Install app" }).click();
   const steps = phone.getByRole("dialog", { name: "Install the app" }).getByTestId("install-ios-steps");
   await expect(steps).toBeVisible();
   await expect(steps).toContainText("Add to Home Screen");
@@ -108,7 +114,10 @@ test("portal Install app: the portal's own manifest and service worker, prompt, 
   const installed = await app.newPage();
   await studentSignIn(installed, subAccountId, email);
   await expect(installed.getByRole("link", { name: "Learning" })).toBeVisible();
-  await expect(installed.getByRole("button", { name: "Install app" })).toHaveCount(0);
+  await installed.getByRole("button", { name: "Account menu" }).click();
+  await expect(installed.getByRole("menuitem", { name: "My profile" })).toBeVisible();
+  await expect(installed.getByRole("menuitem", { name: "Install app" })).toHaveCount(0);
+  await installed.keyboard.press("Escape");
   await installed.goto(`${base}/account`);
   await expect(installed.getByTestId("portal-app-installed")).toHaveText("App installed");
   await app.close();

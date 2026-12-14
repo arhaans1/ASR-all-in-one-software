@@ -24,22 +24,22 @@ export default async function Members({ params, searchParams }: { params: Promis
   const words = portalWords(portal.home.branding);
   return (
     <PortalShell sub={sub} tab="members" home={portal.home}>
-      <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-5">
+      <div className="mx-auto max-w-5xl space-y-4 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h1 className="text-xl font-bold">
             {words.Members} <span className="text-base font-normal text-black/50">{dir?.total ?? 0}</span>
           </h1>
           <form className="relative w-full sm:w-64" role="search">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-black/40" aria-hidden="true" />
-            <input name="q" defaultValue={q} placeholder={`Search ${words.members}`} aria-label={`Search ${words.members}`} className="w-full rounded-xl border border-black/10 bg-white py-2 pr-3 pl-9 text-[15px] outline-none" />
+            <input name="q" defaultValue={q} placeholder={`Search ${words.members}`} aria-label={`Search ${words.members}`} className="w-full rounded-xl border border-black/10 bg-white py-2 pr-3 pl-9 text-base outline-none" />
           </form>
         </div>
-        {!dir?.members.length ? <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">{q ? `No ${words.members} match that name.` : `No ${words.members} yet.`}</p> : null}
+        {!dir?.members.length ? <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">{q ? `No ${words.members} match that name.` : `No ${words.members} yet.`}</p> : null}
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {dir?.members.map((m) => {
             const link = m.link ? safeHref(m.link) : null;
             return (
-              <li key={m.contact_id} className="flex gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+              <li key={m.contact_id} className="flex gap-3 rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
                 <Avatar name={m.name} level={m.level} color={portal.color} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">

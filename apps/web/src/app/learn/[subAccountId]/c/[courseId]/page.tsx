@@ -43,10 +43,10 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
     const shownEmbed = videoEmbed(shown?.video_url);
     return (
       <PortalShell sub={subAccountId} tab="learning" home={home}>
-        <div className="mx-auto max-w-2xl space-y-4 px-4 py-5 sm:px-5">
+        <div className="mx-auto max-w-2xl space-y-4 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
           <Link href={`${base}/learning`} className="inline-flex items-center gap-1.5 text-sm text-black/60 hover:text-black"><ArrowLeft className="size-4" /> All courses</Link>
           {shown ? (
-            <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5" aria-label="Free preview lesson">
+            <article className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" aria-label="Free preview lesson">
               {shownEmbed && shownEmbed.kind !== "link" && shown.video_url ? <WrappedPlayer url={shown.video_url} title={shown.title} /> : null}
               <div className="space-y-4 p-5">
                 <p className="text-xs font-semibold tracking-wide uppercase" style={{ color }}>Free preview</p>
@@ -67,7 +67,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               </div>
             </article>
           ) : null}
-          <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+          <div className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
             <div className="aspect-video bg-cover bg-center" style={info.cover_image_url ? { backgroundImage: `url(${JSON.stringify(info.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}33, ${color}0d)` }} />
             <div className="p-5">
               <h1 className="text-xl font-bold">{info.title}</h1>
@@ -81,7 +81,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
             </div>
           </div>
           {preview?.lessons.length ? (
-            <nav className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-black/5" aria-label="Free preview lessons">
+            <nav className="rounded-2xl bg-white p-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" aria-label="Free preview lessons">
               <p className="px-2 pb-1 text-sm font-semibold">Watch free</p>
               <ul>
                 {preview.lessons.map((l) => (
@@ -121,7 +121,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const doneForm = lesson ? (
     <form action={setLessonDoneAction.bind(null, subAccountId, courseId, lesson.id, !lesson.completed)}>
       <button
-        className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition ${lesson.completed ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100" : "text-white hover:opacity-90"}`}
+        className={`inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold shadow-sm transition sm:w-auto ${lesson.completed ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100" : "text-white hover:opacity-90"}`}
         style={lesson.completed ? undefined : { backgroundColor: color }}
       >
         <CheckCircle2 className="size-4" /> {lesson.completed ? "Completed" : "Mark as complete"}
@@ -137,9 +137,9 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const lessonModule = lesson ? course.modules.find((m) => m.lessons.some((l) => l.id === lesson.id)) : undefined;
   return (
     <PortalShell sub={subAccountId} tab="learning" home={home} wide>
-      {sp.paid === "1" ? <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-5"><PaidBanner show what="this course and its group" /></div> : null}
+      {sp.paid === "1" ? <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6 sm:pt-6"><PaidBanner show what="this course and its group" /></div> : null}
       {finished ? (
-        <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-5">
+        <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6 sm:pt-6">
           <div className="flex flex-wrap items-center gap-3 rounded-2xl p-4 text-white shadow-sm" style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}>
             <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/20"><Award className="size-5" /></span>
             <p className="min-w-0 flex-1 font-semibold">You finished {course.title}. Well done!</p>
@@ -152,13 +152,13 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
         </div>
       ) : null}
       {included.length ? (
-        <div className="mx-auto max-w-6xl space-y-3 px-4 pt-6 sm:px-5">
+        <div className="mx-auto max-w-6xl space-y-3 px-4 pt-4 sm:px-6 sm:pt-6">
           <h2 className="font-semibold">Included in this bundle</h2>
           <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-3">
             {included.map((c) => {
               const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
               return (
-                <Link key={c.id} href={`${base}/c/${c.id}`} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:shadow-md">
+                <Link key={c.id} href={`${base}/c/${c.id}`} className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] transition hover:shadow-md">
                   <div className="aspect-video bg-cover bg-center" style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}33, ${color}0d)` }} />
                   <div className="p-4">
                     <p className="font-semibold">{c.title}</p>
@@ -172,9 +172,9 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
         </div>
       ) : null}
       {included.length && all.length === 0 ? null : (
-      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <nav className="order-2 lg:order-1" aria-label="Course outline">
-          <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 lg:sticky lg:top-28">
+      <div className="mx-auto grid max-w-6xl gap-6 px-4 pt-4 pb-6 sm:px-6 sm:pt-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+        <nav id="course-outline" className="order-2 scroll-mt-28 lg:order-1" aria-label="Course outline">
+          <div className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] lg:sticky lg:top-28">
             <div className="border-b border-black/5 p-4">
               <Link href={`${base}/learning`} className="inline-flex items-center gap-1 text-xs font-medium text-black/50 hover:text-black"><ArrowLeft className="size-3.5" /> All courses</Link>
               <p className="mt-2 leading-snug font-semibold">{course.title}{course.status === "draft" ? <DraftBadge className="ml-2 align-middle" /> : null}</p>
@@ -192,7 +192,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               </p>
             </div>
             <div className="max-h-[calc(100vh-16rem)] divide-y divide-black/5 overflow-y-auto">
-              {course.modules.map((m, mi) => {
+              {course.modules.filter((m) => m.lessons.length > 0).map((m, mi) => {
                 const mDone = m.lessons.filter((l) => l.completed).length;
                 return (
                   <details key={m.id} open={course.modules.length <= 6 || !lessonModule || lessonModule.id === m.id} className="group/m">
@@ -245,9 +245,18 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
           </div>
         </nav>
         <section className="order-1 min-w-0 lg:order-2">
+          {/* Phones: the outline sits under the lesson, so the way back and the lesson count come first. */}
+          <div className="mb-3 flex items-center justify-between gap-3 lg:hidden">
+            <Link href={`${base}/learning`} className="-ml-1 inline-flex h-11 min-w-0 items-center gap-1.5 px-1 text-sm font-medium text-black/60 hover:text-black">
+              <ArrowLeft className="size-4 shrink-0" aria-hidden="true" /> <span className="truncate">{course.title}</span>
+            </Link>
+            <a href="#course-outline" className="inline-flex h-9 shrink-0 items-center rounded-full bg-white px-3 text-[13px] font-medium text-black/70 ring-1 ring-black/10 tabular-nums">
+              {done}/{all.length} lessons
+            </a>
+          </div>
           {lesson ? (
             <div className="space-y-6">
-            <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+            <article className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
               {embed && embed.kind !== "link" && lesson.video_url ? (
                 <LessonVideo
                   key={lesson.id}
@@ -284,7 +293,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                 ) : null}
                 {lesson.quiz ? <QuizCard key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} quiz={lesson.quiz} color={color} /> : null}
                 {lesson.assignment ? <AssignmentCard key={`a-${lesson.id}`} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} assignment={lesson.assignment} color={color} team={portalWords(home.branding).team} base={base} preview={portal.preview} /> : null}
-                <div className="flex flex-wrap items-center gap-3 border-t border-black/5 pt-5">
+                <div className="flex flex-col gap-3 border-t border-black/[0.06] pt-5 sm:flex-row sm:flex-wrap sm:items-center">
                   {lesson.quiz?.required && !lesson.completed ? (
                     <p className="text-sm text-black/55">Pass the quiz to complete this lesson.</p>
                   ) : lesson.assignment?.required && !lesson.completed ? (
@@ -294,18 +303,18 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                   ) : (
                     doneForm
                   )}
-                  <div className="ml-auto flex items-center gap-2">
+                  <div data-lesson-nav className="grid min-w-0 grid-cols-2 gap-2 sm:ml-auto sm:flex sm:items-center">
                     {prev ? (
-                      <Link href={`${base}/c/${courseId}?l=${prev.id}`} aria-label={`Previous: ${prev.title}`} className="inline-flex items-center gap-1 rounded-xl px-3 py-2.5 text-sm font-medium text-black/65 ring-1 ring-black/10 hover:bg-black/[0.03] hover:text-black">
+                      <Link href={`${base}/c/${courseId}?l=${prev.id}`} aria-label={`Previous: ${prev.title}`} className={`inline-flex h-11 items-center justify-center gap-1 rounded-xl px-3 text-sm font-medium text-black/65 ring-1 ring-black/10 hover:bg-black/[0.03] hover:text-black ${next ? "" : "col-span-2"}`}>
                         <ChevronLeft className="size-4" /> Previous
                       </Link>
                     ) : null}
                     {next ? (
-                      <Link href={`${base}/c/${courseId}?l=${next.id}`} className="inline-flex max-w-[16rem] items-center gap-1 rounded-xl px-3 py-2.5 text-sm font-medium ring-1 ring-black/10 hover:bg-black/[0.03]">
-                        <span className="truncate">Next: {next.title}</span> <ChevronRight className="size-4 shrink-0" />
+                      <Link href={`${base}/c/${courseId}?l=${next.id}`} aria-label={`Next: ${next.title}`} className={`inline-flex h-11 min-w-0 items-center justify-center gap-1 rounded-xl px-3 text-sm font-medium ring-1 ring-black/10 hover:bg-black/[0.03] sm:max-w-[16rem] ${prev ? "" : "col-span-2"}`}>
+                        <span className="truncate"><span className="sm:hidden">Next lesson</span><span className="hidden sm:inline">Next: {next.title}</span></span> <ChevronRight className="size-4 shrink-0" />
                       </Link>
                     ) : course.lessons_in_order && !lesson.completed && all.findIndex((l) => l.id === lesson.id) < all.length - 1 ? (
-                      <p className="text-sm text-black/55">Complete this lesson to open the next one.</p>
+                      <p className="col-span-2 text-sm text-black/55">Complete this lesson to open the next one.</p>
                     ) : null}
                   </div>
                 </div>
@@ -314,7 +323,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
             {comments ? <LessonComments key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} comments={comments} color={color} teamBadge={portalWords(home.branding).TeamBadge} /> : null}
             </div>
           ) : (
-            <div className="rounded-2xl bg-white p-10 text-center shadow-sm ring-1 ring-black/5">
+            <div className="rounded-2xl bg-white p-10 text-center shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
               <Lock className="mx-auto size-8 text-black/20" aria-hidden="true" />
               <p className="mt-3 text-black/60">{unlockedLessons.length ? "This lesson isn't available yet." : "Lessons will appear here soon."}</p>
             </div>

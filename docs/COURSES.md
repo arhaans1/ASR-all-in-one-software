@@ -50,7 +50,7 @@ kit, then the agency, so with nothing set the portal looks as it always did:
 | Sign-in background (1920×1080) | Behind the sign-in box | none |
 | Link preview image (1200×630) | `og:image` / Twitter card when the portal link is shared | none |
 | Brand colour, accent colour | Buttons, tabs, badges; the accent colours progress bars | Brand kit colours 1 and 2, else the agency's colour |
-| Theme | Light, dark, or the member's device ("system") | Light |
+| Theme | Light, dark, or the member's device ("system"); each member can change it for themselves in the account menu ("Portal on phones") | Light |
 | Font | One of ten Google Fonts (Inter, Poppins, Montserrat, Lato, Open Sans, Roboto, Nunito, DM Sans, Playfair Display, Merriweather) | The app's own |
 | What you call members / your team | Across the portal (`portalWords` in `packages/core/src/portal-words.ts`): the Members tab, page and search, member counts (About page, community, groups), chats, My account, joining and approval notes, assignment feedback, and the badge on the team's posts and lesson replies. Entered as plurals ("Students", "Coaches"); the singular ("Student", "Coach" on the badge) comes from the ending, and words are lower-cased inside sentences ("the coaches look at each request") unless written like "VIPs" | "Members", "Team" |
 | Portal name, logos, brand colour (again) | Emails from the portal: sign-in links, reply and chat notices, event reminders | The account's usual email look (Settings → Logo, business name) |
@@ -111,11 +111,11 @@ letsencrypt.org, and DNS can take up to 24 hours. The `/learn/<account>` link ke
 ## Install the portal as an app
 
 Members install the portal as the business's own app, like the team app's **Install app**, never the team app or the
-platform's. Signed in, the portal's header has **Install app** (a download icon on phones, "Install app" from tablet
-width up) and **My account** has an **App** card with the same button. Chrome, Edge and Android show the browser's own
+platform's. Signed in, the account menu (the avatar at the top right, "Portal on phones") has **Install app** and
+**My account** has an **App** card with the same button. Chrome, Edge and Android show the browser's own
 install prompt; iPhone and iPad (Safari has none) show the Share → **Add to Home Screen** steps; other browsers the
 browser-menu steps. All the wording uses the business's name. Running as the installed app (or just installed), the
-header button goes away and the card says **App installed**.
+menu item goes away and the card says **App installed**.
 
 - What installs is the portal's own manifest (`/learn/<account>/app.webmanifest`, linked by the portal's layout): the
   business's name, app icon and colour (Branding), `start_url`, `scope` and `id` the portal's home: `/learn/<account>`
@@ -128,7 +128,8 @@ header button goes away and the card says **App installed**.
   scope wins). It stores nothing: pages come from the network, with a plain "You're offline" notice when there's no
   connection. No push here.
 - The browser's install state (`beforeinstallprompt`, standalone, iPhone) is shared with the team app's menu item
-  (`components/install-prompt.ts`); the portal's button and steps are `app/learn/[subAccountId]/_ui/install-app.tsx`.
+  (`components/install-prompt.ts`); the portal's steps are `app/learn/[subAccountId]/_ui/install-app.tsx`
+  (`useInstall` and `InstallSteps`, used by the account menu and the App card).
 - e2e: `246-portal-install-app.spec.ts`.
 
 ## Portal address
@@ -787,6 +788,44 @@ What members see when they first sign in to the portal (0991 / 0992), set on the
 - Code: `packages/core/src/portal-onboarding.ts`, `apps/web/src/app/learn/[subAccountId]/_ui/onboarding.tsx`,
   `onboardingDoneAction` in `apps/web/src/app/learn/[subAccountId]/actions.ts`, `onboardingAction` in
   `apps/web/src/app/s/[subAccountId]/learning/community/actions.ts`.
+
+## Portal on phones
+
+The portal is built phone-first and should feel like a finished community app at 360–430px wide, without changing the
+desktop layout. What every portal page shares (`apps/web/src/app/learn/[subAccountId]/`):
+
+- **One-row header** (`_ui/shell.tsx`, `data-portal-header`, 56px): the logo (or the brand colour's initial) and the
+  portal name, cut short with "…" when long, then Search, Notifications (with its unread count) and the member's avatar.
+  Nothing in it wraps.
+- **Account menu** (`_ui/account-menu.tsx`, "Account menu"): the avatar opens a menu with the member's name and email,
+  **My profile** (My account), **Install app** (until installed, "Install the portal as an app"), **Theme** (Light, Dark,
+  Match device) and **Sign out**. There is no Profile tab any more; My account is reached from here. The menu and other
+  pop-ups (Add to calendar) render inside the portal's theme wrapper (`_ui/portal-root.ts`), so they follow dark mode.
+- **The member's own theme**: picking a theme keeps it in a cookie for that portal (`asr_pt_<account>`, a year,
+  `_ui/theme.ts`); the layout reads it on the server, so the page never flashes the other theme. Without one, the
+  portal's Branding theme applies.
+- **Sticky header and tabs**: header and tab row stay at the top on a translucent, blurred background with a hairline
+  between them and under the tabs. The open tab has a 3px brand-colour bar; the row scrolls sideways with the swipe hint
+  ("Swipe hints").
+- **Safe areas**: `viewport-fit=cover`; the header pads for the notch (`env(safe-area-inset-top)`), the footer for the
+  home bar and the sides for landscape.
+- **Tap targets**: buttons, tabs and links people tap are at least 44px tall (`h-11`); small pills and comment actions
+  (Like, Reply, Edit) keep their look and get a larger invisible hit area (`data-tap-row` in `globals.css`). Text fields
+  are 16px on phones, so iPhone doesn't zoom in when one is focused.
+- **One look for cards and headings** (`_ui/ui.tsx`): `card` (16px radius, hairline ring, faint shadow), `PageTitle`
+  (22px title, count, a line under it, actions under the title on phones) and `EmptyState` (an icon on a brand tint, a
+  title and one line, an optional button), used by every tab. Avatars without a photo show initials on a colour picked
+  from the name (the brand colour for the team).
+- **Loading skeletons**: each tab has a `loading.tsx` (`_ui/skeleton.tsx`: feed, grid, list or lesson) so a tap shows the
+  page's shape at once instead of the old page.
+- **Course player on phones**: a bar above the lesson goes back to the course and jumps to the lesson list ("2/5
+  lessons"); Mark as complete, Previous and Next are full-width 44px buttons ("Next lesson" on phones, "Next: <title>"
+  from tablet up). Modules with no lessons are left out.
+- e2e: `apps/e2e/tests/251-portal-mobile.spec.ts` seeds a full portal and checks every tab (Community, a post, Groups,
+  Learning, a course, Calendar, Members, Leaderboard, My account, Notifications, Search and the signed-out About page)
+  at 360, 375, 390, 430 and 1280px: nothing past the screen edge, no sideways scroll, the header's size and tap targets,
+  the account menu, sticky tabs, the dark theme surviving a reload, and Sign out. With `PORTAL_SHOTS=<folder>` it keeps a
+  full-page screenshot of each for review.
 
 ## Swipe hints
 

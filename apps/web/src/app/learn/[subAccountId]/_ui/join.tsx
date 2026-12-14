@@ -9,7 +9,7 @@ import { cancelJoinAction, joinGroupAction } from "../actions";
  */
 export function JoinGroup({ sub, communityId, info, words }: { sub: string; communityId: string; info: StudentJoinInfo; words: PortalWords }) {
   return (
-    <div data-join-group className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8">
+    <div data-join-group className="rounded-2xl bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] sm:p-8">
       <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-black/5">
         <Users className="size-5 text-black/60" aria-hidden="true" />
       </span>
@@ -32,7 +32,7 @@ export function JoinGroup({ sub, communityId, info, words }: { sub: string; comm
           {info.questions.map((q, i) => (
             <label key={i} className="block text-sm">
               <span className="font-medium">{q}</span>
-              <textarea name={`answer${i}`} required maxLength={1000} rows={2} className="mt-1 w-full rounded-lg border border-black/10 px-3 py-2 text-[15px] outline-none" />
+              <textarea name={`answer${i}`} required maxLength={1000} rows={2} className="mt-1 w-full rounded-lg border border-black/10 px-3 py-2 text-base outline-none" />
             </label>
           ))}
           <div className="text-center">

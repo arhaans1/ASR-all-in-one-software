@@ -3,10 +3,11 @@ import { portalWords } from "@asr/core/portal-words";
 import { BookOpen, CalendarDays, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { joinCommunityAction } from "../actions";
 import { fromPrice } from "./locked";
 
-const input = "mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-[15px] outline-none focus:border-black/40";
+const input = "mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-base outline-none focus:border-black/40";
 
 /**
  * The portal's public About page (docs/COURSES.md "About page"): for signed-out visitors with Branding → About page on.
@@ -14,16 +15,27 @@ const input = "mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 tex
  */
 export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: string; about: PortalAbout; brand: { businessName: string; timeZone?: string | null; memberAlias?: string | null; teamAlias?: string | null }; color: string; header: ReactNode; signIn: ReactNode }) {
   const words = portalWords(brand);
-  const when = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: brand.timeZone ?? undefined });
+  const when = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: brand.timeZone || DEFAULT_TIME_ZONE });
   return (
     <div data-testid="portal-about" className="mx-auto grid w-full max-w-5xl gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="min-w-0 space-y-5">
-        <section className="overflow-hidden rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8">
+        <section className="overflow-hidden rounded-3xl bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] sm:p-8">
           {header}
           {about.text ? <p data-testid="about-text" className="mt-4 whitespace-pre-line text-[15px] leading-relaxed text-black/75">{about.text}</p> : null}
           <p data-testid="about-members" className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-3 py-1 text-sm font-medium text-black/70">
             <Users className="size-4" aria-hidden="true" /> {about.members.toLocaleString("en-IN")} {about.members === 1 ? words.member : words.members}
           </p>
+          {/* On phones the join and sign-in boxes come after everything else: these jump to them. */}
+          <div data-testid="about-jump" className="mt-5 grid grid-cols-2 gap-2 lg:hidden">
+            {about.joinMode !== "closed" ? (
+              <a href="#about-join" className="inline-flex h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: color }}>
+                {about.joinMode === "open" ? "Join" : "Ask to join"}
+              </a>
+            ) : null}
+            <a href="#about-sign-in" className={`inline-flex h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold ring-1 ring-black/10 ${about.joinMode === "closed" ? "col-span-2" : ""}`}>
+              Sign in
+            </a>
+          </div>
         </section>
         {about.courses.length ? (
           <section aria-labelledby="about-courses">
@@ -32,7 +44,7 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
               {about.courses.map((c) => {
                 const price = fromPrice(c.offers);
                 return (
-                  <article key={c.id} data-about-course={c.title} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+                  <article key={c.id} data-about-course={c.title} className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
                     {c.coverUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={c.coverUrl} alt="" className="aspect-video w-full object-cover" />
@@ -58,7 +70,7 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
         {about.groups.length ? (
           <section aria-labelledby="about-groups">
             <h2 id="about-groups" className="mb-3 text-lg font-bold tracking-tight">Groups</h2>
-            <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+            <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
               {about.groups.map((g) => (
                 <li key={g.id} data-about-group={g.name} className="flex items-start gap-3 p-4">
                   {g.iconUrl ? (
@@ -81,7 +93,7 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
         {about.events.length ? (
           <section aria-labelledby="about-events">
             <h2 id="about-events" className="mb-3 text-lg font-bold tracking-tight">Upcoming events</h2>
-            <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+            <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
               {about.events.map((e) => (
                 <li key={`${e.title}-${e.startsAt}`} data-about-event={e.title} className="flex items-center gap-3 p-4">
                   <CalendarDays className="size-5 shrink-0 text-black/40" aria-hidden="true" />
@@ -97,7 +109,7 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
       </div>
       <aside className="space-y-5">
         {about.joinMode !== "closed" ? (
-          <section data-testid="about-join" className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
+          <section id="about-join" data-testid="about-join" className="scroll-mt-4 rounded-3xl bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
             <h2 className="text-lg font-bold tracking-tight">{about.joinMode === "open" ? `Join ${brand.businessName}` : `Ask to join ${brand.businessName}`}</h2>
             <p className="mt-1 text-sm text-black/55">
               {about.joinMode === "open" ? "Free to join. We'll email you a link to sign in." : `The ${words.team} ${words.teamPlural ? "look" : "looks"} at each request. Once you're approved, we'll email you a link to sign in.`}
@@ -122,7 +134,7 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
             </ActionForm>
           </section>
         ) : null}
-        <section className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
+        <section id="about-sign-in" className="scroll-mt-4 rounded-3xl bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
           <h2 className="text-lg font-bold tracking-tight">Already a {words.member}?</h2>
           {signIn}
         </section>

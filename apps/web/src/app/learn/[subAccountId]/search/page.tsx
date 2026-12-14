@@ -3,6 +3,7 @@ import { BookOpen, FileText, MessageSquare, PlayCircle, Search, UserRound } from
 import { IntentLink as Link } from "@/components/intent-link";
 import type { ReactNode } from "react";
 import { requirePortal } from "../_ui/load";
+import { EmptyState } from "../_ui/ui";
 import { PortalShell } from "../_ui/shell";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
@@ -26,7 +27,7 @@ export default async function PortalSearchPage({ params, searchParams }: { param
   const memberLabel = words.Members;
   return (
     <PortalShell sub={sub} tab="search" home={portal.home}>
-      <div className="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-5">
+      <div className="mx-auto max-w-3xl space-y-5 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
         <form role="search" className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-black/40" aria-hidden="true" />
           <input
@@ -37,14 +38,16 @@ export default async function PortalSearchPage({ params, searchParams }: { param
             maxLength={100}
             placeholder={`Search posts, comments, ${words.members}, courses and lessons`}
             aria-label="Search the community"
-            className="w-full rounded-2xl border border-black/10 bg-white py-3 pr-4 pl-11 text-[15px] shadow-sm outline-none focus:border-black/30"
+            className="w-full rounded-2xl border border-black/10 bg-white py-3 pr-4 pl-11 text-base shadow-sm outline-none focus:border-black/30"
           />
         </form>
         {q.length === 1 ? <p className="text-sm text-black/55">Type at least 2 letters.</p> : null}
         {q.length >= 2 && !total ? (
-          <p data-testid="search-empty" className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">
-            Nothing matches &ldquo;{q}&rdquo;.
-          </p>
+          <div data-testid="search-empty">
+            <EmptyState icon={Search} title={`Nothing matches “${q}”`} color={portal.color}>
+              Try another word, or fewer words.
+            </EmptyState>
+          </div>
         ) : null}
         {found && total ? <Results found={found} base={base} color={portal.color} memberLabel={memberLabel} /> : null}
       </div>
@@ -103,11 +106,11 @@ function Group({ title, testid, items }: { title: string; testid: string; items:
   if (!items.length) return null;
   return (
     <section data-testid={testid} aria-label={title}>
-      <h2 className="mb-2 text-sm font-semibold text-black/55">{title}</h2>
-      <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+      <h2 className="mb-2 px-1 text-[13px] font-semibold text-black/50">{title}</h2>
+      <ul className="divide-y divide-black/[0.06] overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
         {items.map((i) => (
           <li key={i.key}>
-            <Link href={i.href} className="flex gap-3 p-3.5 hover:bg-black/[0.02]">
+            <Link href={i.href} className="flex min-h-14 gap-3 px-4 py-3.5 hover:bg-black/[0.02]">
               <span className="mt-0.5 shrink-0">{i.icon}</span>
               <span className="min-w-0">
                 <span className="block truncate font-medium">{i.title}</span>

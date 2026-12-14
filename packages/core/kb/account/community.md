@@ -138,9 +138,10 @@ Members sign in to your portal at `/learn/<account>` (the **Where members sign i
 - **Members**: everyone in the main community, most active first, with name, level, points, bio and link, and a search.
 - **Chats** (when member chat is on).
 - **Leaderboard**: their level and the top 20 for the last 7 days, 30 days or all time.
-- **Profile / My account**: bio, link and email settings, subscriptions and documents.
 
-Members can install the portal as an app on their phone or computer: **Install app** at the top of the portal (or in **My account**) uses your business's name and app icon (**Branding**) and opens straight on your community and courses, on your portal domain too. On iPhone and iPad it shows the Share → **Add to Home Screen** steps.
+At the top right of every portal page, the member's picture (or initials) opens their menu: **My profile** (bio, link and email settings, subscriptions and documents), **Install app**, **Theme** (Light, Dark or Match device, remembered on that device) and **Sign out**. The header and tabs stay at the top while they scroll, and the whole portal is sized for phones.
+
+Members can install the portal as an app on their phone or computer: **Install app** in that menu (or in **My account**) uses your business's name and app icon (**Branding**) and opens straight on your community and courses, on your portal domain too. On iPhone and iPad it shows the Share → **Add to Home Screen** steps.
 
 The magnifying glass at the top of every portal page searches everything at once: posts, comments, members, courses and lessons. Members only find what they could open anyway: posts and comments in their own communities and groups, members by the name the portal shows, your published courses (with "Not in your courses yet" for ones they don't have) and the lessons of their own courses.
 

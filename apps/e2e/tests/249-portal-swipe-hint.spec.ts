@@ -58,8 +58,8 @@ test("portal rows that scroll sideways show a fade and chevron on phones, and no
   await expect(tabs.getByRole("button", { name: "Scroll tabs left" })).toBeVisible();
   expect(await member.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-  // The open tab is scrolled into view: Profile, the last one.
-  await member.goto(`/learn/${subAccountId}/account`);
+  // The open tab is scrolled into view: Leaderboard, the last one.
+  await member.goto(`/learn/${subAccountId}/leaderboard`);
   const open = member.locator('[data-scroll-row="Portal"] [aria-current="page"]');
   const box = (await open.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);

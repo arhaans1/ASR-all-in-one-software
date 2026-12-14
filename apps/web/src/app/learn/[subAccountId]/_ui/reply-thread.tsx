@@ -28,10 +28,10 @@ export function ReplyThread({ save, children }: { save: Save; children: ReactNod
             defaultValue={to ? `@${to} ` : ""}
             aria-label="Write a reply"
             placeholder="Write a reply…"
-            className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[15px] outline-none focus:border-black/25"
+            className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-base outline-none focus:border-black/25"
           />
           <div className="flex items-center gap-2">
-            <SubmitButton size="sm">Reply</SubmitButton>
+            <SubmitButton className="h-11">Reply</SubmitButton>
             <button type="button" onClick={() => setTo(null)} className="rounded-full px-2.5 py-1.5 text-xs text-black/55 hover:bg-black/[0.04] hover:text-black">Cancel</button>
           </div>
         </ActionForm>

@@ -97,7 +97,7 @@ export function OnboardingChecklist({ sub, items, base, home, color }: { sub: st
   const done = items.filter((i) => i.done).length;
   const href: Record<ChecklistKey, string | null> = { guidelines: null, profile: `${base}/account`, post: home, course: `${base}/learning`, live_call: `${base}/calendar` };
   return (
-    <section data-testid="onboarding-checklist" aria-labelledby="checklist-title" className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+    <section data-testid="onboarding-checklist" aria-labelledby="checklist-title" className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 id="checklist-title" className="font-bold">Your first week</h2>
