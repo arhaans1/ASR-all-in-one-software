@@ -104,6 +104,9 @@ export const NOT_IN_MCP: Record<string, string> = {
   ...because("A browser upload; MCP uploads with upload_media and upload_library_file", ["registerIntakeUpload"]),
   ...because("A person's own signature or payment: done by that person in the app", ["countersignDocument", "startAgencySubscription"]),
   ...because("Someone outside the team on a signed guest link", ["guestComment", "guestDecide"]),
+  ...because("A person's own dismissal of the onboarding video over their app; the team sets the video with set_onboarding_video", [
+    "markOnboardingVideoSeen",
+  ]),
   ...because("Signing up: creating your own first agency happens in the app", ["createAgency"]),
   ...because("Left out on purpose: low value or a personal layout (dashboard tiles, workflow recipes, QR country)", [
     "applyWorkflowRecipe",

@@ -1,6 +1,6 @@
 "use server";
 
-import { setOnboardingLock } from "@asr/core";
+import { markOnboardingVideoSeen, setOnboardingLock } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireSubAccount } from "@/lib/session";
@@ -13,4 +13,10 @@ export async function unlockOnboardingAction(sub: string, _: ActionState): Promi
     revalidatePath(`/s/${sub}`, "layout");
     return { message: "Unlocked." };
   });
+}
+
+/** The client watched (or skipped) the onboarding video: don't show it again here (docs/ONBOARDING-REVAMP.md "Onboarding video"). */
+export async function dismissOnboardingVideoAction(sub: string): Promise<void> {
+  await requireSubAccount(sub);
+  await asUser((tx, user) => markOnboardingVideoSeen(tx, user.sub, sub));
 }

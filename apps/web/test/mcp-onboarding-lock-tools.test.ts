@@ -6,12 +6,18 @@ vi.mock("server-only", () => ({}));
 const SUB = "55555555-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
 let lock: "open" | "locked" = "open";
+const AGENCY = "66666666-2222-4333-8444-555555555555";
+let video: string | null = null;
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
     getOnboardingLock: async (_tx: unknown, sub: string) => (sub === SUB ? { lock, completedAt: null, lockable: true } : null),
     setOnboardingLock: async (_tx: unknown, sub: string, to: "open" | "locked") => (calls.push(["set", sub, to]), void (lock = to)),
+    getAgencyAccess: async (_tx: unknown, _u: string, agency: string) => (agency === AGENCY ? { agency: { id: AGENCY } } : null),
+    getAgencyOnboardingVideo: async () => ({ started: true, url: video }),
+    // The real address check, then the stored value.
+    setAgencyOnboardingVideo: async (_tx: unknown, agency: string, url: string | null) => (calls.push(["video", agency, url]), (video = real.onboardingVideoUrl.parse(url ?? ""))),
   };
 });
 
@@ -28,6 +34,7 @@ function setup(account: (sub?: string) => Promise<unknown> = async (sub) => ({ s
 beforeEach(() => {
   calls.length = 0;
   lock = "open";
+  video = null;
 });
 
 describe("MCP onboarding lock", () => {
@@ -50,5 +57,15 @@ describe("MCP onboarding lock", () => {
     });
     await expect(refused("set_onboarding_lock")({ sub_account_id: SUB, lock: "locked" })).rejects.toThrow(/don't have access/);
     expect(calls).toHaveLength(2);
+  });
+
+  it("sets, reads and clears the agency's onboarding video", async () => {
+    const t = setup();
+    expect(await t("get_onboarding_video")({ agency_id: AGENCY })).toEqual({ clientDeliverySetUp: true, videoUrl: null, settingsUrl: `https://crm.example.test/agency/${AGENCY}/client-delivery` });
+    expect(await t("set_onboarding_video")({ agency_id: AGENCY, video_url: "https://youtu.be/abcdefgh" })).toMatchObject({ videoUrl: "https://youtu.be/abcdefgh" });
+    await expect(t("set_onboarding_video")({ agency_id: AGENCY, video_url: "https://example.com/page" })).rejects.toThrow(/isn't a video we can play/);
+    expect(await t("set_onboarding_video")({ agency_id: AGENCY, video_url: null })).toMatchObject({ videoUrl: null });
+    await expect(t("set_onboarding_video")({ agency_id: SUB, video_url: null })).rejects.toThrow(/aren't in that agency/);
+    expect(calls.filter((c) => c[0] === "video")).toHaveLength(3);
   });
 });

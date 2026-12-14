@@ -122,6 +122,24 @@ A managed client account can be **locked until onboarding is complete** (`sub_ac
   `submit_onboarding_form` / `set_onboarding_step`; it does nothing before that or again after. Required link and
   custom steps can only be ticked once there's a project; before that the team unlocks by hand if they need to.
 
+### Onboarding video
+
+The agency's **onboarding explainer** plays over the app the first time a client of a locked account opens it
+(`agency_delivery.onboarding_video_url`, migrations 1209/1210). No video: they go straight to the onboarding form.
+
+- **Setting it.** Agency → Client delivery → **Onboarding video** (once client delivery is started; "Client delivery
+  setup" permission; the table's RLS) and MCP `get_onboarding_video` / `set_onboarding_video`. A YouTube, Vimeo, Loom
+  or Bunny link, a public Google Drive video, or a video from the agency's own (internal) account's Library ("Add from
+  Library": Library videos have public addresses, so clients of any account can play them). Only addresses
+  `videoEmbed` can play are taken (`onboardingVideoUrl`); empty removes it.
+- **Who sees it.** Only the client's own people while the account is locked (`onboardingLocked`), never the team. They
+  read the address through `app.onboarding_video(sub)` (managed client accounts, people with Client onboarding);
+  `agency_delivery` itself stays the agency's.
+- **The overlay.** The account's layout mounts it over the page, everything behind blurred, with the video and a
+  **Continue to onboarding** button under it, which remembers the dismissal for that person and account
+  (`user_preferences.prefs.onboardingVideoSeen[<account id>]`, their own row) and opens the onboarding form. The
+  Onboarding tab's **Watch the welcome video again** replays it.
+
 ## 3. Intake wizard (Onboarding tab)
 
 - Horizontal stepper, one section at a time, Next / Back, step chips clickable, progress bar. Order: Your details,

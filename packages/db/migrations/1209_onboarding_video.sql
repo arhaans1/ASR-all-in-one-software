@@ -1,0 +1,2 @@
+ALTER TABLE "agency_delivery" ADD COLUMN "onboarding_video_url" text;--> statement-breakpoint
+ALTER TABLE "agency_delivery" ADD CONSTRAINT "agency_delivery_onboarding_video_url_check" CHECK ("agency_delivery"."onboarding_video_url" is null or ("agency_delivery"."onboarding_video_url" like 'https://%' and length("agency_delivery"."onboarding_video_url") <= 2000));

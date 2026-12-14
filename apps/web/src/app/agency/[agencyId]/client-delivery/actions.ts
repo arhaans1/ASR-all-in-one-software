@@ -10,6 +10,7 @@ import {
   saveIntakeForm,
   saveLibraryTemplate,
   saveOnboardingSteps,
+  setAgencyOnboardingVideo,
   startAgencyDelivery,
   updateAgencyFunnelType,
   UserFacingError,
@@ -133,4 +134,14 @@ export async function saveIntakeFormAction(agencyId: string, sections: StoredInt
     revalidatePath(page(agencyId));
     return saved;
   }, "saveIntakeForm");
+}
+
+/** Client delivery → Onboarding video (docs/ONBOARDING-REVAMP.md "Onboarding video"); empty clears it. */
+export async function saveOnboardingVideoAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await manager(agencyId);
+    const url = await asUser((tx) => setAgencyOnboardingVideo(tx, agencyId, formText(form, "url")));
+    revalidatePath(page(agencyId));
+    return { message: url ? "Saved: clients of locked accounts see it the first time they sign in" : "Removed: no video" };
+  });
 }

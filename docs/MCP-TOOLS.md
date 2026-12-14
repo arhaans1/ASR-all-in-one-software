@@ -1361,3 +1361,5 @@ A managed client account can keep its client's own logins on the Onboarding tab 
 |---|---|
 | `get_onboarding_lock` | `lock` (`open` or `locked`), whether the account can be locked (`lockable`: managed client accounts), `lockedForClient` and when the client finished onboarding (`onboardingCompletedAt`). |
 | `set_onboarding_lock` | `lock: "locked"` keeps the client on the Onboarding tab (needs "Create client accounts" at the agency); `lock: "open"` unlocks it by hand (also the team's people who edit projects there). It opens by itself once the client submits the form with every required step done. Ask first. |
+| `get_onboarding_video` | An agency's onboarding video (`videoUrl`, null for none): it plays over the app the first time a client of a locked account signs in, with "Continue to onboarding" under it. Also whether client delivery is set up. |
+| `set_onboarding_video` | Sets it (`video_url`: a YouTube, Vimeo, Loom or Bunny link, a public Google Drive video, or a Library video's `url` from the agency's own account via `pick_library_media`) or removes it (null or empty). Needs "Client delivery setup" and client delivery started. |

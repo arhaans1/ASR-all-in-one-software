@@ -205,6 +205,7 @@ export * from "./project-guides";
 export * from "./client-intake";
 export * from "./client-workspace";
 export * from "./onboarding-lock";
+export * from "./onboarding-video";
 export * from "./webinar-interactions";
 export * from "./webinar-live-state";
 export * from "./webinar-live";

@@ -4,6 +4,7 @@ import {
   isPaused,
   listTeamNotifications,
   supportCanChat,
+  getOnboardingVideoFor,
   menuLinkUrl,
   MODULES,
   onboardingLockHref,
@@ -26,6 +27,8 @@ import {
 import { agencyAppBrand } from "@asr/core";
 import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
 import { RememberAppBrand } from "@/components/remember-app-brand";
+import { OnboardingVideoOverlay } from "@/components/projects/onboarding-video";
+import { dismissOnboardingVideoAction } from "./onboarding/lock-actions";
 
 /** The installed app, favicon and home-screen icon carry the agency's name, logo and colour (docs/ARCHITECTURE.md "Installed app branding"). */
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string }> }) {
@@ -246,6 +249,9 @@ export default async function SubAccountLayout({
           .filter((sec) => sec.items.length > 0),
       ]
     : null;
+  // The agency's onboarding video over the app, the first time this client opens it (docs/ONBOARDING-REVAMP.md
+  // "Onboarding video"); kept mounted after that so the Onboarding tab can replay it.
+  const onboardingVideo = ctx.onboardingLocked ? await asUser((tx, user) => getOnboardingVideoFor(tx, user.sub, subAccountId)).catch(() => null) : null;
 
   // SaaS mode: paused for the client's own people (agency staff keep access), or about to be.
   const paused = isPaused(ctx.billing);
@@ -335,6 +341,7 @@ export default async function SubAccountLayout({
             }))}
           />
           {children}
+          {onboardingVideo?.url ? <OnboardingVideoOverlay subAccountId={subAccountId} url={onboardingVideo.url} initiallyOpen={!onboardingVideo.seen} dismiss={dismissOnboardingVideoAction} /> : null}
         </>
       )}
     </AppShell>

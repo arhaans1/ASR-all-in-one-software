@@ -65,6 +65,12 @@ export const agencyDelivery = pgTable(
     onboardingSteps: jsonb("onboarding_steps").$type<OnboardingStepDef[]>(),
     /** The onboarding form's sections; null means the built-in form (packages/core/src/client-intake-form.ts). */
     intakeForm: jsonb("intake_form").$type<IntakeFormSectionDef[]>(),
+    /**
+     * The onboarding explainer video (docs/ONBOARDING-REVAMP.md "Onboarding video"): shown over the app, blurred
+     * behind, the first time a client of a locked account signs in. A YouTube, Vimeo, Loom or Bunny link, or a video
+     * file's public address (the Library's media bucket). Null: no video.
+     */
+    onboardingVideoUrl: text("onboarding_video_url"),
     updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -73,6 +79,7 @@ export const agencyDelivery = pgTable(
     check("agency_delivery_library_folders_check", sql`jsonb_typeof(${t.libraryFolders}) = 'array'`),
     check("agency_delivery_onboarding_steps_check", sql`${t.onboardingSteps} is null or jsonb_typeof(${t.onboardingSteps}) = 'array'`),
     check("agency_delivery_intake_form_check", sql`${t.intakeForm} is null or jsonb_typeof(${t.intakeForm}) = 'array'`),
+    check("agency_delivery_onboarding_video_url_check", sql`${t.onboardingVideoUrl} is null or (${t.onboardingVideoUrl} like 'https://%' and length(${t.onboardingVideoUrl}) <= 2000)`),
   ],
 );
 
