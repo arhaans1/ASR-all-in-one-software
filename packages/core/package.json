@@ -38,6 +38,8 @@
     "./page-tree/icon-mask": "./src/page-tree/icon-mask.ts",
     "./doc-format": "./src/doc-format.ts",
     "./sheet-format": "./src/sheet-format.ts",
+    "./sheet-xlsx": "./src/sheet-xlsx.ts",
+    "./support-chat": "./src/support-chat.ts",
     "./sheet-merge": "./src/sheet-merge.ts",
     "./page-links": "./src/page-links.ts",
     "./html-source-map": "./src/html-source-map.ts",

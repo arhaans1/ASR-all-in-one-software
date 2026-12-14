@@ -45,6 +45,13 @@ is used while a new one is fetched in the background, and a fresh instance start
 (`SUPABASE_JWKS_BUILT`, next.config.ts). Plain `getClaims()` waits ~350 ms for the keys on each new instance and every
 10 minutes after. Use `getClaimsFast` for new code that reads the session.
 
+**Heavy modules stay out of the shell.** Everything `lib/session.ts` and the shell's server actions (the help chat's
+`app/support/chat-actions.ts`) import is loaded on every page's first request. Turbopack drops unused modules but not
+unused parts of a used one, so importing one small function from a big module loads all of it. Keep those imports to
+small modules (`isSupportStaff` lives in `support-staff.ts`, not `kb.ts` with its ~740 KB of help articles), and load
+big ones (help chat, doc conversion, exceljs) with `await import("@asr/core/<module>")` inside the action that needs
+them. Splitting these off cut ~1.1 MB of server code from every page's cold start.
+
 ## Who's who
 
 ```
