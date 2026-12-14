@@ -6,7 +6,7 @@ import { z } from "zod";
 import { cleanButtonEvents } from "../page-links";
 import { EASINGS, ENTRANCES, LOOPS } from "./animation";
 import { HOVER_EFFECTS } from "./hover";
-import { ICONS } from "./icons";
+import { ELEMENT_ICONS } from "./icon-mask";
 import { cleanRichText, RICH_TEXT_MAX } from "./rich-text";
 import type { ElementType, LayoutType } from "./types";
 
@@ -178,7 +178,7 @@ export const buttonProps = z
     variant: z.enum(["primary", "outline", "ghost", "link"]),
     size: z.enum(["sm", "md", "lg", "xl"]),
     fullWidth: z.boolean(),
-    icon: z.enum([...ICONS, "arrow-right", "none"]),
+    icon: z.enum([...new Set([...ELEMENT_ICONS, "arrow-right", "none"])] as [string, ...string[]]),
     hover: z
       .object({ effect: z.enum(HOVER_EFFECTS), duration: px(0.1, 3).describe("Seconds, default 0.3"), color: colorValue.describe("For fade, sweep, ring and glow; default the brand colour") })
       .partial()
@@ -224,7 +224,7 @@ export const listProps = z
   .object({
     ...common,
     items: z.array(z.string().max(500)).max(40),
-    marker: z.enum([...ICONS, "dot", "number", "none"]),
+    marker: z.enum([...ELEMENT_ICONS, "dot", "number", "none"]),
     markerColor: colorValue,
   })
   .partial();
@@ -232,7 +232,7 @@ export const listProps = z
 export const iconProps = z
   .object({
     ...common,
-    icon: z.enum(ICONS),
+    icon: z.enum(ELEMENT_ICONS),
     size: px(8, 400),
     href: hrefValue,
   })

@@ -16,7 +16,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Image slider (arrows, dots, autoplay, link per slide) | Slider block | Same as a block |
 | Divider, spacer | Divider block, spacer (native) | Same |
 | Social icons | Social block | Same |
-| Icon (Font Awesome's library, searchable) | icon (native), 16 icons | Gap: a larger searchable icon set |
+| Icon (Font Awesome's library, searchable) | icon (native), list markers and button icons: about 230 Lucide icons, searchable | Built (smaller set, the common ones) |
 | Countdown (date, evergreen, minute timer) | Countdown block | Same |
 | Progress bar | Progress block | Same |
 | Navigation menu (dropdowns, wrap) | Header block, and the website's menu (W3) | Same |

@@ -30,6 +30,16 @@ const ICON: Record<string, LucideIcon> = {
 
 export type { TreeRender };
 
+/**
+ * An icon: one of the first 16 (a component) or one of the larger set (docs/FUNNELS.md "Icons"): an empty svg painted
+ * through the icon's mask, which treeCss writes for the icons the page uses.
+ */
+function NodeIcon({ name, className }: { name: string; className?: string }) {
+  const Icon = ICON[name];
+  if (Icon) return <Icon className={className} aria-hidden />;
+  return /^[a-z0-9-]{1,40}$/.test(name) ? <svg className={cn("asr-svg", `asr-i-${name}`, className)} width="24" height="24" aria-hidden /> : null;
+}
+
 const str = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallback);
 
 /** The attributes every node's outer element gets: its class, anchor, classes and custom attributes, and in the editor its id. */
@@ -139,13 +149,13 @@ function ButtonNode({ node }: { node: PageNode }) {
   const variant = ["primary", "outline", "ghost", "link"].includes(str(p.variant)) ? str(p.variant) : "primary";
   const size = ["sm", "md", "lg", "xl"].includes(str(p.size)) ? str(p.size) : "md";
   const cls = `asr-btn asr-btn-${variant} asr-btn-${size}`;
-  const Icon = p.icon && p.icon !== "none" ? ICON[str(p.icon)] : undefined;
+  const icon = p.icon && p.icon !== "none" ? str(p.icon) : null;
   const sublabel = str(p.sublabel);
   const inner = (
     <SectionIdContext.Provider value={node.id}>
       <span className="inline-flex items-center gap-2">
         <T value={str(p.label)} path={["label"]} placeholder="Button text" />
-        {Icon ? <Icon aria-hidden /> : null}
+        {icon ? <NodeIcon name={icon} /> : null}
       </span>
       {sublabel || editing ? <T as="small" value={sublabel || null} path={["sublabel"]} optional placeholder="Second line (optional)" /> : null}
     </SectionIdContext.Provider>
@@ -307,14 +317,13 @@ function ListNode({ node }: { node: PageNode }) {
   const attrs = useNodeAttrs(node, "asr-el asr-list");
   const items = Array.isArray(node.props.items) ? (node.props.items as unknown[]).filter((x): x is string => typeof x === "string") : [];
   const marker = str(node.props.marker, "check");
-  const Icon = ICON[marker];
   const Tag = marker === "number" ? "ol" : "ul";
   return (
     <Tag {...attrs}>
       <SectionIdContext.Provider value={node.id}>
         {items.map((text, i) => (
           <li key={i}>
-            {marker === "none" ? null : marker === "number" ? <span className="asr-mk font-semibold">{i + 1}.</span> : marker === "dot" || !Icon ? <span className="asr-mk">•</span> : <Icon className="asr-mk size-[1.1em]" aria-hidden />}
+            {marker === "none" ? null : marker === "number" ? <span className="asr-mk font-semibold">{i + 1}.</span> : marker === "dot" ? <span className="asr-mk">•</span> : <NodeIcon name={marker} className="asr-mk size-[1.1em]" />}
             <T value={text} path={["items", i]} />
           </li>
         ))}
@@ -326,10 +335,9 @@ function ListNode({ node }: { node: PageNode }) {
 function IconNode({ node }: { node: PageNode }) {
   const attrs = useNodeAttrs(node, "asr-el");
   const editing = useEditing();
-  const Icon = ICON[str(node.props.icon, "star")] ?? Star;
   const icon = (
     <span className="asr-ico">
-      <Icon aria-hidden />
+      <NodeIcon name={str(node.props.icon, "star")} />
     </span>
   );
   const link = !editing && node.props.href ? linkProps(str(node.props.href)) : null;

@@ -817,3 +817,39 @@ test("page builder: video options: a cover until play, autoplay and loop on the 
   await expect(live.locator(".n-v2 .asr-vid-pin")).toHaveCount(0);
   await live.close();
 });
+
+test("page builder: an icon from the larger set, picked by search, shows on the canvas and the live page", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderIcons");
+  const pageId = await newPage(page, subAccountId, "Icon page", "icon-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Icon page", description: "" },
+    root: [{ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "i1", type: "icon", props: { icon: "star" } }, { id: "l1", type: "list", props: { items: ["Fast delivery"] } }] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.locator(".n-i1").click();
+  await page.locator('[id$="-icon"]').click();
+  await page.getByLabel("Search icons").fill("gift");
+  await page.getByRole("option", { name: "gift", exact: true }).click();
+  await eventually(async () => find((await storedRoot(pageId)).root!, (n) => n.id === "i1")?.props.icon === "gift", "the icon saved");
+  await expect(canvas.locator(".n-i1 .asr-i-gift")).toBeVisible();
+  await expect(canvas.locator(".n-i1 .asr-i-gift")).toHaveCSS("mask-image", /data:image\/svg\+xml/);
+  // A list marker from the set too.
+  await canvas.getByText("Fast delivery").click();
+  await page.locator('[id$="-marker"]').click();
+  await page.getByLabel("Search icons").fill("truck");
+  await page.getByRole("option", { name: "truck", exact: true }).click();
+  await eventually(async () => find((await storedRoot(pageId)).root!, (n) => n.id === "l1")?.props.marker === "truck", "the marker saved");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/icon-page`);
+  await expect(live.locator(".n-i1 .asr-i-gift")).toBeVisible();
+  await expect(live.locator(".n-i1 .asr-i-gift")).toHaveCSS("mask-image", /data:image\/svg\+xml/);
+  await expect(live.locator(".n-l1 .asr-i-truck")).toHaveCSS("mask-image", /data:image\/svg\+xml/);
+  await live.close();
+});

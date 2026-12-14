@@ -26,6 +26,7 @@ import { ANIMATION_SCRIPT, treeHasAnimation } from "../src/page-tree/animation";
 import { TOGGLE_SCRIPT, treeHasToggle } from "../src/page-tree/toggle";
 import { customCssProblem, safeCustomCss } from "../src/page-tree/custom-css";
 import { videoOptions, videoPlayerSrc } from "../src/page-tree/video";
+import { ELEMENT_ICONS, iconMaskRule, treeSetIcons } from "../src/page-tree/icon-mask";
 import { videoEmbed } from "../src/course-video";
 import type { PageNode } from "../src/page-tree/types";
 
@@ -429,6 +430,31 @@ describe("Video options", () => {
     expect(findNode(parsePageContent({ ...base, root: withVideo }).root!, "v")!.props).toMatchObject({ autoplay: true, loop: true, controls: false, sticky: true });
     const bad = JSON.parse(JSON.stringify(withVideo).replace("https://x.test/c.jpg", "http://x.test/c.jpg"));
     expect(() => parsePageContent({ ...base, root: bad })).toThrow();
+  });
+});
+
+describe("Icons", () => {
+  it("offers the larger set, writes masks only for the set icons a page uses, and refuses unknown names", () => {
+    expect(ELEMENT_ICONS.length).toBeGreaterThan(200);
+    expect(ELEMENT_ICONS.slice(0, 3)).toEqual(["check", "star", "zap"]);
+    expect(new Set(ELEMENT_ICONS).size).toBe(ELEMENT_ICONS.length);
+    let root = updateNodeProps(layout(), "b", { icon: "rocket" });
+    expect(treeSetIcons(root)).toEqual([]);
+    root = updateNodeProps(root, "b", { icon: "gift" });
+    const css = treeCss(root);
+    expect(treeSetIcons(root)).toEqual(["gift"]);
+    expect(css).toContain(".asr-svg{");
+    expect(css).toContain('.asr-i-gift{--asr-i:url("data:image/svg+xml,%3Csvg ');
+    expect(css).not.toContain(".asr-i-rocket");
+    const data = iconMaskRule("gift").split("svg+xml,")[1]!.slice(0, -3);
+    expect(data).not.toMatch(/[<>"#]/);
+    expect(iconMaskRule("gift").endsWith('")}')).toBe(true);
+    expect(iconMaskRule("not-an-icon")).toBe("");
+    const base = { ...emptyPage(), sections: undefined, version: 2 as const };
+    expect(findNode(parsePageContent({ ...base, root }).root!, "b")!.props.icon).toBe("gift");
+    expect(() => parsePageContent({ ...base, root: updateNodeProps(layout(), "b", { icon: "not-an-icon" }) })).toThrow();
+    // A phone-only icon is written too.
+    expect(treeSetIcons(updateNodeProps(layout(), "b", { icon: "coffee" }, { device: "mobile" }))).toEqual(["coffee"]);
   });
 });
 

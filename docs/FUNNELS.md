@@ -1332,6 +1332,11 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   support, e.g. Bunny's controls), video files as `<video>` attributes (the cover is their poster). Google Drive files
   keep their own player. In the builder: the video's Content tab. A video inside a part with a loop animation or a
   slant can't pin to the corner (the transform holds it in place).
+- **Icons:** the icon element, bullet list markers and buttons' icons choose from about 230 icons (Lucide, ISC licence;
+  `page-tree/icon-set.ts`), searchable by name in the builder's icon picker. The first 16 (`ICONS`, also used by the
+  ready-made sections) stay components; the rest are drawn as CSS masks (`icon-mask.ts`): an empty `<svg class="asr-svg
+  asr-i-<name>">` filled with the text colour through the icon's shape, whose mask `treeCss` writes for the icons the
+  page uses, on the server for live pages. So a page carries only its own icons and the visitor's script none.
 
 ### The builder (editor)
 

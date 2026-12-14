@@ -4,6 +4,7 @@
 // patterns (colours, numbers, https links), and are checked again here, so nothing else can reach the CSS. No zod.
 
 import { toggleTargets } from "./toggle";
+import { ICON_MASK_BASE, iconMaskRule, treeSetIcons } from "./icon-mask";
 import { HOVER_MEDIA, hoverRule, nodeHover } from "./hover";
 import { animationKeyframes, animationRule, nodeAnimation, type Entrance, type Loop } from "./animation";
 import { DEVICES, MAX_TABS, MOBILE_MAX, TABLET_MAX, type Device, type NodeStyle, type PageNode } from "./types";
@@ -338,6 +339,9 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
   };
   visit(root, null);
   let sheet = root.some((n) => !isBlockType(n.type)) ? TREE_BASE_CSS : "";
+  // The larger icon set's icons this page shows (docs/FUNNELS.md "Icons"), as masks.
+  const icons = treeSetIcons(root);
+  if (icons.length) sheet += ICON_MASK_BASE + icons.map(iconMaskRule).join("");
   for (const device of DEVICES) {
     const body = out[device].join("");
     if (body) sheet += MEDIA[device] ? `${MEDIA[device]}{${body}}` : body;
