@@ -1406,11 +1406,12 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   keep 100 steps (typing in one field is one step). Ctrl/Cmd+Z, Shift+Z or Y, Ctrl/Cmd+D duplicate, Delete removes,
   Ctrl/Cmd+C / V copy and paste (also between pages: the copy is kept in the browser), Ctrl/Cmd+Alt+C / V copy and paste
   a part's style (`nodeLook` / `pasteNodeLook` in `page-tree/ops.ts`: its style and each device's style change replace
-  the other part's; content, links, anchor and other settings stay; also between pages), Enter edits the selected
+  the other part's; content, links, anchor and other settings stay; also between pages), Alt+↑ / Alt+↓ move the selected
+  part one place up or down among its neighbours (`moveNode`), Enter edits the selected
   paragraph or headline in place, Esc selects the part around it, Ctrl/Cmd+S saves.
 - **Right-click menu:** a right click on a part on the canvas selects it and opens its menu: Edit text (paragraphs and
   headlines; also a button on the part's toolbar), Copy, Paste, Duplicate, Copy style, Paste style (off until a style
-  is copied), Select the part around it, Ask AI, Delete. Arrow keys move through it; Escape or a click elsewhere closes
+  is copied), Move up, Move down (off at either end), Select the part around it, Ask AI, Delete. Arrow keys move through it; Escape or a click elsewhere closes
   it. MCP has no clipboard: an AI copies a look by reading the part's `style` and `responsive` with `get_page_tree` and
   setting them with `update_node`.
 - **Changed elsewhere:** each save sends the fingerprint of the tree the builder last loaded or saved (`treeStamp` in
