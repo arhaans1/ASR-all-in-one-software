@@ -92,6 +92,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     durationOptions: (cal.durationOptions ?? []).join(", "),
     hostName: cal.hostName,
     hostPhotoUrl: cal.hostPhotoUrl,
+    color: cal.color,
   };
   const teamInitial = { kind: cal.kind, distribution: cal.distribution, assignLead: cal.assignLead, leadPipelineId: cal.leadPipelineId, visitorPicksHost: cal.visitorPicksHost, ownerUserId: cal.ownerUserId, members: members.map((m) => ({ userId: m.userId, name: m.name || m.email || "Team member", priority: m.priority, weeklyHours: m.weeklyHours ?? null })) };
   const notificationsInitial = parseNotifications(cal.notifications);

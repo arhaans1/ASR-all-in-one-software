@@ -221,7 +221,7 @@ The booking page shows the price and the button reads "Continue to payment". Aft
 ### Calendar view
 
 - Switch between month, week and day with **Today** and the previous / next arrows.
-- Each calendar has its own colour. **Colour by** lets you colour by calendar or by user (grey for nobody).
+- Each calendar has its own colour. To choose it, open the calendar → **Settings** → **Details** → **Colour in the Calendar view** and pick a colour (or **Automatic**), then **Save**. **Colour by** lets you colour by calendar or by user (grey for nobody).
 - Click calendar chips to show only those calendars, and use the person menu to see one person's (or unassigned) bookings.
 - A month day shows three bookings and "+N more". Cancelled bookings are struck through, no-shows are faded.
 - The week and day grids run from 12 AM to midnight and fill the window; scroll inside the grid (the day names stay on top). They open at 8 AM, or at your first earlier booking, or an hour before now when today is shown.
