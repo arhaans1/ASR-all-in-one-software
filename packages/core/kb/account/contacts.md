@@ -131,6 +131,10 @@ Open **More** › **Export** at the top of the page to download every contact th
 
 Click a contact to open their page. It has a header across the top, then three columns: **About** on the left, the composer and timeline in the middle, and everything linked to them on the right.
 
+**Going through a list**: open a contact from the contacts list (a smart list, a search or filters) and the top of the page shows where you are, for example "3 of 128 in Hot leads", with up and down arrows for the previous and next contact. **‹ Contacts** takes you back to that same list, filters and page included. Opened from a link instead, the page has no arrows and ‹ Contacts goes to all contacts.
+
+**Keyboard shortcuts** (on a computer, when you're not typing in a field): **J** next contact, **K** previous, **N** note, **T** task, **C** log a call, **M** message, **/** search fields, **G** then **L** back to the list, **Esc** to leave the composer, and **?** for the list of shortcuts.
+
 **The header** shows their name, lifecycle stage and lead score, job title, company and city (when known), email and phone (each with a copy button), when they were last contacted, where they came from and when they were added. Under that are their tags (**+ Tag** adds one, × removes it) and chips such as **Messages blocked**, **DND: Email** or **WhatsApp group on** (with **Turn off**). **Owner** on the right sets who the contact belongs to.
 
 The buttons: **Message** opens their conversation; **Call**, **Email**, **WhatsApp**, **Note** and **Task** open that tab in the composer below; **Book** books an appointment. **⋯** has **Block messages** (or **Unblock messages**), **Merge duplicates**, **Export as CSV**, **Copy link** and **Delete contact** (admins).
@@ -143,7 +147,7 @@ The buttons: **Message** opens their conversation; **Call**, **Email**, **WhatsA
 - **Contact info** and **Lead & source**: click a field, change it and press Enter or click away. It saves by itself ("✓ Auto-saved"), and the message that says so has **Undo**. Esc puts the old value back.
 - **Lead score**: a whole number that goes up as they show interest. Set it by hand here, or let scoring rules (Automations › Lead scoring) and the **Change lead score** automation step change it. Raising it can start **Lead score reached** automations.
 - **Messaging preferences**: a **Do not disturb** switch for **Email** and for **WhatsApp**. Nothing is sent on a channel that's on: your messages, automations, broadcasts, reminders and confirmations alike. A reply of STOP (or UNSUBSCRIBE, OPT OUT) turns it on by itself; START or UNSTOP turns it off. Each change leaves a note. A blocked contact shows **Unblock contact** here.
-- Your **custom field** groups, then **Other details**. Form answers are here too: each form saves its questions in a group named after the form (or in **Qualifying details**). The first group with something in it starts open; click a group's name to open or close it. Change the values and click **Save**.
+- Your **custom field** groups, then **Other details**. Form answers are here too: each form saves its questions in a group named after the form (or in **Qualifying details**). The first group with something in it starts open; click a group's name to open or close it. These save by themselves too: a list, tick box or date as soon as you change it, a typed answer when you press Enter or click away. The message that says so has **Undo**.
 - **Billing details**: their billing name, GSTIN and address for proposals and invoices, with **Request billing details** to send them a form.
 
 The page remembers which sections you opened.
@@ -157,17 +161,6 @@ The page remembers which sections you opened.
 **The right column** has a card for each thing linked to them: **Deals** (with a bar showing the stage; **+** adds a deal), **Appointments** (**+** books one; past ones are folded), **Tasks**, **Courses & communities** (with progress; **Give course**, **Add to community**), **Payments** (what they've spent; a failed charge has **Send link** to email them the pay link again), **Proposals & invoices**, **Reviews** and **Linked records & company**. Click a card's name to fold it. You only see the cards for modules you can use.
 
 **On a phone** the page has three tabs, **Activity**, **Details** and **Overview**, and a bar along the bottom with **Message**, **Call**, **WhatsApp**, **Note** and **More**.
-
-### Lifecycle stage
-
-Next to the contact's name is their **lifecycle stage**. It's set automatically from payments and deals, so there's nothing to edit:
-
-- **Customer**: paid you (an order, or a payment on an invoice) or won a deal in the last 12 months.
-- **Past customer**: paid or won a deal before, but not in the last 12 months.
-- **Prospect**: has an open deal.
-- **Lead**: everyone else.
-
-Hover over it (or tab to it) to see why, for example "Customer: paid ₹2,499 on 3 Dec 2026". Refunded and ₹0 orders don't count. In the contacts list, filter by it with **Filters › Lifecycle stage** or show it as a column with **Columns › Lifecycle stage**.
 
 ### Lifecycle stage
 

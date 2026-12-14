@@ -148,6 +148,17 @@ A contact's page (`/s/<account>/contacts/<id>`) is in three parts under a header
 Attio or Close: who they are and what to do next at the top, their details on the left, what happened in the
 middle, and everything linked to them on the right.
 
+- **Top bar**: **‹ Contacts / name**. Opened from the contacts list, ‹ Contacts goes back to that exact view (smart
+  list, filters, tag, page; the sort is kept in its cookie anyway), and the right side shows **"3 of 128 in <smart list
+  name>"** (or "in filtered contacts") with previous / next arrows (**K** / **J**). The list leaves its view, query,
+  total and the ids of the page it showed in this tab's sessionStorage (`list-context.ts`); stepping past that page
+  loads the next or previous 50 ids, as the person and in the same order (`contactListPageAction`, `contactIdsPage`).
+  Opened any other way (a link, a bookmark, a new tab, a contact that isn't in that list), there are no arrows and
+  ‹ Contacts is the whole list.
+- **Keyboard** (desktop; never while typing in a field, nor with a dialog open): **J** / **K** next / previous contact,
+  **N** note, **T** task, **C** log a call, **M** message (WhatsApp when it's connected and they have a phone, else
+  email), **/** search fields, **G** then **L** back to the list, **Esc** leaves the composer or a field (dialogs close
+  on Esc themselves), **?** lists the shortcuts (also the keyboard button in the top bar).
 - **Header**: avatar, name, the automatic **lifecycle stage** pill (see "Lifecycle stage"; its tooltip says why), the
   lead score, a line with job title, company, city and the account's time zone (only what's known), email and phone
   with copy buttons, when they were last contacted (newest message or call), source and the day they were added, tags
@@ -163,7 +174,10 @@ middle, and everything linked to them on the right.
   (first and last name, email, phone, company), Lead & source (lead score, source, added, last contacted) and
   Messaging preferences (a Do not disturb switch per channel, blocked state with **Unblock contact**, WhatsApp group)
   save each field as you leave it (Enter, or click away; Esc puts it back), with **Undo** in the "saved" toast.
-  Then the custom field groups: only the first group with a value starts open, "Other details" comes last. Form
+  Then the custom field groups: only the first group with a value starts open, "Other details" comes last. They save
+  themselves too, with no Save button: a list, tick box, option or date as soon as it changes, a typed field when you
+  leave it or press Enter. The group is sent only when something in it changed, and the toast's **Undo** puts the
+  group back as it was before that change. Form
   answers show here too: every form saves each question in its own custom field, in a group named after the form or
   in "Qualifying details" (docs/FORMS.md "Save answers on the contact"). **Billing
   details** starts closed. Which sections are open is remembered per person in this browser.
@@ -187,7 +201,8 @@ middle, and everything linked to them on the right.
   permissions (e.g. Delete contact for admins, Export for Contacts → Export).
 
 Code: `apps/web/src/app/s/[subAccountId]/contacts/[contactId]/` (`page.tsx`, `record-header.tsx`, `about-column.tsx`,
-`composer.tsx`, `timeline.tsx`, `linked-cards.tsx`, `record-shell.tsx`), `updateContactField` and
+`composer.tsx`, `timeline.tsx`, `linked-cards.tsx`, `record-shell.tsx`, `record-nav.tsx`), `../list-context.ts` and
+`(list)/remember-list.tsx`, `AutoSaveFields` in `components/contact-field-sections.tsx`, `updateContactField`, `contactIdsPage` and
 `contactActivityCounts` in `packages/core`.
 
 ## Summarise with AI
@@ -283,36 +298,6 @@ kind names still work); a search box filters what's loaded. Items link to where 
 module and RLS, so someone without, say, Payments sees no payments there. No new tables. MCP: `get_contact_activity`
 (optional `kinds`, up to 200 items, `before` for older ones, `has_more`, and the counts per kind; form items carry
 `form_id`, `disqualified` and their `answers`).
-
-## Lifecycle stage
-
-Every contact has a **lifecycle stage**, set automatically from payments and deals. There's no field to edit: it
-changes on its own when someone pays, a deal opens or is won, or a year passes. The highest that applies wins:
-
-| Stage | When |
-| --- | --- |
-| **Customer** | a successful payment (an order with an amount, a payment on an invoice, a paid invoice) or a won deal in the last 12 months |
-| **Past customer** | paid or won a deal before, but nothing in the last 12 months |
-| **Prospect** | has an open deal |
-| **Lead** | everything else |
-
-Fully refunded orders, ₹0 orders, pending or failed payments and void invoices don't count; a partly refunded order
-still does.
-
-- **Contact page**: a pill next to the name. Hover or focus it for why ("Customer: paid ₹2,499 on 3 Dec 2026",
-  "Prospect: open deal “Braces” (₹5,000) since …"). The amount and the deal's name show only for people with the
-  Payments (payments, invoices) or Opportunities (deals) module; everyone who can see the contact sees the stage and date.
-- **Contacts list**: the **Lifecycle stage** filter (any of the ticked stages, saved in smart lists too) and the
-  **Lifecycle stage** column (Columns). The stage counts every payment and deal, even ones the person can't open.
-- **Find with AI** understands "customers", "past customers", "prospects".
-- Database (migration 1251): `app.contact_stage(sub_account_id, contact_id)` (the list's filter and column; null
-  unless the person can see the contact, the same check as the contacts policy) and `app.contact_lifecycle(contact_id)`
-  (the pill: stage, basis, date, and the amount / currency / label only with the module). Both run
-  `app.lifecycle_of`, which isn't granted to anyone. Worked out when read, so nothing goes stale and there's no tick.
-- Code: `packages/core/src/contact-lifecycle.ts` (stages, labels, `lifecycleReason`, browser-safe), `contactStages` and
-  `contactLifecycle` in `contacts.ts`.
-- MCP: `search_contacts` returns `lifecycleStage` for each contact and takes `stages`; `get_contact` returns
-  `lifecycle` (stage and why); smart lists' `filter` takes `stages`.
 
 ## Lifecycle stage
 

@@ -192,15 +192,31 @@ export async function listContacts(
   const limit = Math.min(opts.limit ?? 50, 500);
   const offset = Math.max(opts.offset ?? 0, 0);
   const where = contactWhere(subAccountId, opts);
-  const sort = opts.sort ?? DEFAULT_CONTACT_SORT;
-  const order =
-    sort.key === "added" && sort.desc
-      ? [descNullsLast(contacts.createdAt)]
-      : // Ties (and blanks, which always come last) keep the newest first, then the id, so pages don't overlap.
-        [sql`${sortExpression(sort.key)} ${sql.raw(sort.desc ? "desc" : "asc")} nulls last`, descNullsLast(contacts.createdAt), sql`${contacts.id}`];
-  const rows = await tx.select().from(contacts).where(where).orderBy(...order).limit(limit).offset(offset);
+  const rows = await tx.select().from(contacts).where(where).orderBy(...contactOrder(opts.sort)).limit(limit).offset(offset);
   const [total] = await tx.select({ n: count() }).from(contacts).where(where);
   return { rows, total: total?.n ?? 0, limit, offset };
+}
+
+function contactOrder(sort: ContactSort = DEFAULT_CONTACT_SORT) {
+  return sort.key === "added" && sort.desc
+    ? [descNullsLast(contacts.createdAt)]
+    : // Ties (and blanks, which always come last) keep the newest first, then the id, so pages don't overlap.
+      [sql`${sortExpression(sort.key)} ${sql.raw(sort.desc ? "desc" : "asc")} nulls last`, descNullsLast(contacts.createdAt), sql`${contacts.id}`];
+}
+
+/**
+ * One page of the contacts list as ids only, in the list's order (no count): the contact page's previous / next
+ * arrows use it when they step past the page the list showed (docs/CONTACTS.md "Contact page").
+ */
+export async function contactIdsPage(
+  tx: UserTx,
+  subAccountId: string,
+  opts: ContactQuery & { limit?: number; offset?: number; sort?: ContactSort } = {},
+): Promise<string[]> {
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 500);
+  const offset = Math.max(opts.offset ?? 0, 0);
+  const rows = await tx.select({ id: contacts.id }).from(contacts).where(contactWhere(subAccountId, opts)).orderBy(...contactOrder(opts.sort)).limit(limit).offset(offset);
+  return rows.map((r) => r.id);
 }
 
 /**

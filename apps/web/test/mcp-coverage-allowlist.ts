@@ -8,6 +8,8 @@ const coveredBy = (tools: Record<string, string>) => Object.fromEntries(Object.e
 export const NOT_IN_MCP: Record<string, string> = {
   ...because("A helper inside an action (parsing, checks, paths, pickers, labels), not an action of its own", [
     "aiPromptInput",
+    "contactSortCookie",
+    "parseContactSort",
     "blockRangeFromLocal",
     "canSeeAppointment",
     "checkDriveVideo",
@@ -110,6 +112,8 @@ export const NOT_IN_MCP: Record<string, string> = {
   ...coveredBy({ removeIntakeQuestionFile: "remove_onboarding_file" }),
   // The contact page's one-field inline edit (with Undo); update_contact changes any of those fields.
   ...coveredBy({ updateContactField: "update_contact" }),
+  // The contact page's previous / next past the list's page: the next ids in the list's order; search_contacts lists them.
+  ...coveredBy({ contactIdsPage: "search_contacts" }),
   ...coveredBy({ addAgencyAlertEmail: "set_agency_alert_emails", removeAgencyAlertEmail: "set_agency_alert_emails" }),
   ...because("A person's own signature or payment: done by that person in the app", ["countersignDocument", "startAgencySubscription"]),
   ...because("Someone outside the team on a signed guest link", ["guestComment", "guestDecide"]),
