@@ -513,7 +513,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_community_post",
-    "One community post with its comments (oldest first: author, team or member, text, time).",
+    "One community post with its comments (oldest first: author, team or member, text, time; a reply has parentId, the comment it sits under).",
     { ...subArg, post_id: z.uuid() },
     async ({ sub_account_id, post_id }) => {
       const a = await account(sub_account_id);
@@ -534,14 +534,14 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "comment_on_community_post",
-    "Comment on a community post as the connected person (the team). The member who wrote the post gets the usual reply email if they want it. Show the user the comment before posting.",
-    { ...subArg, post_id: z.uuid(), text: z.string().min(1).max(5000) },
-    async ({ sub_account_id, post_id, text }) => {
+    "Comment on a community post as the connected person (the team), or with reply_to_comment_id reply under that comment (get_community_post lists them). The member who wrote the post, or the comment answered, gets the usual reply email if they want it. Show the user the comment before posting.",
+    { ...subArg, post_id: z.uuid(), text: z.string().min(1).max(5000), reply_to_comment_id: z.uuid().optional() },
+    async ({ sub_account_id, post_id, text, reply_to_comment_id }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       const id = await ctx.as(async (tx) => {
         if (!(await getPost(tx, sub, post_id))) throw new UserFacingError("No post with that id (list_community_posts shows them).");
-        return addTeamComment(tx, a.scope, post_id, text);
+        return addTeamComment(tx, a.scope, post_id, text, reply_to_comment_id);
       });
       // Same as the app: a failed reply email never fails the comment.
       try {

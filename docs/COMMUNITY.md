@@ -219,6 +219,27 @@ second tap takes the like back.
   checks `community_is_member`). The team reads likes under RLS (the Community module); nobody signed in adds or
   removes them. `app.community_post` returns `like_count` and `liked` for each comment.
 
+## Replies to comments
+
+Members and the team reply under a comment, not only on the post (GHL / Skool threaded comments). Each comment on a
+post's page in the portal has **Reply**, which opens a box under that comment's thread; replies show indented under
+it, oldest first. Threads are one level deep: replying to a reply adds to the same thread, and the box starts with
+`@Name ` so the person answered still gets a notification. On the team's post page each comment has a **Reply** box
+too, and the MCP tool `comment_on_community_post` takes `reply_to_comment_id`.
+
+- A reply is a comment with `community_comments.parent_id` (migration 1153): it counts as a comment everywhere (the
+  post's comment count, points, likes, editing, deleting). Deleting a comment removes its replies (the foreign key),
+  so a member deleting their comment is asked to confirm that.
+- The `thread` trigger (`app.community_comment_thread`, before insert) keeps a reply on the answered comment's post
+  and account and moves a reply to a reply up to the top-level comment, whoever writes it (members or the team).
+- Members reply only through `app.community_reply_comment` (`app_service`, after the signed session; checks
+  `community_is_member`); the team inserts under RLS as for any comment. `app.community_post` returns each comment's
+  `parent_id`.
+- **Emails:** a reply emails the member whose comment was answered ("… replied to your comment"); when they wrote the
+  reply themselves, or a team member wrote the comment, it goes to the post's author as for any comment.
+- **Bell:** "replied to your comment", for replies under a member's comment on someone else's post (on their own
+  post it already comes as "commented on your post"), and not repeated as a mention.
+
 ## Roles and moderation
 
 Three roles moderate a community or group, in the team app and right inside the member portal (Courses & Community
@@ -324,7 +345,7 @@ group).
 on posts (first name and last initial), level, points, bio and link, never email addresses.
 
 **Reply emails:** when someone (a member or the team) comments on a member's post, the author gets an
-email from the account's own email channel with a link to the post, in the portal's look (name, logo and colour;
+email (for a reply under a comment, the comment's author does instead; "Replies to comments") from the account's own email channel with a link to the post, in the portal's look (name, logo and colour;
 docs/COURSES.md "Portal branding"). Not for their own comments, not
 when they turned replies off, and at most one every 30 minutes (`community_reply_notice`, then
 `queue_system_email`). A failed email never fails the comment. The "announcements" setting is used by
@@ -336,6 +357,7 @@ A bell in the portal header shows how many notifications are new; it opens `/lea
 that page marks them all as seen. Notifications come from the last 30 days (newest 30):
 
 - someone commented on your post (not your own comments);
+- someone replied under your comment on another member's post ("Replies to comments");
 - someone (a member or the team) replied under your question on a lesson;
 - the team posted in a community or group you're in;
 - a new event was added in a space you're in (until it ends);
@@ -343,7 +365,8 @@ that page marks them all as seen. Notifications come from the last 30 days (newe
 - a module of your course opened by drip (docs/COURSES.md "When a module opens");
 - someone mentioned you: `@` and your community name (first name and last initial, as shown on posts, any letter
   case) in a post or comment in a space you're in. Comments on your own posts already come as "commented on your
-  post", and team posts as "posted in…", so they aren't repeated as mentions. Whole words only, so `@Priya Sx` or
+  post", replies under your comment as "replied to your comment", and team posts as "posted in…", so they aren't
+  repeated as mentions. Whole words only, so `@Priya Sx` or
   `email@Priya S.com` don't count; two members with the same shown name both get it.
 
 They're worked out from activity, so nothing is stored per notification: a deleted comment disappears, and losing
@@ -447,6 +470,6 @@ and events".
 `student_members`, `student_events`, `student_chats`, `student_chat`, `student_send_chat`, `student_block_member`, `student_chat_unread`, `member_chat_notice`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
 the team's comment action after the RLS insert), `community_feed` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
-/ `community_edit_own_post` / `community_edit_own_comment` / `community_toggle_comment_like`
+/ `community_edit_own_post` / `community_edit_own_comment` / `community_toggle_comment_like` / `community_reply_comment`
 (all gated by `community_is_member`), `ensure_general_community`, and moderation: `student_community_roles` and `student_mod_*` (see "Roles and moderation"). Staff use the tables under RLS
 (`community` module; admins manage).

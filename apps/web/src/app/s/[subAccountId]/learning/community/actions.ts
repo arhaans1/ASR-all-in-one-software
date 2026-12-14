@@ -236,12 +236,13 @@ export async function removePostImageAction(sub: string, id: string, postId: str
   });
 }
 
-export async function teamCommentAction(sub: string, id: string, postId: string, _: ActionState, form: FormData): Promise<ActionState> {
+/** A team comment on a post, or with `parentId` a reply under that comment. */
+export async function teamCommentAction(sub: string, id: string, postId: string, parentId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    const commentId = await asUser((tx) => addTeamComment(tx, s, postId, String(form.get("body") ?? "")));
+    const commentId = await asUser((tx) => addTeamComment(tx, s, postId, String(form.get("body") ?? ""), parentId));
     revalidatePath(`${path(sub, id)}/p/${postId}`);
-    // Email the member who wrote the post (if they want it); a failed email never fails the comment.
+    // Email the member who wrote the post, or the comment answered (if they want it); a failed email never fails the comment.
     try {
       const origin = await requestOrigin();
       await withService(getDatabase(), (tx) => sendReplyNotice(tx, commentId, origin));
