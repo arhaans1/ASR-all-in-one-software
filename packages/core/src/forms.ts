@@ -19,6 +19,7 @@ import {
   JUMP_KINDS,
   isRatingScale,
   JUMP_TO_END,
+  LAYOUT_KINDS,
   fillScore,
   fillScoreUrl,
   isDisqualified,
@@ -118,7 +119,8 @@ export const saveFormInput = z
     const ids = new Set<string>();
     v.fields.forEach((f, i) => {
       if (ids.has(f.id)) ctx.addIssue({ code: "custom", message: "Two fields have the same id", path: ["fields", i] });
-      if (f.kind !== "heading" && f.kind !== "page_break" && !f.label) ctx.addIssue({ code: "custom", message: `Field ${i + 1} needs a label`, path: ["fields", i] });
+      if (!LAYOUT_KINDS.includes(f.kind) && !f.label) ctx.addIssue({ code: "custom", message: `Field ${i + 1} needs a label`, path: ["fields", i] });
+      if (f.kind === "image" && !f.imageUrl) ctx.addIssue({ code: "custom", message: `Image ${i + 1}: add the picture's address`, path: ["fields", i] });
       if (f.kind === "custom" && !f.customFieldKey) ctx.addIssue({ code: "custom", message: `Choose which custom field "${f.label}" fills`, path: ["fields", i] });
       if (f.kind === "rating" && !isRatingScale(f.options)) ctx.addIssue({ code: "custom", message: `"${f.label}": pick a rating scale (1 to 5 stars, or 0 to 10)`, path: ["fields", i] });
       if (["select", "radio", "checkboxes"].includes(f.kind) && f.options.length === 0) ctx.addIssue({ code: "custom", message: `"${f.label}" needs at least one choice`, path: ["fields", i] });
@@ -300,7 +302,7 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
   const text = (v: FormValues[string]) => (Array.isArray(v) ? v.join(", ") : (v ?? "")).trim().slice(0, 5000);
 
   for (const f of visibleFields(form.fields, raw, form.settings.layout)) {
-    if (f.kind === "heading" || f.kind === "page_break") continue;
+    if (LAYOUT_KINDS.includes(f.kind)) continue;
     const value = raw[f.id];
     const str = text(value);
     const label = f.label || f.kind;

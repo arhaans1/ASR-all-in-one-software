@@ -413,6 +413,11 @@ function FieldInput({
   if (f.kind === "phone") return <PhoneField id={id} field={f} value={Array.isArray(value) ? "" : (value ?? "")} error={error} verified={verified} onChange={onChange} onBlur={onBlur} country={country} onCountry={onCountry ?? (() => {})} />;
   if (f.kind === "hidden") return null;
   if (f.kind === "heading") return <p className="text-[15px] whitespace-pre-line opacity-80">{f.label}</p>;
+  if (f.kind === "image")
+    return f.imageUrl ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={f.imageUrl} alt={f.label} loading="lazy" decoding="async" className="asr-form-image mx-auto block h-auto max-h-[480px] max-w-full rounded-xl object-contain" />
+    ) : null;
   const str = Array.isArray(value) ? "" : (value ?? "");
   const label = (
     <label htmlFor={id} className="asr-label mb-1.5 block text-sm font-medium">

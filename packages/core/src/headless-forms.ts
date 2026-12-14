@@ -1,6 +1,6 @@
 import type { UserTx } from "@asr/db";
 import { UserFacingError } from "./errors";
-import type { FormField, FormValues } from "./form-schema";
+import { LAYOUT_KINDS, type FormField, type FormValues } from "./form-schema";
 import { checkFormField, FormValidationError, getPublicForm, submitForm, type LeadCheckOptions, type PublicForm } from "./forms";
 import { CONTACT_KEYS } from "./pages";
 import type { TrackingValues } from "./tracking";
@@ -37,14 +37,14 @@ export function headlessNames(f: FormField): string[] {
   if (f.kind === "consent") out.push("consent", "agree", "terms");
   if (f.customFieldKey) out.push(normName(f.customFieldKey));
   if (f.kind === "hidden" && f.param) out.push(normName(f.param));
-  if (f.kind !== "heading" && f.kind !== "page_break" && f.label) {
+  if (!LAYOUT_KINDS.includes(f.kind) && f.label) {
     const l = labelName(f.label);
     if (l) out.push(l);
   }
   return [...new Set(out)];
 }
 
-const ANSWERABLE = (f: FormField) => f.kind !== "heading" && f.kind !== "page_break";
+const ANSWERABLE = (f: FormField) => !LAYOUT_KINDS.includes(f.kind);
 
 /** The form field an input name fills (exact id first, then the field kinds above). */
 export function resolveHeadlessField(form: Pick<PublicForm, "fields">, name: string): FormField | null {

@@ -152,6 +152,15 @@ template, are put in the group of that name); a later release stops writing it.
 - Headless forms (`data-asr-form`) and custom HTML pages don't take files. "Save answers on the contact" leaves file
   questions out.
 
+## Images
+- "Image" is a layout element (no answer): a picture between a form's questions, like GHL's form image element. The
+  builder takes an https address or a Library image ("Add from Library"), and a description that screen readers read
+  out (the image's alt text). It is shown full width (at most 480 px tall), loaded lazily, and keeps to its screen in
+  "one question per screen" forms, like a text block: with the question after it.
+- Only https addresses are kept (`imageUrl` on the field; no quotes, spaces or brackets), and an image needs one before
+  the form saves. Images never appear in responses, the CSV export, custom-designed forms' input names or required
+  checks. MCP: `create_form_from_spec` takes `kind: "image"` with `image_url`.
+
 ## Rating questions
 - "Rating (stars or 0–10)" is a question kind with two scales: **1 to 5 stars** (default) or **0 to 10**
   ("How likely are you to recommend us?", NPS). The visitor taps a star or a number (arrow keys work;

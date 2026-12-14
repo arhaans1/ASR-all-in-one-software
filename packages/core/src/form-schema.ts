@@ -14,7 +14,7 @@ export type { FormStep, FormValues } from "./form-steps";
 
 export const CONTACT_FIELD_KINDS = ["full_name", "first_name", "last_name", "email", "phone", "company"] as const;
 export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "rating", "consent", "signature", "file"] as const;
-export const FIELD_KINDS = [...CONTACT_FIELD_KINDS, "custom", ...QUESTION_KINDS, "hidden", "heading", "page_break"] as const;
+export const FIELD_KINDS = [...CONTACT_FIELD_KINDS, "custom", ...QUESTION_KINDS, "hidden", "heading", "image", "page_break"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
@@ -38,6 +38,7 @@ export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
   file: "File upload",
   hidden: "Hidden (from link)",
   heading: "Text / heading",
+  image: "Image",
   page_break: "New step (multi-step form)",
 };
 
@@ -73,6 +74,9 @@ export const ANSWER_FIELD_TYPES: Partial<Record<FieldKind, Extract<CustomFieldTy
   rating: "number",
 };
 
+/** An image element's address: https only, no quotes or spaces. */
+export const FORM_IMAGE_URL = z.string().trim().max(1000).regex(/^https:\/\/[^\s"'<>()\\]+$/, "Use an https:// image address");
+
 export const formFieldSchema = z.object({
   id: z.string().min(1).max(40),
   kind: z.enum(FIELD_KINDS),
@@ -100,6 +104,8 @@ export const formFieldSchema = z.object({
   maxFiles: z.number().int().min(1).max(5).optional(),
   /** "File upload" questions: the kinds of file it takes (none: all of them). */
   fileTypes: z.array(z.enum(FORM_FILE_TYPES)).max(5).optional(),
+  /** "Image" elements: the picture's https address (a Library image or any https link); the label is its alt text. */
+  imageUrl: FORM_IMAGE_URL.optional(),
 });
 export type FormField = z.infer<typeof formFieldSchema>;
 
@@ -277,7 +283,7 @@ export const NEW_FORM_SETTINGS: FormSettings = { ...DEFAULT_FORM_SETTINGS, saveA
 
 export function newField(kind: FieldKind, id: string): FormField {
   const label =
-    kind === "heading" ? "A short note for the visitor" : kind === "consent" ? "I agree to be contacted about my enquiry." : kind === "page_break" ? "A few more details" : FIELD_KIND_LABELS[kind];
+    kind === "image" ? "" : kind === "heading" ? "A short note for the visitor" : kind === "consent" ? "I agree to be contacted about my enquiry." : kind === "page_break" ? "A few more details" : FIELD_KIND_LABELS[kind];
   return {
     id,
     kind,

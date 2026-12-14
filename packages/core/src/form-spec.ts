@@ -2,7 +2,7 @@ import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { listCustomFields } from "./custom-fields";
 import { UserFacingError } from "./errors";
-import { CONTACT_FIELD_KINDS, FIELD_KINDS, NEW_FORM_SETTINGS, OPTION_KINDS, RATING_SCALES, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
+import { CONTACT_FIELD_KINDS, FIELD_KINDS, FORM_IMAGE_URL, LAYOUT_KINDS, NEW_FORM_SETTINGS, OPTION_KINDS, RATING_SCALES, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
 import { FORM_FILE_TYPES } from "./form-file";
 import { formThemeInputSchema, mergeFormTheme } from "./form-theme";
 import { mergePopupHeader, popupHeaderInputSchema } from "./popup-header";
@@ -38,6 +38,8 @@ export const formSpecFieldSchema = z.object({
   maxMb: z.number().int().min(1).max(25).optional(),
   maxFiles: z.number().int().min(1).max(5).optional(),
   fileTypes: z.array(z.enum(FORM_FILE_TYPES)).min(1).max(5).optional(),
+  /** kind "image": the picture's https address (label: its alt text). */
+  imageUrl: FORM_IMAGE_URL.optional(),
 });
 export type FormSpecField = z.input<typeof formSpecFieldSchema>;
 
@@ -134,6 +136,7 @@ export function buildFormFields(spec: FormSpecField[], customFields: { key: stri
       label = f.label ?? def.label;
     }
     if (f.kind === "hidden" && !f.param) throw new UserFacingError(`${where}: a hidden field needs param (the link parameter, e.g. coupon).`);
+    if (f.kind === "image" && !f.imageUrl) throw new UserFacingError(`${where}: an image needs imageUrl (an https:// address, e.g. a Library image's link).`);
     if (OPTION_KINDS.includes(f.kind) && !f.options?.length) throw new UserFacingError(`${where}: a ${f.kind} question needs options.`);
     return {
       ...base,
@@ -148,6 +151,7 @@ export function buildFormFields(spec: FormSpecField[], customFields: { key: stri
       ...(f.kind === "file" && f.maxMb ? { maxMb: f.maxMb } : {}),
       ...(f.kind === "file" && f.maxFiles && f.maxFiles > 1 ? { maxFiles: f.maxFiles } : {}),
       ...(f.kind === "file" && f.fileTypes?.length ? { fileTypes: [...new Set(f.fileTypes)] } : {}),
+      ...(f.kind === "image" ? { imageUrl: f.imageUrl, required: false } : {}),
     };
   });
 }
@@ -162,7 +166,7 @@ export type FormInputName = { id: string; kind: FieldKind; label: string; requir
 export function formInputNames(fields: FormField[]): FormInputName[] {
   const form = { fields };
   return fields
-    .filter((f) => f.kind !== "heading" && f.kind !== "page_break")
+    .filter((f) => !LAYOUT_KINDS.includes(f.kind))
     .map((f) => {
       const candidates = [PREFERRED[f.kind], f.customFieldKey && normName(f.customFieldKey), f.kind === "hidden" && f.param ? normName(f.param) : null, f.label ? labelName(f.label) : null].filter(Boolean) as string[];
       const inputName = candidates.find((c) => resolveHeadlessField(form, c)?.id === f.id) ?? f.id;

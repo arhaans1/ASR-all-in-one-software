@@ -4,6 +4,7 @@ import {
   CONTACT_FIELD_KINDS,
   FIELD_KIND_LABELS,
   JUMP_KINDS,
+  LAYOUT_KINDS,
   JUMP_TO_END,
   newField,
   OPTION_KINDS,
@@ -23,6 +24,7 @@ import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { PublicForm, type PublicFormData } from "@/components/forms/public-form";
 import { QrButton } from "@/components/qr-code";
+import { MediaPicker } from "@/components/media-picker";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { cn } from "@/components/ui/cn";
@@ -171,7 +173,7 @@ export function FormBuilder({
                   ) : null}
                   <DropdownSeparator />
                   <DropdownLabel>Questions</DropdownLabel>
-                  {[...QUESTION_KINDS, "hidden" as const, "heading" as const, "page_break" as const].map((k) => (
+                  {[...QUESTION_KINDS, "hidden" as const, "heading" as const, "image" as const, "page_break" as const].map((k) => (
                     <DropdownItem key={k} onSelect={() => add(k)}>{FIELD_KIND_LABELS[k]}</DropdownItem>
                   ))}
                 </DropdownMenu>
@@ -509,8 +511,8 @@ function FieldEditor({ field: f, earlier, later, defs, onChange }: { field: Form
     <div className="space-y-4 border-t border-line bg-surface-muted/50 px-5 py-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className={cn((f.kind === "heading" || f.kind === "page_break") && "sm:col-span-2")}>
-          <Label htmlFor={`l-${f.id}`} hint={f.kind === "page_break" ? "shown above the next step; optional" : undefined}>
-            {f.kind === "heading" ? "Text" : f.kind === "page_break" ? "Next step's title" : "Label"}
+          <Label htmlFor={`l-${f.id}`} hint={f.kind === "page_break" ? "shown above the next step; optional" : f.kind === "image" ? "read out by screen readers; optional" : undefined}>
+            {f.kind === "heading" ? "Text" : f.kind === "page_break" ? "Next step's title" : f.kind === "image" ? "Description" : "Label"}
           </Label>
           {f.kind === "heading" || f.kind === "consent" ? (
             <Textarea id={`l-${f.id}`} rows={2} value={f.label} onChange={(e) => onChange({ label: e.target.value })} />
@@ -518,7 +520,26 @@ function FieldEditor({ field: f, earlier, later, defs, onChange }: { field: Form
             <Input id={`l-${f.id}`} value={f.label} onChange={(e) => onChange({ label: e.target.value })} />
           )}
         </div>
-        {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "consent" && f.kind !== "hidden" && !["radio", "checkboxes", "signature", "file", "rating"].includes(f.kind) ? (
+        {f.kind === "image" ? (
+          <div className="sm:col-span-2">
+            <Label htmlFor={`img-${f.id}`}>Image address</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                id={`img-${f.id}`}
+                className="min-w-0 flex-1"
+                value={f.imageUrl ?? ""}
+                placeholder="https://…"
+                onChange={(e) => onChange({ imageUrl: e.target.value.trim() || undefined })}
+              />
+              <MediaPicker onPick={(url) => onChange({ imageUrl: url })} />
+            </div>
+            {f.imageUrl && /^https:\/\//.test(f.imageUrl) ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={f.imageUrl} alt="" className="mt-2 max-h-32 rounded-lg border border-line object-contain" />
+            ) : null}
+          </div>
+        ) : null}
+        {!LAYOUT_KINDS.includes(f.kind) && f.kind !== "consent" && f.kind !== "hidden" && !["radio", "checkboxes", "signature", "file", "rating"].includes(f.kind) ? (
           <div>
             <Label htmlFor={`p-${f.id}`} hint="optional">Placeholder</Label>
             <Input id={`p-${f.id}`} value={f.placeholder ?? ""} onChange={(e) => onChange({ placeholder: e.target.value || null })} />
@@ -630,7 +651,7 @@ function FieldEditor({ field: f, earlier, later, defs, onChange }: { field: Form
           </Select>
         </div>
       ) : null}
-      {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "hidden" ? (
+      {!LAYOUT_KINDS.includes(f.kind) && f.kind !== "hidden" ? (
         <label className="flex items-center gap-2 text-sm text-ink">
           <input type="checkbox" checked={f.required} onChange={(e) => onChange({ required: e.target.checked })} className="size-4 accent-brand" /> Required
         </label>

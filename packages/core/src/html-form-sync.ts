@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { Parser } from "htmlparser2";
 import { UserFacingError } from "./errors";
 import { buildFormFields, checkNewFormSpec, type FormSpecField } from "./form-spec";
-import { QUESTION_KINDS, scoringOutcomeSchema, type FieldKind, type FormField, type FormSettings, type ScoringOutcome } from "./form-schema";
+import { LAYOUT_KINDS, QUESTION_KINDS, scoringOutcomeSchema, type FieldKind, type FormField, type FormSettings, type ScoringOutcome } from "./form-schema";
 import { createForm, getForm, saveForm, saveFormInput } from "./forms";
 import { ZodError } from "zod";
 import { labelName, normName, resolveHeadlessField } from "./headless-forms";
@@ -299,7 +299,7 @@ export async function syncHtmlForms(tx: UserTx, subAccountId: string, html: stri
           }
           // Fields the HTML no longer asks can't stay required (no visitor could fill them).
           fields = fields.map((f) => {
-            if (!f.required || present.has(f.id) || f.kind === "hidden" || f.kind === "heading" || f.kind === "page_break") return f;
+            if (!f.required || present.has(f.id) || f.kind === "hidden" || LAYOUT_KINDS.includes(f.kind)) return f;
             changed = true;
             result.warnings.push(`"${f.label}" isn't in the HTML, so it's no longer required.`);
             return { ...f, required: false };

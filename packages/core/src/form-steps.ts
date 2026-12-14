@@ -54,7 +54,7 @@ export function visibleFields(fields: FormField[], values: FormValues, layout: F
 }
 
 /** Kinds that hold no answer (layout only). */
-export const LAYOUT_KINDS: FieldKind[] = ["heading", "page_break"];
+export const LAYOUT_KINDS: FieldKind[] = ["heading", "image", "page_break"];
 
 export type FormStep = { title: string | null; fields: FormField[] };
 
@@ -72,7 +72,7 @@ export function formSteps(fields: FormField[], values: FormValues, layout: FormL
     for (const f of visibleFields(fields, values, layout)) {
       if (f.kind === "page_break") title = f.label.trim() || null;
       else if (f.kind === "hidden") hidden.push(f);
-      else if (f.kind === "heading") pending.push(f);
+      else if (f.kind === "heading" || f.kind === "image") pending.push(f);
       else {
         out.push({ title, fields: [...pending, f] });
         pending = [];
@@ -89,7 +89,7 @@ export function formSteps(fields: FormField[], values: FormValues, layout: FormL
     if (f.kind === "page_break") steps.push({ title: f.label.trim() || null, fields: [] });
     else steps[steps.length - 1]!.fields.push(f);
   }
-  return steps.filter((st) => st.fields.some((f) => f.kind !== "hidden" && f.kind !== "heading") || st.fields.some((f) => f.kind === "heading"));
+  return steps.filter((st) => st.fields.some((f) => f.kind !== "hidden"));
 }
 
 /** Required fields left empty in one step (checked before Next; the server checks everything again). */
