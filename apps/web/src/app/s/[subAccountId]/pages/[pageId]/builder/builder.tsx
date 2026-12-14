@@ -134,7 +134,7 @@ export function PageBuilder({
   const root = content.root;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // The paragraph or formatted headline being edited in place on the canvas (a click on it once it's selected).
-  const [richEditId, setRichEditId] = useState<string | null>(null);
+  const [richEdit, setRichEdit] = useState<{ id: string; at?: { x: number; y: number } } | null>(null);
   const [device, setDevice] = useState<Device>("desktop");
   const [zoom, setZoom] = useState<"fit" | number>("fit");
   // After a change made elsewhere reloads the builder (it remounts), the same panel stays open, e.g. the AI chat.
@@ -318,7 +318,7 @@ export function PageBuilder({
   // ---- Node actions ------------------------------------------------------------------------------------------------
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
-    setRichEditId((cur) => (cur === id ? cur : null));
+    setRichEdit((cur) => (cur?.id === id ? cur : null));
     if (id) setInspectorOpen(true);
   }, []);
   const removeSelected = useCallback(
@@ -678,9 +678,10 @@ export function PageBuilder({
     () => ({
       editor: {
         richText: (node: PageNode) =>
-          node.id === richEditId && richOnCanvas(node) ? (
+          node.id === richEdit?.id && richOnCanvas(node) ? (
             <RichTextBox
               canvas
+              at={richEdit.at}
               inline={node.type === "heading"}
               label={node.type === "heading" ? "Headline text" : "Paragraph text"}
               swatches={brandColors}
@@ -689,12 +690,12 @@ export function PageBuilder({
                 const { patch, key } = richPatch(node, html);
                 change((r) => updateNodeProps(r, node.id, patch), `${node.id}:desktop:${key}`, node.id);
               }}
-              onDone={() => setRichEditId(null)}
+              onDone={() => setRichEdit(null)}
             />
           ) : null,
       },
     }),
-    [richEditId, brandColors, change],
+    [richEdit, brandColors, change],
   );
   const askAi = (id: string) => {
     select(id);
@@ -961,10 +962,14 @@ export function PageBuilder({
             selectedId={selectedId}
             dragging={drag !== null}
             drop={drag?.indicator ?? null}
-            onSelect={(id) => {
+            onSelect={(id, at) => {
               const n = id && id === selectedId ? findNode(latest.current.root, id) : null;
-              if (n && richOnCanvas(n)) setRichEditId(n.id);
-              else select(id);
+              if (n && richOnCanvas(n)) {
+                // A headline typed into as plain words saves them on blur: before it's swapped for the rich text box.
+                const active = canvas.current?.frameWindow()?.document.activeElement;
+                if (active && "blur" in active && typeof active.blur === "function") active.blur();
+                setRichEdit({ id: n.id, at });
+              } else select(id);
             }}
             onStartMove={(id, e) => {
               const n = findNode(latest.current.root, id);
