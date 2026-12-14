@@ -39,6 +39,15 @@ async function handle(request: Request, { params }: { params: Promise<{ token?: 
       },
     );
   }
+  if (request.method === "GET") {
+    // A GET opens the stream for messages the server sends on its own. This server is stateless and sends none, so
+    // the stream would stay open, silent, until the function's time limit (300 s). The spec lets a server without
+    // that stream answer 405; clients then use POST only.
+    return Response.json(
+      { jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed: this server has no event stream. Use POST." }, id: null },
+      { status: 405, headers: { ...CORS, Allow: "POST, DELETE, OPTIONS" } },
+    );
+  }
   const server = buildMcpServer(identity, origin);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
