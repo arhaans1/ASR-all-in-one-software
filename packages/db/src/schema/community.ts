@@ -292,9 +292,12 @@ export const communityComments = pgTable(
     body: text("body").notNull(),
     /** When the author last changed the text (shown as "edited"; 1151). */
     editedAt: timestamp("edited_at", { withTimezone: true }),
+    /** Kept in step with community_comment_likes by the counts trigger (1152). */
+    likeCount: integer("like_count").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    unique("community_comments_id_sub_account_key").on(t.id, t.subAccountId),
     foreignKey({ name: "community_comments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_comments_post_fk", columns: [t.postId, t.subAccountId], foreignColumns: [communityPosts.id, communityPosts.subAccountId] }).onDelete("cascade"),
     index("community_comments_post_idx").on(t.postId, t.createdAt),
@@ -338,6 +341,23 @@ export const communityLikes = pgTable(
     primaryKey({ columns: [t.postId, t.contactId] }),
     foreignKey({ name: "community_likes_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_likes_post_fk", columns: [t.postId, t.subAccountId], foreignColumns: [communityPosts.id, communityPosts.subAccountId] }).onDelete("cascade"),
+  ],
+);
+
+/** Likes on comments (docs/COMMUNITY.md "Likes on comments"), written only by the portal's app.community_toggle_comment_like. */
+export const communityCommentLikes = pgTable(
+  "community_comment_likes",
+  {
+    ...tenantColumns,
+    commentId: uuid("comment_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.commentId, t.contactId] }),
+    foreignKey({ name: "community_comment_likes_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_comment_likes_comment_fk", columns: [t.commentId, t.subAccountId], foreignColumns: [communityComments.id, communityComments.subAccountId] }).onDelete("cascade"),
+    index("community_comment_likes_contact_idx").on(t.contactId),
   ],
 );
 

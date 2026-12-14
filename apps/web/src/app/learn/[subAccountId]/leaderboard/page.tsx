@@ -97,7 +97,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
             </ul>
           </section>
           <p className="px-1 text-xs leading-relaxed text-black/50">
-            How to earn points: a post {POINTS_FOR.post}, a comment {POINTS_FOR.comment}, each like on your posts {POINTS_FOR.likeReceived}, each lesson you finish {POINTS_FOR.lesson}.
+            How to earn points: a post {POINTS_FOR.post}, a comment {POINTS_FOR.comment}, each like on your posts and comments {POINTS_FOR.likeReceived}, each lesson you finish {POINTS_FOR.lesson}.
           </p>
         </div>
       </div>

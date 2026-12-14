@@ -150,7 +150,7 @@ Members click **Write something…** to open the post box, then post (with one i
 | --- | --- |
 | A post | 2 |
 | A comment | 1 |
-| A like on your post (not your own) | 1 |
+| A like on your post or comment (not your own) | 1 |
 | A finished lesson | 1 |
 
 Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015, 8015 and 33015 all-time points. Your team's posts and comments don't score. Deleting a post or unliking takes its points away. Courses can unlock for free at a level (see [Courses](/help/courses)).
@@ -168,6 +168,8 @@ A bell in the portal shows new notifications from the last 30 days: comments on 
 Moderators (and admins) can delete any post or comment in the Feed, on a post's page or in **Recent activity**, and **Remove image** from a post (the text stays). Members can delete their own posts and comments.
 
 Members can also fix their own posts and comments in the portal: **Edit my post** on the post's page (title and text; the image stays) and **Edit** under their comments. Once something changes, it shows **Edited** next to its time. Editing is off in a space where you check members' posts first, since an edit would skip your check; there members delete the post and post again.
+
+Members can also like comments: the heart under each comment shows **Like**, then the number of likes. A like on someone's comment gives them a point, just like a like on their post.
 
 ### Roles: owners, admins and moderators
 
