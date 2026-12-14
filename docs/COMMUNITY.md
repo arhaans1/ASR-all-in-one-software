@@ -274,6 +274,9 @@ first page only.
   `has_more` and each post's `active_at` (Active only). Posts with the same sort values keep a fixed order (newest, then
   id), so pages don't overlap. `app.community_feed` (same signature as before) now calls it with New and the first page.
 - `feedView` (packages/core) reads `?sort=` and `?page=` (unknown values are New, page 1; at most page 300).
+- The team's Feed tab (`/s/<sub>/learning/community/<id>`) has the same Sort and 30-post pages, read under RLS by `listPosts`
+  (sort, offset, limit; each post's `activeAt`). MCP `list_community_posts` takes `sort` and `offset` (100 posts a call)
+  and returns `hasMore` and each post's `activeAt`.
 
 ## Roles and moderation
 

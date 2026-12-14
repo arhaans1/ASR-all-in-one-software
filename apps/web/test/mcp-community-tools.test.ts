@@ -13,7 +13,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   return {
     ...real,
     getCommunity: async (_tx: unknown, _sub: string, id: string) => (id === COM ? { id: COM, name: "Smile Club", channels: [{ id: CH, name: "Announcements", teamOnly: true }] } : null),
-    listPosts: async () => [{ id: "p", channelId: CH, title: "Hi", body: "Hello", imageUrl: null, pinned: false, likeCount: 2, commentCount: 1, authorName: "Team", authorIsTeam: true, pollOptions: ["A", "B"], pollCounts: [3, 1], pollClosedAt: null, createdAt: new Date() }],
+    listPosts: async (_tx: unknown, _id: string, _ch: unknown, view: unknown) => (calls.push(["listPosts", view]), [{ id: "p", channelId: CH, title: "Hi", body: "Hello", imageUrl: null, pinned: false, likeCount: 2, commentCount: 1, authorName: "Team", authorIsTeam: true, pollOptions: ["A", "B"], pollCounts: [3, 1], pollClosedAt: null, createdAt: new Date(), activeAt: new Date() }]),
     listScheduledPosts: async () => [{ id: "s", channelId: CH, title: null, body: "Later", publishAt: new Date("2026-12-20T04:30:00Z"), authorName: "Team" }],
     accountTimeZone: async () => "Asia/Kolkata",
     createTeamPost: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["post", community, input]), "new-post"),
@@ -86,6 +86,11 @@ describe("MCP community tools", () => {
     expect(out.posts[0]!.poll).toEqual({ answers: ["A", "B"], votes: [3, 1], closed: false });
     expect(out.scheduled[0]!.publishAt).toBe("2026-12-20T10:00");
     expect(out.channels).toEqual([{ id: CH, name: "Announcements", teamOnly: true }]);
+    expect(calls.at(-1)).toEqual(["listPosts", { sort: undefined, offset: undefined, limit: 101 }]);
+    expect(out).toMatchObject({ sort: "new", offset: 0, hasMore: false });
+    // Sort and older pages (docs/COMMUNITY.md "Sorting and older posts").
+    expect(await setup()("list_community_posts")({ community_id: COM, sort: "top", offset: 100 })).toMatchObject({ sort: "top", offset: 100 });
+    expect(calls.at(-1)).toEqual(["listPosts", { sort: "top", offset: 100, limit: 101 }]);
     await expect(setup()("list_community_posts")({ community_id: CH })).rejects.toThrow(/No community/);
     await expect(setup(["contacts"])("list_community_posts")({ community_id: COM })).rejects.toThrow(/isn't turned on/);
   });
