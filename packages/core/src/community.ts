@@ -199,7 +199,21 @@ export async function deleteChannel(tx: UserTx, subAccountId: string, channelId:
 const authorName = sql<string>`case when ${communityPosts.authorUserId} is not null then coalesce((select full_name from ${profiles} where id = ${communityPosts.authorUserId}), 'Team')
   else coalesce((select nullif(trim(concat_ws(' ', first_name, last_name)), '') from ${contacts} where id = ${communityPosts.authorContactId}), 'Member') end`;
 
-export async function listPosts(tx: UserTx, communityId: string, channelId?: string) {
+/**
+ * The team's feed (RLS: the community module), a page at a time and sorted like the portal's (docs/COMMUNITY.md
+ * "Sorting and older posts"): New (pinned first, newest), Active (pinned first, latest post or comment) or Top (most
+ * likes, then comments). Up to `limit` posts (default 100) after `offset`.
+ */
+export async function listPosts(tx: UserTx, communityId: string, channelId?: string, view: { sort?: FeedSort; offset?: number; limit?: number } = {}) {
+  const sort = view.sort ?? "new";
+  // Qualified by hand: in a one-table select drizzle writes bare column names, which inside the subquery would be the comment's.
+  const activeAt = sql<Date>`greatest("community_posts"."created_at", (select max(cc.created_at) from ${communityComments} cc where cc.post_id = "community_posts"."id"))`.mapWith((v: string | Date) => new Date(v));
+  const order =
+    sort === "top"
+      ? [desc(communityPosts.likeCount), desc(communityPosts.commentCount)]
+      : sort === "active"
+        ? [descNullsLast(communityPosts.pinned), sql`${activeAt} desc`]
+        : [descNullsLast(communityPosts.pinned)];
   return tx
     .select({
       id: communityPosts.id,
@@ -219,11 +233,14 @@ export async function listPosts(tx: UserTx, communityId: string, channelId?: str
       authorContactId: communityPosts.authorContactId,
       authorIsTeam: sql<boolean>`${communityPosts.authorUserId} is not null`,
       authorName,
+      /** The latest post or comment time. */
+      activeAt,
     })
     .from(communityPosts)
     .where(and(eq(communityPosts.communityId, communityId), channelId ? eq(communityPosts.channelId, channelId) : undefined))
-    .orderBy(descNullsLast(communityPosts.pinned), descNullsLast(communityPosts.createdAt))
-    .limit(100);
+    .orderBy(...order, descNullsLast(communityPosts.createdAt), desc(communityPosts.id))
+    .offset(Math.min(Math.max(Math.trunc(view.offset ?? 0), 0), 10_000))
+    .limit(Math.min(Math.max(Math.trunc(view.limit ?? 100), 1), 101));
 }
 
 export async function listComments(tx: UserTx, postId: string) {

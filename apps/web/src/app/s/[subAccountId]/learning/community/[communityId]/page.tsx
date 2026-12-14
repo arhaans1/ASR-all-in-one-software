@@ -1,5 +1,5 @@
-import { aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl, recentInviteJoins } from "@asr/core";
-import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
+import { FEED_PAGE_SIZE, feedView, type FeedSort, aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl, recentInviteJoins } from "@asr/core";
+import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -20,9 +20,11 @@ import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
 
-export default async function CommunityPage({ params, searchParams }: { params: Promise<{ subAccountId: string; communityId: string }>; searchParams: Promise<{ tab?: string; ch?: string }> }) {
+export default async function CommunityPage({ params, searchParams }: { params: Promise<{ subAccountId: string; communityId: string }>; searchParams: Promise<{ tab?: string; ch?: string; sort?: string; page?: string }> }) {
   const { subAccountId, communityId } = await params;
-  const { tab = "feed", ch } = await searchParams;
+  const { tab = "feed", ch, sort: sortParam, page: pageParam } = await searchParams;
+  // Sort and pages, like the portal's feed (docs/COMMUNITY.md "Sorting and older posts").
+  const view = feedView(sortParam, pageParam);
   const validId = /^[0-9a-f-]{36}$/i.test(communityId);
   const channelId = ch && /^[0-9a-f-]{36}$/i.test(ch) ? ch : undefined;
   // Loads while the access check runs (RLS applies); after the community, the tab's queries run one by one.
@@ -33,7 +35,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           if (!c) return null;
           const settings = tab === "settings";
           const [posts, scheduled, pending, members, requests, courses, grants, products, events, portal, canRemove, blocked, groupCourses, roles, teamCount] = await oneByOne(
-            () => tab === "feed" ? listPosts(tx, communityId, channelId) : [],
+            () => tab === "feed" ? listPosts(tx, communityId, channelId, { sort: view.sort, offset: (view.page - 1) * FEED_PAGE_SIZE, limit: FEED_PAGE_SIZE + 1 }) : [],
             () => tab === "feed" ? listScheduledPosts(tx, subAccountId, communityId) : [],
             () => tab === "feed" ? listPendingPosts(tx, subAccountId, communityId) : [],
             () => tab === "members" ? listMembers(tx, communityId) : [],
@@ -67,13 +69,17 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, invites } = data;
+  const { c, posts: fetched, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, invites } = data;
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const manager = canManage(ctx.level);
   // Moderators delete and pin posts: managers plus staff given "Moderate the community".
   const moderator = manager || ctx.permissions.includes("community.moderate");
   const base = `/s/${subAccountId}/learning/community/${communityId}`;
   const chName = Object.fromEntries(c.channels.map((x) => [x.id, x.name]));
+  const posts = fetched.slice(0, FEED_PAGE_SIZE);
+  const hasMore = fetched.length > FEED_PAGE_SIZE;
+  const feedHref = (v: { ch?: string; sort?: FeedSort; page?: number }) =>
+    `${base}?tab=feed${v.ch ? `&ch=${v.ch}` : ""}${v.sort && v.sort !== "new" ? `&sort=${v.sort}` : ""}${v.page && v.page > 1 ? `&page=${v.page}` : ""}`;
   const tabs = [["feed", "Feed"], ["events", "Events"], ["members", "Members"], ...(manager ? [["settings", "Settings"]] : [])] as const;
 
   return (
@@ -106,9 +112,9 @@ export default async function CommunityPage({ params, searchParams }: { params: 
       {tab === "feed" ? (
         <div className="grid gap-6 lg:grid-cols-[180px_minmax(0,1fr)]">
           <nav className="flex gap-1 overflow-x-auto lg:flex-col">
-            <Link href={`${base}?tab=feed`} className={cn("rounded-md px-3 py-1.5 text-sm", !channelId ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}>All posts</Link>
+            <Link href={feedHref({ sort: view.sort })} className={cn("rounded-md px-3 py-1.5 text-sm", !channelId ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}>All posts</Link>
             {c.channels.map((x) => (
-              <Link key={x.id} href={`${base}?tab=feed&ch=${x.id}`} className={cn("rounded-md px-3 py-1.5 text-sm whitespace-nowrap", channelId === x.id ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}># {x.name}</Link>
+              <Link key={x.id} href={feedHref({ ch: x.id, sort: view.sort })} className={cn("rounded-md px-3 py-1.5 text-sm whitespace-nowrap", channelId === x.id ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}># {x.name}</Link>
             ))}
           </nav>
           <div className="max-w-2xl space-y-4">
@@ -213,7 +219,23 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 </ul>
               </Card>
             ) : null}
-            {posts.length === 0 ? <p className="py-6 text-center text-sm text-muted">No posts yet.</p> : null}
+            {posts.length > 1 || view.page > 1 ? (
+              <nav aria-label="Sort posts" className="flex items-center justify-end gap-1 text-xs">
+                <span className="mr-1 text-muted">Sort</span>
+                {(
+                  [
+                    ["new", "New"],
+                    ["active", "Active"],
+                    ["top", "Top"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <Link key={id} href={feedHref({ ch: channelId, sort: id })} aria-current={view.sort === id ? "true" : undefined} className={cn("rounded-md px-2.5 py-1", view.sort === id ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}>
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+            ) : null}
+            {posts.length === 0 ? <p className="py-6 text-center text-sm text-muted">{view.page > 1 ? <>No more posts. <Link href={feedHref({ ch: channelId, sort: view.sort })} className="text-brand underline">Back to the first page</Link></> : "No posts yet."}</p> : null}
             {posts.map((p) => (
               <Card key={p.id} data-post="" className={cn(p.pinned && "ring-1 ring-brand/30")}>
                 <CardBody className="space-y-3">
@@ -224,7 +246,10 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                         <span className="truncate">{p.authorName}</span>
                         {p.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}
                       </p>
-                      <p className="text-xs text-muted">{zoneTime(p.createdAt, ctx.subAccount.timezone, SHORT_TIME)} · # {chName[p.channelId]}</p>
+                      <p className="text-xs text-muted">
+                        {zoneTime(p.createdAt, ctx.subAccount.timezone, SHORT_TIME)} · # {chName[p.channelId]}
+                        {view.sort === "active" && p.activeAt.getTime() > p.createdAt.getTime() ? ` · Last comment ${zoneTime(p.activeAt, ctx.subAccount.timezone, SHORT_TIME)}` : ""}
+                      </p>
                     </div>
                     {p.pinned ? <span className="inline-flex items-center gap-1 self-start text-xs font-medium text-brand"><Pin className="size-3" /> Pinned</span> : null}
                   </div>
@@ -263,6 +288,25 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 </CardBody>
               </Card>
             ))}
+            {view.page > 1 || hasMore ? (
+              <nav aria-label="Pages" className="flex items-center justify-between gap-3 text-sm">
+                {view.page > 1 ? (
+                  <Link href={feedHref({ ch: channelId, sort: view.sort, page: view.page - 1 })} className="inline-flex items-center gap-1 text-muted hover:text-ink">
+                    <ChevronLeft className="size-4" aria-hidden="true" /> {view.sort === "new" ? "Newer posts" : "Previous"}
+                  </Link>
+                ) : (
+                  <span />
+                )}
+                <span className="text-xs text-muted">Page {view.page}</span>
+                {hasMore ? (
+                  <Link href={feedHref({ ch: channelId, sort: view.sort, page: view.page + 1 })} className="inline-flex items-center gap-1 text-muted hover:text-ink">
+                    {view.sort === "new" ? "Older posts" : "More posts"} <ChevronRight className="size-4" aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <span />
+                )}
+              </nav>
+            ) : null}
           </div>
         </div>
       ) : null}

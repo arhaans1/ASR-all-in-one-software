@@ -1,0 +1,2 @@
+ALTER TABLE "snapshot_copies" DROP CONSTRAINT "snapshot_copies_kind_check";--> statement-breakpoint
+ALTER TABLE "snapshot_copies" ADD CONSTRAINT "snapshot_copies_kind_check" CHECK ("snapshot_copies"."kind" in ('custom_field_definitions', 'custom_values', 'pipelines', 'pipeline_stages', 'products', 'calendars', 'forms', 'pages', 'workflows', 'funnels', 'funnel_steps'));

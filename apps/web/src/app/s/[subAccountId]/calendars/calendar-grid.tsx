@@ -1,13 +1,16 @@
 "use client";
 
 import type { AppointmentSearchRow } from "@asr/core";
-import { CALENDAR_VIEWS, colorAt, gridDays, gridOpenMinute, hourLabel, minutesInZone, shiftDate, withParams, type CalendarViewParams } from "@asr/core/appointment-view";
+import { CALENDAR_VIEWS, colorAt, dropMinute, gridDays, gridOpenMinute, hourLabel, minutesInZone, minuteToHhmm, shiftDate, withParams, type CalendarViewParams } from "@asr/core/appointment-view";
 import { addDays, ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
 import { Ban, ChevronLeft, ChevronRight } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ButtonLink, cn, Select } from "@/components/ui";
+import { type DragEvent, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { Button, ButtonLink, cn, Select } from "@/components/ui";
+import { Dialog } from "@/components/ui/overlay";
+import { rescheduleAppointmentAction } from "./actions";
 import { AppointmentSheet } from "./appointment-sheet";
 import { BlockDetails, blockLabel, BlockTimeButton, type BlockRow } from "./block-time";
 
@@ -19,6 +22,8 @@ const MIN_GRID_PX = 352;
 const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 type Placed = { a: AppointmentSearchRow; top: number; height: number; col: number; cols: number };
+/** A booking being dragged in the week / day grid: where it was picked up (px below its top) and its length. */
+type Drag = { id: string; grab: number; minutes: number };
 
 /** Side-by-side columns for appointments that overlap on one day. */
 function layoutDay(list: { a: AppointmentSearchRow; start: number; end: number }[]): Placed[] {
@@ -72,6 +77,11 @@ export function CalendarGrid({
   const router = useRouter();
   const [selected, setSelected] = useState<string | null>(null);
   const [openBlock, setOpenBlock] = useState<string | null>(null);
+  // Drag a booked appointment to another time (week / day grid); the move is confirmed first.
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [hover, setHover] = useState<{ day: string; minute: number } | null>(null);
+  const [move, setMove] = useState<{ a: AppointmentSearchRow; day: string; minute: number } | null>(null);
+  const [moving, startMove] = useTransition();
   const scroller = useRef<HTMLDivElement>(null);
   const [gridHeight, setGridHeight] = useState<number | null>(null);
   const base = `/s/${subAccountId}/calendars`;
@@ -180,6 +190,23 @@ export function CalendarGrid({
 
   const nowMin = minutesInZone(new Date(), tz);
 
+  const lengthOf = (a: AppointmentSearchRow) => Math.max(5, Math.round((a.endsAt.getTime() - a.startsAt.getTime()) / 60_000));
+  const endDrag = () => {
+    setDrag(null);
+    setHover(null);
+  };
+  const pointerMinute = (e: DragEvent<HTMLElement>, d: Drag) => dropMinute(e.clientY - e.currentTarget.getBoundingClientRect().top, d.grab, HOUR_PX, d.minutes);
+  const confirmMove = () =>
+    startMove(async () => {
+      if (!move) return;
+      const res = await rescheduleAppointmentAction(subAccountId, move.a.id, move.day, minuteToHhmm(move.minute));
+      if (!res.ok) return void toast.error(res.error);
+      toast.success("Appointment moved.");
+      setMove(null);
+      router.refresh();
+    });
+  const fmtMinute = (day: string, minute: number) => fmtTime(zonedTimeToUtc(day, minuteToHhmm(minute), tz));
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -265,7 +292,26 @@ export function CalendarGrid({
               const list = (byDay.get(d) ?? []).sort((x, y) => x.start - y.start);
               const inMonth = d.slice(0, 7) === date.slice(0, 7);
               return (
-                <div key={d} className={cn("min-h-28 bg-surface p-1", !inMonth && "bg-surface-muted/60")}>
+                <div
+                  key={d}
+                  data-day={d}
+                  className={cn("min-h-28 bg-surface p-1", !inMonth && "bg-surface-muted/60", drag && hover?.day === d && "bg-brand/10 ring-2 ring-brand ring-inset")}
+                  onDragOver={(e) => {
+                    if (!drag) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (hover?.day !== d) setHover({ day: d, minute: 0 });
+                  }}
+                  onDrop={(e) => {
+                    if (!drag) return;
+                    e.preventDefault();
+                    const a = rows.find((r) => r.id === drag.id);
+                    endDrag();
+                    // The month view moves a booking to another day at the same time.
+                    if (!a || ymdInZone(a.startsAt, tz) === d) return;
+                    setMove({ a, day: d, minute: minutesInZone(a.startsAt, tz) });
+                  }}
+                >
                   <Link href={link({ view: "day", date: d })} className={cn("mb-1 block text-right text-xs hover:underline", d === today ? "font-bold text-brand" : inMonth ? "text-muted" : "text-muted/60")}>
                     {Number(d.slice(8))}
                   </Link>
@@ -281,7 +327,14 @@ export function CalendarGrid({
                         key={a.id}
                         type="button"
                         onClick={() => setSelected(a.id)}
-                        className={cn("flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-xs hover:bg-surface-muted", faded(a) && "opacity-60", a.status === "cancelled" && "line-through")}
+                        draggable={a.status === "booked"}
+                        onDragStart={(e) => {
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", a.id);
+                          setDrag({ id: a.id, grab: 0, minutes: lengthOf(a) });
+                        }}
+                        onDragEnd={endDrag}
+                        className={cn("flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-xs hover:bg-surface-muted", a.status === "booked" && "cursor-grab active:cursor-grabbing", drag?.id === a.id && "opacity-40", faded(a) && "opacity-60", a.status === "cancelled" && "line-through")}
                       >
                         <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(a) }} />
                         <span className="shrink-0 font-medium text-ink tabular-nums">{fmtTime(a.startsAt)}</span>
@@ -325,7 +378,27 @@ export function CalendarGrid({
                   ))}
                 </div>
                 {days.map((d) => (
-                  <div key={d} className="relative border-l border-line">
+                  <div
+                    key={d}
+                    data-day={d}
+                    className="relative border-l border-line"
+                    onDragOver={(e) => {
+                      if (!drag) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      const minute = pointerMinute(e, drag);
+                      if (hover?.day !== d || hover.minute !== minute) setHover({ day: d, minute });
+                    }}
+                    onDrop={(e) => {
+                      if (!drag) return;
+                      e.preventDefault();
+                      const a = rows.find((r) => r.id === drag.id);
+                      const minute = pointerMinute(e, drag);
+                      endDrag();
+                      if (!a || (ymdInZone(a.startsAt, tz) === d && minutesInZone(a.startsAt, tz) === minute)) return;
+                      setMove({ a, day: d, minute });
+                    }}
+                  >
                     {Array.from({ length: 24 }, (_, h) => (
                       <div key={h} className="absolute inset-x-0 border-t border-line/70" style={{ top: h * HOUR_PX }} />
                     ))}
@@ -344,6 +417,15 @@ export function CalendarGrid({
                         </span>
                       </button>
                     ))}
+                    {drag && hover?.day === d ? (
+                      <div
+                        data-testid="calendar-drop-preview"
+                        className="pointer-events-none absolute inset-x-0.5 z-30 rounded-md border-2 border-dashed border-brand bg-brand/10 px-1.5 py-0.5 text-xs font-medium text-brand"
+                        style={{ top: (hover.minute / 60) * HOUR_PX, height: Math.max((drag.minutes / 60) * HOUR_PX, 18) }}
+                      >
+                        {fmtMinute(d, hover.minute)}
+                      </div>
+                    ) : null}
                     {d === today ? <div className="absolute inset-x-0 z-10 border-t-2 border-danger" style={{ top: (nowMin / 60) * HOUR_PX }} aria-hidden /> : null}
                     {layoutDay(byDay.get(d) ?? []).map((p) => {
                       const c = colorOf(p.a);
@@ -352,8 +434,15 @@ export function CalendarGrid({
                           key={p.a.id}
                           type="button"
                           onClick={() => setSelected(p.a.id)}
+                          draggable={p.a.status === "booked"}
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = "move";
+                            e.dataTransfer.setData("text/plain", p.a.id);
+                            setDrag({ id: p.a.id, grab: e.clientY - e.currentTarget.getBoundingClientRect().top, minutes: lengthOf(p.a) });
+                          }}
+                          onDragEnd={endDrag}
                           title={`${fmtTime(p.a.startsAt)} – ${fmtTime(p.a.endsAt)} · ${label(p.a)} · ${p.a.calendarName}`}
-                          className={cn("absolute overflow-hidden rounded-md border-l-4 px-1.5 py-0.5 text-left text-xs shadow-xs hover:z-20 hover:shadow-md", faded(p.a) && "opacity-55", p.a.status === "cancelled" && "line-through")}
+                          className={cn("absolute overflow-hidden rounded-md border-l-4 px-1.5 py-0.5 text-left text-xs shadow-xs hover:z-20 hover:shadow-md", p.a.status === "booked" && "cursor-grab active:cursor-grabbing", drag?.id === p.a.id && "opacity-40", faded(p.a) && "opacity-55", p.a.status === "cancelled" && "line-through")}
                           style={{ top: p.top + 1, height: p.height - 2, left: `calc(${(p.col / p.cols) * 100}% + 2px)`, width: `calc(${100 / p.cols}% - 4px)`, borderLeftColor: c, background: `color-mix(in srgb, ${c} 14%, var(--color-surface, #fff))` }}
                         >
                           <span className="block truncate font-medium text-ink">{label(p.a)}</span>
@@ -378,6 +467,35 @@ export function CalendarGrid({
         Times are in {tz}. {truncated ? "Showing the first 2,000 appointments in this range; filter by calendar or person to see the rest." : ""}
       </p>
       <BlockDetails block={openBlockRow} subAccountId={subAccountId} tz={tz} canRemove={!!openBlockRow && (manager || openBlockRow.userId === viewerId)} onClose={() => setOpenBlock(null)} />
+      <Dialog
+        open={!!move}
+        onOpenChange={(o) => {
+          if (!o && !moving) setMove(null);
+        }}
+        title="Move this booking?"
+        description={move ? `${label(move.a)} · ${move.a.calendarName}` : undefined}
+      >
+        {move ? (
+          <div className="space-y-4 text-sm">
+            <p className="text-ink">
+              From {ymdLabel(ymdInZone(move.a.startsAt, tz), { weekday: "short", day: "numeric", month: "short" })}, {fmtTime(move.a.startsAt)} to{" "}
+              <strong>
+                {ymdLabel(move.day, { weekday: "short", day: "numeric", month: "short" })}, {fmtMinute(move.day, move.minute)}
+              </strong>
+              .
+            </p>
+            <p className="text-muted">They get the rescheduled message, and the event in a connected Google or Outlook calendar (and a Zoom meeting) moves too.</p>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setMove(null)} disabled={moving}>
+                Cancel
+              </Button>
+              <Button onClick={confirmMove} disabled={moving}>
+                {moving ? "Moving…" : "Move"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Dialog>
       <AppointmentSheet appt={selectedRow} subAccountId={subAccountId} tz={tz} viewerId={viewerId} onClose={() => setSelected(null)} />
     </div>
   );

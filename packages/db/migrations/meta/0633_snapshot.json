@@ -1,5 +1,5 @@
 {
-  "id": "cf2079dc-b435-4337-8683-3d872d7f4845",
+  "id": "2e4b0a17-de1a-42a6-9ac1-e2c455f8b5a7",
   "prevId": "43432325-06cf-4622-a5af-416e961fc110",
   "version": "7",
   "dialect": "postgresql",
@@ -25789,31 +25789,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "reply_status": {
-          "name": "reply_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reply_dkim_tokens": {
-          "name": "reply_dkim_tokens",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "reply_error": {
-          "name": "reply_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reply_checked_at": {
-          "name": "reply_checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "is_default": {
           "name": "is_default",
           "type": "boolean",
@@ -25918,10 +25893,6 @@
         "agency_sending_domains_status_check": {
           "name": "agency_sending_domains_status_check",
           "value": "\"agency_sending_domains\".\"status\" in ('pending', 'verified', 'failed')"
-        },
-        "agency_sending_domains_reply_status_check": {
-          "name": "agency_sending_domains_reply_status_check",
-          "value": "\"agency_sending_domains\".\"reply_status\" in ('pending', 'verified', 'failed')"
         },
         "agency_sending_domains_domain_check": {
           "name": "agency_sending_domains_domain_check",
@@ -26309,31 +26280,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "reply_status": {
-          "name": "reply_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reply_dkim_tokens": {
-          "name": "reply_dkim_tokens",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "reply_error": {
-          "name": "reply_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reply_checked_at": {
-          "name": "reply_checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -26409,10 +26355,6 @@
         "sending_domains_status_check": {
           "name": "sending_domains_status_check",
           "value": "\"sending_domains\".\"status\" in ('pending', 'verified', 'failed')"
-        },
-        "sending_domains_reply_status_check": {
-          "name": "sending_domains_reply_status_check",
-          "value": "\"sending_domains\".\"reply_status\" in ('pending', 'verified', 'failed')"
         },
         "sending_domains_domain_check": {
           "name": "sending_domains_domain_check",
@@ -28579,7 +28521,7 @@
       "checkConstraints": {
         "snapshot_copies_kind_check": {
           "name": "snapshot_copies_kind_check",
-          "value": "\"snapshot_copies\".\"kind\" in ('custom_field_definitions', 'custom_values', 'pipelines', 'pipeline_stages', 'forms', 'pages', 'workflows', 'funnels', 'funnel_steps')"
+          "value": "\"snapshot_copies\".\"kind\" in ('custom_field_definitions', 'custom_values', 'pipelines', 'pipeline_stages', 'products', 'calendars', 'forms', 'pages', 'workflows', 'funnels', 'funnel_steps')"
         }
       },
       "isRLSEnabled": false

@@ -37,6 +37,9 @@ const LABELS: Record<string, string> = {
   pages: "pages",
   workflows: "automations",
   funnels: "funnels",
+  calendars: "calendars",
+  products: "products",
+  brand_kits: "brand kit",
 };
 
 export function TemplatesManager({ agencyId, snapshots, accounts, categories, canManage }: { agencyId: string; snapshots: Snapshot[]; accounts: { id: string; name: string }[]; categories: { key: string; label: string }[]; canManage: boolean }) {
@@ -400,7 +403,10 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
                 onChange={(e) => setPicked((p) => (e.target.checked ? [...p, c.key] : p.filter((k) => k !== c.key)))}
               />
             ))}
-            <p className="text-xs text-muted">Anything a picked item depends on comes along (a funnel brings its pages, forms and automations).</p>
+            <p className="text-xs text-muted">
+              Anything a picked item depends on comes along (a funnel brings its pages, forms and automations), with the calendars and products they use and
+              the account&apos;s brand kit.
+            </p>
           </fieldset>
           <div className="flex justify-end">
             <Button type="submit" disabled={busy || !picked.length || !source}>

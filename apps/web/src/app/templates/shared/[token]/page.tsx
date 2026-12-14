@@ -15,6 +15,9 @@ const LABELS: Record<string, string> = {
   pages: "pages",
   workflows: "automations",
   funnels: "funnels",
+  calendars: "calendars",
+  products: "products",
+  brand_kits: "brand kit",
 };
 
 function Frame({ children }: { children: ReactNode }) {

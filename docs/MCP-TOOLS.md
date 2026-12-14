@@ -172,7 +172,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 
 | Tool | What it does |
 |---|---|
-| `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
+| `list_community_posts` | `community_id` (optionally `channel_id`, `sort`: new / active / top, `offset` for older pages): up to 100 posts with likes, comments, latest activity and poll results, `hasMore`, the scheduled team posts and the channels. |
 | `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (`email_community_post` does that). |
 
 | `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |
@@ -1002,8 +1002,8 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | Tool | What it does |
 |---|---|
 | `list_templates` | The agency's templates: what each holds, its version, accounts with copies, plans using it and its share link. |
-| `create_template` | Saves a client account's setup (custom fields, custom values, pipelines, forms, pages, automations, funnels) as a template. |
-| `load_template` | Loads a template into an existing account as drafts; nothing already there changes. |
+| `create_template` | Saves a client account's setup (custom fields, custom values, pipelines, forms, pages, automations, funnels) as a template, with the calendars and products those use and the account's brand kit. |
+| `load_template` | Loads a template into an existing account as drafts; nothing already there changes. Copies point at the account's own calendars and products (copied in, or its own same-named ones). |
 | `refresh_template` | Captures it again from its source account as the next version. |
 | `list_template_accounts` | Accounts with copies from it and the version each last got. |
 | `push_template` | Pushes the current version into up to 100 accounts: untouched copies updated, new items added as drafts, nothing deleted. |
