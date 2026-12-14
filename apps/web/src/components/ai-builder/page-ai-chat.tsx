@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button, cn, Textarea } from "@/components/ui";
-import { pageChatAction, restoreBuildVersionAction } from "@/app/s/[subAccountId]/build/actions";
+import { pageChatAction, pageChatHistoryAction, restoreBuildVersionAction } from "@/app/s/[subAccountId]/build/actions";
 import { streamBuildTurn } from "@/lib/ai-builder/stream";
 
 /** `undo`: the version to go back to (the one before that message's changes); `undone` once it was. */
@@ -28,6 +28,7 @@ export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pag
   const [busy, setBusy] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const loaded = useRef(false);
 
   // The slot is in the builder's AI panel, which comes and goes with the panel.
   useEffect(() => {
@@ -37,6 +38,18 @@ export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pag
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, []);
+
+  // The page's chat so far, once, when the panel first shows: the next message goes on with it.
+  useEffect(() => {
+    if (!slot || loaded.current) return;
+    loaded.current = true;
+    void pageChatHistoryAction(subAccountId, pageId).then((res) => {
+      if (!res.ok || !res.data.sessionId) return;
+      setSessionId((id) => id ?? res.data.sessionId);
+      const earlier: Line[] = res.data.lines.map((l, i) => ({ key: `h${i}`, role: l.role, text: l.text, undo: l.undo }));
+      setLines((now) => [...earlier, ...now]);
+    });
+  }, [slot, subAccountId, pageId]);
 
   // "Ask AI" on a block in the canvas.
   useEffect(() => {
@@ -53,7 +66,7 @@ export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pag
 
   const undo = async (line: Line) => {
     if (!sessionId || line.undo === undefined || busy) return;
-    if (!window.confirm("Put this page back to how it was before this change? The current draft stays in the page's history.")) return;
+    if (!window.confirm("Put this page back to how it was before this change? Changes made after it are undone too; the current draft stays in the page's history.")) return;
     setBusy(true);
     const res = await restoreBuildVersionAction(subAccountId, sessionId, line.undo);
     setBusy(false);
