@@ -66,7 +66,7 @@ export function CalendarGrid({
   viewerId: string;
   rows: AppointmentSearchRow[];
   params: CalendarViewParams;
-  calendars: { id: string; name: string }[];
+  calendars: { id: string; name: string; color?: string | null }[];
   users: { userId: string; name: string }[];
   truncated: boolean;
   /** Blocked-off time in the range shown (docs/CALENDARS.md "Blocking off time"). */
@@ -98,9 +98,10 @@ export function CalendarGrid({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedView]);
 
-  const calIndex = useMemo(() => new Map(calendars.map((c, i) => [c.id, i])), [calendars]);
+  // A calendar's own colour (Settings) wins; the others take the palette by position.
+  const calColor = useMemo(() => new Map(calendars.map((c, i) => [c.id, c.color || colorAt(i)])), [calendars]);
   const userIndex = useMemo(() => new Map(users.map((u, i) => [u.userId, i])), [users]);
-  const colorOf = (a: AppointmentSearchRow) => (color === "user" ? colorAt(a.assignedUserId ? (userIndex.get(a.assignedUserId) ?? users.length) : -1) : colorAt(calIndex.get(a.calendarId) ?? -1));
+  const colorOf = (a: AppointmentSearchRow) => (color === "user" ? colorAt(a.assignedUserId ? (userIndex.get(a.assignedUserId) ?? users.length) : -1) : (calColor.get(a.calendarId) ?? colorAt(-1)));
 
   const days = gridDays(view, date);
   const today = ymdInZone(new Date(), tz);
@@ -180,7 +181,7 @@ export function CalendarGrid({
   const label = (a: AppointmentSearchRow) => a.contactName ?? a.contactEmail ?? a.contactPhone ?? "No contact";
   const faded = (a: AppointmentSearchRow) => a.status === "cancelled" || a.status === "no_show";
   const selectedRow = rows.find((r) => r.id === selected) ?? null;
-  const legend = color === "user" ? [...users.map((u, i) => ({ id: u.userId, name: u.name, color: colorAt(i) })), { id: "none", name: "No one assigned", color: colorAt(-1) }] : calendars.map((c, i) => ({ id: c.id, name: c.name, color: colorAt(i) }));
+  const legend = color === "user" ? [...users.map((u, i) => ({ id: u.userId, name: u.name, color: colorAt(i) })), { id: "none", name: "No one assigned", color: colorAt(-1) }] : calendars.map((c) => ({ id: c.id, name: c.name, color: calColor.get(c.id)! }));
   const toggleCal = (id: string) => {
     const set = new Set(params.calendarIds);
     if (set.has(id)) set.delete(id);

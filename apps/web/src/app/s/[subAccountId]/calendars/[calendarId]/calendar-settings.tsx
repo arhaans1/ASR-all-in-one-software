@@ -1,6 +1,7 @@
 "use client";
 
 import { WEEKDAYS, weekdayOf, type DateHours, type WeeklyHours } from "@asr/core/availability";
+import { APPOINTMENT_COLORS } from "@asr/core/appointment-view";
 import type { BookingQuestion } from "@asr/db";
 import { ArrowDown, ArrowUp, Check, Copy, Loader2, Plus, Trash2, X } from "lucide-react";
 import { useId, useState, useTransition } from "react";
@@ -49,6 +50,8 @@ type Settings = {
   /** The person on the booking page: name and https photo. */
   hostName: string | null;
   hostPhotoUrl: string | null;
+  /** Its colour in the Calendar view, "#rrggbb" (null = the next one in the palette). */
+  color: string | null;
 };
 
 export function CalendarSettings({
@@ -365,6 +368,43 @@ export function CalendarSettings({
                   <p className="text-xs text-muted">Shown with the description beside the times, so visitors see who they&apos;ll meet. A square photo works best.</p>
                 </div>
               </div>
+              <fieldset>
+                <legend className="mb-1.5 text-sm font-medium text-ink">Colour in the Calendar view</legend>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={!s.color}
+                    onClick={() => set("color", null)}
+                    className={`h-8 rounded-full border px-3 text-xs ${!s.color ? "border-ink font-medium text-ink" : "border-line text-muted hover:text-ink"}`}
+                  >
+                    Automatic
+                  </button>
+                  {APPOINTMENT_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={`Colour ${c}`}
+                      aria-pressed={s.color === c}
+                      onClick={() => set("color", c)}
+                      className={`grid size-8 place-items-center rounded-full ring-offset-2 ring-offset-surface ${s.color === c ? "ring-2 ring-ink" : ""}`}
+                      style={{ background: c }}
+                    >
+                      {s.color === c ? <Check aria-hidden className="size-4 text-white" /> : null}
+                    </button>
+                  ))}
+                  <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line px-2 text-xs text-muted hover:text-ink">
+                    <input
+                      type="color"
+                      aria-label="Pick any colour"
+                      className="size-5 cursor-pointer rounded-full border-0 bg-transparent p-0"
+                      value={s.color ?? "#64748b"}
+                      onChange={(e) => set("color", e.target.value.toLowerCase())}
+                    />
+                    Other
+                  </label>
+                </div>
+                <p className="mt-1 text-xs text-muted">Its bookings show in this colour when the Calendar view is coloured by calendar. Automatic gives it the next colour in the list.</p>
+              </fieldset>
               <div>
                 <Label htmlFor="loc" hint="address, phone or video link">Location</Label>
                 <Input id="loc" value={s.location ?? ""} onChange={(e) => set("location", e.target.value || null)} placeholder="Google Meet link, clinic address…" />

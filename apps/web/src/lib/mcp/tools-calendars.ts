@@ -70,6 +70,7 @@ const settings = {
   look_busy_percent: z.number().int().min(0).max(50).optional().describe("Look busy: the share of each day's open times (0-50 %) the booking page hides, always the same ones; 0 = off. Display only (hidden times stay bookable); not for group calendars"),
   host_name: z.string().max(120).nullable().optional().describe("The person shown on the booking page (\"Your host\"); null removes it"),
   host_photo_url: z.string().max(1000).nullable().optional().describe("https link to the host's photo on the booking page (e.g. from upload_media); null removes it"),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe("The calendar's colour in the Calendar view, like \"#4f46e5\"; null = the next colour in the palette"),
   status: z.enum(["active", "paused"]).optional(),
   team: z
     .object({
@@ -156,6 +157,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       durationOptions: c.durationOptions ?? [],
       hostName: c.hostName,
       hostPhotoUrl: c.hostPhotoUrl,
+      color: c.color,
       kind: c.kind,
       distribution: c.distribution,
       visitorsPickHost: c.visitorPicksHost,
@@ -213,6 +215,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       durationOptions: s.duration_options === undefined ? undefined : s.duration_options?.length ? s.duration_options : null,
       hostName: s.host_name,
       hostPhotoUrl: s.host_photo_url,
+      color: s.color,
     });
     if (Object.keys(main).length) {
       // The app always saves the whole form: start from what's stored, then the changes.

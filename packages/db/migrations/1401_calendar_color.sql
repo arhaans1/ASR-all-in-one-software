@@ -1,0 +1,2 @@
+ALTER TABLE "calendars" ADD COLUMN "color" text;--> statement-breakpoint
+ALTER TABLE "calendars" ADD CONSTRAINT "calendars_color_check" CHECK ("calendars"."color" is null or "calendars"."color" ~ '^#[0-9a-f]{6}$');

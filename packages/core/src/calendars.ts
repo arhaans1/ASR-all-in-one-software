@@ -126,6 +126,10 @@ export const calendarInput = z.object({
   maxPerDay: z
     .preprocess((v) => (v === "" || v === 0 || v === "0" ? null : v), z.coerce.number().int().min(1, "At least 1 booking a day").max(100, "Up to 100 bookings a day").nullable())
     .optional(),
+  /** The calendar's colour in the Calendar view, "#rrggbb" (empty = the next one in the palette). Left out = unchanged. */
+  color: z
+    .preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() || null : v), z.string().regex(/^#[0-9a-f]{6}$/, "Pick a colour like #4f46e5").nullable())
+    .optional(),
   /** "Look busy": the share of each day's open times (0 to 50 %) the booking page hides. Left out = unchanged. */
   lookBusyPercent: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int("Use a whole number").min(0, "From 0 %").max(50, "Hide at most 50 % of the times")).optional(),
   /**
@@ -156,6 +160,7 @@ export async function listCalendars(tx: UserTx, subAccountId: string) {
       status: calendars.status,
       bookingQuestions: calendars.bookingQuestions,
       seatsPerSlot: calendars.seatsPerSlot,
+      color: calendars.color,
       upcoming: sql<number>`(select count(*)::int from ${appointments} a where a.calendar_id = calendars.id and a.status = 'booked' and a.starts_at > now())`,
     })
     .from(calendars)

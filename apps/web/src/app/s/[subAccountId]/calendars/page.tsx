@@ -84,7 +84,7 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
   const { cals, tab } = data;
   const booking = bookingLoad && cals.length > 0 ? await bookingLoad() : null;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  const calendarOptions = cals.map((c) => ({ id: c.id, name: c.name }));
+  const calendarOptions = cals.map((c) => ({ id: c.id, name: c.name, color: c.color }));
   const manager = canManage(ctx.level);
   const create = manager ? (
     <FormDialog trigger="New calendar" title="New calendar" description="Starts with Mon–Fri 10:00–18:00 and Sat 10:00–14:00, 30-minute slots. Change anything after." action={createCalendarAction.bind(null, subAccountId)} submitLabel="Create calendar">

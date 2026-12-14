@@ -9,7 +9,7 @@ The Calendars page has three tabs: **Calendar view** (the default once a calenda
 **Calendars** (each calendar's booking page, settings and appointments).
 
 - **Calendar view.** Month, week or day grid of the appointments on every calendar in the client account, with Today
-  and previous / next. Each calendar has its own colour; "Colour by user" colours by the assigned person instead
+  and previous / next. Each calendar has its own colour (see "Calendar colours"); "Colour by user" colours by the assigned person instead
   (grey for nobody). Click calendar chips to show only those calendars; the person menu shows one person's (or
   unassigned) bookings. A month day shows three bookings and "+N more", which opens that day. Overlapping bookings sit
   side by side; cancelled ones are struck through, no-shows faded. Up to 2,000 appointments per view. The week and
@@ -128,6 +128,20 @@ A calendar can cap how many bookings visitors make on one day, for example "at m
   host moving the event in their own Google or Outlook calendar can go over it. MCP `book_appointment` books as a
   visitor would, so it follows the limit.
 - **Changing it.** Lowering the limit doesn't touch bookings already made; days over the new limit just take no more.
+
+## Calendar colours
+
+Each calendar's bookings have a colour in the Calendar view (GoHighLevel's "event colour"): calendar → Settings →
+**Details** → **Colour in the Calendar view**. Pick one of 12 colours or any other, or **Automatic** (the default).
+
+- An automatic calendar takes the next colour in the list by its place in the account's calendars (A to Z), so it can
+  change when calendars are added or renamed; picking one keeps it fixed. Two calendars can share a colour.
+- The colour is used for the bookings, the calendar chips and the legend when the view is coloured by calendar;
+  "Colour by user" ignores it. The booking page doesn't use it (that has the booking page brand).
+- MCP: `create_calendar` / `update_calendar` `color` (`"#rrggbb"`; `null` = automatic); `get_calendar` returns it.
+
+**Database:** `calendars.color` (null or `#rrggbb` in lower case, `calendars_color_check`). Tests:
+`packages/core/test/calendar-color.test.ts`.
 
 ## Look busy
 
