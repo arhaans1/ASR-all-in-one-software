@@ -11,12 +11,15 @@ import {
   insertNode,
   locateNode,
   moveNode,
+  nodeLook,
+  pasteNodeLook,
   removeNode,
   renameNode,
   setNodeHidden,
   updateNodeProps,
   walkTree,
   type NodeInput,
+  type NodeLook,
 } from "@asr/core/page-tree/ops";
 import { richTextToPlain } from "@asr/core/page-tree/rich-text";
 import type { PageNode } from "@asr/core/page-tree/types";
@@ -318,6 +321,41 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       const sub = await writable(sub_account_id);
       const { root, result, editorUrl } = await change(sub, page_id, (r) => duplicateNode(r, node_id));
       return { ok: true, nodeId: result.id, outline: treeOutline(root), editorUrl };
+    },
+  );
+
+  tool(
+    "copy_node_style",
+    "Copy one part's look onto other parts, like the builder's Copy style / Paste style (Ctrl+Alt+C / V): each target's style and its tablet and mobile style changes become the source's (none where the source has none); their words, links and other settings stay. from_page_id: take the look from a part on another page of this account (default: the same page). Style keys a target can't use are left out. Changes the draft; publish the page to make it live.",
+    {
+      ...subArg,
+      page_id: z.uuid().describe("The page whose parts take the look"),
+      from_node_id: z.string().min(1).max(64).describe("The part whose look is copied"),
+      to_node_ids: z.array(z.string().min(1).max(64)).min(1).max(50).describe("The parts that take it"),
+      from_page_id: z.uuid().optional().describe("The page of from_node_id, when it isn't page_id"),
+    },
+    async ({ sub_account_id, page_id, from_node_id, to_node_ids, from_page_id }) => {
+      const sub = await writable(sub_account_id);
+      let look: NodeLook | null = null;
+      if (from_page_id && from_page_id !== page_id) {
+        const source = await ctx.as((tx) => getPageTree(tx, sub, from_page_id));
+        if (!source) throw new UserFacingError("No page with that from_page_id.");
+        const n = findNode(source.content.root, from_node_id);
+        if (!n) throw new UserFacingError(`There's no node "${from_node_id}" on page ${from_page_id}.`);
+        look = nodeLook(n);
+      }
+      const targets = [...new Set(to_node_ids)];
+      const { root, editorUrl } = await change(sub, page_id, (r) => {
+        if (!look) {
+          const n = findNode(r, from_node_id);
+          if (!n) throw new UserFacingError(`There's no node "${from_node_id}" on the page.`);
+          look = nodeLook(n);
+        }
+        let next = r;
+        for (const id of targets) next = pasteNodeLook(next, id, look);
+        return next;
+      });
+      return { ok: true, look, nodes: targets.map((id) => findNode(root, id)), editorUrl };
     },
   );
 
