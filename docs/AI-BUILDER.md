@@ -56,7 +56,11 @@ chat on the left, a live preview of every step or page on the right, version his
   blocks build gets the page tree tools (`list_element_types`, `get_page_tree`, `insert_node`, `update_node`,
   `move_node`, `duplicate_node`, `remove_node`; docs/MCP-TOOLS.md "Page builder") and the prompt's tree mode, so its pages
   open in the drag-and-drop editor. A blocks build about pages that already are trees (`buildUsesPageTree`) gets them on any account,
-  so an existing drag-and-drop page is edited as one. Other accounts' blocks builds use typed sections (`create_page`, `update_section`).
+  so an existing drag-and-drop page is edited as one. Such builds don't get `update_page` / `update_section` (they rewrite a
+  whole page or section): edits go through the node tools. Pages the build makes with sections (`create_page` with ready
+  sections, a funnel template's steps) are stored as a tree right after the tool ran, each section a block with the same
+  props (`upgradeBuildPagesToTree`, `packages/core/src/ai-builder/tree-pages.ts`), so Select and `update_node` work on
+  them from the first version. Other accounts' blocks builds use typed sections (`create_page`, `update_section`).
 - **Publishing**: `publish_funnel`, `publish_website` and `publish_page` take `person_confirmed: true` and are refused unless the request is a
   new message from the person and the assistant's previous message asked about going live. The prompt tells the model to
   say exactly what will go live and ask first.
@@ -143,6 +147,7 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
 
 ## Tests
 
+- `packages/core/test/ai-build-tree-pages.test.ts`: pages a blocks build made with sections stored as a tree.
 - `packages/core/test/ai-build-later-records.test.ts`: the records made after a version, what they're used for, and
   deleting them (in-use ones only after confirming).
 - `packages/core/test/ai-builder.test.ts`, `ai-build-turn.test.ts`: sessions, versions, restore and the agent loop with a
