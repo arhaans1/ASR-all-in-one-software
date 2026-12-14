@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Download, Plus, Share, SquarePlus } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { promptInstall, registerServiceWorker, useInstallApp } from "../install-prompt";
 import { Button } from "../ui";
 import { Dialog } from "../ui/overlay";
 import { DropdownItem } from "../ui/overlay";
@@ -13,42 +13,12 @@ import { DropdownItem } from "../ui/overlay";
  *  - other browsers: a dialog pointing at the browser's own menu;
  *  - already running as the installed app (standalone): "App installed", nothing to do.
  * The service worker (public/sw.js) is registered here too: it only adds an offline screen and caches build files.
+ * The browser's install state is shared with the member portal's own "Install app" (components/install-prompt.ts).
  */
 
-type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
-type State = { prompt: InstallPrompt | null; installed: boolean; standalone: boolean; ios: boolean };
-
-const SERVER: State = { prompt: null, installed: false, standalone: false, ios: false };
-let state: State = SERVER;
-const listeners = new Set<() => void>();
-const set = (next: Partial<State>) => {
-  state = { ...state, ...next };
-  for (const l of listeners) l();
-};
-
-function isStandalone() {
-  return window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-}
-function isIos() {
-  const ua = navigator.userAgent;
-  // iPadOS 13+ reports itself as a Mac; touch points tell them apart.
-  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-}
-
-// Set up once, as early as the module loads: the browser fires beforeinstallprompt soon after the page loads.
+// The team app's service worker (public/sw.js), for the whole app; the member portal registers its own (portal-sw.js).
+registerServiceWorker("/sw.js", "/");
 if (typeof window !== "undefined") {
-  state = { prompt: null, installed: false, standalone: isStandalone(), ios: isIos() };
-  window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault(); // keep it for our menu item instead of the browser's mini bar
-    set({ prompt: e as InstallPrompt });
-  });
-  window.addEventListener("appinstalled", () => set({ prompt: null, installed: true }));
-  window.matchMedia("(display-mode: standalone)").addEventListener?.("change", () => set({ standalone: isStandalone() }));
-  if ("serviceWorker" in navigator && window.isSecureContext) {
-    const register = () => navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
-    if (document.readyState === "complete") register();
-    else window.addEventListener("load", register, { once: true });
-  }
   // The app icon's badge counts waiting push notifications (public/sw.js); opening the app clears it.
   const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
   if (nav.clearAppBadge) {
@@ -56,17 +26,6 @@ if (typeof window !== "undefined") {
     clear();
     document.addEventListener("visibilitychange", clear);
   }
-}
-
-export function useInstallApp() {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => state,
-    () => SERVER,
-  );
 }
 
 /**
@@ -85,12 +44,7 @@ export function InstallAppMenuItem({ onHelp }: { onHelp: () => void }) {
   return (
     <DropdownItem
       onSelect={async () => {
-        if (!s.prompt) return onHelp();
-        const p = s.prompt;
-        set({ prompt: null }); // a prompt can be shown once
-        await p.prompt();
-        const choice = await p.userChoice.catch(() => null);
-        if (choice?.outcome === "accepted") set({ installed: true });
+        if (!(await promptInstall(s))) onHelp();
       }}
     >
       <Download /> Install app

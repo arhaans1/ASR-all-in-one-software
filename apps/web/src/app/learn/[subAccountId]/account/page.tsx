@@ -10,6 +10,7 @@ import { ChangePlan } from "./change-plan";
 import { saveProfileAction } from "../actions";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
+import { InstallAppCard } from "../_ui/install-app";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My account", robots: { index: false } };
@@ -87,6 +88,8 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
             <SubmitButton size="sm">Save</SubmitButton>
           </ActionForm>
         ) : null}
+
+        <InstallAppCard base={base} name={home.business_name} color={color} />
 
         <h2 className="mt-8 font-semibold">Subscriptions and payment plans</h2>
         {subs.length === 0 ? (
