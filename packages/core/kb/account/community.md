@@ -140,6 +140,8 @@ Members sign in to your portal at `/learn/<account>` (the **Where members sign i
 - **Leaderboard**: their level and the top 20 for the last 7 days, 30 days or all time.
 - **Profile / My account**: bio, link and email settings, subscriptions and documents.
 
+Members can install the portal as an app on their phone or computer: **Install app** at the top of the portal (or in **My account**) uses your business's name and app icon (**Branding**) and opens straight on your community and courses, on your portal domain too. On iPhone and iPad it shows the Share → **Add to Home Screen** steps.
+
 The magnifying glass at the top of every portal page searches everything at once: posts, comments, members, courses and lessons. Members only find what they could open anyway: posts and comments in their own communities and groups, members by the name the portal shows, your published courses (with "Not in your courses yet" for ones they don't have) and the lessons of their own courses.
 
 Members click **Write something…** to open the post box, then post (with one image up to 5 MB), comment, like and mention others with `@Name`. Team posts show the account's colour and a **Team** mark. Other members see their first name and last initial, level and what they write, never their email.

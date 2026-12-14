@@ -391,6 +391,8 @@ installed app (standalone), the item reads "App installed". The manifest is `app
 caches build files (`/_next/static/`) and shows `public/offline.html` when an app screen can't load. It never caches
 pages or account data, so a signed-out or switched person never sees someone else's screens. Standalone layout: safe
 areas for the notch / home bar (`data-safe-area` in globals.css) and no pull-to-refresh bounce. Free: no app stores.
+The member portal installs separately, as the client's own app with its own manifest and service worker scoped to the
+portal (docs/COURSES.md "Install the portal as an app"); both share the browser's install state (`components/install-prompt.ts`).
 
 #### Installed app branding
 The installed app (name under the icon, icon, splash screen, favicon and theme colour) carries the brand of the screens
