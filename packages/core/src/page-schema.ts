@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isFontName } from "./fonts";
 import { cleanPopupImage } from "./popup-header";
-import { pagePopupsSchema, type PagePopupEntry } from "./page-popups";
+import { MAX_PAGE_POPUPS, pagePopupSchema, pagePopupsSchema, type PagePopupEntry } from "./page-popups";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 import { customCssProblem } from "./page-tree/custom-css";
@@ -653,9 +653,13 @@ export function readPageContent(value: unknown): { content: PageContent; issues:
   }
   if (dropped) issues.push(`${dropped} section${dropped === 1 ? "" : "s"} couldn't be read and ${dropped === 1 ? "was" : "were"} left out.`);
   const content: Record<string, unknown> = { theme: theme ?? { ...FALLBACK_THEME }, seo: seo ?? { title: "", description: "" }, sections };
+  if (raw.popups !== undefined) {
+    const { popups, dropped: lost } = readPagePopups(raw.popups);
+    if (popups.length) content.popups = popups;
+    if (lost) issues.push(`${lost} pop-up${lost === 1 ? "" : "s"} couldn't be read and ${lost === 1 ? "was" : "were"} left out.`);
+  }
   for (const [key, schema, label] of [
     ["popup", popupSchema.nullable(), "pop-up"],
-    ["popups", pagePopupsSchema, "pop-ups"],
     ["html", pageHtmlSchema, "HTML"],
     ["headCode", trackingCodeSchema, "head code"],
     ["bodyCode", trackingCodeSchema, "body code"],
@@ -671,6 +675,29 @@ export function readPageContent(value: unknown): { content: PageContent; issues:
   if (!result.success) return { content: { theme: { ...FALLBACK_THEME }, seo: { title: "", description: "" }, sections: [] } as PageContent, issues: ["The page's content couldn't be read, so it opens blank."] };
   if (!issues.length) issues.push("Part of the page couldn't be read and was left out.");
   return { content: result.data as PageContent, issues };
+}
+
+/**
+ * A stored page's pop-ups read one by one (W4's `pagePopupsSchema`, page-popups.ts), for pages that don't pass as a
+ * whole: each one that reads is kept (older ones get today's defaults for trigger, frequency, size and position); one
+ * that doesn't, repeats an id, shows more than one thing or nothing, or is past the limit is left out and counted.
+ */
+export function readPagePopups(raw: unknown): { popups: PagePopupEntry[]; dropped: number } {
+  const whole = pagePopupsSchema.safeParse(raw);
+  if (whole.success) return { popups: whole.data, dropped: 0 };
+  const popups: PagePopupEntry[] = [];
+  let dropped = 0;
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const r = pagePopupSchema.safeParse(item);
+    const p = r.success ? r.data : null;
+    const shows = p ? [p.formId, p.calendarId, p.productId].filter(Boolean).length : 0;
+    if (!p || popups.length >= MAX_PAGE_POPUPS || popups.some((x) => x.id === p.id) || shows > 1 || (shows === 0 && !p.message?.heading && !p.message?.body)) {
+      dropped++;
+      continue;
+    }
+    popups.push(p);
+  }
+  return { popups, dropped };
 }
 
 /** A blank section of a type, for "add section" without AI. */
@@ -931,9 +958,17 @@ export function parseTreeContent(value: Record<string, unknown>, mode: TreeMode)
     issues.push(`A page can have at most ${MAX_TREE_BLOCKS} blocks.`);
   }
   const content: PageContent = { version: 2, theme: theme ?? { ...FALLBACK_THEME }, seo: seo ?? { title: "", description: "" }, root, sections };
+  // Pop-ups (W4's page-popups.ts): checked as a list when saving; when reading, each one that reads is kept.
+  if (value.popups !== undefined) {
+    if (mode === "strict") (content as Record<string, unknown>).popups = pagePopupsSchema.parse(value.popups);
+    else {
+      const { popups, dropped: lost } = readPagePopups(value.popups);
+      if (popups.length) content.popups = popups;
+      if (lost) issues.push(`${lost} pop-up${lost === 1 ? "" : "s"} couldn't be read and ${lost === 1 ? "was" : "were"} left out.`);
+    }
+  }
   for (const [key, schema, label] of [
     ["popup", popupSchema.nullable(), "pop-up"],
-    ["popups", pagePopupsSchema, "pop-ups"],
     ["headCode", trackingCodeSchema, "head code"],
     ["bodyCode", trackingCodeSchema, "body code"],
     ["customCss", customCssSchema, "custom CSS"],
