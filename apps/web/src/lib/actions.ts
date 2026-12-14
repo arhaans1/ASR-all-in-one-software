@@ -28,7 +28,13 @@ export async function runAction(fn: () => Promise<void | Partial<NonNullable<Act
   });
 }
 
-export function formText(form: FormData, key: string): string {
+/**
+ * One text field of a submitted form ("" when missing). A server action is a public endpoint: a request built by hand
+ * (not from our forms) can send no form at all or something else in its place, so that reads as empty fields here and
+ * the action answers with its usual "Enter a valid email" rather than failing with a 500.
+ */
+export function formText(form: FormData | undefined, key: string): string {
+  if (!(form instanceof FormData)) return "";
   const value = form.get(key);
   return typeof value === "string" ? value : "";
 }
