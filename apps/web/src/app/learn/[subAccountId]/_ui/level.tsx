@@ -11,7 +11,7 @@ export function Avatar({ name, level, color, size = "md", team = false }: { name
     <span className={`relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${box}`} style={{ backgroundColor: team ? color : personColor(name) }}>
       {initials(name)}
       {level === undefined ? null : (
-        <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full bg-white text-[11px] font-bold text-black ring-1 ring-black/10" aria-label={`Level ${level}`}>
+        <span className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full bg-[var(--portal-canvas,#fff)] text-[11px] font-bold text-[var(--portal-ink,#000)] ring-1 ring-black/10" aria-label={`Level ${level}`}>
           {level}
         </span>
       )}

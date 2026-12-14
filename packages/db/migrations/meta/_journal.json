@@ -4530,6 +4530,20 @@
       "when": 1797252628536,
       "tag": "1157_portal_people",
       "breakpoints": true
+    },
+    {
+      "idx": 649,
+      "version": "7",
+      "when": 1797259666102,
+      "tag": "1158_member_directory",
+      "breakpoints": true
+    },
+    {
+      "idx": 650,
+      "version": "7",
+      "when": 1797259685254,
+      "tag": "1159_member_directory_fns",
+      "breakpoints": true
     }
   ]
 }

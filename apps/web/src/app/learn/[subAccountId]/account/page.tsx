@@ -70,6 +70,10 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
               <textarea name="bio" rows={3} maxLength={500} defaultValue={profile.bio ?? ""} placeholder={`A line or two other ${portalWords(home.branding).members} will see`} className="mt-1.5 w-full rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-base font-normal outline-none focus:border-black/30" />
             </label>
             <label className="block text-sm font-medium">
+              Location
+              <input name="location" type="text" maxLength={80} autoComplete="address-level2" defaultValue={profile.location ?? ""} placeholder="City, country" className="mt-1.5 w-full rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-base font-normal outline-none focus:border-black/30" />
+            </label>
+            <label className="block text-sm font-medium">
               Website or social link
               <input name="link" type="text" inputMode="url" maxLength={300} defaultValue={profile.link ?? ""} placeholder="instagram.com/yourname" className="mt-1.5 w-full rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-base font-normal outline-none focus:border-black/30" />
             </label>

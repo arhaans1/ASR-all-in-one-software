@@ -605,7 +605,7 @@ export type Leaderboard = {
   levels: { level: number; members: number }[];
 };
 export type MemberCard = { contact_id: string; name: string; points: number; level: number; bio: string | null; link: string | null; joined_at: string | null; me: boolean; /** The team's own portal access (contacts.team_user_id or source 'team'): the "Team" badge. */ team?: boolean };
-export type StudentProfile = { name: string; bio: string | null; link: string | null; notify_replies: boolean; notify_announcements: boolean; notify_unlocks?: boolean; points: number; level: number };
+export type StudentProfile = { name: string; bio: string | null; link: string | null; location?: string | null; notify_replies: boolean; notify_announcements: boolean; notify_unlocks?: boolean; points: number; level: number };
 
 export const leaderboardPeriod = (v: unknown): LeaderboardPeriod => (v === "7d" || v === "30d" ? v : v === "all" ? "all" : "30d");
 
@@ -615,6 +615,75 @@ export async function studentLeaderboard(tx: UserTx, sub: string, contactId: str
 
 export async function studentMembers(tx: UserTx, sub: string, contactId: string, q: string | null) {
   return one<{ total: number; members: MemberCard[] }>(tx, sql`app.student_members(${sub}, ${contactId}, ${(q ?? "").slice(0, 60)}, 60)`);
+}
+
+/** The Members tab's chips, sort and one person's card (docs/COMMUNITY.md "Members tab", app.member_directory). */
+export type DirectoryFilter = "all" | "team" | "online";
+export type DirectorySort = "recent" | "newest" | "name";
+export type MemberRole = "owner" | "admin" | "moderator" | "team";
+export type DirectoryMember = {
+  contact_id: string;
+  name: string;
+  handle: string;
+  role: MemberRole | null;
+  team: boolean;
+  points: number;
+  level: number;
+  bio: string | null;
+  link: string | null;
+  location: string | null;
+  joined_at: string | null;
+  last_active: string | null;
+  online: boolean;
+  me: boolean;
+};
+export type MemberDirectory = {
+  filter: DirectoryFilter;
+  sort: DirectorySort;
+  offset: number;
+  limit: number;
+  counts: { members: number; team: number; online: number };
+  total: number;
+  members: DirectoryMember[];
+  /** The main community, for the page's About card. */
+  community: { id: string; name: string; description: string | null; cover_image_url: string | null } | null;
+};
+export const MEMBER_PAGE_SIZE = 30;
+export const directoryFilter = (v: unknown): DirectoryFilter => (v === "team" || v === "online" ? v : "all");
+export const directorySort = (v: unknown): DirectorySort => (v === "newest" || v === "name" ? v : "recent");
+type DirectoryQuery = { q?: string | null; filter?: DirectoryFilter; sort?: DirectorySort; limit?: number; offset?: number };
+const dirArgs = (o: DirectoryQuery) => ({
+  q: (o.q ?? "").trim().slice(0, 60),
+  filter: directoryFilter(o.filter),
+  sort: directorySort(o.sort),
+  limit: Math.min(Math.max(Math.floor(o.limit ?? MEMBER_PAGE_SIZE), 1), 100),
+  offset: Math.min(Math.max(Math.floor(o.offset ?? 0), 0), 100_000),
+});
+
+/** The portal's Members tab for a signed-in member (run withService after the signed session); null without access. */
+export async function studentMemberDirectory(tx: UserTx, sub: string, contactId: string, o: DirectoryQuery = {}) {
+  const a = dirArgs(o);
+  return one<MemberDirectory>(tx, sql`app.student_member_directory(${sub}, ${contactId}, ${a.q}, ${a.filter}, ${a.sort}, ${a.limit}::int, ${a.offset}::int)`);
+}
+
+/** One person's profile page in the portal; null when they aren't on the Members tab. */
+export async function studentMember(tx: UserTx, sub: string, contactId: string, memberId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(memberId)) return null;
+  return one<DirectoryMember>(tx, sql`app.student_member(${sub}, ${contactId}, ${memberId}::uuid)`);
+}
+
+/** The same directory for the team (MCP list_portal_members): people with Courses or Community in the account. */
+export async function teamMemberDirectory(tx: UserTx, sub: string, o: DirectoryQuery = {}) {
+  const a = dirArgs(o);
+  return one<MemberDirectory>(tx, sql`app.team_member_directory(${sub}, ${a.q}, ${a.filter}, ${a.sort}, ${a.limit}::int, ${a.offset}::int)`);
+}
+
+/** Saves the member's location on My profile (one line, up to 80 characters; empty clears it). */
+export async function saveStudentLocation(tx: UserTx, sub: string, contactId: string, location: string) {
+  const v = location.replace(/\s+/g, " ").trim();
+  if (v.length > 80) throw new UserFacingError("Keep your location under 80 characters");
+  const ok = await one<boolean>(tx, sql`app.student_save_location(${sub}, ${contactId}, ${v})`);
+  if (!ok) throw new UserFacingError("You don't have access to this community any more.");
 }
 
 export async function studentProfile(tx: UserTx, sub: string, contactId: string) {

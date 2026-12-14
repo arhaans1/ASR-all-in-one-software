@@ -10,6 +10,7 @@ import { portalTx, portalViewer } from "@/lib/learn";
 import { teamPortalLogin } from "@/lib/team-portal";
 import { Feed } from "./_ui/feed";
 import { CommunityBanner } from "./_ui/community-banner";
+import { CommunityAboutCard } from "./_ui/community-about-card";
 import { brandFor, portalFor } from "./_ui/load";
 import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_ui/shell";
 import { WelcomeCard } from "./_ui/welcome";
@@ -192,34 +193,16 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
         <aside className="space-y-4">
           {portal.home.onboarding?.checklist ? <OnboardingChecklist sub={subAccountId} items={portal.home.onboarding.checklist} base={base} home={portalHome(base)} color={color} /> : null}
           {feed ? (
-            <section className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" aria-label="About this community">
-              {/* The community's cover image (Settings → Details → Cover image) at 16:9, like Skool's About card; the brand gradient without one. */}
-              {feed.community.cover_image_url?.startsWith("https://") ? (
-                <img src={feed.community.cover_image_url} alt={`${feed.community.name} cover image`} data-testid="about-cover" decoding="async" className="aspect-video w-full bg-black/[0.04] object-cover" />
-              ) : (
-                <div data-testid="about-cover-fallback" className="h-20" style={{ background: `linear-gradient(135deg, ${color}, ${color}99)` }} />
-              )}
-              <div className="p-4">
-                <h1 className="text-lg leading-snug font-bold">{feed.community.name}</h1>
-                {feed.community.description ? <p className="mt-1 text-sm whitespace-pre-wrap text-black/60">{feed.community.description}</p> : null}
-                <dl className="mt-4 grid grid-cols-3 divide-x divide-black/5 rounded-xl bg-black/[0.03] py-2.5 text-center">
-                  {[
-                    [general?.members ?? 0, general?.members === 1 ? portalWords(portal.home.branding).Member : portalWords(portal.home.branding).Members],
-                    [space.courses.length, space.courses.length === 1 ? "Course" : "Courses"],
-                    [space.groups.length, space.groups.length === 1 ? "Group" : "Groups"],
-                  ].map(([n, label]) => (
-                    <div key={label as string}>
-                      <dt className="sr-only">{label}</dt>
-                      <dd className="text-base font-bold">{n}</dd>
-                      <dd className="text-[11px] text-black/50">{label}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <Link href={`${base}/members`} className="mt-3 flex h-11 items-center justify-center rounded-xl text-sm font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]">
-                  See members
-                </Link>
-              </div>
-            </section>
+            <CommunityAboutCard
+              community={feed.community}
+              color={color}
+              stats={[
+                { n: general?.members ?? 0, label: general?.members === 1 ? portalWords(portal.home.branding).Member : portalWords(portal.home.branding).Members },
+                { n: space.courses.length, label: space.courses.length === 1 ? "Course" : "Courses" },
+                { n: space.groups.length, label: space.groups.length === 1 ? "Group" : "Groups" },
+              ]}
+              action={{ href: `${base}/members`, label: "See members" }}
+            />
           ) : null}
           {myCourses.length ? (
             <section className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">

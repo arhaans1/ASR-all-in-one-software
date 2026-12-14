@@ -417,6 +417,10 @@ export const memberProfiles = pgTable(
     checklistClosedAt: timestamp("checklist_closed_at", { withTimezone: true }),
     /** First opened a live call's link from the portal's Calendar (the checklist's "Join a live call"). */
     firstLiveCallAt: timestamp("first_live_call_at", { withTimezone: true }),
+    /** Where they are, shown on their member card (docs/COMMUNITY.md "Members tab"), e.g. "Chennai, India". */
+    location: text("location"),
+    /** Last portal page load, team included (at most once a minute): "Online now" / "Active 2h ago" on the Members tab. */
+    lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -425,6 +429,7 @@ export const memberProfiles = pgTable(
     unique("member_profiles_contact_key").on(t.contactId),
     check("member_profiles_bio_check", sql`length(${t.bio}) <= 500`),
     check("member_profiles_link_check", sql`${t.link} ~ '^https?://' and length(${t.link}) <= 300`),
+    check("member_profiles_location_check", sql`length(${t.location}) <= 80`),
   ],
 );
 

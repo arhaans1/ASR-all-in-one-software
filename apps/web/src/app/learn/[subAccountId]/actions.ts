@@ -39,6 +39,7 @@ import {
   portalJoin,
   processPlanChange,
   processSubscriptionCancel,
+  saveStudentLocation,
   saveStudentProfile,
   sendChatNotice,
   sendReplyNotice,
@@ -490,6 +491,7 @@ export async function saveProfileAction(subAccountId: string, _: ActionState, fo
         notifyAnnouncements: form.get("notifyAnnouncements") === "on",
       });
       await studentSaveNotifyUnlocks(tx, subAccountId, contactId, form.get("notifyUnlocks") === "on");
+      await saveStudentLocation(tx, subAccountId, contactId, String(form.get("location") ?? ""));
     });
     revalidatePath(`/learn/${subAccountId}`, "layout");
     return { message: "Saved." };

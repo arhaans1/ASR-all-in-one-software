@@ -597,7 +597,9 @@ The same saves also record what each member really watched (Courses & Community 
 Every page load of a signed-in member adds to `portal_visits`: one row per contact and day on the account's clock
 (`sub_accounts.timezone`), with `first_at`, `last_at` and `page_views` (`app.student_portal_visit`, from `portalFor` in
 the portal through `recordPortalVisit`, in its own savepoint so it never blocks a page; not in a preview, and not for
-the team's own portal identity). That gives last active, active days and visits. `course_enrollments.last_seen_at` is
+the team's own portal identity). That gives last active, active days and visits. The same call stamps
+`member_profiles.last_active_at` (at most once a minute) for everyone, the team included: the Members tab's "Online
+now" / "Active 2h ago" (docs/COMMUNITY.md "Members tab"). `course_enrollments.last_seen_at` is
 still set when a member opens a course. The team reads visits with Courses or Community (RLS).
 
 ## Analytics
