@@ -633,7 +633,7 @@ export function Builder({ subAccountId, initial, keys, agencyAi, firstPrompt }: 
                     setSelecting((s) => !s);
                     setMobilePane("preview");
                   }}
-                  className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs", selecting ? "bg-brand text-on-brand" : "text-muted hover:bg-surface-muted")}
+                  className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs", selecting ? "bg-action text-on-action" : "text-muted hover:bg-surface-muted")}
                   aria-pressed={selecting}
                 >
                   <MousePointerClick className="size-3.5" /> Select

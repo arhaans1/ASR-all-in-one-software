@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Download, ExternalLink, Search } from "lucide-react
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Button, ButtonLink, cn, Input, Select, table } from "@/components/ui";
+import { Button, ButtonLink, buttonClass, cn, Input, Select, table } from "@/components/ui";
 import { AppointmentSheet, StatusBadge } from "./appointment-sheet";
 
 /** The list's filters as address parameters (page left out). */
@@ -127,7 +127,7 @@ export function AppointmentTable({
         <Button type="submit" variant="secondary">
           Apply
         </Button>
-        <a href={withParams(`${base}/export`, query)} className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3.5 text-sm font-medium text-ink shadow-xs hover:bg-surface-muted">
+        <a href={withParams(`${base}/export`, query)} className={buttonClass("secondary", "md", "ml-auto gap-1.5")}>
           <Download className="size-4" /> Export CSV
         </a>
       </form>

@@ -537,7 +537,7 @@ const summary = (i: Interaction) =>
 
 function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className={cn("rounded-full px-2.5 py-0.5", on ? "bg-brand text-on-brand" : "text-muted hover:bg-surface-muted hover:text-ink")}>
+    <button type="button" onClick={onClick} className={cn("rounded-full px-2.5 py-0.5", on ? "bg-action text-on-action" : "text-muted hover:bg-surface-muted hover:text-ink")}>
       {children}
     </button>
   );

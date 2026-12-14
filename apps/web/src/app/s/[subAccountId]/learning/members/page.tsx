@@ -2,7 +2,7 @@ import { canRemoveMembers, listBlockedMembers, listCommunities, listCourses, lis
 import { Download, Users } from "lucide-react";
 import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { FormDialog } from "@/components/form-dialog";
-import { Button, EmptyState, Input, Label, Select, Textarea } from "@/components/ui";
+import { Button, buttonClass, EmptyState, Input, Label, Select, Textarea } from "@/components/ui";
 import { asUser, startLoading } from "@/lib/session";
 import { requireLearning } from "../access";
 import { addPeopleAction } from "./actions";
@@ -146,7 +146,7 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
           {list.total ? (
             <a
               href={`${base}/export?${exportQuery}`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-xs hover:bg-surface-muted"
+              className={buttonClass("secondary", "md", "gap-1.5 px-3")}
               data-testid="members-export"
             >
               <Download className="size-4" aria-hidden /> Export CSV

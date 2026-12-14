@@ -2,7 +2,7 @@ import { COMPLETION_BANDS, courseAnalytics, courseWatchReport, learningOverviewS
 import { Download } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, Heatmap, RankedBars, StatTile } from "@/components/charts";
-import { Card, CardBody, CardHeader, table } from "@/components/ui";
+import { buttonClass, Card, CardBody, CardHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser } from "@/lib/session";
 import { requireLearning } from "../access";
@@ -148,7 +148,7 @@ async function Courses({ subAccountId, base, courseId, lessonId }: { subAccountI
         <h2 className="text-base font-semibold text-ink">{selected.title}</h2>
         <a
           href={`${base}/export?course=${selected.id}`}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-xs hover:bg-surface-muted"
+          className={buttonClass("secondary", "md", "gap-1.5 px-3")}
           data-testid="lesson-progress-export"
         >
           <Download className="size-4" aria-hidden /> Export lesson progress

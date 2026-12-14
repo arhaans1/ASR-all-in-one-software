@@ -235,7 +235,7 @@ export function IntakeForm({
                   {x.complete ? (
                     <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-label="Complete" />
                   ) : (
-                    <span className={cn("flex size-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold", x.key === step.key ? "bg-brand text-on-brand" : "bg-line text-muted")}>{n + 1}</span>
+                    <span className={cn("flex size-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold", x.key === step.key ? "bg-action text-on-action" : "bg-line text-muted")}>{n + 1}</span>
                   )}
                   <span className={cn("min-w-0 truncate", x.key === step.key ? "font-medium text-brand" : "text-ink")}>{x.short}</span>
                   {errors[x.key] ? <span className="size-2 shrink-0 rounded-full bg-danger" aria-label="Not saved" /> : null}

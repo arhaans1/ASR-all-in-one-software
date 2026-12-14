@@ -232,7 +232,7 @@ export function StepsWorkspace({
                         <GripVertical className="size-3.5" />
                       </span>
                     ) : null}
-                    <span className={cn("relative z-10 mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold", isSel ? "bg-brand text-white" : "bg-surface-muted text-muted")}>{i + 1}</span>
+                    <span className={cn("relative z-10 mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold", isSel ? "bg-action text-on-action" : "bg-surface-muted text-muted")}>{i + 1}</span>
                     <div className="min-w-0 flex-1">
                       <button type="button" onClick={() => setSelectedId(s.id)} aria-current={isSel ? "step" : undefined} className="block w-full min-w-0 text-left">
                         <span className="flex items-center gap-1.5">

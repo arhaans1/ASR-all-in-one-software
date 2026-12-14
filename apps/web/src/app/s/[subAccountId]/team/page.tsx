@@ -92,7 +92,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
   );
   const headerActions = (
     <div className="flex items-center gap-2">
-      <Link href={`/s/${subAccountId}/team/roles`} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line px-3 text-sm font-medium text-ink hover:bg-surface-muted">
+      <Link href={`/s/${subAccountId}/team/roles`} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-control-border px-3 text-sm font-medium text-ink hover:bg-surface-muted">
         <KeyRound className="size-4" /> Roles
       </Link>
       {invite}
