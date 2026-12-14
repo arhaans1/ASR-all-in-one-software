@@ -161,7 +161,7 @@ function ContentFields({ node, onProps, onAddPanel, parts, swatches }: { node: P
             {node.children?.length ?? 0} of {MAX_TABS} tabs. Click a tab&apos;s name on the page to open it and edit the name; drop any element into its panel.
           </p>
           {onAddPanel && (node.children?.length ?? 0) < MAX_TABS ? (
-            <button type="button" onClick={onAddPanel} className="w-full rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
+            <button type="button" onClick={onAddPanel} className="w-full rounded-md border border-control-border px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
               Add tab
             </button>
           ) : null}
@@ -186,7 +186,7 @@ function ContentFields({ node, onProps, onAddPanel, parts, swatches }: { node: P
             {node.children?.length ?? 0} of {MAX_ACCORDION_ITEMS} items. Click an item on the page to open it and edit its title; drop any element into it.
           </p>
           {onAddPanel && (node.children?.length ?? 0) < MAX_ACCORDION_ITEMS ? (
-            <button type="button" onClick={onAddPanel} className="w-full rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
+            <button type="button" onClick={onAddPanel} className="w-full rounded-md border border-control-border px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
               Add item
             </button>
           ) : null}
@@ -526,7 +526,7 @@ function SaveForLater({ node, saved }: { node: PageNode; saved: SaveFor }) {
     return (
       <Group title="Saved section">
         <p className="text-xs text-muted">This is a global section: changes here change it on every page that uses it.</p>
-        <button type="button" onClick={saved.onDetach} className="mt-2 rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface-muted">
+        <button type="button" onClick={saved.onDetach} className="mt-2 rounded-md border border-control-border px-2 py-1 text-xs font-medium hover:bg-surface-muted">
           Detach (make this copy this page&apos;s own)
         </button>
       </Group>
@@ -537,10 +537,10 @@ function SaveForLater({ node, saved }: { node: PageNode; saved: SaveFor }) {
         <TextInput id={`a-${node.id}-saved-name`} value={name} onChange={setName} />
       </Field>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={() => run(saved.onTemplate)} className="rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface-muted disabled:opacity-50">
+        <button type="button" disabled={busy} onClick={() => run(saved.onTemplate)} className="rounded-md border border-control-border px-2 py-1 text-xs font-medium hover:bg-surface-muted disabled:opacity-50">
           Save as template
         </button>
-        <button type="button" disabled={busy} onClick={() => run(saved.onGlobal)} className="rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-surface-muted disabled:opacity-50">
+        <button type="button" disabled={busy} onClick={() => run(saved.onGlobal)} className="rounded-md border border-control-border px-2 py-1 text-xs font-medium hover:bg-surface-muted disabled:opacity-50">
           Make global
         </button>
       </div>

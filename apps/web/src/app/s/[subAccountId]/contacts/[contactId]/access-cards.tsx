@@ -3,7 +3,7 @@ import { GraduationCap, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { RemoveMemberButton, UnblockMemberButton } from "@/components/remove-member-button";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, CardBody, CardHeader, SelectField } from "@/components/ui";
+import { Badge, buttonClass, Card, CardBody, CardHeader, SelectField } from "@/components/ui";
 import { zoneTime } from "@/lib/zone-time";
 import { addContactCommunityAction, enrollContactAction } from "./access-actions";
 import { EnrollmentToggle, MemberToggle } from "./access-buttons";
@@ -151,7 +151,7 @@ export function AccessCard({
             {haveCourse.size || haveCommunity.size ? (
               <Link
                 href={`/s/${subAccountId}/learning/members/${contactId}`}
-                className="inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-xs hover:bg-surface-muted"
+                className={buttonClass("secondary", "md", "px-3")}
                 data-testid="contact-learning"
               >
                 Learning

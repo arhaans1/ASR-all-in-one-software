@@ -18,7 +18,7 @@ export function RevenueRangePicker({ base, range, extra }: { base: string; range
             key={k}
             href={`${base}?range=${k}${keep}`}
             aria-current={range.preset === k ? "page" : undefined}
-            className={cn("shrink-0 rounded-lg border px-2.5 py-1 font-medium transition-colors", range.preset === k ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink")}
+            className={cn("shrink-0 rounded-lg border px-2.5 py-1 font-medium transition-colors", range.preset === k ? "border-action bg-action text-on-action" : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink")}
           >
             {RANGE_PRESETS[k]}
           </Link>

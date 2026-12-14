@@ -42,6 +42,13 @@
   --success: #4ade80;
   --warning: #fbbf24;
   --shadow-color: 0 0 0;
+  /* Buttons (docs/UI.md "Buttons in dark mode"): primary is near-white with dark text, whatever the brand colour (a dark
+   * brand colour, lightened to grey to show on the dark sidebar, made active buttons look disabled); outline buttons
+   * get a light border (4.7:1 on --surface). Light mode leaves these unset, so buttons use the brand colour. */
+  --action: #f3f4f6;
+  --on-action: #111318;
+  --action-hover: #d4d6dc;
+  --control-border: #7c818c;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -58,6 +65,10 @@
     --success: #4ade80;
     --warning: #fbbf24;
     --shadow-color: 0 0 0;
+    --action: #f3f4f6;
+    --on-action: #111318;
+    --action-hover: #d4d6dc;
+    --control-border: #7c818c;
     color-scheme: dark;
   }
 }
@@ -113,6 +124,12 @@ img[data-logo="dark"] {
   --color-brand-soft: color-mix(in srgb, var(--brand) 12%, transparent);
   --color-brand-strong: color-mix(in srgb, var(--brand) 85%, black);
   --color-on-brand: var(--on-brand);
+  /* Filled (primary) buttons and other "on" controls: the brand colour in light mode, near-white in dark (set above).
+   * Resolved where they're used, so a section that sets its own --brand still gets its colour in light mode. */
+  --color-action: var(--action, var(--brand));
+  --color-on-action: var(--on-action, var(--on-brand));
+  --color-action-hover: var(--action-hover, color-mix(in srgb, var(--brand) 85%, black));
+  --color-control-border: var(--control-border, var(--line));
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
@@ -418,6 +435,21 @@ main[aria-busy="true"] {
 [data-portal-theme="dark"] img[data-portal-logo="dark"] {
   display: inline-block;
 }
+/*
+ * Portal buttons in dark mode (docs/UI.md "Buttons"): a button or link filled with the business's colour (an inline
+ * background) turns near-white with dark text, like the app's primary buttons, so a dark colour doesn't look disabled
+ * on the dark page. Disabled ones fade and show the not-allowed cursor.
+ */
+[data-portal-theme="dark"] :is(button, a)[style*="background-color"] {
+  background-color: #f2f3f5 !important;
+  color: #0b0b10 !important;
+}
+[data-portal-theme="dark"] :is(button, a)[style*="background-color"]:hover:not(:disabled) {
+  background-color: #d4d6dc !important;
+}
+[data-portal-theme] button:disabled {
+  cursor: not-allowed;
+}
 @media (prefers-color-scheme: dark) {
   [data-portal-theme="system"] {
     --portal-canvas: #0e0f13;
@@ -428,6 +460,13 @@ main[aria-busy="true"] {
   }
   [data-portal-theme="system"] [style*="background"] {
     --color-white: #ffffff;
+  }
+  [data-portal-theme="system"] :is(button, a)[style*="background-color"] {
+    background-color: #f2f3f5 !important;
+    color: #0b0b10 !important;
+  }
+  [data-portal-theme="system"] :is(button, a)[style*="background-color"]:hover:not(:disabled) {
+    background-color: #d4d6dc !important;
   }
   [data-portal-theme="system"] img[data-portal-logo="light"]:has(+ img[data-portal-logo="dark"]) {
     display: none;

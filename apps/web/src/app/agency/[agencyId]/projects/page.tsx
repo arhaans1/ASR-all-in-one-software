@@ -106,7 +106,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
         ) : operator ? (
           <nav aria-label="Whose clients" className="inline-flex rounded-lg border border-line bg-surface p-0.5 text-sm">
             {([[false, "My clients"], [true, "Everyone's"]] as const).map(([w, label]) => (
-              <Link key={label} href={link({ who: w, open: null })} aria-current={everyone === w ? "page" : undefined} className={cn("rounded-md px-3 py-1", everyone === w ? "bg-brand text-on-brand" : "text-muted hover:text-ink")}>
+              <Link key={label} href={link({ who: w, open: null })} aria-current={everyone === w ? "page" : undefined} className={cn("rounded-md px-3 py-1", everyone === w ? "bg-action text-on-action" : "text-muted hover:text-ink")}>
                 {label}
               </Link>
             ))}
@@ -114,7 +114,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
         ) : (
           <nav aria-label="Status" className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-0.5 text-sm">
             {VIEWS.map((v) => (
-              <Link key={v.key} href={href(v.key, mine)} aria-current={view === v.key ? "page" : undefined} className={cn("rounded-md px-3 py-1", view === v.key ? "bg-brand text-on-brand" : "text-muted hover:text-ink")}>
+              <Link key={v.key} href={href(v.key, mine)} aria-current={view === v.key ? "page" : undefined} className={cn("rounded-md px-3 py-1", view === v.key ? "bg-action text-on-action" : "text-muted hover:text-ink")}>
                 {v.label}
               </Link>
             ))}
@@ -127,7 +127,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
           </Link>}
           <nav aria-label="Layout" className="inline-flex rounded-lg border border-line bg-surface p-0.5 text-sm">
             {LAYOUTS.map(({ key, label, icon: Icon }) => (
-              <Link key={key} href={href(view, mine, key)} aria-current={layout === key ? "page" : undefined} className={cn("inline-flex items-center gap-1.5 rounded-md px-3 py-1", layout === key ? "bg-brand text-on-brand" : "text-muted hover:text-ink")}>
+              <Link key={key} href={href(view, mine, key)} aria-current={layout === key ? "page" : undefined} className={cn("inline-flex items-center gap-1.5 rounded-md px-3 py-1", layout === key ? "bg-action text-on-action" : "text-muted hover:text-ink")}>
                 <Icon className="size-4" /> {label}
               </Link>
             ))}

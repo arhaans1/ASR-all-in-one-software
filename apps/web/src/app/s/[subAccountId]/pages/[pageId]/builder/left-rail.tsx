@@ -343,7 +343,7 @@ export function SavedPanel({
                 onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
                 className="h-7 min-w-0 flex-1 rounded border border-line bg-surface px-2 text-sm outline-none focus:border-brand"
               />
-              <button type="submit" disabled={busy} className="rounded bg-brand px-2 py-1 text-xs font-medium text-white disabled:opacity-60">
+              <button type="submit" disabled={busy} className="rounded bg-action px-2 py-1 text-xs font-medium text-on-action disabled:cursor-not-allowed disabled:opacity-60">
                 Save
               </button>
               <button type="button" onClick={() => setEditing(null)} className="rounded px-1.5 py-1 text-xs text-muted hover:text-ink">

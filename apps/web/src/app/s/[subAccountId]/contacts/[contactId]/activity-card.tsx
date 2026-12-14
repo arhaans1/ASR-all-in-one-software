@@ -37,7 +37,7 @@ export function ActivityCard({
       href={k ? `${base}?activity=${k}#activity` : `${base}#activity`}
       scroll={false}
       aria-current={kind === k ? "true" : undefined}
-      className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${kind === k ? "bg-brand text-on-brand ring-brand" : "text-muted ring-line hover:text-ink"}`}
+      className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${kind === k ? "bg-action text-on-action ring-action" : "text-muted ring-line hover:text-ink"}`}
     >
       {label}
     </Link>

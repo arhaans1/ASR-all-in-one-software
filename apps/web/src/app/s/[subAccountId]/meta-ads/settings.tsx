@@ -318,7 +318,7 @@ function RefreshAccounts({ subAccountId, viaLogin, onRefresh, pending }: { subAc
   return (
     <div className="space-y-1">
       {viaLogin ? (
-        <a href={`/api/meta-ads/start?sub=${subAccountId}&refresh=1`} className="inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-sm font-medium text-ink hover:bg-surface-muted">
+        <a href={`/api/meta-ads/start?sub=${subAccountId}&refresh=1`} className="inline-flex items-center gap-1.5 rounded-md border border-control-border px-2.5 py-1 text-sm font-medium text-ink hover:bg-surface-muted">
           <RefreshCw className="size-3.5" /> Refresh accounts
         </a>
       ) : (

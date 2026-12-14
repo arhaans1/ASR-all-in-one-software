@@ -42,7 +42,7 @@ export function MonthPicker({ months, month, href }: { months: string[]; month: 
   return (
     <nav className="flex flex-wrap gap-1 text-sm" aria-label="Month">
       {months.map((m) => (
-        <Link key={m} href={href(m)} className={`rounded-md px-3 py-1.5 ${m === month ? "bg-brand text-on-brand" : "text-muted hover:bg-surface-muted"}`}>
+        <Link key={m} href={href(m)} className={`rounded-md px-3 py-1.5 ${m === month ? "bg-action text-on-action" : "text-muted hover:bg-surface-muted"}`}>
           {monthLabel(m)}
         </Link>
       ))}
