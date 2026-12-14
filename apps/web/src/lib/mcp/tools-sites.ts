@@ -3,6 +3,7 @@ import {
   addPagesToWebsite,
   copyWebsiteToAccount,
   deletePages,
+  unpublishPages,
   canManage,
   createFolder,
   deletePage,
@@ -352,6 +353,18 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, page_ids }) => {
       const a = await account(sub_account_id);
       return ctx.as((tx) => deletePages(tx, a.scope.subAccountId, page_ids));
+    },
+  );
+
+  tool(
+    "unpublish_pages",
+    "Take several live pages offline (up to 200), like ticking them on All pages or a website's Pages tab and choosing Unpublish: visitors get \"not found\" until they're published again; drafts are kept. Steps of a live funnel are skipped (listed in `skipped`: unpublish the funnel instead). Pages already offline are left alone. Only when the user asks.",
+    { ...subArg, page_ids: z.array(z.uuid()).min(1).max(200) },
+    async ({ sub_account_id, page_ids }) => {
+      const a = await account(sub_account_id);
+      const r = await ctx.as((tx) => unpublishPages(tx, a.scope.subAccountId, page_ids));
+      if (r.unpublished) purgeAccountPages(a.scope.subAccountId);
+      return r;
     },
   );
 
