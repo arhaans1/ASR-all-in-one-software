@@ -854,6 +854,58 @@ test("page builder: an icon from the larger set, picked by search, shows on the 
   await live.close();
 });
 
+test("page builder: a fixed (parallax) background and an image that opens full screen on click", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderZoom");
+  const pageId = await newPage(page, subAccountId, "Zoom page", "zoom-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Zoom page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: { style: { backgroundImage: "https://cdn.example.com/bg.jpg", minHeight: 400 } },
+        children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "pic", type: "picture", props: { src: "https://cdn.example.com/a.jpg", alt: "A team photo", aspect: "16/9" } }] }] }],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.locator(".n-pic").click();
+  await page.getByLabel("Click to enlarge (full screen)").check();
+  await eventually(async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "pic")?.props as { zoom?: boolean }).zoom === true, "zoom saved");
+  // No enlarging while editing: a click selects.
+  await expect(canvas.locator(".n-pic .asr-zoom")).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Selected part" }).getByRole("button", { name: "Section" }).click();
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.getByLabel("Fixed while scrolling (parallax)").check();
+  await expect.poll(() => canvas.locator('[data-node-id="s1"]').evaluate((el) => getComputedStyle(el).backgroundAttachment)).toBe("fixed");
+  await eventually(async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "s1")?.props.style as { backgroundFixed?: boolean }).backgroundFixed === true, "fixed saved");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/zoom-page`);
+  await expect.poll(() => live.locator(".n-s1").evaluate((el) => getComputedStyle(el).backgroundAttachment)).toBe("fixed");
+  await live.getByRole("button", { name: "Enlarge: A team photo" }).click();
+  const box = live.getByRole("dialog", { name: "A team photo" });
+  await expect(box.locator("img")).toHaveAttribute("src", "https://cdn.example.com/a.jpg");
+  await live.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await live.getByRole("button", { name: "Enlarge: A team photo" }).click();
+  await live.getByRole("button", { name: "Close" }).click();
+  await expect(box).toHaveCount(0);
+  await live.close();
+  // A phone (touch) scrolls the background normally.
+  const phone = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  const p2 = await phone.newPage();
+  await p2.goto(`/p/${subAccountId}/zoom-page`);
+  expect(await p2.locator(".n-s1").evaluate((el) => getComputedStyle(el).backgroundAttachment)).toBe("scroll");
+  await phone.close();
+});
+
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderPhone");
   const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);

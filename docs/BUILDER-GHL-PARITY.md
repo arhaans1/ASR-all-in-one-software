@@ -10,7 +10,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | --- | --- | --- |
 | Headline, sub-headline, paragraph, bullet list | heading, paragraph, list (native) | Same |
 | Button (with sub-text) | button (native, `sublabel`) | Same; actions and hover effects below |
-| Image | picture (native) | Same |
+| Image (link, or open full screen on click) | picture (native; `href`, or `zoom`) | Built (click to enlarge) |
 | Video (YouTube, Vimeo, MP4) | video_embed (native) | Same |
 | Video options: autoplay (muted), loop, hide controls, cover image, sticky player while scrolling | `autoplay`, `loop`, `controls`, `cover`, `sticky` on video_embed | Built |
 | Image slider (arrows, dots, autoplay, link per slide) | Slider block | Same as a block |
@@ -38,6 +38,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Page custom CSS (page settings) | `customCss` (Theme panel → Custom CSS; loads no files) | Built |
 | Text shadow, rotate | `style.textShadow` (soft, strong, glow), `style.rotate` (degrees, per device) | Built |
 | Skew | `style.skewX`, `style.skewY` (degrees, per device; animations keep it) | Built |
+| Background image: fixed (parallax), size, position | `style.backgroundFixed`, `backgroundSize`, `backgroundPosition` (phones scroll it) | Built |
 | Entrance animations on any element, section, row or column (fade, slide, bounce, flip, rotate, zoom, light speed; duration, delay, easing, scale) | `animation.entrance` | Built (this audit's first PR) |
 | Loop animations (glow, rocking, bounce) | `animation.loop` | Built (this audit's first PR) |
 | Button hover animations (grow, shrink, pulse, float, buzz, sweep, outline, shadow, glow…; duration, colour) | `hover` on buttons | Built |

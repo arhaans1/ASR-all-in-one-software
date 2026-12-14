@@ -407,6 +407,20 @@ describe("Skew", () => {
   });
 });
 
+describe("Fixed background and click to enlarge", () => {
+  it("fixes a background image while scrolling, except on touch screens, and lets images open full screen", () => {
+    const root = updateNodeProps(layout(), "sec", { style: { backgroundImage: "https://example.com/bg.jpg", backgroundFixed: true } });
+    const css = treeCss(root);
+    expect(css).toMatch(/\.n-sec[^{]*\{[^}]*background-attachment:var\(--asr-bga,fixed\)/);
+    expect(css).toContain("@media (hover:none){:root{--asr-bga:scroll}}");
+    // Only with an image: a colour alone has nothing to fix.
+    expect(treeCss(updateNodeProps(layout(), "sec", { style: { background: "#000", backgroundFixed: true } }))).not.toContain("background-attachment");
+    const zoomed = updateNodeProps(root, "img", { zoom: true });
+    expect(parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: zoomed }).root).toBeTruthy();
+    expect(() => parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: updateNodeProps(layout(), "img", { zoom: "yes" }) })).toThrow();
+  });
+});
+
 describe("Video options", () => {
   const yt = videoEmbed("https://youtu.be/dQw4w9WgXcQ") as { kind: "iframe"; src: string; provider: string };
   const vimeo = videoEmbed("https://vimeo.com/123456789") as { kind: "iframe"; src: string; provider: string };

@@ -267,6 +267,8 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
           <Field label="Caption" htmlFor={id("cap")}>
             <TextInput id={id("cap")} value={str(p.caption)} onChange={set("caption")} placeholder="optional" />
           </Field>
+          <Toggle id={id("zoom")} label="Click to enlarge (full screen)" checked={p.zoom === true} onChange={(v) => set("zoom")(v || null)} />
+          {p.zoom === true && p.href ? <p className="text-xs text-amber-700 dark:text-amber-400">The link below wins: clear it to enlarge on click.</p> : null}
           {href}
         </Group>
       );
@@ -443,6 +445,15 @@ function StyleFields({
                     <MediaPicker kind="video" onPick={(url) => /^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(url) && onProps({ backgroundVideo: url }, { key: "backgroundVideo" })} />
                   </div>
                 </Field>
+              ) : null}
+              {style.backgroundImage ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    {f("backgroundSize", "Image size", <SelectInput id={`s-${node.id}-backgroundSize`} value={style.backgroundSize as "cover" | undefined} onChange={set("backgroundSize")} options={[["cover", "Fill (crop)"], ["contain", "Show all"], ["auto", "Actual size"]]} empty="Fill (default)" />)}
+                    {f("backgroundPosition", "Image position", <SelectInput id={`s-${node.id}-backgroundPosition`} value={style.backgroundPosition as "center" | undefined} onChange={set("backgroundPosition")} options={[["center", "Centre"], ["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]]} empty="Centre (default)" />)}
+                  </div>
+                  {f("backgroundFixed", "Scrolling", <Toggle id={`s-${node.id}-backgroundFixed`} label="Fixed while scrolling (parallax)" checked={style.backgroundFixed === true} onChange={(v) => set("backgroundFixed")(v || null)} />, "Phones scroll it normally.")}
+                </>
               ) : null}
               {style.backgroundImage || node.props.backgroundVideo ? f("overlay", node.props.backgroundVideo ? "Overlay on the video" : "Overlay on the image", <ColorInput id={`s-${node.id}-overlay`} value={str(style.overlay) || undefined} onChange={set("overlay")} />, "Use a see-through colour like #00000080.") : null}
             </>
