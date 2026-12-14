@@ -906,6 +906,47 @@ test("page builder: a fixed (parallax) background and an image that opens full s
   await phone.close();
 });
 
+test("page builder: a paragraph's words get a colour and a highlight that show on the live page", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderWordColour");
+  const pageId = await newPage(page, subAccountId, "Colour page", "colour-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Colour page", description: "" },
+    root: [{ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "p1", type: "paragraph", props: { html: "<p>Get results fast</p>" } }] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.locator(".n-p1").click();
+  const box = page.getByLabel("Paragraph text");
+  await expect(box).toContainText("Get results fast");
+  // "fast" in red.
+  await box.press("End");
+  for (let i = 0; i < 4; i++) await box.press("Shift+ArrowLeft");
+  await page.getByRole("button", { name: "Text colour", exact: true }).click();
+  await page.getByRole("button", { name: "Colour #ef4444" }).click();
+  // "Get" highlighted.
+  await box.press("Home");
+  for (let i = 0; i < 3; i++) await box.press("Shift+ArrowRight");
+  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await page.getByRole("button", { name: "Highlight #fef08a" }).click();
+  await expect(canvas.locator(".n-p1 span")).toHaveCSS("color", "rgb(239, 68, 68)");
+  await eventually(async () => {
+    const html = String(find((await storedRoot(pageId)).root!, (n) => n.id === "p1")?.props.html ?? "");
+    return html.includes('<span style="color:#ef4444">fast</span>') && html.includes('<mark style="background-color:#fef08a">Get</mark>');
+  }, "the colour and highlight saved");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/colour-page`);
+  await expect(live.locator(".n-p1 span")).toHaveText("fast");
+  await expect(live.locator(".n-p1 span")).toHaveCSS("color", "rgb(239, 68, 68)");
+  await expect(live.locator(".n-p1 mark")).toHaveCSS("background-color", "rgb(254, 240, 138)");
+  await live.close();
+});
+
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderPhone");
   const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);

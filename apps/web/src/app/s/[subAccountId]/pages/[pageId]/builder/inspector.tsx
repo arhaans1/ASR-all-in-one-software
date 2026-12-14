@@ -87,7 +87,7 @@ export function Inspector({
           block ? (
             <div className="p-3">{blockContent}</div>
           ) : (
-            <ContentFields node={node} onProps={onProps} onAddPanel={onAddPanel} parts={parts} />
+            <ContentFields node={node} onProps={onProps} onAddPanel={onAddPanel} parts={parts} swatches={swatches} />
           )
         ) : tab === "style" ? (
           <StyleFields node={node} device={device} swatches={swatches} onProps={onProps} onClearOverride={onClearOverride} />
@@ -99,7 +99,7 @@ export function Inspector({
   );
 }
 
-function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onAddPanel?: () => void; parts: PagePart[] }) {
+function ContentFields({ node, onProps, onAddPanel, parts, swatches }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onAddPanel?: () => void; parts: PagePart[]; swatches: string[] }) {
   const p = node.props;
   const set = (k: string) => (v: unknown) => onProps({ [k]: v === "" ? null : v }, { key: k });
   const id = (k: string) => `f-${node.id}-${k}`;
@@ -215,7 +215,7 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
     case "paragraph":
       return (
         <Group title="Paragraph">
-          <RichTextBox value={str(p.html)} onChange={(html) => onProps({ html }, { key: "html" })} label="Paragraph text" />
+          <RichTextBox value={str(p.html)} onChange={(html) => onProps({ html }, { key: "html" })} label="Paragraph text" swatches={swatches} />
         </Group>
       );
     case "button":
