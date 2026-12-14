@@ -18,7 +18,7 @@ import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, cn, EmptyState, Field, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCalendarAction } from "./actions";
 import { AppointmentTable } from "./appointment-table";
 import { BookAppointmentButton } from "./book-appointment";
@@ -43,6 +43,18 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
   const requested = TABS.find((t) => t.key === sp.tab)?.key;
   const gridParams = parseCalendarViewParams(sp, tz);
   const listParams = parseListParams(sp);
+
+  // "Book appointment" (calendars.book): its own transaction, as the contact picker is checked row by row by RLS. It starts
+  // now, next to the page's own load (it was a second round trip after it), and is shown only if the account has calendars.
+  const mayBook = ctx.level === "platform_admin" || ctx.permissions.includes("calendars.book");
+  const bookingLoad = mayBook
+    ? startLoading(
+        asUser(async (tx) => {
+          const [calendars, contacts, hosts] = await Promise.all([teamBookingCalendars(tx, subAccountId), documentContactChoices(tx, subAccountId), listHostCandidates(tx, subAccountId)]);
+          return { calendars, contacts, hosts };
+        }),
+      )
+    : null;
 
   // One transaction for the page: calendars, then only what the open tab shows (row-level security decides which appointments).
   const data = await asUser(async (tx) => {
@@ -69,11 +81,7 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
     return { cals, tab, users, grid: null, list };
   });
   const { cals, tab } = data;
-  // "Book appointment" (calendars.book): its own transaction, as the contact picker is checked row by row by RLS.
-  const canBook = cals.length > 0 && (ctx.level === "platform_admin" || ctx.permissions.includes("calendars.book"));
-  const booking = canBook
-    ? await asUser(async (tx) => ({ calendars: await teamBookingCalendars(tx, subAccountId), contacts: await documentContactChoices(tx, subAccountId), hosts: await listHostCandidates(tx, subAccountId) }))
-    : null;
+  const booking = bookingLoad && cals.length > 0 ? await bookingLoad() : null;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const calendarOptions = cals.map((c) => ({ id: c.id, name: c.name }));
   const manager = canManage(ctx.level);
