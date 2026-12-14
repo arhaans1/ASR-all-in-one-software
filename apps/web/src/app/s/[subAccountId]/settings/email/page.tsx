@@ -6,7 +6,7 @@ import { SendingDomainCard } from "@/components/sending-domain-card";
 import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, SelectField, Textarea } from "@/components/ui";
 import { AccountSettingsTabs } from "../../account-settings-tabs";
 import { asUser, requireModule, startLoading } from "@/lib/session";
-import { addDomainAction, removeDomainAction, saveEmailInboundAction, saveEmailSettingsAction, sendTestEmailAction, verifyDomainAction } from "./actions";
+import { addDomainAction, removeDomainAction, saveEmailInboundAction, saveEmailSettingsAction, sendTestEmailAction, setDomainRepliesAction, verifyDomainAction } from "./actions";
 
 export const metadata = { title: "Email sending" };
 
@@ -176,7 +176,7 @@ export default async function EmailSendingPage({ params }: { params: Promise<{ s
               badges={overview.domains.find((o) => o.id === d.id)?.inUse && overview.usingOwnDomain ? <Badge tone="brand">In use</Badge> : null}
               actions={
                 <>
-                  {d.status !== "verified" ? (
+                  {d.status !== "verified" || (d.reply && d.reply.status !== "verified") ? (
                     <ActionForm action={verifyDomainAction.bind(null, subAccountId, d.id)}>
                       <SubmitButton size="sm" variant="secondary">Verify now</SubmitButton>
                     </ActionForm>
@@ -187,6 +187,19 @@ export default async function EmailSendingPage({ params }: { params: Promise<{ s
                     </SubmitButton>
                   </ActionForm>
                 </>
+              }
+              replyAction={
+                d.reply ? (
+                  <ActionForm action={setDomainRepliesAction.bind(null, subAccountId, d.id, false)}>
+                    <SubmitButton size="sm" variant="ghost" confirm={`Stop receiving replies at ${d.reply.domain}? Replies go to the platform's reply address again.`}>
+                      Turn off
+                    </SubmitButton>
+                  </ActionForm>
+                ) : overview.replyDomainsAvailable ? (
+                  <ActionForm action={setDomainRepliesAction.bind(null, subAccountId, d.id, true)}>
+                    <SubmitButton size="sm" variant="secondary">Receive replies at reply.{d.domain}</SubmitButton>
+                  </ActionForm>
+                ) : null
               }
             />
           ))}

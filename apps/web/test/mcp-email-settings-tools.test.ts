@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // (Conversations in the plan, admins only), partial updates, idempotent add, Verify through the service step.
 vi.mock("server-only", () => ({}));
 const calls: unknown[][] = [];
-type Dom = { id: string; domain: string; status: string };
+type Dom = { id: string; domain: string; status: string; replies?: unknown };
 let domains: Dom[] = [];
 const SUB = "33333333-2222-4333-8444-555555555555";
 const overview = () => ({
@@ -39,6 +39,11 @@ vi.mock("@asr/core", async (importOriginal) => {
       const o = overview();
       return { result: { status: "verified", mailFromStatus: "SUCCESS", error: null }, overview: o, domain: o.domains.find((d) => d.id === id) };
     },
+    setSendingDomainReplies: async (_tx: unknown, owner: string, id: string, on: boolean) => {
+      calls.push(["replies", owner, id, on]);
+      domains = domains.map((d) => (d.id === id ? { ...d, replies: on ? { domain: `reply.${d.domain}`, status: "pending", dnsRecords: [{ type: "MX" }] } : null } : d));
+      return { on, replyDomain: on ? `reply.${id}` : null };
+    },
     sendTestEmail: async (_run: unknown, sub: string, to: string) => (calls.push(["test", sub, to]), { ok: true, from: '"GPC" <hello@email.getpaid.in>' }),
     messagingChannelsOverview: async () => ({ email: { provider: "builtin_ses", status: "connected" }, whatsapp: { status: "connected", phone: "+91 98765 43210" }, whatsappQr: [], mailbox: { status: "not_connected" }, chatWidget: { status: "not_connected" } }),
   };
@@ -69,7 +74,7 @@ describe("MCP email settings tools", () => {
   it("registers the tools", () => {
     const names: string[] = [];
     emailSettingsTools(((n: string) => void names.push(n)) as never, {} as never);
-    expect(names).toEqual(["get_email_settings", "update_email_settings", "update_email_reply_settings", "add_email_domain", "verify_email_domain", "remove_email_domain", "send_test_email", "get_messaging_channels"]);
+    expect(names).toEqual(["get_email_settings", "update_email_settings", "update_email_reply_settings", "add_email_domain", "verify_email_domain", "set_email_domain_replies", "remove_email_domain", "send_test_email", "get_messaging_channels"]);
   });
 
   it("adds a domain with its DNS records (once), verifies it through the service step and removes it", async () => {
@@ -88,6 +93,14 @@ describe("MCP email settings tools", () => {
     expect(v).toMatchObject({ id: "d1", status: "verified", inUse: true, problem: null, sendingFrom: "hello@email.getpaid.in", usingOwnDomain: true });
     expect(calls).toContainEqual(["service"]);
     expect(calls).toContainEqual(["verify", SUB, "d1"]);
+
+    // Replies at reply.<domain>: on with its records, then off.
+    expect(await t("set_email_domain_replies")({ domain: "email.getpaid.in", on: true })).toMatchObject({ domain: "email.getpaid.in", replies: { domain: "reply.email.getpaid.in", status: "pending" } });
+    expect(await t("set_email_domain_replies")({ domain_id: "d1", on: false })).toEqual({ domain: "email.getpaid.in", replies: null });
+    expect(calls.filter((c) => c[0] === "replies")).toEqual([
+      ["replies", "account", "d1", true],
+      ["replies", "account", "d1", false],
+    ]);
 
     await expect(t("verify_email_domain")({})).rejects.toThrow("Pass domain_id or domain");
     await expect(t("verify_email_domain")({ domain: "other.in" })).rejects.toThrow("isn't added to this client account");
@@ -113,6 +126,7 @@ describe("MCP email settings tools", () => {
   it("needs Conversations in the plan and an admin, like the settings page", async () => {
     await expect(setup("user")("get_email_settings")({})).rejects.toThrow("Only admins can change email settings.");
     await expect(setup("user")("add_email_domain")({ domain: "x.in" })).rejects.toThrow("Only admins");
+    await expect(setup("user")("set_email_domain_replies")({ domain: "x.in", on: true })).rejects.toThrow("Only admins");
     await expect(setup("admin", [])("get_messaging_channels")({})).rejects.toThrow("isn't turned on");
     await expect(setup("admin", ["conversations"], { conversations: "locked" })("update_email_settings")({ from_name: "x" })).rejects.toThrow("isn't included in this client account's plan");
     expect(calls.filter((c) => c[0] !== "service")).toEqual([]);

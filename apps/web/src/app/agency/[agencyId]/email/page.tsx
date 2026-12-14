@@ -1,4 +1,4 @@
-import { authEmailStatus, builtinEmailReady, listAgencySendingDomains, sharedEmailDomain } from "@asr/core";
+import { authEmailStatus, builtinEmailReady, listAgencySendingDomains, replyDomainsAvailable, sharedEmailDomain } from "@asr/core";
 import { AlertTriangle } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -6,7 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { SendingDomainCard } from "@/components/sending-domain-card";
 import { Badge, Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
-import { addAgencyDomainAction, removeAgencyDomainAction, sendSignInTestAction, setAgencyDefaultDomainAction, verifyAgencyDomainAction } from "./actions";
+import { addAgencyDomainAction, removeAgencyDomainAction, sendSignInTestAction, setAgencyDefaultDomainAction, setAgencyDomainRepliesAction, verifyAgencyDomainAction } from "./actions";
 
 export const metadata = { title: "Email sending" };
 
@@ -18,6 +18,7 @@ export default async function AgencyEmailPage({ params }: { params: Promise<{ ag
   const [domains, signIn] = await asUser((tx) => Promise.all([listAgencySendingDomains(tx, agencyId), authEmailStatus(tx, agencyId)]));
   const shared = domains.find((d) => d.isDefault && d.status === "verified");
   const sharedDomain = shared?.domain ?? sharedEmailDomain();
+  const replies = replyDomainsAvailable();
 
   return (
     <div className="max-w-4xl">
@@ -48,6 +49,11 @@ export default async function AgencyEmailPage({ params }: { params: Promise<{ ag
               actions={
                 canEdit ? (
                   <>
+                    {d.status === "verified" && d.reply && d.reply.status !== "verified" ? (
+                      <ActionForm action={verifyAgencyDomainAction.bind(null, agencyId, d.id)}>
+                        <SubmitButton size="sm" variant="secondary">Verify replies</SubmitButton>
+                      </ActionForm>
+                    ) : null}
                     {d.status !== "verified" ? (
                       <ActionForm action={verifyAgencyDomainAction.bind(null, agencyId, d.id)}>
                         <SubmitButton size="sm" variant="secondary">Verify now</SubmitButton>
@@ -72,6 +78,19 @@ export default async function AgencyEmailPage({ params }: { params: Promise<{ ag
                       </SubmitButton>
                     </ActionForm>
                   </>
+                ) : null
+              }
+              replyAction={
+                !canEdit ? null : d.reply ? (
+                  <ActionForm action={setAgencyDomainRepliesAction.bind(null, agencyId, d.id, false)}>
+                    <SubmitButton size="sm" variant="ghost" confirm={`Stop receiving replies at ${d.reply.domain}? Replies go to the platform's reply address again.`}>
+                      Turn off
+                    </SubmitButton>
+                  </ActionForm>
+                ) : replies ? (
+                  <ActionForm action={setAgencyDomainRepliesAction.bind(null, agencyId, d.id, true)}>
+                    <SubmitButton size="sm" variant="secondary">Receive replies at reply.{d.domain}</SubmitButton>
+                  </ActionForm>
                 ) : null
               }
             />

@@ -15,9 +15,10 @@ import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors
 import { smtpTransport, type SmtpSettings, type TransportFactory } from "./messaging-providers";
 import { planOf } from "./plans";
 import { sendPlatformEmail } from "./platform-email";
-import { domainDnsRecords, mailFromFor, sesApi, sesConfig, SesError, sesTenantName, sharedEmailDomain, textToHtml, type SesDnsRecord, type SesApi } from "./ses";
+import { domainDnsRecords, mailFromFor, replyDnsRecords, replySubdomain, sesApi, sesConfig, SesError, sesTenantName, sharedEmailDomain, textToHtml, type SesDnsRecord, type SesApi } from "./ses";
 import { isSnsUrl, parseSnsMessage, verifySnsMessage } from "./sns";
-import { inboundDomain, replyAddress } from "./ses-inbound";
+import { resolveMx } from "node:dns/promises";
+import { inboundDomain, inboundRegion, inboundSes, replyAddress, replyDomainsAvailable } from "./ses-inbound";
 import type { MailAttachment } from "./attachments";
 import { renderEmailHtml, type EmailDesign } from "./email-design";
 import { cleanDesign } from "./email-html";
@@ -188,6 +189,7 @@ function checkedDomain(rawDomain: string) {
   // The registrable part (asrmediapro.com; for a mail.example.co.in, example.co.in, not every .co.in domain).
   const platform = registrableDomain(sharedEmailDomain());
   if (domain === platform || domain.endsWith(`.${platform}`)) throw new UserFacingError("That domain belongs to the platform. Use your own domain.");
+  if (domain.startsWith("reply.")) throw new UserFacingError("reply.<domain> is kept for replies. Add the domain itself (or another subdomain such as mail.yourclinic.in).");
   return domain;
 }
 
@@ -212,7 +214,7 @@ async function createSesIdentity(ses: SesApi, domain: string, undo: () => Promis
 export async function listSendingDomains(tx: UserTx, subAccountId: string) {
   const region = sesRegion();
   const rows = await tx.select().from(sendingDomains).where(eq(sendingDomains.subAccountId, subAccountId)).orderBy(asc(sendingDomains.createdAt));
-  return rows.map((d) => ({ ...d, records: domainDnsRecords(d.domain, d.dkimTokens, region, d.mailFromDomain) as SesDnsRecord[] }));
+  return rows.map((d) => ({ ...d, records: domainDnsRecords(d.domain, d.dkimTokens, region, d.mailFromDomain) as SesDnsRecord[], reply: replyView(d) }));
 }
 
 export async function addSendingDomain(tx: UserTx, scope: Scope, rawDomain: string, ses: SesApi | null = defaultSes()) {
@@ -237,14 +239,18 @@ export async function addSendingDomain(tx: UserTx, scope: Scope, rawDomain: stri
 
 const pgTextArray = (a: string[]) => `{${a.map((x) => `"${x.replace(/["\\]/g, "")}"`).join(",")}}`;
 
-export async function removeSendingDomain(tx: UserTx, subAccountId: string, id: string, ses: SesApi | null = defaultSes()) {
-  const rows = await tx.delete(sendingDomains).where(and(eq(sendingDomains.subAccountId, subAccountId), eq(sendingDomains.id, id))).returning({ domain: sendingDomains.domain });
+export async function removeSendingDomain(tx: UserTx, subAccountId: string, id: string, ses: SesApi | null = defaultSes(), replySes: SesApi | null = inboundSes()) {
+  const rows = await tx
+    .delete(sendingDomains)
+    .where(and(eq(sendingDomains.subAccountId, subAccountId), eq(sendingDomains.id, id)))
+    .returning({ domain: sendingDomains.domain, replyStatus: sendingDomains.replyStatus });
   if (!rows.length) throw new UserFacingError("Only admins can remove sending domains.");
   try {
     await ses?.deleteDomain(rows[0]!.domain);
   } catch (error) {
     console.warn("SES identity delete failed", (error as Error).message);
   }
+  if (rows[0]!.replyStatus) await deleteReplyIdentity(replySes, rows[0]!.domain);
 }
 
 /** Reads the domain's state from SES and stores it (server side). */
@@ -273,14 +279,132 @@ export async function checkSendingDomain(tx: UserTx, id: string, domain: string,
   return { status, mailFromStatus: mailFrom, error };
 }
 
-/** Background check of domains waiting for DNS (from the jobs tick). */
-export async function runSendingDomainChecks(run: Run, ses: SesApi | null = defaultSes()) {
+/** Background check of domains waiting for DNS (from the jobs tick), and of their reply subdomains. */
+export async function runSendingDomainChecks(run: Run, ses: SesApi | null = defaultSes(), replySes: SesApi | null = inboundDomain() ? inboundSes() : null, deps: ReplyCheckDeps = {}) {
   if (!ses) return 0;
   const due = await run((tx) => tx.execute<{ id: string; domain: string }>(sql`select * from app.sending_domains_to_check(20)`));
   for (const d of due) await run((tx) => checkSendingDomain(tx, d.id, d.domain, ses));
   const agencyDue = await run((tx) => tx.execute<{ id: string; domain: string }>(sql`select * from app.agency_sending_domains_to_check(10)`));
   for (const d of agencyDue) await run((tx) => checkSendingDomain(tx, d.id, d.domain, ses, "agency"));
-  return due.length + agencyDue.length;
+  let replies = 0;
+  if (replySes) {
+    const replyDue = await run((tx) => tx.execute<{ owner: ReplyOwner; id: string; domain: string }>(sql`select * from app.reply_domains_to_check(20)`));
+    for (const d of replyDue) await run((tx) => checkReplyDomain(tx, d.owner, d.id, d.domain, replySes, deps));
+    replies = replyDue.length;
+  }
+  return due.length + agencyDue.length + replies;
+}
+
+// ── Replies at reply.<domain> (SES receiving on the client's or agency's own domain) ──────────
+
+export type ReplyOwner = "account" | "agency";
+export type ReplyCheckDeps = { resolveMx?: (host: string) => Promise<{ exchange: string; priority: number }[]> };
+
+type ReplyColumns = { domain: string; replyStatus: string | null; replyDkimTokens: string[]; replyError: string | null; replyCheckedAt: Date | null };
+
+/** Replies at reply.<domain> as people (and AI tools) see them, or null while they're off. */
+function replyView(d: ReplyColumns) {
+  if (!d.replyStatus) return null;
+  const status = d.replyStatus as "pending" | "verified" | "failed";
+  return {
+    domain: replySubdomain(d.domain),
+    status,
+    error: d.replyError,
+    checkedAt: d.replyCheckedAt,
+    nextStep:
+      status === "verified"
+        ? null
+        : status === "failed"
+          ? "Check the reply records, then turn replies on this domain off and on again."
+          : "Add the reply records (MX and DKIM) where the domain's DNS is managed, then verify. Checks also run every 10 minutes.",
+    dnsRecords: replyDnsRecords(d.domain, d.replyDkimTokens, inboundRegion()),
+  };
+}
+
+async function deleteReplyIdentity(replySes: SesApi | null, domain: string) {
+  try {
+    await replySes?.deleteDomain(replySubdomain(domain));
+  } catch (error) {
+    console.warn("SES reply identity delete failed", (error as Error).message);
+  }
+}
+
+/**
+ * Turns replies at reply.<domain> on or off for a sending domain of a client account ("account", its admins)
+ * or of an agency ("agency", white_label.manage). On: SES creates reply.<domain> as an identity in the receiving
+ * region (its DKIM CNAMEs and an MX record go in the domain's DNS); once the tick (or "Verify now") sees it verified
+ * and the MX in place, emails sent from the domain carry Reply-To addresses on it. Off: emails go back to the
+ * platform's reply address and the identity is removed.
+ */
+export async function setSendingDomainReplies(tx: UserTx, owner: ReplyOwner, domainId: string, on: boolean, replySes: SesApi | null = inboundSes()) {
+  const table = owner === "agency" ? agencySendingDomains : sendingDomains;
+  const [d] = await tx.select({ domain: table.domain, replyStatus: table.replyStatus }).from(table).where(eq(table.id, domainId));
+  if (!d) throw new UserFacingError("Domain not found.");
+  const fn = sql.raw(owner === "agency" ? "app.set_agency_reply_domain" : "app.set_reply_domain");
+  const save = async (state: boolean, tokens: string[]) => {
+    try {
+      await tx.execute(sql`select ${fn}(${domainId}::uuid, ${state}, ${pgTextArray(tokens)}::text[])`);
+    } catch (error) {
+      if (isPermissionDenied(error)) throw new UserFacingError(owner === "agency" ? "Only the agency owner can change this." : "Only admins can change this.");
+      throw error;
+    }
+  };
+  if (!on) {
+    if (!d.replyStatus) return { on: false as const, replyDomain: null };
+    await save(false, []);
+    await deleteReplyIdentity(replySes, d.domain);
+    return { on: false as const, replyDomain: null };
+  }
+  if (!inboundDomain()) throw new UserFacingError("Replies into Conversations (Amazon SES receiving) aren't set up on this platform yet.");
+  if (!replySes) throw new UserFacingError("The built-in email service isn't set up yet.");
+  const reply = replySubdomain(d.domain);
+  if (d.replyStatus && d.replyStatus !== "failed") return { on: true as const, replyDomain: reply };
+  await save(true, []); // checks permission before SES is asked
+  let tokens: string[];
+  try {
+    if (d.replyStatus === "failed") await replySes.deleteDomain(reply).catch(() => {});
+    tokens = (await replySes.createDomain(reply)).dkimTokens;
+  } catch (error) {
+    throw new UserFacingError(`Amazon SES couldn't add ${reply}: ${(error as Error).message.slice(0, 200)}`);
+  }
+  await save(true, tokens);
+  return { on: true as const, replyDomain: reply };
+}
+
+/** Whether reply.<domain>'s MX points at SES receiving in this region (null when DNS couldn't be read). */
+async function replyMxInPlace(domain: string, region: string, lookup: NonNullable<ReplyCheckDeps["resolveMx"]>): Promise<boolean | null> {
+  try {
+    const mx = await lookup(replySubdomain(domain));
+    return mx.some((r) => r.exchange.toLowerCase().replace(/\.$/, "") === `inbound-smtp.${region}.amazonaws.com`);
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    return code === "ENOTFOUND" || code === "ENODATA" ? false : null;
+  }
+}
+
+/** Reads reply.<domain>'s identity from SES (receiving region) and its MX record, and stores the result (server side). */
+export async function checkReplyDomain(tx: UserTx, owner: ReplyOwner, id: string, domain: string, replySes: SesApi, deps: ReplyCheckDeps = {}) {
+  const reply = replySubdomain(domain);
+  let status: "pending" | "verified" | "failed" = "pending";
+  let error: string | null = null;
+  try {
+    const identity = await replySes.getDomain(reply);
+    if (!identity) {
+      status = "failed";
+      error = `${reply} isn't in Amazon SES any more. Turn replies on this domain off and on again.`;
+    } else if (identity.dkimStatus === "FAILED") {
+      status = "failed";
+      error = "The reply DKIM records weren't found within 72 hours. Check them, then turn replies off and on again.";
+    } else if (identity.dkimStatus === "SUCCESS") {
+      const mx = await replyMxInPlace(domain, inboundRegion(), deps.resolveMx ?? resolveMx);
+      if (mx) status = "verified";
+      else error = mx === false ? `Add the MX record for ${reply} (10 inbound-smtp.${inboundRegion()}.amazonaws.com).` : "Couldn't read the MX record just now. It will try again.";
+    } else if (identity.dkimStatus === "TEMPORARY_FAILURE") error = "Amazon SES couldn't read the reply DKIM records just now. It will keep trying.";
+  } catch (e) {
+    error = e instanceof SesError ? `Amazon SES: ${e.message.slice(0, 200)}` : "Couldn't reach Amazon SES. It will try again.";
+  }
+  await tx.execute(sql`select app.set_reply_domain_status(${owner}, ${id}::uuid, ${status}, ${error})`);
+  return { status, error };
 }
 
 // ── Overview, partial updates and "Verify now" (the settings page and the MCP tools) ──────────
@@ -309,6 +433,8 @@ function domainView(d: ListedDomain, inUseId: string | null) {
     verifiedAt: d.verifiedAt,
     nextStep,
     dnsRecords: d.records,
+    /** Replies at reply.<domain> (null while off). */
+    replies: d.reply,
   };
 }
 
@@ -335,6 +461,8 @@ export async function emailSendingOverview(tx: UserTx, subAccountId: string) {
     pausedAt: settings.pausedAt,
     pauseReason: settings.pauseReason,
     inbound: settings.inbound,
+    /** Whether replies at reply.<domain> can be turned on (SES receiving is set up on the platform). */
+    replyDomainsAvailable: replyDomainsAvailable(),
     domains: domains.map((d) => domainView(d, settings.domainId)),
   };
 }
@@ -370,13 +498,44 @@ export async function updateEmailSettings(tx: UserTx, subAccountId: string, patc
 }
 
 /** "Verify now": the domain is found as the person (RLS), then SES is asked and the result stored server side. */
-export async function verifySendingDomainNow(asPerson: Run, service: Run, subAccountId: string, domainId: string, ses: SesApi | null = defaultSes()) {
+export async function verifySendingDomainNow(
+  asPerson: Run,
+  service: Run,
+  subAccountId: string,
+  domainId: string,
+  ses: SesApi | null = defaultSes(),
+  replySes: SesApi | null = inboundSes(),
+  deps: ReplyCheckDeps = {},
+) {
   const domain = (await asPerson((tx) => listSendingDomains(tx, subAccountId))).find((d) => d.id === domainId);
   if (!domain) throw new UserFacingError("Domain not found.");
   if (!ses) throw new UserFacingError("The built-in email service isn't set up yet.");
   const result = await service((tx) => checkSendingDomain(tx, domain.id, domain.domain, ses));
+  if (domain.replyStatus && replySes) await service((tx) => checkReplyDomain(tx, "account", domain.id, domain.domain, replySes, deps));
   const overview = await asPerson((tx) => emailSendingOverview(tx, subAccountId));
   return { result, overview, domain: overview.domains.find((d) => d.id === domainId) ?? null };
+}
+
+/**
+ * "Verify now" on an agency sending domain: found as the person (RLS), then SES's verdict stored server side for the
+ * domain and, when replies are on, for reply.<domain>.
+ */
+export async function verifyAgencySendingDomainNow(
+  asPerson: Run,
+  service: Run,
+  agencyId: string,
+  domainId: string,
+  ses: SesApi | null = defaultSes(),
+  replySes: SesApi | null = inboundSes(),
+  deps: ReplyCheckDeps = {},
+) {
+  const domain = (await asPerson((tx) => listAgencySendingDomains(tx, agencyId))).find((d) => d.id === domainId);
+  if (!domain) throw new UserFacingError("Domain not found.");
+  if (!ses) throw new UserFacingError("The built-in email service isn't set up yet.");
+  const result = await service((tx) => checkSendingDomain(tx, domain.id, domain.domain, ses, "agency"));
+  const reply = domain.replyStatus && replySes ? await service((tx) => checkReplyDomain(tx, "agency", domain.id, domain.domain, replySes, deps)) : null;
+  const after = (await asPerson((tx) => listAgencySendingDomains(tx, agencyId))).find((d) => d.id === domainId) ?? null;
+  return { result, reply, domain: after };
 }
 
 // ── Agency sending domains (shared by the agency's client accounts) ────────────────────
@@ -385,7 +544,7 @@ export async function verifySendingDomainNow(asPerson: Run, service: Run, subAcc
 export async function listAgencySendingDomains(tx: UserTx, agencyId: string) {
   const region = sesRegion();
   const rows = await tx.select().from(agencySendingDomains).where(eq(agencySendingDomains.agencyId, agencyId)).orderBy(asc(agencySendingDomains.createdAt));
-  return rows.map((d) => ({ ...d, records: domainDnsRecords(d.domain, d.dkimTokens, region, d.mailFromDomain) as SesDnsRecord[] }));
+  return rows.map((d) => ({ ...d, records: domainDnsRecords(d.domain, d.dkimTokens, region, d.mailFromDomain) as SesDnsRecord[], reply: replyView(d) }));
 }
 
 export async function addAgencySendingDomain(tx: UserTx, scope: { agencyId: string; userId: string }, rawDomain: string, ses: SesApi | null = defaultSes()) {
@@ -405,17 +564,18 @@ export async function addAgencySendingDomain(tx: UserTx, scope: { agencyId: stri
   return { id, domain };
 }
 
-export async function removeAgencySendingDomain(tx: UserTx, agencyId: string, id: string, ses: SesApi | null = defaultSes()) {
+export async function removeAgencySendingDomain(tx: UserTx, agencyId: string, id: string, ses: SesApi | null = defaultSes(), replySes: SesApi | null = inboundSes()) {
   const rows = await tx
     .delete(agencySendingDomains)
     .where(and(eq(agencySendingDomains.agencyId, agencyId), eq(agencySendingDomains.id, id)))
-    .returning({ domain: agencySendingDomains.domain });
+    .returning({ domain: agencySendingDomains.domain, replyStatus: agencySendingDomains.replyStatus });
   if (!rows.length) throw new UserFacingError("Only the agency owner can remove sending domains.");
   try {
     await ses?.deleteDomain(rows[0]!.domain);
   } catch (error) {
     console.warn("SES identity delete failed", (error as Error).message);
   }
+  if (rows[0]!.replyStatus) await deleteReplyIdentity(replySes, rows[0]!.domain);
 }
 
 /** Makes a verified agency domain the one client accounts share (or none, with null). */
@@ -701,13 +861,19 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
     (deps.tenants ?? cfg?.tenants)
       ? await tenantFor(tx, ses, { subAccountId: m.subAccountId, agencyId: s.agency_id, identity: ownDomain ? s.domain! : s.shared_domain || sharedIdentity(), configurationSet })
       : null;
-  const [target] = inboundDomain() ? await tx.execute<ReplyTarget>(sql`select * from app.email_reply_target(${m.subAccountId}::uuid, ${m.to})`) : [];
+  // Replies come back to reply.<from domain> once that's set up and verified, else to the platform's receiving domain.
+  const fromDomain = ownDomain ? s.domain! : s.shared_domain || null;
+  const [target] = inboundDomain()
+    ? await tx.execute<ReplyTarget & { reply_domain: string | null }>(
+        sql`select t.*, app.email_reply_domain(${fromDomain}::text) as reply_domain from app.email_reply_target(${m.subAccountId}::uuid, ${m.to}) t`,
+      )
+    : [];
   try {
     const message = {
       from: `${quoteName(s.from_name ?? s.business_name)} <${address}>`,
       to: m.to,
       ...copies,
-      replyTo: builtinReplyTo({ ...s, ...target }, m.subAccountId),
+      replyTo: builtinReplyTo({ ...s, ...target }, m.subAccountId, target?.reply_domain || inboundDomain()),
       subject,
       text: body,
       html: html ?? textToHtml(body),
