@@ -282,7 +282,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
 
   const communityShape = {
     description: z.string().max(2000).optional(),
-    cover_image_url: z.string().max(1000).optional().describe("Banner across the top of the community in the member portal: an https image link (upload_media, or pick_library_media's url; about 1600 × 400 works best); \"\" removes it"),
+    cover_image_url: z.string().max(1000).optional().describe("Cover image: on the main community's About card in the member portal (16:9) and across the top of the community or group (its middle band): an https image link (upload_media, or pick_library_media's url; 1600 × 900 recommended, main subject in the middle); \"\" removes it (the About card shows the brand colour)"),
     icon_url: z.string().max(1000).optional().describe("A square icon beside the community's name in the member portal: an https image link (about 280 × 280); \"\" removes it"),
     status: z.enum(["draft", "published"]).optional().describe("published shows it to members in the portal"),
     channels: z
@@ -332,7 +332,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_community",
-    "Change a community: name, description, banner image (cover_image_url), icon (icon_url), status, channels (matched by name: added if missing; nothing is deleted; each can have an emoji) and its course link. Only what's passed changes.",
+    "Change a community: name, description, cover image (cover_image_url), icon (icon_url), status, channels (matched by name: added if missing; nothing is deleted; each can have an emoji) and its course link. Only what's passed changes.",
     { ...subArg, community_id: z.uuid(), name: z.string().trim().min(1).max(120).optional(), ...communityShape },
     async ({ sub_account_id, community_id, ...args }) => {
       const a = await admin(sub_account_id, "community");

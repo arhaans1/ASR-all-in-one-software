@@ -190,7 +190,12 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           {portal.home.onboarding?.checklist ? <OnboardingChecklist sub={subAccountId} items={portal.home.onboarding.checklist} base={base} home={portalHome(base)} color={color} /> : null}
           {feed ? (
             <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5" aria-label="About this community">
-              <div className="h-20" style={{ background: `linear-gradient(135deg, ${color}, ${color}99)` }} />
+              {/* The community's cover image (Settings → Details → Cover image) at 16:9, like Skool's About card; the brand gradient without one. */}
+              {feed.community.cover_image_url?.startsWith("https://") ? (
+                <img src={feed.community.cover_image_url} alt={`${feed.community.name} cover image`} data-testid="about-cover" decoding="async" className="aspect-video w-full bg-black/[0.04] object-cover" />
+              ) : (
+                <div data-testid="about-cover-fallback" className="h-20" style={{ background: `linear-gradient(135deg, ${color}, ${color}99)` }} />
+              )}
               <div className="p-4">
                 <h1 className="text-lg leading-snug font-bold">{feed.community.name}</h1>
                 {feed.community.description ? <p className="mt-1 text-sm whitespace-pre-wrap text-black/60">{feed.community.description}</p> : null}
