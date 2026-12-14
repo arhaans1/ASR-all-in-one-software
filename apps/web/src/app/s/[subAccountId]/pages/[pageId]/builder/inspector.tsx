@@ -3,7 +3,6 @@
 import { EASINGS, ENTRANCE_LABELS, ENTRANCES, LOOP_LABELS, LOOPS, type Entrance, type Loop } from "@asr/core/page-tree/animation";
 import { HOVER_EFFECTS, HOVER_LABELS, HOVER_USES_COLOR, type HoverEffect } from "@asr/core/page-tree/hover";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
-import { cleanInlineRichText, hasInlineFormatting, richTextToPlain } from "@asr/core/page-tree/rich-text";
 import { DEVICES, MAX_ACCORDION_ITEMS, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, nodeClass, resolveProps } from "@asr/core/page-tree/walk";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, EyeOff } from "lucide-react";
@@ -12,6 +11,7 @@ import { useState, type ReactNode } from "react";
 import { MediaPicker } from "@/components/media-picker";
 import { ClickActionField } from "@/components/page-embeds";
 import { cn } from "@/components/ui/cn";
+import { richPatch, richValue } from "./rich-value";
 import { BoxInput, ColorInput, DEVICE_ICONS, Field, Group, NumberInput, Segmented, SelectInput, TextInput, Toggle, type Overrides } from "./fields";
 import { IconPicker } from "./icon-picker";
 import { kindColor } from "./canvas";
@@ -99,8 +99,6 @@ export function Inspector({
     </div>
   );
 }
-
-const escHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 function ContentFields({ node, onProps, onAddPanel, parts, swatches }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onAddPanel?: () => void; parts: PagePart[]; swatches: string[] }) {
   const p = node.props;
@@ -210,13 +208,10 @@ function ContentFields({ node, onProps, onAddPanel, parts, swatches }: { node: P
             inline
             label="Headline text"
             swatches={swatches}
-            value={p.html ? `<p>${str(p.html)}</p>` : str(p.text) ? `<p>${escHtml(str(p.text)).replace(/\n/g, "<br>")}</p>` : ""}
+            value={richValue(node)}
             onChange={(html) => {
-              // Formatted: html, with text as its plain words; plain: text only (the canvas edits it in place).
-              const inlineHtml = cleanInlineRichText(html);
-              const text = richTextToPlain(inlineHtml);
-              if (hasInlineFormatting(inlineHtml)) onProps({ html: inlineHtml, text }, { key: "html" });
-              else onProps({ text, html: null }, { key: "text" });
+              const { patch, key } = richPatch(node, html);
+              onProps(patch, { key });
             }}
           />
           <Field label="Heading level" htmlFor={id("level")} hint="H1 is the page's main heading (one per page is best for Google).">

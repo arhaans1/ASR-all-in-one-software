@@ -113,14 +113,24 @@ function SectionNode({ node }: { node: PageNode }) {
 }
 
 function Heading({ node }: { node: PageNode }) {
+  const ctx = useContext(TreeRenderContext);
   const attrs = useNodeAttrs(node, "asr-el");
   const editing = useEditing();
   const level = Math.min(6, Math.max(1, Number(node.props.level) || 2));
   const Tag = `h${level}` as "h2";
   const text = str(node.props.text);
   const link = !editing && node.props.href ? linkProps(str(node.props.href)) : null;
-  // A formatted headline (word colours, highlights, bold…) is drawn from its cleaned html and edited in the Inspector.
+  // A formatted headline (word colours, highlights, bold…) is drawn from its cleaned html and edited as rich text, in the
+  // Inspector or in place on the canvas.
   const html = node.props.html ? cleanInlineRichText(node.props.html) : "";
+  const editingBox = html ? ctx?.editor?.richText?.(node) : null;
+  if (editingBox) {
+    return (
+      <div {...attrs}>
+        <Tag className={`asr-h asr-h${level}`}>{editingBox}</Tag>
+      </div>
+    );
+  }
   if (html) {
     return (
       <div {...attrs}>

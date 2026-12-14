@@ -29,7 +29,24 @@ const HIGHLIGHTS = ["#fef08a", "#bbf7d0", "#bfdbfe", "#fbcfe8", "#fed7aa", "#e5e
  * highlights, links and lists. What it writes is cleaned again on save (cleanRichText), so only the allowed tags reach
  * the page.
  */
-export function RichTextBox({ value, onChange, label, swatches = [], inline = false }: { value: string; onChange: (html: string) => void; label: string; swatches?: string[]; inline?: boolean }) {
+export function RichTextBox({
+  value,
+  onChange,
+  label,
+  swatches = [],
+  inline = false,
+  canvas = false,
+  onDone,
+}: {
+  value: string;
+  onChange: (html: string) => void;
+  label: string;
+  swatches?: string[];
+  inline?: boolean;
+  /** On the canvas, in place of the part (docs/FUNNELS.md "The builder (editor)"): the page's own look, a floating toolbar, focused; Escape ends. */
+  canvas?: boolean;
+  onDone?: () => void;
+}) {
   const [palette, setPalette] = useState<"color" | "highlight" | null>(null);
   const editor = useEditor({
     extensions: [
@@ -42,7 +59,22 @@ export function RichTextBox({ value, onChange, label, swatches = [], inline = fa
     ],
     content: value,
     immediatelyRender: false,
-    editorProps: { attributes: { class: (inline ? "min-h-12 " : "min-h-24 ") + "prose-sm px-2 py-1.5 text-sm text-ink outline-none [&_a]:text-brand [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5", "aria-label": label } },
+    autofocus: canvas ? "end" : false,
+    editorProps: {
+      attributes: {
+        class: canvas
+          ? "outline-2 outline-offset-4 outline-solid outline-current/40 rounded-sm" + (inline ? " [&_p]:m-0" : "")
+          : (inline ? "min-h-12 " : "min-h-24 ") + "prose-sm px-2 py-1.5 text-sm text-ink outline-none [&_a]:text-brand [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5",
+        "aria-label": label,
+      },
+      handleKeyDown: (_view, e) => {
+        if (canvas && e.key === "Escape") {
+          onDone?.();
+          return true;
+        }
+        return false;
+      },
+    },
     onUpdate: ({ editor: e }) => onChange(e.isEmpty ? "" : e.getHTML()),
   });
   // A change from elsewhere (undo, the canvas, AI): show it.
@@ -56,7 +88,7 @@ export function RichTextBox({ value, onChange, label, swatches = [], inline = fa
         ? { bold: e.isActive("bold"), italic: e.isActive("italic"), underline: e.isActive("underline"), strike: e.isActive("strike"), link: e.isActive("link"), ul: e.isActive("bulletList"), ol: e.isActive("orderedList"), color: e.isActive("textColor"), highlight: e.isActive("highlight") }
         : null,
   });
-  if (!editor) return <div className="min-h-24 rounded-md border border-line bg-surface" />;
+  if (!editor) return canvas ? <div dangerouslySetInnerHTML={{ __html: value }} /> : <div className="min-h-24 rounded-md border border-line bg-surface" />;
   const chain = () => editor.chain().focus();
   const btn = (active: boolean | undefined, title: string, icon: ReactNode, run: () => void) => (
     <button type="button" title={title} aria-label={title} aria-pressed={!!active} onMouseDown={(e) => e.preventDefault()} onClick={run} className={cn("inline-flex size-7 items-center justify-center rounded text-muted hover:bg-surface-muted hover:text-ink [&_svg]:size-3.5", active && "bg-brand-soft text-brand")}>
@@ -64,8 +96,18 @@ export function RichTextBox({ value, onChange, label, swatches = [], inline = fa
     </button>
   );
   return (
-    <div className="rounded-md border border-line bg-surface focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20">
-      <div className="flex flex-wrap gap-0.5 border-b border-line p-0.5">
+    <div
+      data-builder-ui={canvas ? "" : undefined}
+      className={canvas ? "relative" : "rounded-md border border-line bg-surface focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20"}
+    >
+      <div
+        role="toolbar"
+        aria-label="Text formatting"
+        className={cn(
+          "flex flex-wrap gap-0.5 p-0.5",
+          canvas ? "absolute top-full left-0 z-50 mt-3 rounded-md border border-line bg-surface font-sans text-ink shadow-lg [font-size:14px] [font-weight:400] [letter-spacing:0] [line-height:1.25] [text-align:left] [text-transform:none]" : "border-b border-line",
+        )}
+      >
         {btn(state?.bold, "Bold", <Bold />, () => chain().toggleBold().run())}
         {btn(state?.italic, "Italic", <Italic />, () => chain().toggleItalic().run())}
         {btn(state?.underline, "Underline", <Underline />, () => chain().toggleUnderline().run())}
@@ -83,7 +125,11 @@ export function RichTextBox({ value, onChange, label, swatches = [], inline = fa
         {inline ? null : btn(state?.ol, "Numbered list", <ListOrdered />, () => chain().toggleOrderedList().run())}
       </div>
       {palette ? (
-        <div role="group" aria-label={palette === "color" ? "Text colours" : "Highlight colours"} className="flex flex-wrap items-center gap-1 border-b border-line p-1.5">
+        <div
+          role="group"
+          aria-label={palette === "color" ? "Text colours" : "Highlight colours"}
+          className={cn("flex flex-wrap items-center gap-1 p-1.5", canvas ? "absolute top-full left-0 z-50 mt-14 rounded-md border border-line bg-surface font-sans text-ink shadow-lg [font-size:14px] [font-weight:400] [letter-spacing:0] [line-height:1.25] [text-align:left] [text-transform:none]" : "border-b border-line")}
+        >
           {[...new Set([...swatches.filter((c) => /^#[0-9a-f]{6}$/i.test(c)).map((c) => c.toLowerCase()), ...(palette === "color" ? TEXT_COLORS : HIGHLIGHTS)])].map((c) => (
             <button
               key={c}
