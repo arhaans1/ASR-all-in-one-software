@@ -1,8 +1,10 @@
-import { BOOKING_SCRIPT_TAG, nextStepMeta, usesBookingScript, buildTrackingParts, LATIN_LETTERS, pageImageVariants, selfHostPageFonts, speedUpHtml, formsScriptTag, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedTracking, type TrackingValues } from "@asr/core";
+import { BOOKING_SCRIPT_TAG, nextStepMeta, usesBookingScript, buildTrackingParts, LATIN_LETTERS, pageImageVariants, r2PublicBase, selfHostPageFonts, speedUpHtml, formsScriptTag, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, renderSiteHtml, trackerScript, usesFormsScript, type BrowserPixelEvent, type PageImages, type PublishedTracking, type TrackingValues } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
 
 // Images in the project's public storage get resized copies: their stored copies, else /api/thumb (docs/FUNNELS.md "Speed").
 const STORAGE = process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLIC_SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/` : undefined;
+// Library images kept in Cloudflare R2 (docs/R2.md): resized through /api/thumb (R2 images have no stored copies).
+const R2 = r2PublicBase() || undefined;
 
 /**
  * A published website page (a whole HTML document) as visitors get it: the site's, funnel's and page's tracking (Meta
@@ -27,7 +29,7 @@ export async function siteHtmlDocument(input: {
   const html = page.content.html ?? "";
   // A page with pop-up forms keeps every basic Latin letter in its fonts: the pop-up's header (forms.js) uses them.
   const fonted = await selfHostPageFonts(renderSiteHtml(html, page.id), fetch, usesFormsScript(html) ? LATIN_LETTERS : "");
-  let withCode = injectTrackingIntoHtml(speedUpHtml(fonted, { storage: STORAGE, images }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
+  let withCode = injectTrackingIntoHtml(speedUpHtml(fonted, { storage: STORAGE, r2: R2, images }), buildTrackingParts(tracking, page.content, input.paid ? [input.paid] : []));
   // On a client's domain: the domain's favicon unless the page names its own (docs/FUNNELS.md "Site settings").
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
   // Shown as the domain's 404 page: still a 404, kept out of search results.

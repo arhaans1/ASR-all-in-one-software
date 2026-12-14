@@ -9,8 +9,8 @@ import { pickVariant, storedCopies, variantSrc, variantSrcset, type PageImages }
  *   and a `<noscript>` copy. The browser connects to Google's font servers early (preconnect).
  * - The first big image (the likely largest paint; logos, icons and small images are skipped) gets `fetchpriority="high"`
  *   unless the page set its own priority or lazy loading. Images after it load lazily (unless the page says otherwise).
- * - Images from this project's public storage get a `srcset` of resized WebP copies (/api/thumb), so a phone downloads a
- *   phone-sized image. The original stays as `src`. The logo at the top (and the hero) also load first
+ * - Images from this project's public storage, and Library images in the R2 public bucket (docs/R2.md), get a `srcset`
+ *   of resized WebP copies (/api/thumb), so a phone downloads a phone-sized image. The original stays as `src`. The logo at the top (and the hero) also load first
  *   (`fetchpriority="high"`); their copies are made ahead of visitors when the pages are warmed.
  * - Background images from storage in the page's styles get the same resized copies through `image-set()` (smaller ones
  *   on phones), added after the page's own rule so its cascade is unchanged; browsers without `image-set()` keep the
@@ -50,10 +50,12 @@ function nonBlockingFont(href: string): string {
 const PRECONNECT = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>';
 
 /**
- * `storage`: the public storage address images are resized from (`<supabase>/storage/v1/object/public/`). `images`: the
- * page's Library images with stored copies (lib/image-variants), used instead of /api/thumb.
+ * `storage`: the public storage address images are resized from (`<supabase>/storage/v1/object/public/`). `r2`: the R2
+ * public bucket's address (NEXT_PUBLIC_R2_PUBLIC_URL, a custom domain or r2.dev; docs/R2.md), whose images are resized
+ * through /api/thumb too. `images`: the page's Library images with stored copies (lib/image-variants, Supabase only),
+ * used instead of /api/thumb.
  */
-export function speedUpHtml(html: string, options: { storage?: string; images?: PageImages } = {}): string {
+export function speedUpHtml(html: string, options: ImageOptions = {}): string {
   // Leave <noscript> blocks alone (they may hold the page's own fallbacks): set them aside and put them back after.
   const kept: string[] = [];
   let out = html.replace(NOSCRIPT, (m) => `\u0000${kept.push(m) - 1}\u0000`);
@@ -84,7 +86,7 @@ export function speedUpHtml(html: string, options: { storage?: string; images?: 
   out = out.replace(STYLE_BLOCK, (block, css: string) => {
     const small = minifyCss(css);
     endless.push(...endlessAnimations(small));
-    const next = cssImages(small, options.storage, options.images);
+    const next = cssImages(small, options.storage, options.images, options.r2);
     return next === css ? block : block.replace(css, () => next);
   });
   out = contentVisibility(out);
@@ -95,9 +97,19 @@ export function speedUpHtml(html: string, options: { storage?: string; images?: 
 const PAGE_WIDTHS = [640, 960, 1280, 1920];
 const COPY_WIDTHS = [320, 640, 960, 1280, 1920];
 const RESIZABLE = /^(?:media|branding)\/[^?#"'<>\s]+\.(?:jpe?g|png|webp|avif)$/i;
+/** In the R2 public bucket every image is a Library image (`<account>/<folder>/<file>`). */
+const R2_RESIZABLE = /^[^?#"'<>\s]+\.(?:jpe?g|png|webp|avif)$/i;
+/** `r2` as a prefix ("<base>/"), or "" when R2 isn't set up. */
+const r2Prefix = (r2?: string) => (r2 ? `${r2.replace(/\/+$/, "")}/` : "");
+/** Whether an address is a public storage image (Supabase or R2) that /api/thumb can resize. */
+function canResize(src: string, o: ImageOptions): boolean {
+  if (o.storage && src.startsWith(o.storage)) return RESIZABLE.test(src.slice(o.storage.length));
+  const r2 = r2Prefix(o.r2);
+  return !!r2 && src.startsWith(r2) && R2_RESIZABLE.test(src.slice(r2.length));
+}
 
 const thumbUrl = (src: string, width: number) => `/api/thumb?w=${width}&amp;src=${encodeURIComponent(src)}`;
-type ImageOptions = { storage?: string; images?: PageImages };
+type ImageOptions = { storage?: string; r2?: string; images?: PageImages };
 /** A copy of a storage image at least `min` wide (or its widest): a stored copy when it has them, else /api/thumb. */
 function copyAt(src: string, min: number, o: ImageOptions): string {
   const stored = storedCopies(src, o.storage, o.images);
@@ -189,15 +201,15 @@ function heroCandidate(tag: string): boolean {
 const logoCandidate = (tag: string) => /logo/i.test(named(tag)) && !/^data:/i.test(attrValue(tag, "src") ?? "");
 
 /** A storage image's own address, if it can have resized copies. */
-function resizable(tag: string, storage?: string): string | null {
-  if (!storage || attrValue(tag, "srcset") !== null) return null;
+function resizable(tag: string, o: ImageOptions): string | null {
+  if (attrValue(tag, "srcset") !== null) return null;
   const src = (attrValue(tag, "src") ?? "").replace(/&amp;/g, "&");
-  return src.startsWith(storage) && RESIZABLE.test(src.slice(storage.length)) ? src : null;
+  return canResize(src, o) ? src : null;
 }
 
 /** A srcset of resized copies for an image in this project's public storage (none if the page set its own). */
 function withSrcset(tag: string, o: ImageOptions): string {
-  const src = resizable(tag, o.storage);
+  const src = resizable(tag, o);
   if (!src) return tag;
   const width = shownWidth(tag);
   // Up to twice the shown width (a phone's sharper screen); any width when the page doesn't say.
@@ -214,7 +226,7 @@ function withSrcset(tag: string, o: ImageOptions): string {
  * /api/thumb copies for ordinary and sharp screens (1x, 2x) otherwise.
  */
 function withDensitySrcset(tag: string, o: ImageOptions): string {
-  const src = resizable(tag, o.storage);
+  const src = resizable(tag, o);
   const width = shownWidth(tag);
   if (!src || !width) return tag;
   const stored = storedCopies(src, o.storage, o.images);
@@ -257,12 +269,12 @@ export function minifyCss(css: string): string {
  * resized WebP copies (`image-set`, 960 / 1920 px wide, 640 / 960 on phones), for browsers that support it. The page's
  * own rule stays (older browsers keep the original image), and nothing else in its cascade moves.
  */
-export function cssImages(css: string, storage?: string, images?: PageImages): string {
-  if (!storage || !css.includes(storage)) return css;
+export function cssImages(css: string, storage?: string, images?: PageImages, r2?: string): string {
+  const o: ImageOptions = { storage, images, r2 };
+  if (!(storage && css.includes(storage)) && !(r2Prefix(r2) && css.includes(r2Prefix(r2)))) return css;
   const URL_IN_CSS = /url\(\s*(["']?)([^"')\s]+)\1\s*\)/g;
-  const canResize = (u: string) => u.startsWith(storage) && RESIZABLE.test(u.slice(storage.length));
   const set = (decl: string, a: number, b: number) =>
-    decl.replace(URL_IN_CSS, (m, _q: string, u: string) => (canResize(u) ? `image-set(url("${copyAt(u, a, { storage, images }).replace(/&amp;/g, "&")}") 1x,url("${copyAt(u, b, { storage, images }).replace(/&amp;/g, "&")}") 2x)` : m));
+    decl.replace(URL_IN_CSS, (m, _q: string, u: string) => (canResize(u, o) ? `image-set(url("${copyAt(u, a, o).replace(/&amp;/g, "&")}") 1x,url("${copyAt(u, b, o).replace(/&amp;/g, "&")}") 2x)` : m));
   let out = "";
   let i = 0;
   while (i < css.length) {
@@ -276,7 +288,7 @@ export function cssImages(css: string, storage?: string, images?: PageImages): s
     out += css.slice(i, close + 1);
     i = close + 1;
     if (!selector || selector.startsWith("@") || body.includes("{")) continue;
-    const decls = splitDeclarations(body).filter((d) => [...d.matchAll(URL_IN_CSS)].some((u) => canResize(u[2]!)));
+    const decls = splitDeclarations(body).filter((d) => [...d.matchAll(URL_IN_CSS)].some((u) => canResize(u[2]!, o)));
     if (!decls.length) continue;
     const wide = decls.map((d) => set(d, 960, 1920)).join(";");
     const phone = decls.map((d) => set(d, 640, 960)).join(";");
