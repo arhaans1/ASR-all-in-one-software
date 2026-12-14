@@ -33,6 +33,8 @@ export const formSpecFieldSchema = z.object({
   showIf: z.object({ fieldId: z.string().min(1).max(40), equals: z.string().max(200) }).optional(),
   /** select / radio in a multi-step form: an answer jumps to a later "page_break" (its id) or "submit". */
   jumps: z.array(z.object({ equals: z.string().max(200), to: z.string().min(1).max(40) })).max(50).optional(),
+  /** kind "file": the largest file in MB (default 10, at most 25). */
+  maxMb: z.number().int().min(1).max(25).optional(),
 });
 export type FormSpecField = z.input<typeof formSpecFieldSchema>;
 
@@ -140,6 +142,7 @@ export function buildFormFields(spec: FormSpecField[], customFields: { key: stri
       param: f.kind === "hidden" ? f.param! : null,
       showIf: f.showIf ?? null,
       ...(f.jumps?.length ? { jumps: f.jumps } : {}),
+      ...(f.kind === "file" && f.maxMb ? { maxMb: f.maxMb } : {}),
     };
   });
 }
