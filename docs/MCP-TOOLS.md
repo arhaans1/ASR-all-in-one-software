@@ -1000,8 +1000,8 @@ Templates are GoHighLevel's snapshots (docs/HIERARCHY.md "Templates"). The datab
 | Tool | What it does |
 |---|---|
 | `list_templates` | The agency's templates: what each holds, its version, accounts with copies, plans using it and its share link. |
-| `create_template` | Saves a client account's setup (custom fields, custom values, pipelines, forms, pages, automations, funnels) as a template. |
-| `load_template` | Loads a template into an existing account as drafts; nothing already there changes. |
+| `create_template` | Saves a client account's setup (custom fields, custom values, pipelines, forms, pages, automations, funnels) as a template, with the calendars and products those use and the account's brand kit. |
+| `load_template` | Loads a template into an existing account as drafts; nothing already there changes. Copies point at the account's own calendars and products (copied in, or its own same-named ones). |
 | `refresh_template` | Captures it again from its source account as the next version. |
 | `list_template_accounts` | Accounts with copies from it and the version each last got. |
 | `push_template` | Pushes the current version into up to 100 accounts: untouched copies updated, new items added as drafts, nothing deleted. |

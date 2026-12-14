@@ -4411,6 +4411,20 @@
       "when": 1797230572584,
       "tag": "1204_checkout_invite_domain",
       "breakpoints": true
+    },
+    {
+      "idx": 632,
+      "version": "7",
+      "when": 1797230630158,
+      "tag": "1205_template_dependencies",
+      "breakpoints": true
+    },
+    {
+      "idx": 633,
+      "version": "7",
+      "when": 1797230640651,
+      "tag": "1206_template_dependencies_fns",
+      "breakpoints": true
     }
   ]
 }
