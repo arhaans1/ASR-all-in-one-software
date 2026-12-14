@@ -35,7 +35,8 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Word colours, highlights, bold and italics in headlines (`heading.html`, `text` kept as the plain words) | #770 | merged |
 | Paragraphs and formatted headlines edited in place on the canvas, floating formatting toolbar | #776 | merged |
 | Every headline edited as rich text in place (word colours on the canvas); the cursor goes where it was clicked | #786 | merged |
-| Canvas right-click menu; copy and paste a part's style (Ctrl+Alt+C / V); Enter and the toolbar's Edit text | (this PR) | open |
+| Canvas right-click menu; copy and paste a part's style (Ctrl+Alt+C / V); Enter and the toolbar's Edit text | #795 | merged |
+| Move a part up or down among its neighbours: Alt+↑ / Alt+↓ and the right-click menu | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.

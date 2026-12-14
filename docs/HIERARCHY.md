@@ -341,7 +341,7 @@ Every path runs `app.onboard_client_internal`, which:
 |---|---|
 | Manual | Agency → Client accounts → **New client account**: name, client or own workspace, time zone, plan, template, owner's email and name (`app.onboard_client`; needs `sub_accounts.create`, checks the agency's account limit) |
 | From a template | The same form with a template picked |
-| After checkout | In the agency's own (**internal**) account, a product can **sell a client plan** (`products.saas_plan_id`; only people with `saas_plans.manage`, only in internal accounts). When its order becomes paid on a **live** payment account (`test_mode = 0`), the `onboard_on_order_paid` trigger creates the account. The webhook or return page then issues the owner's invitation once (`app.onboarding_issue_invite`) and emails it. |
+| After checkout | In the agency's own (**internal**) account, a product can **sell a client plan** (`products.saas_plan_id`; only people with `saas_plans.manage`, only in internal accounts). When its order becomes paid on a **live** payment account (`test_mode = 0`), the `onboard_on_order_paid` trigger creates the account. The webhook or return page then issues the owner's invitation once (`app.onboarding_issue_invite`, `app.subscription_onboarding_invite` for subscriptions) and emails it, linking to the agency's own app domain once it's live (otherwise `APP_URL`), like every other invite (1204). |
 
 **Checkout is idempotent.** The trigger only fires when an order turns paid, and
 `client_onboardings` is unique on (agency, source, order id), so webhook retries and the return page
@@ -503,7 +503,6 @@ import from a link and delete, through the same functions.
   WhatsApp message templates and assigned users.
 - Each account has its own brand kit (docs/BRAND-KIT.md), but templates don't copy it yet; public booking, webinar,
   checkout and portal pages still use the agency's colour.
-- Invite links use the agency's own app domain once it's live (see "White-label app domain" in ARCHITECTURE.md), otherwise `APP_URL`. Invites sent after a checkout still use `APP_URL`.
 
 ## Phase 5: support grants, log in as, audit
 

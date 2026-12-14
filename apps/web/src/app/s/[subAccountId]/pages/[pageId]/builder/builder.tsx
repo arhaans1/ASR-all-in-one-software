@@ -5,7 +5,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { cleanPageTokens, PAGE_TOKEN_COLORS, PAGE_TOKEN_SIZES, type PageTokens } from "@asr/core/page-tokens";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
-import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, findNode, insertNode, globalCopies, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, findNode, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { customCssProblem } from "@asr/core/page-tree/custom-css";
@@ -422,6 +422,19 @@ export function PageBuilder({
     },
     [change],
   );
+  // Moves a part one place up or down among its neighbours (Alt+↑ / Alt+↓, the right-click menu).
+  const moveBy = useCallback(
+    (id: string, dir: -1 | 1) => {
+      const found = locateNode(latest.current.root, id);
+      if (!found) return false;
+      const index = found.index + dir;
+      if (index < 0 || index >= found.siblings.length) return false;
+      if (!change((r) => moveNode(r, id, { parentId: found.parent?.id ?? null, index }), null, id)) return false;
+      requestAnimationFrame(() => canvas.current?.scrollTo(id));
+      return true;
+    },
+    [change],
+  );
   // Edits a paragraph or headline in place on the canvas (`at`: where it was clicked, for the cursor).
   const editText = useCallback((id: string, at?: { x: number; y: number }) => {
     const n = findNode(latest.current.root, id);
@@ -446,6 +459,8 @@ export function PageBuilder({
         if (!copyStyle(selectedId)) return;
       } else if (mod && e.altKey && e.code === "KeyV" && selectedId) {
         if (!pasteStyle(selectedId)) return;
+      } else if (e.altKey && !mod && (k === "arrowup" || k === "arrowdown") && selectedId) {
+        if (!moveBy(selectedId, k === "arrowup" ? -1 : 1)) return;
       } else if (k === "enter" && !mod && !e.shiftKey && !onControl && selectedId) {
         if (!editText(selectedId)) return;
       } else if (mod && k === "z" && !e.shiftKey) step("undo");
@@ -461,7 +476,7 @@ export function PageBuilder({
       else return;
       e.preventDefault();
     },
-    [step, flush, selectedId, duplicate, copySelected, paste, removeSelected, select, copyStyle, pasteStyle, editText],
+    [step, flush, selectedId, duplicate, copySelected, paste, removeSelected, select, copyStyle, pasteStyle, editText, moveBy],
   );
   useEffect(() => {
     window.addEventListener("keydown", onKey);
@@ -1029,7 +1044,14 @@ export function PageBuilder({
                 { label: "Copy style", shortcut: "Ctrl+Alt+C", run: () => copyStyle(id) },
                 { label: "Paste style", shortcut: "Ctrl+Alt+V", run: () => pasteStyle(id), disabled: !styleClipboard() },
               );
-              const parent = locateNode(latest.current.root, id)?.parent;
+              const at = locateNode(latest.current.root, id);
+              if (at) {
+                items.push(
+                  { label: "Move up", shortcut: "Alt+↑", run: () => moveBy(id, -1), disabled: at.index === 0 },
+                  { label: "Move down", shortcut: "Alt+↓", run: () => moveBy(id, 1), disabled: at.index === at.siblings.length - 1 },
+                );
+              }
+              const parent = at?.parent;
               if (parent) items.push({ label: "Select the part around it", run: () => select(parent.id) });
               items.push({ label: "Ask AI", run: () => askAi(id) }, { label: "Delete", shortcut: "Del", run: () => removeSelected(id), danger: true });
               return items;

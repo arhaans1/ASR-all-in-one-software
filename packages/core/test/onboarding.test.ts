@@ -267,7 +267,7 @@ describe("onboarding after checkout", () => {
 
     // The server issues the invitation once.
     const invite = await server((tx) => issueCheckoutInvite(tx, orderId));
-    expect(invite).toMatchObject({ email: "priya@example.com", accountName: "Priya Shah", agencyName: "ASR" });
+    expect(invite).toMatchObject({ email: "priya@example.com", accountName: "Priya Shah", agencyName: "ASR", appOrigin: null });
     expect(await server((tx) => issueCheckoutInvite(tx, orderId))).toBeNull();
     const priya = await t.createUser("priya@example.com");
     await as(priya, (tx) => tx.execute(sql`select app.accept_invitation(${invite!.token})`));
@@ -278,6 +278,18 @@ describe("onboarding after checkout", () => {
     expect(await onboardingFor(plain)).toBeUndefined();
     expect((await t.admin.select().from(orders).where(eq(orders.id, plain)))[0]!.status).toBe("paid");
     expect(await t.admin.select().from(contacts).where(and(eq(contacts.subAccountId, internalSub), eq(contacts.email, "arjun@example.com")))).toHaveLength(1);
+  });
+
+  it("the invitation links to the agency's own app domain once it's live", async () => {
+    const setDomain = (status: string) =>
+      t.admin.execute(sql`update agencies set branding = branding || jsonb_build_object('appDomain', 'app.myagency.test', 'appDomainStatus', ${status}::text) where id = ${agencyId}`);
+    await setDomain("pending");
+    const pending = await buy(saasProduct, { name: "Kiran Rao", email: "kiran@example.com" });
+    expect(await server((tx) => issueCheckoutInvite(tx, pending))).toMatchObject({ email: "kiran@example.com", appOrigin: null });
+    await setDomain("active");
+    const live = await buy(saasProduct, { name: "Meera Iyer", email: "meera@example.com" });
+    expect(await server((tx) => issueCheckoutInvite(tx, live))).toMatchObject({ email: "meera@example.com", appOrigin: "https://app.myagency.test" });
+    await t.admin.execute(sql`update agencies set branding = branding - 'appDomain' - 'appDomainStatus' where id = ${agencyId}`);
   });
 
   it("an unpaid order does nothing; a buyer already in the agency is flagged, not duplicated; a full plan is flagged and the payment still counts", async () => {
