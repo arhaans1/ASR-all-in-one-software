@@ -1409,7 +1409,7 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   the other part's; content, links, anchor and other settings stay; also between pages), Alt+↑ / Alt+↓ move the selected
   part one place up or down among its neighbours (`moveNode`), Enter edits the selected
   paragraph or headline in place, Esc selects the part around it, Ctrl/Cmd+S saves.
-- **Right-click menu:** a right click on a part on the canvas selects it and opens its menu: Edit text (paragraphs and
+- **Right-click menu:** a right click on a part on the canvas, or on its row in Layers, selects it and opens its menu: Edit text (paragraphs and
   headlines; also a button on the part's toolbar), Copy, Paste, Duplicate, Copy style, Paste style (off until a style
   is copied), Move up, Move down (off at either end), Select the part around it, Ask AI, Delete. Arrow keys move through it; Escape or a click elsewhere closes
   it. Over MCP, `copy_node_style` copies one part's look onto other parts, on the same page or from another page.

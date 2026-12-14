@@ -788,6 +788,31 @@ export function PageBuilder({
   const blockList = content.sections.map((s) => ({ id: s.id, type: s.type }));
   const placeHref = place ? `/s/${subAccountId}/${place.kind === "funnel" ? "funnels" : "websites"}/${place.id}` : `/s/${subAccountId}/pages`;
 
+  /** The right-click menu of a part, on the canvas and in Layers. */
+  const partMenu = (id: string): CanvasMenuItem[] => {
+    const n = findNode(latest.current.root, id);
+    const items: CanvasMenuItem[] = [];
+    if (n && richOnCanvas(n)) items.push({ label: "Edit text", shortcut: "Enter", run: () => editText(id) });
+    items.push(
+      { label: "Copy", shortcut: "Ctrl+C", run: () => copySelected() },
+      { label: "Paste", shortcut: "Ctrl+V", run: () => paste() },
+      { label: "Duplicate", shortcut: "Ctrl+D", run: () => duplicate(id) },
+      { label: "Copy style", shortcut: "Ctrl+Alt+C", run: () => copyStyle(id) },
+      { label: "Paste style", shortcut: "Ctrl+Alt+V", run: () => pasteStyle(id), disabled: !styleClipboard() },
+    );
+    const at = locateNode(latest.current.root, id);
+    if (at) {
+      items.push(
+        { label: "Move up", shortcut: "Alt+↑", run: () => moveBy(id, -1), disabled: at.index === 0 },
+        { label: "Move down", shortcut: "Alt+↓", run: () => moveBy(id, 1), disabled: at.index === at.siblings.length - 1 },
+      );
+    }
+    const parent = at?.parent;
+    if (parent) items.push({ label: "Select the part around it", run: () => select(parent.id) });
+    items.push({ label: "Ask AI", run: () => askAi(id) }, { label: "Delete", shortcut: "Del", run: () => removeSelected(id), danger: true });
+    return items;
+  };
+
   return (
     <PageEmbedsProvider subAccountId={subAccountId} pageId={pageId} saveFirst={saveFirst} popups={popups} sections={blockList}>
     <div className="fixed inset-0 z-40 flex flex-col bg-canvas text-ink" data-page-builder>
@@ -961,6 +986,7 @@ export function PageBuilder({
                 onPointerDown={(n, e) => startDrag({ kind: "move", id: n.id, type: n.type, label: nodeLabel(n) }, e, false)}
                 onHidden={(id, hidden) => change((r) => setNodeHidden(r, id, device, hidden), null, id)}
                 onRename={(id, name) => change((r) => renameNode(r, id, name), null)}
+                menuFor={partMenu}
               />
             ) : rail === "pages" ? (
               <PagesPanel subAccountId={subAccountId} pageId={pageId} pages={pages} place={place} />
@@ -1033,29 +1059,7 @@ export function PageBuilder({
             }}
             canEditText={richOnCanvas}
             onEditText={(id) => editText(id)}
-            menuFor={(id) => {
-              const n = findNode(latest.current.root, id);
-              const items: CanvasMenuItem[] = [];
-              if (n && richOnCanvas(n)) items.push({ label: "Edit text", shortcut: "Enter", run: () => editText(id) });
-              items.push(
-                { label: "Copy", shortcut: "Ctrl+C", run: () => copySelected() },
-                { label: "Paste", shortcut: "Ctrl+V", run: () => paste() },
-                { label: "Duplicate", shortcut: "Ctrl+D", run: () => duplicate(id) },
-                { label: "Copy style", shortcut: "Ctrl+Alt+C", run: () => copyStyle(id) },
-                { label: "Paste style", shortcut: "Ctrl+Alt+V", run: () => pasteStyle(id), disabled: !styleClipboard() },
-              );
-              const at = locateNode(latest.current.root, id);
-              if (at) {
-                items.push(
-                  { label: "Move up", shortcut: "Alt+↑", run: () => moveBy(id, -1), disabled: at.index === 0 },
-                  { label: "Move down", shortcut: "Alt+↓", run: () => moveBy(id, 1), disabled: at.index === at.siblings.length - 1 },
-                );
-              }
-              const parent = at?.parent;
-              if (parent) items.push({ label: "Select the part around it", run: () => select(parent.id) });
-              items.push({ label: "Ask AI", run: () => askAi(id) }, { label: "Delete", shortcut: "Del", run: () => removeSelected(id), danger: true });
-              return items;
-            }}
+            menuFor={partMenu}
             onStartMove={(id, e) => {
               const n = findNode(latest.current.root, id);
               if (n) startDrag({ kind: "move", id, type: n.type, label: nodeLabel(n) }, e, true);
