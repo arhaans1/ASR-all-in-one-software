@@ -12,6 +12,7 @@ import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
+import { ScrollRow } from "./scroll-row";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -92,7 +93,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
       </nav>
     ) : null;
   const pills = (
-    <nav aria-label="Channels" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-[13px] [scrollbar-width:none]">
+    <ScrollRow label="Channels" outerClassName="-mx-1" className="flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-[13px] [scrollbar-width:none]">
       {[{ id: null as string | null, name: "All" }, ...feed.channels.map((c) => ({ id: c.id as string | null, name: chLabel(c) }))].map((c) => {
         const on = channel === c.id;
         return (
@@ -107,7 +108,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
           </Link>
         );
       })}
-    </nav>
+    </ScrollRow>
   );
   return (
     <div className="space-y-4">

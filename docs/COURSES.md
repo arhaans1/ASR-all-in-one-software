@@ -788,6 +788,34 @@ What members see when they first sign in to the portal (0991 / 0992), set on the
   `onboardingDoneAction` in `apps/web/src/app/learn/[subAccountId]/actions.ts`, `onboardingAction` in
   `apps/web/src/app/s/[subAccountId]/learning/community/actions.ts`.
 
+## Swipe hints
+
+On a phone, the portal's rows that scroll sideways would otherwise just look cut off. Every such row goes through one
+component, `ScrollRow` (`apps/web/src/app/learn/[subAccountId]/_ui/scroll-row.tsx`):
+
+- the tab row under the header (Community, Groups, Learning, Calendar, Members and so on);
+- the channel pills above the feed;
+- the group chips at the top of Groups (a list down the side on wide screens);
+- a group's "Courses in this group" strip.
+
+What it does:
+
+- **Fade and chevron**: a soft fade on each edge that has more to scroll (a CSS mask, so it works on any background), and
+  a small round chevron button there. Tapping it scrolls about a page (smoothly, or at once with reduced motion). At an
+  end, that side's fade and chevron go. The wrapper carries `data-scroll-row="<name>"`, `data-overflow-start` and
+  `data-overflow-end`; the chevrons are labelled "Scroll <tabs | channels | groups | courses> left/right" and are left
+  out of the keyboard order, because tabbing through the links scrolls them anyway.
+- **The open item in view**: the link with `aria-current="page"` (the open tab, channel or group) is centred when the
+  page loads.
+- **A one-time nudge**: the first time a row that has more on the right is shown on a device, it slides a little and
+  back. `localStorage` `asr-portal-swipe-nudged` lists the rows already nudged. With `prefers-reduced-motion` there is no
+  nudge (and none is recorded).
+- **Nothing to scroll, nothing shown**: on desktop, or whenever everything fits, there is no fade and no chevron. It
+  updates on resize (`ResizeObserver`).
+
+New sideways rows in the portal should use `ScrollRow` too, not their own `overflow-x-auto`. e2e:
+`apps/e2e/tests/249-portal-swipe-hint.spec.ts` (375px phone, reduced motion and desktop).
+
 ## Portal search
 
 The magnifying glass in the portal's header opens `/learn/<account>/search` (0993): one search across posts, comments,

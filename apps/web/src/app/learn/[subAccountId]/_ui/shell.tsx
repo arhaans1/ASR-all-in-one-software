@@ -4,7 +4,7 @@ import { Bell, BookOpen, Search, CalendarDays, LayoutGrid, MessageCircle, Messag
 import { IntentLink as Link } from "@/components/intent-link";
 import type { CSSProperties, ReactNode } from "react";
 import { signOutAction } from "../actions";
-import { TabRow } from "./tab-scroll";
+import { ScrollRow } from "./scroll-row";
 import { portalBase, portalHome } from "@/lib/portal-base";
 import { OnboardingDialog } from "./onboarding";
 import { InstallAppButton } from "./install-app";
@@ -75,7 +75,7 @@ export async function PortalShell({ sub, tab, home, children, wide = false }: { 
             </Link>
           </div>
         </div>
-        <TabRow className={`relative mx-auto flex gap-1 overflow-x-auto px-2 [scrollbar-width:none] sm:px-3 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>
+        <ScrollRow label="Portal" what="tabs" outerClassName={`mx-auto ${wide ? "max-w-6xl" : "max-w-5xl"}`} className="flex gap-1 overflow-x-auto px-2 [scrollbar-width:none] sm:px-3">
           {tabs.map((t) => {
             const on = t.key === tab;
             return (
@@ -95,7 +95,7 @@ export async function PortalShell({ sub, tab, home, children, wide = false }: { 
               </Link>
             );
           })}
-        </TabRow>
+        </ScrollRow>
       </header>
       {children}
       <footer className={`mx-auto flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-8 text-xs text-black/40 sm:px-5 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>

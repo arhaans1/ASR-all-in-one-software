@@ -10,6 +10,7 @@ import { LOCKED_GROUP, Locked, fromPrice } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
+import { ScrollRow } from "../../_ui/scroll-row";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Groups", robots: { index: false } };
@@ -40,7 +41,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
   return (
     <PortalShell sub={sub} tab="groups" home={home} wide>
       <div className="mx-auto grid max-w-6xl gap-5 px-4 py-5 sm:px-5 md:grid-cols-[240px_minmax(0,1fr)]">
-        <nav aria-label="Groups" className="-mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:block md:space-y-1 md:overflow-visible md:px-0">
+        <ScrollRow label="Groups" outerClassName="-mx-4 md:mx-0" className="flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:block md:space-y-1 md:overflow-visible md:px-0">
           {groups.map((g) => {
             const on = g.id === selected?.id;
             return (
@@ -63,7 +64,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
             );
           })}
           {groups.length === 0 ? <p className="px-3 py-2 text-sm text-black/50">No groups yet.</p> : null}
-        </nav>
+        </ScrollRow>
         <section className="min-w-0 space-y-4">
           <PaidBanner show={sp.paid === "1" && !!selected?.access} what="this group" />
           {selected ? (
@@ -84,7 +85,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
               {selected.access && groupCourses.length ? (
                 <div data-testid="group-courses-strip">
                   <h2 className="mb-2 text-sm font-semibold text-black/70">Courses in this group</h2>
-                  <ul className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+                  <ScrollRow as="ul" label="Courses in this group" what="courses" outerClassName="-mx-4 sm:mx-0" className="flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:px-0">
                     {groupCourses.map((c) => {
                       const price = c.mode === "paid" && !c.has_access ? fromPrice(space.courses.find((x) => x.id === c.id)?.offers ?? []) : null;
                       const note = c.has_access ? "Open" : c.mode === "level" ? `Unlocks at level ${c.level}` : c.opens_at ? opensNote(c.opens_at) : (price ?? "Locked");
@@ -103,7 +104,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                         </li>
                       );
                     })}
-                  </ul>
+                  </ScrollRow>
                 </div>
               ) : null}
               {selected.access && feed ? (
