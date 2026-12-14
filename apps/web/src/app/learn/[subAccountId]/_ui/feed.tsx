@@ -130,6 +130,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
                 </p>
                 <p className="text-xs text-black/45">
                   {TIME.format(new Date(p.created_at))}
+                  {p.edited_at ? " · Edited" : ""}
                   {feed.channels.length > 1 && chName[p.channel_id] ? <> · <span className="font-medium text-black/55">{chName[p.channel_id]}</span></> : null}
                 </p>
               </div>

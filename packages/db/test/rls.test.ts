@@ -2127,6 +2127,17 @@ describe("community", () => {
     expect(await call(sql`app.community_feed(${ids.subA1}, ${out!.id}, ${cm!.id}, null, 20)`)).toBeNull();
     expect(await call(sql`app.community_toggle_like(${ids.subA1}, ${mem!.id}, ${teamPost!.id})`)).toBe(false);
     expect((await t.admin.select().from(communityPosts).where(eq(communityPosts.id, teamPost!.id)))[0]!.likeCount).toBe(0);
+    // 1151: members edit their own posts and comments through the portal's functions only.
+    expect(await call(sql`app.community_edit_own_post(${ids.subA1}, ${out!.id}, ${postId}, null, 'x')`)).toBeNull();
+    expect(await call(sql`app.community_edit_own_post(${ids.subA1}, ${mem!.id}, ${postId}, 'First week', 'Hello all!')`)).toBe("saved");
+    expect((await t.admin.select().from(communityPosts).where(eq(communityPosts.id, postId)))[0]!.editedAt).toBeInstanceOf(Date);
+    const [ownComment] = await t.admin.select().from(communityComments).where(eq(communityComments.postId, teamPost!.id));
+    expect(await call(sql`app.community_edit_own_comment(${ids.subA1}, ${out!.id}, ${ownComment!.id}, 'x')`)).toBeNull();
+    expect(await call(sql`app.community_edit_own_comment(${ids.subA1}, ${mem!.id}, ${ownComment!.id}, 'Thanks!')`)).toBe("saved");
+    for (const fn of [sql`app.community_edit_own_post(${ids.subA1}::uuid, ${mem!.id}::uuid, ${postId}::uuid, null::text, 'x'::text)`, sql`app.community_edit_own_comment(${ids.subA1}::uuid, ${mem!.id}::uuid, ${ownComment!.id}::uuid, 'x'::text)`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
+    }
     expect(await call(sql`app.community_delete_own(${ids.subA1}, ${out!.id}, 'post', ${postId})`)).toBe(false);
     expect(await call(sql`app.community_delete_own(${ids.subA1}, ${mem!.id}, 'post', ${postId})`)).toBe(true);
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityLikes).values({ ...base, postId: teamPost!.id, contactId: mem!.id })))).toBe("42501");

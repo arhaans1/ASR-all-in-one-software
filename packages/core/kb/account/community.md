@@ -167,6 +167,8 @@ A bell in the portal shows new notifications from the last 30 days: comments on 
 
 Moderators (and admins) can delete any post or comment in the Feed, on a post's page or in **Recent activity**, and **Remove image** from a post (the text stays). Members can delete their own posts and comments.
 
+Members can also fix their own posts and comments in the portal: **Edit my post** on the post's page (title and text; the image stays) and **Edit** under their comments. Once something changes, it shows **Edited** next to its time. Editing is off in a space where you check members' posts first, since an edit would skip your check; there members delete the post and post again.
+
 ### Roles: owners, admins and moderators
 
 Moderating also works right inside the member portal, for three roles:

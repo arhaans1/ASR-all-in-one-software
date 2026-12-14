@@ -20,6 +20,8 @@ import {
   deleteOwn,
   deleteOwnPendingPost,
   deleteOwnPost,
+  editOwnComment,
+  editOwnPost,
   MAX_COMMUNITY_IMAGE_BYTES,
   removeCommunityImage,
   deleteStudentLessonComment,
@@ -410,6 +412,34 @@ export async function memberCommentAction(subAccountId: string, communityId: str
     await notifyReply(commentId);
   } catch (error) {
     return { error: error instanceof UserFacingError ? error.message : "Couldn't comment. Please try again." };
+  }
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+  return { ok: true, at: Date.now() };
+}
+
+/** A member edits the title and text of their own post (docs/COMMUNITY.md "Editing your posts and comments"). */
+export async function editOwnPostAction(subAccountId: string, postId: string, hasImage: boolean, _: ActionState, form: FormData): Promise<ActionState> {
+  const contactId = await member(subAccountId);
+  try {
+    await withService(getDatabase(), (tx) =>
+      editOwnPost(tx, subAccountId, contactId, postId, { title: String(form.get("title") ?? ""), body: String(form.get("body") ?? ""), hasImage }),
+    );
+  } catch (error) {
+    if (!(error instanceof UserFacingError)) console.error("edit post failed", error);
+    return { error: error instanceof UserFacingError ? error.message : "Couldn't save. Please try again." };
+  }
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+  return { ok: true, at: Date.now() };
+}
+
+/** A member edits their own comment. */
+export async function editOwnCommentAction(subAccountId: string, commentId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const contactId = await member(subAccountId);
+  try {
+    await withService(getDatabase(), (tx) => editOwnComment(tx, subAccountId, contactId, commentId, String(form.get("body") ?? "")));
+  } catch (error) {
+    if (!(error instanceof UserFacingError)) console.error("edit comment failed", error);
+    return { error: error instanceof UserFacingError ? error.message : "Couldn't save. Please try again." };
   }
   revalidatePath(`/learn/${subAccountId}`, "layout");
   return { ok: true, at: Date.now() };
