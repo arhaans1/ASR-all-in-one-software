@@ -28,6 +28,8 @@ export type AvailabilitySettings = {
   taken?: Record<string, number>;
   /** Most bookings a day: calendar-zone dates (YYYY-MM-DD) that already have them, so no time is open there. */
   fullDays?: string[];
+  /** "Look busy": the share of each day's open times (0 to 50 %) the booking page hides; see lookBusy. */
+  lookBusyPercent?: number;
 };
 
 export type Busy = { start: Date; end: Date };
@@ -256,7 +258,40 @@ export function everyoneFreeAt(cal: AvailabilitySettings, members: TeamMember[],
  * calendar's times any member is free, else the calendar's own. Used by the booking widget and the MCP get_free_slots
  * tool, so both show the same times.
  */
-export function bookingPageSlots(cal: AvailabilitySettings & { kind?: string }, busy: Busy[], team: TeamMember[], now = new Date()): Date[] {
+export function bookingPageSlots(cal: AvailabilitySettings & { kind?: string; id?: string }, busy: Busy[], team: TeamMember[], now = new Date()): Date[] {
   const byDay = cal.kind === "collective" ? collectiveAvailableSlots(cal, team, busy, now) : team.length ? teamAvailableSlots(cal, team, busy, now) : availableSlots(cal, busy, now);
-  return [...byDay.values()].flat().sort((a, b) => a.getTime() - b.getTime());
+  const slots = [...byDay.values()].flat().sort((a, b) => a.getTime() - b.getTime());
+  return cal.lookBusyPercent && cal.id && (cal.seatsPerSlot ?? 1) <= 1 ? lookBusy(slots, cal.lookBusyPercent, cal.id, cal.timezone) : slots;
+}
+
+/** FNV-1a (32-bit): a stable number for a string, the same in the browser and on the server. */
+function stableHash(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
+/**
+ * "Look busy" (docs/CALENDARS.md): hides `percent` % of each day's open times (in the calendar's time zone, rounded
+ * down), always leaving at least one. Which ones depends only on the calendar (`seed`) and the start time, so a visitor
+ * sees the same times on every visit. Display only: a hidden time can still be booked.
+ */
+export function lookBusy(slots: Date[], percent: number, seed: string, tz: string): Date[] {
+  const share = Math.min(50, Math.max(0, Math.floor(percent))) / 100;
+  if (!share) return slots;
+  const byDay = new Map<string, Date[]>();
+  for (const t of slots) {
+    const day = ymdInZone(t, tz);
+    byDay.set(day, [...(byDay.get(day) ?? []), t]);
+  }
+  const hidden = new Set<number>();
+  for (const day of byDay.values()) {
+    const hide = Math.min(Math.floor(day.length * share), day.length - 1);
+    const ranked = [...day].sort((a, b) => stableHash(`${seed}|${a.toISOString()}`) - stableHash(`${seed}|${b.toISOString()}`) || a.getTime() - b.getTime());
+    for (const t of ranked.slice(0, hide)) hidden.add(t.getTime());
+  }
+  return slots.filter((t) => !hidden.has(t.getTime()));
 }

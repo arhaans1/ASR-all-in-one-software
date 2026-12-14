@@ -36,6 +36,7 @@ export function RichTextBox({
   swatches = [],
   inline = false,
   canvas = false,
+  at,
   onDone,
 }: {
   value: string;
@@ -45,6 +46,8 @@ export function RichTextBox({
   inline?: boolean;
   /** On the canvas, in place of the part (docs/FUNNELS.md "The builder (editor)"): the page's own look, a floating toolbar, focused; Escape ends. */
   canvas?: boolean;
+  /** On the canvas: where it was clicked (the frame's own coordinates), for the cursor; else it goes to the end. */
+  at?: { x: number; y: number };
   onDone?: () => void;
 }) {
   const [palette, setPalette] = useState<"color" | "highlight" | null>(null);
@@ -59,7 +62,7 @@ export function RichTextBox({
     ],
     content: value,
     immediatelyRender: false,
-    autofocus: canvas ? "end" : false,
+    autofocus: canvas && !at ? "end" : false,
     editorProps: {
       attributes: {
         class: canvas
@@ -77,6 +80,18 @@ export function RichTextBox({
     },
     onUpdate: ({ editor: e }) => onChange(e.isEmpty ? "" : e.getHTML()),
   });
+  // On the canvas, the cursor goes where the part was clicked.
+  useEffect(() => {
+    if (!editor || !canvas || !at) return;
+    const frame = requestAnimationFrame(() => {
+      const hit = editor.view.posAtCoords({ left: at.x, top: at.y });
+      if (hit) editor.chain().focus().setTextSelection(hit.pos).run();
+      else editor.commands.focus("end");
+    });
+    return () => cancelAnimationFrame(frame);
+    // Only once the editor exists: later clicks inside it move the cursor themselves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor]);
   // A change from elsewhere (undo, the canvas, AI): show it.
   useEffect(() => {
     if (editor && !editor.isFocused && editor.getHTML() !== value) editor.commands.setContent(value || "", { emitUpdate: false });

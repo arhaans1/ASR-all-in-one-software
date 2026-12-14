@@ -91,4 +91,17 @@ test("Build with AI: Select picks a block on a builder page and the AI changes o
   expect(offered).toContain("update_node");
   expect(offered).not.toContain("update_page");
   expect(offered).not.toContain("update_section");
+
+  // The page's look (brand colour, fonts) changes with set_page_look, kept in the history: Undo puts it back.
+  const brand = async () => (await db<{ c: string | null }[]>`select content->'theme'->>'primaryColor' as c from pages where id = ${pageId}`)[0]!.c;
+  const before = await brand();
+  await page.getByLabel("Message", { exact: true }).fill("Make the page green.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Done. The page is green now.")).toBeVisible({ timeout: 60_000 });
+  expect(await brand()).toBe("#16a34a");
+  await expect(page.getByRole("region", { name: "Chat" }).getByText("Changed the page's look")).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("region", { name: "Chat" }).getByRole("button", { name: "Undo this change" }).last().click();
+  await expect(page.getByText(/^Restored /)).toBeVisible();
+  await expect.poll(brand).toBe(before);
 });

@@ -305,6 +305,7 @@ export const communityComments = pgTable(
     foreignKey({ name: "community_comments_parent_fk", columns: [t.parentId, t.subAccountId], foreignColumns: [t.id, t.subAccountId] }).onDelete("cascade"),
     index("community_comments_post_idx").on(t.postId, t.createdAt),
     index("community_comments_parent_idx").on(t.parentId),
+    index("community_comments_author_contact_idx").on(t.authorContactId),
   ],
 );
 
@@ -362,6 +363,28 @@ export const communityCommentLikes = pgTable(
     foreignKey({ name: "community_comment_likes_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_comment_likes_comment_fk", columns: [t.commentId, t.subAccountId], foreignColumns: [communityComments.id, communityComments.subAccountId] }).onDelete("cascade"),
     index("community_comment_likes_contact_idx").on(t.contactId),
+  ],
+);
+
+/**
+ * A member following a post, or choosing not to (docs/COMMUNITY.md "Following posts", 1154). Members follow the posts they
+ * comment on without a row; a row with following = false stops that. `since` is when they last changed it. Written only
+ * by the portal's function; the team reads it.
+ */
+export const communityPostFollows = pgTable(
+  "community_post_follows",
+  {
+    ...tenantColumns,
+    postId: uuid("post_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    following: boolean("following").notNull(),
+    since: timestamp("since", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.postId, t.contactId] }),
+    foreignKey({ name: "community_post_follows_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_post_follows_post_fk", columns: [t.postId, t.subAccountId], foreignColumns: [communityPosts.id, communityPosts.subAccountId] }).onDelete("cascade"),
+    index("community_post_follows_contact_idx").on(t.contactId),
   ],
 );
 

@@ -123,6 +123,23 @@ A calendar can cap how many bookings visitors make on one day, for example "at m
   visitor would, so it follows the limit.
 - **Changing it.** Lowering the limit doesn't touch bookings already made; days over the new limit just take no more.
 
+## Look busy
+
+A calendar can hide a share of its open times so it looks in demand (GoHighLevel's "Look busy"): calendar → Settings →
+**Booking rules** → **Look busy**, from 0 (off, the default) to 50 %.
+
+- Each day the booking page hides that share of the day's open times (in the calendar's time zone, rounded down) and
+  always leaves at least one. With 10 open times and 30 %, 7 are shown.
+- The hidden times depend only on the calendar and the time, so a visitor sees the same times on every visit, and so
+  do funnel pop-ups and MCP `get_free_slots`, which use the same slots (`bookingPageSlots` → `lookBusy` in
+  `packages/core/src/availability.ts`).
+- It's display only: a hidden time is still free and can be booked (by the team, or by a booking already on its way).
+- Group calendars (more than one person per time) never hide times; the setting is hidden for them.
+- MCP: `create_calendar` / `update_calendar` `look_busy_percent`.
+
+**Database:** `calendars.look_busy_percent` (0 to 50, default 0). `app.get_public_calendar` returns it (0 for group
+calendars). Tests: `packages/core/test/calendar-look-busy.test.ts`, `apps/e2e/tests/238-look-busy.spec.ts`.
+
 ## Lengths to choose from
 
 A calendar can let the visitor pick how long, for example a 30 or 60 minute consultation. Its **Appointment length**

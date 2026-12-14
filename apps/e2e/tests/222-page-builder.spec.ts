@@ -1051,6 +1051,44 @@ test("page builder: a paragraph and a formatted headline are edited in place on 
   }, "the headline edited on the canvas saved with its plain words");
 });
 
+test("page builder: a plain headline gets a word colour on the canvas; the cursor goes where it was clicked", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderHeadCanvas");
+  const pageId = await newPage(page, subAccountId, "Head canvas page", "head-canvas-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Head canvas page", description: "" },
+    root: [{ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "hd", type: "heading", props: { text: "Get paid clients", level: 1 } }] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+
+  // The first click selects it and types plain words; a click again (here at its start) opens the rich text box there,
+  // keeping what was typed.
+  await canvas.locator(".n-hd h1").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" now");
+  await canvas.locator(".n-hd h1").click({ position: { x: 2, y: 12 } });
+  const head = canvas.getByLabel("Headline text");
+  await expect(head).toBeFocused();
+  await expect(head).toHaveText("Get paid clients now");
+  await head.pressSequentially("Go ");
+  await expect(head).toHaveText("Go Get paid clients now");
+  // The cursor is after "Go ": select "Go".
+  await head.press("ArrowLeft");
+  for (let i = 0; i < 2; i++) await head.press("Shift+ArrowLeft");
+  await canvas.getByRole("toolbar", { name: "Text formatting" }).getByRole("button", { name: "Text colour", exact: true }).click();
+  await canvas.getByRole("button", { name: "Colour #ef4444" }).click();
+  await head.press("Escape");
+  await expect(canvas.getByLabel("Headline text")).toHaveCount(0);
+  await expect(canvas.locator(".n-hd h1 span")).toHaveCSS("color", "rgb(239, 68, 68)");
+  await eventually(async () => {
+    const p = find((await storedRoot(pageId)).root!, (n) => n.id === "hd")?.props as { html?: string; text?: string };
+    return p.html === '<span style="color:#ef4444">Go</span> Get paid clients now' && p.text === "Go Get paid clients now";
+  }, "the headline coloured on the canvas saved with its plain words");
+});
+
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderPhone");
   const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);

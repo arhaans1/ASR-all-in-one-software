@@ -91,7 +91,8 @@ export function Canvas({
   drop: DropIndicator | null;
   /** The page (PageRenderer), drawn inside the frame. */
   children: ReactNode;
-  onSelect: (id: string | null) => void;
+  /** A click on the page (`at`: where, in the frame's coordinates), or a breadcrumb / toolbar choice. */
+  onSelect: (id: string | null, at?: { x: number; y: number }) => void;
   onStartMove: (id: string, e: PointerEvent) => void;
   onDuplicate: (id: string) => void;
   onRemove: (id: string) => void;
@@ -181,7 +182,7 @@ export function Canvas({
       // passes to its hidden radio isn't a selection.
       if (t?.closest?.("[data-tab-radio]")) return;
       const tabFor = t?.closest?.<HTMLElement>("[data-tab-for]")?.dataset.tabFor;
-      handlers.current.onSelect(tabFor ?? nodeOf(e.target)?.dataset.nodeId ?? null);
+      handlers.current.onSelect(tabFor ?? nodeOf(e.target)?.dataset.nodeId ?? null, { x: e.clientX, y: e.clientY });
     };
     const onSubmit = (e: Event) => e.preventDefault();
     const onKey = (e: KeyboardEvent) => handlers.current.onFrameKey(e);
