@@ -1,6 +1,6 @@
 import { canManage, listBroadcasts } from "@asr/core";
 import { Megaphone } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, EmptyState, Field, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";

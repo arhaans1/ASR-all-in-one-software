@@ -2,7 +2,7 @@
 
 import type { DealImportResult, DealImportRow } from "@asr/core";
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, Upload } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import Papa from "papaparse";
 import { useRef, useState } from "react";
 import { Badge, Button, buttonClass, Card, CardBody, CardHeader, cn, Input, Label, Select } from "@/components/ui";

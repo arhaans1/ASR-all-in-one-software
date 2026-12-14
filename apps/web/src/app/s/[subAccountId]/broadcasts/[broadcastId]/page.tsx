@@ -1,7 +1,7 @@
 import { emailDesignSchema } from "@asr/core/email-design";
 import { audienceSize, broadcastAbStats, broadcastEmailStats, canManage, getBroadcast, listChannels, listSmartLists, listTags, listTemplates, templateChoice } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { StatTile } from "@/components/charts";

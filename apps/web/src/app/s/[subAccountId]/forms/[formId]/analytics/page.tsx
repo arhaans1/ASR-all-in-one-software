@@ -2,7 +2,7 @@ import { formConversion, formStats, getForm, reportDays } from "@asr/core";
 import { formSteps } from "@asr/core/form-steps";
 import { FormTabs } from "../form-tabs";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { DailyBars, StatTile } from "@/components/charts";
 import { RangeTabs } from "@/components/range-tabs";

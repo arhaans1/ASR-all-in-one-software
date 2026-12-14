@@ -1,6 +1,6 @@
 import { portalWords, studentSearch, type PortalSearch } from "@asr/core";
 import { BookOpen, FileText, MessageSquare, PlayCircle, Search, UserRound } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import type { ReactNode } from "react";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";

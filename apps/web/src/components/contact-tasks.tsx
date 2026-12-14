@@ -2,7 +2,7 @@
 
 import { CalendarClock, Pencil, Repeat, Trash2, UserRound } from "lucide-react";
 import { TASK_REPEATS, taskRepeatLabel, taskRepeatValue } from "@asr/core/task-repeat";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { FormDialog } from "@/components/form-dialog";

@@ -2,7 +2,7 @@ import { canManage, fieldSections, listCustomFieldGroups, listCustomFields } fro
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { normalizePhonesAction } from "../actions";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { ImportWizard } from "./import-wizard";

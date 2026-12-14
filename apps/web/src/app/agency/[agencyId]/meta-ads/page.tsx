@@ -12,7 +12,7 @@ import {
   type MetaClientState,
 } from "@asr/core";
 import { ExternalLink, LayoutList, Megaphone, Plus, Settings2, Target } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { SetupSteps } from "@/components/setup-steps";
 import { Suspense } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";

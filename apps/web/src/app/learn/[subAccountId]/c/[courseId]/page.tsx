@@ -1,7 +1,7 @@
 import { formatCertificateCode, portalWords, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
 import { isImageUrl } from "@asr/core/lesson-images";
 import { ArrowLeft, Award, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { requirePortal } from "../../_ui/load";

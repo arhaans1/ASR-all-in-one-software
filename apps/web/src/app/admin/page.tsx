@@ -1,6 +1,6 @@
 import { isPlatformOwner, listAllAgencies, mySupportGrants, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { buttonClass } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/app-shell";

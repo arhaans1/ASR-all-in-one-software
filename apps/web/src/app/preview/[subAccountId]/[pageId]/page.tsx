@@ -1,7 +1,7 @@
 import { getDraftSiteChrome, getPage, previewPage, SAMPLE_ORDER, usesFormsScript, verifyPagePreviewToken, vslPreviewOf, vslWatchPreview } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import Script from "next/script";
 import { notFound, redirect } from "next/navigation";
 import { treeCss } from "@asr/core/page-tree/style";

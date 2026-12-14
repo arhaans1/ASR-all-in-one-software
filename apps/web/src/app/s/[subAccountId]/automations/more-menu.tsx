@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, FolderPlus, Gauge, Link2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useState, type ReactNode } from "react";
 import { FormDialog } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";

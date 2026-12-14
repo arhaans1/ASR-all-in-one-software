@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { canEditCustomCode, canManage, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type FunnelDetail, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, buttonClass, Card, CardBody, CardHeader, Input, Label, PageHeader, Select, table } from "@/components/ui";

@@ -1,6 +1,6 @@
 import { accountIntakeForm, getClientIntake, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeUploads, onboardingSettings } from "@asr/core";
 import { ClipboardList, Table2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { IntakeForm } from "@/components/projects/intake-form";
 import { IntakeOverviewView } from "@/components/projects/intake-overview";
 import { cn } from "@/components/ui/cn";

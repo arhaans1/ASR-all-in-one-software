@@ -2,7 +2,7 @@
 
 import { TEMPLATE_STATUS_LABEL } from "@asr/core/whatsapp-template-text";
 import { Search } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Input, Select } from "@/components/ui";
 
 const CATEGORY_LABEL = { MARKETING: "Marketing", UTILITY: "Utility", AUTHENTICATION: "Authentication" } as const;

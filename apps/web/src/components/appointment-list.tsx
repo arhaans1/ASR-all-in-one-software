@@ -1,5 +1,5 @@
 import type { listAppointments } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Video } from "lucide-react";
 import { startZoomAction } from "@/app/zoom-actions";
 import { AppointmentActions } from "./appointment-actions";

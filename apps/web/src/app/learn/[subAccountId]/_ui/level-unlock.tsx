@@ -1,6 +1,6 @@
 import { LEVEL_POINTS } from "@asr/core";
 import { Trophy } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { unlockCourseAction } from "../actions";
 import { portalBase } from "@/lib/portal-base";
 

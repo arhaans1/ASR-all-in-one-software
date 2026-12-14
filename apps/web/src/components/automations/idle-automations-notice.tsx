@@ -1,5 +1,5 @@
 import { idleAutomationText, type IdleFormAutomation } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 
 /**
  * A form that takes submissions while the automation it starts is a draft or paused: the submissions are saved,

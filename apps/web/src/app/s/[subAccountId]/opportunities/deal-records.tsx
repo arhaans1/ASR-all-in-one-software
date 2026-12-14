@@ -1,7 +1,7 @@
 "use client";
 
 import { Boxes, Unlink } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Label, Select } from "@/components/ui";

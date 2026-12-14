@@ -1,5 +1,5 @@
 import { REPORT_RANGES, type ReportDays } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { cn } from "./ui/cn";
 
 /** `query`: other parameters to keep ("model=last&by=campaign"). */

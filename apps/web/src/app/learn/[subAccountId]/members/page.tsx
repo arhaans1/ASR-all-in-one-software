@@ -1,5 +1,5 @@
 import { portalWords, safeHref, studentMembers } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Search } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";

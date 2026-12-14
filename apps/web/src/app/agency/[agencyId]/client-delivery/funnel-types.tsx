@@ -2,7 +2,7 @@
 
 import { missingBuiltinFunnelTypes, type FunnelTypeChoice } from "@asr/core/project-templates";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, ListChecks, Plus } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";

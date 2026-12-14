@@ -1,6 +1,6 @@
 import { canManage, dnsRecordsFor, listDomains, listPages, registrableDomain, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
 import { ArrowLeft, Globe } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import { CopyText } from "@/components/copy-text";

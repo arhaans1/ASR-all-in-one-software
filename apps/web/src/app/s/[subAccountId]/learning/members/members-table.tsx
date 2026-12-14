@@ -2,7 +2,7 @@
 
 import type { MemberSort, PortalMember } from "@asr/core";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";

@@ -46,7 +46,7 @@ import { openConversationAction, turnOffWhatsAppGroupAction } from "../../conver
 import { AppointmentList } from "@/components/appointment-list";
 import { BookAppointmentButton } from "../../calendars/book-appointment";
 import { ArrowLeft, Pin, PinOff, Boxes, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare, Users } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Avatar, Badge, Card, CardBody, CardHeader, Checkbox, formatDate, Input, formatMoney, Textarea } from "@/components/ui";

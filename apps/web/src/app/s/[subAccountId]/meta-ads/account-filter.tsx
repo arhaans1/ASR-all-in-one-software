@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { cn } from "@/components/ui";
 
 /** "All accounts" plus one pill per linked ad account (only shown with more than one). */

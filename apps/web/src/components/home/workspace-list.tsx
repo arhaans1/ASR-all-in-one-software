@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpRight, Building2, Search } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useDeferredValue, useState } from "react";
 import { inputClass } from "@/components/ui";
 import { accountHome } from "@/lib/account-home";

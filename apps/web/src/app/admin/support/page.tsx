@@ -1,5 +1,5 @@
 import { listSupportNotifications, listSupportStaff, listSupportThreads, supportInboxCounts, type SupportStatus } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { markNotificationsReadAction } from "@/app/support/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AppShell } from "@/components/shell/app-shell";

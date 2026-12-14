@@ -2,7 +2,7 @@
 
 import { libraryNativeHref, type LibraryNative } from "@asr/core/library-client";
 import { ArchiveRestore, ChevronDown, Download, ExternalLink, FilePlus, FileSpreadsheet, FileText, FileUp, FolderInput, Link2, MoreVertical, Pencil, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";

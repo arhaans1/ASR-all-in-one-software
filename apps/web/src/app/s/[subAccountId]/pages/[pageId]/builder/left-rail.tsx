@@ -10,7 +10,7 @@ import {
   MoveVertical, Palette, PanelBottom, Pencil, PanelTop, PanelTopOpen, PanelsLeftBottom, Pilcrow, Plus, Quote, Receipt, RectangleHorizontal, Rows3, Search, Share2, ShoppingCart, Sparkles, Square, Star, Timer, Trash2, Users, Video,
   type LucideIcon,
 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui/cn";
 import { LibraryPicker } from "@/components/library-picker";

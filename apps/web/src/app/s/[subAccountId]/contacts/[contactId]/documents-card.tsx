@@ -1,6 +1,6 @@
 import { formatMoney, type listDocuments } from "@asr/core";
 import { KIND_LABEL, type DocumentKind, isOverdue } from "@asr/core/document-math";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ButtonLink, Card, CardBody, CardHeader } from "@/components/ui";
 import { StatusBadge } from "../../payments/documents/status-badge";
 

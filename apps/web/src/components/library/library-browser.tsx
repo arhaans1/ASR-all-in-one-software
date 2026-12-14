@@ -42,7 +42,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ComponentProps, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";

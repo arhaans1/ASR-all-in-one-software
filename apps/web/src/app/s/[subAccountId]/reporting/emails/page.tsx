@@ -1,5 +1,5 @@
 import { EMAIL_GROUPS, emailGroup, emailRate, emailReport, reportDays, type EmailGroup } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
 import { PrintReportButton } from "@/components/print-report-button";

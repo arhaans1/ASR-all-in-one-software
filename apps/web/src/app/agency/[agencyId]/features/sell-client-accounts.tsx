@@ -1,5 +1,5 @@
 import { priceLabel, type SaasProduct } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { Badge, Card, CardBody, CardHeader, SelectField } from "@/components/ui";

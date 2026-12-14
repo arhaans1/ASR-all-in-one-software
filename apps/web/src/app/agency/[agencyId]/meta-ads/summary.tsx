@@ -1,5 +1,5 @@
 import { agencyMetaAdsSummary, formatAdMoney, formatCount, formatMoney, formatRange, formatRoas, resultLabels, type AgencyAdsClient, type DateSelection } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { StatTile } from "@/components/charts";
 import { table } from "@/components/ui";
 import { asUser } from "@/lib/session";

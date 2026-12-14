@@ -1,7 +1,7 @@
 import { canExportDeals, canManage, contactsWithDuplicateOpenDeals, contactDisplayName, dealLocation, defaultPipeline, pipelineCookie, contactPickList, dealProductOptions, getPreferences, listAccountPeople, listCustomFields, listLostReasons, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { Download, KanbanSquare, List, SlidersHorizontal, Upload } from "lucide-react";
 import { cookies } from "next/headers";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ButtonLink, buttonClass, cn, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { Board } from "./board";

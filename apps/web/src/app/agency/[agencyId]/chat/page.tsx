@@ -1,6 +1,6 @@
 import { getTeamChat, listTeamChats, listTeamNotes } from "@asr/core";
 import { MessagesSquare } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { cn, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
 import { TeamChatThread, TeamNotes } from "./panels";

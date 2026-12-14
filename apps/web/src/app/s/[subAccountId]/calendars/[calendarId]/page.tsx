@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { calendarZoomHosts, googleViaComposio, canManage, canSendEmail, getCalendar, getCalendarConnection, hostCalendarStatus, zoomConfigured, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listPipelines, listProducts, listTemplates, formatMoney, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
 import { CalendarSyncCard } from "@/components/calendar-sync-card";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { AppointmentList } from "@/components/appointment-list";
 import { Card, CardBody, CardHeader } from "@/components/ui";

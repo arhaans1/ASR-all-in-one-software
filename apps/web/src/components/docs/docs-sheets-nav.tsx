@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { cn } from "@/components/ui/cn";
 
 /** Docs and Sheets share the Docs module (docs/SHEETS.md "Access"): a switch at the top of both lists. */

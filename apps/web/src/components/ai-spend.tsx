@@ -1,6 +1,6 @@
 import { JOB_KIND_LABELS, JOB_LABELS, type getSpend, type JobKind, type JobType } from "@asr/core";
 import { AlertTriangle, Download } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, RankedBars, StatTile } from "./charts";
 import { Badge, Card, CardHeader, table } from "./ui";
 import { UsageMeter } from "./usage-meter";

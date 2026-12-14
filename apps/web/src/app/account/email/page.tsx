@@ -1,6 +1,6 @@
 import { EMAIL_SIGNATURE_MAX, getEmailSignature, listMyMailboxes } from "@asr/core";
 import { AlertTriangle, ArrowUpRight, Inbox, Send } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Label, Textarea } from "@/components/ui";
 import { asUser, getShellData, requireUser } from "@/lib/session";

@@ -21,7 +21,7 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AiButton } from "@/components/ai-button";

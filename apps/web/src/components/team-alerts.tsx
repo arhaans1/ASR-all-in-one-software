@@ -1,7 +1,7 @@
 "use client";
 
 import { TriangleAlert, X } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useState, useTransition } from "react";
 import { dismissTeamAlertAction } from "@/app/s/[subAccountId]/alerts-actions";
 

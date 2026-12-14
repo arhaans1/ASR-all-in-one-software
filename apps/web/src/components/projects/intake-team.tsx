@@ -2,7 +2,7 @@
 
 import type { IntakeCamField, IntakeSecretKind } from "@asr/core/client-intake-form";
 import { Check, Copy, Eye, EyeOff, Loader2, Mail, Sparkles } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Select } from "@/components/ui";

@@ -1,5 +1,5 @@
 import type { BlockedMember } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Card, CardHeader } from "@/components/ui";
 import { zoneTime } from "@/lib/zone-time";
 import { UnblockMemberButton } from "./remove-member-button";

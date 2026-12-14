@@ -1,6 +1,6 @@
 import { getBillingSettings, nextNumber, REMINDER_DAYS, reminderDayLabel } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Card, CardBody, CardHeader, Checkbox, Field, PageHeader, SelectField, Textarea, Label } from "@/components/ui";

@@ -1,6 +1,6 @@
 import { canManage, getDomainSiteSettings, listDomains, listPages, listRedirects, robotsTxt } from "@asr/core";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Checkbox, Field, Label, table, Textarea } from "@/components/ui";

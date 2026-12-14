@@ -1,5 +1,5 @@
 import { getKbArticleById } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AppShell } from "@/components/shell/app-shell";

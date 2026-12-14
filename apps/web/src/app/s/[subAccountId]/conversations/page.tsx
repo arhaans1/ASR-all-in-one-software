@@ -2,7 +2,7 @@ import { canManage, canRequestPayment, listPaymentAccounts, canSendEmail, CONVER
 import type { UserTx } from "@asr/db";
 import { Ban, Globe, Mail, MessageCircle, MessageSquareText, MessagesSquare, Search, Settings2, Share2, Star, TextQuote, type LucideIcon } from "lucide-react";
 import { Avatar } from "./avatar";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";

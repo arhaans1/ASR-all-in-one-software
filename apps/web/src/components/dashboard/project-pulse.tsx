@@ -2,7 +2,7 @@ import type { ClientWorkspace } from "@asr/core";
 import { formatProjectDate, summarizeProject } from "@asr/core/project-progress";
 import type { UpdateItem as ProjectUpdate } from "@asr/core/project-updates";
 import { ArrowRight, Bell, CheckCircle2, Rocket } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Badge, buttonClass, Card, CardHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 

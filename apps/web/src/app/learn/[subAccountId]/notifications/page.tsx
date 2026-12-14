@@ -1,6 +1,6 @@
 import { markNotificationsRead, notificationHref, studentNotifications, type StudentNotification } from "@asr/core";
 import { AtSign, Bell, CalendarDays, ClipboardPen, GraduationCap, LockOpen, Megaphone, MessageCircle, Reply } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
 import { portalTx } from "@/lib/learn";

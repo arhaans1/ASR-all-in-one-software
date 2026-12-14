@@ -12,7 +12,7 @@ import { customCssProblem } from "@asr/core/page-tree/custom-css";
 import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, sectionsOf, walkTree } from "@asr/core/page-tree/walk";
 import { ArrowLeft, Check, ChevronDown, Code2, Copy, ExternalLink, Eye, FlaskConical, Globe, History, Layers, Loader2, MoreHorizontal, PanelLeft, PanelRight, Redo2, Save, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";

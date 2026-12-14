@@ -4,7 +4,7 @@ import type { AppointmentSearchRow } from "@asr/core";
 import { CALENDAR_VIEWS, colorAt, gridDays, gridOpenMinute, hourLabel, minutesInZone, shiftDate, withParams, type CalendarViewParams } from "@asr/core/appointment-view";
 import { addDays, ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
 import { Ban, ChevronLeft, ChevronRight } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ButtonLink, cn, Select } from "@/components/ui";

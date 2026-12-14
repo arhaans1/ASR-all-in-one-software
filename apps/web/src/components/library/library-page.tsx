@@ -1,7 +1,7 @@
 import "server-only";
 import { countUnfiled, getIntakeOverview, libraryResponsesFolder, oneByOne, libraryView, libraryViewKey, listLibraryFilesPage, listLibraryFolders, listLibraryNatives, type LibrarySearch, type LibraryView } from "@asr/core";
 import type { UserTx } from "@asr/db";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { IntakeAnswerSections } from "@/components/projects/intake-overview";
 import { Card, CardBody } from "@/components/ui";
 import { dashboardTabs } from "@/lib/dashboard-tabs";

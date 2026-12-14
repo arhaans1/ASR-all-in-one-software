@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useEffect, useState } from "react";
 import { adoptLinkSession } from "../set-password/actions";
 

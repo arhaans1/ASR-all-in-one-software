@@ -1,7 +1,7 @@
 import { documentContactChoices, listDocumentTemplates, listRecurringInvoices, recurringLabel, RECURRING_UNITS, type RecurringInvoiceRow } from "@asr/core";
 import { todayInIndia } from "@asr/core/document-math";
 import { ArrowLeft, Repeat } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, Checkbox, EmptyState, Field, PageHeader, SelectField, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";

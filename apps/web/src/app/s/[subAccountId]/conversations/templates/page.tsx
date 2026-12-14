@@ -1,6 +1,6 @@
 import { canManage, listChannels, listTemplateFolders, listTemplates, TEMPLATE_STATUS_LABEL, workflowFolderLabel, type TemplateRow } from "@asr/core";
 import { ArrowLeft, MessageSquareText, Plus, RefreshCw } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FolderBrowser } from "@/components/folder-browser";
 import { FormDialog } from "@/components/form-dialog";

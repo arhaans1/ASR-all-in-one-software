@@ -1,6 +1,6 @@
 import type { OnboardingItem } from "@asr/core";
 import { ArrowRight, CheckCircle2, Circle, ExternalLink, Lock } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { buttonClass, Card } from "@/components/ui";
 import { StepTick, type TickAction } from "./step-tick";
 

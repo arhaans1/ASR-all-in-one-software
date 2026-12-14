@@ -1,6 +1,6 @@
 import { contentToText, getStudioItem, listCalendars, listCourses, listForms, listProducts, listStudioVersions, canManage, visibleModules } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";

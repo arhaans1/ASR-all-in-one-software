@@ -1,6 +1,6 @@
 import type { AuditEntry } from "@asr/core";
 import { History } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { zoneTime } from "@/lib/zone-time";
 import { Avatar, EmptyState } from "./ui";
 

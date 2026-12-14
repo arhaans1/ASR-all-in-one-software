@@ -1,6 +1,6 @@
 import { canManage, getAiConnection, listPages, listWebsites, pageFunnels, pageWebsites } from "@asr/core";
 import { Activity, FileText, Globe, KeyRound } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { ButtonLink, EmptyState, Input, Label, PageHeader, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";

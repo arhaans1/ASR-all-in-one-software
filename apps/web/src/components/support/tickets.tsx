@@ -7,7 +7,7 @@ import {
   type SupportStatus,
   type SupportThread,
 } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import type { ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, Checkbox, EmptyState, Field, Label, SelectField, Textarea, cn, table } from "@/components/ui";

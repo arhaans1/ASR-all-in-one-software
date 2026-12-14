@@ -1,7 +1,7 @@
 import { answerText, formAnswerFiles, formFileSize, getForm, isSignatureValue, listSubmissions, oneByOne } from "@asr/core";
 import { FormTabs } from "../form-tabs";
 import { ArrowLeft, Download, Inbox, Paperclip } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";

@@ -1,5 +1,5 @@
 import { SALES_ROLES, type SubAccountRevenue } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, RankedBars, StatTile } from "./charts";
 import { Badge, Card, CardBody, CardHeader, table } from "./ui";
 

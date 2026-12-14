@@ -1,6 +1,6 @@
 import { studentBundles, studentLevelUnlocks } from "@asr/core";
 import { BookOpen, Lock } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { requirePortal } from "../_ui/load";
 import { fromPrice } from "../_ui/locked";
 import { PaidBanner, PortalShell } from "../_ui/shell";

@@ -1,7 +1,7 @@
 import type { IntakeOverview } from "@asr/core";
 import { INTAKE_UPLOAD_KINDS, INTAKE_UPLOADS, type IntakeCamField, type IntakeSecretKind } from "@asr/core/client-intake-form";
 import { CheckCircle2, Circle, ExternalLink, FileVideo, Lock } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Badge, Card, CardBody, CardHeader } from "@/components/ui";
 import { CamFromIntake, SecretReveal, SendFormLink, TeamActionButton } from "./intake-team";
 
