@@ -90,7 +90,8 @@ and light pages (`lib/page-lite-document.ts`, `LitePageData.chrome`, so the brow
 `<SiteHeader>` above the page's sections and `<SiteFooter>` below them (`loadSiteChrome` in `components/site-chrome.tsx`;
 plain HTML and CSS). Website (HTML) pages are whole documents served as written, so they keep their own header and
 footer. The site's footer takes the place of the page's plain "© year business" line. The signed-in preview (`/preview/...`) and the page builder's canvas show the site's draft menu and footer (`getDraftSiteChrome`); in the builder they're read-only, with a "Website menu · Edit" / "Website footer · Edit" link to the website, and something dropped on the menu goes to the start of the page (on the footer, to its end). Publishing a site, or a page joining or leaving one, marks the account's edge cache.
-Deleting a website keeps its pages (in no site); its page folders go with it. Ticking **Also delete its pages** in the delete dialog (MCP `delete_website` with `delete_pages`) deletes them for good too, as Delete on the Pages tab does: pages that are a funnel step are kept, in no website.
+Deleting a website keeps its pages (in no site); its page folders go with it. On the Websites list, ticked websites (or every
+website shown) can be moved to a folder, published or deleted together (`websitesBulk`, one transaction; MCP `publish_websites`, `delete_websites`). Ticking **Also delete its pages** in the delete dialog (MCP `delete_website` with `delete_pages`) deletes them for good too, as Delete on the Pages tab does: pages that are a funnel step are kept, in no website.
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
 search (name or domain), pages and 30-day views. A row's menu has **Open live site** (the domain's root when it's
@@ -1278,7 +1279,11 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   tiny inline script (`ANIMATION_SCRIPT`, before the parts) holds each animated part at its first frame until a little
   of it is on screen, then lets it play once; without script, or for visitors whose device asks for less motion, nothing
   waits (and with reduced motion nothing moves). Parts coming in from the side don't widen the page. In the builder
-  they're under Advanced → Animation and play on the canvas. See docs/BUILDER-GHL-PARITY.md for what's left to match
+  they're under Advanced → Animation and play on the canvas. Buttons also have a `hover` effect (`effect`: none (no
+  lift), grow, shrink, pulse, float, rotate, skew, wobble, buzz, fade to colour, sweep to the right, sweep down, ring,
+  underline, shadow, glow; `duration` 0.1–3 s; `color` for fade, sweeps, ring and glow, default the brand colour),
+  under Advanced → Hover. Hover effects apply only on devices that really hover and screens 1024 px and wider, so phones
+  never get stuck in one; without one a button lifts a little. See docs/BUILDER-GHL-PARITY.md for what's left to match
   GoHighLevel's builder.
 
 ### The builder (editor)

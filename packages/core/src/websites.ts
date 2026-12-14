@@ -686,6 +686,32 @@ export async function copyWebsiteToAccount(
 }
 
 /** Deletes a website: its pages stay (in no site), its page folders go. */
+/**
+ * The Websites list's bulk actions on ticked websites: publish each (menu, footer and look, and pages with changes), or
+ * delete each (with `pages`, their pages too, except funnel steps). All in the person's one transaction: one refusal
+ * undoes the lot. Returns how many websites, and pages published or deleted.
+ */
+export async function websitesBulk(
+  tx: UserTx,
+  subAccountId: string,
+  websiteIds: string[],
+  op: { kind: "publish" } | { kind: "delete"; pages?: boolean },
+): Promise<{ websites: number; pages: number; kept: string[] }> {
+  const ids = [...new Set(websiteIds)];
+  if (ids.length > 100) throw new UserFacingError("Pick at most 100 websites at a time.");
+  const r = { websites: 0, pages: 0, kept: [] as string[] };
+  for (const id of ids) {
+    if (op.kind === "publish") r.pages += (await publishWebsite(tx, subAccountId, id)).published;
+    else {
+      const d = await deleteWebsite(tx, subAccountId, id, { pages: op.pages });
+      r.pages += d.pagesDeleted;
+      r.kept.push(...d.kept);
+    }
+    r.websites++;
+  }
+  return r;
+}
+
 export async function deleteWebsite(tx: UserTx, subAccountId: string, websiteId: string, opts: { pages?: boolean } = {}): Promise<{ pagesDeleted: number; kept: string[] }> {
   return guarded(async () => {
     await websiteRow(tx, subAccountId, websiteId);

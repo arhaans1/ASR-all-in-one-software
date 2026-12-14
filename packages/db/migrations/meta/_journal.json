@@ -4275,14 +4275,21 @@
     {
       "idx": 612,
       "version": "7",
-      "when": 1797208003623,
-      "tag": "1005_booking_menus",
+      "when": 1797207955888,
+      "tag": "1150_assignment_alerts",
       "breakpoints": true
     },
     {
       "idx": 613,
       "version": "7",
-      "when": 1797208011364,
+      "when": 1797209474995,
+      "tag": "1005_booking_menus",
+      "breakpoints": true
+    },
+    {
+      "idx": 614,
+      "version": "7",
+      "when": 1797209482507,
       "tag": "1006_booking_menus_fns",
       "breakpoints": true
     }

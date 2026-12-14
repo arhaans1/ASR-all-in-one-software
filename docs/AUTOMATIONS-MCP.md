@@ -217,6 +217,8 @@ GHL's Manual Actions: a step that asks the team to do something by hand and wait
 - `{"type":"course_completed","courseId":null}`: the student finished every lesson of the course (null = any course)
 - `{"type":"lesson_completed","courseId":null}`: the student marked a lesson of the course done (each lesson; null = any course)
 - `{"type":"quiz_submitted","courseId":null,"result":"failed"}`: the student handed in a lesson quiz (each attempt; courseId null = any course; result passed \| failed \| null = either). Steps can use `{{quiz.score}}` (percent right), `{{quiz.result}}` (passed / failed), `{{quiz.lesson}}` and `{{quiz.course}}` (the contact's latest attempt)
+- `{"type":"assignment_submitted","courseId":null}`: the student handed in a lesson's assignment, or handed it in again after the team asked for changes (null = any course). Steps can use `{{assignment.lesson}}`, `{{assignment.course}}`, `{{assignment.result}}` and `{{assignment.feedback}}` (docs/COURSES.md "When an answer comes in")
+- `{"type":"assignment_reviewed","courseId":null,"result":"changes"}`: the team approved the student's answer or asked for changes (result approved \| changes \| null = either); the same `{{assignment.*}}`
 - `{"type":"course_started","courseId":null}`: the student opened the course in the portal for the first time
 - `{"type":"course_access_granted","courseId":null}`: the contact got access to the course (added by the team, an automation, a payment or a bundle, or given back after it was removed)
 - `{"type":"course_access_removed","courseId":null}`: the contact's access was removed (by the team, a "Remove course access" step, a refund or an ended subscription; deleting the contact or the course doesn't count)

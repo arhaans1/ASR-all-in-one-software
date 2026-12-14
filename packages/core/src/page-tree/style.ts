@@ -3,6 +3,7 @@
 // addressed by a class, `n-<id>`, so published HTML carries no editor attributes. Values come from the schema's strict
 // patterns (colours, numbers, https links), and are checked again here, so nothing else can reach the CSS. No zod.
 
+import { HOVER_MEDIA, hoverRule, nodeHover } from "./hover";
 import { animationKeyframes, animationRule, nodeAnimation, type Entrance, type Loop } from "./animation";
 import { DEVICES, MAX_TABS, MOBILE_MAX, TABLET_MAX, type Device, type NodeStyle, type PageNode } from "./types";
 import { isBlockType, nodeClass, resolveProps } from "./walk";
@@ -262,6 +263,7 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
   const out: Record<Device, string[]> = { desktop: [], tablet: [], mobile: [] };
   const hide: Record<Device, string[]> = { desktop: [], tablet: [], mobile: [] };
   const anim: string[] = [];
+  const hover = { base: [] as string[], on: [] as string[], keyframes: new Set<string>() };
   const used = { entrances: new Set<Entrance>(), loops: new Set<Loop>() };
   const visit = (nodes: readonly PageNode[], parent: PageNode | null) => {
     for (const node of nodes) {
@@ -284,6 +286,13 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
         prev = rules;
         if (node.hidden?.[device]) hide[device].push(cls);
       }
+      const h = nodeHover(node);
+      if (h) {
+        const r = hoverRule(cls, h);
+        hover.base.push(r.base);
+        hover.on.push(r.hover);
+        if (r.keyframes) hover.keyframes.add(r.keyframes);
+      }
       const a = isBlockType(node.type) ? null : nodeAnimation(node);
       if (a) {
         anim.push(animationRule(cls, a));
@@ -305,6 +314,8 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
     sheet += anim.join("") + animationKeyframes(used);
     if ([...used.entrances].some((e) => /left|right/.test(e))) sheet += "body{overflow-x:clip}";
   }
+  // Buttons' hover effects, for devices that really hover.
+  if (hover.base.length) sheet += hover.base.join("") + `${HOVER_MEDIA}{${hover.on.join("")}}` + [...hover.keyframes].join("");
   for (const device of DEVICES) {
     if (!hide[device].length) continue;
     const rule = opts.showHidden ? "{opacity:.35;outline:1px dashed #94a3b8}" : "{display:none!important}";

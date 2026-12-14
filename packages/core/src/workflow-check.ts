@@ -176,6 +176,8 @@ export const TRIGGER_EXAMPLES = [
   { type: "lead_score_reached", score: 50 },
   { type: "website_form_submitted" },
   { type: "quiz_submitted", courseId: null, result: "failed" },
+  { type: "assignment_submitted", courseId: "<course id or null>" },
+  { type: "assignment_reviewed", courseId: null, result: "changes" },
   { type: "date_reminder", field: "birthday", offsetDays: 0, annual: true, hour: 9 },
   { type: "schedule", frequency: "weekly", weekdays: ["mon", "thu"], dayOfMonth: 1, time: "09:00", tags: ["newsletter"] },
   { type: "social_comment", platform: null, accountId: null, postIds: [] },

@@ -263,3 +263,32 @@ test("Website Domain tab: connect a domain and set its 404 page and favicon ther
     select p.title, d.favicon_url from domains d left join pages p on p.id = d.not_found_page_id where d.hostname = ${host}`;
   expect(d).toEqual({ title: "Oops", favicon_url: "https://cdn.example.com/icon.png" });
 });
+
+test("Websites list: tick websites to publish and delete them together", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "Sitebulk");
+  for (const name of ["Alpha", "Beta"]) {
+    await page.goto(`/s/${subAccountId}/websites`);
+    await page.getByRole("button", { name: "New website" }).first().click();
+    await page.getByRole("dialog").getByLabel("Name").fill(name);
+    await page.getByRole("dialog").getByRole("button", { name: "Create website" }).click();
+    await page.waitForURL(/websites\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  }
+  await page.goto(`/s/${subAccountId}/websites`);
+  const table = page.getByTestId("websites-table");
+  await table.getByRole("checkbox", { name: "Select every website shown" }).check();
+  const bar = page.locator("[data-websites-bulk-bar]");
+  await expect(bar).toContainText("2 selected");
+  await bar.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByText("2 websites published: the menu and footer are on every page.")).toBeVisible();
+  await expect(table.locator('tr[data-website-row="Alpha"]')).toContainText("Live");
+  await expect(table.locator('tr[data-website-row="Beta"]')).toContainText("Live");
+
+  await table.getByRole("checkbox", { name: "Select Alpha" }).check();
+  await table.getByRole("checkbox", { name: "Select Beta" }).check();
+  await bar.getByRole("button", { name: "Delete…" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Delete 2 websites?");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete websites", exact: true }).click();
+  await expect(page.getByText("2 websites deleted. Their pages are kept.")).toBeVisible();
+  const left = await db<{ n: number }[]>`select count(*)::int as n from websites where sub_account_id = ${subAccountId}`;
+  expect(left[0]!.n).toBe(0);
+});
