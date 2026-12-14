@@ -104,7 +104,7 @@ Deleting a website keeps its pages (in no site); its page folders go with it. On
 website shown) can be moved to a folder, published or deleted together (`websitesBulk`, one transaction; MCP `publish_websites`, `delete_websites`). Ticking **Also delete its pages** in the delete dialog (MCP `delete_website` with `delete_pages`) deletes them for good too, as Delete on the Pages tab does: pages that are a funnel step are kept, in no website.
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
-search (name, a page's name or address, or domain), sort (updated, name, pages, views), pages and 30-day views. A row's menu has **Open live site** (the domain's root when it's
+search (name, a page's name or address, or domain), sort (updated, name, pages, views), pages and 30-day views. A row's menu has **Rename** (`updateWebsiteAction` with the name; MCP `update_website`), **Open live site** (the domain's root when it's
 connected, else the live home page's app address, or another live page's; `homeSlug`; greyed out with a hint while
 nothing is live), **Publish** (admins: `publishWebsite`, as on the
 site's header), **Duplicate** (`duplicateWebsite`: "<name> (copy)" with
