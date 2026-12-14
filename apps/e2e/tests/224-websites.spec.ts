@@ -264,7 +264,7 @@ test("Website Domain tab: connect a domain and set its 404 page and favicon ther
   expect(d).toEqual({ title: "Oops", favicon_url: "https://cdn.example.com/icon.png" });
 });
 
-test("Websites list: tick websites to publish and delete them together", async ({ page }) => {
+test("Websites list: search by page address, sort, and tick websites to publish and delete them together", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Sitebulk");
   for (const name of ["Alpha", "Beta"]) {
     await page.goto(`/s/${subAccountId}/websites`);
@@ -275,11 +275,25 @@ test("Websites list: tick websites to publish and delete them together", async (
   }
   await page.goto(`/s/${subAccountId}/websites`);
   const table = page.getByTestId("websites-table");
+
+  // Search finds a website by one of its pages' addresses; Sort by name puts Alpha first.
+  await db`insert into pages (agency_id, sub_account_id, title, slug, content, website_id)
+    select w.agency_id, w.sub_account_id, 'Retreat dates', 'retreat-dates', '{"sections": []}'::jsonb, w.id from websites w where w.sub_account_id = ${subAccountId} and w.name = 'Beta'`;
+  await page.reload();
+  await page.getByPlaceholder("Search by name, page or domain").fill("retreat-dates");
+  await expect(table.locator("tr[data-website-row]")).toHaveCount(1);
+  await expect(table.locator('tr[data-website-row="Beta"]')).toBeVisible();
+  await page.getByPlaceholder("Search by name, page or domain").fill("");
+  await page.getByRole("combobox", { name: "Sort" }).selectOption("name");
+  await expect(table.locator("tr[data-website-row]").first()).toHaveAttribute("data-website-row", "Alpha");
+  await page.getByRole("combobox", { name: "Sort" }).selectOption("pages");
+  await expect(table.locator("tr[data-website-row]").first()).toHaveAttribute("data-website-row", "Beta");
+
   await table.getByRole("checkbox", { name: "Select every website shown" }).check();
   const bar = page.locator("[data-websites-bulk-bar]");
   await expect(bar).toContainText("2 selected");
   await bar.getByRole("button", { name: "Publish" }).click();
-  await expect(page.getByText("2 websites published: the menu and footer are on every page.")).toBeVisible();
+  await expect(page.getByText("2 websites published: the menu and footer are on every page, and 1 page went live.")).toBeVisible();
   await expect(table.locator('tr[data-website-row="Alpha"]')).toContainText("Live");
   await expect(table.locator('tr[data-website-row="Beta"]')).toContainText("Live");
 
