@@ -20,6 +20,7 @@ import {
   websiteStats,
   deleteFolder,
   deleteFunnels,
+  duplicateFunnelStep,
   renameFunnel,
   deleteWebsite,
   duplicateWebsite,
@@ -480,6 +481,18 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       const a = await admin(sub_account_id);
       const r = await ctx.as((tx) => moveFunnelStepToFunnel(tx, a.scope.subAccountId, funnel_id, step_id, to_funnel_id, { position: position ? position - 1 : undefined }));
       return { stepId: r!.stepId, funnelId: r!.funnelId, funnelName: r!.funnelName, position: r!.position + 1 };
+    },
+  );
+
+  tool(
+    "copy_funnel_step_to_funnel",
+    "Copy a step to another funnel of the account (admins), as the step menu's Copy to another funnel (GHL's Clone): the copy becomes the other funnel's last step with the same name; a page step gets a new draft page with the same content at its own address, a link or checkout step the same link. The original stays as it is. The other funnel's forms are re-pointed.",
+    { ...subArg, funnel_id: z.uuid().describe("The funnel the step is in"), step_id: z.uuid(), to_funnel_id: z.uuid() },
+    async ({ sub_account_id, funnel_id, step_id, to_funnel_id }) => {
+      if (funnel_id === to_funnel_id) throw new UserFacingError("Pick another funnel, or use duplicate_funnel_step to copy it within this one.");
+      const a = await admin(sub_account_id);
+      const r = await ctx.as((tx) => duplicateFunnelStep(tx, a.scope, funnel_id, step_id, { toFunnelId: to_funnel_id }));
+      return { stepId: r!.id, pageId: r!.pageId, funnelId: r!.funnelId, funnelName: r!.funnelName };
     },
   );
 

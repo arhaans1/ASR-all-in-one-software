@@ -205,7 +205,7 @@ Every step card and the step's header have the same quick actions:
 - **Gear** (**Quick settings**): name, web address, search title and description, share image, hide from search engines, the page's head and body code, and where its forms send people, in one save.
 - **Open the live page** in a new tab. It's greyed out until the page is published; use **Preview** to see the draft.
 - **Edit in a new tab**, **Preview the draft in a new tab** and **Copy the address**.
-- **More** (⋯): **Duplicate step** (the copy is a draft page), **Move to another funnel** (the step, its page, address and stats go to the end of the other funnel, and both funnels' forms are re-pointed), **Move up**, **Move down**, and **Remove or delete…**: remove the step but keep the page under All pages, or tick **Delete the page too** (its address stops working). The dialog shows what still points at the page first. A funnel needs at least one step.
+- **More** (⋯): **Duplicate step** (the copy is a draft page), **Copy to another funnel** (a copy with a new draft page becomes the other funnel's last step; this one stays), **Move to another funnel** (the step, its page, address and stats go to the end of the other funnel, and both funnels' forms are re-pointed), **Move up**, **Move down**, and **Remove or delete…**: remove the step but keep the page under All pages, or tick **Delete the page too** (its address stops working). The dialog shows what still points at the page first. A funnel needs at least one step.
 
 For link or checkout steps, **Set a link**: a full https:// link or a funnel field such as `{{funnel.offer_link}}`.
 
