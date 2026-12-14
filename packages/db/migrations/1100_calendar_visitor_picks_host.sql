@@ -1,0 +1,1 @@
+ALTER TABLE "calendars" ADD COLUMN "visitor_picks_host" boolean DEFAULT false NOT NULL;

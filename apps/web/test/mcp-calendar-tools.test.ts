@@ -96,7 +96,7 @@ describe("MCP calendar tools", () => {
       confirmation_message: "See you soon!",
       redirect_url: "https://coach.example.test/thank-you",
       booking_questions: [{ id: "goal", label: "Your goal?", kind: "text", required: true, options: [] }],
-      team: { kind: "round_robin", members: [{ user: "Priya@example.test" }, { user: "u-ravi", priority: 1 }] },
+      team: { kind: "round_robin", visitors_pick_host: true, members: [{ user: "Priya@example.test" }, { user: "u-ravi", priority: 1 }] },
       notifications: { reminders: [1440, 60], allow_cancel: false },
       status: "paused",
     })) as Record<string, unknown>;
@@ -105,7 +105,7 @@ describe("MCP calendar tools", () => {
       name: "Discovery call", durationMinutes: 45, slotIntervalMinutes: 45, weeklyHours: { tue: [{ start: "11:00", end: "17:00" }] },
       confirmationMessage: "See you soon!", redirectUrl: "https://coach.example.test/thank-you", minNoticeMinutes: 120, bookingQuestions: [{ id: "goal", label: "Your goal?", kind: "text", required: true, options: [] }],
     })]);
-    expect(calls[2]).toEqual(["team", "new-cal", expect.objectContaining({ kind: "round_robin", members: [{ userId: "u-priya", priority: 2, weeklyHours: null }, { userId: "u-ravi", priority: 1, weeklyHours: null }] })]);
+    expect(calls[2]).toEqual(["team", "new-cal", expect.objectContaining({ kind: "round_robin", visitorPicksHost: true, members: [{ userId: "u-priya", priority: 2, weeklyHours: null }, { userId: "u-ravi", priority: 1, weeklyHours: null }] })]);
     // Messages keep what's stored and change only what's passed.
     expect(calls[3]).toEqual(["notifications", "new-cal", expect.objectContaining({ reminders: [1440, 60], allowCancel: false, confirmBody: "Stored body" })]);
     expect(calls[4]).toEqual(["status", "new-cal", "paused"]);
@@ -137,6 +137,8 @@ describe("MCP calendar tools", () => {
     const update = setup("admin")("update_calendar");
     await update({ calendar_id: CAL, team: { kind: "single", host: "ravi@example.test" } });
     expect(calls[0]).toEqual(["team", CAL, expect.objectContaining({ kind: "single", ownerUserId: "u-ravi", members: [] })]);
+    // Left out, the setting stays as it is.
+    expect(calls[0]![2]).not.toHaveProperty("visitorPicksHost");
     await expect(update({ calendar_id: CAL, team: { kind: "single", host: "stranger@example.test" } })).rejects.toThrow("isn't on this client's team");
   });
 

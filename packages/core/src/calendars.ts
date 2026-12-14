@@ -412,9 +412,12 @@ export async function deleteAppointment(tx: UserTx, subAccountId: string, appoin
 
 export type PublicCalendar = AvailabilitySettings & {
   id: string;
-  /** "round_robin": shared out among `members`; "collective": all `members` attend (opaque ids and hours only). */
+  /**
+   * "round_robin": shared out among `members`; "collective": all `members` attend (opaque ids and hours; on round robin
+   * with "Visitors pick who they meet" also each member's `name`, so the visitor can choose).
+   */
   kind: "single" | "round_robin" | "collective";
-  members: { id: string; weeklyHours: WeeklyHours }[];
+  members: { id: string; weeklyHours: WeeklyHours; name?: string }[];
   /** Extra questions on the booking form. */
   bookingQuestions: BookingQuestion[];
   /** Group bookings: people who can book the same time (1 = one booking per time). */
@@ -470,7 +473,13 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     hostName: (r.host_name as string | null) ?? null,
     hostPhotoUrl: (r.host_photo_url as string | null) ?? null,
     kind: r.kind === "round_robin" || r.kind === "collective" ? r.kind : "single",
-    members: Array.isArray(r.members) ? (r.members as { id: string; weeklyHours: WeeklyHours | null }[]).map((m) => ({ id: m.id, weeklyHours: m.weeklyHours ?? {} })) : [],
+    members: Array.isArray(r.members)
+      ? (r.members as { id: string; weeklyHours: WeeklyHours | null; name?: unknown }[]).map((m) => ({
+          id: m.id,
+          weeklyHours: m.weeklyHours ?? {},
+          ...(typeof m.name === "string" && m.name ? { name: m.name } : {}),
+        }))
+      : [],
   };
 }
 
@@ -482,6 +491,11 @@ export async function getTeamBusy(tx: UserTx, calendarId: string, from: Date, to
   const out = new Map<string, Busy[]>();
   for (const r of rows) out.set(r.member_id, [...(out.get(r.member_id) ?? []), { start: new Date(r.starts_at), end: new Date(r.ends_at) }]);
   return out;
+}
+
+/** Round robin with "Visitors pick who they meet": the team the visitor chooses from (empty when it's off). */
+export function pickableHosts(cal: Pick<PublicCalendar, "kind" | "members">): { id: string; name: string }[] {
+  return cal.kind === "round_robin" ? cal.members.flatMap((m) => (m.name ? [{ id: m.id, name: m.name }] : [])) : [];
 }
 
 /** The team of a round-robin calendar with each member's busy times. */
@@ -506,6 +520,8 @@ export const bookingInput = z.object({
   answers: z.record(z.string().max(20), z.string().max(4000)).default({}),
   /** Lengths to choose from: the length the visitor picked (left out = the calendar's length). */
   durationMinutes: z.coerce.number().int().min(5).max(480).optional(),
+  /** Round robin with "Visitors pick who they meet": the team member they chose (left out = anyone available). */
+  hostId: z.uuid().optional(),
 });
 
 /** Books a slot for a visitor (withAnon). Re-checks the slot against opening hours and bookings. */
@@ -528,6 +544,12 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     const booked = await getTeamBusy(tx, calendarId, from, to);
     for (const [id, list] of memberBusy) booked.set(id, [...(booked.get(id) ?? []), ...list]);
     freeMembers = membersFreeAt(cal, teamMembers(cal, booked), extraBusy, start);
+    if (data.hostId) {
+      const host = pickableHosts(cal).find((m) => m.id === data.hostId);
+      if (!host) throw new UserFacingError("Pick someone from the list, or anyone available.");
+      freeMembers = freeMembers.filter((id) => id === host.id);
+      if (!freeMembers.length) throw new UserFacingError(`${host.name} isn't free at that time any more. Please pick another.`);
+    }
     if (!freeMembers.length) throw new UserFacingError("That time isn't available any more. Please pick another.");
   } else if (cal.kind === "collective") {
     // Everyone attends: the calendar's own bookings and each member's (their own calendars too) must leave it free.
@@ -584,6 +606,8 @@ export const calendarTeamInput = z.object({
   assignLead: z.enum(["always", "if_unowned", "off"]).default("if_unowned"),
   /** The pipeline whose open deal the booked member gets (null: the contact's open deals on any pipeline). */
   leadPipelineId: z.uuid().nullable().default(null),
+  /** Round robin: the booking page lists the team by name and the visitor picks one (left out = keep as it is). */
+  visitorPicksHost: z.boolean().optional(),
   members: z
     .array(
       z.object({
@@ -641,6 +665,7 @@ export async function saveCalendarTeam(tx: UserTx, scope: { agencyId: string; su
         distribution: d.distribution,
         assignLead: d.assignLead,
         leadPipelineId: d.leadPipelineId,
+        ...(d.visitorPicksHost !== undefined ? { visitorPicksHost: d.visitorPicksHost && d.kind === "round_robin" } : {}),
         ...(d.ownerUserId !== undefined ? { ownerUserId: d.ownerUserId } : {}),
       })
       .where(and(eq(calendars.subAccountId, scope.subAccountId), eq(calendars.id, calendarId)))

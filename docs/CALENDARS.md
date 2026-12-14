@@ -455,6 +455,27 @@ Changes to the contact and deal also show in the audit log, as any edit does.
   - "round robin lead assignment" in `packages/db/test/rls.test.ts`, which checks that a rep with
     scope "assigned" sees the contact, deal and conversation.
 
+## Visitors pick who they meet
+
+A round robin calendar can let visitors choose the team member (calendar → Settings → **Who takes these
+bookings** → **Visitors pick who they meet**). It's off by default.
+
+- The booking page asks **Who would you like to meet?** with **Anyone available** (the usual round robin) and each
+  team member by name. Picking someone shows only their open times.
+- Only names are shown: a member with no name shows as "Team member". Emails never leave the server.
+- The booking goes to the chosen person if they are still free at that time; otherwise the visitor is asked to pick
+  another time ("… isn't free at that time any more").
+- Lead assignment, reminders and the visitor's reschedule link work as for any round robin booking. A reschedule
+  keeps the usual round robin choice and doesn't ask again.
+- Collective and single calendars ignore the setting (saving them turns it off).
+- MCP: `create_calendar` / `update_calendar` `team.visitors_pick_host`; `get_free_slots` returns `team` and takes
+  `team_member_id`, which `book_appointment` takes too.
+
+**Database**
+- `calendars.visitor_picks_host` (boolean, default false).
+- `app.get_public_calendar` adds each member's `name` (from `profiles.full_name`) only when it's on. Tests:
+  `packages/core/test/calendar-host-pick.test.ts`.
+
 ## Collective calendars
 
 A meeting with the whole team, for example a treatment-planning call with the doctor and the

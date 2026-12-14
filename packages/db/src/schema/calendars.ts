@@ -62,6 +62,11 @@ export const calendars = pgTable(
     kind: text("kind").notNull().default("single"),
     /** Round robin: "availability" (priority, then whoever was booked least recently) or "equal" (fewest bookings in 30 days). */
     distribution: text("distribution").notNull().default("availability"),
+    /**
+     * Round robin (docs/CALENDARS.md "Visitors pick who they meet"): the booking page lists the team by name and the
+     * visitor picks one of them or anyone available. Off: names stay private and the calendar picks.
+     */
+    visitorPicksHost: boolean("visitor_picks_host").notNull().default(false),
     /** "google_meet": each booking gets a Meet link, made in the host's (or the calendar's) Google calendar. */
     meetingLink: text("meeting_link").notNull().default("none"),
     /**
