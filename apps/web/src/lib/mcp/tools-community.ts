@@ -51,6 +51,7 @@ import {
   portalShareLinks,
   portalSlug,
   portalUrl,
+  teamMemberDirectory,
   setPortalSlug,
   UserFacingError,
   listCommunityRoles,
@@ -445,6 +446,30 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
         const q = query?.trim().toLowerCase();
         const members = (await listMembers(tx, community_id)).filter((m) => (!status || m.status === status) && (!q || m.name.toLowerCase().includes(q) || (m.email ?? "").toLowerCase().includes(q)));
         return { members, url: `${adminUrl(sub, community_id)}?tab=members` };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "list_portal_members",
+    "The member portal's Members tab as members see it (docs/COMMUNITY.md \"Members tab\"): everyone who can open the main community, the team included. counts: members (the About card's number), team (owners, admins, moderators and the team) and online (a portal page in the last 5 minutes). Each person: name as members see it, @handle, role (owner, admin, moderator, team or null), bio, link, location, joined_at, last_active, online, level and points. filter all / team / online, search by name, @handle or place, sort recent (last active, the default) / newest / name, and pages (limit up to 100, offset). Use get_contact with contact_id for their full details.",
+    {
+      ...subArg,
+      filter: z.enum(["all", "team", "online"]).default("all"),
+      query: z.string().max(60).optional(),
+      sort: z.enum(["recent", "newest", "name"]).default("recent"),
+      limit: z.number().int().min(1).max(100).default(30),
+      offset: z.number().int().min(0).max(100_000).default(0),
+    },
+    async ({ sub_account_id, filter, query, sort, limit, offset }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const dir = await teamMemberDirectory(tx, sub, { q: query, filter, sort, limit, offset });
+        const { community: _community, ...rest } = dir ?? { counts: { members: 0, team: 0, online: 0 }, total: 0, members: [], community: null };
+        const members = rest.members.map(({ me: _me, ...m }) => m);
+        return { ...rest, members, has_more: offset + members.length < rest.total, portalUrl: `${await portalUrl(tx, sub, ctx.origin)}/members` };
       });
     },
     { readOnly: true },

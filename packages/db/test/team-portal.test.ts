@@ -180,6 +180,52 @@ describe("team portal contacts", () => {
     expect((await runs(admin.id))!.n).toBe(0);
   });
 
+  it("the Members directory: roles, chips, last active, filters, sort, profile and location; the team reads it too (1159)", async () => {
+    const admin = (await teamContact(u.admin))!;
+    const owner = (await teamContact(u.owner))!;
+    type Dir = { counts: { members: number; team: number; online: number }; total: number; members: { contact_id: string; role: string | null; handle: string; online: boolean; me: boolean; last_active: string | null; location: string | null }[] };
+    const dir = (filter: string, sort = "recent", search: string | null = null) =>
+      withService(t.admin, async (tx) =>
+        (await tx.execute<{ d: Dir }>(sql`select app.student_member_directory(${subId}, ${admin.id}, ${search}, ${filter}, ${sort}, 50, 0) as d`))[0]!.d,
+      );
+    // Opening the portal stamps "last active" for the team too, but adds no visit row (portal_visits stays members-only).
+    await withService(t.admin, (tx) => tx.execute(sql`select app.student_portal_visit(${subId}, ${admin.id})`));
+    expect((await one<{ n: number }>(sql`select count(*)::int as n from portal_visits where contact_id = ${admin.id}`))!.n).toBe(0);
+    const all = await dir("all");
+    const count = await one<{ n: number }>(sql`select app.community_member_count(id) as n from communities where sub_account_id = ${subId} and kind = 'general'`);
+    expect(all.counts.members).toBe(count!.n);
+    expect(all.counts.team).toBe(all.counts.members);
+    expect(all.counts.online).toBe(1);
+    const me = all.members.find((m) => m.me)!;
+    expect(me).toMatchObject({ contact_id: admin.id, online: true });
+    expect(me.handle).toMatch(/-[0-9a-f]{4}$/);
+    // Recently active first.
+    expect(all.members[0]!.contact_id).toBe(admin.id);
+    expect(all.members.find((m) => m.contact_id === owner.id)?.role).toBe("owner");
+    expect((await dir("online")).members.map((m) => m.contact_id)).toEqual([admin.id]);
+    expect((await dir("all", "name", "zzz-nobody")).total).toBe(0);
+    // Location: saved on My profile, shown on the card, searchable; the profile page is one card.
+    await withService(t.admin, (tx) => tx.execute(sql`select app.student_save_location(${subId}, ${admin.id}, ${"  Chennai,\n India "})`));
+    const found = await dir("all", "newest", "chennai");
+    expect(found.members.map((m) => [m.contact_id, m.location])).toEqual([[admin.id, "Chennai, India"]]);
+    const card = await withService(t.admin, async (tx) =>
+      (await tx.execute<{ c: { contact_id: string; me: boolean } | null }>(sql`select app.student_member(${subId}, ${admin.id}, ${owner.id}) as c`))[0]!.c,
+    );
+    expect(card).toMatchObject({ contact_id: owner.id, me: false });
+    const nobody = await withService(t.admin, async (tx) =>
+      (await tx.execute<{ c: unknown }>(sql`select app.student_member(${subId}, ${admin.id}, gen_random_uuid()) as c`))[0]!.c,
+    );
+    expect(nobody).toBeNull();
+    // The team's own read (MCP list_portal_members); outsiders are refused, and the portal functions aren't theirs to call.
+    const team = await as(u.owner, async (tx) => (await tx.execute<{ d: Dir }>(sql`select app.team_member_directory(${subId}, null, 'team', 'name', 10, 0) as d`))[0]!.d);
+    expect(team.counts).toEqual(all.counts);
+    expect(team.members.some((m) => m.me)).toBe(false);
+    expect(await pgError(as(u.outsider, (tx) => tx.execute(sql`select app.team_member_directory(${subId}, null, 'all', 'recent', 10, 0)`)))).toBe("42501");
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select app.student_member_directory(${subId}, ${admin.id}, null, 'all', 'recent', 10, 0)`)))).toBe("42501");
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select app.student_save_location(${subId}, ${admin.id}, 'X')`)))).toBe("42501");
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select * from app.portal_directory(${subId})`)))).toBe("42501");
+  });
+
   it("profiles made only for the team don't count against the plan and aren't sent broadcasts; a linked customer still is", async () => {
     const admin = (await teamContact(u.admin))!;
     const owner = (await teamContact(u.owner))!;
