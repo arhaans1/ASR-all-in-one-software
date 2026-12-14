@@ -140,7 +140,7 @@ export async function saveIntakeFormAction(agencyId: string, sections: StoredInt
 export async function saveOnboardingVideoAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await manager(agencyId);
-    const url = await asUser((tx) => setAgencyOnboardingVideo(tx, agencyId, formText(form, "url")));
+    const url = await asUser((tx) => setAgencyOnboardingVideo(tx, agencyId, formText(form, "url"), formText(form, "poster")));
     revalidatePath(page(agencyId));
     return { message: url ? "Saved: clients of locked accounts see it the first time they sign in" : "Removed: no video" };
   });

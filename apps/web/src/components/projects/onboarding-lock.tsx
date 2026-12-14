@@ -1,4 +1,4 @@
-import type { OnboardingItem } from "@asr/core";
+import { ONBOARDING_LOCK_NOTE, type OnboardingItem } from "@asr/core";
 import { CheckCircle2, Circle, ExternalLink, Lock, LockOpen } from "lucide-react";
 import type { ActionState } from "@/lib/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -7,10 +7,10 @@ import { StepTick, type TickAction } from "./step-tick";
 
 /**
  * The client's note while the account is locked until onboarding is complete (docs/ONBOARDING-REVAMP.md "Onboarding
- * lock"): why the rest of the app is closed, how far they are, and the agency's link and custom steps to tick (the
- * form below covers the others).
+ * lock"): always the locked message, how many onboarding tasks are done (the checklist, not the form's sections), and
+ * the agency's link and custom steps to tick (the form below covers the others).
  */
-export function OnboardingLockNote({ note, checklist, onTick, video }: { note: string | null; checklist: OnboardingItem[]; onTick: TickAction; /** The agency has an onboarding video to replay. */ video?: boolean }) {
+export function OnboardingLockNote({ checklist, onTick, video }: { checklist: OnboardingItem[]; onTick: TickAction; /** The agency has an onboarding video to replay. */ video?: boolean }) {
   const done = checklist.filter((c) => c.done).length;
   const own = checklist.filter((c) => !c.step);
   return (
@@ -20,10 +20,17 @@ export function OnboardingLockNote({ note, checklist, onTick, video }: { note: s
           <Lock className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          {note ? <p className="font-semibold text-ink">{note}</p> : <p className="font-semibold text-ink">Let&apos;s get you set up</p>}
+          <p className="font-semibold text-ink">{ONBOARDING_LOCK_NOTE}</p>
           <p className="mt-0.5 text-muted">
-            The rest of the app opens as soon as onboarding is complete: fill in the form below, do every required step and submit it.
-            {checklist.length ? ` ${done} of ${checklist.length} steps done.` : ""}
+            The rest of the app opens as soon as onboarding is complete: fill in the form below, do every required task and submit it.
+            {checklist.length ? (
+              <>
+                {" "}
+                <span data-testid="onboarding-lock-progress" className="font-medium text-ink">
+                  {done} of {checklist.length} onboarding {checklist.length === 1 ? "task" : "tasks"} done.
+                </span>
+              </>
+            ) : null}
           </p>
           {video ? (
             <p className="mt-2">

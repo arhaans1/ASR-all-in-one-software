@@ -682,6 +682,24 @@ back) never count. Runs are added directly, like "Deal stuck in a stage" (0327),
 - The level table (`LEVEL_POINTS`, `POINTS_FOR`, `levelFor`) moved to `packages/core/src/community-levels.ts`, which
   the automation builder imports in the browser.
 
+## Community cover image
+
+The portal's community page has an **About this community** card in its right column (below the feed on phones): the
+main community's name, description, counts and **See members**. Its top is the community's own cover image
+(`communities.cover_image_url`, returned by `app.community_feed` as `community.cover_image_url`), shown as an `<img>` at
+16:9 with `object-cover`, so any image fills the card without stretching (a square or a wide 4:1 banner is cropped to the
+middle). Without a cover (or with a link that isn't https) the card keeps the 80px brand-colour gradient, as before.
+
+The team sets it in the main community's **Settings → Details → Cover image** (the field formerly called "Banner image"):
+**Upload** (saved into the Library's "LMS banners" folder), **Add from Library**, or an https link, then **Save details**;
+a 16:9 preview shows under the field. Recommended size 1600 × 900, main subject in the middle: the same image also runs
+across the top of the feed (docs/COMMUNITY.md "Banner", unless the portal's welcome banner takes its place), where only
+its middle band shows. Groups use the same field for the banner across the top of the group.
+
+MCP: `update_community` (or `create_community`) with `cover_image_url` (an https link from `upload_media` or
+`pick_library_media`; `""` removes it); `list_communities` returns `coverImageUrl`. No migration: the column and the
+feed's field already existed. e2e: `apps/e2e/tests/247-community-about-cover.spec.ts`.
+
 ## About page
 
 Signed-out visitors to the portal's home (`/learn/<account>`, or the portal domain's `/`) can see an **About page**

@@ -301,6 +301,7 @@ export default async function SubAccountLayout({
       }}
       currentHref={base}
       branding={ctx.agency.branding}
+      lockedHref={ctx.onboardingLocked ? onboardingLockHref(subAccountId) : null}
       support={
         (await supportLoad())
           ? // Agency people reach ASR's support team; the account's own people reach their agency (white-label).
@@ -341,7 +342,7 @@ export default async function SubAccountLayout({
             }))}
           />
           {children}
-          {onboardingVideo?.url ? <OnboardingVideoOverlay subAccountId={subAccountId} url={onboardingVideo.url} initiallyOpen={!onboardingVideo.seen} dismiss={dismissOnboardingVideoAction} /> : null}
+          {onboardingVideo?.url ? <OnboardingVideoOverlay subAccountId={subAccountId} url={onboardingVideo.url} posterUrl={onboardingVideo.posterUrl} initiallyOpen={!onboardingVideo.seen} dismiss={dismissOnboardingVideoAction} /> : null}
         </>
       )}
     </AppShell>

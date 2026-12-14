@@ -71,6 +71,8 @@ export const agencyDelivery = pgTable(
      * file's public address (the Library's media bucket). Null: no video.
      */
     onboardingVideoUrl: text("onboarding_video_url"),
+    /** The still shown before a video file plays (an image's public address, e.g. from the Library). Null: the video's first frame. */
+    onboardingVideoPosterUrl: text("onboarding_video_poster_url"),
     updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -80,6 +82,7 @@ export const agencyDelivery = pgTable(
     check("agency_delivery_onboarding_steps_check", sql`${t.onboardingSteps} is null or jsonb_typeof(${t.onboardingSteps}) = 'array'`),
     check("agency_delivery_intake_form_check", sql`${t.intakeForm} is null or jsonb_typeof(${t.intakeForm}) = 'array'`),
     check("agency_delivery_onboarding_video_url_check", sql`${t.onboardingVideoUrl} is null or (${t.onboardingVideoUrl} like 'https://%' and length(${t.onboardingVideoUrl}) <= 2000)`),
+    check("agency_delivery_onboarding_video_poster_url_check", sql`${t.onboardingVideoPosterUrl} is null or (${t.onboardingVideoPosterUrl} like 'https://%' and length(${t.onboardingVideoPosterUrl}) <= 2000)`),
   ],
 );
 

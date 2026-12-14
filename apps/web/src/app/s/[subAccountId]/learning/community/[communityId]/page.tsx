@@ -480,9 +480,9 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 <Field label="Name" name="name" defaultValue={c.name} required />
                 <div><Label htmlFor="desc">Description</Label><Textarea id="desc" name="description" rows={2} defaultValue={c.description ?? ""} /></div>
                 <div>
-                  <Label htmlFor="community-cover" hint="optional: shown across the top of the community in the member portal. A wide image (about 1600 × 400) works best.">Banner image</Label>
+                  <Label htmlFor="community-cover" hint={c.kind === "general" ? "optional: shown on the About card beside the feed and across the top of the community in the member portal. Recommended 1600 × 900 (16:9); keep the main subject in the middle, as the top banner shows the middle band." : "optional: shown across the top of the group in the member portal. Recommended 1600 × 900 (16:9); keep the main subject in the middle, as the banner shows the middle band."}>Cover image</Label>
                   <MediaUrlInput kind="image" upload="lms_banners" id="community-cover" name="coverImageUrl" defaultValue={c.coverImageUrl ?? ""} placeholder="https://…" />
-                  {c.coverImageUrl ? <div className="mt-2 aspect-[4/1] max-w-md rounded-lg border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(c.coverImageUrl)})` }} role="img" aria-label="Current banner" /> : null}
+                  {c.coverImageUrl ? <div className="mt-2 aspect-video max-w-xs rounded-lg border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(c.coverImageUrl)})` }} role="img" aria-label="Current cover image" /> : null}
                 </div>
                 <div>
                   <Label htmlFor="community-icon" hint="optional: a square image beside the name in the member portal. 280 × 280 works best.">Icon</Label>

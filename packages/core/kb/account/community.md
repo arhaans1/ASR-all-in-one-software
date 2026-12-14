@@ -31,13 +31,13 @@ Open it from **Courses & Community** in the account's menu, then the **Community
 
 Each part of Settings has its own save button (**Save details**, **Save joining**, **Save post approval** and so on), which saves only that part. Publishing is always the **Publish** button at the top.
 
-### Banner image
+### Cover image
 
-Give the main community or any group a **Banner image** in **Settings** → **Details**: click **Upload** to add one from your device (it's saved in your Library too), **Add from Library** to pick one, or paste an https:// link. Click **Save details**. Members see it across the top of the community or group in the member portal. A wide image of about 1600 × 400 pixels works best; the sides may be trimmed on phones. Clear the link and save to remove it.
+Give the main community or any group a **Cover image** in **Settings** → **Details**: click **Upload** to add one from your device (it's saved in your Library too), **Add from Library** to pick one, or paste an https:// link. Click **Save details**. In the member portal, the main community's cover fills the top of the **About** card beside the feed (below it on phones), and it also runs across the top of the community; a group's cover runs across the top of the group. Use an image of 1600 × 900 pixels (16:9) and keep the main subject in the middle: the About card shows the whole image, and the wide strip across the top shows its middle band. Without a cover, the About card shows your brand colour. Clear the link and save to remove it.
 
 ### Icon
 
-Under the banner, **Icon** sets a small square image for the community or group (upload, pick from your Library, or paste an https:// link, then **Save details**). Members see it beside the group's name and in their list of groups. About 280 × 280 pixels works best.
+Under the cover image, **Icon** sets a small square image for the community or group (upload, pick from your Library, or paste an https:// link, then **Save details**). Members see it beside the group's name and in their list of groups. About 280 × 280 pixels works best.
 
 Each space has the tabs **Feed**, **Events**, **Members** and (for admins) **Settings**. On wide screens, Settings lists its sections (Details, Joining, Posts, Who gets access, Channels and so on) on the left; click one to jump to it.
 

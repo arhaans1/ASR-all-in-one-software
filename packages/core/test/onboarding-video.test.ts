@@ -9,6 +9,8 @@ import {
   getAgencyOnboardingVideo,
   getOnboardingVideoFor,
   markOnboardingVideoSeen,
+  onboardingVideoPosterUrl,
+  onboardingVideoTakesPoster,
   onboardingVideoUrl,
   setAgencyOnboardingVideo,
   setSubAccountManagement,
@@ -21,6 +23,13 @@ describe("onboarding video address", () => {
   it("takes video links and Library files, and clears on empty", () => {
     for (const ok of ["https://youtu.be/abcdefgh", "https://vimeo.com/123456", "https://www.loom.com/share/0123456789abcdef0123", "https://media.example.com/a/b/video.mp4"]) expect(onboardingVideoUrl.parse(ok)).toBe(ok);
     expect(onboardingVideoUrl.parse("  ")).toBeNull();
+    expect(onboardingVideoPosterUrl.parse(" https://files.example.com/a/poster.jpg ")).toBe("https://files.example.com/a/poster.jpg");
+    expect(onboardingVideoPosterUrl.parse("")).toBeNull();
+    for (const no of ["http://x.com/a.jpg", "javascript:alert(1)", 'https://x.com/a.jpg" onerror="x', `https://x.com/${"a".repeat(2000)}.jpg`]) expect(onboardingVideoPosterUrl.safeParse(no).success, no).toBe(false);
+    // Only a video file shows it; YouTube and the like show their own thumbnail.
+    expect(onboardingVideoTakesPoster("https://media.example.com/a/b/video.mp4")).toBe(true);
+    expect(onboardingVideoTakesPoster("https://youtu.be/abcdefgh")).toBe(false);
+    expect(onboardingVideoTakesPoster(null)).toBe(false);
     for (const no of ["http://youtu.be/abcdefgh", "https://example.com/page", "javascript:alert(1)", `https://x.com/${"a".repeat(2000)}.mp4`]) expect(onboardingVideoUrl.safeParse(no).success, no).toBe(false);
   });
 });
@@ -53,7 +62,7 @@ describe("onboarding video (database)", () => {
     await expect(as(owner, (tx) => setAgencyOnboardingVideo(tx, agencyId, VIDEO))).rejects.toThrow(/set up client delivery first/i);
     await as(owner, (tx) => startAgencyDelivery(tx, agencyId, null));
     expect(await as(owner, (tx) => setAgencyOnboardingVideo(tx, agencyId, VIDEO))).toBe(VIDEO);
-    expect(await as(owner, (tx) => getAgencyOnboardingVideo(tx, agencyId))).toEqual({ started: true, url: VIDEO });
+    expect(await as(owner, (tx) => getAgencyOnboardingVideo(tx, agencyId))).toEqual({ started: true, url: VIDEO, posterUrl: null });
     // The client's people and outsiders can't change it (or read the agency's row).
     await expect(as(client, (tx) => setAgencyOnboardingVideo(tx, agencyId, "https://youtu.be/zzzzzzzz"))).rejects.toThrow();
     await expect(as(outsider, (tx) => setAgencyOnboardingVideo(tx, agencyId, "https://youtu.be/zzzzzzzz"))).rejects.toThrow();
@@ -63,11 +72,11 @@ describe("onboarding video (database)", () => {
   });
 
   it("gives the client the address through app.onboarding_video, and remembers their dismissal per account", async () => {
-    expect(await as(client, (tx) => getOnboardingVideoFor(tx, client, subAccountId))).toEqual({ url: VIDEO, seen: false });
+    expect(await as(client, (tx) => getOnboardingVideoFor(tx, client, subAccountId))).toEqual({ url: VIDEO, posterUrl: null, seen: false });
     expect((await as(outsider, (tx) => getOnboardingVideoFor(tx, outsider, subAccountId))).url).toBeNull();
     await as(client, (tx) => tx.execute(sql`insert into public.user_preferences (user_id, prefs) values (${client}::uuid, '{"theme":"dark","onboardingVideoSeen":"junk"}'::jsonb)`));
     await as(client, (tx) => markOnboardingVideoSeen(tx, client, subAccountId));
-    expect(await as(client, (tx) => getOnboardingVideoFor(tx, client, subAccountId))).toEqual({ url: VIDEO, seen: true });
+    expect(await as(client, (tx) => getOnboardingVideoFor(tx, client, subAccountId))).toEqual({ url: VIDEO, posterUrl: null, seen: true });
     const [prefs] = await t.admin.execute<{ prefs: Record<string, unknown> }>(sql`select prefs from public.user_preferences where user_id = ${client}::uuid`);
     expect(prefs!.prefs.theme).toBe("dark");
     // Someone else can't mark it for them (their own row only).
@@ -81,6 +90,27 @@ describe("onboarding video (database)", () => {
     await as(owner, (tx) => setSubAccountManagement(tx, subAccountId, "managed"));
     expect(await as(owner, (tx) => setAgencyOnboardingVideo(tx, agencyId, ""))).toBeNull();
     expect((await as(client, (tx) => getOnboardingVideoFor(tx, client, subAccountId))).url).toBeNull();
+  });
+
+  it("gives the client a video file's poster through app.onboarding_video_poster; links show their own", async () => {
+    const FILE = "https://files.example.com/own/09%20Onboarding/welcome.mp4";
+    const POSTER = "https://files.example.com/own/09%20Onboarding/asr-onboarding-poster.jpg";
+    await as(owner, (tx) => setAgencyOnboardingVideo(tx, agencyId, FILE, POSTER));
+    expect(await as(owner, (tx) => getAgencyOnboardingVideo(tx, agencyId))).toEqual({ started: true, url: FILE, posterUrl: POSTER });
+    expect(await as(client, (tx) => getOnboardingVideoFor(tx, client, subAccountId))).toMatchObject({ url: FILE, posterUrl: POSTER });
+    expect((await as(outsider, (tx) => getOnboardingVideoFor(tx, outsider, subAccountId))).posterUrl).toBeNull();
+    // Leaving the poster out keeps it; a YouTube video doesn't show it.
+    await as(owner, (tx) => setAgencyOnboardingVideo(tx, agencyId, VIDEO));
+    expect((await as(owner, (tx) => getAgencyOnboardingVideo(tx, agencyId))).posterUrl).toBe(POSTER);
+    expect((await as(client, (tx) => getOnboardingVideoFor(tx, client, subAccountId))).posterUrl).toBeNull();
+    // Bad addresses are refused, here and in the table; the client can't set it; empty removes it.
+    expect(() => onboardingVideoPosterUrl.parse("http://x.com/a.jpg")).toThrow();
+    await expect(as(owner, (tx) => setAgencyOnboardingVideo(tx, agencyId, FILE, "http://x.com/a.jpg"))).rejects.toThrow();
+    await expect(t.admin.execute(sql`update public.agency_delivery set onboarding_video_poster_url = 'http://x.jpg' where agency_id = ${agencyId}::uuid`)).rejects.toThrow();
+    await expect(as(client, (tx) => tx.execute(sql`update public.agency_delivery set onboarding_video_poster_url = 'https://evil.example/x.jpg' where agency_id = ${agencyId}::uuid returning agency_id`))).resolves.toHaveLength(0);
+    await as(owner, (tx) => setAgencyOnboardingVideo(tx, agencyId, FILE, ""));
+    expect(await as(owner, (tx) => getAgencyOnboardingVideo(tx, agencyId))).toEqual({ started: true, url: FILE, posterUrl: null });
+    await as(owner, (tx) => setAgencyOnboardingVideo(tx, agencyId, ""));
   });
 
   it("finds the agency's own account for the Library picker", async () => {

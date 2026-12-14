@@ -16,6 +16,10 @@ test("onboarding video: shown once to a locked client, then replayable from Onbo
   await page.getByRole("button", { name: "Save video" }).click();
   await expect(page.getByText("That isn't a video we can play.")).toBeVisible();
   await page.getByLabel("Video link").fill("https://example.com/welcome.mp4");
+  await page.getByLabel("Poster image").fill("http://example.com/poster.jpg");
+  await page.getByRole("button", { name: "Save video" }).click();
+  await expect(page.getByText("Use an image link that starts with https://.")).toBeVisible();
+  await page.getByLabel("Poster image").fill("https://example.com/poster.jpg");
   await page.getByRole("button", { name: "Save video" }).click();
   await expect(page.getByText("Saved: clients of locked accounts see it the first time they sign in")).toBeVisible();
 
@@ -54,6 +58,7 @@ test("onboarding video: shown once to a locked client, then replayable from Onbo
   const overlay = client.getByTestId("onboarding-video-overlay");
   await expect(overlay.getByRole("heading", { name: "Welcome! Watch this first" })).toBeVisible();
   await expect(overlay.locator("video")).toHaveAttribute("src", "https://example.com/welcome.mp4");
+  await expect(overlay.locator("video")).toHaveAttribute("poster", "https://example.com/poster.jpg");
   await overlay.getByRole("button", { name: "Continue to onboarding" }).click();
   await expect(overlay).toHaveCount(0);
   await expect(client).toHaveURL(new RegExp(`/s/${sub}/dashboard/onboarding$`));
