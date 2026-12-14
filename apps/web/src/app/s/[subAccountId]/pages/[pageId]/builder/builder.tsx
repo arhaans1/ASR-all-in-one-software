@@ -8,6 +8,7 @@ import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
 import { clearNodeOverride, createFromCatalog, createNode, duplicateNode, findNode, insertNode, globalCopies, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
+import { customCssProblem } from "@asr/core/page-tree/custom-css";
 import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, sectionsOf, walkTree } from "@asr/core/page-tree/walk";
 import { ArrowLeft, Check, ChevronDown, Code2, Copy, ExternalLink, Eye, FlaskConical, Globe, History, Layers, Loader2, MoreHorizontal, PanelLeft, PanelRight, Redo2, Save, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
@@ -899,7 +900,16 @@ export function PageBuilder({
                 <PopupsPanel popups={popups} onChange={(list) => changeContent(applyPagePopups(latest.current, list) as Tree, "popups")} usedHrefs={sectionHrefs(content.sections)} />
               </div>
             ) : rail === "theme" ? (
-              <ThemePanel theme={theme} brandColors={brandColors} onTheme={setTheme} />
+              <ThemePanel
+                theme={theme}
+                brandColors={brandColors}
+                onTheme={setTheme}
+                customCss={content.customCss ?? ""}
+                onCustomCss={(v) => {
+                  const { customCss: _old, ...rest } = latest.current;
+                  changeContent(v ? { ...rest, customCss: v } : rest, "customCss");
+                }}
+              />
             ) : (
               <AiPanel
                 subAccountId={subAccountId}
@@ -1066,7 +1076,19 @@ function SaveStatus({ state, at }: { state: SaveState; at: string }) {
   );
 }
 
-function ThemePanel({ theme, brandColors, onTheme }: { theme: PageContent["theme"]; brandColors: string[]; onTheme: (patch: Partial<PageContent["theme"]>, key: string) => void }) {
+function ThemePanel({
+  theme,
+  brandColors,
+  onTheme,
+  customCss,
+  onCustomCss,
+}: {
+  theme: PageContent["theme"];
+  brandColors: string[];
+  onTheme: (patch: Partial<PageContent["theme"]>, key: string) => void;
+  customCss: string;
+  onCustomCss: (css: string) => void;
+}) {
   return (
     <div className="space-y-4 p-3">
       <div className="space-y-1">
@@ -1118,6 +1140,55 @@ function ThemePanel({ theme, brandColors, onTheme }: { theme: PageContent["theme
         ))}
       </datalist>
       <ThemeTokens tokens={theme.tokens} dark={theme.style === "dark"} onTokens={(tokens, key) => onTheme({ tokens }, `tokens.${key}`)} />
+      <CustomCssField value={customCss} onChange={onCustomCss} />
+    </div>
+  );
+}
+
+/**
+ * The page's custom CSS (docs/FUNNELS.md "Custom CSS"): saved while it can be used (customCssProblem), else the field
+ * says why and the page keeps the last CSS that could. A part's class is on its Advanced tab (n-<id>).
+ */
+function CustomCssField({ value, onChange }: { value: string; onChange: (css: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const [problem, setProblem] = useState<string | null>(null);
+  // Undo, redo or a reload changed the saved CSS: show it, unless it's what's being typed.
+  const typed = useRef(value);
+  useEffect(() => {
+    if (value !== typed.current) {
+      typed.current = value;
+      setDraft(value);
+      setProblem(null);
+    }
+  }, [value]);
+  return (
+    <div className="space-y-1 border-t border-line pt-3">
+      <Label htmlFor="theme-custom-css" hint="This page only">
+        Custom CSS
+      </Label>
+      <Textarea
+        id="theme-custom-css"
+        rows={8}
+        spellCheck={false}
+        value={draft}
+        placeholder={".n-abc123 h2 { letter-spacing: .02em }\n@media (max-width: 767px) { ... }"}
+        className="font-mono text-xs"
+        aria-invalid={problem ? true : undefined}
+        aria-describedby="theme-custom-css-note"
+        onChange={(e) => {
+          const v = e.target.value;
+          setDraft(v);
+          const p = v.trim() ? customCssProblem(v) : null;
+          setProblem(p);
+          if (p) return;
+          const next = v.trim() ? v : "";
+          typed.current = next;
+          onChange(next);
+        }}
+      />
+      <p id="theme-custom-css-note" className={cn("text-xs", problem ? "text-red-600" : "text-muted")}>
+        {problem ?? "Drawn after the page's own styles. A part's class (n-…) is on its Advanced tab. Images and fonts go in their own settings."}
+      </p>
     </div>
   );
 }

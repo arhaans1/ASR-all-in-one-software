@@ -5,7 +5,7 @@ import { EASINGS, ENTRANCE_LABELS, ENTRANCES, LOOP_LABELS, LOOPS, type Entrance,
 import { HOVER_EFFECTS, HOVER_LABELS, HOVER_USES_COLOR, type HoverEffect } from "@asr/core/page-tree/hover";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
 import { DEVICES, MAX_ACCORDION_ITEMS, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
-import { isBlockType, resolveProps } from "@asr/core/page-tree/walk";
+import { isBlockType, nodeClass, resolveProps } from "@asr/core/page-tree/walk";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, EyeOff } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
@@ -406,6 +406,7 @@ function StyleFields({
             />,
           )}
           {f("textTransform", "Letters", <SelectInput id={`s-${node.id}-textTransform`} value={style.textTransform as "none" | undefined} onChange={set("textTransform")} options={[["none", "As typed"], ["uppercase", "UPPERCASE"], ["lowercase", "lowercase"], ["capitalize", "Capitalised"]]} empty="Default" />)}
+          {f("textShadow", "Text shadow", <SelectInput id={`s-${node.id}-textShadow`} value={style.textShadow as "none" | undefined} onChange={set("textShadow")} options={[["none", "None"], ["soft", "Soft"], ["strong", "Strong"], ["glow", "Glow (brand colour)"]]} empty="Default" />)}
           {f("fontFamily", "Google font", <TextInput id={`s-${node.id}-fontFamily`} value={str(style.fontFamily)} onChange={(v) => set("fontFamily")(v.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 40) || null)} placeholder="page font" />, "Any font from fonts.google.com, e.g. Poppins.")}
         </Group>
       ) : null}
@@ -449,6 +450,7 @@ function StyleFields({
           {f("width", "Width", <TextInput id={`s-${node.id}-width`} value={str(style.width)} onChange={(v) => set("width")(/^(auto|\d{1,4}(\.\d+)?(px|%|vw|vh|rem|em))$/.test(v) ? v : v ? undefined : null)} placeholder="auto" />, '"100%", "320px"')}
           {f("maxWidth", "Max width", <NumberInput id={`s-${node.id}-maxWidth`} value={num(style.maxWidth)} onChange={set("maxWidth")} min={0} max={4000} unit="px" />)}
           {f("minHeight", "Min height", <NumberInput id={`s-${node.id}-minHeight`} value={num(style.minHeight)} onChange={set("minHeight")} min={0} max={3000} unit="px" />)}
+          {isBlockType(node.type) || node.type === "section" ? null : f("rotate", "Rotate", <NumberInput id={`s-${node.id}-rotate`} value={num(style.rotate)} onChange={set("rotate")} min={-180} max={180} unit="°" placeholder="0" />)}
           {kinds.layout ? f("gap", "Gap", <NumberInput id={`s-${node.id}-gap`} value={num(style.gap)} onChange={set("gap")} min={0} max={400} unit="px" />) : null}
         </div>
       </Group>
@@ -545,7 +547,7 @@ function AdvancedFields({ node, onProps, onHidden, onRename, saved }: { node: Pa
           <Field label="Anchor id" htmlFor={`a-${node.id}-anchor`} hint='Links to "#this-id" scroll here.'>
             <TextInput id={`a-${node.id}-anchor`} value={str(node.props.anchor)} onChange={(v) => onProps({ anchor: v.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60) || null }, { key: "anchor" })} placeholder="e.g. pricing" />
           </Field>
-          <Field label="CSS classes" htmlFor={`a-${node.id}-class`}>
+          <Field label="CSS classes" htmlFor={`a-${node.id}-class`} hint={`Its own class, for the page's Custom CSS (Theme): .${nodeClass(node.id)}`}>
             <TextInput id={`a-${node.id}-class`} value={str(node.props.className)} onChange={(v) => onProps({ className: v.replace(/[^A-Za-z0-9_\- ]/g, "").slice(0, 200) || null }, { key: "className" })} />
           </Field>
           <Field label="Attributes" htmlFor={`a-${node.id}-attrs`} hint="One per line: data-… or aria-… = value">
