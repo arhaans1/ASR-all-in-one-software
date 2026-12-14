@@ -265,7 +265,7 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   the query and take one. If a column's type changes while the app runs, a query using it can fail once before it asks
   again (migrations are additive, so this should not happen). When upgrading postgres.js, port the patch or drop it.
 - **No type lookup on each new connection.** postgres.js read the server's array types (a `pg_type` query) before the
-  first query of every connection, and connections close after 20 s unused, so a click after a pause paid one more round
+  first query of every connection, and a connection closes after a while unused, so a click after a pause paid one more round
   trip. The same patch reads them once per pool and again after 10 minutes (for types added since);
   `packages/db/test/connect-types.test.ts` counts the lookups.
 - **Generic plans for the access helpers.** PL/pgSQL keeps each query's plan, but by default it re-plans a query with
@@ -290,8 +290,10 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   every server instance holds up to 3 (`DB_POOL_MAX`, 1–10; it was 5 until a load test of 50 pages filled the pooler with
   about 40 instances). A burst of visitors starts many instances, so public pages must not need the
   database per visit: they come from the edge cache, and the proxy routes them from edge-cached answers
-  (`/api/site-route`, `/api/page-route`). Connections close after 20 s unused (`idle_timeout`) so a burst's instances
-  give theirs back. `apps/e2e/perf` and the live burst test (`scripts/perf/live-load.mjs`, test pages only) check this.
+  (`/api/site-route`, `/api/page-route`). Connections close after 2 minutes unused (`idle_timeout`; `DB_IDLE_TIMEOUT`,
+  5–600 s) so a burst's instances give theirs back. It was 20 s, but most clicks in the app come after a longer pause
+  (reading the page), so each opened a new pooler connection first (TLS, sign-in, often a hop between pooler nodes):
+  about 4,400 in 20 hours. `apps/e2e/perf` and the live burst test (`scripts/perf/live-load.mjs`, test pages only) check this.
 - **Distinct values from a big table: walk an index.** RLS checks every row a query reads, so "everyone who appears in
   the log" read the whole log (`listAuditPeople`: 80 ms on 3,000 rows, growing with it). A recursive skip scan asks an
   index for the next value after the last one, reading about one row per value (indexes from migration 0281).

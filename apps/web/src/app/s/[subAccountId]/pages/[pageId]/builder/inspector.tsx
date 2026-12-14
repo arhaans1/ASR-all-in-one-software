@@ -1,6 +1,5 @@
 "use client";
 
-import { ICONS } from "@asr/core/page-schema";
 import { EASINGS, ENTRANCE_LABELS, ENTRANCES, LOOP_LABELS, LOOPS, type Entrance, type Loop } from "@asr/core/page-tree/animation";
 import { HOVER_EFFECTS, HOVER_LABELS, HOVER_USES_COLOR, type HoverEffect } from "@asr/core/page-tree/hover";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
@@ -13,6 +12,7 @@ import { MediaPicker } from "@/components/media-picker";
 import { ClickActionField } from "@/components/page-embeds";
 import { cn } from "@/components/ui/cn";
 import { BoxInput, ColorInput, DEVICE_ICONS, Field, Group, NumberInput, Segmented, SelectInput, TextInput, Toggle, type Overrides } from "./fields";
+import { IconPicker } from "./icon-picker";
 import { kindColor } from "./canvas";
 
 const RichTextBox = dynamic(() => import("./rich-text-box").then((m) => m.RichTextBox), { ssr: false, loading: () => <div className="min-h-24 rounded-md border border-line" /> });
@@ -239,7 +239,7 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
           </Field>
           <Toggle id={id("fw")} label="Full width" checked={p.fullWidth === true} onChange={(v) => set("fullWidth")(v || null)} />
           <Field label="Icon" htmlFor={id("icon")}>
-            <SelectInput id={id("icon")} value={p.icon as "star" | undefined} onChange={set("icon")} options={[["arrow-right", "Arrow"], ...ICONS.map((i) => [i, i] as const)]} empty="None" />
+            <IconPicker id={id("icon")} value={typeof p.icon === "string" && p.icon !== "none" ? p.icon : undefined} onChange={(v) => onProps({ icon: v }, { key: "icon" })} extra={[["", "None"]]} empty="None" />
           </Field>
           <Field label="Track click as Meta event" htmlFor={id("meta")} hint="e.g. Lead, InitiateCheckout, Schedule. Needs the page's Meta pixel.">
             <TextInput id={id("meta")} value={typeof p.metaEvent === "string" ? p.metaEvent : str((p.metaEvent as { name?: string } | undefined)?.name)} onChange={set("metaEvent")} placeholder="none" />
@@ -267,6 +267,8 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
           <Field label="Caption" htmlFor={id("cap")}>
             <TextInput id={id("cap")} value={str(p.caption)} onChange={set("caption")} placeholder="optional" />
           </Field>
+          <Toggle id={id("zoom")} label="Click to enlarge (full screen)" checked={p.zoom === true} onChange={(v) => set("zoom")(v || null)} />
+          {p.zoom === true && p.href ? <p className="text-xs text-amber-700 dark:text-amber-400">The link below wins: clear it to enlarge on click.</p> : null}
           {href}
         </Group>
       );
@@ -282,6 +284,19 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
           <Field label="Shape" htmlFor={id("aspect")}>
             <SelectInput id={id("aspect")} value={p.aspect as "16/9" | undefined} onChange={set("aspect")} options={[["16/9", "16:9 wide"], ["9/16", "9:16 vertical"], ["4/3", "4:3"], ["1/1", "Square"]]} empty="16:9 (default)" />
           </Field>
+          {/* Options (docs/FUNNELS.md "Video options"); a default is stored as nothing. */}
+          <Toggle id={id("autoplay")} label="Autoplay (muted)" checked={p.autoplay === true} onChange={(v) => onProps({ autoplay: v || null }, { key: "autoplay" })} />
+          <Toggle id={id("loop")} label="Loop" checked={p.loop === true} onChange={(v) => onProps({ loop: v || null }, { key: "loop" })} />
+          <Toggle id={id("controls")} label="Show controls" checked={p.controls !== false} onChange={(v) => onProps({ controls: v ? null : false }, { key: "controls" })} />
+          <Toggle id={id("sticky")} label="Keep playing in a corner when scrolled past" checked={p.sticky === true} onChange={(v) => onProps({ sticky: v || null }, { key: "sticky" })} />
+          {p.autoplay === true ? null : (
+            <Field label="Cover image" htmlFor={id("cover")} hint="Shown until the visitor clicks play; the player loads only then, so the page opens faster.">
+              <div className="flex items-center gap-1">
+                <TextInput id={id("cover")} value={str(p.cover)} onChange={(v) => onProps({ cover: /^https:\/\/\S+$/.test(v.trim()) ? v.trim() : v.trim() ? undefined : null }, { key: "cover" })} placeholder="https://…" />
+                <MediaPicker onPick={(url) => onProps({ cover: url }, { key: "cover" })} />
+              </div>
+            </Field>
+          )}
         </Group>
       );
     case "list":
@@ -297,7 +312,7 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
             />
           </Field>
           <Field label="Marker" htmlFor={id("marker")}>
-            <SelectInput id={id("marker")} value={p.marker as "check" | undefined} onChange={set("marker")} options={[...ICONS.map((i) => [i, i] as const), ["dot", "Dot"], ["number", "Numbers"], ["none", "None"]]} empty="Tick (default)" />
+            <IconPicker id={id("marker")} value={typeof p.marker === "string" ? p.marker : "check"} onChange={(v) => onProps({ marker: v }, { key: "marker" })} extra={[["dot", "Dot"], ["number", "Numbers"], ["none", "None"]]} />
           </Field>
         </Group>
       );
@@ -305,7 +320,7 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
       return (
         <Group title="Icon">
           <Field label="Icon" htmlFor={id("icon")}>
-            <SelectInput id={id("icon")} value={p.icon as "star" | undefined} onChange={set("icon")} options={ICONS.map((i) => [i, i] as const)} />
+            <IconPicker id={id("icon")} value={typeof p.icon === "string" ? p.icon : "star"} onChange={(v) => onProps({ icon: v ?? "star" }, { key: "icon" })} />
           </Field>
           <Field label="Size" htmlFor={id("size")}>
             <NumberInput id={id("size")} value={num(p.size)} onChange={set("size")} min={8} max={400} unit="px" placeholder="40" />
@@ -431,6 +446,15 @@ function StyleFields({
                   </div>
                 </Field>
               ) : null}
+              {style.backgroundImage ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    {f("backgroundSize", "Image size", <SelectInput id={`s-${node.id}-backgroundSize`} value={style.backgroundSize as "cover" | undefined} onChange={set("backgroundSize")} options={[["cover", "Fill (crop)"], ["contain", "Show all"], ["auto", "Actual size"]]} empty="Fill (default)" />)}
+                    {f("backgroundPosition", "Image position", <SelectInput id={`s-${node.id}-backgroundPosition`} value={style.backgroundPosition as "center" | undefined} onChange={set("backgroundPosition")} options={[["center", "Centre"], ["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]]} empty="Centre (default)" />)}
+                  </div>
+                  {f("backgroundFixed", "Scrolling", <Toggle id={`s-${node.id}-backgroundFixed`} label="Fixed while scrolling (parallax)" checked={style.backgroundFixed === true} onChange={(v) => set("backgroundFixed")(v || null)} />, "Phones scroll it normally.")}
+                </>
+              ) : null}
               {style.backgroundImage || node.props.backgroundVideo ? f("overlay", node.props.backgroundVideo ? "Overlay on the video" : "Overlay on the image", <ColorInput id={`s-${node.id}-overlay`} value={str(style.overlay) || undefined} onChange={set("overlay")} />, "Use a see-through colour like #00000080.") : null}
             </>
           ) : null}
@@ -450,7 +474,13 @@ function StyleFields({
           {f("width", "Width", <TextInput id={`s-${node.id}-width`} value={str(style.width)} onChange={(v) => set("width")(/^(auto|\d{1,4}(\.\d+)?(px|%|vw|vh|rem|em))$/.test(v) ? v : v ? undefined : null)} placeholder="auto" />, '"100%", "320px"')}
           {f("maxWidth", "Max width", <NumberInput id={`s-${node.id}-maxWidth`} value={num(style.maxWidth)} onChange={set("maxWidth")} min={0} max={4000} unit="px" />)}
           {f("minHeight", "Min height", <NumberInput id={`s-${node.id}-minHeight`} value={num(style.minHeight)} onChange={set("minHeight")} min={0} max={3000} unit="px" />)}
-          {isBlockType(node.type) || node.type === "section" ? null : f("rotate", "Rotate", <NumberInput id={`s-${node.id}-rotate`} value={num(style.rotate)} onChange={set("rotate")} min={-180} max={180} unit="°" placeholder="0" />)}
+          {isBlockType(node.type) || node.type === "section" ? null : (
+            <>
+              {f("rotate", "Rotate", <NumberInput id={`s-${node.id}-rotate`} value={num(style.rotate)} onChange={set("rotate")} min={-180} max={180} unit="°" placeholder="0" />)}
+              {f("skewX", "Slant sideways", <NumberInput id={`s-${node.id}-skewX`} value={num(style.skewX)} onChange={set("skewX")} min={-45} max={45} unit="°" placeholder="0" />)}
+              {f("skewY", "Slant up / down", <NumberInput id={`s-${node.id}-skewY`} value={num(style.skewY)} onChange={set("skewY")} min={-45} max={45} unit="°" placeholder="0" />)}
+            </>
+          )}
           {kinds.layout ? f("gap", "Gap", <NumberInput id={`s-${node.id}-gap`} value={num(style.gap)} onChange={set("gap")} min={0} max={400} unit="px" />) : null}
         </div>
       </Group>

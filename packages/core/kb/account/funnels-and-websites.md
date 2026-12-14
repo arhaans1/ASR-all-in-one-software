@@ -161,7 +161,7 @@ The **Funnels** list shows each funnel with its first page, steps, domain, statu
 **Folders** keep funnels tidy (for example one per client offer or launch):
 
 - Click **+** next to **Folders** (or **Add folder**) and type a name.
-- Drag a funnel row onto a folder, or use **Move to folder** (**Out of the folder** takes it out). Tick several funnels (or every funnel shown, with the box at the top of the list) to move them together or **Delete…** them (asks first; only the funnels go, their pages, forms and automations stay); a new folder made while funnels are ticked takes them in.
+- Drag a funnel row onto a folder, or use **Move to folder** (**Out of the folder** takes it out). Tick several funnels, in the list or on the grid's cards (or every funnel shown, with the box at the top of the list or **Select all** above the grid), to move them together or **Delete…** them (asks first; their pages go too unless you tick **Keep the pages**; forms and automations stay); a new folder made while funnels are ticked takes them in.
 - **All funnels**, **Live**, **Drafts** and **Not in a folder** are always there.
 - A folder's menu renames or deletes it. Deleting a folder keeps its funnels (they go to **Not in a folder**).
 
@@ -226,7 +226,7 @@ On the **Funnels** list, a live funnel with a problem shows **Live, needs attent
 
 **Duplicate** makes a draft copy "<name> (copy)" with its own pages, forms (paused), automations (drafts), pipeline and webinar, all re-linked to each other. Contacts, submissions and stats stay with the original.
 
-**Delete funnel** deletes only the funnel itself. Its pages, forms, automations, pipeline and webinar stay, so nothing a contact relies on breaks. Delete those separately if you want.
+**Delete funnel** deletes the funnel and its pages, live ones included, so their addresses stop working. The confirmation says how many pages go. Tick **Keep the pages** to delete only the funnel; its pages then stay under **All pages**. A page that is also a step of another funnel is always kept. The funnel's forms, automations, pipeline and webinar stay, so delete those separately if you want. Deleting several funnels from the Funnels list works the same way.
 
 ## Websites
 

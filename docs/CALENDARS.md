@@ -259,6 +259,34 @@ Each menu has a link to copy (with a QR code) and **Open**.
   `booking-menus.tsx`. MCP: `list_booking_menus`, `save_booking_menu`, `delete_booking_menu`. Tests:
   `packages/core/test/booking-menus.test.ts`, "booking menus" in `packages/db/test/rls.test.ts`.
 
+## Blocking off time
+
+Time when nobody should be booked: a team member's day off, lunch or a training, or a whole calendar paused for an
+afternoon (GoHighLevel's "Block off time"). Calendars → **Calendar** tab → **Block off time**: what to block (a team
+member, on every calendar of this account they host or are on, or one calendar), an optional title (only the team sees
+it), the date and From / Until, or **All day** with a first and last day. Times are in the account's time zone; one
+block covers at most 31 days.
+
+- **Booking pages** leave blocked time out exactly like busy times in a connected Google or Outlook calendar: a
+  calendar's own blocks and its one-person host's make the whole calendar busy; on round robin and collective calendars
+  a team member's blocks take only that person out (round robin offers the time with someone else; collective needs
+  everyone). The same goes for funnel pop-ups, the visitor's manage page and MCP `get_free_slots` / `book_appointment`,
+  which use the same busy times. The team can still book over blocked time.
+- **Calendar view:** blocks show as hatched strips in the day and week views and as "Title · Name" chips in the month
+  view, following the calendar and person filters. Clicking one shows what is blocked and when, with **Remove**.
+- **Who:** everyone with Calendars sees blocked time; anyone with Calendars blocks and removes their own time; those who
+  manage the account (like calendar settings) block any calendar or anyone's time and remove any block.
+- **Database:** `calendar_blocks` (`calendar_id` or `user_id`, exactly one; `title` up to 120; `starts_at` /
+  `ends_at`, at most 31 days apart), tenant columns with the composite keys to `sub_accounts` and to the calendar in the
+  same account, RLS (`has_module(…, 'calendars')` to read; to write, Calendars and either `can_manage_sub_account` or
+  `user_id = auth.uid()`), `audit` and `set_updated_at` triggers (migrations 1102 / 1103). Booking pages read them on
+  the server through `app.calendar_time_blocks(calendar_id, from, to)` (SECURITY DEFINER, `app_service` only): the
+  calendar's own blocks and its host's (single calendars), and each member's by `calendar_members.id` (team calendars),
+  only from the calendar's own account. Code: `packages/core/src/calendar-blocks.ts` (`timeBlocks` is merged into
+  `externalBusy` / `memberExternalBusy` in `calendar-sync.ts`), the Calendar tab's `block-time.tsx`. MCP:
+  `list_blocked_times`, `block_off_time`, `delete_blocked_time`. Tests: `packages/core/test/calendar-blocks.test.ts`,
+  "blocked time" in `packages/db/test/rls.test.ts`, `apps/e2e/tests/236-block-off-time.spec.ts`.
+
 ## Booking page brand
 
 The booking page header shows the client account's logo (`tax_profiles.logo_url`, the Settings → Logo used on emails;

@@ -63,9 +63,15 @@ The Funnels list (`funnels/page.tsx`, `listFunnelsOverview` in `packages/core/sr
 with its folder, steps, first page, domain and its last-30-day numbers: unique visitors across its pages, opt-ins made
 on them (forms, webinar sign-ups and bookings; each visitor once) and sales by those visitors afterwards (after
 refunds), in one query, read as the person (RLS). Search matches the name, a step page's name or address, or the
-domain; filters: status (live / draft) and type; sort: updated, name, visitors, sales. Admins tick funnels (or every
-funnel shown, with the box in the header) to move them to a folder or **Delete…** them together (`deleteFunnels`, MCP
-`delete_funnels`): only the funnels go, as the row's Delete; their pages, forms and automations stay.
+domain; filters: status (live / draft) and type; sort: updated, name, visitors, sales. Admins tick funnels in the list or the grid (or every
+funnel shown, with the box in the header or **Select all** above the grid) to move them to a folder or **Delete…** them together (`deleteFunnels`, MCP
+`delete_funnels`), as the row's Delete.
+
+Deleting a funnel (the row's Delete, the bulk Delete, or **Delete funnel** under Settings; `deleteFunnel` /
+`deleteFunnels`) deletes its step pages too, as GHL does, live ones included: their addresses stop working. The
+confirmation says how many pages go, and **Keep the pages** (MCP `keep_pages`) deletes only the funnel, leaving its
+pages in All pages. A page that is also a step of another funnel is always kept (named in the toast). Forms,
+automations, the pipeline and the webinar stay.
 
 **Folders** (`asset_folders`, `packages/core/src/folders.ts`, migrations 0950–0951) organise the Funnels list
 (`kind` funnel → `funnels.folder_id`), the Websites list (website → `websites.folder_id`) and the pages inside one
@@ -275,7 +281,8 @@ email broadcast (`startBroadcast`) are refused, an automation can't be turned on
 still has some. What counts: `[EDIT]`, the exact `[bracket]` strings the funnel templates ship with, and a few
 hand-written ones (`[Insert …]`, `[Your name]`, `[TBD]`…). Other brackets (`[FREE]` in a subject, `[1]`, markdown
 links) are left alone. `unpublishFunnel` reverses that; people already
-registered keep their room link. Deleting a funnel deletes only the funnel record.
+registered keep their room link. Deleting a funnel deletes it and its step pages (unless **Keep the pages**); its
+forms, automations, pipeline and webinar stay.
 
 ## Stats
 
@@ -1318,9 +1325,34 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   Background image, fonts in the Theme panel. The builder saves it while it can be used, else says why and keeps the
   last CSS that could. Unlike the page's head and body code it needs no verified domain, because it can't run or load
   anything. Not in the classic section editor.
-- **Text shadow and rotate:** `style.textShadow` (`soft`, `strong`, or `glow` in the brand colour) on text, and
-  `style.rotate` (−180 to 180 degrees) on any part but sections and blocks, both per device (Style → Typography, Spacing
-  and size). Rotation uses the CSS `rotate` property, so entrance animations, which move with `transform`, keep it.
+- **Text shadow, rotate and slant:** `style.textShadow` (`soft`, `strong`, or `glow` in the brand colour) on text, and
+  `style.rotate` (−180 to 180 degrees) and `style.skewX` / `style.skewY` (slant, −45 to 45 degrees) on any part but
+  sections and blocks, all per device (Style → Typography, Spacing and size). Rotation uses the CSS `rotate` property, so
+  entrance animations, which move with `transform`, keep it. Slant is a transform kept in `--asr-tf`, which every
+  animation's keyframes add after their own move (`keepSkew` in `animation.ts`), so a loop never straightens the part;
+  animated parts reset it (`.asr-anim{--asr-tf:initial}`) so they don't take a slanted parent's.
+- **Video options:** the video element's `autoplay` (always muted, which browsers require), `loop`, `controls`
+  (false hides them), `cover` (an https image shown until the visitor clicks play; the player isn't loaded until then,
+  so the page opens faster, and the click starts it with sound) and `sticky` (once the visitor has seen it and scrolled
+  past, it keeps playing in a corner, 360 px wide at most, with a close button). YouTube, Vimeo, Bunny and Loom take
+  them as player address options (`videoPlayerSrc` in `page-tree/video.ts`; a provider ignores what it doesn't
+  support, e.g. Bunny's controls), video files as `<video>` attributes (the cover is their poster). Google Drive files
+  keep their own player. In the builder: the video's Content tab. A video inside a part with a loop animation or a
+  slant can't pin to the corner (the transform holds it in place).
+- **Icons:** the icon element, bullet list markers and buttons' icons choose from about 230 icons (Lucide, ISC licence;
+  `page-tree/icon-set.ts`), searchable by name in the builder's icon picker. The first 16 (`ICONS`, also used by the
+  ready-made sections) stay components; the rest are drawn as CSS masks (`icon-mask.ts`): an empty `<svg class="asr-svg
+  asr-i-<name>">` filled with the text colour through the icon's shape, whose mask `treeCss` writes for the icons the
+  page uses, on the server for live pages. So a page carries only its own icons and the visitor's script none.
+- **Fixed (parallax) background and image size:** with a background image, Style → Background and border also has
+  "Image size" (`style.backgroundSize`: fill, show all, actual size), "Image position" (`style.backgroundPosition`) and
+  "Fixed while scrolling (parallax)" (`style.backgroundFixed`): the image stays still while the content scrolls over it.
+  Touch screens scroll it normally (`background-attachment:var(--asr-bga,fixed)`, and `--asr-bga:scroll` under
+  `@media (hover:none)`), because iPhones draw fixed backgrounds hugely zoomed.
+- **Click to enlarge:** an image's `zoom` (Content tab → "Click to enlarge (full screen)") opens it full screen over a
+  dark backdrop on the live page; a click, the × or Escape closes it, and focus goes back to the image. An image with a
+  link follows the link instead. The full-size original loads only on click. In a portal on `<body>`, so it stays full
+  screen inside a rotated, slanted or animated part.
 
 ### The builder (editor)
 

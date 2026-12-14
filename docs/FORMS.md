@@ -111,7 +111,7 @@ template, are put in the group of that name); a later release stops writing it.
 ## Signature fields
 - "Signature (drawn)" is a question kind: the visitor signs in a box with a finger or mouse (Clear starts
   again). Required signatures need a real drawing (at least three points), not a tap.
-- No file is uploaded or stored (public forms never take files). The strokes are kept as vector data in the
+- No file is uploaded or stored (signatures aren't files; see "File upload" for questions that take one). The strokes are kept as vector data in the
   response's answer: `signature:v1:` and an SVG path of straight segments in a 600 x 200 box
   (`M12,40L15,42…`), at most 4800 characters (long drawings are thinned to fit). The server accepts only
   that shape (`signaturePath` in `packages/core/src/form-signature.ts`).
@@ -119,6 +119,32 @@ template, are put in the group of that name); a later release stops writing it.
   `answerText` say "Signed (drawn signature)" instead of printing the data. "Save answers on the contact"
   leaves signatures out.
 - Headless forms (`data-asr-form`) accept a signature only as that same encoded value.
+
+## File upload
+- "File upload" is a question kind: the visitor attaches one file, a PDF, Word (DOCX), Excel (XLSX) or PowerPoint
+  (PPTX) file or a photo (JPG, PNG, WebP, GIF or HEIC). Nothing else is offered or accepted (no executables, HTML,
+  SVG, text or macro files). Each question's largest file is 10 MB unless it sets its own ("Largest file (MB)" in the
+  builder, `maxMb` on the field, at most 25 MB: the bucket's limit). Required file questions need a file.
+- When the file is picked, the browser asks `POST /api/forms/<form>/upload` (`fieldId`, `name`, `size`) for a one-time
+  upload address and sends the file straight to Storage (requests to the app stop at 4.5 MB on Vercel). The address
+  is only given for a published (active) form whose question takes a file, in the form's own folder of the private
+  `form-files` bucket (`<account>/<form>/<random>.<ext>`), within the question's limit, at most 10 a minute per visitor
+  (IP) and 300 a minute per form. The route never takes the file itself: Vercel stops requests at 4.5 MB. The question's value is
+  then a signed upload token (`ffu1.…`, 2 hours) naming that path, the question and the file's name.
+- When the form is sent and every other answer passed (so a refused email never costs the upload), the server reads
+  each file back and checks its bytes: documents must be what their name says and have no macros; photos are stored
+  again as WebP (at most 2400 px, metadata such as GPS removed) and the original removed; anything else is removed and
+  the question shows what's wrong. The answer then holds the file's name as its `value` and the stored file as
+  `file` (`{ path, name, size, type }`) in `form_submissions.answers` (`packages/core/src/form-files.ts`).
+- The server key is used for this only (CLAUDE.md): visitors have no Supabase session. The team downloads a file from
+  **Submissions** (the file's name is a link) with its own session: a one-minute signed link, after their own read of
+  the response (RLS, the funnels module) listed it; storage RLS gives the `form-files` bucket to the same people.
+  The MCP endpoint's `get_form_file` gives a 10-minute signed link the same way. Notes, the team email, the CSV export
+  and automations see the file's name.
+- Files no response lists (a form never sent, a response deleted, an account removed) are removed by the jobs tick a
+  day after they were stored (`app.orphan_storage_files`).
+- Headless forms (`data-asr-form`) and custom HTML pages don't take files. "Save answers on the contact" leaves file
+  questions out.
 
 ## Rating questions
 - "Rating (stars or 0–10)" is a question kind with two scales: **1 to 5 stars** (default) or **0 to 10**

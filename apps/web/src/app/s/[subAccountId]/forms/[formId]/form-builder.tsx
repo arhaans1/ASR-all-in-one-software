@@ -517,10 +517,27 @@ function FieldEditor({ field: f, earlier, later, defs, onChange }: { field: Form
             <Input id={`l-${f.id}`} value={f.label} onChange={(e) => onChange({ label: e.target.value })} />
           )}
         </div>
-        {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "consent" && f.kind !== "hidden" && !["radio", "checkboxes", "signature", "rating"].includes(f.kind) ? (
+        {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "consent" && f.kind !== "hidden" && !["radio", "checkboxes", "signature", "file", "rating"].includes(f.kind) ? (
           <div>
             <Label htmlFor={`p-${f.id}`} hint="optional">Placeholder</Label>
             <Input id={`p-${f.id}`} value={f.placeholder ?? ""} onChange={(e) => onChange({ placeholder: e.target.value || null })} />
+          </div>
+        ) : null}
+        {f.kind === "file" ? (
+          <div>
+            <Label htmlFor={`m-${f.id}`} hint="up to 25">Largest file (MB)</Label>
+            <Input
+              id={`m-${f.id}`}
+              type="number"
+              min={1}
+              max={25}
+              value={f.maxMb ?? 10}
+              onChange={(e) => {
+                const n = Math.round(Number(e.target.value));
+                onChange({ maxMb: Number.isFinite(n) && n >= 1 ? Math.min(25, n) : undefined });
+              }}
+            />
+            <p className="mt-1 text-xs text-muted">PDF, Word, Excel, PowerPoint or a photo. Photos are stored as WebP.</p>
           </div>
         ) : null}
         {f.kind === "hidden" ? (

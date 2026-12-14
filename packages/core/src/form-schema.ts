@@ -12,7 +12,7 @@ export type { FormStep, FormValues } from "./form-steps";
 /** Browser-safe form definitions: field kinds, settings and show/hide logic. */
 
 export const CONTACT_FIELD_KINDS = ["full_name", "first_name", "last_name", "email", "phone", "company"] as const;
-export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "rating", "consent", "signature"] as const;
+export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "rating", "consent", "signature", "file"] as const;
 export const FIELD_KINDS = [...CONTACT_FIELD_KINDS, "custom", ...QUESTION_KINDS, "hidden", "heading", "page_break"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
@@ -34,6 +34,7 @@ export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
   rating: "Rating (stars or 0–10)",
   consent: "Consent checkbox",
   signature: "Signature (drawn)",
+  file: "File upload",
   hidden: "Hidden (from link)",
   heading: "Text / heading",
   page_break: "New step (multi-step form)",
@@ -92,6 +93,8 @@ export const formFieldSchema = z.object({
    * step (the id of its "New step" break) or straight to the end ("submit"), skipping the steps between.
    */
   jumps: z.array(z.object({ equals: z.string().max(200), to: z.string().min(1).max(40) })).max(50).optional(),
+  /** "File upload" questions: the largest file in MB (default 10, at most 25). */
+  maxMb: z.number().int().min(1).max(25).optional(),
 });
 export type FormField = z.infer<typeof formFieldSchema>;
 

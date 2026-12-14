@@ -1,6 +1,9 @@
 import "server-only";
 import {
+  addCalendarBlock,
   calendarZoomHosts,
+  deleteCalendarBlock,
+  listCalendarBlocks,
   createCalendar,
   deleteBookingMenu,
   getBookingMenu,
@@ -366,6 +369,73 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       const a = await admin(sub_account_id);
       const deleted = await ctx.as((tx) => deleteBookingMenu(tx, a.scope.subAccountId, menu_id));
       if (!deleted) throw new UserFacingError("No booking menu with that id in this client account.");
+      return { deleted };
+    },
+    { destructive: true },
+  );
+
+  // Blocking off time (docs/CALENDARS.md "Blocking off time").
+  const blockOut = (b: Awaited<ReturnType<typeof listCalendarBlocks>>[number]) => ({
+    id: b.id,
+    calendar_id: b.calendarId,
+    calendar: b.calendarName,
+    user_id: b.userId,
+    person: b.userName,
+    title: b.title,
+    starts_at: b.startsAt.toISOString(),
+    ends_at: b.endsAt.toISOString(),
+  });
+
+  tool(
+    "list_blocked_times",
+    "Time blocked off in the client account (a calendar, or a team member on every calendar they host or are on) that booking pages leave out. Default: from now for 31 days; at most 92 days.",
+    { ...subArg, from: z.iso.datetime({ offset: true }).optional(), to: z.iso.datetime({ offset: true }).optional() },
+    async ({ sub_account_id, from, to }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "calendars");
+      const start = from ? new Date(from) : new Date();
+      const end = to ? new Date(to) : new Date(start.getTime() + 31 * 86_400_000);
+      if (end.getTime() <= start.getTime() || end.getTime() - start.getTime() > 92 * 86_400_000) throw new UserFacingError("Give a range of up to 92 days, with to after from.");
+      const sub = a.scope.subAccountId;
+      return { blocks: (await ctx.as((tx) => listCalendarBlocks(tx, sub, start, end))).map(blockOut) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "block_off_time",
+    "Block off time so booking pages don't offer it (the team can still book over it): a calendar (calendar_id, admins) or a team member on every calendar of this account they host or are on (user_id; default: you; admins can block anyone, everyone else only themselves). starts_at / ends_at are ISO times with an offset, at most 31 days apart. Person ids from list_account_people.",
+    {
+      ...subArg,
+      calendar_id: z.uuid().optional(),
+      user_id: z.uuid().optional(),
+      title: z.string().max(120).optional(),
+      starts_at: z.iso.datetime({ offset: true }),
+      ends_at: z.iso.datetime({ offset: true }),
+    },
+    async ({ sub_account_id, calendar_id, user_id, title, starts_at, ends_at }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "calendars");
+      if (calendar_id && user_id) throw new UserFacingError("Give either calendar_id or user_id, not both.");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const id = await addCalendarBlock(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { calendarId: calendar_id ?? null, userId: calendar_id ? null : (user_id ?? ctx.userId), title: title ?? null, startsAt: starts_at, endsAt: ends_at });
+        const start = new Date(starts_at);
+        const [row] = (await listCalendarBlocks(tx, sub, start, new Date(ends_at))).filter((b) => b.id === id);
+        return row ? blockOut(row) : { id };
+      });
+    },
+  );
+
+  tool(
+    "delete_blocked_time",
+    "Remove a blocked time (block_id from list_blocked_times) so booking pages offer that time again. Admins remove any; everyone else only their own.",
+    { ...subArg, block_id: z.uuid() },
+    async ({ sub_account_id, block_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "calendars");
+      const deleted = await ctx.as((tx) => deleteCalendarBlock(tx, a.scope.subAccountId, block_id));
+      if (!deleted) throw new UserFacingError("No blocked time with that id that you can remove in this client account.");
       return { deleted };
     },
     { destructive: true },

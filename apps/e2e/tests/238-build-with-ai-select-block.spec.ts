@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { docx, para, run } from "../../../packages/core/test/docx-fixture";
 import { db, eventually, newWorkspace } from "./helpers";
 
 // docs/AI-BUILDER.md "The builder screen" → Select: on a builder (drag-and-drop) page, Select in Build with AI picks the
 // block clicked in the preview and sends its node id with the next message, so the AI changes only that block
-// (servers/mocks.ts: update_node on the selection's node_id).
+// (servers/mocks.ts: update_node on the selection's node_id). A Word brief attached with Doc goes in as its text, and Compare shows the block before and after.
 type Node = { id: string; type: string; props: Record<string, unknown>; children?: Node[] };
 
 test("Build with AI: Select picks a block on a builder page and the AI changes only that block", async ({ page }) => {
@@ -45,6 +46,11 @@ test("Build with AI: Select picks a block on a builder page and the AI changes o
   await expect(preview.getByText("We teach calm, clear skincare.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Chat" }).getByText('div "Welcome in"')).toBeVisible();
 
+  // A Word document as the brief: its text goes with the message.
+  const brief = await docx({ body: para(run("Tone: warm and plain, for first-time visitors.")) });
+  await page.getByLabel("Attach a document").setInputFiles({ name: "Brief.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: brief });
+  await expect(page.getByRole("region", { name: "Chat" }).getByText("Brief.docx")).toBeVisible();
+
   await page.getByLabel("Message", { exact: true }).fill("Make this heading friendlier.");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("Done. The heading is friendlier now.")).toBeVisible({ timeout: 60_000 });
@@ -56,9 +62,17 @@ test("Build with AI: Select picks a block on a builder page and the AI changes o
     return col[0]?.props.text === "Come on in, friend" && col[1]?.props.html === "<p>We teach calm, clear skincare.</p>";
   }, "the AI changed only the headline");
   await expect(preview.getByRole("heading", { name: "Come on in, friend" })).toBeVisible({ timeout: 20_000 });
+  // Compare with previous shows the page before and after that message, rendered as visitors would see it.
+  await page.getByRole("button", { name: "Compare with previous" }).click();
+  const compare = page.getByRole("dialog");
+  await expect(compare.frameLocator('iframe[title="before"]').getByRole("heading", { name: "Welcome in" })).toBeVisible();
+  await expect(compare.frameLocator('iframe[title="after"]').getByRole("heading", { name: "Come on in, friend" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
   // The message carried the block's node id.
   const [sent] = await db<
-    { content: { selection?: { nodeId?: string } } }[]
+    { content: { text: string; selection?: { nodeId?: string } } }[]
   >`select content from ai_build_messages where sub_account_id = ${subAccountId} and role = 'user' and content->'selection' is not null`;
   expect(sent!.content.selection?.nodeId).toBe("t1");
+  expect(sent!.content.text).toContain('[Attached document "Brief.docx"]\nTone: warm and plain, for first-time visitors.');
 });

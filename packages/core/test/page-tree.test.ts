@@ -25,6 +25,9 @@ import { treeCss } from "../src/page-tree/style";
 import { ANIMATION_SCRIPT, treeHasAnimation } from "../src/page-tree/animation";
 import { TOGGLE_SCRIPT, treeHasToggle } from "../src/page-tree/toggle";
 import { customCssProblem, safeCustomCss } from "../src/page-tree/custom-css";
+import { videoOptions, videoPlayerSrc } from "../src/page-tree/video";
+import { ELEMENT_ICONS, iconMaskRule, treeSetIcons } from "../src/page-tree/icon-mask";
+import { videoEmbed } from "../src/course-video";
 import type { PageNode } from "../src/page-tree/types";
 
 /** docs/FUNNELS.md "Page builder" (content v2). */
@@ -386,6 +389,86 @@ describe("Text shadow and rotate", () => {
     expect(css).toMatch(/\.n-h\{[^}]*rotate:-4deg/);
     expect(css).toMatch(/@media \(max-width:767px\)\{[^@]*\.n-h\{[^}]*rotate:0deg/);
     expect(() => parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: updateNodeProps(layout(), "h", { style: { rotate: 270 } }) })).toThrow();
+  });
+});
+
+describe("Skew", () => {
+  it("slants with a transform kept in --asr-tf, which animations add to theirs, and resets it for animated parts inside", () => {
+    let root = updateNodeProps(layout(), "h", { style: { skewX: -8 }, animation: { entrance: "fade-up", loop: "pulse" } });
+    root = updateNodeProps(root, "h", { style: { skewY: 3 } }, { device: "mobile" });
+    const css = treeCss(root);
+    expect(css).toMatch(/\.n-h\{[^}]*--asr-tf:skew\(-8deg,0deg\);transform:var\(--asr-tf\)/);
+    expect(css).toMatch(/@media \(max-width:767px\)\{[^@]*\.n-h\{[^}]*--asr-tf:skew\(-8deg,3deg\)/);
+    expect(css).toContain("@keyframes asr-in-fade-up{from{opacity:0;transform:translateY(40px) var(--asr-tf,)}}");
+    expect(css).toContain("@keyframes asr-loop-pulse{50%{transform:scale(1.05) var(--asr-tf,)}}");
+    expect(css).toContain(".asr-anim{--asr-tf:initial}");
+    expect(treeCss(updateNodeProps(layout(), "h", { animation: { loop: "bounce" } }))).toContain("0%,100%{transform:var(--asr-tf,none)}");
+    expect(() => parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: updateNodeProps(layout(), "h", { style: { skewX: 60 } }) })).toThrow();
+  });
+});
+
+describe("Fixed background and click to enlarge", () => {
+  it("fixes a background image while scrolling, except on touch screens, and lets images open full screen", () => {
+    const root = updateNodeProps(layout(), "sec", { style: { backgroundImage: "https://example.com/bg.jpg", backgroundFixed: true } });
+    const css = treeCss(root);
+    expect(css).toMatch(/\.n-sec[^{]*\{[^}]*background-attachment:var\(--asr-bga,fixed\)/);
+    expect(css).toContain("@media (hover:none){:root{--asr-bga:scroll}}");
+    // Only with an image: a colour alone has nothing to fix.
+    expect(treeCss(updateNodeProps(layout(), "sec", { style: { background: "#000", backgroundFixed: true } }))).not.toContain("background-attachment");
+    const zoomed = updateNodeProps(root, "img", { zoom: true });
+    expect(parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: zoomed }).root).toBeTruthy();
+    expect(() => parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: updateNodeProps(layout(), "img", { zoom: "yes" }) })).toThrow();
+  });
+});
+
+describe("Video options", () => {
+  const yt = videoEmbed("https://youtu.be/dQw4w9WgXcQ") as { kind: "iframe"; src: string; provider: string };
+  const vimeo = videoEmbed("https://vimeo.com/123456789") as { kind: "iframe"; src: string; provider: string };
+  it("reads the options with defaults and builds each provider's player address", () => {
+    expect(videoOptions({ props: {} })).toEqual({ autoplay: false, loop: false, controls: true, cover: null, sticky: false });
+    expect(videoOptions({ props: { cover: "javascript:alert(1)" } }).cover).toBeNull();
+    const o = videoOptions({ props: { autoplay: true, loop: true, controls: false } });
+    const y = new URL(videoPlayerSrc(yt, o));
+    expect(Object.fromEntries(y.searchParams)).toMatchObject({ autoplay: "1", mute: "1", loop: "1", playlist: "dQw4w9WgXcQ", controls: "0", playsinline: "1" });
+    // A click on the cover starts it with sound.
+    const clicked = new URL(videoPlayerSrc(yt, videoOptions({ props: { cover: "https://x.test/c.jpg" } }), true));
+    expect(clicked.searchParams.get("autoplay")).toBe("1");
+    expect(clicked.searchParams.get("mute")).toBeNull();
+    expect(Object.fromEntries(new URL(videoPlayerSrc(vimeo, o)).searchParams)).toMatchObject({ autoplay: "1", muted: "1", loop: "1", controls: "0" });
+    expect(new URL(videoPlayerSrc(yt, videoOptions({ props: {} }))).searchParams.get("autoplay")).toBeNull();
+  });
+  it("keeps the options in the page and refuses a cover that isn't an https link", () => {
+    const root = updateNodeProps(layout(), "c1", {});
+    const withVideo = [{ ...root[0]!, children: [{ ...root[0]!.children![0]!, children: [{ id: "c9", type: "column", props: {}, children: [{ id: "v", type: "video_embed", props: { url: "https://youtu.be/dQw4w9WgXcQ", autoplay: true, loop: true, controls: false, sticky: true, cover: "https://x.test/c.jpg" } }] }] }] }] as PageNode[];
+    const base = { ...emptyPage(), sections: undefined, version: 2 as const };
+    expect(findNode(parsePageContent({ ...base, root: withVideo }).root!, "v")!.props).toMatchObject({ autoplay: true, loop: true, controls: false, sticky: true });
+    const bad = JSON.parse(JSON.stringify(withVideo).replace("https://x.test/c.jpg", "http://x.test/c.jpg"));
+    expect(() => parsePageContent({ ...base, root: bad })).toThrow();
+  });
+});
+
+describe("Icons", () => {
+  it("offers the larger set, writes masks only for the set icons a page uses, and refuses unknown names", () => {
+    expect(ELEMENT_ICONS.length).toBeGreaterThan(200);
+    expect(ELEMENT_ICONS.slice(0, 3)).toEqual(["check", "star", "zap"]);
+    expect(new Set(ELEMENT_ICONS).size).toBe(ELEMENT_ICONS.length);
+    let root = updateNodeProps(layout(), "b", { icon: "rocket" });
+    expect(treeSetIcons(root)).toEqual([]);
+    root = updateNodeProps(root, "b", { icon: "gift" });
+    const css = treeCss(root);
+    expect(treeSetIcons(root)).toEqual(["gift"]);
+    expect(css).toContain(".asr-svg{");
+    expect(css).toContain('.asr-i-gift{--asr-i:url("data:image/svg+xml,%3Csvg ');
+    expect(css).not.toContain(".asr-i-rocket");
+    const data = iconMaskRule("gift").split("svg+xml,")[1]!.slice(0, -3);
+    expect(data).not.toMatch(/[<>"#]/);
+    expect(iconMaskRule("gift").endsWith('")}')).toBe(true);
+    expect(iconMaskRule("not-an-icon")).toBe("");
+    const base = { ...emptyPage(), sections: undefined, version: 2 as const };
+    expect(findNode(parsePageContent({ ...base, root }).root!, "b")!.props.icon).toBe("gift");
+    expect(() => parsePageContent({ ...base, root: updateNodeProps(layout(), "b", { icon: "not-an-icon" }) })).toThrow();
+    // A phone-only icon is written too.
+    expect(treeSetIcons(updateNodeProps(layout(), "b", { icon: "coffee" }, { device: "mobile" }))).toEqual(["coffee"]);
   });
 });
 
