@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, ChevronRight, Copy, CopyPlus, ExternalLink, Eye, FileText, Folder, FolderPlus, Globe, Home, Loader2, MoreHorizontal, Pencil, Plus, Rocket, Search, Settings2, SquarePen, Trash2, Unlink } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, CopyPlus, EyeOff, ExternalLink, Eye, FileText, Folder, FolderPlus, Globe, Home, Loader2, MoreHorizontal, Pencil, Plus, Rocket, Search, Settings2, SquarePen, Trash2, Unlink } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -22,8 +22,9 @@ import {
   updateWebsiteAction,
   websitePagesBulkAction,
   deletePagesAction,
+  unpublishPagesAction,
 } from "../actions";
-import { deletedPagesText, useRun } from "./website-forms";
+import { deletedPagesText, unpublishConfirm, unpublishedText, useRun } from "./website-forms";
 
 export type SitePage = {
   id: string;
@@ -248,6 +249,16 @@ export function WebsitePages({
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => bulk({ kind: "publish" }, (n) => `${pl(n)} published.`)}>
               <Rocket /> Publish
             </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(unpublishConfirm(ticked.length))) run(() => unpublishPagesAction(subAccountId, ticked.map((p) => p.id), websiteId), unpublishedText, () => setPicked(new Set()));
+              }}
+            >
+              <EyeOff /> Unpublish
+            </Button>
             <DropdownMenu
               trigger={
                 <Button size="sm" variant="secondary" disabled={busy}>
@@ -366,6 +377,9 @@ export function WebsitePages({
                         onSettings={() => setSettingsFor(p)}
                         onHome={() => run(() => updateWebsiteAction(subAccountId, websiteId, { homePageId: p.id }), `"${p.title}" is now the home page.`)}
                         onPublish={() => run(() => publishWebsitePageAction(subAccountId, websiteId, p.id), `"${p.title}" is live.`)}
+                        onUnpublish={() => {
+                          if (window.confirm(unpublishConfirm(1, p.title))) run(() => unpublishPagesAction(subAccountId, [p.id], websiteId), unpublishedText);
+                        }}
                         onDuplicate={() => run(() => duplicateWebsitePageAction(subAccountId, websiteId, p.id, p.folderId), (c: { slug: string }) => `Duplicated as /${c.slug} (a draft).`)}
                         onMove={(f) => moveTo(p.id, f)}
                         onRemove={() => run(() => removeWebsitePageAction(subAccountId, websiteId, p.id, false), `"${p.title}" taken out of the website. The page is kept.`)}
@@ -516,6 +530,7 @@ function QuickActions({
   onSettings,
   onHome,
   onPublish,
+  onUnpublish,
   onDuplicate,
   onMove,
   onRemove,
@@ -530,6 +545,7 @@ function QuickActions({
   onSettings: () => void;
   onHome: () => void;
   onPublish: () => void;
+  onUnpublish: () => void;
   onDuplicate: () => void;
   onMove: (folderId: string | null) => void;
   onRemove: () => void;
@@ -574,6 +590,11 @@ function QuickActions({
           <DropdownItem onSelect={onPublish}>
             <Rocket /> {p.status === "draft" ? "Publish page" : p.status === "changed" ? "Publish changes" : "Publish again"}
           </DropdownItem>
+          {p.status !== "draft" ? (
+            <DropdownItem onSelect={onUnpublish}>
+              <EyeOff /> Unpublish page
+            </DropdownItem>
+          ) : null}
           {!p.isHome ? (
             <DropdownItem onSelect={onHome}>
               <Home /> Set as home page

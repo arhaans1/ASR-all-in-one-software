@@ -450,6 +450,36 @@ export async function deletePages(tx: UserTx, subAccountId: string, pageIds: str
   });
 }
 
+/**
+ * Takes ticked pages offline (All pages, a website's Pages tab, MCP `unpublish_pages`): their drafts are kept, and
+ * publishing again brings them back. Steps of a live funnel are skipped (their titles come back): unpublishing one step
+ * would break the funnel's path, so the funnel is unpublished as a whole instead. Pages already offline count as done.
+ */
+export async function unpublishPages(tx: UserTx, subAccountId: string, pageIds: string[]): Promise<{ unpublished: number; skipped: string[] }> {
+  const ids = z.array(z.string().uuid()).min(1, "Tick the pages first.").max(200, "Unpublish up to 200 pages at a time.").parse([...new Set(pageIds)]);
+  return guarded(async () => {
+    const rows = await tx
+      .select({
+        id: pages.id,
+        title: pages.title,
+        live: sql<boolean>`${pages.publishedAt} is not null`,
+        liveStep: sql<boolean>`exists (select 1 from public.funnel_steps s join public.funnels f on f.id = s.funnel_id where s.page_id = public.pages.id and f.status = 'published')`,
+      })
+      .from(pages)
+      .where(and(eq(pages.subAccountId, subAccountId), inArray(pages.id, ids)));
+    const skipped = rows.filter((r) => r.live && r.liveStep).map((r) => r.title);
+    const go = rows.filter((r) => r.live && !r.liveStep).map((r) => r.id);
+    if (!go.length) return { unpublished: 0, skipped };
+    const done = await tx
+      .update(pages)
+      .set({ publishedContent: null, publishedAt: null })
+      .where(and(eq(pages.subAccountId, subAccountId), inArray(pages.id, go)))
+      .returning({ id: pages.id });
+    if (!done.length) throw new UserFacingError("Only people who can edit pages can unpublish them.");
+    return { unpublished: done.length, skipped };
+  });
+}
+
 /** Puts a page of the site in a folder of the site (null = top level). */
 export async function setPageFolder(tx: UserTx, subAccountId: string, pageId: string, folderId: string | null) {
   return guarded(async () => {
