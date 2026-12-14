@@ -62,8 +62,13 @@ chat on the left, a live preview of every step or page on the right, version his
   say exactly what will go live and ask first.
 - **Restoring** (`restoreBuildCheckpoint`): every page the build touched gets its draft from that version (version 0: as
   before the build), through the page's own version history (a "restore" version is kept first, so a restore can be
-  undone). Live pages change when published. Records created after that version are listed, never deleted silently: the
-  person decides, and forms or calendars with submissions or bookings are named.
+  undone). Live pages change when published. Records created after that version (funnels, websites, pages, forms,
+  calendars, products) are listed, never deleted silently (`buildLaterRecords` in
+  `packages/core/src/ai-builder/later-records.ts`): after a restore the builder shows them in "Made after vN" with what
+  each is used for (form submissions, calendar bookings, product sales, live pages), and the person ticks the ones to
+  delete. Records in use start unticked, and `removeBuildLaterRecords` keeps them unless the person confirmed deleting
+  them by name. Each delete runs as the person through the record's own delete (RLS and the usual rules apply, so a
+  product with sales or a page they may not delete stays, with the reason), and published pages leave the edge cache.
 - **Usage**: each request counts against the plan's AI limit (`assertWithinMeter`) and records its tokens with
   `recordAiUsage` (feature `ai_build`). The provider bills whoever owns the key.
 
@@ -130,11 +135,14 @@ the editor loads its version (asking first if something was typed since), with t
 
 ## MCP
 
-`list_ai_build_sessions`, `get_ai_build_session`, `restore_ai_checkpoint` (docs/MCP-TOOLS.md "Build with AI"). The build
+`list_ai_build_sessions`, `get_ai_build_session`, `restore_ai_checkpoint`, `list_ai_build_later_records`,
+`delete_ai_build_records` (docs/MCP-TOOLS.md "Build with AI"). The build
 tools themselves are the ordinary MCP tools, so any AI can do the same build from outside.
 
 ## Tests
 
+- `packages/core/test/ai-build-later-records.test.ts`: the records made after a version, what they're used for, and
+  deleting them (in-use ones only after confirming).
 - `packages/core/test/ai-builder.test.ts`, `ai-build-turn.test.ts`: sessions, versions, restore and the agent loop with a
   stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in.
 - `apps/e2e/tests/228-build-with-ai.spec.ts`: the whole screen with the account's own OpenAI key, answered by a scripted
