@@ -12,7 +12,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Button (with sub-text) | button (native, `sublabel`) | Same; actions and hover effects below |
 | Image | picture (native) | Same |
 | Video (YouTube, Vimeo, MP4) | video_embed (native) | Same |
-| Video options: autoplay (muted), loop, hide controls, cover image, sticky player while scrolling | `url` and `aspect` only | Gap (next PR) |
+| Video options: autoplay (muted), loop, hide controls, cover image, sticky player while scrolling | `autoplay`, `loop`, `controls`, `cover`, `sticky` on video_embed | Built |
 | Image slider (arrows, dots, autoplay, link per slide) | Slider block | Same as a block |
 | Divider, spacer | Divider block, spacer (native) | Same |
 | Social icons | Social block | Same |

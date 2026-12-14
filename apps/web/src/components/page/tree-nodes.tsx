@@ -6,9 +6,10 @@ import { cleanRichText } from "@asr/core/page-tree/rich-text";
 import { MAX_TABS, type PageNode } from "@asr/core/page-tree/types";
 import { ANIMATED_CLASS, nodeAnimation } from "@asr/core/page-tree/animation";
 import { nodeToggle } from "@asr/core/page-tree/toggle";
+import { videoOptions, videoPlayerSrc } from "@asr/core/page-tree/video";
 import { bgVideo, isBlockType, nodeClass } from "@asr/core/page-tree/walk";
 import { ArrowRight, Award, Calendar, Check, Clock, Heart, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap, type LucideIcon } from "lucide-react";
-import { useContext, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { FileVideo } from "@/components/video/file-video";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
@@ -224,27 +225,79 @@ function VideoNode({ node }: { node: PageNode }) {
   const editing = useEditing();
   const embed = videoEmbed(str(node.props.url));
   const aspect = str(node.props.aspect, "16/9");
+  // Options (docs/FUNNELS.md "Video options"): autoplay (muted), loop, controls, a cover until play, a sticky player.
+  const o = videoOptions(node);
+  const [play, setPlay] = useState(false);
+  const covered = !!o.cover && !o.autoplay && !play && embed?.kind === "iframe";
+  const box = useRef<HTMLDivElement>(null);
+  const [pinned, setPinned] = useState(false);
+  const [unpinned, setUnpinned] = useState(false);
+  useEffect(() => {
+    if (!o.sticky || editing || unpinned || typeof IntersectionObserver === "undefined" || !box.current) return;
+    // Pins once the visitor has seen it and scrolled past it (it's above the screen); back in place when it's in view.
+    let seen = false;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e) return;
+      if (e.isIntersecting) {
+        seen = true;
+        setPinned(false);
+      } else if (seen && e.boundingClientRect.top < 0) setPinned(true);
+    });
+    io.observe(box.current);
+    return () => io.disconnect();
+  }, [o.sticky, editing, unpinned]);
   let player: ReactNode = null;
-  if (embed?.kind === "iframe") {
+  if (covered) {
+    player = (
+      <button type="button" className="asr-vid-cover" onClick={() => !editing && setPlay(true)} aria-label="Play the video">
+        <img src={o.cover!} alt="" loading="lazy" decoding="async" />
+        <span className="asr-vid-play" aria-hidden />
+      </button>
+    );
+  } else if (embed?.kind === "iframe") {
     player = (
       <iframe
-        src={embed.provider === "YouTube" ? `${embed.src}&modestbranding=1&playsinline=1` : embed.src}
+        src={videoPlayerSrc(embed, o, play)}
         title="Video"
         className={cn(editing && "pointer-events-none")}
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
         allowFullScreen
-        loading="lazy"
+        loading={o.autoplay || play ? undefined : "lazy"}
         referrerPolicy="strict-origin-when-cross-origin"
       />
     );
-  } else if (embed?.kind === "video") player = <FileVideo src={embed.src} fallback={embed.fallback} className="size-full" />;
-  else if (embed) player = <a href={safeHref(embed.href) ?? "#"} target="_blank" rel="noopener noreferrer" className="absolute inset-0 flex items-center justify-center text-white">Watch the video</a>;
+  } else if (embed?.kind === "video") {
+    // Google Drive files keep their fallback player (FileVideo); other files take the options themselves.
+    player = embed.fallback ? (
+      <FileVideo src={embed.src} fallback={embed.fallback} className="size-full" />
+    ) : (
+      <video
+        src={embed.src}
+        poster={o.cover ?? undefined}
+        controls={o.controls}
+        autoPlay={o.autoplay && !editing}
+        muted={o.autoplay}
+        loop={o.loop}
+        playsInline
+        preload={o.autoplay ? "auto" : "metadata"}
+        controlsList="nodownload"
+        onContextMenu={(e) => e.preventDefault()}
+      />
+    );
+  } else if (embed) player = <a href={safeHref(embed.href) ?? "#"} target="_blank" rel="noopener noreferrer" className="absolute inset-0 flex items-center justify-center text-white">Watch the video</a>;
   else if (editing) player = <div className="absolute inset-0 flex items-center justify-center text-sm text-white/70">Add a YouTube, Vimeo, Loom or .mp4 link</div>;
   if (!player) return null;
   return (
     <div {...attrs}>
-      <div className="asr-vid-in" style={{ aspectRatio: aspect }}>
-        {player}
+      <div ref={box} className="asr-vid-in" style={{ aspectRatio: aspect }}>
+        <div className={cn("asr-vid-p", pinned && "asr-vid-pin")} style={pinned ? { aspectRatio: aspect } : undefined}>
+          {player}
+          {pinned ? (
+            <button type="button" className="asr-vid-x" aria-label="Close the small player" onClick={() => (setPinned(false), setUnpinned(true))}>
+              ×
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );

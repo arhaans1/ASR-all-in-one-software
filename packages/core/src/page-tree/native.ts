@@ -212,6 +212,11 @@ export const videoEmbedProps = z
     ...common,
     url: z.string().trim().max(2000).describe("YouTube, Vimeo, Loom or .mp4 link"),
     aspect: z.enum(["16/9", "9/16", "4/3", "1/1"]),
+    autoplay: z.boolean().describe("Starts on its own, muted (browsers only allow that)"),
+    loop: z.boolean().describe("Starts again at the end"),
+    controls: z.boolean().describe("false hides the player's controls"),
+    cover: httpsUrl.describe("An image shown until the visitor clicks play (the player loads only then)"),
+    sticky: z.boolean().describe("Keeps playing in a corner once the visitor scrolls past it"),
   })
   .partial();
 

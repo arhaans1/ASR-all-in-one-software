@@ -27,7 +27,8 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Background video on sections, rows and columns (GHL parity) | #731 | merged |
 | Buttons that show and hide parts on click (GHL "Hide & Show Elements"; `toggle`) | #735 | merged |
 | Page custom CSS (Theme panel, MCP `set_page_look` `custom_css`); text shadow and rotate (GHL parity) | #738 | merged |
-| Skew (slant) that animations keep (`--asr-tf`) | (this PR) | open |
+| Skew (slant) that animations keep (`--asr-tf`) | #745 | merged |
+| Video options: autoplay, loop, controls, cover until play, sticky corner player | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.

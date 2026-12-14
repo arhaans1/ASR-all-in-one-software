@@ -760,3 +760,60 @@ test("page builder: a text shadow, a rotation and a slant show on the canvas and
   await expect(live.locator(".n-h1 .asr-h")).not.toHaveCSS("text-shadow", "none");
   await live.close();
 });
+
+test("page builder: video options: a cover until play, autoplay and loop on the player, and a sticky player when scrolled past", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderVideo");
+  const pageId = await newPage(page, subAccountId, "Video page", "video-page", []);
+  const col = (id: string, children: unknown[]) => ({ id: `r-${id}`, type: "row", props: {}, children: [{ id: `c-${id}`, type: "column", props: {}, children }] });
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Video page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [
+          col("a", [{ id: "v1", type: "video_embed", props: { url: "https://youtu.be/dQw4w9WgXcQ" } }]),
+          col("b", [{ id: "v2", type: "video_embed", props: { url: "https://youtu.be/dQw4w9WgXcQ", sticky: true } }]),
+          col("c", [{ id: "gap", type: "spacer", props: { height: 1000 } }, { id: "gap2", type: "spacer", props: { height: 1000 } }]),
+        ],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.locator(".n-v1").click();
+  await page.getByLabel("Autoplay (muted)").check();
+  await page.getByLabel("Loop").check();
+  await eventually(async () => {
+    const p = find((await storedRoot(pageId)).root!, (n) => n.id === "v1")?.props as { autoplay?: boolean; loop?: boolean } | undefined;
+    return p?.autoplay === true && p.loop === true;
+  }, "autoplay and loop saved");
+  await expect(canvas.locator(".n-v1 iframe")).toHaveAttribute("src", /autoplay=1.*mute=1|mute=1.*autoplay=1/);
+  // A cover instead: autoplay off, then an image.
+  await page.getByLabel("Autoplay (muted)").uncheck();
+  await page.locator('[id$="-cover"]').fill("https://cdn.example.com/cover.jpg");
+  await expect(canvas.locator(".n-v1 .asr-vid-cover img")).toHaveAttribute("src", "https://cdn.example.com/cover.jpg");
+  await expect(canvas.locator(".n-v1 iframe")).toHaveCount(0);
+  await eventually(async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "v1")?.props as { cover?: string }).cover === "https://cdn.example.com/cover.jpg", "the cover saved");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/video-page`);
+  await expect(live.locator(".n-v1 iframe")).toHaveCount(0);
+  await live.getByRole("button", { name: "Play the video" }).click();
+  await expect(live.locator(".n-v1 iframe")).toHaveAttribute("src", /autoplay=1/);
+  await expect(live.locator(".n-v1 iframe")).toHaveAttribute("src", /loop=1/);
+  // Scrolled past the sticky one: it keeps playing in a corner, until closed.
+  await expect(live.locator(".n-v2 .asr-vid-pin")).toHaveCount(0);
+  await live.locator(".n-v2").scrollIntoViewIfNeeded();
+  await live.mouse.wheel(0, 1500);
+  await expect(live.locator(".n-v2 .asr-vid-pin")).toBeVisible();
+  await live.getByRole("button", { name: "Close the small player" }).click();
+  await expect(live.locator(".n-v2 .asr-vid-pin")).toHaveCount(0);
+  await live.close();
+});

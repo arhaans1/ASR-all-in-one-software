@@ -25,6 +25,8 @@ import { treeCss } from "../src/page-tree/style";
 import { ANIMATION_SCRIPT, treeHasAnimation } from "../src/page-tree/animation";
 import { TOGGLE_SCRIPT, treeHasToggle } from "../src/page-tree/toggle";
 import { customCssProblem, safeCustomCss } from "../src/page-tree/custom-css";
+import { videoOptions, videoPlayerSrc } from "../src/page-tree/video";
+import { videoEmbed } from "../src/course-video";
 import type { PageNode } from "../src/page-tree/types";
 
 /** docs/FUNNELS.md "Page builder" (content v2). */
@@ -401,6 +403,32 @@ describe("Skew", () => {
     expect(css).toContain(".asr-anim{--asr-tf:initial}");
     expect(treeCss(updateNodeProps(layout(), "h", { animation: { loop: "bounce" } }))).toContain("0%,100%{transform:var(--asr-tf,none)}");
     expect(() => parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: updateNodeProps(layout(), "h", { style: { skewX: 60 } }) })).toThrow();
+  });
+});
+
+describe("Video options", () => {
+  const yt = videoEmbed("https://youtu.be/dQw4w9WgXcQ") as { kind: "iframe"; src: string; provider: string };
+  const vimeo = videoEmbed("https://vimeo.com/123456789") as { kind: "iframe"; src: string; provider: string };
+  it("reads the options with defaults and builds each provider's player address", () => {
+    expect(videoOptions({ props: {} })).toEqual({ autoplay: false, loop: false, controls: true, cover: null, sticky: false });
+    expect(videoOptions({ props: { cover: "javascript:alert(1)" } }).cover).toBeNull();
+    const o = videoOptions({ props: { autoplay: true, loop: true, controls: false } });
+    const y = new URL(videoPlayerSrc(yt, o));
+    expect(Object.fromEntries(y.searchParams)).toMatchObject({ autoplay: "1", mute: "1", loop: "1", playlist: "dQw4w9WgXcQ", controls: "0", playsinline: "1" });
+    // A click on the cover starts it with sound.
+    const clicked = new URL(videoPlayerSrc(yt, videoOptions({ props: { cover: "https://x.test/c.jpg" } }), true));
+    expect(clicked.searchParams.get("autoplay")).toBe("1");
+    expect(clicked.searchParams.get("mute")).toBeNull();
+    expect(Object.fromEntries(new URL(videoPlayerSrc(vimeo, o)).searchParams)).toMatchObject({ autoplay: "1", muted: "1", loop: "1", controls: "0" });
+    expect(new URL(videoPlayerSrc(yt, videoOptions({ props: {} }))).searchParams.get("autoplay")).toBeNull();
+  });
+  it("keeps the options in the page and refuses a cover that isn't an https link", () => {
+    const root = updateNodeProps(layout(), "c1", {});
+    const withVideo = [{ ...root[0]!, children: [{ ...root[0]!.children![0]!, children: [{ id: "c9", type: "column", props: {}, children: [{ id: "v", type: "video_embed", props: { url: "https://youtu.be/dQw4w9WgXcQ", autoplay: true, loop: true, controls: false, sticky: true, cover: "https://x.test/c.jpg" } }] }] }] }] as PageNode[];
+    const base = { ...emptyPage(), sections: undefined, version: 2 as const };
+    expect(findNode(parsePageContent({ ...base, root: withVideo }).root!, "v")!.props).toMatchObject({ autoplay: true, loop: true, controls: false, sticky: true });
+    const bad = JSON.parse(JSON.stringify(withVideo).replace("https://x.test/c.jpg", "http://x.test/c.jpg"));
+    expect(() => parsePageContent({ ...base, root: bad })).toThrow();
   });
 });
 

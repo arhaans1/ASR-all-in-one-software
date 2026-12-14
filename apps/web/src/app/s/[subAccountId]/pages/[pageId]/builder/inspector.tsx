@@ -282,6 +282,19 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
           <Field label="Shape" htmlFor={id("aspect")}>
             <SelectInput id={id("aspect")} value={p.aspect as "16/9" | undefined} onChange={set("aspect")} options={[["16/9", "16:9 wide"], ["9/16", "9:16 vertical"], ["4/3", "4:3"], ["1/1", "Square"]]} empty="16:9 (default)" />
           </Field>
+          {/* Options (docs/FUNNELS.md "Video options"); a default is stored as nothing. */}
+          <Toggle id={id("autoplay")} label="Autoplay (muted)" checked={p.autoplay === true} onChange={(v) => onProps({ autoplay: v || null }, { key: "autoplay" })} />
+          <Toggle id={id("loop")} label="Loop" checked={p.loop === true} onChange={(v) => onProps({ loop: v || null }, { key: "loop" })} />
+          <Toggle id={id("controls")} label="Show controls" checked={p.controls !== false} onChange={(v) => onProps({ controls: v ? null : false }, { key: "controls" })} />
+          <Toggle id={id("sticky")} label="Keep playing in a corner when scrolled past" checked={p.sticky === true} onChange={(v) => onProps({ sticky: v || null }, { key: "sticky" })} />
+          {p.autoplay === true ? null : (
+            <Field label="Cover image" htmlFor={id("cover")} hint="Shown until the visitor clicks play; the player loads only then, so the page opens faster.">
+              <div className="flex items-center gap-1">
+                <TextInput id={id("cover")} value={str(p.cover)} onChange={(v) => onProps({ cover: /^https:\/\/\S+$/.test(v.trim()) ? v.trim() : v.trim() ? undefined : null }, { key: "cover" })} placeholder="https://…" />
+                <MediaPicker onPick={(url) => onProps({ cover: url }, { key: "cover" })} />
+              </div>
+            </Field>
+          )}
         </Group>
       );
     case "list":
