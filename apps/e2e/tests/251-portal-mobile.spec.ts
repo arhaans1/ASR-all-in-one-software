@@ -63,7 +63,7 @@ async function seed(page: Page) {
 
   // Other members, channels, posts, comments, likes.
   const people: string[] = [];
-  for (const [first, last] of [["Meera", "Iyer"], ["Arjun", "Krishnamurthy-Venkataraman"], ["Sana", "Sheikh"], ["Kabir", "Malhotra"]]) {
+  for (const [first, last] of [["Meera", "Iyer"], ["Arjun", "Krishnamurthy-Venkataraman"], ["Sana", "Sheikh"], ["Kabir", "Malhotra"]] as const) {
     const [k] = await db<{ id: string }[]>`insert into contacts ${db({ ...t, first_name: first, last_name: last, email: `${unique(first.toLowerCase())}@example.com` })} returning id`;
     await db`insert into course_enrollments ${db({ ...t, course_id: courseId, contact_id: k!.id })}`;
     people.push(k!.id);
