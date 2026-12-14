@@ -1,7 +1,8 @@
 "use client";
 
-import Link, { useLinkStatus } from "next/link";
+import { useLinkStatus } from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { IntentLink } from "../intent-link";
 import { cn } from "./cn";
 import { useEdgeFade } from "./edge-fade";
 
@@ -28,7 +29,7 @@ export function LinkTabs({ tabs, label, className, end }: { tabs: LinkTab[]; lab
           {tabs.map((t) => {
             const on = clicked ? clicked === t.href : t.on;
             return (
-              <Link
+              <IntentLink
                 key={t.key ?? t.href}
                 href={t.href}
                 onClick={() => setClicked(t.href)}
@@ -43,7 +44,7 @@ export function LinkTabs({ tabs, label, className, end }: { tabs: LinkTab[]; lab
                   <span className={cn("rounded-full px-1.5 text-[11px] leading-4 tabular-nums", on ? "bg-brand-soft text-brand" : "bg-surface-muted text-muted")}>{t.count}</span>
                 ) : null}
                 <Pending />
-              </Link>
+              </IntentLink>
             );
           })}
         </nav>

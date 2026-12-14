@@ -1,7 +1,8 @@
 "use client";
 
-import Link, { useLinkStatus } from "next/link";
+import { useLinkStatus } from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { IntentLink } from "./intent-link";
 import { useEdgeFade } from "./ui/edge-fade";
 import { cn } from "./ui/cn";
 
@@ -22,7 +23,7 @@ export function PillTabs({ tabs, label }: { tabs: PillTab[]; label: string }) {
       {tabs.map((t) => {
         const on = clicked ? clicked === t.href : t.on;
         return (
-          <Link
+          <IntentLink
             key={t.label}
             href={t.href}
             onClick={() => setClicked(t.href)}
@@ -31,7 +32,7 @@ export function PillTabs({ tabs, label }: { tabs: PillTab[]; label: string }) {
           >
             {t.label}
             <Pending />
-          </Link>
+          </IntentLink>
         );
       })}
     </nav>
