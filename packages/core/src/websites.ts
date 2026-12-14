@@ -114,6 +114,8 @@ export type WebsiteListItem = {
   liveCount: number;
   unpublishedChanges: number;
   views: number;
+  /** Its pages' names and addresses (the list searches them in the browser). */
+  pages: { title: string; slug: string }[];
   updatedAt: Date;
 };
 
@@ -150,7 +152,7 @@ export async function listWebsites(tx: UserTx, subAccountId: string, opts: { sea
     .orderBy(desc(websites.updatedAt));
   if (!rows.length) return [];
   const pageRows = await tx
-    .select({ id: pages.id, slug: pages.slug, websiteId: pages.websiteId, live: sql<boolean>`${pages.publishedContent} is not null`, changed: sql<boolean>`${pages.publishedContent} is not null and ${pages.publishedContent} is distinct from ${pages.content}` })
+    .select({ id: pages.id, title: pages.title, slug: pages.slug, websiteId: pages.websiteId, live: sql<boolean>`${pages.publishedContent} is not null`, changed: sql<boolean>`${pages.publishedContent} is not null and ${pages.publishedContent} is distinct from ${pages.content}` })
     .from(pages)
     .where(and(eq(pages.subAccountId, subAccountId), inArray(pages.websiteId, rows.map((r) => r.id))));
   const views = await viewsByPage(tx, subAccountId, pageRows.map((p) => p.id));
@@ -165,6 +167,7 @@ export async function listWebsites(tx: UserTx, subAccountId: string, opts: { sea
       liveCount: own.filter((p) => p.live).length,
       unpublishedChanges: own.filter((p) => p.changed).length,
       views: own.reduce((s, p) => s + (views.get(p.id) ?? 0), 0),
+      pages: own.map((p) => ({ title: p.title, slug: p.slug })),
     };
   });
 }

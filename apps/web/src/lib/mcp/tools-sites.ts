@@ -150,7 +150,8 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       const list = await ctx.as((tx) => listWebsites(tx, sub, { search, folderId: folder_id === undefined ? undefined : folder_id === "none" ? null : folder_id }));
-      return list.map((w) => ({ ...w, updatedAt: iso(w.updatedAt), url: websiteUrl(sub, w.id) }));
+      // Pages are listed by get_website; here only the count, to keep the list short.
+      return list.map(({ pages: _pages, ...w }) => ({ ...w, updatedAt: iso(w.updatedAt), url: websiteUrl(sub, w.id) }));
     },
     { readOnly: true },
   );
