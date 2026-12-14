@@ -1,5 +1,5 @@
 {
-  "id": "614330da-de53-4f6f-a89a-3736dfdfddf5",
+  "id": "3d8a1a5d-ae9f-46b6-8fd2-7ea3d1550c84",
   "prevId": "a415b9fe-71e7-48ae-8035-97dcb6abbbcb",
   "version": "7",
   "dialect": "postgresql",
@@ -6753,6 +6753,142 @@
       },
       "isRLSEnabled": false
     },
+    "public.page_popup_visits": {
+      "name": "page_popup_visits",
+      "schema": "",
+      "columns": {
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "page_id": {
+          "name": "page_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "popup_id": {
+          "name": "popup_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "visitor_id": {
+          "name": "visitor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opens": {
+          "name": "opens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "converted": {
+          "name": "converted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "first_at": {
+          "name": "first_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "page_popup_visits_day_idx": {
+          "name": "page_popup_visits_day_idx",
+          "columns": [
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "page_popup_visits_sub_account_fk": {
+          "name": "page_popup_visits_sub_account_fk",
+          "tableFrom": "page_popup_visits",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "page_popup_visits_page_fk": {
+          "name": "page_popup_visits_page_fk",
+          "tableFrom": "page_popup_visits",
+          "tableTo": "pages",
+          "columnsFrom": [
+            "page_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "page_popup_visits_pkey": {
+          "name": "page_popup_visits_pkey",
+          "columns": [
+            "page_id",
+            "popup_id",
+            "day",
+            "visitor_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "page_popup_visits_popup_check": {
+          "name": "page_popup_visits_popup_check",
+          "value": "\"page_popup_visits\".\"popup_id\" ~ '^(main|pp-[a-z0-9]{4,20})$'"
+        },
+        "page_popup_visits_opens_check": {
+          "name": "page_popup_visits_opens_check",
+          "value": "\"page_popup_visits\".\"opens\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.page_slug_history": {
       "name": "page_slug_history",
       "schema": "",
@@ -8069,127 +8205,6 @@
         "appointments_time_check": {
           "name": "appointments_time_check",
           "value": "\"appointments\".\"ends_at\" > \"appointments\".\"starts_at\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.booking_menus": {
-      "name": "booking_menus",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "calendar_ids": {
-          "name": "calendar_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'active'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "booking_menus_sub_account_idx": {
-          "name": "booking_menus_sub_account_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "booking_menus_sub_account_fk": {
-          "name": "booking_menus_sub_account_fk",
-          "tableFrom": "booking_menus",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "booking_menus_name_check": {
-          "name": "booking_menus_name_check",
-          "value": "char_length(btrim(\"booking_menus\".\"name\")) between 1 and 120"
-        },
-        "booking_menus_description_check": {
-          "name": "booking_menus_description_check",
-          "value": "\"booking_menus\".\"description\" is null or char_length(\"booking_menus\".\"description\") <= 2000"
-        },
-        "booking_menus_calendars_check": {
-          "name": "booking_menus_calendars_check",
-          "value": "cardinality(\"booking_menus\".\"calendar_ids\") <= 20"
-        },
-        "booking_menus_status_check": {
-          "name": "booking_menus_status_check",
-          "value": "\"booking_menus\".\"status\" in ('active', 'inactive')"
         }
       },
       "isRLSEnabled": false

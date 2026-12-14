@@ -39,6 +39,7 @@ export function Inspector({
   saved,
   blockContent,
   onAddPanel,
+  parts = [],
 }: {
   node: PageNode;
   path: PageNode[];
@@ -58,6 +59,8 @@ export function Inspector({
   blockContent: ReactNode;
   /** Tabs and Accordion: adds a tab or item at the end (and selects it). */
   onAddPanel?: () => void;
+  /** The page's parts in order, for a button's "Show or hide parts". */
+  parts?: PagePart[];
 }) {
   const block = isBlockType(node.type);
   return (
@@ -84,7 +87,7 @@ export function Inspector({
           block ? (
             <div className="p-3">{blockContent}</div>
           ) : (
-            <ContentFields node={node} onProps={onProps} onAddPanel={onAddPanel} />
+            <ContentFields node={node} onProps={onProps} onAddPanel={onAddPanel} parts={parts} />
           )
         ) : tab === "style" ? (
           <StyleFields node={node} device={device} swatches={swatches} onProps={onProps} onClearOverride={onClearOverride} />
@@ -96,7 +99,7 @@ export function Inspector({
   );
 }
 
-function ContentFields({ node, onProps, onAddPanel }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onAddPanel?: () => void }) {
+function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onAddPanel?: () => void; parts: PagePart[] }) {
   const p = node.props;
   const set = (k: string) => (v: unknown) => onProps({ [k]: v === "" ? null : v }, { key: k });
   const id = (k: string) => `f-${node.id}-${k}`;
@@ -226,6 +229,7 @@ function ContentFields({ node, onProps, onAddPanel }: { node: PageNode; onProps:
           </Field>
           {/* Go to a link, open one of the page's pop-ups, scroll to a section or go to the next funnel step. */}
           <ClickActionField value={str(p.href)} onChange={(v) => onProps({ href: v || null }, { key: "href" })} sectionId={node.id} path="href" />
+          <ToggleParts node={node} parts={parts} onProps={onProps} />
           <Toggle id={id("nt")} label="Open in a new tab" checked={p.newTab === true} onChange={(v) => set("newTab")(v || null)} />
           <Field label="Look" htmlFor={id("variant")}>
             <SelectInput id={id("variant")} value={p.variant as "primary" | undefined} onChange={set("variant")} options={[["primary", "Filled"], ["outline", "Outline"], ["ghost", "Soft"], ["link", "Text link"]]} empty="Filled (default)" />
@@ -418,7 +422,15 @@ function StyleFields({
                   <MediaPicker onPick={(url) => set("backgroundImage")(url)} />
                 </div>,
               )}
-              {style.backgroundImage ? f("overlay", "Overlay on the image", <ColorInput id={`s-${node.id}-overlay`} value={str(style.overlay) || undefined} onChange={set("overlay")} />, "Use a see-through colour like #00000080.") : null}
+              {node.type === "section" || node.type === "row" || node.type === "column" ? (
+                <Field label="Background video" htmlFor={`s-${node.id}-bgVideo`} hint="An .mp4 or .webm link: plays muted and looped, on every device. The image shows while it loads.">
+                  <div className="flex items-center gap-1">
+                    <TextInput id={`s-${node.id}-bgVideo`} value={str(node.props.backgroundVideo)} onChange={(v) => onProps({ backgroundVideo: /^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(v.trim()) ? v.trim() : v.trim() ? undefined : null }, { key: "backgroundVideo" })} placeholder="https://….mp4" />
+                    <MediaPicker kind="video" onPick={(url) => /^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(url) && onProps({ backgroundVideo: url }, { key: "backgroundVideo" })} />
+                  </div>
+                </Field>
+              ) : null}
+              {style.backgroundImage || node.props.backgroundVideo ? f("overlay", node.props.backgroundVideo ? "Overlay on the video" : "Overlay on the image", <ColorInput id={`s-${node.id}-overlay`} value={str(style.overlay) || undefined} onChange={set("overlay")} />, "Use a see-through colour like #00000080.") : null}
             </>
           ) : null}
           <div className="grid grid-cols-2 gap-2">
@@ -626,5 +638,70 @@ function HoverFields({ node, onProps }: { node: PageNode; onProps: (patch: Props
         </Field>
       ) : null}
     </Group>
+  );
+}
+
+export type PagePart = { id: string; label: string; depth: number; hidden: boolean };
+
+/** A part's name in pickers: its Layers name, or its type and a bit of its text. */
+export function partLabel(n: PageNode): string {
+  const text = n.type === "heading" ? str(n.props.text) : n.type === "button" ? str(n.props.label) : n.type === "paragraph" ? str(n.props.html).replace(/<[^>]*>/g, " ") : "";
+  const snippet = text.replace(/\s+/g, " ").trim().slice(0, 32);
+  return n.name || (snippet ? `${nodeLabel(n)}: ${snippet}` : nodeLabel(n));
+}
+
+/**
+ * "Show or hide parts" (docs/FUNNELS.md "Show and hide on click"): on click the button hides some parts and shows
+ * others instead of following its link. A part to show must start hidden (Advanced → Show on).
+ */
+function ToggleParts({ node, parts, onProps }: { node: PageNode; parts: PagePart[]; onProps: (patch: Props, opts: { key: string }) => void }) {
+  const t = (node.props.toggle && typeof node.props.toggle === "object" ? node.props.toggle : {}) as { show?: string[]; hide?: string[] };
+  const lists = { show: (t.show ?? []).filter((x) => typeof x === "string"), hide: (t.hide ?? []).filter((x) => typeof x === "string") };
+  const save = (next: { show: string[]; hide: string[] }) =>
+    onProps({ toggle: next.show.length || next.hide.length ? { show: next.show.length ? next.show : null, hide: next.hide.length ? next.hide : null } : null }, { key: "toggle" });
+  const byId = new Map(parts.map((p) => [p.id, p]));
+  const [open, setOpen] = useState(lists.show.length > 0 || lists.hide.length > 0);
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="self-start text-xs font-medium text-brand hover:underline">
+        Show or hide parts on click…
+      </button>
+    );
+  const picker = (kind: "show" | "hide", label: string, hint: string) => (
+    <Field label={label} htmlFor={`tg-${node.id}-${kind}`} hint={hint}>
+      <div className="flex flex-col gap-1">
+        {lists[kind].map((pid) => (
+          <span key={pid} className="flex items-center justify-between gap-2 rounded-md border border-line bg-surface px-2 py-1 text-xs">
+            <span className="truncate">{byId.get(pid)?.label ?? "A part no longer on the page"}</span>
+            <button type="button" aria-label={`Remove ${byId.get(pid)?.label ?? pid}`} onClick={() => save({ ...lists, [kind]: lists[kind].filter((x) => x !== pid) })} className="text-muted hover:text-ink">
+              ×
+            </button>
+          </span>
+        ))}
+        <select
+          id={`tg-${node.id}-${kind}`}
+          value=""
+          onChange={(e) => e.target.value && save({ ...lists, [kind]: [...lists[kind], e.target.value].slice(0, 30) })}
+          className="w-full rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink outline-none focus:border-brand"
+        >
+          <option value="">Add a part…</option>
+          {parts
+            .filter((p) => p.id !== node.id && !lists[kind].includes(p.id) && (kind === "hide" || p.hidden))
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {"\u00a0\u00a0".repeat(p.depth)}
+                {p.label}
+              </option>
+            ))}
+        </select>
+      </div>
+    </Field>
+  );
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-line p-2">
+      <p className="text-xs font-medium text-ink">On click, instead of the link:</p>
+      {picker("hide", "Hide", "Any part of the page.")}
+      {picker("show", "Show", "Parts hidden under Advanced → Show on.")}
+    </div>
   );
 }

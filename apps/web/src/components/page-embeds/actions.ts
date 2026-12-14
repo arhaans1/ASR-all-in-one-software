@@ -9,11 +9,13 @@ import {
   embedOrderForm,
   formChoices,
   pageFunnelPlace,
+  pagePopupNumbers,
   popupFormNumbers,
   embedProductChoices,
   type ButtonTargets,
   type PageFunnelPlace,
   type PagePopupInput,
+  type PagePopupNumbers,
   type PopupFormNumbers,
   type SubmitAction,
 } from "@asr/core";
@@ -54,11 +56,21 @@ export async function pageEmbedInfoAction(subAccountId: string, pageId: string):
   });
 }
 
-/** The Pop-ups panel's numbers: each pop-up form's openings, people and submissions over the last 30 days. */
-export async function popupNumbersAction(subAccountId: string, formIds: string[]): Promise<DataResult<Record<string, PopupFormNumbers>>> {
+/**
+ * The Pop-ups panel's numbers over the last 30 days: each pop-up's openings and conversions on this page (`popups`, by
+ * pop-up id), and each pop-up form's numbers wherever it shows (`forms`, by form id).
+ */
+export async function popupNumbersAction(
+  subAccountId: string,
+  pageId: string,
+  formIds: string[],
+): Promise<DataResult<{ popups: Record<string, PagePopupNumbers>; forms: Record<string, PopupFormNumbers> }>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "funnels");
-    return asUser((tx) => popupFormNumbers(tx, subAccountId, formIds.slice(0, 20), 30));
+    return asUser(async (tx) => ({
+      popups: await pagePopupNumbers(tx, subAccountId, pageId, 30),
+      forms: formIds.length ? await popupFormNumbers(tx, subAccountId, formIds.slice(0, 20), 30) : {},
+    }));
   });
 }
 

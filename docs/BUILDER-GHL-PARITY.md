@@ -36,7 +36,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Entrance animations on any element, section, row or column (fade, slide, bounce, flip, rotate, zoom, light speed; duration, delay, easing, scale) | `animation.entrance` | Built (this audit's first PR) |
 | Loop animations (glow, rocking, bounce) | `animation.loop` | Built (this audit's first PR) |
 | Button hover animations (grow, shrink, pulse, float, buzz, sweep, outline, shadow, glow…; duration, colour) | `hover` on buttons | Built |
-| Background video on section, row, column (MP4, WebM) | background image, gradient, overlay | Gap |
+| Background video on section, row, column (MP4, WebM) | `backgroundVideo` | Built |
 | Sticky section | `sticky` on sections | Same |
 | Full-width or boxed section, columns per row, column widths, reorder | same | Same |
 
@@ -47,7 +47,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Website URL, next funnel step, open pop-up | `href` (URL, "/path", `#popup`, `#popup:<form>`) | Same |
 | Scroll to element | `#anchor` links | Same |
 | Call, email | `tel:…`, `mailto:…` | Same |
-| Hide / show elements on click | none | Gap |
+| Hide / show elements on click | `toggle` on buttons | Built |
 | Download a file | a Library link with `newTab` | Same in effect |
 
 ## Builder

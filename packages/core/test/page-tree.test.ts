@@ -23,6 +23,7 @@ import { cleanRichText } from "../src/page-tree/rich-text";
 import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
 import { treeCss } from "../src/page-tree/style";
 import { ANIMATION_SCRIPT, treeHasAnimation } from "../src/page-tree/animation";
+import { TOGGLE_SCRIPT, treeHasToggle } from "../src/page-tree/toggle";
 import type { PageNode } from "../src/page-tree/types";
 
 /** docs/FUNNELS.md "Page builder" (content v2). */
@@ -338,6 +339,40 @@ describe("Button hover effects", () => {
     expect(treeCss(layout())).not.toContain("hover:hover");
     // Only buttons hover.
     expect(treeCss(updateNodeProps(layout(), "h", { hover: { effect: "grow" } }))).not.toContain("hover:hover");
+  });
+});
+
+describe("Background video", () => {
+  const base = { ...emptyPage(), sections: undefined };
+  it("takes an https .mp4 or .webm link on sections, rows and columns, and puts the overlay over it", () => {
+    const root = updateNodeProps(layout(), "sec", { backgroundVideo: "https://cdn.example.com/loop.mp4?v=2", style: { overlay: "#00000080", backgroundImage: "https://cdn.example.com/poster.jpg" } });
+    expect(findNode(parsePageContent({ ...base, version: 2, root }).root!, "sec")!.props.backgroundVideo).toBe("https://cdn.example.com/loop.mp4?v=2");
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "row", { backgroundVideo: "http://example.com/a.mp4" }) })).toThrow();
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "c1", { backgroundVideo: "https://example.com/a.mov" }) })).toThrow();
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "c1", { backgroundVideo: "https://example.com/a.webm" }) })).not.toThrow();
+    const css = treeCss(root);
+    expect(css).toContain(".n-sec>.asr-bgv::after{background-color:#00000080}");
+    expect(css).toContain(".asr-has-bgv{position:relative;isolation:isolate}");
+    expect(treeCss(updateNodeProps(layout(), "sec", { style: { overlay: "#00000080" } }))).not.toContain(".asr-bgv::after{background-color");
+  });
+});
+
+describe("Show and hide on click", () => {
+  const base = { ...emptyPage(), sections: undefined };
+  it("keeps the parts a button shows and hides, and lets a shown part's hiding give way", () => {
+    let root = updateNodeProps(layout(), "b", { toggle: { show: ["img"], hide: ["h"] } });
+    root = setNodeHidden(root, "img", "desktop", true);
+    root = setNodeHidden(root, "h", "mobile", true);
+    expect(findNode(parsePageContent({ ...base, version: 2, root }).root!, "b")!.props.toggle).toEqual({ show: ["img"], hide: ["h"] });
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "b", { toggle: { show: ["bad id!"] } }) })).toThrow();
+    const css = treeCss(root);
+    expect(css).toContain("{.n-img:not(.asr-shown){display:none!important}}");
+    expect(css).toContain("{.n-h{display:none!important}}");
+    expect(css).toContain(".asr-hid{display:none!important}");
+    expect(treeCss(root, { showHidden: true })).not.toContain(":not(.asr-shown)");
+    expect(treeHasToggle(root)).toBe(true);
+    expect(treeHasToggle(layout())).toBe(false);
+    expect(TOGGLE_SCRIPT).toContain("data-asr-show");
   });
 });
 

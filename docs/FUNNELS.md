@@ -94,7 +94,7 @@ Deleting a website keeps its pages (in no site); its page folders go with it. On
 website shown) can be moved to a folder, published or deleted together (`websitesBulk`, one transaction; MCP `publish_websites`, `delete_websites`). Ticking **Also delete its pages** in the delete dialog (MCP `delete_website` with `delete_pages`) deletes them for good too, as Delete on the Pages tab does: pages that are a funnel step are kept, in no website.
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
-search (name or domain), pages and 30-day views. A row's menu has **Open live site** (the domain's root when it's
+search (name, a page's name or address, or domain), sort (updated, name, pages, views), pages and 30-day views. A row's menu has **Open live site** (the domain's root when it's
 connected, else the live home page's app address; `homeSlug`), **Publish** (admins: `publishWebsite`, as on the
 site's header), **Duplicate** (`duplicateWebsite`: "<name> (copy)" with
 a draft copy of every page via `duplicatePage`, the page folders, and the menu, footer and look pointing at the copies;
@@ -880,10 +880,23 @@ the pop-up). The checkout is rendered by the app on the server with the page (`l
 so a page with one is never a light page ("Speed"). The editor's preview shows it but it can't be filled in. Through
 MCP: `embed_order_form` with `mode` `popup` or `cta`, and `product_id` in `set_page_popups`.
 
-In the editor's **Pop-ups** panel each form pop-up shows its form's **last 30 days** (people who saw it, submissions and
-the rate; `popupFormNumbers` in `page-embeds.ts`, from form analytics in docs/FORMS.md) and links to **Edit form** and
-**Form analytics** (both open in a new tab). A pop-up's form only loads when the pop-up opens, so "saw it" means it was
-opened. The numbers are the form's wherever it shows, so give each pop-up its own form to compare them. **Preview**
+### Pop-up numbers
+
+In the editor's **Pop-ups** panel each pop-up shows its **last 30 days on this page**: how many people it opened for,
+and for form and calendar pop-ups how many sent the form or booked, with the rate ("Last 30 days: opened for 42 people ·
+7 sent the form (17%)"). Order form and message pop-ups only count openings; sales show under Payments. The published
+page's tracker sends them (`asrTracking.popup(id, 'open' | 'convert')`, called by `PopupProvider` when a pop-up opens
+and when its form is sent or a call is booked in it) to `/api/track/popup` with the page's signed token and the visitor
+id. The server drops a forged token, robots, bad ids and floods, and `app.record_popup_event` (withService) counts only
+pop-ups the live page has, one row per page, pop-up, person and day in the account's time zone (`page_popup_visits`;
+read by the account's Funnels users, RLS). Rows older than 100 days are removed by the jobs tick
+(`app.page_popup_visits_prune`). Until a pop-up has opened on the live page, a form pop-up shows its form's numbers
+instead (people who saw the form and submissions, wherever it shows; `popupFormNumbers` in `page-embeds.ts`, from form
+analytics in docs/FORMS.md). Form pop-ups link to **Edit form** and **Form analytics** (both open in a new tab).
+Through MCP: `list_page_popups` with `with_numbers` gives each pop-up's `page_numbers` (`opens`, `visitors`,
+`conversions`) and each form pop-up's form `numbers`.
+
+**Preview**
 shows a pop-up over the page in the editor as it stands, unsaved changes included, with sending off (the form doesn't
 submit and its links don't leave the editor; `previewPagePopup` in `components/page/page-popups.tsx`). A form chosen
 since the last save loads once the page is saved.
@@ -1285,6 +1298,16 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   under Advanced → Hover. Hover effects apply only on devices that really hover and screens 1024 px and wider, so phones
   never get stuck in one; without one a button lifts a little. See docs/BUILDER-GHL-PARITY.md for what's left to match
   GoHighLevel's builder.
+- **Background video:** a section, row or column can have `backgroundVideo`, an https link to an .mp4 or .webm file
+  (Style → Background and border, or the Library's videos). It plays muted, looped and inline behind the part's content,
+  over its background colour and image (the image shows while the video loads), with the `overlay` colour on top. It's
+  plain HTML (`muted` in the markup, so browsers autoplay it), `preload="metadata"`, and hidden for visitors who ask for
+  less motion. Keep these files short and small: they play on phones too.
+- **Show and hide on click:** a button's `toggle` (`show` and `hide`, lists of part ids, at most 30 each) makes a click
+  hide some parts and show others instead of following the button's link, like GoHighLevel's "Hide & Show Elements".
+  A part to show starts hidden (Advanced → Show on); its hiding gives way (`:not(.asr-shown)`) once a click shows it,
+  and a hidden part gets `asr-hid`. One small delegated script (`TOGGLE_SCRIPT`) is on pages that use it. In the builder:
+  the button's Content tab → "Show or hide parts on click…", picking parts by their Layers name or text.
 
 ### The builder (editor)
 

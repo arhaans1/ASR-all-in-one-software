@@ -26,10 +26,12 @@ export type BrowserWebsite = {
   liveCount: number;
   unpublishedChanges: number;
   views: number;
+  pages: { title: string; slug: string }[];
   updatedAt: string;
 };
 type FolderRow = { id: string; name: string; count: number };
 type View = "all" | "live" | "draft" | "none" | `folder:${string}`;
+type Sort = "updated" | "name" | "pages" | "views";
 
 const num = (v: number) => v.toLocaleString("en-IN");
 const ago = (iso: string) => {
@@ -81,6 +83,7 @@ export function WebsitesBrowser({
   const router = useRouter();
   const [view, setView] = useState<View>("all");
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<Sort>("updated");
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [folderDialog, setFolderDialog] = useState<{ mode: "new" } | { mode: "rename"; folder: FolderRow } | null>(null);
@@ -96,28 +99,40 @@ export function WebsitesBrowser({
     const q = new URLSearchParams(window.location.search);
     if (q.get("view")) setView(q.get("view") as View);
     if (q.get("q")) setSearch(q.get("q")!);
+    if (["name", "pages", "views"].includes(q.get("sort") ?? "")) setSort(q.get("sort") as Sort);
   }, []);
   useEffect(() => {
     const q = new URLSearchParams();
     if (view !== "all") q.set("view", view);
     if (search) q.set("q", search);
+    if (sort !== "updated") q.set("sort", sort);
     const next = `${window.location.pathname}${q.size ? `?${q}` : ""}`;
     if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(window.history.state, "", next);
-  }, [view, search]);
+  }, [view, search, sort]);
 
   const folderName = useMemo(() => new Map(folders.map((f) => [f.id, f.name])), [folders]);
   const shown = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return websites.filter(
+    const list = websites.filter(
       (w) =>
         (view === "all" ||
           (view === "live" && w.status === "published") ||
           (view === "draft" && w.status !== "published") ||
           (view === "none" && !w.folderId) ||
           (view.startsWith("folder:") && w.folderId === view.slice(7))) &&
-        (!needle || w.name.toLowerCase().includes(needle) || (w.domain ?? "").includes(needle)),
+        (!needle ||
+          w.name.toLowerCase().includes(needle) ||
+          (w.domain ?? "").includes(needle) ||
+          w.pages.some((p) => p.title.toLowerCase().includes(needle) || p.slug.includes(needle))),
     );
-  }, [websites, view, search]);
+    const by: Record<Sort, (a: BrowserWebsite, b: BrowserWebsite) => number> = {
+      updated: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+      name: () => 0,
+      pages: (a, b) => b.pageCount - a.pageCount,
+      views: (a, b) => b.views - a.views,
+    };
+    return list.sort((a, b) => by[sort](a, b) || a.name.localeCompare(b.name));
+  }, [websites, view, search, sort]);
   const totals = useMemo(() => ({ pages: shown.reduce((s, w) => s + w.pageCount, 0), views: shown.reduce((s, w) => s + w.views, 0), live: shown.filter((w) => w.status === "published").length }), [shown]);
 
   const move = (ids: string[], folderId: string | null) =>
@@ -262,11 +277,19 @@ export function WebsitesBrowser({
           ))}
         </dl>
 
-        <label className="relative block">
-          <span className="sr-only">Search websites</span>
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or domain" className="pl-8" type="search" />
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative block min-w-48 flex-1">
+            <span className="sr-only">Search websites</span>
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, page or domain" className="pl-8" type="search" />
+          </label>
+          <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort" className="w-auto">
+            <option value="updated">Recently updated</option>
+            <option value="name">Name</option>
+            <option value="pages">Most pages</option>
+            <option value="views">Most views</option>
+          </Select>
+        </div>
 
         {edit && ticked.length ? (
           <div data-websites-bulk-bar className="flex flex-wrap items-center gap-2 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 text-sm">

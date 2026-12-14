@@ -22,6 +22,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     popupFormNumbers: async (_tx: unknown, _s: string, ids: string[], days: number) => (
       calls.push(["numbers", ids, days]), { "aaaaaaaa-2222-4333-8444-555555555555": { views: 12, visitors: 9, submissions: 3 } }
     ),
+    pagePopupNumbers: async (_tx: unknown, _s: string, pageId: string, days: number) => (
+      calls.push(["page_numbers", pageId, days]), { "pp-msg00001": { opens: 5, visitors: 4, conversions: 0 } }
+    ),
     setPagePopups: async (_tx: unknown, _s: string, pageId: string, list: unknown, opts: unknown) => (calls.push(["popups", pageId, list, opts]), []),
     createCalendarQuick: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["calendar", input]), { calendarId: "c1", name: "Discovery call", created: true, bookingUrl: "/book/c1" }),
     embedCalendar: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["embed_calendar", input]), { sectionId: "b1", added: true }),
@@ -82,14 +85,15 @@ describe("MCP embed tools", () => {
     await expect(setup("admin", ["contacts"])("embed_form")({ page_id: PAGE, form_id: "form-1", mode: "inline" })).rejects.toThrow(/isn't turned on/);
   });
 
-  it("list_page_popups adds each form pop-up's numbers only when asked", async () => {
+  it("list_page_popups adds each pop-up's numbers on the page, and its form's, only when asked", async () => {
     const plain = (await setup("user")("list_page_popups")({ page_id: PAGE })) as Record<string, unknown>[];
     expect(plain[0]).not.toHaveProperty("numbers");
     expect(calls).toEqual([]);
     const out = (await setup("user")("list_page_popups")({ page_id: PAGE, with_numbers: true, days: 7 })) as Record<string, unknown>[];
-    expect(calls).toEqual([["numbers", ["AAAAAAAA-2222-4333-8444-555555555555"], 7]]);
-    expect(out[0]).toMatchObject({ numbers: { views: 12, visitors: 9, submissions: 3 } });
+    expect(calls).toEqual([["numbers", ["AAAAAAAA-2222-4333-8444-555555555555"], 7], ["page_numbers", PAGE, 7]]);
+    expect(out[0]).toMatchObject({ numbers: { views: 12, visitors: 9, submissions: 3 }, page_numbers: { opens: 0, visitors: 0, conversions: 0 } });
     expect(out[1]).not.toHaveProperty("numbers");
+    expect(out[1]).toMatchObject({ page_numbers: { opens: 5, visitors: 4, conversions: 0 } });
   });
 
   it("list_page_buttons and set_button_action use snake_case and map the action", async () => {

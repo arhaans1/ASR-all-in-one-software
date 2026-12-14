@@ -19,7 +19,7 @@ import { MediaPicker } from "../media-picker";
 import { previewPagePopup } from "../page/page-popups";
 import { Button } from "../ui/button";
 import { Input, Label, Select, Textarea } from "../ui/form";
-import type { PopupFormNumbers } from "@asr/core";
+import type { PagePopupNumbers, PopupFormNumbers } from "@asr/core";
 import { formPopupAction, popupNumbersAction } from "./actions";
 import { usePageEmbeds } from "./embeds-context";
 import { FormDrawer } from "./form-drawer";
@@ -43,18 +43,20 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
   const [busy, start] = useTransition();
   const set = (id: string, patch: Partial<PagePopupEntry>) => onChange(popups.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   const formIdsKey = [...new Set(popups.map((p) => p.formId).filter((id): id is string => Boolean(id)))].sort().join(",");
-  const [numbers, setNumbers] = useState<Record<string, PopupFormNumbers>>({});
+  const [numbers, setNumbers] = useState<{ popups: Record<string, PagePopupNumbers>; forms: Record<string, PopupFormNumbers> }>({ popups: {}, forms: {} });
   const subAccountId = embeds?.subAccountId;
+  const pageId = embeds?.pageId;
+  const hasPopups = popups.length > 0;
   useEffect(() => {
-    if (!subAccountId || !formIdsKey) return;
+    if (!subAccountId || !pageId || !hasPopups) return;
     let live = true;
-    void popupNumbersAction(subAccountId, formIdsKey.split(",")).then((r) => {
+    void popupNumbersAction(subAccountId, pageId, formIdsKey ? formIdsKey.split(",") : []).then((r) => {
       if (live && r.ok) setNumbers(r.data);
     });
     return () => {
       live = false;
     };
-  }, [subAccountId, formIdsKey]);
+  }, [subAccountId, pageId, hasPopups, formIdsKey]);
 
   const addExisting = (formId: string) =>
     start(async () => {
@@ -107,9 +109,9 @@ export function PopupsPanel({ popups, onChange, usedHrefs }: { popups: PagePopup
                   {kindOf(p)} · {p.trigger === "click" ? "from buttons" : POPUP_TRIGGER_LABELS[p.trigger].toLowerCase()}
                   {usedHrefs.has(href) ? "" : p.trigger === "click" ? " · no button opens it yet" : ""}
                 </span>
-                {p.formId && numbers[p.formId] ? (
+                {numbers.popups[p.id] || (p.formId && numbers.forms[p.formId]) ? (
                   <span className="block truncate text-xs text-muted" data-popup-numbers>
-                    {numbersLine(numbers[p.formId]!)}
+                    {numbers.popups[p.id] ? popupNumbersLine(p, numbers.popups[p.id]!) : numbersLine(numbers.forms[p.formId!]!)}
                   </span>
                 ) : null}
               </span>
@@ -381,6 +383,17 @@ function WontOpen({ what, missing, archived }: { what: string; missing: boolean;
       {missing ? `This ${what} can't be found (deleted?), so the pop-up won't open. Choose another or remove the pop-up.` : `This ${what} is archived, so the pop-up won't open until it's active again.`}
     </p>
   );
+}
+
+/**
+ * This pop-up on this page (docs/FUNNELS.md "Pop-up numbers"): "Last 30 days: opened for 42 people · 7 sent the form
+ * (17%)", "… · 3 booked (7%)" for a calendar; order form and message pop-ups only count openings.
+ */
+export function popupNumbersLine(p: Pick<PagePopupEntry, "formId" | "calendarId">, n: PagePopupNumbers): string {
+  const base = `Last 30 days: opened for ${n.visitors.toLocaleString("en-IN")} ${n.visitors === 1 ? "person" : "people"}`;
+  if (!p.formId && !p.calendarId) return base;
+  const rate = n.visitors ? ` (${Math.round(Math.min(1, n.conversions / n.visitors) * 100)}%)` : "";
+  return `${base} · ${n.conversions.toLocaleString("en-IN")} ${p.formId ? "sent the form" : "booked"}${rate}`;
 }
 
 /** "Last 30 days: 42 saw it · 7 sent (17%)" (people, not views; the form's numbers wherever it shows). */
