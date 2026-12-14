@@ -81,7 +81,10 @@ chat on the left, a live preview of every step or page on the right, version his
   reload, with "Try again" (or "Continue"), which goes on from the saved message without sending it again; a message the
   server refused before saving it (no AI key, the plan's limit) goes back into the composer.
 - **Select**: click an element in the preview; the chip sends the element (its label, CSS path and HTML) with the next
-  message, and the model changes only that element. Custom HTML pages only (blocks pages follow with the page tree).
+  message, and the model changes only that element. On a builder (drag-and-drop) page the preview is the app's own page
+  (not sandboxed), so the builder picks the block itself: the nearest element with a node's class (`n-<id>`, `nodeClass`
+  in `@asr/core/page-tree`), and its `node_id` goes with the message (the prompt says to change that node with
+  `update_node`). Pages made of sections (v1) can't be selected.
 - **Preview** (right): the draft of each funnel step in order (else each page of its website, home first, and the build's other pages), through a signed preview
   address (`lib/ai-builder/state.ts` `previewSrc`, 6 hours), in the same sandbox as the published page. It switches to
   and reloads the page a tool just changed, keeping the scroll position. The new version loads hidden over the one on
@@ -144,6 +147,8 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   form and three custom HTML steps, the preview's step switcher, the funnel in Funnels, Publish asking first and going
   live only after the person confirms, and the live funnel (the opt-in form leads to the thank-you step, which greets
   the visitor by name).
+- `apps/e2e/tests/238-build-with-ai-select-block.spec.ts`: Select in Build with AI on a builder page: the headline
+  clicked in the preview goes with the message as its node id, and the AI changes only that block (`update_node`).
 - `apps/e2e/tests/237-html-page-ai-chat.spec.ts`: the HTML page editor's "Ask AI": an element picked with Find in code
   and changed by the AI (`edit_page_html`), unsaved code saved first, the change loaded with the panel open, and Undo.
 - `apps/e2e/tests/236-page-builder-ai-chat.spec.ts`: "Ask AI" on a headline in the drag-and-drop builder, a message in
