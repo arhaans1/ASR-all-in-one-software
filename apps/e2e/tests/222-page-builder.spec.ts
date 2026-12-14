@@ -725,3 +725,34 @@ test("page builder: the page's custom CSS shows on the canvas and the live page,
   await expect(live.locator(".n-b1")).toHaveCSS("opacity", "0.5");
   await live.close();
 });
+
+test("page builder: a text shadow and a rotation show on the canvas and the live page", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderShadow");
+  const pageId = await newPage(page, subAccountId, "Shadow page", "shadow-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Shadow page", description: "" },
+    root: [{ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "h1", type: "heading", props: { text: "Tilted title", level: 2 } }] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.getByText("Tilted title").click();
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.locator('[id^="s-"][id$="-textShadow"]').selectOption("strong");
+  await page.locator('[id^="s-"][id$="-rotate"]').fill("-3");
+  await eventually(async () => {
+    const s = find((await storedRoot(pageId)).root!, (n) => n.id === "h1")?.props.style as { textShadow?: string; rotate?: number } | undefined;
+    return s?.textShadow === "strong" && s.rotate === -3;
+  }, "the text shadow and rotation saved");
+  await expect(canvas.locator(".n-h1")).toHaveCSS("rotate", "-3deg");
+  await expect(canvas.locator(".n-h1 .asr-h")).not.toHaveCSS("text-shadow", "none");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/shadow-page`);
+  await expect(live.locator(".n-h1")).toHaveCSS("rotate", "-3deg");
+  await expect(live.locator(".n-h1 .asr-h")).not.toHaveCSS("text-shadow", "none");
+  await live.close();
+});

@@ -42,6 +42,7 @@ export const nodeStyleSchema = z
     textAlign: z.enum(["left", "center", "right", "justify"]),
     textTransform: z.enum(["none", "uppercase", "lowercase", "capitalize"]),
     fontStyle: z.enum(["normal", "italic"]),
+    textShadow: z.enum(["none", "soft", "strong", "glow"]),
     padding: box(0, 600),
     margin: box(-600, 600),
     borderWidth: px(0, 40),
@@ -54,6 +55,7 @@ export const nodeStyleSchema = z
     minHeight: px(0, 3000),
     gap: px(0, 400),
     opacity: px(0, 1),
+    rotate: px(-180, 180).describe("Degrees, clockwise"),
   })
   .partial()
   .describe("Look: colours, type, spacing, border, background. Each can differ per device (responsive)");

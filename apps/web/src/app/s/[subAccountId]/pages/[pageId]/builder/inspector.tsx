@@ -406,6 +406,7 @@ function StyleFields({
             />,
           )}
           {f("textTransform", "Letters", <SelectInput id={`s-${node.id}-textTransform`} value={style.textTransform as "none" | undefined} onChange={set("textTransform")} options={[["none", "As typed"], ["uppercase", "UPPERCASE"], ["lowercase", "lowercase"], ["capitalize", "Capitalised"]]} empty="Default" />)}
+          {f("textShadow", "Text shadow", <SelectInput id={`s-${node.id}-textShadow`} value={style.textShadow as "none" | undefined} onChange={set("textShadow")} options={[["none", "None"], ["soft", "Soft"], ["strong", "Strong"], ["glow", "Glow (brand colour)"]]} empty="Default" />)}
           {f("fontFamily", "Google font", <TextInput id={`s-${node.id}-fontFamily`} value={str(style.fontFamily)} onChange={(v) => set("fontFamily")(v.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 40) || null)} placeholder="page font" />, "Any font from fonts.google.com, e.g. Poppins.")}
         </Group>
       ) : null}
@@ -449,6 +450,7 @@ function StyleFields({
           {f("width", "Width", <TextInput id={`s-${node.id}-width`} value={str(style.width)} onChange={(v) => set("width")(/^(auto|\d{1,4}(\.\d+)?(px|%|vw|vh|rem|em))$/.test(v) ? v : v ? undefined : null)} placeholder="auto" />, '"100%", "320px"')}
           {f("maxWidth", "Max width", <NumberInput id={`s-${node.id}-maxWidth`} value={num(style.maxWidth)} onChange={set("maxWidth")} min={0} max={4000} unit="px" />)}
           {f("minHeight", "Min height", <NumberInput id={`s-${node.id}-minHeight`} value={num(style.minHeight)} onChange={set("minHeight")} min={0} max={3000} unit="px" />)}
+          {isBlockType(node.type) || node.type === "section" ? null : f("rotate", "Rotate", <NumberInput id={`s-${node.id}-rotate`} value={num(style.rotate)} onChange={set("rotate")} min={-180} max={180} unit="°" placeholder="0" />)}
           {kinds.layout ? f("gap", "Gap", <NumberInput id={`s-${node.id}-gap`} value={num(style.gap)} onChange={set("gap")} min={0} max={400} unit="px" />) : null}
         </div>
       </Group>

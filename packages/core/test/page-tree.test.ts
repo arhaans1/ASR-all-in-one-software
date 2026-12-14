@@ -377,6 +377,18 @@ describe("Show and hide on click", () => {
   });
 });
 
+describe("Text shadow and rotate", () => {
+  it("writes a text shadow preset on the text and rotates with the rotate property, per device", () => {
+    let root = updateNodeProps(layout(), "h", { style: { textShadow: "glow", rotate: -4 } });
+    root = updateNodeProps(root, "h", { style: { rotate: 0 } }, { device: "mobile" });
+    const css = treeCss(root);
+    expect(css).toContain("text-shadow:0 0 14px color-mix(in srgb,var(--p) 70%,transparent)");
+    expect(css).toMatch(/\.n-h\{[^}]*rotate:-4deg/);
+    expect(css).toMatch(/@media \(max-width:767px\)\{[^@]*\.n-h\{[^}]*rotate:0deg/);
+    expect(() => parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: updateNodeProps(layout(), "h", { style: { rotate: 270 } }) })).toThrow();
+  });
+});
+
 describe("Custom CSS", () => {
   const base = { ...emptyPage(), sections: undefined, version: 2 as const, root: layout() };
   it("keeps a page's CSS and refuses CSS that loads files or leaves its <style>", () => {
