@@ -429,10 +429,10 @@ function Toolbar({
 }
 
 /**
- * The canvas's right-click menu: focused, arrow keys move, Escape closes. It's kept inside the frame's visible area
- * (opening upwards or to the left of the pointer when it doesn't fit), so no item needs scrolling to reach.
+ * A part's right-click menu (the canvas's and Layers'): focused, arrow keys move, Escape closes. It's kept inside its
+ * window's visible area (opening upwards or to the left of the pointer when it doesn't fit), so no item needs scrolling.
  */
-function ContextMenu({ ui, x, y, items, onClose }: { ui: number; x: number; y: number; items: CanvasMenuItem[]; onClose: () => void }) {
+export function ContextMenu({ ui, x, y, items, onClose }: { ui: number; x: number; y: number; items: CanvasMenuItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ x, y });
   useLayoutEffect(() => {

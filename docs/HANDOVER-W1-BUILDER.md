@@ -38,7 +38,8 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Canvas right-click menu; copy and paste a part's style (Ctrl+Alt+C / V); Enter and the toolbar's Edit text | #795 | merged |
 | Move a part up or down among its neighbours: Alt+↑ / Alt+↓ and the right-click menu | #804 | merged |
 | `content.popups` on W4's page-popups schema; older pages read pop-up by pop-up | #806 | merged |
-| MCP `copy_node_style`: Copy style / Paste style over MCP, on one page or from another | (this PR) | open |
+| MCP `copy_node_style`: Copy style / Paste style over MCP, on one page or from another | #809 | merged |
+| The right-click menu on Layers rows too (one `partMenu` for the canvas and Layers) | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.
