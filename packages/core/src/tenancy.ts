@@ -172,7 +172,8 @@ export function landingPath(ws: Workspaces, superAdmin: boolean): string | null 
     const own = ws.agencies.filter((a) => a.role !== "support");
     return own.length === 1 ? `/agency/${own[0]!.id}` : null;
   }
-  if (level === "account" && ws.subAccounts.length === 1) return `/s/${ws.subAccounts[0]!.id}`;
+  // Straight to the Dashboard, not /s/<id> (which only redirects there): one server round trip fewer at sign-in.
+  if (level === "account" && ws.subAccounts.length === 1) return `/s/${ws.subAccounts[0]!.id}/dashboard`;
   return null;
 }
 

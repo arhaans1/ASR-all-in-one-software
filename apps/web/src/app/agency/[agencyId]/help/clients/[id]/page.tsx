@@ -6,6 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { formatWhen, StaffReplyForm, StatusBadge, TicketMessages, threadPlace } from "@/components/support/tickets";
 import { Card, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
+import { accountHome } from "@/lib/account-home";
 
 export const metadata = { title: "Client ticket" };
 
@@ -59,7 +60,7 @@ export default async function ClientTicketPage({ params }: { params: Promise<{ a
             <p className="text-muted">{threadPlace(thread)}</p>
             {thread.subAccountId ? (
               <p className="pt-2">
-                <Link href={`/s/${thread.subAccountId}`} className="text-brand hover:underline">
+                <Link href={accountHome(thread.subAccountId)} className="text-brand hover:underline">
                   Open the client account
                 </Link>
               </p>

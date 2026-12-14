@@ -5,6 +5,7 @@ import { RevenueMonthly, RevenuePlans, RevenueProducts } from "@/components/reve
 import { RevenueRangePicker } from "@/components/revenue-range-picker";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { accountHome } from "@/lib/account-home";
 
 export const metadata = { title: "SaaS income" };
 export const dynamic = "force-dynamic";
@@ -94,7 +95,7 @@ export default async function AgencyRevenuePage({ params, searchParams }: { para
                   r.paused.map((x) => (
                     <tr key={x.subAccountId} className={table.row}>
                       <td className={table.td}>
-                        <Link href={`/s/${x.subAccountId}`} className="text-ink hover:underline">{x.name}</Link>
+                        <Link href={accountHome(x.subAccountId)} className="text-ink hover:underline">{x.name}</Link>
                         {x.plan ? <span className="ml-1 text-xs text-muted">{x.plan}</span> : null}
                       </td>
                       <td className={table.td}>

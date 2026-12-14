@@ -8,6 +8,7 @@ import type { ThemeChoice } from "@/lib/theme";
 import { DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "../ui/overlay";
 import { InstallAppDialog, InstallAppMenuItem } from "./install-app";
 import { ThemeMenuItems } from "./theme-menu";
+import { accountHome } from "@/lib/account-home";
 
 export type SwitcherData = {
   current: { name: string; subtitle: string; logoUrl?: string | null; logoUrlDark?: string | null };
@@ -101,7 +102,7 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
           <DropdownLabel>{data.accountOnly ? (data.subAccounts.length > 1 ? "Your accounts" : "Your account") : all.length > 1 ? g.name : "Client accounts"}</DropdownLabel>
           {g.subs.map((s) => (
             <DropdownItem key={s.id} asChild>
-              <Link href={`/s/${s.id}`}>
+              <Link href={accountHome(s.id)}>
                 <span className="flex size-4 items-center justify-center rounded bg-surface-muted text-[10px] font-semibold text-muted">
                   {s.name.slice(0, 1).toUpperCase()}
                 </span>

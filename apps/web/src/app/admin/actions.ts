@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { appUrl } from "@/lib/app-url";
 import { asUser, requireSuperAdmin, requireUser } from "@/lib/session";
+import { accountHome } from "@/lib/account-home";
 
 /** Super admin: create an agency and an invite link for its owner, in one step. */
 export async function createAgencyWithOwnerAction(_: ActionState, form: FormData): Promise<ActionState> {
@@ -96,7 +97,7 @@ export async function ownerOpenAction(agencyId: string, _: ActionState, form: Fo
     await requireSuperAdmin();
     await asUser((tx) => ownerOpen(tx, agencyId, subAccountId, formText(form, "reason") || undefined));
   });
-  if (result?.ok) redirect(subAccountId ? `/s/${subAccountId}` : `/agency/${agencyId}`);
+  if (result?.ok) redirect(subAccountId ? accountHome(subAccountId) : `/agency/${agencyId}`);
   return result;
 }
 

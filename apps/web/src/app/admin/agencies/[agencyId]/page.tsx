@@ -8,6 +8,7 @@ import { buttonClass } from "@/components/ui/button";
 import { asSuperAdmin } from "@/lib/session";
 import { Building2 } from "lucide-react";
 import { ownerOpenAction, setPlatformAgencyAction } from "../../actions";
+import { accountHome } from "@/lib/account-home";
 
 export const metadata = { title: "Agency · Super admin" };
 
@@ -69,7 +70,7 @@ export default async function AdminAgencyPage({ params }: { params: Promise<{ ag
                   <td className={`${table.td} text-muted`}>{formatDate(s.createdAt)}</td>
                   <td className={`${table.td} text-right`}>
                     {s.visiting ? (
-                      <Link href={`/s/${s.id}`} className={buttonClass("secondary", "sm")}>
+                      <Link href={accountHome(s.id)} className={buttonClass("secondary", "sm")}>
                         Go to account
                       </Link>
                     ) : (

@@ -9,7 +9,7 @@ describe("where people land (three levels)", () => {
   it("a client-account-only person with one account goes straight into it, with no chooser link", () => {
     const w = ws([], [sub("s1")]);
     expect(homeLevel(w, false)).toBe("account");
-    expect(landingPath(w, false)).toBe("/s/s1");
+    expect(landingPath(w, false)).toBe("/s/s1/dashboard");
     expect(homeLink(w, false)).toBeNull();
   });
 
