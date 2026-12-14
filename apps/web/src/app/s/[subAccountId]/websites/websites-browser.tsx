@@ -437,7 +437,16 @@ export function WebsitesBrowser({
                               <ExternalLink /> Open live site
                             </a>
                           </DropdownItem>
-                        ) : null}
+                        ) : (
+                          // Shown (greyed) even with nothing live yet, so people know where it is and what to do first.
+                          <div role="menuitem" aria-disabled="true" className="flex cursor-not-allowed items-start gap-2 rounded-lg px-2 py-1.5 text-sm text-subtle [&_svg]:mt-0.5 [&_svg]:size-4">
+                            <ExternalLink />
+                            <span>
+                              Open live site
+                              <span className="block text-xs">{w.pageCount ? "Publish the site (or a page) first." : "Add a page first."}</span>
+                            </span>
+                          </div>
+                        )}
                         {edit ? (
                           <>
                             <DropdownItem

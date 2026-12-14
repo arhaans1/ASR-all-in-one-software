@@ -84,7 +84,8 @@ the domain's root opens the site's home page). The menu, footer and look are a d
 `published_chrome` (and publishes the site's pages with unpublished changes), which is all visitors ever see. The
 page renderer reads it with `getSiteChrome(tx, pageId, { base })` (withAnon → `app.page_site_chrome`): the site's
 published menu with each linked page's current address (only published pages; `base` is "" on the client's domain and
-`/p/<account>` on the app's address), the active item marked. A page in no site, or a site not published, gets null
+`/p/<account>` on the app's address), the active item marked. The home page is `/` on the client's domain; on the app's
+address the menu and the site name keep its own `/p/<account>/<slug>`, since nothing is served at `/p/<account>` itself. A page in no site, or a site not published, gets null
 and renders exactly as before. Both renderers show it: `PublishedPageBody` (`components/page/published-page.tsx`)
 and light pages (`lib/page-lite-document.ts`, `LitePageData.chrome`, so the browser takes over the same HTML), with
 `<SiteHeader>` above the page's sections and `<SiteFooter>` below them (`loadSiteChrome` in `components/site-chrome.tsx`;
@@ -95,7 +96,8 @@ website shown) can be moved to a folder, published or deleted together (`website
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
 search (name, a page's name or address, or domain), sort (updated, name, pages, views), pages and 30-day views. A row's menu has **Open live site** (the domain's root when it's
-connected, else the live home page's app address; `homeSlug`), **Publish** (admins: `publishWebsite`, as on the
+connected, else the live home page's app address, or another live page's; `homeSlug`; greyed out with a hint while
+nothing is live), **Publish** (admins: `publishWebsite`, as on the
 site's header), **Duplicate** (`duplicateWebsite`: "<name> (copy)" with
 a draft copy of every page via `duplicatePage`, the page folders, and the menu, footer and look pointing at the copies;
 links to pages outside the site stay; no domain, not published; up to 100 pages) and, for admins of another client account

@@ -108,7 +108,7 @@ export type WebsiteListItem = {
   domain: string | null;
   domainStatus: string | null;
   homePageId: string | null;
-  /** The home page's address when it is live (the list's "Open live site" without a connected domain). */
+  /** The address "Open live site" opens without a connected domain: the home page's when it is live, else another live page's. */
   homeSlug: string | null;
   pageCount: number;
   liveCount: number;
@@ -162,7 +162,7 @@ export async function listWebsites(tx: UserTx, subAccountId: string, opts: { sea
     return {
       ...r,
       status: r.status as "draft" | "published",
-      homeSlug: home?.live ? home.slug : null,
+      homeSlug: home?.live ? home.slug : (own.find((p) => p.live)?.slug ?? null),
       pageCount: own.length,
       liveCount: own.filter((p) => p.live).length,
       unpublishedChanges: own.filter((p) => p.changed).length,
@@ -770,12 +770,12 @@ export type ResolvedSiteChrome = {
 
 /**
  * Turns a site's menu and footer into links for one page: menu items linking to pages get that page's current address
- * (`base` + "/" + slug: "" on the client's own domain, "/p/<account>" on the app's address; the home page is `base`
- * or "/"); items whose page isn't published are left out. `currentPageId` marks the active item.
+ * (`base` + "/" + slug: "" on the client's own domain, "/p/<account>" on the app's address). The home page is "/" on the
+ * client's own domain and keeps its own address on the app's (there is no page at "/p/<account>"); items whose page isn't published are left out. `currentPageId` marks the active item.
  */
 export function resolveSiteChrome(input: { websiteId: string; homePageId: string | null; chrome: SiteChrome; slugs: Record<string, string> }, opts: { base: string; currentPageId?: string | null }): ResolvedSiteChrome {
   const { chrome, slugs } = input;
-  const pageHref = (id: string) => (id === input.homePageId ? opts.base || "/" : `${opts.base}/${slugs[id]}`);
+  const pageHref = (id: string) => (id === input.homePageId && !opts.base ? "/" : `${opts.base}/${slugs[id]}`);
   const link = (x: { label: string; pageId?: string | null; href?: string | null; newTab?: boolean }): ResolvedLink | null => {
     if (x.pageId) return slugs[x.pageId] ? { label: x.label, href: pageHref(x.pageId), newTab: !!x.newTab, active: x.pageId === opts.currentPageId } : null;
     if (x.href) return { label: x.label, href: x.href, newTab: !!x.newTab, active: false };
@@ -792,7 +792,7 @@ export function resolveSiteChrome(input: { websiteId: string; homePageId: string
     websiteId: input.websiteId,
     name: chrome.name,
     theme: chrome.theme ?? {},
-    homeHref: input.homePageId && slugs[input.homePageId] ? opts.base || "/" : nav[0]?.href ?? (opts.base || "/"),
+    homeHref: input.homePageId && slugs[input.homePageId] ? pageHref(input.homePageId) : (nav[0]?.href ?? (opts.base && opts.currentPageId && slugs[opts.currentPageId] ? `${opts.base}/${slugs[opts.currentPageId]}` : "/")),
     nav,
     cta: chrome.nav?.cta ? link(chrome.nav.cta) : null,
     footer: {
