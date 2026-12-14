@@ -11,6 +11,7 @@ import { readContentV2, treeStamp } from "@asr/core/page-tree/ops";
 import { HtmlPageEditor } from "./html-page-editor";
 import { PageEditor } from "./page-editor";
 import { PageBuilder } from "./builder/builder";
+import { PageAiChat } from "@/components/ai-builder/page-ai-chat";
 
 /**
  * The page builder (docs/FUNNELS.md "Page builder") or the classic section editor. `?builder=new` / `?builder=classic`
@@ -118,33 +119,37 @@ export default async function EditPage({ params, searchParams }: { params: Promi
       asUser((tx) => pagePlace(tx, subAccountId, page.id)).catch(() => null),
     ]);
     return (
-      <PageBuilder
-        key={page.updatedAt.toISOString()}
-        subAccountId={subAccountId}
-        pageId={page.id}
-        initial={initialTree}
-        stamp={treeStamp(initialTree.root)}
-        businessName={ctx.subAccount.name}
-        published={{ at: page.publishedAt?.toISOString() ?? null, inSync }}
-        liveUrl={liveUrl}
-        title={page.title}
-        slug={page.slug}
-        forms={forms}
-        formOptions={formList.map((f) => ({ id: f.id, name: f.name }))}
-        calendars={calendars}
-        reviews={reviews}
-        calendarOptions={calendarList.map((c) => ({ id: c.id, name: c.name }))}
-        checkouts={checkouts}
-        productOptions={productList}
-        brandColors={choices.kit?.colors ?? []}
-        bookDelay={bookDelay}
-        globals={choices.globals.map((g) => ({ id: g.id, name: g.name, label: g.label, section: g.section, pageCount: g.pageCount }))}
-        templates={choices.templates.map((t) => ({ id: t.id, name: t.name, label: t.label, node: t.node }))}
-        globalNodes={choices.globalNodes.map((g) => ({ id: g.id, name: g.name, label: g.label, node: g.node, pageCount: g.pageCount }))}
-        classicHref={`/s/${subAccountId}/pages/${page.id}?builder=classic`}
-        siteChrome={siteChrome}
-        place={place}
-      />
+      <>
+        <PageBuilder
+          key={page.updatedAt.toISOString()}
+          subAccountId={subAccountId}
+          pageId={page.id}
+          initial={initialTree}
+          stamp={treeStamp(initialTree.root)}
+          businessName={ctx.subAccount.name}
+          published={{ at: page.publishedAt?.toISOString() ?? null, inSync }}
+          liveUrl={liveUrl}
+          title={page.title}
+          slug={page.slug}
+          forms={forms}
+          formOptions={formList.map((f) => ({ id: f.id, name: f.name }))}
+          calendars={calendars}
+          reviews={reviews}
+          calendarOptions={calendarList.map((c) => ({ id: c.id, name: c.name }))}
+          checkouts={checkouts}
+          productOptions={productList}
+          brandColors={choices.kit?.colors ?? []}
+          bookDelay={bookDelay}
+          globals={choices.globals.map((g) => ({ id: g.id, name: g.name, label: g.label, section: g.section, pageCount: g.pageCount }))}
+          templates={choices.templates.map((t) => ({ id: t.id, name: t.name, label: t.label, node: t.node }))}
+          globalNodes={choices.globalNodes.map((g) => ({ id: g.id, name: g.name, label: g.label, node: g.node, pageCount: g.pageCount }))}
+          classicHref={`/s/${subAccountId}/pages/${page.id}?builder=classic`}
+          siteChrome={siteChrome}
+          place={place}
+        />
+        {/* W2's AI chat, shown in the builder's AI panel (#builder-ai-slot); outside the keyed builder so it survives a reload. */}
+        <PageAiChat subAccountId={subAccountId} pageId={page.id} />
+      </>
     );
   }
 

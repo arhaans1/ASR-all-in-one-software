@@ -26,6 +26,8 @@ const body = z.object({
     .nullable()
     .optional(),
   continue: z.boolean().optional(),
+  /** Sent from the page builder's own AI panel: the page is a tree page, so the tree tools apply whatever the flag. */
+  editor: z.literal("builder").optional(),
 });
 
 /**
@@ -46,6 +48,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
   const as = <T,>(fn: Parameters<typeof withUser<T>>[2]) => withUser(db, claims, fn);
   const origin = originOf(request);
   const deadline = Date.now() + 240_000;
+  const { editor, ...input } = parsed.data;
+  const pageTree = editor === "builder" || pageBuilderOn(subAccountId);
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -73,9 +77,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
           as,
           scope,
           sessionId,
-          input: parsed.data,
-          pageTree: pageBuilderOn(subAccountId),
-          makeTools: ({ mode, canPublish }) => buildTools({ claims, origin, subAccountId, mode, pageTree: pageBuilderOn(subAccountId), canPublish }),
+          input,
+          pageTree,
+          makeTools: ({ mode, canPublish }) => buildTools({ claims, origin, subAccountId, mode, pageTree, canPublish }),
           emit: send,
           deadline,
           signal: request.signal,

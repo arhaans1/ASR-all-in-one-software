@@ -5,7 +5,9 @@ import {
   createBuildSession,
   deleteBuildSession,
   getPage,
+  isHtmlPage,
   listBuildCheckpoints,
+  listBuildSessions,
   mustBuildSession,
   pagePreviewToken,
   planRestore,
@@ -33,9 +35,32 @@ export async function startBuildAction(
 ): Promise<DataResult<{ id: string }>> {
   return runDataAction(async () => {
     const scope = await scopeOf(subAccountId);
-    const session = await asUser((tx) => createBuildSession(tx, scope, { targetKind: input.targetKind, targetId: input.targetId, mode: input.mode, title: input.title }));
+    const session = await asUser((tx) => createBuildSession(tx, scope, { targetKind: input.targetKind, targetId: input.targetId, mode: input.mode, title: input.title?.slice(0, 120) }));
     revalidatePath(`/s/${subAccountId}/build`);
     return { id: session.id };
+  });
+}
+
+/**
+ * The page builder's AI panel (docs/AI-BUILDER.md "In the page editor"): the latest chat about this page, else a new
+ * one, in the page's own mode. Read and written as the person (RLS).
+ */
+export async function pageChatAction(subAccountId: string, pageId: string): Promise<DataResult<{ id: string }>> {
+  return runDataAction(async () => {
+    const scope = await scopeOf(subAccountId);
+    if (!UUID.test(pageId)) throw new UserFacingError("Pick a page.");
+    return asUser(async (tx) => {
+      const page = await getPage(tx, subAccountId, pageId);
+      if (!page) throw new UserFacingError("That page no longer exists.");
+      const mode = isHtmlPage(page.content) ? "html" : "blocks";
+      const last = (await listBuildSessions(tx, subAccountId, { targetId: pageId, limit: 10 })).find((b) => b.targetKind === "page");
+      if (last) {
+        if (last.mode !== mode) await updateBuildSession(tx, subAccountId, last.id, { mode });
+        return { id: last.id };
+      }
+      const created = await createBuildSession(tx, scope, { targetKind: "page", targetId: pageId, mode, title: `Edit ${page.title}`.slice(0, 120) });
+      return { id: created.id };
+    });
   });
 }
 
