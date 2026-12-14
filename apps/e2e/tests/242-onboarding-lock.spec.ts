@@ -1,0 +1,77 @@
+import { expect, test } from "@playwright/test";
+import { createAgency, signUp, unique } from "./helpers";
+
+// docs/ONBOARDING-REVAMP.md "Onboarding lock": a managed client account locked until onboarding is complete keeps the
+// client's own logins on the Onboarding tab (every other page sends them back with a note; the menu shows the rest
+// with a lock), while the agency team sees everything and can unlock it by hand.
+test("onboarding lock: the client only reaches Onboarding until the team unlocks it", async ({ page, browser }) => {
+  const owner = `${unique("lock")}@e2e.test`;
+  await signUp(page, "Lock Owner", owner);
+  const agencyId = await createAgency(page, `Lock Agency ${owner.slice(5, 11)}`);
+
+  // The New client account dialog sets it.
+  await page.goto(`/agency/${agencyId}`);
+  await page.getByRole("button", { name: "New client account" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Business name").fill("Locked Clinic");
+  await dialog.getByLabel("Client's app access").selectOption("locked");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await page.waitForURL(/\/s\/[0-9a-f-]{36}/);
+  const sub = /\/s\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+
+  // The team isn't held: the Dashboard opens, and the Onboarding tab says the client is.
+  await page.goto(`/s/${sub}/dashboard`);
+  await expect(page).toHaveURL(new RegExp(`/s/${sub}/dashboard$`));
+  await page.goto(`/s/${sub}/dashboard/onboarding`);
+  await expect(page.getByTestId("team-lock-banner")).toContainText("The app is locked for your client until onboarding is complete");
+
+  // The client joins with Client onboarding and Contacts.
+  const email = `${unique("lockc")}@e2e.test`;
+  await page.goto(`/s/${sub}/team`);
+  await page.getByRole("button", { name: "Invite" }).first().click();
+  const inv = page.getByRole("dialog");
+  await inv.getByLabel("Email").fill(email);
+  await inv.getByRole("checkbox", { name: "Client onboarding", exact: true }).check();
+  await inv.getByRole("checkbox", { name: "Contacts", exact: true }).check();
+  await inv.getByRole("button", { name: "Create invite link" }).click();
+  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
+  await expect.poll(linkIn).not.toBeNull();
+  const ctx = await browser.newContext();
+  const client = await ctx.newPage();
+  await signUp(client, "Kavya Rao", email);
+  await client.goto(new URL((await linkIn())!).pathname);
+  await client.getByRole("button", { name: "Accept invitation" }).click();
+  await client.waitForURL(new RegExp(`/s/${sub}`));
+
+  // Any other page of the account sends them to Onboarding with the note.
+  for (const path of ["dashboard", "contacts", "dashboard/project"]) {
+    await client.goto(`/s/${sub}/${path}`);
+    await client.waitForURL(new RegExp(`/s/${sub}/dashboard/onboarding\\?locked=1$`));
+  }
+  const note = client.getByTestId("onboarding-lock-note");
+  await expect(note).toContainText("Complete your onboarding first to continue.");
+  await expect(client.getByRole("heading", { name: "Your details" }).first()).toBeVisible();
+  // The menu: Onboarding first, the rest with a lock, no Dashboard; a locked item opens Onboarding again.
+  const menu = client.locator("[data-nav-item]");
+  await expect(menu.filter({ hasText: "Onboarding" })).toHaveCount(1);
+  await expect(menu.filter({ hasText: /^Dashboard$/ })).toHaveCount(0);
+  const contacts = menu.filter({ hasText: "Contacts" });
+  await expect(contacts.getByLabel("(locked until onboarding is complete)")).toBeVisible();
+  await client.goto(`/s/${sub}/dashboard/onboarding`);
+  await expect(note).toHaveCount(1);
+  await expect(note).not.toContainText("Complete your onboarding first to continue.");
+  await contacts.click();
+  await client.waitForURL(/\?locked=1$/);
+  await expect(note).toContainText("Complete your onboarding first to continue.");
+
+  // The team unlocks it by hand: the whole app opens for the client.
+  await page.goto(`/s/${sub}/dashboard/onboarding`);
+  await page.getByTestId("team-lock-banner").getByRole("button", { name: "Unlock now" }).click();
+  await expect(page.getByTestId("team-lock-banner")).toHaveCount(0);
+  await client.goto(`/s/${sub}/contacts`);
+  await expect(client).toHaveURL(new RegExp(`/s/${sub}/contacts`));
+  await client.goto(`/s/${sub}/dashboard/onboarding`);
+  await expect(client.getByTestId("onboarding-lock-note")).toHaveCount(0);
+  await expect(client.locator("[data-nav-item]").filter({ hasText: /^Dashboard$/ })).toHaveCount(1);
+  await ctx.close();
+});

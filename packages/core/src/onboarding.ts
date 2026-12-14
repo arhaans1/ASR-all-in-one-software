@@ -166,6 +166,8 @@ export const onboardInput = z.object({
   ownerName: z.string().trim().max(100).optional(),
   /** Managed by the agency (default) or self-managed by the client (docs/ONBOARDING-REVAMP.md §6). */
   management: z.enum(["managed", "self"]).default("managed"),
+  /** Keep the client on the Onboarding tab until onboarding is complete (managed client accounts; docs/ONBOARDING-REVAMP.md "Onboarding lock"). */
+  onboardingLock: z.enum(["open", "locked"]).default("open"),
 });
 
 export type OnboardResult = { status: "created" | "duplicate" | "failed"; subAccountId: string | null; invitationId: string | null; token: string | null };
@@ -183,6 +185,9 @@ export async function onboardClient(tx: UserTx, agencyId: string, input: z.input
         ${d.ownerEmail}, ${d.ownerName ?? null}, ${invite?.hash ?? null}) as r`))[0]!.r,
   );
   await tx.execute(sql`select set_config('app.new_account_management', '', true)`);
+  if (r.status === "created" && r.sub_account_id && d.onboardingLock === "locked" && d.management === "managed" && d.kind === "client") {
+    await guarded(() => tx.execute(sql`select app.set_onboarding_lock(${r.sub_account_id}::uuid, 'locked')`));
+  }
   return { status: r.status, subAccountId: r.sub_account_id ?? null, invitationId: r.invitation_id ?? null, token: r.invitation_id ? (invite?.token ?? null) : null };
 }
 

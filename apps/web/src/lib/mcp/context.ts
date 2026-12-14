@@ -36,6 +36,12 @@ export function makeCtx(identity: McpIdentity, origin: string): McpCtx {
       if (identity.fixedSubAccountId && subAccountId && subAccountId !== identity.fixedSubAccountId) throw new UserFacingError("This access key only works in its own client account.");
       const access = await as((tx) => getSubAccountAccess(tx, identity.userId, id));
       if (!access) throw new UserFacingError("You don't have access to that client account.");
+      // Locked until onboarding is complete (docs/ONBOARDING-REVAMP.md "Onboarding lock"): the client's own people
+      // have Client onboarding only (the database refuses the rest; this gives tools the same picture).
+      if (access.onboardingLocked) {
+        access.modules = access.modules.filter((m) => m === "onboarding");
+        access.permissions = access.permissions.filter((k) => k.startsWith("onboarding."));
+      }
       return { ...access, scope: { agencyId: access.agency.id, subAccountId: id, userId: identity.userId } };
     },
   };

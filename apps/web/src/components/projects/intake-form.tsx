@@ -22,7 +22,7 @@ import { IntakeUploads, type IntakeFileActions } from "./intake-uploads";
 import { META_PARTNERS_URL, MetaAccessGuide } from "./meta-guide";
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
-type SaveResult = { status: string; completion: number; ticked: string[]; note?: string };
+type SaveResult = { status: string; completion: number; ticked: string[]; note?: string; unlocked?: boolean };
 
 const STEP_NAMES: Record<string, string> = {
   fill_worksheet: "Fill in the onboarding form",
@@ -150,7 +150,11 @@ export function IntakeForm({
       if (!res.ok) return void toast.error(res.error);
       setStatus(res.data.status);
       announce(res.data.ticked);
-      toast.success("Thank you! Our team has your answers. You can still change them here.");
+      toast.success(
+        res.data.unlocked
+          ? "Thank you! Onboarding is complete and the whole app is open now. You can still change your answers here."
+          : "Thank you! Our team has your answers. You can still change them here.",
+      );
     });
 
   // The wizard (docs/ONBOARDING-REVAMP.md §3): one step at a time, in order, with the files last. Answers save as

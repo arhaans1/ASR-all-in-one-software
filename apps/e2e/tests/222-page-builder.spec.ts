@@ -1226,6 +1226,23 @@ test("page builder: Alt+arrow keys and the right-click menu move a part up and d
   // Undo puts it back.
   await page.keyboard.press("Control+z");
   await expect.poll(order).toEqual(["hd", "pb", "pa"]);
+
+  // The same menu on a part in Layers: it selects the part, and Move down moves it.
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await page.locator('[data-layer-id="hd"]').click({ button: "right" });
+  const layersMenu = page.getByRole("menu", { name: "Part actions" });
+  await expect(layersMenu.getByRole("menuitem", { name: "Edit text" })).toBeFocused();
+  await expect(page.locator('[data-layer-id="hd"]')).toHaveAttribute("aria-selected", "true");
+  await layersMenu.getByRole("menuitem", { name: "Move down" }).click();
+  await expect(layersMenu).toBeHidden();
+  await expect.poll(order).toEqual(["pb", "hd", "pa"]);
+  // Escape and a press elsewhere close it.
+  await page.locator('[data-layer-id="pa"]').click({ button: "right" });
+  await page.keyboard.press("Escape");
+  await expect(layersMenu).toBeHidden();
+  await page.locator('[data-layer-id="pa"]').click({ button: "right" });
+  await page.getByRole("tree", { name: "Layers" }).locator("xpath=..").locator("p").first().click();
+  await expect(layersMenu).toBeHidden();
 });
 
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {

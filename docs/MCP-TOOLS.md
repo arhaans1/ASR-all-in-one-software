@@ -1125,9 +1125,9 @@ client side), with the same checks as the app.
 |---|---|
 | `get_onboarding_form` | Every section that applies with its questions (`key`, label, kind, options or table columns, required) and the current answers, status, completion and uploaded files (with ids). Logins and secret keys are listed without a value. Read-only. |
 | `save_onboarding_answers` | Saves answers in one section (`section_key`, `answers` by question key); only the questions passed change. GST details also go to the GST profile when they can. Steps the answers complete are ticked. Logins are entered in the app. |
-| `submit_onboarding_form` | Marks the form done (answers can still change). Ask first. |
+| `submit_onboarding_form` | Marks the form done (answers can still change). With every required step done, onboarding is complete (`onboardingComplete`; a locked account opens: `appUnlocked`). Ask first. |
 | `remove_onboarding_file` | Takes a file back out (`file_id`); it's archived in the Library. |
-| `set_onboarding_step` | Ticks or unticks one of the client's own onboarding steps (`task_id` from `get_project`). |
+| `set_onboarding_step` | Ticks or unticks one of the client's own onboarding steps (`task_id` from `get_project`). The last required one after the form is submitted completes onboarding (`onboardingComplete`, `appUnlocked`). |
 | `apply_intake_gst_details` | Team: copies the client's GST details from the form into the GST profile. |
 | `connect_intake_razorpay` | Team: connects Razorpay with the keys the client shared (checked with Razorpay first; the shared secret is then removed and never shown). Ask first. |
 | `send_onboarding_form_link` | Team: emails one of the client's own people (`user_id`) a one-time sign-in link to the form. Ask first. |
@@ -1350,3 +1350,14 @@ call runs as you; the database checks the role again.
 | `get_learning_analytics` | Courses & Community › Analytics › Overview: members, activity, average completion, 12 weeks of posts, comments and visitors, and the weekday × hour heatmap on the account's clock. |
 | `get_webinar_watch_report` | A webinar's Analytics › watch time: each watcher's seconds watched, furthest point, % of the session, reached the pitch / left early, rejoins and skips, grouped into buckets, with totals. |
 | `list_share_links` | The inbox's "Insert a link" list as full addresses (checkouts, booking pages, forms, published pages and webinars, trigger links); with `contact_id`, trigger links are that contact's own tracked copy. |
+
+## Onboarding lock
+
+A managed client account can keep its client's own logins on the Onboarding tab until onboarding is complete
+(docs/ONBOARDING-REVAMP.md "Onboarding lock"). While it's locked, a client's own connector sees Client onboarding only
+(the database refuses the rest); the agency team always sees everything.
+
+| Tool | What it does |
+|---|---|
+| `get_onboarding_lock` | `lock` (`open` or `locked`), whether the account can be locked (`lockable`: managed client accounts), `lockedForClient` and when the client finished onboarding (`onboardingCompletedAt`). |
+| `set_onboarding_lock` | `lock: "locked"` keeps the client on the Onboarding tab (needs "Create client accounts" at the agency); `lock: "open"` unlocks it by hand (also the team's people who edit projects there). It opens by itself once the client submits the form with every required step done. Ask first. |

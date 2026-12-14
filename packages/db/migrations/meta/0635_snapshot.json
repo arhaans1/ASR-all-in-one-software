@@ -1,5 +1,5 @@
 {
-  "id": "c3404f13-ae09-4fd0-8b57-475d0d93bd0c",
+  "id": "f2b93a04-5735-4a26-8bc9-6b41a4d87baa",
   "prevId": "4f018182-79fa-4941-b571-a798cc247bf3",
   "version": "7",
   "dialect": "postgresql",
@@ -1312,6 +1312,19 @@
           "notNull": true,
           "default": "'managed'"
         },
+        "onboarding_lock": {
+          "name": "onboarding_lock",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'open'"
+        },
+        "onboarding_completed_at": {
+          "name": "onboarding_completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "agency_ai": {
           "name": "agency_ai",
           "type": "boolean",
@@ -1421,6 +1434,10 @@
         "sub_accounts_management_check": {
           "name": "sub_accounts_management_check",
           "value": "\"sub_accounts\".\"management\" in ('managed', 'self')"
+        },
+        "sub_accounts_onboarding_lock_check": {
+          "name": "sub_accounts_onboarding_lock_check",
+          "value": "\"sub_accounts\".\"onboarding_lock\" in ('open', 'locked')"
         },
         "sub_accounts_funnel_type_check": {
           "name": "sub_accounts_funnel_type_check",
@@ -25789,31 +25806,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "reply_status": {
-          "name": "reply_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reply_dkim_tokens": {
-          "name": "reply_dkim_tokens",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "reply_error": {
-          "name": "reply_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reply_checked_at": {
-          "name": "reply_checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "is_default": {
           "name": "is_default",
           "type": "boolean",
@@ -25918,10 +25910,6 @@
         "agency_sending_domains_status_check": {
           "name": "agency_sending_domains_status_check",
           "value": "\"agency_sending_domains\".\"status\" in ('pending', 'verified', 'failed')"
-        },
-        "agency_sending_domains_reply_status_check": {
-          "name": "agency_sending_domains_reply_status_check",
-          "value": "\"agency_sending_domains\".\"reply_status\" in ('pending', 'verified', 'failed')"
         },
         "agency_sending_domains_domain_check": {
           "name": "agency_sending_domains_domain_check",
@@ -26309,31 +26297,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "reply_status": {
-          "name": "reply_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reply_dkim_tokens": {
-          "name": "reply_dkim_tokens",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "reply_error": {
-          "name": "reply_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reply_checked_at": {
-          "name": "reply_checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -26409,10 +26372,6 @@
         "sending_domains_status_check": {
           "name": "sending_domains_status_check",
           "value": "\"sending_domains\".\"status\" in ('pending', 'verified', 'failed')"
-        },
-        "sending_domains_reply_status_check": {
-          "name": "sending_domains_reply_status_check",
-          "value": "\"sending_domains\".\"reply_status\" in ('pending', 'verified', 'failed')"
         },
         "sending_domains_domain_check": {
           "name": "sending_domains_domain_check",
@@ -35144,7 +35103,7 @@
       "checkConstraints": {
         "team_notifications_kind_check": {
           "name": "team_notifications_kind_check",
-          "value": "\"team_notifications\".\"kind\" in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted')"
+          "value": "\"team_notifications\".\"kind\" in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete')"
         },
         "team_notifications_link_check": {
           "name": "team_notifications_link_check",

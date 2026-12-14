@@ -3,6 +3,7 @@
 import {
   applyIntakeTaxProfile,
   checkIntakeUpload,
+  completeOnboarding,
   connectIntakeGateway,
   dimensions,
   libraryStorage,
@@ -28,7 +29,7 @@ import { checkDirectUpload, putServerFile, removeFile, startDirectUpload, type D
 import { asUser, requireModule } from "@/lib/session";
 
 /** What the form needs back after a save: the new completion, and the steps that ticked themselves. */
-export type IntakeSaveResult = { status: IntakeStatus; completion: number; ticked: string[]; note?: string };
+export type IntakeSaveResult = { status: IntakeStatus; completion: number; ticked: string[]; note?: string; unlocked?: boolean };
 
 async function scopeFor(sub: string) {
   const ctx = await requireModule(sub, "onboarding");
@@ -38,6 +39,16 @@ async function scopeFor(sub: string) {
 function refreshSteps(sub: string, ticked: string[]) {
   if (!ticked.length) return;
   revalidatePath(`/s/${sub}/dashboard`, "layout");
+}
+
+/**
+ * Once the form is submitted and every required step is done, onboarding is complete: a locked account opens and the
+ * team is alerted (docs/ONBOARDING-REVAMP.md "Onboarding lock"). Asked after the submit and whenever a step ticks.
+ */
+async function finishOnboarding(tx: Parameters<typeof completeOnboarding>[0], sub: string) {
+  const r = await completeOnboarding(tx, sub);
+  if (r.unlocked) revalidatePath(`/s/${sub}`, "layout");
+  return r;
 }
 
 /** Autosave of one section (the form calls it a moment after the client stops typing). */
@@ -50,6 +61,7 @@ export async function saveIntakeSectionAction(sub: string, sectionKey: string, v
       const tax = sectionKey === "business" || sectionKey === "contact" ? await applyIntakeTaxProfile(tx, scope, saved.answers) : null;
       const ticked = await syncIntakeSteps(tx, sub);
       refreshSteps(sub, ticked);
+      if (ticked.length && saved.status === "submitted") await finishOnboarding(tx, sub);
       return {
         status: saved.status,
         completion: saved.completion,
@@ -68,6 +80,7 @@ export async function saveIntakeSecretAction(sub: string, kind: IntakeSecretKind
       await saveIntakeLogin(tx, scope, kind, value);
       const ticked = await syncIntakeSteps(tx, sub);
       refreshSteps(sub, ticked);
+      if (ticked.length) await finishOnboarding(tx, sub);
       return { ticked };
     });
   });
@@ -81,6 +94,7 @@ export async function connectIntakeGatewayAction(sub: string, keyId: string, key
       const status = await connectIntakeGateway(tx, scope, { keyId, keySecret });
       const ticked = await syncIntakeSteps(tx, sub);
       refreshSteps(sub, ticked);
+      if (ticked.length) await finishOnboarding(tx, sub);
       return { status, ticked };
     });
   });
@@ -95,7 +109,8 @@ export async function submitIntakeAction(sub: string): Promise<DataResult<Intake
       const ticked = await syncIntakeSteps(tx, sub);
       refreshSteps(sub, ticked);
       revalidatePath(`/s/${sub}/dashboard`, "layout");
-      return { status, completion, ticked };
+      const { unlocked } = await finishOnboarding(tx, sub);
+      return { status, completion, ticked, unlocked };
     });
   });
 }
@@ -123,6 +138,7 @@ export async function uploadIntakeFileAction(sub: string, form: FormData): Promi
       throw error;
     });
     refreshSteps(sub, res.ticked);
+    if (res.ticked.length) await asUser((tx) => finishOnboarding(tx, sub));
     return res;
   }, "uploadIntakeFile");
 }
@@ -150,6 +166,7 @@ export async function finishIntakeVideoAction(sub: string, input: { kind: string
       throw error;
     });
     refreshSteps(sub, res.ticked);
+    if (res.ticked.length) await asUser((tx) => finishOnboarding(tx, sub));
     return res;
   }, "finishIntakeVideo");
 }

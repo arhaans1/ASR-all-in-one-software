@@ -39,7 +39,7 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
         <CardBody>
           <ActionForm action={updateSubAccountAction.bind(null, ctx.agency.id, subAccountId)} className="space-y-4">
             <fieldset disabled={!canEdit} className="grid gap-4 sm:grid-cols-2">
-              <SubAccountFields account={ctx.subAccount} canChangeKind={canChangeKind} idPrefix="settings" />
+              <SubAccountFields account={{ ...ctx.subAccount, onboardingLock: ctx.onboardingLock }} canChangeKind={canChangeKind} idPrefix="settings" />
               <Field label="Business phone" name="business_phone" id="settings-business-phone" type="tel" defaultValue={business.phone ?? ""} maxLength={40} autoComplete="tel" hint="Merge field: {{location.phone}}" />
               <div className="sm:col-span-2">
                 <Label htmlFor="settings-business-address">Business address</Label>

@@ -11,10 +11,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/components/ui/cn";
 import { LibraryPicker } from "@/components/library-picker";
-import { kindColor } from "./canvas";
+import { ContextMenu, kindColor, type CanvasMenuItem } from "./canvas";
 import { DEVICE_ICONS } from "./fields";
 
 export type RailTab = "add" | "layers" | "pages" | "saved" | "media" | "popups" | "theme" | "ai";
@@ -91,6 +92,7 @@ export function LayersPanel({
   onPointerDown,
   onHidden,
   onRename,
+  menuFor,
 }: {
   root: PageNode[];
   selectedId: string | null;
@@ -101,9 +103,26 @@ export function LayersPanel({
   onPointerDown: (node: PageNode, e: React.PointerEvent) => void;
   onHidden: (id: string, hidden: boolean) => void;
   onRename: (id: string, name: string) => void;
+  /** The part's right-click menu (the canvas's own). */
+  menuFor?: (id: string) => CanvasMenuItem[];
 }) {
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  // A press outside the menu, or a click into the canvas (the window loses focus), closes it.
+  useEffect(() => {
+    if (!menu) return;
+    const down = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.("[data-builder-menu]")) setMenu(null);
+    };
+    const blur = () => setMenu(null);
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("blur", blur);
+    };
+  }, [menu]);
   const DeviceIcon = DEVICE_ICONS[device];
   const rows: ReactNode[] = [];
   const visit = (nodes: PageNode[], depth: number) => {
@@ -125,6 +144,15 @@ export function LayersPanel({
             onPointerDown(n, e);
           }}
           onClick={() => onSelect(n.id)}
+          onContextMenu={
+            menuFor
+              ? (e) => {
+                  e.preventDefault();
+                  onSelect(n.id);
+                  setMenu({ x: e.clientX, y: e.clientY, id: n.id });
+                }
+              : undefined
+          }
           onDoubleClick={() => setRenaming(n.id)}
           className={cn(
             "group relative flex h-7 cursor-pointer touch-none items-center gap-1 rounded pr-1 text-xs select-none hover:bg-surface-muted",
@@ -199,12 +227,21 @@ export function LayersPanel({
   return (
     <div className="p-2" data-layers>
       <p className="mb-2 flex items-center gap-1 px-1 text-xs text-muted">
-        <DeviceIcon className="size-3.5" /> The eye hides a part on this device. Double-click to rename.
+        <DeviceIcon className="size-3.5" /> The eye hides a part on this device. Double-click to rename, right-click for more.
       </p>
       <div role="tree" aria-label="Layers" className="space-y-px">
         {rows}
       </div>
       {root.length === 0 ? <p className="px-1 text-sm text-muted">The page is empty. Add a section from Add.</p> : null}
+      {menu && menuFor
+        ? createPortal(
+            // Over the builder (fixed, z-40), in window coordinates.
+            <div className="pointer-events-none fixed inset-0 z-50">
+              <ContextMenu ui={1} x={menu.x} y={menu.y} items={menuFor(menu.id)} onClose={() => setMenu(null)} />
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
