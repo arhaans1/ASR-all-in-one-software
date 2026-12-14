@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { cleanButtonEvents } from "../page-links";
+import { EASINGS, ENTRANCES, LOOPS } from "./animation";
 import { ICONS } from "./icons";
 import { cleanRichText, RICH_TEXT_MAX } from "./rich-text";
 import type { ElementType, LayoutType } from "./types";
@@ -59,7 +60,19 @@ const advanced = {
     .describe("Custom attributes: data-* and aria-* only"),
 };
 
-const common = { style: nodeStyleSchema, ...advanced };
+export const animationSchema = z
+  .object({
+    entrance: z.enum(ENTRANCES),
+    duration: px(0.1, 3).describe("Seconds, default 0.8"),
+    delay: px(0, 5).describe("Seconds before it starts, default 0"),
+    easing: z.enum(EASINGS),
+    scale: px(0.5, 2).describe("For zoom-in: the size it starts at, default 0.6"),
+    loop: z.enum(LOOPS),
+  })
+  .partial()
+  .describe("Entrance animation (once, when scrolled into view) and loop animation (docs/FUNNELS.md \"Animations\")");
+
+const common = { style: nodeStyleSchema, ...advanced, animation: animationSchema };
 
 export const sectionProps = z
   .object({

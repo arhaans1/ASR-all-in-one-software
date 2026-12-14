@@ -572,3 +572,58 @@ test("page builder: an Accordion's items hold any element and open on the canvas
   await expect(items.nth(0)).not.toHaveAttribute("open", "");
   await live.close();
 });
+
+test("page builder: an entrance animation plays when its part scrolls into view, and nothing stays hidden without script", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderAnimation");
+  const pageId = await newPage(page, subAccountId, "Animation page", "animation-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Animation page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "top", type: "heading", props: { text: "At the top", level: 1 } }, { id: "gap", type: "spacer", props: { height: 1000 } }, { id: "gap2", type: "spacer", props: { height: 1000 } }, { id: "low", type: "heading", props: { text: "Further down", level: 2 } }] }] }],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.getByText("Further down").click();
+  await page.getByRole("tab", { name: "advanced" }).click();
+  await page.locator('[id$="-in"][id^="an-"]').selectOption("fade-up");
+  await page.locator('[id$="-dur"][id^="an-"]').fill("0.4");
+  await page.locator('[id$="-loop"][id^="an-"]').selectOption("pulse");
+  await expect(canvas.locator('[data-node-id="low"]')).toHaveClass(/asr-anim/);
+  await eventually(async () => {
+    const low = find((await storedRoot(pageId)).root!, (n) => n.id === "low");
+    const a = low?.props.animation as Record<string, unknown> | undefined;
+    return a?.entrance === "fade-up" && a.duration === 0.4 && a.loop === "pulse" && Object.keys(a).length === 3;
+  }, "the animation saved");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  // With script: held at its first frame until it's on screen, then played.
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/animation-page`);
+  const low = live.locator(".n-low");
+  await expect(low).toHaveClass(/asr-anim/);
+  await expect(live.getByText("At the top")).toBeVisible();
+  await expect(low).not.toHaveClass(/asr-on/);
+  expect(await low.evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
+  await low.scrollIntoViewIfNeeded();
+  await expect(low).toHaveClass(/asr-on/);
+  await expect.poll(() => low.evaluate((el) => el.getAnimations().find((a) => (a as CSSAnimation).animationName === "asr-in-fade-up")?.playState ?? "finished")).toBe("finished");
+  expect(await low.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  await live.close();
+
+  // Without script the animation just plays on load.
+  const plain = await browser.newPage({ javaScriptEnabled: false });
+  await plain.goto(`/p/${subAccountId}/animation-page`);
+  await plain.waitForTimeout(800);
+  expect(await plain.locator(".n-low").evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  await plain.close();
+});

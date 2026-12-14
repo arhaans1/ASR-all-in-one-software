@@ -138,6 +138,18 @@ describe("MCP page tree tools", () => {
     expect(tree[0]!.children[1]!.children.map((c) => c.type)).toEqual(["paragraph", "button"]);
   });
 
+  it("animates a part: an entrance and a loop, changed key by key and removed", async () => {
+    const call = setup(owner);
+    const added = await call("insert_node", { page_id: pageId, element: "headline", props: { animation: { entrance: "fade-up", delay: 0.5 } } });
+    const id = added.nodeId as string;
+    await call("update_node", { page_id: pageId, node_id: id, props: { animation: { loop: "glow", delay: null } } });
+    const read = async () => ((await call("get_page_tree", { page_id: pageId, node_id: id })).root as unknown as { props: { animation?: unknown } }[])[0]!.props.animation;
+    expect(await read()).toEqual({ entrance: "fade-up", loop: "glow" });
+    await expect(call("update_node", { page_id: pageId, node_id: id, props: { animation: { entrance: "explode" } } })).rejects.toThrow(/can't be saved/);
+    await call("update_node", { page_id: pageId, node_id: id, props: { animation: null } });
+    expect(await read()).toBeUndefined();
+  });
+
   it("saves a part as a template and inserts copies of it", async () => {
     const call = setup(owner);
     const section = await call("insert_node", { page_id: pageId, element: "section" });

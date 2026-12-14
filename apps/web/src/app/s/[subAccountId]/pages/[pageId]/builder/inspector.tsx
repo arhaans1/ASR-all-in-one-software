@@ -1,6 +1,7 @@
 "use client";
 
 import { ICONS } from "@asr/core/page-schema";
+import { EASINGS, ENTRANCE_LABELS, ENTRANCES, LOOP_LABELS, LOOPS, type Entrance, type Loop } from "@asr/core/page-tree/animation";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
 import { DEVICES, MAX_ACCORDION_ITEMS, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, resolveProps } from "@asr/core/page-tree/walk";
@@ -521,6 +522,7 @@ function AdvancedFields({ node, onProps, onHidden, onRename, saved }: { node: Pa
           })}
         </div>
       </Group>
+      {block ? null : <AnimationFields node={node} onProps={onProps} />}
       <Group title="Name in Layers">
         <TextInput value={node.name ?? ""} onChange={onRename} placeholder={nodeLabel({ type: node.type })} />
       </Group>
@@ -553,5 +555,49 @@ function AdvancedFields({ node, onProps, onHidden, onRename, saved }: { node: Pa
       )}
       <SaveForLater node={node} saved={saved} />
     </div>
+  );
+}
+
+const EASING_LABELS: Record<(typeof EASINGS)[number], string> = { linear: "Linear", "ease-in": "Ease in", "ease-out": "Ease out", "ease-in-out": "Ease in and out" };
+
+/** Entrance and loop animations (docs/FUNNELS.md "Animations"). */
+function AnimationFields({ node, onProps }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void }) {
+  const a = (node.props.animation && typeof node.props.animation === "object" ? node.props.animation : {}) as Record<string, unknown>;
+  // Props merge key by key (null removes one); with neither an entrance nor a loop left the animation goes.
+  const set = (key: string) => (v: unknown) => {
+    const next = { ...a, [key]: v ?? undefined };
+    onProps({ animation: next.entrance || next.loop ? { [key]: v ?? null } : null }, { key: "animation" });
+  };
+  const id = (k: string) => `an-${node.id}-${k}`;
+  const entrance = typeof a.entrance === "string" ? (a.entrance as Entrance) : undefined;
+  return (
+    <Group title="Animation">
+      <Field label="Entrance" htmlFor={id("in")} hint="Plays once when it scrolls into view.">
+        <SelectInput id={id("in")} value={entrance} onChange={set("entrance")} options={ENTRANCES.map((e) => [e, ENTRANCE_LABELS[e]] as const)} empty="None" />
+      </Field>
+      {entrance ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Duration" htmlFor={id("dur")}>
+              <NumberInput id={id("dur")} value={typeof a.duration === "number" ? a.duration : undefined} onChange={set("duration")} min={0.1} max={3} step={0.1} unit="s" placeholder="0.8" />
+            </Field>
+            <Field label="Delay" htmlFor={id("delay")}>
+              <NumberInput id={id("delay")} value={typeof a.delay === "number" ? a.delay : undefined} onChange={set("delay")} min={0} max={5} step={0.1} unit="s" placeholder="0" />
+            </Field>
+          </div>
+          <Field label="Easing" htmlFor={id("ease")}>
+            <SelectInput id={id("ease")} value={a.easing as (typeof EASINGS)[number] | undefined} onChange={set("easing")} options={EASINGS.map((e) => [e, EASING_LABELS[e]] as const)} empty="Ease out (default)" />
+          </Field>
+          {entrance === "zoom-in" ? (
+            <Field label="Starts at size" htmlFor={id("scale")}>
+              <NumberInput id={id("scale")} value={typeof a.scale === "number" ? a.scale : undefined} onChange={set("scale")} min={0.5} max={2} step={0.1} unit="×" placeholder="0.6" />
+            </Field>
+          ) : null}
+        </>
+      ) : null}
+      <Field label="Loop" htmlFor={id("loop")} hint="Repeats while it's on the page.">
+        <SelectInput id={id("loop")} value={a.loop as Loop | undefined} onChange={set("loop")} options={LOOPS.map((l) => [l, LOOP_LABELS[l]] as const)} empty="None" />
+      </Field>
+    </Group>
   );
 }

@@ -4,6 +4,7 @@ import { videoEmbed } from "@asr/core/course-video";
 import { POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent } from "@asr/core/page-links";
 import { cleanRichText } from "@asr/core/page-tree/rich-text";
 import { MAX_TABS, type PageNode } from "@asr/core/page-tree/types";
+import { ANIMATED_CLASS, nodeAnimation } from "@asr/core/page-tree/animation";
 import { isBlockType, nodeClass } from "@asr/core/page-tree/walk";
 import { ArrowRight, Award, Calendar, Check, Clock, Heart, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap, type LucideIcon } from "lucide-react";
 import { useContext, type CSSProperties, type ReactNode } from "react";
@@ -40,7 +41,7 @@ function useNodeAttrs(node: PageNode, base: string): Record<string, unknown> {
   const anchor = str(p.anchor);
   return {
     ...attrs,
-    className: cn(base, nodeClass(node.id), typeof p.className === "string" && /^[A-Za-z0-9_\- ]*$/.test(p.className) ? p.className : null),
+    className: cn(base, nodeClass(node.id), nodeAnimation(node) && ANIMATED_CLASS, typeof p.className === "string" && /^[A-Za-z0-9_\- ]*$/.test(p.className) ? p.className : null),
     ...(anchor && /^[A-Za-z][A-Za-z0-9_-]*$/.test(anchor) ? { id: anchor } : {}),
     ...(ctx?.editor ? { "data-node-id": node.id, "data-node-type": node.type } : {}),
   };
