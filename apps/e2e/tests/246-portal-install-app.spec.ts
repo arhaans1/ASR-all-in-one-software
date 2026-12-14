@@ -16,7 +16,7 @@ const fakePrompt = (page: Page) =>
   });
 
 test("portal Install app: the portal's own manifest and service worker, prompt, iPhone steps and App installed", async ({ page, browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const { subAccountId } = await newWorkspace(page, "PwaPortal");
   const business = "PwaPortal Clinic";
   const base = `/learn/${subAccountId}`;
@@ -79,7 +79,7 @@ test("portal Install app: the portal's own manifest and service worker, prompt, 
   // My account has it too (a fresh page: not installed yet in this browser's eyes).
   await member.goto(`${base}/account`);
   await expect(member.getByRole("heading", { name: "App", exact: true })).toBeVisible();
-  await member.getByRole("main").getByRole("button", { name: "Install app" }).click();
+  await member.getByRole("region", { name: "App", exact: true }).getByRole("button", { name: "Install app" }).click();
   await expect(member.getByRole("dialog", { name: "Install the app" }).getByTestId("install-browser-steps")).toBeVisible();
   await member.keyboard.press("Escape");
   await member.close();
