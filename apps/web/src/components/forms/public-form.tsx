@@ -15,6 +15,8 @@ import { browserTracking, firePixelEvent, parentReferrer, sendFormEvent, syncPar
 import { cn } from "../ui/cn";
 import { CountryPicker, useVisitorCountry } from "./phone-input";
 import { SignaturePad } from "./signature-pad";
+import { FileField } from "./file-field";
+import { formFileAccept, formFileMaxCount, formFileMaxMb, formFileTypesText } from "@asr/core/form-file";
 
 export type PublicFormData = {
   id: string;
@@ -347,6 +349,8 @@ export function PublicForm({
           defs={form.customDefs}
           country={countryOf(f)}
           onCountry={(c) => set(`${f.id}__country`, c)}
+          formId={form.id}
+          preview={preview}
         />
         </div>
       ))}
@@ -386,6 +390,8 @@ function FieldInput({
   defs,
   country = "IN",
   onCountry,
+  formId = "",
+  preview = false,
 }: {
   field: FormField;
   value: FormValues[string];
@@ -400,6 +406,8 @@ function FieldInput({
   defs: PublicFormData["customDefs"];
   country?: CountryCode;
   onCountry?: (c: CountryCode) => void;
+  formId?: string;
+  preview?: boolean;
 }) {
   const id = `ff-${f.id}`;
   if (f.kind === "phone") return <PhoneField id={id} field={f} value={Array.isArray(value) ? "" : (value ?? "")} error={error} verified={verified} onChange={onChange} onBlur={onBlur} country={country} onCountry={onCountry ?? (() => {})} />;
@@ -441,6 +449,29 @@ function FieldInput({
     options = def?.options ?? [];
   }
 
+  if (kind === "file") {
+    return (
+      <div>
+        {label}
+        <FileField
+          id={id}
+          formId={formId ?? ""}
+          fieldId={f.id}
+          value={value}
+          invalid={!!error}
+          describedBy={error ? `${id}-err` : undefined}
+          required={f.required}
+          maxMb={formFileMaxMb(f)}
+          maxFiles={formFileMaxCount(f)}
+          accept={formFileAccept(f)}
+          typesText={formFileTypesText(f)}
+          preview={!!preview}
+          onChange={onChange}
+        />
+        {err}
+      </div>
+    );
+  }
   if (kind === "signature") {
     return (
       <div>

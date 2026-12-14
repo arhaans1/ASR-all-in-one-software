@@ -6,7 +6,7 @@ import { z } from "zod";
 import { cleanButtonEvents } from "../page-links";
 import { EASINGS, ENTRANCES, LOOPS } from "./animation";
 import { HOVER_EFFECTS } from "./hover";
-import { ICONS } from "./icons";
+import { ELEMENT_ICONS } from "./icon-mask";
 import { cleanRichText, RICH_TEXT_MAX } from "./rich-text";
 import type { ElementType, LayoutType } from "./types";
 
@@ -32,6 +32,7 @@ export const nodeStyleSchema = z
     backgroundImage: httpsUrl,
     backgroundSize: z.enum(["cover", "contain", "auto"]),
     backgroundPosition: z.enum(["center", "top", "bottom", "left", "right"]),
+    backgroundFixed: z.boolean().describe("The background image stays still while the page scrolls (parallax); phones scroll it normally"),
     gradient: z.object({ from: colorValue, to: colorValue, angle: px(0, 360) }),
     overlay: colorValue,
     fontFamily: z.string().trim().max(40).regex(/^[A-Za-z0-9 ]*$/),
@@ -178,7 +179,7 @@ export const buttonProps = z
     variant: z.enum(["primary", "outline", "ghost", "link"]),
     size: z.enum(["sm", "md", "lg", "xl"]),
     fullWidth: z.boolean(),
-    icon: z.enum([...ICONS, "arrow-right", "none"]),
+    icon: z.enum([...new Set([...ELEMENT_ICONS, "arrow-right", "none"])] as [string, ...string[]]),
     hover: z
       .object({ effect: z.enum(HOVER_EFFECTS), duration: px(0.1, 3).describe("Seconds, default 0.3"), color: colorValue.describe("For fade, sweep, ring and glow; default the brand colour") })
       .partial()
@@ -204,6 +205,7 @@ export const pictureProps = z
     aspect: z.enum(["auto", "1/1", "4/3", "3/2", "16/9", "3/4", "9/16"]),
     fit: z.enum(["cover", "contain"]),
     caption: z.string().max(300),
+    zoom: z.boolean().describe("A click opens the image full screen (not when it has a link)"),
   })
   .partial();
 
@@ -212,6 +214,11 @@ export const videoEmbedProps = z
     ...common,
     url: z.string().trim().max(2000).describe("YouTube, Vimeo, Loom or .mp4 link"),
     aspect: z.enum(["16/9", "9/16", "4/3", "1/1"]),
+    autoplay: z.boolean().describe("Starts on its own, muted (browsers only allow that)"),
+    loop: z.boolean().describe("Starts again at the end"),
+    controls: z.boolean().describe("false hides the player's controls"),
+    cover: httpsUrl.describe("An image shown until the visitor clicks play (the player loads only then)"),
+    sticky: z.boolean().describe("Keeps playing in a corner once the visitor scrolls past it"),
   })
   .partial();
 
@@ -219,7 +226,7 @@ export const listProps = z
   .object({
     ...common,
     items: z.array(z.string().max(500)).max(40),
-    marker: z.enum([...ICONS, "dot", "number", "none"]),
+    marker: z.enum([...ELEMENT_ICONS, "dot", "number", "none"]),
     markerColor: colorValue,
   })
   .partial();
@@ -227,7 +234,7 @@ export const listProps = z
 export const iconProps = z
   .object({
     ...common,
-    icon: z.enum(ICONS),
+    icon: z.enum(ELEMENT_ICONS),
     size: px(8, 400),
     href: hrefValue,
   })

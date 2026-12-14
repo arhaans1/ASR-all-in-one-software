@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyPlus, ExternalLink, Rocket, Send, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { CopyPlus, ExternalLink, Rocket, Send, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, PenLine, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
@@ -10,7 +10,7 @@ import { Badge, Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { aiBuildHref } from "@/lib/ai-builder-links";
-import { copyWebsiteToAccountAction, createSiteFolderAction, publishWebsiteAction, createWebsiteAction, deleteSiteFolderAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction, websitesBulkAction } from "./actions";
+import { copyWebsiteToAccountAction, createSiteFolderAction, publishWebsiteAction, createWebsiteAction, deleteSiteFolderAction, duplicateWebsiteAction, moveWebsitesToFolderAction, renameSiteFolderAction, updateWebsiteAction, websitesBulkAction } from "./actions";
 import { DeleteWebsiteDialog, deletedPagesText } from "./[websiteId]/website-forms";
 
 export type BrowserWebsite = {
@@ -90,6 +90,7 @@ export function WebsitesBrowser({
   const [creating, setCreating] = useState(false);
   const [deleteFor, setDeleteFor] = useState<BrowserWebsite | null>(null);
   const [copyFor, setCopyFor] = useState<BrowserWebsite | null>(null);
+  const [renameFor, setRenameFor] = useState<BrowserWebsite | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkDelete, setBulkDelete] = useState(false);
   const [bulkPages, setBulkPages] = useState(false);
@@ -467,6 +468,9 @@ export function WebsitesBrowser({
                             {w.folderId ? <DropdownItem onSelect={() => move([w.id], null)}>Out of the folder</DropdownItem> : null}
                             {folders.length === 0 ? <p className="px-2 py-1 text-xs text-muted">No folders yet.</p> : null}
                             <DropdownSeparator />
+                            <DropdownItem onSelect={() => setRenameFor(w)}>
+                              <PenLine /> Rename
+                            </DropdownItem>
                             <DropdownItem
                               onSelect={() =>
                                 run(
@@ -631,6 +635,33 @@ export function WebsitesBrowser({
             {bulkPages ? "Delete websites and pages" : "Delete websites"}
           </Button>
         </div>
+      </Dialog>
+
+      <Dialog open={!!renameFor} onOpenChange={(o) => !o && setRenameFor(null)} title="Rename website" description="Its pages, menu and domain stay as they are.">
+        {renameFor ? (
+          <form
+            key={renameFor.id}
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = String(new FormData(e.currentTarget).get("name") ?? "").trim();
+              run(() => updateWebsiteAction(subAccountId, renameFor.id, { name }), `Renamed to "${name}".`, () => setRenameFor(null));
+            }}
+          >
+            <div>
+              <Label htmlFor="rename-website-name">Website name</Label>
+              <Input id="rename-website-name" name="name" defaultValue={renameFor.name} maxLength={80} required autoFocus />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setRenameFor(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>
+                Save
+              </Button>
+            </div>
+          </form>
+        ) : null}
       </Dialog>
 
       <DeleteWebsiteDialog subAccountId={subAccountId} site={deleteFor} onOpenChange={(o) => !o && setDeleteFor(null)} onDone={() => setDeleteFor(null)} />

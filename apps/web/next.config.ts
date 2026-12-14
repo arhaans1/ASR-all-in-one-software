@@ -225,6 +225,11 @@ const sentryConfig = withSentryConfig(nextConfig, {
   telemetry: false,
   // No tunnel: the browser sends straight to Sentry (a tunnel would route every event through our functions).
   tunnelRoute: false,
+  // No build-time instrumentation of server packages (postgres, Supabase, AI SDKs). It bundled a second copy of Sentry
+  // (~3.8 MB of source) into the proxy, which every fresh instance compiles and runs before its first request: turning
+  // it off took ~250 ms off a cold start (docs/ARCHITECTURE.md "Cold starts"). Errors and sampled traces still come
+  // in; traces just lose the automatic database and AI call spans.
+  buildTimeInstrumentation: false,
 });
 
 export default async function config(phase: string): Promise<NextConfig> {

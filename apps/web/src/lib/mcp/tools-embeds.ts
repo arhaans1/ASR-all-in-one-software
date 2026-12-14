@@ -6,7 +6,9 @@ import {
   embedForm,
   embedOrderForm,
   FIELD_KINDS,
+  formFileStore,
   formInputNames,
+  formSubmissionFile,
   listPageButtons,
   listPagePopups,
   pagePopupNumbers,
@@ -18,6 +20,7 @@ import {
   setButtonAction,
   setPagePopups,
   UserFacingError,
+  FORM_FILE_TYPES,
   type ButtonAction,
   type FormSpecField,
   type PagePopupInput,
@@ -35,13 +38,16 @@ import { subArg, type McpCtx, type ToolFn } from "./context";
 const fieldArg = z.object({
   kind: z
     .enum(FIELD_KINDS)
-    .describe("Contact fields: full_name, first_name, last_name, email, phone (WhatsApp), company. Questions: text, textarea, select, radio, checkboxes (need options), date, number, consent. hidden: filled from a link parameter (param), e.g. utm_campaign. custom: a contact custom field (custom_field_key)."),
+    .describe("Contact fields: full_name, first_name, last_name, email, phone (WhatsApp), company. Questions: text, textarea, select, radio, checkboxes (need options), date, number, consent, file (the person attaches a PDF, Word, Excel or PowerPoint file or a photo, up to max_mb each, default 10 MB; max_files allows several, file_types limits the kinds; get_form_file opens them). hidden: filled from a link parameter (param), e.g. utm_campaign. custom: a contact custom field (custom_field_key)."),
   label: z.string().max(300).optional(),
   required: z.boolean().optional(),
   placeholder: z.string().max(200).optional(),
   options: z.array(z.string().min(1).max(200)).max(50).optional(),
   param: z.string().max(60).optional().describe("kind hidden: the link parameter"),
   custom_field_key: z.string().max(80).optional().describe("kind custom: the contact custom field's key (list_custom_fields)"),
+  max_mb: z.number().int().min(1).max(25).optional().describe("kind file: the largest file in MB (default 10, at most 25)"),
+  max_files: z.number().int().min(1).max(5).optional().describe("kind file: how many files the person may attach (default 1, at most 5)"),
+  file_types: z.array(z.enum(FORM_FILE_TYPES)).min(1).max(5).optional().describe("kind file: the kinds of file it takes (pdf, word, excel, powerpoint, image); default all of them"),
 });
 
 const submitArg = z
@@ -128,7 +134,7 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       const a = await funnelsAccess(sub_account_id);
       if (embed && !page_id) throw new UserFacingError("Give page_id to put the form on a page.");
       const result = await ctx.as(async (tx) => {
-        const spec: FormSpecField[] = fields.map((f) => ({ kind: f.kind, label: f.label, required: f.required, placeholder: f.placeholder, options: f.options, param: f.param, customFieldKey: f.custom_field_key }));
+        const spec: FormSpecField[] = fields.map((f) => ({ kind: f.kind, label: f.label, required: f.required, placeholder: f.placeholder, options: f.options, param: f.param, customFieldKey: f.custom_field_key, maxMb: f.max_mb, maxFiles: f.max_files, fileTypes: f.file_types }));
         const settings = { ...(submit_label ? { submitLabel: submit_label } : {}), ...(success_message ? { successMessage: success_message } : {}), ...(tags ? { tags } : {}), ...(page_id ? { theme: { matchPage: true } } : {}) };
         const made = await createFormForPage(tx, a.scope, { name, fields: spec, settings, submitAction: submit_action, pageId: page_id ?? null });
         const placed = embed && page_id ? await embedForm(tx, a.scope, { pageId: page_id, formId: made.form.id, mode: embed, popup: toPopup(popup) }) : null;
@@ -225,6 +231,21 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       );
       return { href: r.href, action: actionOut(r.action), buttons: r.buttons.map((b) => ({ section_id: b.sectionId, path: b.path, label: b.label })), editor_url: editor(a.scope.subAccountId, page_id) };
     },
+  );
+
+  tool(
+    "get_form_file",
+    'A file a person attached to a form\'s "File upload" question: its name, size and type and a private link to download it that works for 10 minutes. Give the response\'s id and the file\'s path from list_form_submissions (the answer\'s file.path).',
+    { ...subArg, form_id: z.uuid(), submission_id: z.uuid(), path: z.string().min(1).max(300) },
+    async ({ sub_account_id, form_id, submission_id, path }) => {
+      const a = await funnelsAccess(sub_account_id);
+      // Read as the person first (RLS): only a file their own read of the response lists gets a link (server key).
+      const file = await ctx.as((tx) => formSubmissionFile(tx, a.scope.subAccountId, form_id, submission_id, path));
+      if (!file) throw new UserFacingError("That response has no such file.");
+      const link = await formFileStore().signedUrl(file.path, 600, file.name);
+      return { name: file.name, size: file.size, type: file.type, link };
+    },
+    { readOnly: true },
   );
 
   tool(

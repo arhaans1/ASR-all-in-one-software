@@ -1,6 +1,6 @@
 {
-  "id": "995392d2-b1ce-4e4a-8bce-dc9a45b3dd92",
-  "prevId": "829c3c27-e8ee-4add-ac9b-ac46a0930443",
+  "id": "8e867808-8f99-439c-b138-cfdcb174f3ae",
+  "prevId": "85d77a47-9f3b-466a-a3cd-4a8015d4cbff",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8999,13 +8999,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'availability'"
-        },
-        "visitor_picks_host": {
-          "name": "visitor_picks_host",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "meeting_link": {
           "name": "meeting_link",

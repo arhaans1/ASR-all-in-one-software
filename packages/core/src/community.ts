@@ -435,7 +435,7 @@ export async function setMemberStatus(tx: UserTx, subAccountId: string, memberId
 type Author = { name: string; team: boolean; contact_id?: string };
 export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; edited_at?: string | null; liked: boolean; mine: boolean; author: Author };
 export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null; icon_url?: string | null }; channels: { id: string; name: string; team_only: boolean; emoji?: string | null }[]; posts: FeedPost[] };
-export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; /** Theirs, and editable here (1151). */ can_edit?: boolean; comments: { id: string; body: string; created_at: string; edited_at?: string | null; mine: boolean; author: Author }[] };
+export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; /** Theirs, and editable here (1151). */ can_edit?: boolean; comments: { id: string; body: string; created_at: string; edited_at?: string | null; mine: boolean; like_count?: number; liked?: boolean; author: Author }[] };
 
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;
 const uuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
@@ -513,6 +513,10 @@ export async function addMemberComment(tx: UserTx, sub: string, contactId: strin
 }
 export async function toggleLike(tx: UserTx, sub: string, contactId: string, postId: string) {
   return one<boolean>(tx, sql`app.community_toggle_like(${sub}, ${contactId}, ${postId}::uuid)`);
+}
+/** A member likes a comment or takes the like back: true liked, false unliked, null when they can't see it. */
+export async function toggleCommentLike(tx: UserTx, sub: string, contactId: string, commentId: string) {
+  return uuid(commentId) ? one<boolean>(tx, sql`app.community_toggle_comment_like(${sub}, ${contactId}, ${commentId}::uuid)`) : null;
 }
 export async function deleteOwn(tx: UserTx, sub: string, contactId: string, kind: "post" | "comment", id: string) {
   return one<boolean>(tx, sql`app.community_delete_own(${sub}, ${contactId}, ${kind}, ${id}::uuid)`);

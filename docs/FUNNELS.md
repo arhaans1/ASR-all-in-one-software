@@ -65,7 +65,16 @@ on them (forms, webinar sign-ups and bookings; each visitor once) and sales by t
 refunds), in one query, read as the person (RLS). Search matches the name, a step page's name or address, or the
 domain; filters: status (live / draft) and type; sort: updated, name, visitors, sales. Admins tick funnels in the list or the grid (or every
 funnel shown, with the box in the header or **Select all** above the grid) to move them to a folder or **Delete…** them together (`deleteFunnels`, MCP
-`delete_funnels`): only the funnels go, as the row's Delete; their pages, forms and automations stay.
+`delete_funnels`), as the row's Delete.
+
+**Rename** (row menu and the funnel page's header; `renameFunnel`, MCP `rename_funnel`) changes only the funnel's name,
+unique per client account ignoring case; a linked webinar without its own event title follows.
+
+Deleting a funnel (the row's Delete, the bulk Delete, or **Delete funnel** under Settings; `deleteFunnel` /
+`deleteFunnels`) deletes its step pages too, as GHL does, live ones included: their addresses stop working. The
+confirmation says how many pages go, and **Keep the pages** (MCP `keep_pages`) deletes only the funnel, leaving its
+pages in All pages. A page that is also a step of another funnel is always kept (named in the toast). Forms,
+automations, the pipeline and the webinar stay.
 
 **Folders** (`asset_folders`, `packages/core/src/folders.ts`, migrations 0950–0951) organise the Funnels list
 (`kind` funnel → `funnels.folder_id`), the Websites list (website → `websites.folder_id`) and the pages inside one
@@ -95,7 +104,7 @@ Deleting a website keeps its pages (in no site); its page folders go with it. On
 website shown) can be moved to a folder, published or deleted together (`websitesBulk`, one transaction; MCP `publish_websites`, `delete_websites`). Ticking **Also delete its pages** in the delete dialog (MCP `delete_website` with `delete_pages`) deletes them for good too, as Delete on the Pages tab does: pages that are a funnel step are kept, in no website.
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
-search (name, a page's name or address, or domain), sort (updated, name, pages, views), pages and 30-day views. A row's menu has **Open live site** (the domain's root when it's
+search (name, a page's name or address, or domain), sort (updated, name, pages, views), pages and 30-day views. A row's menu has **Rename** (`updateWebsiteAction` with the name; MCP `update_website`), **Open live site** (the domain's root when it's
 connected, else the live home page's app address, or another live page's; `homeSlug`; greyed out with a hint while
 nothing is live), **Publish** (admins: `publishWebsite`, as on the
 site's header), **Duplicate** (`duplicateWebsite`: "<name> (copy)" with
@@ -275,7 +284,8 @@ email broadcast (`startBroadcast`) are refused, an automation can't be turned on
 still has some. What counts: `[EDIT]`, the exact `[bracket]` strings the funnel templates ship with, and a few
 hand-written ones (`[Insert …]`, `[Your name]`, `[TBD]`…). Other brackets (`[FREE]` in a subject, `[1]`, markdown
 links) are left alone. `unpublishFunnel` reverses that; people already
-registered keep their room link. Deleting a funnel deletes only the funnel record.
+registered keep their room link. Deleting a funnel deletes it and its step pages (unless **Keep the pages**); its
+forms, automations, pipeline and webinar stay.
 
 ## Stats
 
@@ -1248,7 +1258,9 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   `accordion` (library key `accordion`: `variant` `boxed` or `lines`, `exclusive` keeps one item open at a time) and
   `accordion_item` (`title`, `open` when the page loads); native
   elements `heading` (h1–h6, plain text, optional link), `paragraph`
-  (rich text: an allowlist of tags, cleaned when saved and again when drawn), `button` (link, `#popup`,
+  (rich text: an allowlist of tags, cleaned when saved and again when drawn; in the builder bold, italic, underline,
+  strikethrough, word colours (`<span style="color:#hex">`), highlights (`<mark style="background-color:#hex">`, the
+  brand colours first), links and lists; colours an editor reads back as `rgb()` are kept as hex), `button` (link, `#popup`,
   `#popup:<form id>`, variants, sizes, an icon, a second line, a Meta event on click), `picture`, `video_embed`,
   `list`, `icon`, `spacer`; and **blocks**: every v1 section type (`hero`, `features`, `pricing`, `form`, `booking`,
   `checkout`…) with exactly its v1 props (plus `tone` and `events`).
@@ -1324,6 +1336,28 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   entrance animations, which move with `transform`, keep it. Slant is a transform kept in `--asr-tf`, which every
   animation's keyframes add after their own move (`keepSkew` in `animation.ts`), so a loop never straightens the part;
   animated parts reset it (`.asr-anim{--asr-tf:initial}`) so they don't take a slanted parent's.
+- **Video options:** the video element's `autoplay` (always muted, which browsers require), `loop`, `controls`
+  (false hides them), `cover` (an https image shown until the visitor clicks play; the player isn't loaded until then,
+  so the page opens faster, and the click starts it with sound) and `sticky` (once the visitor has seen it and scrolled
+  past, it keeps playing in a corner, 360 px wide at most, with a close button). YouTube, Vimeo, Bunny and Loom take
+  them as player address options (`videoPlayerSrc` in `page-tree/video.ts`; a provider ignores what it doesn't
+  support, e.g. Bunny's controls), video files as `<video>` attributes (the cover is their poster). Google Drive files
+  keep their own player. In the builder: the video's Content tab. A video inside a part with a loop animation or a
+  slant can't pin to the corner (the transform holds it in place).
+- **Icons:** the icon element, bullet list markers and buttons' icons choose from about 230 icons (Lucide, ISC licence;
+  `page-tree/icon-set.ts`), searchable by name in the builder's icon picker. The first 16 (`ICONS`, also used by the
+  ready-made sections) stay components; the rest are drawn as CSS masks (`icon-mask.ts`): an empty `<svg class="asr-svg
+  asr-i-<name>">` filled with the text colour through the icon's shape, whose mask `treeCss` writes for the icons the
+  page uses, on the server for live pages. So a page carries only its own icons and the visitor's script none.
+- **Fixed (parallax) background and image size:** with a background image, Style → Background and border also has
+  "Image size" (`style.backgroundSize`: fill, show all, actual size), "Image position" (`style.backgroundPosition`) and
+  "Fixed while scrolling (parallax)" (`style.backgroundFixed`): the image stays still while the content scrolls over it.
+  Touch screens scroll it normally (`background-attachment:var(--asr-bga,fixed)`, and `--asr-bga:scroll` under
+  `@media (hover:none)`), because iPhones draw fixed backgrounds hugely zoomed.
+- **Click to enlarge:** an image's `zoom` (Content tab → "Click to enlarge (full screen)") opens it full screen over a
+  dark backdrop on the live page; a click, the × or Escape closes it, and focus goes back to the image. An image with a
+  link follows the link instead. The full-size original loads only on click. In a portal on `<body>`, so it stays full
+  screen inside a rotated, slanted or animated part.
 
 ### The builder (editor)
 

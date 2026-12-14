@@ -62,8 +62,13 @@ chat on the left, a live preview of every step or page on the right, version his
   say exactly what will go live and ask first.
 - **Restoring** (`restoreBuildCheckpoint`): every page the build touched gets its draft from that version (version 0: as
   before the build), through the page's own version history (a "restore" version is kept first, so a restore can be
-  undone). Live pages change when published. Records created after that version are listed, never deleted silently: the
-  person decides, and forms or calendars with submissions or bookings are named.
+  undone). Live pages change when published. Records created after that version (funnels, websites, pages, forms,
+  calendars, products) are listed, never deleted silently (`buildLaterRecords` in
+  `packages/core/src/ai-builder/later-records.ts`): after a restore the builder shows them in "Made after vN" with what
+  each is used for (form submissions, calendar bookings, product sales, live pages), and the person ticks the ones to
+  delete. Records in use start unticked, and `removeBuildLaterRecords` keeps them unless the person confirmed deleting
+  them by name. Each delete runs as the person through the record's own delete (RLS and the usual rules apply, so a
+  product with sales or a page they may not delete stays, with the reason), and published pages leave the edge cache.
 - **Usage**: each request counts against the plan's AI limit (`assertWithinMeter`) and records its tokens with
   `recordAiUsage` (feature `ai_build`). The provider bills whoever owns the key.
 
@@ -78,7 +83,9 @@ chat on the left, a live preview of every step or page on the right, version his
   such as a brief go into the message: text files, or Word documents (.docx, up to 5 MB), whose text the server reads in
   memory (`docxBriefText`, after the Funnels check) and nothing is kept; at most 20,000 characters), the AI picker (the account's own keys; "Default AI" is the newest key,
   else the agency's), Stop, and per message that changed something "Undo this change" (restores the version before it)
-  and "Compare with previous" (the previewed custom page before and after, side by side). A message that runs out of
+  and "Compare with previous" (the previewed page before and after, side by side: a custom page's HTML in the sandbox, a builder
+  page rendered by the app as visitors would see it from the version the build kept, `/preview/<account>/<page>/version?s=<build>&v=<n>`,
+  read as the person). A message that runs out of
   time continues by itself. After an error from the AI provider (or Stop) the build keeps the error, also after a
   reload, with "Try again" (or "Continue"), which goes on from the saved message without sending it again; a message the
   server refused before saving it (no AI key, the plan's limit) goes back into the composer.
@@ -86,7 +93,9 @@ chat on the left, a live preview of every step or page on the right, version his
   message, and the model changes only that element. On a builder (drag-and-drop) page the preview is the app's own page
   (not sandboxed), so the builder picks the block itself: the nearest element with a node's class (`n-<id>`, `nodeClass`
   in `@asr/core/page-tree`), and its `node_id` goes with the message (the prompt says to change that node with
-  `update_node`). Pages made of sections (v1) can't be selected.
+  `update_node`). The chip names where the block sits, as the Layers panel does ("Opt-in › Section › Headline",
+  rows and columns left out; `pageNodePath` in `packages/core/src/ai-builder/node-path.ts`, read as the person). Pages
+  made of sections (v1) can't be selected.
 - **Preview** (right): the draft of each funnel step in order (else each page of its website, home first, and the build's other pages), through a signed preview
   address (`lib/ai-builder/state.ts` `previewSrc`, 6 hours), in the same sandbox as the published page. It switches to
   and reloads the page a tool just changed, keeping the scroll position. The new version loads hidden over the one on
@@ -128,11 +137,14 @@ the editor loads its version (asking first if something was typed since), with t
 
 ## MCP
 
-`list_ai_build_sessions`, `get_ai_build_session`, `restore_ai_checkpoint` (docs/MCP-TOOLS.md "Build with AI"). The build
+`list_ai_build_sessions`, `get_ai_build_session`, `restore_ai_checkpoint`, `list_ai_build_later_records`,
+`delete_ai_build_records` (docs/MCP-TOOLS.md "Build with AI"). The build
 tools themselves are the ordinary MCP tools, so any AI can do the same build from outside.
 
 ## Tests
 
+- `packages/core/test/ai-build-later-records.test.ts`: the records made after a version, what they're used for, and
+  deleting them (in-use ones only after confirming).
 - `packages/core/test/ai-builder.test.ts`, `ai-build-turn.test.ts`: sessions, versions, restore and the agent loop with a
   stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in.
 - `apps/e2e/tests/228-build-with-ai.spec.ts`: the whole screen with the account's own OpenAI key, answered by a scripted
@@ -150,7 +162,8 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   live only after the person confirms, and the live funnel (the opt-in form leads to the thank-you step, which greets
   the visitor by name).
 - `apps/e2e/tests/238-build-with-ai-select-block.spec.ts`: Select in Build with AI on a builder page: the headline
-  clicked in the preview goes with the message as its node id, and the AI changes only that block (`update_node`).
+  clicked in the preview goes with the message as its node id, and the AI changes only that block (`update_node`); a
+  Word brief goes in as its text; Compare with previous shows the headline before and after.
 - `apps/e2e/tests/237-html-page-ai-chat.spec.ts`: the HTML page editor's "Ask AI": an element picked with Find in code
   and changed by the AI (`edit_page_html`), unsaved code saved first, the change loaded with the panel open, and Undo.
 - `apps/e2e/tests/236-page-builder-ai-chat.spec.ts`: "Ask AI" on a headline in the drag-and-drop builder, a message in

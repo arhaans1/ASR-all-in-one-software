@@ -32,7 +32,7 @@ export async function LevelUnlock({ sub, courseId, at, level, points, color }: {
             Reach level {at} in the community to open this course for free. You&apos;re level {level}: {toGo.toLocaleString("en-IN")} {toGo === 1 ? "point" : "points"} to go.
           </p>
           <p className="mt-2 text-sm text-black/50">
-            Posts, comments, likes on your posts and finished lessons earn points. <Link href={`${base}/leaderboard`} className="font-medium underline" style={{ color }}>See the leaderboard</Link>
+            Posts, comments, likes on your posts and comments, and finished lessons earn points. <Link href={`${base}/leaderboard`} className="font-medium underline" style={{ color }}>See the leaderboard</Link>
           </p>
         </>
       )}

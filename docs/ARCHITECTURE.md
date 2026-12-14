@@ -34,14 +34,27 @@ grows to hundreds of client accounts (synthetic data, local).
 loads, not in the database. Two things keep that small: `@asr/core` is `"sideEffects": false`, so a page loads only
 the core modules it uses, not all ~265 behind the `@asr/core` barrel (keep core modules free of top-level side effects:
 no registering into shared state on import); and `@sentry/nextjs` is in `serverExternalPackages`, so Node loads it once
-instead of a bundled copy in each server layer. `apps/e2e/perf/cold-start.ts` times the first and second request on a
+instead of a bundled copy in each server layer. Sentry's build-time instrumentation (`buildTimeInstrumentation`) is
+off for the same reason: it bundled another copy of Sentry into the proxy, which runs before every page (~250 ms of a
+cold start); the cost is no automatic database or AI call spans in sampled traces. `apps/e2e/perf/cold-start.ts` times the first and second request on a
 fresh `next start` (Vercel skips Next's preloading of every route, so measure with it off, as that file says).
+
+`@asr/db` is `"sideEffects": false` too, and `createDatabase` passes no schema to `drizzle()`: a page (and the proxy)
+loads only the tables it queries, not all ~34 schema files. Queries use the query builder and `sql`; don't add Drizzle's
+relational `db.query.*` API, which would need the whole schema again.
 
 **Verifying the session without waiting.** The proxy and the pages check the access token with `getClaimsFast`
 (`lib/supabase/jwks.ts`), which is `auth.getClaims()` with Supabase's public signing keys kept per instance: an old copy
 is used while a new one is fetched in the background, and a fresh instance starts from the copy built in at build time
 (`SUPABASE_JWKS_BUILT`, next.config.ts). Plain `getClaims()` waits ~350 ms for the keys on each new instance and every
 10 minutes after. Use `getClaimsFast` for new code that reads the session.
+
+**Heavy modules stay out of the shell.** Everything `lib/session.ts` and the shell's server actions (the help chat's
+`app/support/chat-actions.ts`) import is loaded on every page's first request. Turbopack drops unused modules but not
+unused parts of a used one, so importing one small function from a big module loads all of it. Keep those imports to
+small modules (`isSupportStaff` lives in `support-staff.ts`, not `kb.ts` with its ~740 KB of help articles), and load
+big ones (help chat, doc conversion, exceljs) with `await import("@asr/core/<module>")` inside the action that needs
+them. Splitting these off cut ~1.1 MB of server code from every page's cold start.
 
 ## Who's who
 

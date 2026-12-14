@@ -11,7 +11,7 @@ import { PersonAvatar } from "../../../../_ui/level";
 import { ModDeleteComment, ModPostMenu } from "../../../../_ui/moderation";
 import { authorRole, canRemove, RoleBadge } from "../../../../_ui/role-badge";
 import { OwnCommentBlock, OwnPost } from "../../../../_ui/own-edit";
-import { deleteOwnAction, editOwnCommentAction, editOwnPostAction, likeAction, memberCommentAction } from "../../../../actions";
+import { commentLikeAction, deleteOwnAction, editOwnCommentAction, editOwnPostAction, likeAction, memberCommentAction } from "../../../../actions";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
@@ -32,6 +32,14 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
   const back = general ? portalHome(base) : `${base}/groups/${communityId}`;
   const badge = (author: { team: boolean; contact_id?: string }) => <RoleBadge role={authorRole(author, roles.roles)} color={color} teamLabel={portalWords(home.branding).TeamBadge} />;
   const me = (home.student.first_name ?? home.student.email ?? "You").trim() || "You";
+  const commentLike = (c: (typeof post.comments)[number]) => (
+    <form action={commentLikeAction.bind(null, subAccountId, c.id)}>
+      <button aria-label={c.liked ? "Unlike comment" : "Like comment"} className={`inline-flex items-center gap-1 hover:text-black ${c.liked ? "text-rose-600 hover:text-rose-700" : ""}`}>
+        <Heart className={`size-3.5 ${c.liked ? "fill-current" : ""}`} />
+        {c.like_count ? c.like_count : "Like"}
+      </button>
+    </form>
+  );
   return (
     <PortalShell sub={subAccountId} tab={general ? "community" : "groups"} home={home}>
       <div className="mx-auto max-w-2xl space-y-4 px-4 py-6 sm:px-5">
@@ -84,6 +92,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
                         footer={
                           <>
                             <span>{TIME.format(new Date(c.created_at))}{c.edited_at ? " · Edited" : ""}</span>
+                            {commentLike(c)}
                             <form action={deleteOwnAction.bind(null, subAccountId, communityId, "comment", c.id, post.id)}><ConfirmSubmit message="Delete your comment?" className="text-red-600 hover:underline">Delete</ConfirmSubmit></form>
                           </>
                         }
@@ -96,6 +105,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
                         </div>
                         <p className="mt-1 flex items-center gap-3 px-1 text-xs text-black/45">
                           <span>{TIME.format(new Date(c.created_at))}{c.edited_at ? " · Edited" : ""}</span>
+                          {commentLike(c)}
                           {canRemove(roles.me, c.author, roles.roles) ? <ModDeleteComment sub={subAccountId} commentId={c.id} /> : null}
                         </p>
                       </>

@@ -22,7 +22,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     deletePage: async (_tx: unknown, _s: string, id: string) => (calls.push(`delete:${id}`), void delete pages[id]),
     savePageTrackingCode: async (_tx: unknown, _s: string, id: string, c: { headCode: string; bodyCode: string }) => void calls.push(`code:${id}:${c.headCode}|${c.bodyCode}`),
     getFunnel: async () => ({ name: "Spring class", steps: [{ pageId: "p1", name: "Opt-in", slug: "home" }, { pageId: null, name: "Checkout", slug: null }], forms: [{ id: "f1", name: "Popup" }], workflows: [] }),
-    deleteFunnel: async (_tx: unknown, _s: string, id: string) => void calls.push(`deleteFunnel:${id}`),
+    deleteFunnel: async (_tx: unknown, _s: string, id: string, o: { keepPages?: boolean } = {}) => (
+      calls.push(`deleteFunnel:${id}${o.keepPages ? ":keep" : ""}`), o.keepPages ? { pagesDeleted: 0, keptPages: [] } : { pagesDeleted: 1, keptPages: [] }
+    ),
     deleteFunnelWithParts: async (_tx: unknown, _s: string, id: string, o: { parts?: boolean }) => (
       calls.push(`deleteFunnelWithParts:${id}:${o.parts}`), { deleted: true, id, removed: { automations: 1, forms: 1, pages: 1, productArchived: true } }
     ),
@@ -88,15 +90,20 @@ describe("MCP page and funnel management tools", () => {
     expect(calls).toEqual(["duplicate", "code:p1:<script>a</script>|<noscript/>", "delete:p1"]);
   });
 
-  it("deletes a funnel for admins only and lists what it leaves behind", async () => {
+  it("deletes a funnel and its pages for admins only and lists what it leaves behind", async () => {
     await expect(setup("user")("delete_funnel", { funnel_id: "f1" })).rejects.toThrow(/Only admins/);
-    const out = (await setup()("delete_funnel", { funnel_id: "f1" })) as { kept: { pages: unknown[]; forms: unknown[] } };
+    const out = (await setup()("delete_funnel", { funnel_id: "f1" })) as { pages_deleted: number; kept: { pages: unknown[]; forms: unknown[] } };
     expect(calls).toEqual(["deleteFunnel:f1"]);
-    expect(out.kept.pages).toEqual([{ id: "p1", name: "Opt-in", slug: "home" }]);
+    expect(out.pages_deleted).toBe(1);
+    expect(out.kept.pages).toEqual([]);
     expect(out.kept.forms).toEqual([{ id: "f1", name: "Popup" }]);
+    // keep_pages: only the funnel goes, and its pages are listed as kept.
+    const kept = (await setup()("delete_funnel", { funnel_id: "f1", keep_pages: true })) as { pages_deleted: number; kept: { pages: unknown[] } };
+    expect(kept).toMatchObject({ pages_deleted: 0, kept: { pages: [{ id: "p1", name: "Opt-in", slug: "home" }] } });
+    expect(calls).toEqual(["deleteFunnel:f1", "deleteFunnel:f1:keep"]);
     // delete_parts: its automations, forms and pages go too, and its own product (Paid VSL) is archived.
     expect(await setup()("delete_funnel", { funnel_id: "f1", delete_parts: true })).toMatchObject({ removed: { automations: 1, forms: 1, pages: 1, productArchived: true } });
-    expect(calls).toEqual(["deleteFunnel:f1", "deleteFunnelWithParts:f1:true"]);
+    expect(calls).toEqual(["deleteFunnel:f1", "deleteFunnel:f1:keep", "deleteFunnelWithParts:f1:true"]);
   });
 
   it("runs a split test end to end: start with a copy, read results, change it, end it promoting B", async () => {

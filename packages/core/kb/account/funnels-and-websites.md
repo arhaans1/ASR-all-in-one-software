@@ -161,7 +161,7 @@ The **Funnels** list shows each funnel with its first page, steps, domain, statu
 **Folders** keep funnels tidy (for example one per client offer or launch):
 
 - Click **+** next to **Folders** (or **Add folder**) and type a name.
-- Drag a funnel row onto a folder, or use **Move to folder** (**Out of the folder** takes it out). Tick several funnels, in the list or on the grid's cards (or every funnel shown, with the box at the top of the list or **Select all** above the grid), to move them together or **Delete…** them (asks first; only the funnels go, their pages, forms and automations stay); a new folder made while funnels are ticked takes them in.
+- Drag a funnel row onto a folder, or use **Move to folder** (**Out of the folder** takes it out). Tick several funnels, in the list or on the grid's cards (or every funnel shown, with the box at the top of the list or **Select all** above the grid), to move them together or **Delete…** them (asks first; their pages go too unless you tick **Keep the pages**; forms and automations stay); a new folder made while funnels are ticked takes them in.
 - **All funnels**, **Live**, **Drafts** and **Not in a folder** are always there.
 - A folder's menu renames or deletes it. Deleting a folder keeps its funnels (they go to **Not in a folder**).
 
@@ -222,11 +222,13 @@ Placeholder text never leaves the app: a message or broadcast that still has it 
 
 On the **Funnels** list, a live funnel with a problem shows **Live, needs attention** (amber) instead of **Live**, with the first problem underneath and all of them when you point at it: a page that isn't published, placeholder text on a live page (for example after **Publish anyway**), a checkout whose product is archived, or (for admins) a checkout whose payment gateway isn't connected, so it can't take payments. Fix it and the badge goes back to **Live**.
 
-### Duplicate or delete a funnel
+### Rename, duplicate or delete a funnel
+
+**Rename** is in the funnel's menu (⋯) on the Funnels list and at the top of the funnel's page. Each funnel in a client account needs its own name. Its pages, forms and automations keep their names; a webinar funnel's webinar takes the new name unless you set an event title.
 
 **Duplicate** makes a draft copy "<name> (copy)" with its own pages, forms (paused), automations (drafts), pipeline and webinar, all re-linked to each other. Contacts, submissions and stats stay with the original.
 
-**Delete funnel** deletes only the funnel itself. Its pages, forms, automations, pipeline and webinar stay, so nothing a contact relies on breaks. Delete those separately if you want.
+**Delete funnel** deletes the funnel and its pages, live ones included, so their addresses stop working. The confirmation says how many pages go. Tick **Keep the pages** to delete only the funnel; its pages then stay under **All pages**. A page that is also a step of another funnel is always kept. The funnel's forms, automations, pipeline and webinar stay, so delete those separately if you want. Deleting several funnels from the Funnels list works the same way.
 
 ## Websites
 
@@ -236,7 +238,7 @@ A website is a set of pages that share one **menu** (header), **footer** and **l
 
 Each website shows its status (**Draft**, **Live** or **Unpublished changes**), domain, number of pages and views in the last 30 days. Search by name, a page's name or address, or domain, and **Sort** by recently updated, name, most pages or most views. Folders work as on the Funnels list: **+** next to **Folders** to add one, drag a website row onto a folder (or tick websites, or every website shown with the box at the top, to **Move to folder**, **Publish** or **Delete…** them together; Delete keeps their pages unless you tick **Also delete their pages**), and **All websites**, **Live websites**, **Drafts** and **Not in a folder** are always there. Deleting a folder keeps its websites.
 
-**New website** asks for a name. A website's menu (⋯) has **Open live site** (the home page, or another live page if the home page isn't live yet; greyed out with a hint until something is live), **Publish** (the menu, footer and look go live on every page, with any pages that have unpublished changes) and **Duplicate**, which makes a draft copy with a copy of every page, its page folders, menu, footer and look; the copy has no domain and nothing in it is live until you publish. **Copy to another client account…** (if you're an admin of another client account of the same agency) makes the same draft there, with copies of the forms its pages show. Booking calendars and products belong to this account, so they're cleared on the copied pages; menu links to pages outside the website are left out; and page tracking code comes along only if you may add custom code there. The message after copying lists what to set again. Your existing pages that weren't in a funnel were already put into a draft "<Business> website" for you, so start there if you have one.
+**New website** asks for a name. A website's menu (⋯) has **Rename**, **Open live site** (the home page, or another live page if the home page isn't live yet; greyed out with a hint until something is live), **Publish** (the menu, footer and look go live on every page, with any pages that have unpublished changes) and **Duplicate**, which makes a draft copy with a copy of every page, its page folders, menu, footer and look; the copy has no domain and nothing in it is live until you publish. **Copy to another client account…** (if you're an admin of another client account of the same agency) makes the same draft there, with copies of the forms its pages show. Booking calendars and products belong to this account, so they're cleared on the copied pages; menu links to pages outside the website are left out; and page tracking code comes along only if you may add custom code there. The message after copying lists what to set again. Your existing pages that weren't in a funnel were already put into a draft "<Business> website" for you, so start there if you have one.
 
 ### A website's tabs
 

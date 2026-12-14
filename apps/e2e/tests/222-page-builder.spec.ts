@@ -760,3 +760,228 @@ test("page builder: a text shadow, a rotation and a slant show on the canvas and
   await expect(live.locator(".n-h1 .asr-h")).not.toHaveCSS("text-shadow", "none");
   await live.close();
 });
+
+test("page builder: video options: a cover until play, autoplay and loop on the player, and a sticky player when scrolled past", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderVideo");
+  const pageId = await newPage(page, subAccountId, "Video page", "video-page", []);
+  const col = (id: string, children: unknown[]) => ({ id: `r-${id}`, type: "row", props: {}, children: [{ id: `c-${id}`, type: "column", props: {}, children }] });
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Video page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [
+          col("a", [{ id: "v1", type: "video_embed", props: { url: "https://youtu.be/dQw4w9WgXcQ" } }]),
+          col("b", [{ id: "v2", type: "video_embed", props: { url: "https://youtu.be/dQw4w9WgXcQ", sticky: true } }]),
+          col("c", [{ id: "gap", type: "spacer", props: { height: 1000 } }, { id: "gap2", type: "spacer", props: { height: 1000 } }]),
+        ],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.locator(".n-v1").click();
+  await page.getByLabel("Autoplay (muted)").check();
+  await page.getByLabel("Loop").check();
+  await eventually(async () => {
+    const p = find((await storedRoot(pageId)).root!, (n) => n.id === "v1")?.props as { autoplay?: boolean; loop?: boolean } | undefined;
+    return p?.autoplay === true && p.loop === true;
+  }, "autoplay and loop saved");
+  await expect(canvas.locator(".n-v1 iframe")).toHaveAttribute("src", /autoplay=1.*mute=1|mute=1.*autoplay=1/);
+  // A cover instead: autoplay off, then an image.
+  await page.getByLabel("Autoplay (muted)").uncheck();
+  await page.locator('[id$="-cover"]').fill("https://cdn.example.com/cover.jpg");
+  await expect(canvas.locator(".n-v1 .asr-vid-cover img")).toHaveAttribute("src", "https://cdn.example.com/cover.jpg");
+  await expect(canvas.locator(".n-v1 iframe")).toHaveCount(0);
+  await eventually(async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "v1")?.props as { cover?: string }).cover === "https://cdn.example.com/cover.jpg", "the cover saved");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/video-page`);
+  await expect(live.locator(".n-v1 iframe")).toHaveCount(0);
+  await live.getByRole("button", { name: "Play the video" }).click();
+  await expect(live.locator(".n-v1 iframe")).toHaveAttribute("src", /autoplay=1/);
+  await expect(live.locator(".n-v1 iframe")).toHaveAttribute("src", /loop=1/);
+  // Scrolled past the sticky one: it keeps playing in a corner, until closed.
+  await expect(live.locator(".n-v2 .asr-vid-pin")).toHaveCount(0);
+  await live.locator(".n-v2").scrollIntoViewIfNeeded();
+  await live.mouse.wheel(0, 1500);
+  await expect(live.locator(".n-v2 .asr-vid-pin")).toBeVisible();
+  await live.getByRole("button", { name: "Close the small player" }).click();
+  await expect(live.locator(".n-v2 .asr-vid-pin")).toHaveCount(0);
+  await live.close();
+});
+
+test("page builder: an icon from the larger set, picked by search, shows on the canvas and the live page", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderIcons");
+  const pageId = await newPage(page, subAccountId, "Icon page", "icon-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Icon page", description: "" },
+    root: [{ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "i1", type: "icon", props: { icon: "star" } }, { id: "l1", type: "list", props: { items: ["Fast delivery"] } }] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.locator(".n-i1").click();
+  await page.locator('[id$="-icon"]').click();
+  await page.getByLabel("Search icons").fill("gift");
+  await page.getByRole("option", { name: "gift", exact: true }).click();
+  await eventually(async () => find((await storedRoot(pageId)).root!, (n) => n.id === "i1")?.props.icon === "gift", "the icon saved");
+  await expect(canvas.locator(".n-i1 .asr-i-gift")).toBeVisible();
+  await expect(canvas.locator(".n-i1 .asr-i-gift")).toHaveCSS("mask-image", /data:image\/svg\+xml/);
+  // A list marker from the set too.
+  await canvas.getByText("Fast delivery").click();
+  await page.locator('[id$="-marker"]').click();
+  await page.getByLabel("Search icons").fill("truck");
+  await page.getByRole("option", { name: "truck", exact: true }).click();
+  await eventually(async () => find((await storedRoot(pageId)).root!, (n) => n.id === "l1")?.props.marker === "truck", "the marker saved");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/icon-page`);
+  await expect(live.locator(".n-i1 .asr-i-gift")).toBeVisible();
+  await expect(live.locator(".n-i1 .asr-i-gift")).toHaveCSS("mask-image", /data:image\/svg\+xml/);
+  await expect(live.locator(".n-l1 .asr-i-truck")).toHaveCSS("mask-image", /data:image\/svg\+xml/);
+  await live.close();
+});
+
+test("page builder: a fixed (parallax) background and an image that opens full screen on click", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderZoom");
+  const pageId = await newPage(page, subAccountId, "Zoom page", "zoom-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Zoom page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: { style: { backgroundImage: "https://cdn.example.com/bg.jpg", minHeight: 400 } },
+        children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "pic", type: "picture", props: { src: "https://cdn.example.com/a.jpg", alt: "A team photo", aspect: "16/9" } }] }] }],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.locator(".n-pic").click();
+  await page.getByLabel("Click to enlarge (full screen)").check();
+  await eventually(async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "pic")?.props as { zoom?: boolean }).zoom === true, "zoom saved");
+  // No enlarging while editing: a click selects.
+  await expect(canvas.locator(".n-pic .asr-zoom")).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Selected part" }).getByRole("button", { name: "Section" }).click();
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.getByLabel("Fixed while scrolling (parallax)").check();
+  await expect.poll(() => canvas.locator('[data-node-id="s1"]').evaluate((el) => getComputedStyle(el).backgroundAttachment)).toBe("fixed");
+  await eventually(async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "s1")?.props.style as { backgroundFixed?: boolean }).backgroundFixed === true, "fixed saved");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/zoom-page`);
+  await expect.poll(() => live.locator(".n-s1").evaluate((el) => getComputedStyle(el).backgroundAttachment)).toBe("fixed");
+  await live.getByRole("button", { name: "Enlarge: A team photo" }).click();
+  const box = live.getByRole("dialog", { name: "A team photo" });
+  await expect(box.locator("img")).toHaveAttribute("src", "https://cdn.example.com/a.jpg");
+  await live.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await live.getByRole("button", { name: "Enlarge: A team photo" }).click();
+  await live.getByRole("button", { name: "Close" }).click();
+  await expect(box).toHaveCount(0);
+  await live.close();
+  // A phone (touch) scrolls the background normally.
+  const phone = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  const p2 = await phone.newPage();
+  await p2.goto(`/p/${subAccountId}/zoom-page`);
+  expect(await p2.locator(".n-s1").evaluate((el) => getComputedStyle(el).backgroundAttachment)).toBe("scroll");
+  await phone.close();
+});
+
+test("page builder: a paragraph's words get a colour and a highlight that show on the live page", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderWordColour");
+  const pageId = await newPage(page, subAccountId, "Colour page", "colour-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Colour page", description: "" },
+    root: [{ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "p1", type: "paragraph", props: { html: "<p>Get results fast</p>" } }] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.locator(".n-p1").click();
+  const box = page.getByLabel("Paragraph text");
+  await expect(box).toContainText("Get results fast");
+  // "fast" in red.
+  await box.press("End");
+  for (let i = 0; i < 4; i++) await box.press("Shift+ArrowLeft");
+  await page.getByRole("button", { name: "Text colour", exact: true }).click();
+  await page.getByRole("button", { name: "Colour #ef4444" }).click();
+  // "Get" highlighted.
+  await box.press("Home");
+  for (let i = 0; i < 3; i++) await box.press("Shift+ArrowRight");
+  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await page.getByRole("button", { name: "Highlight #fef08a" }).click();
+  await expect(canvas.locator(".n-p1 span")).toHaveCSS("color", "rgb(239, 68, 68)");
+  await eventually(async () => {
+    const html = String(find((await storedRoot(pageId)).root!, (n) => n.id === "p1")?.props.html ?? "");
+    return html.includes('<span style="color:#ef4444">fast</span>') && html.includes('<mark style="background-color:#fef08a">Get</mark>');
+  }, "the colour and highlight saved");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/colour-page`);
+  await expect(live.locator(".n-p1 span")).toHaveText("fast");
+  await expect(live.locator(".n-p1 span")).toHaveCSS("color", "rgb(239, 68, 68)");
+  await expect(live.locator(".n-p1 mark")).toHaveCSS("background-color", "rgb(254, 240, 138)");
+  await live.close();
+});
+
+test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderPhone");
+  const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);
+  const col = (id: string, children: unknown[]) => ({ id: `r-${id}`, type: "row", props: {}, children: [{ id: `c-${id}`, type: "column", props: {}, children }] });
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Phone page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: { backgroundVideo: "https://cdn.example.com/bg.mp4" },
+        children: [
+          col("a", [
+            { id: "h1", type: "heading", props: { text: "A long headline that fills the whole width of a phone screen", level: 1, style: { rotate: -6, skewX: -12, textShadow: "glow" }, animation: { entrance: "fade-up", loop: "rock" } } },
+            { id: "b1", type: "button", props: { label: "Join now", href: "#", fullWidth: true, hover: { effect: "grow" }, style: { rotate: 8 } } },
+            { id: "i1", type: "icon", props: { icon: "gift", size: 120, animation: { entrance: "zoom-in" } } },
+          ]),
+          col("b", [{ id: "v1", type: "video_embed", props: { url: "https://youtu.be/dQw4w9WgXcQ", sticky: true, cover: "https://cdn.example.com/c.jpg" } }]),
+        ],
+      },
+    ],
+    sections: [],
+    customCss: ".n-h1{letter-spacing:.02em}",
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await phone.goto(`/p/${subAccountId}/phone-page`);
+  await expect(phone.getByText("Join now")).toBeVisible();
+  await phone.mouse.wheel(0, 600);
+  await phone.waitForTimeout(1500);
+  const wide = await phone.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, x: (window.scrollTo(400, window.scrollY), window.scrollX) }));
+  expect(wide.x, `scrollWidth ${wide.doc}/${wide.body}`).toBe(0);
+  await phone.close();
+});

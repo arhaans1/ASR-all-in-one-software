@@ -9,14 +9,15 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | GHL element | Ours | Status |
 | --- | --- | --- |
 | Headline, sub-headline, paragraph, bullet list | heading, paragraph, list (native) | Same |
+| Text editor: colour and highlight single words | paragraph's rich text: Text colour and Highlight (brand colours first) | Built (paragraphs; headlines are one colour) |
 | Button (with sub-text) | button (native, `sublabel`) | Same; actions and hover effects below |
-| Image | picture (native) | Same |
+| Image (link, or open full screen on click) | picture (native; `href`, or `zoom`) | Built (click to enlarge) |
 | Video (YouTube, Vimeo, MP4) | video_embed (native) | Same |
-| Video options: autoplay (muted), loop, hide controls, cover image, sticky player while scrolling | `url` and `aspect` only | Gap (next PR) |
+| Video options: autoplay (muted), loop, hide controls, cover image, sticky player while scrolling | `autoplay`, `loop`, `controls`, `cover`, `sticky` on video_embed | Built |
 | Image slider (arrows, dots, autoplay, link per slide) | Slider block | Same as a block |
 | Divider, spacer | Divider block, spacer (native) | Same |
 | Social icons | Social block | Same |
-| Icon (Font Awesome's library, searchable) | icon (native), 16 icons | Gap: a larger searchable icon set |
+| Icon (Font Awesome's library, searchable) | icon (native), list markers and button icons: about 230 Lucide icons, searchable | Built (smaller set, the common ones) |
 | Countdown (date, evergreen, minute timer) | Countdown block | Same |
 | Progress bar | Progress block | Same |
 | Navigation menu (dropdowns, wrap) | Header block, and the website's menu (W3) | Same |
@@ -38,6 +39,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Page custom CSS (page settings) | `customCss` (Theme panel → Custom CSS; loads no files) | Built |
 | Text shadow, rotate | `style.textShadow` (soft, strong, glow), `style.rotate` (degrees, per device) | Built |
 | Skew | `style.skewX`, `style.skewY` (degrees, per device; animations keep it) | Built |
+| Background image: fixed (parallax), size, position | `style.backgroundFixed`, `backgroundSize`, `backgroundPosition` (phones scroll it) | Built |
 | Entrance animations on any element, section, row or column (fade, slide, bounce, flip, rotate, zoom, light speed; duration, delay, easing, scale) | `animation.entrance` | Built (this audit's first PR) |
 | Loop animations (glow, rocking, bounce) | `animation.loop` | Built (this audit's first PR) |
 | Button hover animations (grow, shrink, pulse, float, buzz, sweep, outline, shadow, glow…; duration, colour) | `hover` on buttons | Built |

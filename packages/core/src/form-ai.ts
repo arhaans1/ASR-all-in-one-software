@@ -36,7 +36,7 @@ export function formAiPrompt(brand: BrandContext, ctx: FormAiContext, descriptio
 Every answer is saved on the contact. Field kinds:
 - Contact details: full_name, first_name, last_name, email, phone, company (saved on the contact; use these, not text questions, for them).
 - "custom": fills one of the account's contact custom fields below (give its "customFieldKey"); use it when a question matches one.
-- Questions: text, textarea, select, radio, checkboxes (these three need "options"), date, number, rating ("scale": "stars" for 1 to 5, "nps" for 0 to 10), consent (a tick box, e.g. "I agree to be contacted on WhatsApp"), signature.
+- Questions: text, textarea, select, radio, checkboxes (these three need "options"), date, number, rating ("scale": "stars" for 1 to 5, "nps" for 0 to 10), consent (a tick box, e.g. "I agree to be contacted on WhatsApp"), signature, file (the person attaches one PDF, Word, Excel or PowerPoint file or a photo, up to 10 MB).
 - Layout: heading (a title line between groups, "label" is the text), page_break (starts the next step of a multi-step form).
 - "hidden" with "param": captures a link parameter, e.g. {"kind":"hidden","label":"Coupon","param":"coupon"}.
 Each field: {"id"?, "kind", "label", "required"?, "placeholder"?, "options"?, "scale"?, "customFieldKey"?, "showIf"? {"fieldId","equals"} (only on a field below the one it depends on), "jumps"? [{"equals","to"}] (select / radio / rating in a multi-step form: an answer goes to a later page_break id, or "submit")}. Give "id"s (short, like "budget") to fields that showIf, jumps, scoring or disqualify rules refer to.

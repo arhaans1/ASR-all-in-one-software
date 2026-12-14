@@ -2,6 +2,8 @@
 
 import {
   AI_PROVIDERS,
+  buildLaterRecords,
+  removeBuildLaterRecords,
   createBuildSession,
   deleteBuildSession,
   docxBriefText,
@@ -11,17 +13,21 @@ import {
   listBuildCheckpoints,
   mustBuildSession,
   pageChatHistory,
+  pageNodePath,
   pagePreviewToken,
   planRestore,
   restoreBuildCheckpoint,
   updateBuildSession,
   UserFacingError,
   type AiProvider,
+  type LaterRecord,
+  type LaterRecordKind,
   type PageChatLine,
   type RestorePlan,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { requestOrigin, runDataAction, type DataResult } from "@/lib/actions";
+import { purgeAccountPages } from "@/lib/public-cache";
 import { asUser, requireModule } from "@/lib/session";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -145,17 +151,67 @@ export async function restoreBuildVersionAction(subAccountId: string, sessionId:
   });
 }
 
-/** A page's HTML in two versions of the build (Compare; 0: before the build). Custom HTML pages only. */
-export async function compareBuildVersionAction(subAccountId: string, sessionId: string, from: number, to: number, pageId: string): Promise<DataResult<{ before: string | null; after: string | null }>> {
+/** Where a block picked with Select sits on a builder page ("Section › Headline"), for the selection chip. */
+export async function selectedNodePathAction(subAccountId: string, pageId: string, nodeId: string): Promise<DataResult<string[] | null>> {
   return runDataAction(async () => {
     await scopeOf(subAccountId);
-    if (!UUID.test(pageId) || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 1) throw new UserFacingError("Pick a version and a page.");
+    if (!UUID.test(pageId) || !/^[A-Za-z0-9_-]{1,64}$/.test(nodeId)) return null;
+    return asUser((tx) => pageNodePath(tx, subAccountId, pageId, nodeId));
+  });
+}
+
+/** The records the build made after a version that still exist, with what uses them (docs/AI-BUILDER.md "Restoring"). */
+export async function buildLaterRecordsAction(subAccountId: string, sessionId: string, version: number): Promise<DataResult<LaterRecord[]>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (!UUID.test(sessionId) || !Number.isInteger(version) || version < 0) throw new UserFacingError("Pick a version.");
+    return asUser((tx) => buildLaterRecords(tx, subAccountId, sessionId, version));
+  });
+}
+
+/**
+ * Deletes the records the person ticked among those made after a version (each kind with the app's own delete, as the
+ * person: RLS). Records in use go only with `confirmInUse`, after the person confirmed them by name.
+ */
+export async function removeBuildRecordsAction(
+  subAccountId: string,
+  sessionId: string,
+  version: number,
+  picked: { kind: LaterRecordKind; id: string }[],
+  confirmInUse: boolean,
+): Promise<DataResult<{ removed: LaterRecord[]; kept: (LaterRecord & { reason: string })[] }>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (!UUID.test(sessionId) || !Number.isInteger(version) || version < 0 || !Array.isArray(picked) || picked.length > 50) throw new UserFacingError("Pick what to delete.");
+    const list = picked.filter((p) => UUID.test(p.id) && ["funnel", "website", "page", "form", "calendar", "product"].includes(p.kind));
+    const result = await asUser((tx) => removeBuildLaterRecords(tx, subAccountId, sessionId, version, list, { confirmInUse: confirmInUse === true }));
+    // A deleted live page leaves the edge cache too.
+    if (result.removed.some((r) => r.kind === "page" || r.kind === "website" || r.kind === "funnel")) purgeAccountPages(subAccountId);
+    if (result.removed.length) for (const path of ["build", "forms", "calendars", "pages", "funnels", "websites", "payments"]) revalidatePath(`/s/${subAccountId}/${path}`);
+    return result;
+  });
+}
+
+/** A page's HTML in two versions of the build (Compare; 0: before the build). Custom HTML pages only. */
+export async function compareBuildVersionAction(
+  subAccountId: string,
+  sessionId: string,
+  from: number,
+  to: number,
+  pageId: string,
+): Promise<DataResult<{ kind: "html" | "page"; before: string | null; after: string | null }>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (!UUID.test(pageId) || !UUID.test(sessionId) || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 1) throw new UserFacingError("Pick a version and a page.");
     const checkpoints = await asUser((tx) => listBuildCheckpoints(tx, subAccountId, sessionId));
-    const html = (v: number) => {
-      const content = planRestore(checkpoints, v).contents.get(pageId);
-      return content && typeof content.html === "string" ? content.html : null;
-    };
-    return { before: html(from), after: html(to) };
+    const at = (v: number) => planRestore(checkpoints, v).contents.get(pageId) ?? null;
+    const [before, after] = [at(from), at(to)];
+    // Custom HTML pages: their HTML, shown in a sandbox. Builder pages: the version preview's address, rendered by the
+    // app as the published page would be (app/preview/[subAccountId]/[pageId]/version).
+    if (typeof (after ?? before)?.html === "string")
+      return { kind: "html" as const, before: typeof before?.html === "string" ? before.html : null, after: typeof after?.html === "string" ? after.html : null };
+    const src = (v: number, c: Record<string, unknown> | null) => (c ? `/preview/${subAccountId}/${pageId}/version?s=${sessionId}&v=${v}` : null);
+    return { kind: "page" as const, before: src(from, before), after: src(to, after) };
   });
 }
 

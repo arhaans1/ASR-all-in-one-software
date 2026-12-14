@@ -12,6 +12,18 @@ export const RICH_TEXT_MAX = 50_000;
 const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
 const SAFE_HREF = /^(?:https?:\/\/|mailto:|tel:|#|\/(?!\/))[^\s"'<>`\\]*$/i;
 
+const RGB = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(1|0|0?\.\d+)\s*)?\)$/;
+const hex2 = (n: number) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, "0");
+
+/** A colour as #rrggbb(aa), from hex or from rgb() / rgba() (how editors read colours back from the page), else null. */
+function cleanColor(value: string): string | null {
+  if (HEX.test(value)) return value;
+  const m = RGB.exec(value);
+  if (!m) return null;
+  const alpha = m[4] === undefined ? "" : hex2(Number(m[4]) * 255);
+  return `#${hex2(+m[1]!)}${hex2(+m[2]!)}${hex2(+m[3]!)}${alpha === "ff" ? "" : alpha}`;
+}
+
 function cleanStyle(raw: string): string {
   const out: string[] = [];
   for (const decl of raw.split(";")) {
@@ -19,7 +31,10 @@ function cleanStyle(raw: string): string {
     if (i < 0) continue;
     const prop = decl.slice(0, i).trim().toLowerCase();
     const value = decl.slice(i + 1).trim().toLowerCase();
-    if ((prop === "color" || prop === "background-color") && HEX.test(value)) out.push(`${prop}:${value}`);
+    if (prop === "color" || prop === "background-color") {
+      const c = cleanColor(value);
+      if (c) out.push(`${prop}:${c}`);
+    }
     else if (prop === "text-align" && /^(left|center|right|justify)$/.test(value)) out.push(`${prop}:${value}`);
     else if (prop === "font-weight" && /^[1-9]00$/.test(value)) out.push(`${prop}:${value}`);
     else if (prop === "font-size" && /^\d{1,3}px$/.test(value) && Number.parseInt(value) >= 8 && Number.parseInt(value) <= 120) out.push(`${prop}:${value}`);

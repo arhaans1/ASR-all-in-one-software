@@ -25,7 +25,7 @@ import {
   type FunnelKind,
 } from "./funnel-settings";
 import type { PageContent } from "./page-schema";
-import { createPage, deletePage, publishPage, unpublishPage, withIds } from "./pages";
+import { createPage, publishPage, unpublishPage, withIds } from "./pages";
 import type { ProviderKey } from "./payment-provider-base";
 import { alignFunnelProductGateways, createProduct, defaultOneTimeGateway, listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
 import { createPipeline } from "./pipelines";
@@ -34,6 +34,7 @@ import { slugify } from "./tenancy";
 import { appOrigin } from "./trigger-links";
 import { firstNextStep } from "./funnel-next-step";
 import { webinarJoinPath } from "./webinars";
+import { deletePages } from "./websites";
 import { createWebinar } from "./webinars";
 import { REMINDER_KINDS } from "./webinar-interactions";
 
@@ -749,25 +750,82 @@ export async function unpublishFunnel(tx: UserTx, subAccountId: string, funnelId
   }
 }
 
-/** Deletes the funnel record. Its pages, forms, automations, pipeline and webinar stay (delete those separately). */
-export async function deleteFunnel(tx: UserTx, subAccountId: string, funnelId: string) {
+/**
+ * Renames a funnel (admins). The name must be unique in the client account (ignoring case). A linked webinar without
+ * its own event title is named after the funnel, so it follows. Pages, forms and automations keep their names.
+ */
+export async function renameFunnel(tx: UserTx, subAccountId: string, funnelId: string, name: string): Promise<{ name: string }> {
+  const next = z.string().trim().min(1, "Name the funnel.").max(80, "Use at most 80 characters.").parse(name);
+  const [f] = await tx.select({ name: funnels.name, settings: funnels.settings, assets: funnels.assets }).from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  if (!f) throw new UserFacingError("No funnel with that id.");
+  if (f.name === next) return { name: next };
+  const clash = await tx
+    .select({ id: funnels.id })
+    .from(funnels)
+    .where(and(eq(funnels.subAccountId, subAccountId), sql`lower(${funnels.name}) = lower(${next})`, sql`${funnels.id} <> ${funnelId}`));
+  if (clash.length) throw new UserFacingError(`Another funnel is already called "${next}".`);
   try {
+    const rows = await tx.update(funnels).set({ name: next }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
+    if (!rows.length) throw new UserFacingError(ADMIN_ONLY);
+    const settings = f.settings as Partial<FunnelSettings> | null;
+    if (f.assets?.webinarId && !settings?.eventTitle) await tx.update(webinars).set({ title: next.slice(0, 200) }).where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, f.assets.webinarId)));
+  } catch (error) {
+    rethrow(error);
+  }
+  return { name: next };
+}
+
+/** What deleting funnels did to their step pages: how many went, and the titles of those kept (a step of another funnel too). */
+export type FunnelPagesDeleted = { pagesDeleted: number; keptPages: string[] };
+
+/**
+ * Deletes the funnels' step pages, as Delete on All pages (GHL: deleting a funnel removes its steps). Runs after the
+ * funnels themselves went, so a page that is also a step of another funnel is kept (deletePages skips funnel steps).
+ */
+async function deleteStepPages(tx: UserTx, subAccountId: string, pageIds: string[]): Promise<FunnelPagesDeleted> {
+  const ids = [...new Set(pageIds)];
+  const out: FunnelPagesDeleted = { pagesDeleted: 0, keptPages: [] };
+  for (let i = 0; i < ids.length; i += 200) {
+    const part = await deletePages(tx, subAccountId, ids.slice(i, i + 200));
+    out.pagesDeleted += part.deleted;
+    out.keptPages.push(...part.skipped);
+  }
+  return out;
+}
+
+async function stepPageIds(tx: UserTx, subAccountId: string, funnelIds: string[]): Promise<string[]> {
+  const rows = await tx
+    .select({ pageId: funnelSteps.pageId })
+    .from(funnelSteps)
+    .where(and(eq(funnelSteps.subAccountId, subAccountId), inArray(funnelSteps.funnelId, funnelIds)));
+  return rows.flatMap((r) => (r.pageId ? [r.pageId] : []));
+}
+
+/**
+ * Deletes a funnel and its step pages (live ones too: visitors get "Page not found"). With `keepPages`, only the funnel
+ * goes and its pages stay in All pages. Forms, automations, the pipeline and the webinar always stay.
+ */
+export async function deleteFunnel(tx: UserTx, subAccountId: string, funnelId: string, opts: { keepPages?: boolean } = {}): Promise<FunnelPagesDeleted> {
+  try {
+    const pageIds = opts.keepPages ? [] : await stepPageIds(tx, subAccountId, [funnelId]);
     const rows = await tx.delete(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
     if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+    return await deleteStepPages(tx, subAccountId, pageIds);
   } catch (error) {
     rethrow(error);
   }
 }
 
-/** Deletes the ticked funnels (the Funnels list's bulk Delete): only the funnels, as `deleteFunnel`. Returns how many went. */
-export async function deleteFunnels(tx: UserTx, subAccountId: string, funnelIds: string[]): Promise<number> {
+/** Deletes the ticked funnels (the Funnels list's bulk Delete), with their step pages unless `keepPages`, as `deleteFunnel`. */
+export async function deleteFunnels(tx: UserTx, subAccountId: string, funnelIds: string[], opts: { keepPages?: boolean } = {}): Promise<FunnelPagesDeleted & { funnels: number }> {
   const ids = [...new Set(funnelIds)];
-  if (!ids.length) return 0;
+  if (!ids.length) return { funnels: 0, pagesDeleted: 0, keptPages: [] };
   if (ids.length > 500) throw new UserFacingError("Delete at most 500 funnels at a time.");
   try {
+    const pageIds = opts.keepPages ? [] : await stepPageIds(tx, subAccountId, ids);
     const rows = await tx.delete(funnels).where(and(eq(funnels.subAccountId, subAccountId), inArray(funnels.id, ids))).returning({ id: funnels.id });
     if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
-    return rows.length;
+    return { funnels: rows.length, ...(await deleteStepPages(tx, subAccountId, pageIds)) };
   } catch (error) {
     rethrow(error);
   }
@@ -783,11 +841,11 @@ export async function deleteFunnelWithParts(tx: UserTx, subAccountId: string, fu
   if (f.status === "published") throw new UserFacingError("Unpublish the funnel first.");
   const deleted = { automations: 0, forms: 0, pages: 0, productArchived: false };
   try {
-    await deleteFunnel(tx, subAccountId, funnelId);
+    const gone = await deleteFunnel(tx, subAccountId, funnelId, { keepPages: !opts.parts });
     if (opts.parts) {
+      deleted.pages = gone.pagesDeleted;
       for (const id of f.assets.workflowIds ?? []) (await deleteWorkflow(tx, subAccountId, id), deleted.automations++);
       for (const id of f.assets.formIds ?? []) (await deleteForm(tx, subAccountId, id), deleted.forms++);
-      for (const s of f.steps) if (s.pageId) (await deletePage(tx, subAccountId, s.pageId), deleted.pages++);
       if (f.assets.productId) {
         const rows = await tx.update(products).set({ status: "archived" }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, f.assets.productId))).returning({ id: products.id });
         deleted.productArchived = rows.length > 0;

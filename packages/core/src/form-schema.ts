@@ -5,6 +5,7 @@ import { isValidMetaEventName } from "./meta-event-names";
 import type { CustomFieldType } from "./field-types";
 import { MAX_FORM_CSS, visibleFields, type FormValues } from "./form-steps";
 import { isCountryCode } from "./phone";
+import { FORM_FILE_TYPES } from "./form-file";
 
 export { formSteps, JUMP_KINDS, JUMP_TO_END, LAYOUT_KINDS, MAX_FORM_CSS, missingInStep, safeFormCss, visibleFields } from "./form-steps";
 export type { FormStep, FormValues } from "./form-steps";
@@ -12,7 +13,7 @@ export type { FormStep, FormValues } from "./form-steps";
 /** Browser-safe form definitions: field kinds, settings and show/hide logic. */
 
 export const CONTACT_FIELD_KINDS = ["full_name", "first_name", "last_name", "email", "phone", "company"] as const;
-export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "rating", "consent", "signature"] as const;
+export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "rating", "consent", "signature", "file"] as const;
 export const FIELD_KINDS = [...CONTACT_FIELD_KINDS, "custom", ...QUESTION_KINDS, "hidden", "heading", "page_break"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
@@ -34,6 +35,7 @@ export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
   rating: "Rating (stars or 0–10)",
   consent: "Consent checkbox",
   signature: "Signature (drawn)",
+  file: "File upload",
   hidden: "Hidden (from link)",
   heading: "Text / heading",
   page_break: "New step (multi-step form)",
@@ -92,6 +94,12 @@ export const formFieldSchema = z.object({
    * step (the id of its "New step" break) or straight to the end ("submit"), skipping the steps between.
    */
   jumps: z.array(z.object({ equals: z.string().max(200), to: z.string().min(1).max(40) })).max(50).optional(),
+  /** "File upload" questions: the largest file in MB (default 10, at most 25). */
+  maxMb: z.number().int().min(1).max(25).optional(),
+  /** "File upload" questions: how many files (default 1, at most 5). */
+  maxFiles: z.number().int().min(1).max(5).optional(),
+  /** "File upload" questions: the kinds of file it takes (none: all of them). */
+  fileTypes: z.array(z.enum(FORM_FILE_TYPES)).max(5).optional(),
 });
 export type FormField = z.infer<typeof formFieldSchema>;
 

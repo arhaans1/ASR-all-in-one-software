@@ -289,6 +289,16 @@ test("Websites list: search by page address, sort, and tick websites to publish 
   await expect(openLive).toContainText("Add a page first.");
   await page.keyboard.press("Escape");
 
+  // Rename from the row menu (and back).
+  for (const [from, to] of [["Alpha", "Alpha Studio"], ["Alpha Studio", "Alpha"]] as const) {
+    await page.getByRole("button", { name: `${from} options` }).click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await page.getByRole("dialog").getByLabel("Website name").fill(to);
+    await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText(`Renamed to "${to}".`)).toBeVisible();
+    await expect(table.locator(`tr[data-website-row="${to}"]`)).toBeVisible();
+  }
+
   // Search finds a website by one of its pages' addresses; Sort by name puts Alpha first.
   await db`insert into pages (agency_id, sub_account_id, title, slug, content, website_id)
     select w.agency_id, w.sub_account_id, 'Retreat dates', 'retreat-dates', '{"sections": []}'::jsonb, w.id from websites w where w.sub_account_id = ${subAccountId} and w.name = 'Beta'`;

@@ -28,9 +28,19 @@ import { toast } from "sonner";
 import { Badge, Button, cn, Select } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { MediaPicker } from "@/components/media-picker";
+import type { LaterRecord } from "@asr/core";
 import type { BuildState, BuildView, PublicMessageContent } from "@/lib/ai-builder/state";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
-import { briefTextAction, compareBuildVersionAction, restoreBuildVersionAction, setBuildProviderAction, shareBuildPreviewAction } from "@/app/s/[subAccountId]/build/actions";
+import {
+  briefTextAction,
+  buildLaterRecordsAction,
+  compareBuildVersionAction,
+  removeBuildRecordsAction,
+  restoreBuildVersionAction,
+  selectedNodePathAction,
+  setBuildProviderAction,
+  shareBuildPreviewAction,
+} from "@/app/s/[subAccountId]/build/actions";
 
 type Message = BuildState["messages"][number];
 type ToolStatus = { running?: boolean; ok?: boolean; summary?: string; meta?: Record<string, unknown> | null };
@@ -101,6 +111,9 @@ function canResume(messages: Message[]) {
   return ((last.content as { toolCalls?: unknown[] }).toolCalls ?? []).length > 0;
 }
 
+const KIND_LABEL: Record<LaterRecord["kind"], string> = { funnel: "Funnel", website: "Website", page: "Page", form: "Form", calendar: "Calendar", product: "Product" };
+const recordKey = (r: { kind: string; id: string }) => `${r.kind}:${r.id}`;
+
 const DEVICE_WIDTH: Record<Device, string> = { desktop: "100%", tablet: "768px", mobile: "390px" };
 
 const STARTERS = [
@@ -112,19 +125,7 @@ const STARTERS = [
 const FOLLOW_UPS = ["Add a countdown timer to the top", "Make the design feel more premium", "Add a testimonials section", "Write it in Hindi too", "Publish it"];
 
 /** Build with AI (docs/AI-BUILDER.md): the chat on the left, the live preview of the draft on the right. */
-export function Builder({
-  subAccountId,
-  initial,
-  keys,
-  agencyAi,
-  firstPrompt,
-}: {
-  subAccountId: string;
-  initial: BuildState;
-  keys: AiKey[];
-  agencyAi: boolean;
-  firstPrompt?: string;
-}) {
+export function Builder({ subAccountId, initial, keys, agencyAi, firstPrompt }: { subAccountId: string; initial: BuildState; keys: AiKey[]; agencyAi: boolean; firstPrompt?: string }) {
   const sessionId = initial.session.id;
   const [state, setState] = useState(initial);
   const [messages, setMessages] = useState<Message[]>(initial.messages);
@@ -144,7 +145,10 @@ export function Builder({
   const [reload, setReload] = useState(0);
   const [mobilePane, setMobilePane] = useState<"chat" | "preview">("chat");
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [compare, setCompare] = useState<{ before: string | null; after: string | null; title: string } | null>(null);
+  // After a restore: the records made later, for the person to keep or delete (docs/AI-BUILDER.md "Restoring").
+  const [later, setLater] = useState<{ version: number; label: string; records: LaterRecord[]; picked: Set<string> } | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [compare, setCompare] = useState<{ kind: "html" | "page"; before: string | null; after: string | null; title: string } | null>(null);
   const [provider, setProvider] = useState(initial.session.provider ?? "");
   const abortRef = useRef<AbortController | null>(null);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -216,9 +220,17 @@ export function Builder({
       e.stopPropagation();
       const hit = treeNodeAt(e.target instanceof doc!.defaultView!.Element ? e.target : null);
       if (!hit) return void toast.error("This page is made of sections: Select works on builder pages and custom HTML pages.");
-      setSelection({ pageId, pageTitle, label: elementLabel(hit.el), html: hit.el.outerHTML.slice(0, 6000), nodeId: hit.id });
+      const picked = { pageId, pageTitle, label: elementLabel(hit.el), html: hit.el.outerHTML.slice(0, 6000), nodeId: hit.id };
+      setSelection(picked);
       setSelecting(false);
       setMobilePane("chat");
+      // The chip then names where the block sits, as the Layers panel does: "Opt-in › Section › Headline".
+      void selectedNodePathAction(subAccountId, pageId, hit.id).then((res) => {
+        if (!res.ok || !res.data?.length) return;
+        const text = /"(.*)"$/.exec(picked.label)?.[1];
+        const label = [pageTitle, ...res.data].join(" › ") + (text ? ` "${text.length > 30 ? `${text.slice(0, 29)}…` : text}"` : "");
+        setSelection((s) => (s && s.pageId === pageId && s.nodeId === hit.id ? { ...s, label } : s));
+      });
     };
     const stop = (e: Event) => e.preventDefault();
     const detach = () => {
@@ -250,7 +262,7 @@ export function Builder({
       frame.removeEventListener("load", attach);
       detach();
     };
-  }, [selecting, view, reload]);
+  }, [selecting, view, reload, subAccountId]);
 
   /** Shows a page in the preview, reloading it (keeping where the person had scrolled). */
   const showPage = useCallback((pageId: string, views: BuildView[]) => {
@@ -267,7 +279,16 @@ export function Builder({
       const sent = { text: input.text ?? "", images, docs, selection };
       if (!input.continue) {
         const turn = (messages.at(-1)?.turn ?? 0) + 1;
-        setMessages((m) => [...m, { id: `local-${Date.now()}`, turn, role: "user", content: { text: input.text ?? "", images: images.map((url) => ({ url })), selection: selection ? { pageId: selection.pageId, label: selection.label } : null }, createdAt: new Date().toISOString() }]);
+        setMessages((m) => [
+          ...m,
+          {
+            id: `local-${Date.now()}`,
+            turn,
+            role: "user",
+            content: { text: input.text ?? "", images: images.map((url) => ({ url })), selection: selection ? { pageId: selection.pageId, label: selection.label } : null },
+            createdAt: new Date().toISOString(),
+          },
+        ]);
         setText("");
         setImages([]);
         setDocs([]);
@@ -282,7 +303,12 @@ export function Builder({
       abortRef.current = controller;
       let stop: string | null = null;
       try {
-        const res = await fetch(`/api/ai-build/${subAccountId}/${sessionId}/turn`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: controller.signal });
+        const res = await fetch(`/api/ai-build/${subAccountId}/${sessionId}/turn`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
         if (!res.ok || !res.body) {
           const err = (await res.json().catch(() => null)) as { error?: string } | null;
           throw new Error(err?.error ?? "The build couldn't start. Try again.");
@@ -343,7 +369,7 @@ export function Builder({
         setBusy(false);
         abortRef.current = null;
         const next = await refresh();
-        if (next) setMessages(next.messages), setTools(toolStatuses(next.messages));
+        if (next) (setMessages(next.messages), setTools(toolStatuses(next.messages)));
         if (failed && next) {
           // Saved: "Try again" goes on from there. Not saved (refused before it started): the message goes back into the
           // composer, so nothing typed is lost.
@@ -382,10 +408,39 @@ export function Builder({
     if (!window.confirm(`Put every page of this build back to ${label}? The current drafts are kept in each page's history, so this can be undone.`)) return;
     const res = await restoreBuildVersionAction(subAccountId, sessionId, version);
     if (!res.ok) return void toast.error(res.error);
-    const kept = [...res.data.laterAssets.filter((a) => a.kind !== "page"), ...res.data.newerPages.map((p) => ({ kind: "page", name: p.title }))];
-    toast.success(`Restored ${label}.${kept.length ? ` Kept what was made later: ${kept.map((a) => `${a.kind} "${a.name}"`).join(", ")}. Delete them in the app if you don't need them.` : ""}`, { duration: 12_000 });
+    toast.success(`Restored ${label}.`);
     await refresh();
     setReload((n) => n + 1);
+    // What the build made after that version stays unless the person deletes it; records in use start unticked.
+    const made = await buildLaterRecordsAction(subAccountId, sessionId, version);
+    if (!made.ok || !made.data.length) return;
+    setHistoryOpen(false);
+    setLater({ version, label, records: made.data, picked: new Set(made.data.filter((r) => !r.uses).map(recordKey)) });
+  };
+
+  const removeLater = async () => {
+    if (!later) return;
+    const chosen = later.records.filter((r) => later.picked.has(recordKey(r)));
+    if (!chosen.length) return;
+    const inUse = chosen.filter((r) => r.uses);
+    const ask = inUse.length
+      ? `Delete ${chosen.length === 1 ? "this" : `these ${chosen.length}`} for good? In use: ${inUse.map((r) => `${KIND_LABEL[r.kind]} "${r.name}" (${r.uses})`).join(", ")}. This can't be undone.`
+      : `Delete ${chosen.length === 1 ? "this" : `these ${chosen.length}`} for good? This can't be undone.`;
+    if (!window.confirm(ask)) return;
+    setRemoving(true);
+    const res = await removeBuildRecordsAction(
+      subAccountId,
+      sessionId,
+      later.version,
+      chosen.map((r) => ({ kind: r.kind, id: r.id })),
+      inUse.length > 0,
+    ).finally(() => setRemoving(false));
+    if (!res.ok) return void toast.error(res.error);
+    const { removed, kept } = res.data;
+    if (removed.length) toast.success(`Deleted ${removed.map((r) => `${KIND_LABEL[r.kind]} "${r.name}"`).join(", ")}.`);
+    if (kept.length) toast.error(`Not deleted: ${kept.map((r) => `${KIND_LABEL[r.kind]} "${r.name}": ${r.reason}`).join(" ")}`, { duration: 12_000 });
+    setLater(null);
+    await refresh();
   };
 
   const share = async () => {
@@ -397,7 +452,7 @@ export function Builder({
   };
 
   const openCompare = async (from: number, to: number) => {
-    if (!view?.pageId || view.kind !== "html") return void toast.error("Compare works on custom HTML pages: pick one in the preview.");
+    if (!view?.pageId || (view.kind !== "html" && view.kind !== "sections")) return void toast.error("Compare works on pages: pick one in the preview.");
     const res = await compareBuildVersionAction(subAccountId, sessionId, from, to, view.pageId);
     if (!res.ok) return void toast.error(res.error);
     if (!res.data.after) return void toast.error(`"${view.label}" didn't change in that version.`);
@@ -470,7 +525,10 @@ export function Builder({
             {!messages.length && !busy ? (
               <div className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">
                 <p className="font-medium text-ink">What should we build?</p>
-                <p className="mt-1">Describe the funnel, website or page. The AI makes the pages, forms, calendars and products as drafts here, and you watch the preview on the right. Nothing goes live until you publish.</p>
+                <p className="mt-1">
+                  Describe the funnel, website or page. The AI makes the pages, forms, calendars and products as drafts here, and you watch the preview on the right. Nothing goes live until you
+                  publish.
+                </p>
               </div>
             ) : null}
             {messages.map((m, i) => (
@@ -508,7 +566,11 @@ export function Builder({
           <div className="border-t border-line p-3">
             {noAi ? (
               <p className="mb-2 rounded-lg bg-warning/10 px-3 py-2 text-xs">
-                Add your AI key first in <Link className="underline" href={`/s/${subAccountId}/settings/ai`}>Settings → AI</Link>. AI usage is billed to whoever owns the key.
+                Add your AI key first in{" "}
+                <Link className="underline" href={`/s/${subAccountId}/settings/ai`}>
+                  Settings → AI
+                </Link>
+                . AI usage is billed to whoever owns the key.
               </p>
             ) : null}
             {!busy ? (
@@ -622,7 +684,14 @@ export function Builder({
               {(["desktop", "tablet", "mobile"] as Device[]).map((d) => {
                 const Icon = d === "desktop" ? Laptop : d === "tablet" ? Tablet : Smartphone;
                 return (
-                  <button key={d} type="button" onClick={() => setDevice(d)} className={cn("rounded-md p-1.5", device === d ? "bg-surface-muted text-ink" : "text-muted hover:text-ink")} aria-label={d} aria-pressed={device === d}>
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setDevice(d)}
+                    className={cn("rounded-md p-1.5", device === d ? "bg-surface-muted text-ink" : "text-muted hover:text-ink")}
+                    aria-label={d}
+                    aria-pressed={device === d}
+                  >
                     <Icon className="size-4" />
                   </button>
                 );
@@ -671,7 +740,12 @@ export function Builder({
         ))}
       </div>
 
-      <Sheet open={historyOpen} onOpenChange={setHistoryOpen} title="Versions" description="Each message that changed something saved a version. Restoring puts every page of this build back; nothing made later is deleted.">
+      <Sheet
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        title="Versions"
+        description="Each message that changed something saved a version. Restoring puts every page of this build back; what was made later stays unless you choose to delete it."
+      >
         <ol className="space-y-2">
           {[...state.versions].reverse().map((v) => (
             <li key={v.version} className="rounded-lg border border-line p-3">
@@ -706,14 +780,58 @@ export function Builder({
         </ol>
       </Sheet>
 
+      <Dialog open={!!later} onOpenChange={(o) => !o && setLater(null)} title={later?.version ? `Made after ${later.label}` : "Made by this build"}>
+        {later ? (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">The build made these{later.version ? " after that version" : ""}. They stay unless you delete them. Ones already in use start unticked.</p>
+            <ul className="divide-y divide-line rounded-lg border border-line">
+              {later.records.map((r) => {
+                const key = recordKey(r);
+                return (
+                  <li key={key}>
+                    <label className="flex items-center gap-2 px-3 py-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={later.picked.has(key)}
+                        onChange={(e) =>
+                          setLater((l) => {
+                            if (!l) return l;
+                            const picked = new Set(l.picked);
+                            if (e.target.checked) picked.add(key);
+                            else picked.delete(key);
+                            return { ...l, picked };
+                          })
+                        }
+                      />
+                      <span className="min-w-0 flex-1 truncate">{`${KIND_LABEL[r.kind]} "${r.name}"`}</span>
+                      {r.uses ? <Badge>{r.uses}</Badge> : null}
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setLater(null)}>
+                Keep them
+              </Button>
+              <Button type="button" variant="danger" disabled={removing || !later.picked.size} onClick={() => void removeLater()}>
+                {removing ? "Deleting…" : `Delete selected (${later.picked.size})`}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Dialog>
+
       <Dialog open={!!compare} onOpenChange={(o) => !o && setCompare(null)} title={compare?.title ?? "Compare"} extraWide>
         {compare ? (
           <div className="grid gap-3 md:grid-cols-2">
             {(["before", "after"] as const).map((k) => (
               <div key={k}>
                 <p className="mb-1 text-xs font-medium text-muted">{k === "before" ? "Before" : "After"}</p>
-                {compare[k] ? (
+                {compare[k] && compare.kind === "html" ? (
                   <iframe title={k} srcDoc={compare[k]!} sandbox={SITE_IFRAME_SANDBOX} className="h-[65vh] w-full rounded-lg border border-line bg-white" />
+                ) : compare[k] ? (
+                  <iframe title={k} src={compare[k]!} className="h-[65vh] w-full rounded-lg border border-line bg-white" />
                 ) : (
                   <p className="rounded-lg border border-dashed border-line p-6 text-sm text-muted">The page didn&apos;t exist yet.</p>
                 )}
@@ -855,7 +973,13 @@ function DocButton({ subAccountId, onAdd }: { subAccountId: string; onAdd: (d: {
           onAdd({ name: file.name, text });
         }}
       />
-      <button type="button" onClick={() => ref.current?.click()} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted hover:bg-surface-muted" title="Attach a document: a brief, copy or notes (text or Word)" disabled={reading}>
+      <button
+        type="button"
+        onClick={() => ref.current?.click()}
+        className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted hover:bg-surface-muted"
+        title="Attach a document: a brief, copy or notes (text or Word)"
+        disabled={reading}
+      >
         <FileText className="size-3.5" /> {reading ? "Reading…" : "Doc"}
       </button>
     </>
