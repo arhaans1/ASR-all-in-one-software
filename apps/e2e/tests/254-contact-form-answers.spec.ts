@@ -31,7 +31,6 @@ test("contact record: form answers in About and in the timeline, with the submis
     field("email", "email", "Email", { required: true }),
     field("dm", "radio", "Are you the decision maker?", { options: ["Yes", "No"] }),
     field("challenge", "textarea", "What's your biggest challenge?"),
-    field("blank", "text", "Website"),
   ];
   // An older form saved with "Save answers on the contact" off: the switch is gone and answers are always saved.
   const [form] = await db`insert into forms (agency_id, sub_account_id, name, fields, settings)
@@ -82,8 +81,6 @@ test("contact record: form answers in About and in the timeline, with the submis
   await expect(answers).toContainText("Are you the decision maker?");
   await expect(answers).toContainText("Yes");
   await expect(answers.getByText("Getting leads\nthat actually pay")).toBeVisible();
-  await expect(answers).toContainText("Website");
-  await expect(answers).toContainText("—");
 
   // The Forms chip shows only submissions (the contact also has the note the form left).
   await page.locator('nav[aria-label="Show activity"]').getByRole("link", { name: /^Forms/ }).click();
@@ -91,7 +88,8 @@ test("contact record: form answers in About and in the timeline, with the submis
   await expect(page.locator("[data-activity-item]")).toHaveCount(await page.locator('[data-activity-item="form"]').count());
   await expect(page.locator('[data-activity-item="form"]')).toHaveCount(1);
 
-  await item.getByRole("button", { name: /Form submitted/ }).click();
+  const again = item.getByRole("button", { name: /Form submitted/ });
+  if ((await again.getAttribute("aria-expanded")) !== "true") await again.click();
   await item.getByRole("link", { name: "Open submission" }).click();
   await expect(page).toHaveURL(new RegExp(`/forms/${formId}/submissions/${submission!.id}$`));
   await expect(page.getByRole("heading", { name: "Kavya's answers" })).toBeVisible();

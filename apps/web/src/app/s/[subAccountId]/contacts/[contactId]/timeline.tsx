@@ -2,7 +2,7 @@
 
 import type { ActivityAnswer, ActivityItem, ActivityKind } from "@asr/core";
 import { ArrowUpRight, CalendarDays, ChevronDown, CircleDollarSign, ClipboardList, FileText, KanbanSquare, ListChecks, Loader2, MessageCircle, Phone, Pin, PinOff, Search, StickyNote, Trash2, Workflow, X } from "lucide-react";
-import { useEffect, useId, useMemo, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -79,11 +79,21 @@ export function Timeline({
   const [more, setMore] = useState(initialMore);
   const [loading, start] = useTransition();
   const [search, setSearch] = useState<string | null>(null);
-  // A save elsewhere on the page re-renders it on the server: take the new first page.
+  // The chip the person picked (the address is changed without a navigation, so a server re-render
+  // can still carry the filter the page was opened with).
+  const chosen = useRef<TimelineFilter | null>(null);
+  // A save elsewhere on the page re-renders it on the server: take the new first page, or reload the
+  // picked chip's first page when the server rendered a different one.
   useEffect(() => {
+    const picked = chosen.current;
+    if (picked && picked !== initialFilter) {
+      if (picked !== "changes") load(picked, null);
+      return;
+    }
     setFilter(initialFilter);
     setItems(initialItems);
     setMore(initialMore);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFilter, initialItems, initialMore]);
 
   const load = (next: TimelineFilter, before: Date | null) =>
@@ -99,6 +109,7 @@ export function Timeline({
     });
 
   const choose = (next: TimelineFilter) => {
+    chosen.current = next;
     setFilter(next);
     const url = new URL(window.location.href);
     if (next === "all") url.searchParams.delete("activity");
