@@ -20,7 +20,7 @@ async function busyDay(page: Page, calendarId: string, steps?: number) {
 }
 
 test("look busy: the booking page hides half of a day's times, the same ones on every visit", async ({ page, browser }) => {
-  const { subAccountId } = await newWorkspace(page, "Look busy");
+  const { subAccountId } = await newWorkspace(page, "Busy");
 
   await page.goto(`/s/${subAccountId}/calendars?tab=calendars`);
   await page.getByRole("button", { name: "New calendar" }).first().click();
