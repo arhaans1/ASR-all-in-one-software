@@ -450,6 +450,7 @@ answers first: **Approve**, or **Ask for changes** with feedback the student see
   the last feedback stays for context). Once approved it's locked.
 - The bell tells the student when the team approved their answer or asked for changes (docs/COMMUNITY.md
   "Notifications").
+- The team hears about new answers ("When an answer comes in" below).
 
 How it works:
 
@@ -494,6 +495,26 @@ How it works (migration 1009, `packages/core/src/assignment-files.ts`):
   files are listed but not opened.
 - The jobs tick's file purge (`app.orphan_storage_files`) also deletes assignment files a day old that no answer lists
   (a dropped upload, or the answer went with its lesson, course, student or account).
+
+### When an answer comes in
+
+- **Alerts**: when a student hands in an answer (or hands it in again after "Ask for changes"), the people who review
+  answers get an alert in the app's bell, on their devices if they turned on notifications (docs/PUSH.md) and by email:
+  "Priya Shah handed in an assignment", "'Your cycle' in Conceive Naturally is waiting for review", opening the course's
+  Assignments tab. Reviewers are the client account's team members with "Edit courses"; when the account has none, the
+  agency's people with it. One unread alert per course and person: more answers to the same course don't add alerts
+  until they've opened it.
+- **Automations**: two triggers, **Assignment handed in** (`assignment_submitted`, a course or any) and **Assignment
+  reviewed** (`assignment_reviewed`, a course or any, approved / changes asked / either). Steps can use
+  `{{assignment.lesson}}`, `{{assignment.course}}`, `{{assignment.result}}` (waiting for review, approved, changes
+  requested) and `{{assignment.feedback}}`. A feedback edit without a new review doesn't start "reviewed" again.
+- Team members' own answers (their portal identity, team access) never alert or start automations; previews roll back.
+
+How it works (migration 1150): the `assignment_activity` trigger on `assignment_submissions` (after insert, or an
+update of `status`) adds the `assignment_submitted` alert (`team_notifications`, which the tick pushes and emails) and
+starts the matching active automations directly, like "Watched X% of a lesson's video" (the run's `context` has
+`submissionId`, `lessonId` and `courseId`). `app.workflow_assignment_context` fills `{{assignment.*}}` for the runner
+(the run's answer, else the contact's latest).
 
 The AI connector lists answers (with their files' names, sizes and types) and reviews them:
 `list_assignment_submissions`, `review_assignment` (docs/MCP-TOOLS.md).

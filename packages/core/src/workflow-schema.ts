@@ -34,6 +34,8 @@ export const TRIGGER_TYPES = {
   subscription_plan_changed: "Subscription plan changed (to this plan)",
   module_completed: "Course module completed",
   quiz_submitted: "Quiz submitted (passed or failed)",
+  assignment_submitted: "Assignment handed in (waiting for review)",
+  assignment_reviewed: "Assignment reviewed (approved or changes asked)",
   course_completed: "Course completed (every lesson done)",
   lesson_completed: "Lesson completed",
   course_started: "Course started (opened for the first time)",
@@ -90,7 +92,7 @@ export type TriggerType = keyof typeof TRIGGER_TYPES;
 export const SCHEDULE_FREQUENCIES = ["daily", "weekly", "monthly"] as const;
 
 /** Triggers narrowed by one course (`courseId`, null = any course). */
-export const COURSE_TRIGGERS = ["course_completed", "lesson_completed", "course_started", "course_access_granted", "course_access_removed", "quiz_submitted"] as const;
+export const COURSE_TRIGGERS = ["course_completed", "lesson_completed", "course_started", "course_access_granted", "course_access_removed", "quiz_submitted", "assignment_submitted", "assignment_reviewed"] as const;
 export const isCourseTrigger = (t: string): t is (typeof COURSE_TRIGGERS)[number] => (COURSE_TRIGGERS as readonly string[]).includes(t);
 
 /** Several picked forms/calendars/products/webinars (empty or missing = the single id, or any). */
@@ -146,6 +148,10 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("whatsapp_group_message") }),
   /** A student handed in a lesson quiz (result null = passed or failed). The run knows {{quiz.*}}. */
   z.object({ type: z.literal("quiz_submitted"), courseId: z.string().nullable(), result: z.enum(["passed", "failed"]).nullable().default(null) }),
+  /** A student handed in a lesson's assignment, or handed it in again after changes (1150). The run knows {{assignment.*}}. */
+  z.object({ type: z.literal("assignment_submitted"), courseId: z.string().nullable() }),
+  /** The team approved an answer or asked for changes (result null = either). The run knows {{assignment.*}}. */
+  z.object({ type: z.literal("assignment_reviewed"), courseId: z.string().nullable(), result: z.enum(["approved", "changes"]).nullable().default(null) }),
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable(), productIds: refIds }),
   /** The order was refunded in full (from the app or in the provider's dashboard). */

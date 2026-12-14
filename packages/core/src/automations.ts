@@ -730,6 +730,16 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       })
       .catch((error) => console.error("quiz merge fields", error));
   }
+  // {{assignment.*}}: the assignment answer the run was started for, else the contact's latest (lesson, course, result,
+  // feedback).
+  if (/\{\{\s*assignment\./i.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ a: { lesson: string; course: string; result: string; feedback: string } | null }>(sql`select app.workflow_assignment_context(${e.id}) as a`))
+      .then(([row]) => {
+        const a = row?.a;
+        (ctx as Record<string, unknown>).assignment = a ? { lesson: a.lesson, course: a.course, result: a.result, feedback: a.feedback } : {};
+      })
+      .catch((error) => console.error("assignment merge fields", error));
+  }
   // {{record.*}}: the contact's most recently linked or changed custom object record (of the trigger's object):
   // {{record.name}}, {{record.object}} and {{record.<field key>}}.
   if (/\{\{\s*record\./i.test(JSON.stringify(e.steps))) {

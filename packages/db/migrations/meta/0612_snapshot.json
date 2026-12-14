@@ -1,5 +1,5 @@
 {
-  "id": "6533e8cb-c75a-4257-bb55-2ac27e7d3e07",
+  "id": "a415b9fe-71e7-48ae-8035-97dcb6abbbcb",
   "prevId": "38c2a114-3176-488c-947f-cbf287cd7ede",
   "version": "7",
   "dialect": "postgresql",
@@ -6749,142 +6749,6 @@
         "page_ab_visits_variant_check": {
           "name": "page_ab_visits_variant_check",
           "value": "\"page_ab_visits\".\"variant\" in ('a', 'b')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.page_popup_visits": {
-      "name": "page_popup_visits",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "page_id": {
-          "name": "page_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "popup_id": {
-          "name": "popup_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "visitor_id": {
-          "name": "visitor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "day": {
-          "name": "day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "opens": {
-          "name": "opens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "converted": {
-          "name": "converted",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "first_at": {
-          "name": "first_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "page_popup_visits_day_idx": {
-          "name": "page_popup_visits_day_idx",
-          "columns": [
-            {
-              "expression": "day",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "page_popup_visits_sub_account_fk": {
-          "name": "page_popup_visits_sub_account_fk",
-          "tableFrom": "page_popup_visits",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "page_popup_visits_page_fk": {
-          "name": "page_popup_visits_page_fk",
-          "tableFrom": "page_popup_visits",
-          "tableTo": "pages",
-          "columnsFrom": [
-            "page_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "page_popup_visits_pkey": {
-          "name": "page_popup_visits_pkey",
-          "columns": [
-            "page_id",
-            "popup_id",
-            "day",
-            "visitor_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "page_popup_visits_popup_check": {
-          "name": "page_popup_visits_popup_check",
-          "value": "\"page_popup_visits\".\"popup_id\" ~ '^(main|pp-[a-z0-9]{4,20})$'"
-        },
-        "page_popup_visits_opens_check": {
-          "name": "page_popup_visits_opens_check",
-          "value": "\"page_popup_visits\".\"opens\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -34467,7 +34331,7 @@
       "checkConstraints": {
         "team_notifications_kind_check": {
           "name": "team_notifications_kind_check",
-          "value": "\"team_notifications\".\"kind\" in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment')"
+          "value": "\"team_notifications\".\"kind\" in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted')"
         },
         "team_notifications_link_check": {
           "name": "team_notifications_link_check",
