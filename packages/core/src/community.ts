@@ -443,8 +443,8 @@ export async function setMemberStatus(tx: UserTx, subAccountId: string, memberId
 // ── Portal (withService, after the session check) ──────────────────────────────────────
 
 type Author = { name: string; team: boolean; contact_id?: string };
-export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; edited_at?: string | null; liked: boolean; mine: boolean; author: Author };
-export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null; icon_url?: string | null }; channels: { id: string; name: string; team_only: boolean; emoji?: string | null }[]; posts: FeedPost[] };
+export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; edited_at?: string | null; /** With the "active" sort: the latest post or comment time (1156). */ active_at?: string | null; liked: boolean; mine: boolean; author: Author };
+export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null; icon_url?: string | null }; channels: { id: string; name: string; team_only: boolean; emoji?: string | null }[]; posts: FeedPost[]; /** The page shown (1156). */ sort?: FeedSort; offset?: number; has_more?: boolean };
 export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; /** Theirs, and editable here (1151). */ can_edit?: boolean; /** They get notified of new comments (1154). */ following?: boolean; comments: { id: string; /** A reply: the top-level comment it sits under (1153). */ parent_id?: string | null; body: string; created_at: string; edited_at?: string | null; mine: boolean; like_count?: number; liked?: boolean; author: Author }[] };
 
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;
@@ -481,9 +481,20 @@ export async function ensurePortalCommunity(tx: UserTx, sub: string) {
 export async function studentCommunities(tx: UserTx, sub: string, contactId: string) {
   return (await one<{ id: string; name: string; description: string | null; kind: "general" | "group"; course_id: string | null; members: number }[]>(tx, sql`app.student_communities(${sub}, ${contactId})`)) ?? [];
 }
-export async function communityFeed(tx: UserTx, sub: string, contactId: string, communityId: string, channelId: string | null) {
+/** How members sort a feed (docs/COMMUNITY.md "Sorting and older posts"): newest, latest activity or most liked. */
+export const FEED_SORTS = ["new", "active", "top"] as const;
+export type FeedSort = (typeof FEED_SORTS)[number];
+/** Posts on one page of a feed. */
+export const FEED_PAGE_SIZE = 30;
+/** A feed's sort and page from the address (?sort=…&page=…); anything unknown is the first page, newest first. */
+export function feedView(sort: unknown, page: unknown): { sort: FeedSort; page: number } {
+  const n = typeof page === "string" && /^\d{1,3}$/.test(page) ? Number(page) : 1;
+  return { sort: FEED_SORTS.includes(sort as FeedSort) ? (sort as FeedSort) : "new", page: Math.min(Math.max(n, 1), 300) };
+}
+export async function communityFeed(tx: UserTx, sub: string, contactId: string, communityId: string, channelId: string | null, view: { sort?: FeedSort; page?: number } = {}) {
   if (!uuid(communityId) || (channelId && !uuid(channelId))) return null;
-  return one<CommunityFeed>(tx, sql`app.community_feed(${sub}, ${contactId}, ${communityId}, ${channelId}::uuid, 50)`);
+  const offset = (Math.max(view.page ?? 1, 1) - 1) * FEED_PAGE_SIZE;
+  return one<CommunityFeed>(tx, sql`app.community_feed_page(${sub}, ${contactId}, ${communityId}, ${channelId}::uuid, ${view.sort ?? "new"}, ${offset}::int, ${FEED_PAGE_SIZE}::int)`);
 }
 export async function communityPost(tx: UserTx, sub: string, contactId: string, postId: string) {
   return uuid(postId) ? one<CommunityPost>(tx, sql`app.community_post(${sub}, ${contactId}, ${postId})`) : null;
