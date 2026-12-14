@@ -93,6 +93,8 @@ export const formFieldSchema = z.object({
    * step (the id of its "New step" break) or straight to the end ("submit"), skipping the steps between.
    */
   jumps: z.array(z.object({ equals: z.string().max(200), to: z.string().min(1).max(40) })).max(50).optional(),
+  /** "File upload" questions: the largest file in MB (default 10, at most 25). */
+  maxMb: z.number().int().min(1).max(25).optional(),
 });
 export type FormField = z.infer<typeof formFieldSchema>;
 

@@ -3,8 +3,8 @@
 -- responses) a day after they were stored. Answers keep the stored file as { label, value: <name>, file: { path,
 -- name, size, type } } in form_submissions.answers (no new column).
 
--- Private, 10 MB a file. Visitors have no Supabase session: for a published form whose question takes a file, the
--- app's server makes one-time upload addresses with the server key in the form's own folder ("<sub_account_id>/
+-- Private, 25 MB a file at most (each question's own limit, 10 MB by default, is checked by the app). Visitors have
+-- no Supabase session: for a published form whose question takes a file, the app's server makes one-time upload addresses with the server key in the form's own folder ("<sub_account_id>/
 -- <form_id>/<random>.<ext>"), then reads each file back and checks its bytes before the response lists it; photos are
 -- stored again as WebP (CLAUDE.md, packages/core/src/form-files.ts). The team (funnels module, like the responses)
 -- downloads them through short-lived signed links made with their own session; nobody signed in can add or remove files.
@@ -16,12 +16,12 @@ BEGIN
   END IF;
 
   INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-  VALUES ('form-files', 'form-files', false, 10485760, ARRAY[
+  VALUES ('form-files', 'form-files', false, 26214400, ARRAY[
     'application/pdf',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif', 'image/avif'])
+    'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'])
   ON CONFLICT (id) DO NOTHING;
 
   CREATE POLICY form_files_select ON storage.objects FOR SELECT TO authenticated

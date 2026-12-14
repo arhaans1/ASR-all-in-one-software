@@ -16,6 +16,7 @@ import { cn } from "../ui/cn";
 import { CountryPicker, useVisitorCountry } from "./phone-input";
 import { SignaturePad } from "./signature-pad";
 import { FileField } from "./file-field";
+import { formFileMaxMb } from "@asr/core/form-file";
 
 export type PublicFormData = {
   id: string;
@@ -452,7 +453,7 @@ function FieldInput({
     return (
       <div>
         {label}
-        <FileField id={id} formId={formId} fieldId={f.id} value={str} invalid={!!error} describedBy={error ? `${id}-err` : undefined} required={f.required} preview={preview} onChange={onChange} />
+        <FileField id={id} formId={formId} fieldId={f.id} value={str} invalid={!!error} describedBy={error ? `${id}-err` : undefined} required={f.required} maxMb={formFileMaxMb(f)} preview={preview} onChange={onChange} />
         {err}
       </div>
     );

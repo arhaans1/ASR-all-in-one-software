@@ -6,13 +6,19 @@
  * and the stored file as `file`.
  */
 
-export const FORM_FILE_MAX_BYTES = 10 * 1024 * 1024;
+/** Each question's largest file: 10 MB unless the question sets its own (`maxMb`), at most 25 MB (the bucket's limit). */
+export const FORM_FILE_DEFAULT_MB = 10;
+export const FORM_FILE_LIMIT_MB = 25;
+export const FORM_FILE_MAX_BYTES = FORM_FILE_LIMIT_MB * 1024 * 1024;
+export const formFileMaxMb = (f: { maxMb?: number | null }) =>
+  Math.min(FORM_FILE_LIMIT_MB, Math.max(1, Math.floor(f.maxMb ?? FORM_FILE_DEFAULT_MB)));
+export const formFileMaxBytes = (f: { maxMb?: number | null }) => formFileMaxMb(f) * 1024 * 1024;
 
 /** What the file picker offers; the server checks the bytes (photos are stored as WebP). */
 export const FORM_FILE_ACCEPT =
   ".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.webp,.gif,application/pdf,image/jpeg,image/png,image/webp,image/gif";
 
-export const FORM_FILE_TYPES_HELP = "Attach a PDF, Word, Excel or PowerPoint file, or a photo (JPG, PNG or WebP), up to 10 MB.";
+export const FORM_FILE_TYPES_HELP = "Attach a PDF, Word, Excel or PowerPoint file, or a photo (JPG, PNG, WebP or GIF).";
 
 /** The value a file question has while the form is being filled in: a signed upload token. */
 export const FORM_UPLOAD_PREFIX = "ffu1.";

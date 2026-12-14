@@ -33,7 +33,7 @@ import { checkEmailTypo, checkLeadPhone, parseEmail } from "./lead-check";
 import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type ResolveMx } from "./lead-check-server";
 import { safeHref } from "./page-schema";
 import { answerText, signaturePath } from "./form-signature";
-import { isFormFileAnswer, type FormFileAnswer } from "./form-file";
+import { formFileMaxBytes, isFormFileAnswer, type FormFileAnswer } from "./form-file";
 import { finishFormUploads, storedFormFilePath, verifyFormUploadToken, type FormFileStore } from "./form-files";
 import { cleanPageUrl, cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
@@ -296,7 +296,7 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
   const leads = form.settings.validateLeads;
   const answers: FormAnswer[] = [];
   // "File upload" questions: the uploads their tokens name, checked by their bytes on submit (form-files.ts).
-  const uploads: Record<string, { path: string; name: string }> = {};
+  const uploads: Record<string, { path: string; name: string; maxBytes: number }> = {};
   const text = (v: FormValues[string]) => (Array.isArray(v) ? v.join(", ") : (v ?? "")).trim().slice(0, 5000);
 
   for (const f of visibleFields(form.fields, raw, form.settings.layout)) {
@@ -376,7 +376,7 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
           errors[f.id] = "Please attach the file again.";
           break;
         }
-        uploads[f.id] = upload;
+        uploads[f.id] = { ...upload, maxBytes: formFileMaxBytes(f) };
         // The file itself is filled in on submit, once its bytes are checked.
         answers.push({ label, value: upload.name.slice(0, 200), file: { path: upload.path, name: upload.name, size: 0, type: "" } });
         continue;

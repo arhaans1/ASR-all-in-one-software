@@ -85,7 +85,7 @@ beforeAll(async () => {
   const fields = [
     { ...newField("email", "email"), required: true },
     { ...newField("file", "cv"), label: "Your CV", required: true },
-    { ...newField("file", "photo"), label: "A photo" },
+    { ...newField("file", "photo"), label: "A photo", maxMb: 20 },
   ];
   await as((tx) => saveForm(tx, subAccountId, formId, { name: "Application", fields, settings: form.settings }));
   await leadChecksOff(t.admin);
@@ -110,6 +110,10 @@ describe("form file uploads", () => {
     await expect(startFormUpload(form, "email", "a.pdf", 10, s.store)).rejects.toThrow("doesn't take files");
     await expect(startFormUpload(form, "cv", "run.exe", 10, s.store)).rejects.toThrow("can't be attached");
     await expect(startFormUpload(form, "cv", "big.pdf", 11 * 1024 * 1024, s.store)).rejects.toThrow("over 10 MB");
+    // A question can raise its own limit (up to 25 MB): 15 MB is fine on the photo question, 21 MB isn't.
+    await expect(startFormUpload(form, "photo", "p.jpg", 15 * 1024 * 1024, s.store)).resolves.toMatchObject({ contentType: "image/jpeg" });
+    await expect(startFormUpload(form, "photo", "p.jpg", 21 * 1024 * 1024, s.store)).rejects.toThrow("over 20 MB");
+    for (const bad of ["page.html", "logo.svg", "run.exe", "macro.docm", "old.doc"]) await expect(startFormUpload(form, "cv", bad, 10, s.store)).rejects.toThrow("can't be attached");
   });
 
   it("stops working after 2 hours and for a path outside the form's folder", () => {

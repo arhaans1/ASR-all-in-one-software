@@ -1,6 +1,6 @@
 "use client";
 
-import { FORM_FILE_ACCEPT, FORM_FILE_MAX_BYTES, formFileSize } from "@asr/core/form-file";
+import { FORM_FILE_ACCEPT, formFileSize } from "@asr/core/form-file";
 import { Loader2, Paperclip, X } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -17,6 +17,7 @@ export function FileField({
   invalid,
   describedBy,
   required,
+  maxMb,
   preview,
   onChange,
 }: {
@@ -27,6 +28,8 @@ export function FileField({
   invalid: boolean;
   describedBy?: string;
   required: boolean;
+  /** The question's largest file (formFileMaxMb). */
+  maxMb: number;
   preview: boolean;
   onChange: (v: string) => void;
 }) {
@@ -39,7 +42,7 @@ export function FileField({
     if (input.current) input.current.value = "";
     if (!file) return;
     setProblem(null);
-    if (file.size > FORM_FILE_MAX_BYTES) return setProblem(`"${file.name}" is over 10 MB. Files can be up to 10 MB.`);
+    if (file.size > maxMb * 1024 * 1024) return setProblem(`"${file.name}" is over ${maxMb} MB. Files can be up to ${maxMb} MB.`);
     if (preview) {
       setPicked({ name: file.name, size: file.size });
       return;
@@ -91,7 +94,7 @@ export function FileField({
         >
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4 opacity-60" />}
           <span>{busy ? "Uploading…" : "Choose a file"}</span>
-          <span className="text-xs opacity-60">PDF, Word, Excel, PowerPoint or a photo · up to 10 MB</span>
+          <span className="text-xs opacity-60">PDF, Word, Excel, PowerPoint or a photo · up to {maxMb} MB</span>
         </label>
       )}
       <input

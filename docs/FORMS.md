@@ -122,11 +122,14 @@ template, are put in the group of that name); a later release stops writing it.
 
 ## File upload
 - "File upload" is a question kind: the visitor attaches one file, a PDF, Word (DOCX), Excel (XLSX) or PowerPoint
-  (PPTX) file or a photo (JPG, PNG, WebP or GIF), up to 10 MB. Required file questions need a file.
+  (PPTX) file or a photo (JPG, PNG, WebP, GIF or HEIC). Nothing else is offered or accepted (no executables, HTML,
+  SVG, text or macro files). Each question's largest file is 10 MB unless it sets its own ("Largest file (MB)" in the
+  builder, `maxMb` on the field, at most 25 MB: the bucket's limit). Required file questions need a file.
 - When the file is picked, the browser asks `POST /api/forms/<form>/upload` (`fieldId`, `name`, `size`) for a one-time
   upload address and sends the file straight to Storage (requests to the app stop at 4.5 MB on Vercel). The address
   is only given for a published (active) form whose question takes a file, in the form's own folder of the private
-  `form-files` bucket (`<account>/<form>/<random>.<ext>`), at most 10 a minute per visitor. The question's value is
+  `form-files` bucket (`<account>/<form>/<random>.<ext>`), within the question's limit, at most 10 a minute per visitor
+  (IP) and 300 a minute per form. The route never takes the file itself: Vercel stops requests at 4.5 MB. The question's value is
   then a signed upload token (`ffu1.…`, 2 hours) naming that path, the question and the file's name.
 - When the form is sent and every other answer passed (so a refused email never costs the upload), the server reads
   each file back and checks its bytes: documents must be what their name says and have no macros; photos are stored

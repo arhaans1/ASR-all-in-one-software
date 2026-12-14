@@ -1,7 +1,9 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { assignmentUploadKind, prepareAssignmentFile } from "./assignment-files";
 import { UserFacingError } from "./errors";
-import { FORM_FILE_MAX_BYTES, FORM_FILE_TYPES_HELP, FORM_UPLOAD_PREFIX, isFormUploadToken, type FormFileAnswer } from "./form-file";
+import { FORM_FILE_MAX_BYTES, FORM_FILE_TYPES_HELP, FORM_UPLOAD_PREFIX, formFileMaxBytes, formFileMaxMb, isFormUploadToken, type FormFileAnswer } from "./form-file";
+import { loadSharp } from "./lazy-modules";
+import { checkLibraryDocument, sniffLibraryDocument } from "./library";
+import { LIBRARY_DOC_MIMES, type LibraryDocMime } from "./library-client";
 import type { FormField } from "./form-schema";
 
 /**
@@ -9,7 +11,8 @@ import type { FormField } from "./form-schema";
  * session, so the app's server uses the server key (CLAUDE.md exception), only for a published (active) form whose
  * question takes a file: it makes a one-time upload address in the form's own folder of the private `form-files`
  * bucket (`<account>/<form>/<random>.<ext>`; requests on Vercel stop at 4.5 MB, so the browser sends the file to
- * Storage itself, which holds it to 10 MB and the bucket's types) and a signed upload token (2 hours) the browser keeps
+ * Storage itself, which holds it to 25 MB and the bucket's types; the question's own limit, 10 MB unless it sets one,
+ * is checked when the address is made and again on submit) and a signed upload token (2 hours) the browser keeps
  * as the question's value. When the form is sent and its other answers passed, the server reads each file back and
  * checks its bytes: PDF, Word, Excel or PowerPoint (no macros) are kept as they are, photos are stored again as WebP
  * (at most 2400 px, metadata such as GPS removed) and the original removed; anything else is removed and refused.
@@ -22,8 +25,67 @@ export const FORM_FILES_BUCKET = "form-files";
 const UPLOAD_HOURS = 2;
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const UPLOAD_NAME = new RegExp(`^${UUID}\\.(pdf|docx|xlsx|pptx|jpg|png|webp|gif|heic|heif|avif)$`);
+const UPLOAD_NAME = new RegExp(`^${UUID}\\.(pdf|docx|xlsx|pptx|jpg|png|webp|gif|heic|heif)$`);
 const STORED_NAME = new RegExp(`^${UUID}\\.(pdf|docx|xlsx|pptx|webp)$`);
+
+/** What a file question takes, by extension: documents kept as they are, photos stored again as WebP. Nothing else. */
+const DOC_EXT: Record<string, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
+const IMAGE_EXT: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", heic: "image/heic", heif: "image/heif" };
+const IMAGE_FORMATS = new Set(["jpeg", "png", "webp", "gif", "heif"]);
+
+/** The stored extension and content type of a picked file, from its name; null for anything not on the list. */
+export function formUploadKind(fileName: string): { ext: string; contentType: string } | null {
+  const ext = /\.([a-z0-9]{1,5})$/i.exec(fileName)?.[1]?.toLowerCase() ?? "";
+  if (DOC_EXT[ext]) return { ext, contentType: DOC_EXT[ext] };
+  if (IMAGE_EXT[ext]) return { ext: ext === "jpeg" ? "jpg" : ext, contentType: IMAGE_EXT[ext] };
+  return null;
+}
+
+/**
+ * Checks one uploaded file by its bytes and returns what to store: PDF, Word, Excel or PowerPoint (no macros) as they
+ * are, photos re-encoded as WebP (at most 2400 px, metadata removed). Throws UserFacingError with what's wrong.
+ */
+export async function prepareFormFile(input: Buffer, fileName: string, maxBytes: number): Promise<{ data: Buffer; name: string; type: string; ext: string }> {
+  const name = cleanName(fileName);
+  const mb = Math.round(maxBytes / (1024 * 1024));
+  if (input.length === 0) throw new UserFacingError(`"${name}" is empty.`);
+  if (input.length > maxBytes) throw new UserFacingError(`"${name}" is over ${mb} MB. Files can be up to ${mb} MB.`);
+  const doc = sniffLibraryDocument(input, name);
+  if (doc && doc !== "application/vnd.ms-powerpoint") {
+    const problem = checkLibraryDocument(input, doc, maxBytes);
+    if (problem) throw new UserFacingError(problem);
+    const ext = LIBRARY_DOC_MIMES[doc as Exclude<LibraryDocMime, "application/vnd.ms-powerpoint">].ext;
+    return { data: input, name: withExt(name, ext), type: doc, ext };
+  }
+  if (doc) throw new UserFacingError("Old PowerPoint (PPT) files can't be attached. Save it as PPTX or PDF and try again.");
+  const sharp = await loadSharp();
+  let format: string | undefined;
+  try {
+    format = (await sharp(input, { limitInputPixels: 50_000_000 }).metadata()).format;
+  } catch {
+    throw new UserFacingError(`"${name}" isn't a file we can take. ${FORM_FILE_TYPES_HELP}`);
+  }
+  if (!format || !IMAGE_FORMATS.has(format)) throw new UserFacingError(`"${name}" isn't a file we can take. ${FORM_FILE_TYPES_HELP}`);
+  try {
+    const data = await sharp(input, { limitInputPixels: 50_000_000, failOn: "error" })
+      .rotate() // the camera's orientation, before the metadata is dropped
+      .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer();
+    return { data, name: withExt(name, "webp"), type: "image/webp", ext: "webp" };
+  } catch {
+    throw new UserFacingError(`"${name}" couldn't be read. Try another photo.`);
+  }
+}
+
+function withExt(name: string, ext: string) {
+  return `${name.replace(/\.[a-z0-9]{1,5}$/i, "") || "file"}.${ext}`;
+}
 
 function tokenKey() {
   const raw = process.env.APP_ENCRYPTION_KEY;
@@ -84,7 +146,8 @@ export type FormFileStore = {
 /** Storage with the server key, used only for form files (see the top of this file). */
 export function formFileStore(env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch): FormFileStore {
   const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
-  const key = env.SUPABASE_SECRET_KEY ?? "";
+  // E2E_FORM_FILES_KEY: the end-to-end tests' fake Storage only (apps/e2e/servers/env.ts); never set in production.
+  const key = env.SUPABASE_SECRET_KEY || env.E2E_FORM_FILES_KEY || "";
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
   const object = (p: string) => `${base}/storage/v1/object/${FORM_FILES_BUCKET}/${enc(p)}`;
   const headers = () => {
@@ -166,12 +229,14 @@ export async function startFormUpload(
   now = Date.now(),
 ): Promise<{ url: string; contentType: string; token: string }> {
   if (!form || form.status !== "active") throw new UserFacingError("This form isn't accepting responses right now.");
-  if (!form.fields.some((f) => f.id === fieldId && f.kind === "file")) throw new UserFacingError("This question doesn't take files.");
+  const field = form.fields.find((f) => f.id === fieldId && f.kind === "file");
+  if (!field) throw new UserFacingError("This question doesn't take files.");
   const name = cleanName(fileName);
-  const kind = assignmentUploadKind(name);
+  const kind = formUploadKind(name);
   if (!kind) throw new UserFacingError(`"${name}" can't be attached. ${FORM_FILE_TYPES_HELP}`);
   if (!Number.isFinite(size) || size <= 0) throw new UserFacingError(`"${name}" is empty.`);
-  if (size > FORM_FILE_MAX_BYTES) throw new UserFacingError(`"${name}" is over 10 MB. Files can be up to 10 MB.`);
+  const mb = formFileMaxMb(field);
+  if (size > Math.min(formFileMaxBytes(field), FORM_FILE_MAX_BYTES)) throw new UserFacingError(`"${name}" is over ${mb} MB. Files can be up to ${mb} MB.`);
   const path = `${form.subAccountId}/${form.id}/${randomUUID()}.${kind.ext}`;
   const url = await store.uploadUrl(path);
   return { url, contentType: kind.contentType, token: formUploadToken(path, fieldId, name, now) };
@@ -183,31 +248,33 @@ export async function startFormUpload(
  * one's upload. Throws a field error map ({ [fieldId]: message }) when a file is missing or refused.
  */
 export async function finishFormUploads(
-  uploads: Record<string, { path: string; name: string }>,
+  uploads: Record<string, { path: string; name: string; maxBytes: number }>,
   subAccountId: string,
   formId: string,
   store: FormFileStore,
 ): Promise<{ files: Record<string, FormFileAnswer>; errors: Record<string, string> }> {
   const errors: Record<string, string> = {};
-  const ready: { fieldId: string; path: string; data: Buffer; size: number; prepared: Awaited<ReturnType<typeof prepareAssignmentFile>> }[] = [];
+  const ready: { fieldId: string; path: string; size: number; prepared: Awaited<ReturnType<typeof prepareFormFile>> }[] = [];
   for (const [fieldId, u] of Object.entries(uploads)) {
     if (!ownFormUploadPath(u.path, subAccountId, formId)) {
       errors[fieldId] = "That upload didn't work. Please attach the file again.";
       continue;
     }
-    const data = await store.get(u.path, FORM_FILE_MAX_BYTES);
+    const max = Math.min(u.maxBytes, FORM_FILE_MAX_BYTES);
+    const data = await store.get(u.path, max);
     if (!data) {
-      errors[fieldId] = "The file didn't arrive, or it's over 10 MB. Please attach it again.";
+      errors[fieldId] = `The file didn't arrive, or it's over ${Math.round(max / (1024 * 1024))} MB. Please attach it again.`;
+      await removeFormFiles([u.path], store);
       continue;
     }
     try {
-      const prepared = await prepareAssignmentFile(data, u.name);
+      const prepared = await prepareFormFile(data, u.name, max);
       const ext = u.path.slice(u.path.lastIndexOf(".") + 1);
       if (prepared.type !== "image/webp" && prepared.ext !== ext) throw new UserFacingError(`"${prepared.name}" isn't the kind of file its name says. Please attach it again.`);
-      ready.push({ fieldId, path: u.path, data, size: data.length, prepared });
+      ready.push({ fieldId, path: u.path, size: data.length, prepared });
     } catch (error) {
       if (!(error instanceof UserFacingError)) throw error;
-      errors[fieldId] = error.message.replace("Files can be up to 10 MB each.", "Files can be up to 10 MB.");
+      errors[fieldId] = error.message;
       await removeFormFiles([u.path], store);
     }
   }
