@@ -9,15 +9,16 @@ export function WelcomeCard({ branding, name, color }: { branding: StudentHome["
   const message = branding?.welcomeMessage?.replace(/\{\s*first_name\s*\}/gi, name?.trim() || "there");
   if (!banner && !message) return null;
   return (
-    <section data-testid="portal-welcome" aria-label="Welcome" className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+    <section data-testid="portal-welcome" aria-label="Welcome" className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
       {banner ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={banner} alt="" className="aspect-[14/5] w-full object-cover" />
       ) : null}
       {message ? (
-        <p className="border-l-4 px-4 py-3 text-[15px] whitespace-pre-wrap text-black/80" style={{ borderColor: color }}>
-          {message}
-        </p>
+        <div className="flex gap-3 p-4 sm:p-5">
+          <span aria-hidden="true" className="mt-1 w-1 shrink-0 self-stretch rounded-full" style={{ backgroundColor: color }} />
+          <p className="min-w-0 text-[15px] leading-relaxed whitespace-pre-wrap text-black/80">{message}</p>
+        </div>
       ) : null}
     </section>
   );

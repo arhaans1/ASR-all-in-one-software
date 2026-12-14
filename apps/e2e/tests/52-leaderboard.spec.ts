@@ -34,7 +34,7 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
 
   // Nobody has points yet.
   await neha.goto(`/learn/${subAccountId}/leaderboard`);
-  await expect(neha.getByText("No points yet in this period.")).toBeVisible();
+  await expect(neha.getByText("No points yet in this period")).toBeVisible();
   await expect(neha.getByText("Level 1", { exact: true })).toBeVisible();
   await expect(neha.getByText("0 points", { exact: true })).toBeVisible();
   await expect(neha.getByText("5 points to level 2")).toBeVisible();
@@ -59,7 +59,7 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
 
   // Neha: 3 points, first; Arjun: 1 point, second.
   await neha.goto(`/learn/${subAccountId}/leaderboard?p=7d`);
-  await expect(neha.getByText("3 points · #1 7 days")).toBeVisible();
+  await expect(neha.getByText("3 points · #1 in the last 7 days")).toBeVisible();
   await expect(neha.getByText("2 points to level 2")).toBeVisible();
   const rows = board(neha).getByRole("listitem");
   await expect(rows).toHaveCount(2);
@@ -69,7 +69,7 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
   await expect(rows.nth(1)).toContainText("Arjun M");
   await expect(rows.nth(1)).toContainText("+1");
   await arjun.goto(`/learn/${subAccountId}/leaderboard?p=all`);
-  await expect(arjun.getByText("1 point · #2 all time")).toBeVisible();
+  await expect(arjun.getByText("1 point · #2 of all time")).toBeVisible();
   await expect(arjun.getByRole("link", { name: "All time" })).toHaveAttribute("aria-current", "page");
 
   // Neha deletes her post: its points (and the like's) go; Arjun's comment went with it too.
@@ -87,6 +87,6 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
   await neha.waitForURL(new RegExp(`/community/${communityId}$`));
   await expect(post(neha)).toHaveCount(0);
   await neha.goto(`/learn/${subAccountId}/leaderboard`);
-  await expect(neha.getByText("No points yet in this period.")).toBeVisible();
+  await expect(neha.getByText("No points yet in this period")).toBeVisible();
   await expect(neha.getByText("0 points", { exact: true })).toBeVisible();
 });

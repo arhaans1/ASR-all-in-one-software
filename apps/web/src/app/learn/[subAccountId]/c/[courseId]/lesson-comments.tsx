@@ -12,7 +12,7 @@ const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: 
 export function LessonComments({ subAccountId, courseId, lessonId, comments, color, teamBadge = "Team" }: { subAccountId: string; courseId: string; lessonId: string; comments: StudentLessonComment[]; color: string; /** What the business calls one of its team (Branding). */ teamBadge?: string }) {
   const [replyTo, setReplyTo] = useState<string | null>(null);
   return (
-    <section className="space-y-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5" aria-labelledby={`comments-${lessonId}`}>
+    <section className="space-y-4 rounded-2xl bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" aria-labelledby={`comments-${lessonId}`}>
       <h2 id={`comments-${lessonId}`} className="flex items-center gap-2 text-lg font-semibold">
         <MessageCircle className="size-5" style={{ color }} /> Questions and comments
       </h2>
@@ -48,7 +48,7 @@ function Comment({ subAccountId, courseId, comment, color, teamBadge, onReply }:
         {" · "}{TIME.format(new Date(comment.created_at))}
       </p>
       <p className="mt-1 text-[15px] whitespace-pre-wrap text-black/80">{comment.body}</p>
-      <div className="mt-1 flex gap-3 text-xs font-medium text-black/50">
+      <div data-tap-row className="mt-1 flex flex-wrap gap-x-3.5 gap-y-1 text-xs font-medium text-black/50">
         {onReply ? <button type="button" onClick={onReply} aria-label={`Reply to ${comment.author.name}`} className="hover:text-black">Reply</button> : null}
         {comment.mine ? (
           <button
@@ -94,10 +94,10 @@ function CommentBox({ subAccountId, courseId, lessonId, parentId, color, placeho
         placeholder={placeholder}
         aria-label={parentId ? "Your reply" : "Your comment"}
         autoFocus={autoFocus}
-        className="w-full rounded-xl border border-black/10 px-3 py-2 text-[15px] outline-none focus:border-black/30"
+        className="w-full rounded-xl border border-black/10 px-3 py-2 text-base outline-none focus:border-black/30"
       />
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
-      <button type="submit" disabled={pending || !body.trim()} className="rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: color }}>
+      <button type="submit" disabled={pending || !body.trim()} className="h-11 rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: color }}>
         {pending ? "Posting…" : parentId ? "Reply" : "Post"}
       </button>
     </form>

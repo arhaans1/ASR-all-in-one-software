@@ -120,11 +120,11 @@ Signing in lands on the **Community** tab. The tabs are (`apps/web/src/app/learn
 | Community | `/learn/<sub>` | The main community's feed (channels, post box, posts), plus "Continue learning" and "Your groups". Someone with nothing open sees a pointer to Learning. |
 | Groups | `/learn/<sub>/groups[/<id>]` | Every group down the side (chips on phones); open groups show their feed, locked ones the lock message and Pay buttons. |
 | Learning | `/learn/<sub>/learning` | Every course as a thumbnail: open ones with progress, locked ones with a lock and the lowest price. A locked course (`/c/<id>`) shows its card, the lock message and Pay buttons. |
-| Calendar | `/learn/<sub>/calendar` | Upcoming live events from the community and every group the member can open, by day on the account's clock: Join (highlighted 15 minutes before and while live), Add to Google Calendar and an `.ics` download (`/calendar/<event>/ics`). |
+| Calendar | `/learn/<sub>/calendar` | Upcoming live events from the community and every group the member can open, by day on the account's clock: Join (highlighted 15 minutes before and while live) and **Add to calendar** ("Add to calendar" below). |
 | Members | `/learn/<sub>/members` | Everyone in the main community, the team too with its **Team** badge ("Members tab" above), most active first: name, level, points, bio and link; search by name. With member chat on, a **Message** button by each name. |
 | Chats | `/learn/<sub>/chats[/<contact>]` | Only with member chat on (below): your conversations with other members, newest first, with a count of unread ones on the tab. |
 | Leaderboard | `/learn/<sub>/leaderboard?p=7d\|30d\|all` | Your level and progress, the top 20 for the period, and how many members are at each level. |
-| Profile | `/learn/<sub>/account` | Your level, bio, link and email settings; subscriptions and payment plans (cancel, change plan). |
+| My profile | `/learn/<sub>/account` (the account menu, not a tab) | Your level, bio, link and email settings; subscriptions and payment plans (cancel, change plan). |
 
 Posts open at `/learn/<sub>/community/<communityId>/p/<postId>`; the older `/community/<id>` links
 redirect to the Community tab or the group. The shared pieces are in `_ui/` (`PortalShell`, `Feed`,
@@ -452,6 +452,24 @@ with "Moderate the community" add, edit and delete them; everyone with the commu
 How it works: `community_events` (tenant table, audited, `updated_at`; RLS: read with the community module, write with
 `community.moderate`). The portal reads `app.student_events` (withService), which returns the account's time zone and
 the events, gated by `app.community_is_member`.
+
+### Add to calendar
+
+Every event on the portal's Calendar has one **Add to calendar** button (`AddToCalendar` in
+`apps/web/src/app/learn/[subAccountId]/_ui/add-to-calendar.tsx`). It opens a small menu (Radix dropdown, kept on screen at
+375px):
+
+- **Google Calendar**: Google's new-event page, filled in (`googleCalendarLink`), in a new tab.
+- **Apple Calendar**: the event's calendar file (`/calendar/<event>/ics`, `eventIcs`), served inline as `text/calendar`,
+  so iPhone, iPad and Mac open Calendar's Add Event sheet.
+- **Outlook**: Outlook on the web's new-event page, filled in (`outlookCalendarLink`), in a new tab.
+- **Outlook app or another calendar**: the same file with `?download=1` (`content-disposition: attachment`), for the
+  Outlook desktop app or any other calendar that imports it.
+
+Nothing a member sees says ".ics". The file is only for members who can open the event's community (the signed student
+session and `studentEvents`), as before. Event reminder emails link to the event on the portal's calendar
+(`/calendar?e=<event>`, which highlights it), where the button is: "Add it to your calendar, or see it on the community
+calendar". e2e: `apps/e2e/tests/250-portal-add-to-calendar.spec.ts`.
 
 ### Event reminders
 

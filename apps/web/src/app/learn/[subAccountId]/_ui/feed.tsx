@@ -12,6 +12,8 @@ import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
+import { ScrollRow } from "./scroll-row";
+import { EmptyState } from "./ui";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -63,7 +65,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
             key={o.id}
             href={feedHref(base, { ch: channel, sort: o.id })}
             aria-current={on ? "true" : undefined}
-            className={`rounded-full px-2.5 py-1 font-medium transition ${on ? "bg-black/[0.07] text-black" : "text-black/55 hover:bg-black/[0.04] hover:text-black"}`}
+            className={`relative inline-flex h-8 items-center rounded-full px-3 font-medium transition before:absolute before:inset-x-0 before:-inset-y-1.5 ${on ? "bg-black/[0.07] text-black" : "text-black/55 hover:bg-black/[0.04] hover:text-black"}`}
           >
             {o.label}
           </Link>
@@ -75,7 +77,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
     page > 1 || feed.has_more ? (
       <nav aria-label="Pages" className="flex items-center justify-between gap-3 pt-1 text-sm">
         {page > 1 ? (
-          <Link href={feedHref(base, { ch: channel, sort, page: page - 1 })} className="inline-flex items-center gap-1 rounded-full bg-white px-3.5 py-2 font-medium text-black/70 shadow-sm ring-1 ring-black/5 hover:text-black">
+          <Link href={feedHref(base, { ch: channel, sort, page: page - 1 })} className="inline-flex h-11 items-center gap-1 rounded-full bg-white px-4 font-medium text-black/70 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] hover:text-black">
             <ChevronLeft className="size-4" aria-hidden="true" /> {sort === "new" ? "Newer posts" : "Previous"}
           </Link>
         ) : (
@@ -83,7 +85,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
         )}
         <span className="text-xs text-black/45">Page {page}</span>
         {feed.has_more ? (
-          <Link href={feedHref(base, { ch: channel, sort, page: page + 1 })} className="inline-flex items-center gap-1 rounded-full bg-white px-3.5 py-2 font-medium text-black/70 shadow-sm ring-1 ring-black/5 hover:text-black">
+          <Link href={feedHref(base, { ch: channel, sort, page: page + 1 })} className="inline-flex h-11 items-center gap-1 rounded-full bg-white px-4 font-medium text-black/70 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] hover:text-black">
             {sort === "new" ? "Older posts" : "More posts"} <ChevronRight className="size-4" aria-hidden="true" />
           </Link>
         ) : (
@@ -92,7 +94,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
       </nav>
     ) : null;
   const pills = (
-    <nav aria-label="Channels" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-[13px] [scrollbar-width:none]">
+    <ScrollRow label="Channels" outerClassName="-mx-1" className="flex gap-2 overflow-x-auto px-1 py-1 text-[13px] [scrollbar-width:none]">
       {[{ id: null as string | null, name: "All" }, ...feed.channels.map((c) => ({ id: c.id as string | null, name: chLabel(c) }))].map((c) => {
         const on = channel === c.id;
         return (
@@ -100,20 +102,20 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
             key={c.id ?? "all"}
             href={feedHref(base, { ch: c.id, sort })}
             aria-current={on ? "page" : undefined}
-            className={`rounded-full px-3 py-1.5 font-medium whitespace-nowrap transition ${on ? "text-white shadow-sm" : "bg-white text-black/65 ring-1 ring-black/[0.07] hover:text-black hover:ring-black/15"}`}
+            className={`relative inline-flex h-9 shrink-0 items-center rounded-full px-3.5 font-medium whitespace-nowrap transition before:absolute before:inset-x-0 before:-inset-y-1 ${on ? "text-white shadow-sm" : "bg-white text-black/65 ring-1 ring-black/[0.07] hover:text-black hover:ring-black/15"}`}
             style={on ? { backgroundColor: color } : undefined}
           >
             {c.name}
           </Link>
         );
       })}
-    </nav>
+    </ScrollRow>
   );
   return (
     <div className="space-y-4">
       {postable.length && pending.approval && !roles.me ? <p className="-mb-2 px-1 text-xs text-black/50">The {words.team} {words.teamPlural ? "check" : "checks"} new posts here before everyone sees them.</p> : null}
       {postable.length ? (
-        <details className="group rounded-2xl bg-white shadow-sm ring-1 ring-black/5 open:ring-black/10" data-composer>
+        <details className="group rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] open:ring-black/10" data-composer>
           <summary className="flex cursor-pointer list-none items-center gap-3 p-3 sm:p-4 [&::-webkit-details-marker]:hidden">
             <PersonAvatar name={me} brand={color} />
             <span className="flex-1 rounded-full bg-black/[0.04] px-4 py-2.5 text-[15px] text-black/45 group-open:hidden">Write something…</span>
@@ -121,12 +123,12 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
           </summary>
           <ActionForm action={memberPostAction.bind(null, sub, communityId)} resetOnSuccess className="space-y-3 border-t border-black/5 p-4">
             <input name="title" placeholder="Title (optional)" aria-label="Title" className="w-full border-0 bg-transparent p-0 text-lg font-semibold outline-none placeholder:text-black/30" />
-            <textarea name="body" rows={4} placeholder="Write something… (type @ and a name to mention someone)" aria-label="Write a post" className="w-full resize-y border-0 bg-transparent p-0 text-[15px] leading-relaxed outline-none placeholder:text-black/35" />
+            <textarea name="body" rows={4} placeholder="Write something… (type @ and a name to mention someone)" aria-label="Write a post" className="w-full resize-y border-0 bg-transparent p-0 text-base leading-relaxed outline-none placeholder:text-black/35" />
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/5 pt-3">
               <div className="flex flex-wrap items-center gap-3">
                 <MemberImageField />
                 {postable.length > 1 ? (
-                  <select name="channelId" defaultValue={postable.some((c) => c.id === channel) ? channel! : postable[0]!.id} aria-label="Channel" className="h-8 rounded-lg border-0 bg-black/[0.04] px-2.5 text-sm text-black/70 outline-none">
+                  <select name="channelId" defaultValue={postable.some((c) => c.id === channel) ? channel! : postable[0]!.id} aria-label="Channel" className="h-10 rounded-lg border-0 bg-black/[0.04] px-3 text-base text-black/70 outline-none sm:text-sm">
                     {postable.map((c) => (
                       <option key={c.id} value={c.id}># {c.name}</option>
                     ))}
@@ -135,7 +137,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
                   <input type="hidden" name="channelId" value={postable[0]!.id} />
                 )}
               </div>
-              <SubmitButton size="sm">Post</SubmitButton>
+              <SubmitButton className="h-11">Post</SubmitButton>
             </div>
           </ActionForm>
         </details>
@@ -165,23 +167,21 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
       ) : null}
       {feed.posts.length > 1 || page > 1 ? sortBar : null}
       {feed.posts.length === 0 && page > 1 ? (
-        <div className="rounded-2xl bg-white px-6 py-10 text-center shadow-sm ring-1 ring-black/5">
+        <div className="rounded-2xl bg-white px-6 py-10 text-center shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
           <p className="font-semibold">No more posts</p>
           <Link href={feedHref(base, { ch: channel, sort })} className="mt-2 inline-block text-sm font-medium underline underline-offset-2" style={{ color }}>
             Back to the first page
           </Link>
         </div>
       ) : feed.posts.length === 0 ? (
-        <div className="rounded-2xl bg-white px-6 py-12 text-center shadow-sm ring-1 ring-black/5">
-          <MessageCircle className="mx-auto size-8 text-black/20" aria-hidden="true" />
-          <p className="mt-3 font-semibold">No posts yet</p>
-          <p className="mt-1 text-sm text-black/50">Start the conversation: say hello and introduce yourself.</p>
-        </div>
+        <EmptyState icon={MessageCircle} title="No posts yet" color={color}>
+          Start the conversation: say hello and introduce yourself.
+        </EmptyState>
       ) : null}
       {feed.posts.map((p) => (
-        <article key={p.id} className="rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:ring-black/10">
+        <article key={p.id} className="rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] transition hover:ring-black/10">
           {p.pinned ? (
-            <p className="flex items-center gap-1.5 border-b border-black/5 px-4 py-2 text-xs font-semibold text-black/55 sm:px-5">
+            <p className="flex items-center gap-1.5 border-b border-black/[0.06] px-4 py-2.5 text-xs font-semibold text-black/55 sm:px-5">
               <Pin className="size-3.5" aria-label="Pinned" /> Pinned
             </p>
           ) : null}
@@ -193,7 +193,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
                   <span className="truncate font-semibold">{p.author.name}</span>
                   <RoleBadge role={authorRole(p.author, roles.roles)} color={color} teamLabel={words.TeamBadge} />
                 </p>
-                <p className="text-xs text-black/45">
+                <p className="truncate text-xs text-black/45">
                   {TIME.format(new Date(p.created_at))}
                   {p.edited_at ? " · Edited" : ""}
                   {sort === "active" && p.active_at && p.active_at !== p.created_at ? ` · Last comment ${TIME.format(new Date(p.active_at))}` : ""}
@@ -213,13 +213,13 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
               ) : null}
             </Link>
             {polls.get(p.id) ? <PortalPoll sub={sub} communityId={communityId} poll={polls.get(p.id)!} color={color} /> : null}
-            <div className="mt-4 flex items-center gap-1 text-sm text-black/55">
+            <div className="mt-2 -mb-2 -ml-3 flex items-center gap-1 text-sm text-black/55">
               <form action={likeAction.bind(null, sub, communityId, p.id)}>
-                <button aria-label={p.liked ? "Unlike" : "Like"} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 hover:bg-black/[0.04] ${p.liked ? "text-rose-600" : ""}`}>
+                <button aria-label={p.liked ? "Unlike" : "Like"} className={`inline-flex h-11 items-center gap-1.5 rounded-full px-3 tabular-nums hover:bg-black/[0.04] ${p.liked ? "text-rose-600" : ""}`}>
                   <Heart className={`size-4 ${p.liked ? "fill-current" : ""}`} /> {p.like_count}
                 </button>
               </form>
-              <Link href={postUrl(p.id)} aria-label={plural(p.comment_count, "comment")} className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 hover:bg-black/[0.04] hover:text-black">
+              <Link href={postUrl(p.id)} aria-label={plural(p.comment_count, "comment")} className="inline-flex h-11 items-center gap-1.5 rounded-full px-3 hover:bg-black/[0.04] hover:text-black">
                 <MessageCircle className="size-4" /> {p.comment_count ? plural(p.comment_count, "comment") : "Comment"}
               </Link>
             </div>

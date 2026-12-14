@@ -14,7 +14,7 @@ test("Open member portal: the team member is signed in as themselves and isn't c
   await page.goto(`/s/${subAccountId}/community`);
   const [portal] = await Promise.all([context.waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
   await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
-  await expect(portal.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(portal.getByRole("button", { name: "Account menu" })).toBeVisible();
   await expect(portal.getByRole("button", { name: "Email me a sign-in link" })).toHaveCount(0);
 
   // Their portal profile is a contact tagged Team, but not a student.
@@ -26,7 +26,7 @@ test("Open member portal: the team member is signed in as themselves and isn't c
   // Opening it again from Courses uses the same session and contact.
   const [again] = await Promise.all([context.waitForEvent("page"), page.goto(`/s/${subAccountId}/courses`).then(() => page.getByTestId("open-member-portal").click())]);
   await again.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
-  await expect(again.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(again.getByRole("button", { name: "Account menu" })).toBeVisible();
   await page.goto(`/s/${subAccountId}/contacts`);
   await expect(page.getByRole("link", { name: /TeamPortal Owner/ })).toHaveCount(1);
 
@@ -34,14 +34,15 @@ test("Open member portal: the team member is signed in as themselves and isn't c
   // first, with their app login as one button.
   await again.close();
   await portal.goto(`/learn/${subAccountId}`);
-  await portal.getByRole("button", { name: "Sign out" }).click();
+  await portal.getByRole("button", { name: "Account menu" }).click();
+  await portal.getByRole("menuitem", { name: "Sign out" }).click();
   await portal.waitForURL(/signedout=1/);
   const cont = portal.getByTestId("team-portal-continue");
   await expect(cont).toContainText(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
   await cont.click();
   await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
-  await expect(portal.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(portal.getByRole("button", { name: "Account menu" })).toBeVisible();
   await page.goto(`/learn/${subAccountId}`);
   await page.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Account menu" })).toBeVisible();
 });

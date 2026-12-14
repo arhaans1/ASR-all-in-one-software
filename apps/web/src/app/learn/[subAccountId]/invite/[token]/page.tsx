@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "You're invited", robots: { index: false } };
 
-const input = "mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-[15px] outline-none focus:border-black/40";
+const input = "mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-base outline-none focus:border-black/40";
 
 /**
  * An invite link to the main community or a group (docs/COURSES.md "Invite links"). Signed out: name and email, and a
@@ -36,7 +36,7 @@ export default async function InvitePage({ params }: { params: Promise<{ subAcco
   const works = invite?.state === "ok";
   return (
     <main className="relative isolate flex min-h-screen flex-col items-center bg-[var(--portal-canvas,#f6f6f8)] px-4 py-10 text-[var(--portal-ink,#0b0b10)]" style={{ "--brand": color } as CSSProperties}>
-      <section data-testid="portal-invite" className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-black/5">
+      <section data-testid="portal-invite" className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
         {works && invite.coverUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={invite.coverUrl} alt="" className="aspect-[16/6] w-full object-cover" />

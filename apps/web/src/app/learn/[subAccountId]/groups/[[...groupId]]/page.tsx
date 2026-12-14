@@ -10,6 +10,8 @@ import { LOCKED_GROUP, Locked, fromPrice } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
+import { ScrollRow } from "../../_ui/scroll-row";
+import { EmptyState } from "../../_ui/ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Groups", robots: { index: false } };
@@ -39,8 +41,8 @@ export default async function Groups({ params, searchParams }: { params: Promise
 
   return (
     <PortalShell sub={sub} tab="groups" home={home} wide>
-      <div className="mx-auto grid max-w-6xl gap-5 px-4 py-5 sm:px-5 md:grid-cols-[240px_minmax(0,1fr)]">
-        <nav aria-label="Groups" className="-mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:block md:space-y-1 md:overflow-visible md:px-0">
+      <div className="mx-auto grid max-w-6xl gap-5 px-4 pt-4 pb-6 sm:px-6 sm:pt-6 md:grid-cols-[240px_minmax(0,1fr)]">
+        <ScrollRow label="Groups" outerClassName="-mx-4 md:mx-0" className="flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:block md:space-y-1 md:overflow-visible md:px-0">
           {groups.map((g) => {
             const on = g.id === selected?.id;
             return (
@@ -48,7 +50,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                 key={g.id}
                 href={href(g.id)}
                 aria-current={on ? "page" : undefined}
-                className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-sm md:w-full ${on ? "bg-white font-semibold shadow-sm ring-1 ring-black/5" : "text-black/70 hover:bg-white/70"}`}
+                className={`flex min-h-12 shrink-0 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm md:w-full ${on ? "bg-white font-semibold shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" : "font-medium text-black/65 ring-1 ring-black/[0.06] hover:bg-white/70 md:ring-0"}`}
               >
                 <span
                   className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-cover bg-center text-white"
@@ -62,8 +64,8 @@ export default async function Groups({ params, searchParams }: { params: Promise
               </Link>
             );
           })}
-          {groups.length === 0 ? <p className="px-3 py-2 text-sm text-black/50">No groups yet.</p> : null}
-        </nav>
+          
+        </ScrollRow>
         <section className="min-w-0 space-y-4">
           <PaidBanner show={sp.paid === "1" && !!selected?.access} what="this group" />
           {selected ? (
@@ -71,11 +73,11 @@ export default async function Groups({ params, searchParams }: { params: Promise
               <CommunityBanner url={selected.cover_image_url} name={selected.name} />
               <div className="flex items-center gap-3">
                 {selected.icon_url?.startsWith("https://") ? (
-                  <span data-testid="group-icon" role="img" aria-label={`${selected.name} icon`} className="size-12 shrink-0 rounded-xl bg-cover bg-center shadow-sm ring-1 ring-black/5" style={{ backgroundImage: `url(${JSON.stringify(selected.icon_url)})` }} />
+                  <span data-testid="group-icon" role="img" aria-label={`${selected.name} icon`} className="size-12 shrink-0 rounded-xl bg-cover bg-center shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" style={{ backgroundImage: `url(${JSON.stringify(selected.icon_url)})` }} />
                 ) : null}
                 <div className="min-w-0">
-                  <h1 className="text-xl font-bold">{selected.name}</h1>
-                  <p className="mt-0.5 text-sm text-black/60">
+                  <h1 className="text-[22px] leading-tight font-bold tracking-tight">{selected.name}</h1>
+                  <p className="mt-1 text-sm text-black/55">
                     {selected.description ? `${selected.description} · ` : ""}
                     {selected.members} {selected.members === 1 ? words.member : words.members}
                   </p>
@@ -83,14 +85,14 @@ export default async function Groups({ params, searchParams }: { params: Promise
               </div>
               {selected.access && groupCourses.length ? (
                 <div data-testid="group-courses-strip">
-                  <h2 className="mb-2 text-sm font-semibold text-black/70">Courses in this group</h2>
-                  <ul className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+                  <h2 className="mb-2 text-[15px] font-semibold">Courses in this group</h2>
+                  <ScrollRow as="ul" label="Courses in this group" what="courses" outerClassName="-mx-4 sm:mx-0" className="flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:px-0">
                     {groupCourses.map((c) => {
                       const price = c.mode === "paid" && !c.has_access ? fromPrice(space.courses.find((x) => x.id === c.id)?.offers ?? []) : null;
                       const note = c.has_access ? "Open" : c.mode === "level" ? `Unlocks at level ${c.level}` : c.opens_at ? opensNote(c.opens_at) : (price ?? "Locked");
                       return (
                         <li key={c.id} className="w-44 shrink-0">
-                          <Link href={`${base}/c/${c.id}`} className="flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-black/5 hover:shadow-md">
+                          <Link href={`${base}/c/${c.id}`} className="flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] hover:shadow-md">
                             <span className="block aspect-video bg-cover bg-center" style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { backgroundColor: color, opacity: 0.85 }} aria-hidden="true" />
                             <span className="flex flex-1 flex-col gap-1 p-2.5">
                               <span className="line-clamp-2 text-sm font-semibold">{c.title}</span>
@@ -103,7 +105,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
                         </li>
                       );
                     })}
-                  </ul>
+                  </ScrollRow>
                 </div>
               ) : null}
               {selected.access && feed ? (
@@ -115,7 +117,9 @@ export default async function Groups({ params, searchParams }: { params: Promise
               )}
             </>
           ) : (
-            <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">Groups will show here once the {words.team} {words.teamPlural ? "add" : "adds"} them.</p>
+            <EmptyState icon={Users} title="No groups yet" color={color}>
+              Groups will show here once the {words.team} {words.teamPlural ? "add" : "adds"} them.
+            </EmptyState>
           )}
         </section>
       </div>

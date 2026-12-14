@@ -4,6 +4,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";
+import { card } from "../_ui/ui";
 import { PortalShell } from "../_ui/shell";
 import { CancelSubscriptionButton } from "./cancel-button";
 import { ChangePlan } from "./change-plan";
@@ -49,51 +50,51 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
 
   return (
     <PortalShell sub={subAccountId} tab="profile" home={home}>
-      <div className="mx-auto max-w-3xl px-4 py-6 sm:px-5">
-        <div className="flex items-center gap-4">
+      <div className="mx-auto max-w-3xl px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
+        <div className={`flex items-center gap-4 p-5 ${card}`}>
           <Avatar name={profile?.name ?? home.student.first_name ?? "?"} level={lv.level} color={color} size="lg" />
           <div className="min-w-0">
-            <h1 className="truncate text-xl font-bold">{profile?.name ?? home.student.first_name ?? "My account"}</h1>
+            <h1 className="truncate text-[22px] leading-tight font-bold tracking-tight">{profile?.name ?? home.student.first_name ?? "My account"}</h1>
             <p className="truncate text-sm text-black/60">{home.student.email}</p>
-            <Link href={`${base}/leaderboard`} className="text-sm font-medium hover:underline" style={{ color }}>
+            <Link href={`${base}/leaderboard`} className="mt-1 inline-flex h-7 items-center rounded-full px-2.5 text-[13px] font-semibold" style={{ color, backgroundColor: `${color}14` }}>
               Level {lv.level} · {profile?.points ?? 0} points
             </Link>
           </div>
         </div>
 
         {profile ? (
-          <ActionForm action={saveProfileAction.bind(null, subAccountId)} className="mt-6 space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5">
-            <h2 className="font-semibold">Profile</h2>
+          <ActionForm action={saveProfileAction.bind(null, subAccountId)} className="mt-4 space-y-4 rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
+            <h2 className="text-[15px] font-semibold">Profile</h2>
             <label className="block text-sm font-medium">
               About you
-              <textarea name="bio" rows={3} maxLength={500} defaultValue={profile.bio ?? ""} placeholder={`A line or two other ${portalWords(home.branding).members} will see`} className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2 text-[15px] font-normal outline-none" />
+              <textarea name="bio" rows={3} maxLength={500} defaultValue={profile.bio ?? ""} placeholder={`A line or two other ${portalWords(home.branding).members} will see`} className="mt-1.5 w-full rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-base font-normal outline-none focus:border-black/30" />
             </label>
             <label className="block text-sm font-medium">
               Website or social link
-              <input name="link" type="text" inputMode="url" maxLength={300} defaultValue={profile.link ?? ""} placeholder="instagram.com/yourname" className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2 text-[15px] font-normal outline-none" />
+              <input name="link" type="text" inputMode="url" maxLength={300} defaultValue={profile.link ?? ""} placeholder="instagram.com/yourname" className="mt-1.5 w-full rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-base font-normal outline-none focus:border-black/30" />
             </label>
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">Email me when</legend>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="notifyReplies" defaultChecked={profile.notify_replies} className="size-4" /> someone replies to my posts
+            <fieldset>
+              <legend className="mb-1 text-sm font-medium">Email me when</legend>
+              <label className="flex min-h-11 items-center gap-3 text-[15px]">
+                <input type="checkbox" name="notifyReplies" defaultChecked={profile.notify_replies} className="size-5 shrink-0 rounded" style={{ accentColor: color }} /> someone replies to my posts
               </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="notifyAnnouncements" defaultChecked={profile.notify_announcements} className="size-4" /> {home.business_name} posts an announcement
+              <label className="flex min-h-11 items-center gap-3 text-[15px]">
+                <input type="checkbox" name="notifyAnnouncements" defaultChecked={profile.notify_announcements} className="size-5 shrink-0 rounded" style={{ accentColor: color }} /> {home.business_name} posts an announcement
               </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="notifyUnlocks" defaultChecked={profile.notify_unlocks ?? true} className="size-4" /> a new module of my course opens
+              <label className="flex min-h-11 items-center gap-3 text-[15px]">
+                <input type="checkbox" name="notifyUnlocks" defaultChecked={profile.notify_unlocks ?? true} className="size-5 shrink-0 rounded" style={{ accentColor: color }} /> a new module of my course opens
               </label>
             </fieldset>
             <p className="text-xs text-black/50">Other {portalWords(home.branding).members} see your first name, last initial, level, and what you write here. Never your email.</p>
-            <SubmitButton size="sm">Save</SubmitButton>
+            <SubmitButton>Save</SubmitButton>
           </ActionForm>
         ) : null}
 
         <InstallAppCard base={base} name={home.business_name} color={color} />
 
-        <h2 className="mt-8 font-semibold">Subscriptions and payment plans</h2>
+        <h2 className="mt-8 px-1 text-[15px] font-semibold">Subscriptions and payment plans</h2>
         {subs.length === 0 ? (
-          <p className="mt-3 text-sm text-black/60">You don&apos;t have any subscriptions.</p>
+          <p className={`mt-3 px-5 py-4 text-sm text-black/55 ${card}`}>You don&apos;t have any subscriptions.</p>
         ) : (
           <ul className="mt-3 space-y-3">
             {subs.map((s) => {
@@ -101,7 +102,7 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
               const label = priceLabel(s.amount, s.currency, { billing: s.billing, interval: s.interval, intervalCount: s.interval_count, instalmentCount: s.total_count });
               const end = day(s.current_period_end);
               return (
-                <li key={s.id} className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5">
+                <li key={s.id} className="rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="font-semibold">{s.product_name}</p>
@@ -134,7 +135,7 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                       {s.status === "past_due" && !s.paused_at ? (
                         <a
                           href={`/pay/retry/${retryToken(s.id)}`}
-                          className="rounded-full px-4 py-1.5 text-sm font-semibold text-white"
+                          className="inline-flex h-11 items-center rounded-xl px-4 text-sm font-semibold text-white"
                           style={{ backgroundColor: color }}
                         >
                           Payment failed — Pay now
@@ -163,11 +164,11 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
             })}
           </ul>
         )}
-        <h2 className="mt-8 font-semibold">Purchases</h2>
+        <h2 className="mt-8 px-1 text-[15px] font-semibold">Purchases</h2>
         {orders.length === 0 ? (
-          <p className="mt-3 text-sm text-black/60">You haven&apos;t bought anything yet.</p>
+          <p className={`mt-3 px-5 py-4 text-sm text-black/55 ${card}`}>You haven&apos;t bought anything yet.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-black/5 rounded-2xl bg-white shadow-sm ring-1 ring-black/5" data-testid="portal-purchases">
+          <ul className="mt-3 divide-y divide-black/5 rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" data-testid="portal-purchases">
             {orders.map((o) => (
               <li key={o.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3.5">
                 <div className="min-w-0">
@@ -196,11 +197,11 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
             ))}
           </ul>
         )}
-        <h2 className="mt-8 font-semibold">Invoices and documents</h2>
+        <h2 className="mt-8 px-1 text-[15px] font-semibold">Invoices and documents</h2>
         {docs.length === 0 ? (
-          <p className="mt-3 text-sm text-black/60">Nothing here yet.</p>
+          <p className={`mt-3 px-5 py-4 text-sm text-black/55 ${card}`}>Nothing here yet.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-black/5 rounded-2xl bg-white shadow-sm ring-1 ring-black/5" data-portal-documents="">
+          <ul className="mt-3 divide-y divide-black/5 rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" data-portal-documents="">
             {docs.map((d) => {
               const st = docState(d);
               return (
@@ -217,7 +218,7 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                     </p>
                     <p className={`text-sm ${st.late ? "font-medium text-red-600" : st.todo ? "font-medium" : "text-black/60"}`}>{st.text}</p>
                   </div>
-                  <a href={d.path} target="_blank" rel="noopener" className="rounded-xl px-3 py-1.5 text-sm font-semibold text-white" style={{ background: color }}>
+                  <a href={d.path} target="_blank" rel="noopener" className="inline-flex h-11 items-center rounded-xl px-4 text-sm font-semibold text-white" style={{ background: color }}>
                     {st.todo ? (d.kind === "invoice" ? "View and pay" : d.kind === "contract" ? "View and sign" : "View and answer") : "View"}
                     <span className="sr-only"> {KIND_LABEL[d.kind].toLowerCase()} {d.number}</span>
                   </a>
@@ -227,7 +228,7 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
           </ul>
         )}
 
-        <p className="mt-6 text-xs text-black/50">To change how you pay or for anything else about a payment, contact {home.business_name}.</p>
+        <p className="mt-6 px-1 text-xs text-black/50">To change how you pay or for anything else about a payment, contact {home.business_name}.</p>
       </div>
     </PortalShell>
   );

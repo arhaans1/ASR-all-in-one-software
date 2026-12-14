@@ -5,6 +5,7 @@ import { requirePortal } from "../_ui/load";
 import { fromPrice } from "../_ui/locked";
 import { PaidBanner, PortalShell } from "../_ui/shell";
 import { DraftBadge } from "../_ui/draft-badge";
+import { EmptyState, PageTitle } from "../_ui/ui";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 
@@ -21,27 +22,20 @@ export default async function Learning({ params, searchParams }: { params: Promi
   const mine = space.courses.filter((c) => c.access).length;
   return (
     <PortalShell sub={sub} tab="learning" home={home}>
-      <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-5">
+      <div className="mx-auto max-w-5xl space-y-5 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
         <PaidBanner show={sp.paid === "1"} what="your course" />
         {home.branding?.coverUrl ? (
           // Branding → Cover (1600×500), across the top of the courses.
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={home.branding.coverUrl} alt="" data-testid="portal-cover" className="aspect-[16/5] w-full rounded-2xl object-cover shadow-sm ring-1 ring-black/5" />
+          <img src={home.branding.coverUrl} alt="" data-testid="portal-cover" className="aspect-[16/5] w-full rounded-2xl object-cover shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" />
         ) : null}
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Learning</h1>
-          <p className="mt-0.5 text-sm text-black/55">
-            {space.courses.length ? `${mine} of ${space.courses.length} ${space.courses.length === 1 ? "course" : "courses"} unlocked` : "Your courses"}
-          </p>
-        </div>
+        <PageTitle title="Learning" sub={space.courses.length ? `${mine} of ${space.courses.length} ${space.courses.length === 1 ? "course" : "courses"} unlocked` : "Your courses"} />
         {space.courses.length === 0 ? (
-          <div className="rounded-2xl bg-white px-6 py-12 text-center shadow-sm ring-1 ring-black/5">
-            <BookOpen className="mx-auto size-8 text-black/20" aria-hidden="true" />
-            <p className="mt-3 font-semibold">No courses yet</p>
-            <p className="mt-1 text-sm text-black/50">Courses will show here soon.</p>
-          </div>
+          <EmptyState icon={BookOpen} title="No courses yet" color={color}>
+            Courses will show here soon.
+          </EmptyState>
         ) : null}
-        <div className="grid grid-cols-1 gap-5 min-[420px]:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 sm:gap-5 lg:grid-cols-3">
           {space.courses.map((c) => {
             const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
             const price = c.access ? null : fromPrice(c.offers);
@@ -51,7 +45,7 @@ export default async function Learning({ params, searchParams }: { params: Promi
             const bundle = bundles[c.id]?.length ?? 0;
             const cta = !c.access ? null : bundle ? "Open bundle" : pct === 100 ? "Review" : pct > 0 ? "Continue" : "Start";
             return (
-              <Link key={c.id} href={`${base}/c/${c.id}`} className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:-translate-y-0.5 hover:shadow-md">
+              <Link key={c.id} href={`${base}/c/${c.id}`} className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] transition hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]">
                 <div
                   className="relative aspect-video bg-cover bg-center"
                   style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}40, ${color}10)` }}
@@ -68,7 +62,7 @@ export default async function Learning({ params, searchParams }: { params: Promi
                   {c.status === "draft" ? <DraftBadge className={`absolute left-3 ${bundle ? "top-10" : "top-3"}`} /> : null}
                 </div>
                 <div className="flex flex-1 flex-col p-4">
-                  <p className="leading-snug font-semibold">{c.title}</p>
+                  <p className="text-[17px] leading-snug font-semibold">{c.title}</p>
                   {c.description ? <p className="mt-1 line-clamp-2 text-sm text-black/55">{c.description}</p> : null}
                   <div className="mt-auto pt-4">
                     {c.access && !bundle ? (

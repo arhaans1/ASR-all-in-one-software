@@ -30,25 +30,25 @@ export default async function Chat({ params }: { params: Promise<{ subAccountId:
   return (
     <PortalShell sub={sub} tab="chats" home={home}>
       <AutoRefresh seconds={10} />
-      <div className="mx-auto flex max-w-2xl flex-col gap-3 px-4 py-5 sm:px-5">
+      <div className="mx-auto flex max-w-2xl flex-col gap-3 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <Link href={`${base}/chats`} className="text-sm text-black/55 hover:text-black">
+            <Link href={`${base}/chats`} className="-my-2 inline-flex h-11 items-center text-sm text-black/55 hover:text-black">
               ← Chats
             </Link>
-            <h1 className="truncate text-xl font-bold">{chat.other.name}</h1>
+            <h1 className="truncate text-[22px] leading-tight font-bold tracking-tight">{chat.other.name}</h1>
           </div>
           <form action={blockMemberAction.bind(null, sub, contactId, !chat.blocked_by_me)}>
             {chat.blocked_by_me ? (
-              <button className="rounded-lg px-3 py-1.5 text-sm text-black/60 ring-1 ring-black/10 hover:text-black">Unblock</button>
+              <button className="h-10 rounded-xl px-3.5 text-sm text-black/60 ring-1 ring-black/10 hover:text-black">Unblock</button>
             ) : (
-              <ConfirmSubmit message={`Block ${chat.other.name}? Neither of you will be able to message the other.`} className="rounded-lg px-3 py-1.5 text-sm text-black/60 ring-1 ring-black/10 hover:text-red-700">
+              <ConfirmSubmit message={`Block ${chat.other.name}? Neither of you will be able to message the other.`} className="h-10 rounded-xl px-3.5 text-sm text-black/60 ring-1 ring-black/10 hover:text-red-700">
                 Block
               </ConfirmSubmit>
             )}
           </form>
         </div>
-        <ol aria-label={`Messages with ${chat.other.name}`} className="flex min-h-48 flex-col gap-2 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+        <ol aria-label={`Messages with ${chat.other.name}`} className="flex min-h-48 flex-col gap-2 rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
           {!chat.messages.length ? <li className="m-auto text-sm text-black/50">Say hello to {chat.other.name}.</li> : null}
           {chat.messages.map((m) => (
             <li key={m.id} data-chat-message={m.mine ? "mine" : "theirs"} className={`flex max-w-[85%] flex-col ${m.mine ? "self-end items-end" : "self-start items-start"}`}>
@@ -63,12 +63,12 @@ export default async function Chat({ params }: { params: Promise<{ subAccountId:
           ))}
         </ol>
         {chat.can_send ? (
-          <ActionForm action={sendChatAction.bind(null, sub, contactId)} resetOnSuccess className="flex items-end gap-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-black/5">
-            <textarea name="body" rows={2} maxLength={2000} required placeholder={`Message ${chat.other.name}`} aria-label="Message" className="min-w-0 flex-1 rounded-lg border border-black/10 px-3 py-2 text-[15px] outline-none" />
-            <SubmitButton size="sm">Send</SubmitButton>
+          <ActionForm action={sendChatAction.bind(null, sub, contactId)} resetOnSuccess className="flex items-end gap-2 rounded-2xl bg-white p-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
+            <textarea name="body" rows={2} maxLength={2000} required placeholder={`Message ${chat.other.name}`} aria-label="Message" className="min-w-0 flex-1 resize-none rounded-xl border border-black/10 px-3 py-2 text-base outline-none focus:border-black/30" />
+            <SubmitButton className="h-11">Send</SubmitButton>
           </ActionForm>
         ) : (
-          <p className="rounded-2xl bg-white p-4 text-center text-sm text-black/60 shadow-sm ring-1 ring-black/5">
+          <p className="rounded-2xl bg-white p-4 text-center text-sm text-black/60 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
             {chat.blocked_by_me ? `You blocked ${chat.other.name}. Unblock to message them.` : `You can't message ${chat.other.name} right now.`}
           </p>
         )}

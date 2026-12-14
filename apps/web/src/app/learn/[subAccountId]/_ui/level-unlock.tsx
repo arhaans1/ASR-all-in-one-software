@@ -13,7 +13,7 @@ export async function LevelUnlock({ sub, courseId, at, level, points, color }: {
   const reached = level >= at;
   const toGo = Math.max(0, (LEVEL_POINTS[at - 1] ?? 0) - points);
   return (
-    <section className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-8" aria-label="Unlock with your level">
+    <section className="rounded-2xl bg-white p-6 text-center shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] sm:p-8" aria-label="Unlock with your level">
       <span className="mx-auto flex size-12 items-center justify-center rounded-full" style={{ backgroundColor: `${color}1a`, color }}>
         <Trophy className="size-5" aria-hidden="true" />
       </span>

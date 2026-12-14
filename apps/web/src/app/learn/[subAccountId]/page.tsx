@@ -15,6 +15,7 @@ import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_
 import { WelcomeCard } from "./_ui/welcome";
 import { OnboardingChecklist } from "./_ui/onboarding";
 import { AboutPage } from "./_ui/about";
+import { EmptyState } from "./_ui/ui";
 import { requestLinkAction } from "./actions";
 import { portalBase, portalHome } from "@/lib/portal-base";
 
@@ -105,7 +106,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           <div className="mt-5 flex items-center gap-3 text-xs text-black/40"><span className="h-px flex-1 bg-black/10" /> or get an email link <span className="h-px flex-1 bg-black/10" /></div>
           <ActionForm action={requestLinkAction.bind(null, subAccountId)} className="mt-5 space-y-3">
             {next ? <input type="hidden" name="next" value={next} /> : null}
-            <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className="mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-[15px] outline-none focus:border-black/40" /></label>
+            <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className="mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-base outline-none focus:border-black/40" /></label>
             <SubmitButton className="w-full">Email me a sign-in link</SubmitButton>
           </ActionForm>
       </>
@@ -141,7 +142,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
     return (
       <main className="relative isolate flex min-h-screen flex-col items-center justify-center bg-[var(--portal-canvas,#f6f6f8)] px-4 py-10 text-[var(--portal-ink,#0b0b10)]" style={{ "--brand": color } as CSSProperties}>
         {background}
-        <div className="w-full max-w-sm overflow-hidden rounded-3xl bg-white p-8 shadow-sm ring-1 ring-black/5">
+        <div className="w-full max-w-sm overflow-hidden rounded-3xl bg-white p-8 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
           {brand.coverUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={brand.coverUrl} alt="" data-testid="portal-cover" className="-mx-8 -mt-8 mb-6 aspect-[16/5] w-[calc(100%+4rem)] max-w-none object-cover" />
@@ -165,7 +166,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const me = (firstName ?? portal.home.student.email ?? "You").trim() || "You";
   return (
     <PortalShell sub={subAccountId} tab="community" home={portal.home}>
-      <div className="mx-auto grid max-w-5xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="mx-auto grid max-w-5xl gap-4 px-4 pt-4 pb-6 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           <PaidBanner show={sp.paid === "1"} what="your purchase" />
           <WelcomeCard branding={portal.home.branding} name={firstName} color={color} />
@@ -174,22 +175,24 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           {feed ? (
             <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={portalHome(base)} channel={ch} color={color} me={me} words={portalWords(portal.home.branding)} />
           ) : (
-            <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-10">
-              <span className="mx-auto flex size-14 items-center justify-center rounded-2xl" style={{ backgroundColor: `${color}14` }}>
-                <Users className="size-7" style={{ color }} />
-              </span>
-              <h1 className="mt-4 text-xl font-bold">Welcome{firstName ? `, ${firstName}` : ""}</h1>
-              <p className="mx-auto mt-1 max-w-sm text-sm text-black/60">Join a course to get into the community and its groups.</p>
-              <Link href={`${base}/learning`} className="mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: color }}>
-                See the courses
-              </Link>
-            </div>
+            <EmptyState
+              icon={Users}
+              title={`Welcome${firstName ? `, ${firstName}` : ""}`}
+              color={color}
+              action={
+                <Link href={`${base}/learning`} className="inline-flex h-11 items-center rounded-xl px-5 text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: color }}>
+                  See the courses
+                </Link>
+              }
+            >
+              Join a course to get into the community and its groups.
+            </EmptyState>
           )}
         </div>
         <aside className="space-y-4">
           {portal.home.onboarding?.checklist ? <OnboardingChecklist sub={subAccountId} items={portal.home.onboarding.checklist} base={base} home={portalHome(base)} color={color} /> : null}
           {feed ? (
-            <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5" aria-label="About this community">
+            <section className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" aria-label="About this community">
               {/* The community's cover image (Settings → Details → Cover image) at 16:9, like Skool's About card; the brand gradient without one. */}
               {feed.community.cover_image_url?.startsWith("https://") ? (
                 <img src={feed.community.cover_image_url} alt={`${feed.community.name} cover image`} data-testid="about-cover" decoding="async" className="aspect-video w-full bg-black/[0.04] object-cover" />
@@ -212,19 +215,19 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                     </div>
                   ))}
                 </dl>
-                <Link href={`${base}/members`} className="mt-3 block rounded-xl py-2 text-center text-sm font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]">
+                <Link href={`${base}/members`} className="mt-3 flex h-11 items-center justify-center rounded-xl text-sm font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]">
                   See members
                 </Link>
               </div>
             </section>
           ) : null}
           {myCourses.length ? (
-            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+            <section className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold">Continue learning</h2>
-                <Link href={`${base}/learning`} className="text-xs font-medium text-black/50 hover:text-black">All</Link>
+                <h2 className="text-[15px] font-semibold">Continue learning</h2>
+                <Link href={`${base}/learning`} className="-my-2 -mr-2 flex h-11 items-center px-2 text-[13px] font-medium text-black/50 hover:text-black">See all</Link>
               </div>
-              <ul className="mt-3 space-y-3">
+              <ul className="mt-1 space-y-1">
                 {myCourses.slice(0, 4).map((c) => {
                   const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
                   // The next lesson's own thumbnail when it has one (docs/COURSES.md "Lesson thumbnails"), else the course cover.
@@ -232,10 +235,10 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
                   const image = next?.thumbnail_url ?? c.cover_image_url;
                   return (
                     <li key={c.id}>
-                      <Link href={next ? `${base}/c/${c.id}?l=${next.id}` : `${base}/c/${c.id}`} className="group flex items-center gap-3">
+                      <Link href={next ? `${base}/c/${c.id}?l=${next.id}` : `${base}/c/${c.id}`} className="group -mx-2 flex items-center gap-3 rounded-xl p-2 hover:bg-black/[0.03]">
                         <span
                           data-continue-thumb
-                          className={`shrink-0 rounded-lg bg-cover bg-center ${next?.thumbnail_url ? "aspect-video h-11" : "size-11"}`}
+                          className="aspect-video w-20 shrink-0 rounded-lg bg-cover bg-center ring-1 ring-black/[0.06]"
                           style={image ? { backgroundImage: `url(${JSON.stringify(image)})` } : { background: `linear-gradient(135deg, ${color}40, ${color}14)` }}
                         />
                         <span className="min-w-0 flex-1">
@@ -254,14 +257,14 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             </section>
           ) : null}
           {myGroups.length ? (
-            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
-              <h2 className="text-sm font-semibold">Your groups</h2>
+            <section className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
+              <h2 className="text-[15px] font-semibold">Your groups</h2>
               <ul className="mt-2 space-y-0.5">
                 {myGroups.slice(0, 6).map((g) => (
                   <li key={g.id}>
-                    <Link href={`${base}/groups/${g.id}`} className="-mx-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-black/[0.04]">
+                    <Link href={`${base}/groups/${g.id}`} className="-mx-2 flex min-h-11 items-center gap-3 rounded-lg px-2 text-sm hover:bg-black/[0.04]">
                       <span
-                        className="flex size-7 shrink-0 items-center justify-center rounded-md bg-cover bg-center text-white"
+                        className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-cover bg-center text-white"
                         data-group-icon
                         style={g.icon_url || g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.icon_url || g.cover_image_url)})` } : { backgroundColor: color }}
                       >

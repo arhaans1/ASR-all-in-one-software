@@ -139,7 +139,7 @@ export function AssignmentCard({
             maxLength={ASSIGNMENT_ANSWER_MAX}
             value={answer}
             onChange={(e) => setAnswer(e.target.value)}
-            className="w-full rounded-xl border border-black/15 px-3 py-2 text-[15px] focus:ring-2 focus:outline-none"
+            className="w-full rounded-xl border border-black/15 px-3 py-2 text-base focus:ring-2 focus:outline-none"
           />
           {filesOn ? (
             <div className="space-y-2">

@@ -19,7 +19,8 @@ function usePortalWorker(base: string) {
   useEffect(() => registerServiceWorker(`${base}/portal-sw.js`, base || "/"), [base]);
 }
 
-function useInstall(base: string) {
+/** The install state and action, for the header's avatar menu and My account's card. */
+export function useInstall(base: string) {
   usePortalWorker(base);
   const s = useInstallApp();
   const [help, setHelp] = useState(false);
@@ -29,34 +30,12 @@ function useInstall(base: string) {
   return { s, installed: s.standalone || s.installed, install, help, setHelp };
 }
 
-/** The header's button (every portal page, phones included): hidden once installed or when running as the app. */
-export function InstallAppButton({ base, name, color }: { base: string; name: string; color: string }) {
-  const { s, installed, install, help, setHelp } = useInstall(base);
-  if (installed) return null;
-  return (
-    <>
-      <button
-        type="button"
-        onClick={install}
-        aria-label="Install app"
-        title={`Install ${name} as an app`}
-        className="flex h-8 items-center gap-1.5 rounded-full px-2 text-sm text-black/60 hover:bg-black/5 hover:text-black sm:px-2.5"
-        data-portal-install
-      >
-        <Download className="size-5 sm:size-4" aria-hidden="true" />
-        <span className="hidden sm:inline">Install app</span>
-      </button>
-      <InstallSteps open={help} onOpenChange={setHelp} ios={s.ios} name={name} color={color} />
-    </>
-  );
-}
-
 /** My account's card: the button, or "App installed". */
 export function InstallAppCard({ base, name, color }: { base: string; name: string; color: string }) {
   const { s, installed, install, help, setHelp } = useInstall(base);
   return (
-    <section className="mt-8 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5" aria-labelledby="install-app-title">
-      <h2 id="install-app-title" className="font-semibold">
+    <section className="mt-4 rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]" aria-labelledby="install-app-title">
+      <h2 id="install-app-title" className="text-[15px] font-semibold">
         App
       </h2>
       {installed ? (
@@ -66,7 +45,7 @@ export function InstallAppCard({ base, name, color }: { base: string; name: stri
       ) : (
         <>
           <p className="mt-1 text-sm text-black/60">Open {name} from your home screen, full screen like any other app.</p>
-          <button type="button" onClick={install} className="mt-3 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
+          <button type="button" onClick={install} className="mt-3 inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
             <Download className="size-4" aria-hidden="true" /> Install app
           </button>
         </>
@@ -77,7 +56,7 @@ export function InstallAppCard({ base, name, color }: { base: string; name: stri
 }
 
 /** Steps for browsers without an install prompt, in the business's own name (never the platform's). */
-function InstallSteps({ open, onOpenChange, ios, name, color }: { open: boolean; onOpenChange: (open: boolean) => void; ios: boolean; name: string; color: string }) {
+export function InstallSteps({ open, onOpenChange, ios, name, color }: { open: boolean; onOpenChange: (open: boolean) => void; ios: boolean; name: string; color: string }) {
   const step = "flex items-start gap-3 rounded-xl bg-black/[0.03] p-3 text-sm ring-1 ring-black/5";
   const num = (n: number) => (
     <span className="flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white" style={{ backgroundColor: color }}>

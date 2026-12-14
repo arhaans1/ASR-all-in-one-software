@@ -3,6 +3,8 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";
 import { PortalShell } from "../_ui/shell";
+import { EmptyState, PageTitle } from "../_ui/ui";
+import { Trophy } from "lucide-react";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 
@@ -29,15 +31,15 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   const total = Math.max(board?.members ?? 0, 1);
   return (
     <PortalShell sub={sub} tab="leaderboard" home={home}>
-      <div className="mx-auto grid max-w-5xl items-start gap-5 px-4 py-5 sm:px-5 lg:grid-cols-[320px_minmax(0,1fr)]">
-          <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5 lg:col-start-1 lg:row-start-1">
+      <div className="mx-auto grid max-w-5xl items-start gap-5 px-4 pt-4 pb-6 sm:px-6 sm:pt-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+          <section className="rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] lg:col-start-1 lg:row-start-1">
             <div className="flex items-center gap-4">
               <Avatar name={home.student.first_name ?? home.student.email ?? "?"} level={lv.level} color={color} size="lg" />
               <div>
                 <p className="text-lg font-bold">Level {lv.level}</p>
                 <p className="text-sm text-black/60">
                   {me.points} {me.points === 1 ? "point" : "points"}
-                  {me.rank ? ` · #${me.rank} ${PERIODS.find((x) => x.key === period)!.label.toLowerCase()}` : ""}
+                  {me.rank ? ` · #${me.rank} ${period === "all" ? "of all time" : `in the last ${PERIODS.find((x) => x.key === period)!.label}`}` : ""}
                 </p>
               </div>
             </div>
@@ -46,26 +48,27 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
             </div>
             <p className="mt-1.5 text-xs text-black/55">{lv.toNext === null ? "Top level. Amazing!" : `${lv.toNext} ${lv.toNext === 1 ? "point" : "points"} to level ${lv.level + 1}`}</p>
           </section>
-        <section className="min-w-0 space-y-3 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <div className="flex items-center justify-between gap-3">
-            <h1 className="text-xl font-bold">Leaderboard</h1>
-            <nav aria-label="Period" className="flex rounded-full bg-black/5 p-0.5 text-sm">
+        <section className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <PageTitle title="Leaderboard">
+            <nav aria-label="Period" className="grid grid-cols-3 rounded-full bg-black/[0.05] p-1 text-sm sm:flex">
               {PERIODS.map((x) => (
                 <Link
                   key={x.key}
                   href={`${base}/leaderboard?p=${x.key}`}
                   aria-current={x.key === period ? "page" : undefined}
-                  className={`rounded-full px-3 py-1 whitespace-nowrap ${x.key === period ? "bg-white font-semibold shadow-sm" : "text-black/60"}`}
+                  className={`flex h-9 items-center justify-center rounded-full px-3.5 whitespace-nowrap transition ${x.key === period ? "bg-white font-semibold shadow-sm" : "font-medium text-black/60 hover:text-black"}`}
                 >
                   {x.label}
                 </Link>
               ))}
             </nav>
-          </div>
+          </PageTitle>
           {!board?.top.length ? (
-            <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">No points yet in this period. Post, comment or finish a lesson to get on the board.</p>
+            <EmptyState icon={Trophy} title="No points yet in this period" color={color}>
+              Post, comment or finish a lesson to get on the board.
+            </EmptyState>
           ) : (
-            <ol className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+            <ol className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
               {board.top.map((r) => (
                 <li key={r.contact_id} className={`flex items-center gap-3 border-b border-black/5 px-4 py-3 last:border-0 ${r.me ? "bg-black/[0.03]" : ""}`}>
                   <span className={`w-7 text-center text-sm font-bold ${r.rank <= 3 ? "" : "text-black/40"}`}>{r.rank <= 3 ? ["🥇", "🥈", "🥉"][r.rank - 1] : r.rank}</span>
@@ -83,7 +86,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
           )}
         </section>
         <div className="space-y-4 lg:col-start-1 lg:row-start-2">
-          <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5">
+          <section className="rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
             <h2 className="text-sm font-semibold">Levels</h2>
             <ul className="mt-2 space-y-1.5 text-sm">
               {(board?.levels ?? []).map((l) => (

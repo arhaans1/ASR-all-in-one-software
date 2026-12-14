@@ -408,6 +408,24 @@ main[aria-busy="true"] {
 }
 
 /*
+ * The member portal on phones (docs/COURSES.md "Portal on phones"): the small text actions under comments (Like, Reply,
+ * Edit, Delete) get a 44px tap area without looking bigger, and taps don't flash grey.
+ */
+[data-portal-theme] [data-tap-row] :is(button, a) {
+  position: relative;
+}
+[data-portal-theme] [data-tap-row] :is(button, a)::after {
+  content: "";
+  position: absolute;
+  inset: -14px -6px;
+}
+[data-portal-theme] a,
+[data-portal-theme] button,
+[data-portal-theme] summary {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/*
  * The member portal's theme (docs/COURSES.md "Portal branding": Branding → Theme). The portal is drawn in black and
  * white (bg-white, text-black/60…), so its dark theme swaps the two. Anything on the business's colour (an inline
  * background) keeps white text. "system" follows the member's device.
