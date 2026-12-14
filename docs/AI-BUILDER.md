@@ -115,6 +115,12 @@ newest build about the page, its messages and an undo after each change), and th
 same versions are in Build with AI ("Open in Build with AI"). Nothing goes live until the
 page is published.
 
+The custom HTML page editor has the same chat behind its "Ask AI" button (a panel above the code and preview,
+`#page-ai-slot`; the chat itself is rendered next to the editor so it survives the reload). With the panel open, an
+element picked with "Find in code" goes with the next message as the selection, with its HTML. Unsaved code is saved
+before a message is sent (the editor answers the chat's `asr:page-ai-send` event), and when the AI changed the page
+the editor loads its version (asking first if something was typed since), with the panel still open.
+
 ## MCP
 
 `list_ai_build_sessions`, `get_ai_build_session`, `restore_ai_checkpoint` (docs/MCP-TOOLS.md "Build with AI"). The build
@@ -138,6 +144,8 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   form and three custom HTML steps, the preview's step switcher, the funnel in Funnels, Publish asking first and going
   live only after the person confirms, and the live funnel (the opt-in form leads to the thank-you step, which greets
   the visitor by name).
+- `apps/e2e/tests/237-html-page-ai-chat.spec.ts`: the HTML page editor's "Ask AI": an element picked with Find in code
+  and changed by the AI (`edit_page_html`), unsaved code saved first, the change loaded with the panel open, and Undo.
 - `apps/e2e/tests/236-page-builder-ai-chat.spec.ts`: "Ask AI" on a headline in the drag-and-drop builder, a message in
   the AI panel's chat changes that block (`update_node` on its node id), the builder shows it without a reload, and
   "Undo this change" puts it back, and opened again the panel shows the chat so far.
