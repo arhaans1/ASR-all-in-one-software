@@ -1,5 +1,5 @@
 {
-  "id": "c89b7e02-3a26-4794-b921-f7465ebc1a30",
+  "id": "6c764b16-0a78-4064-b8cc-60ee754f9897",
   "prevId": "a42d230a-7a71-442a-adf5-0a0a6cb9b1e0",
   "version": "7",
   "dialect": "postgresql",
@@ -8999,6 +8999,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'availability'"
+        },
+        "visitor_picks_host": {
+          "name": "visitor_picks_host",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "meeting_link": {
           "name": "meeting_link",
@@ -19096,12 +19103,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "body": {
           "name": "body",
           "type": "text",
@@ -19141,21 +19142,6 @@
             },
             {
               "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "community_comments_parent_idx": {
-          "name": "community_comments_parent_idx",
-          "columns": [
-            {
-              "expression": "parent_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -19215,21 +19201,6 @@
           "tableTo": "community_posts",
           "columnsFrom": [
             "post_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_comments_parent_fk": {
-          "name": "community_comments_parent_fk",
-          "tableFrom": "community_comments",
-          "tableTo": "community_comments",
-          "columnsFrom": [
-            "parent_id",
             "sub_account_id"
           ],
           "columnsTo": [

@@ -3,7 +3,7 @@
 import { HardDrive, Upload } from "lucide-react";
 import { useTransition } from "react";
 import { toast } from "sonner";
-import { importDocAction } from "@/app/s/[subAccountId]/docs/actions";
+import { importDocAction } from "@/app/s/[subAccountId]/docs/import-action";
 import { FormDialog } from "@/components/form-dialog";
 import { Button, Field, Input, Label } from "@/components/ui";
 import { DOC_MIME, drivePickerConfig, pickDriveFiles } from "@/lib/google-drive";

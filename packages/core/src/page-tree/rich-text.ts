@@ -51,9 +51,33 @@ function attrsOf(raw: string): Map<string, string> {
 const escText = (s: string) => s.replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escAttr = (s: string) => s.replace(/&(?!(?:[a-z]+|#\d+|#x[0-9a-f]+);)/gi, "&amp;").replace(/"/g, "&quot;");
 
+/** Inline formatting only (headlines): no paragraphs, lists, headings, quotes or links. */
+const INLINE = new Set(["br", "strong", "b", "em", "i", "u", "s", "span", "mark", "sub", "sup"]);
+/** Longest headline rich text (characters). */
+export const INLINE_RICH_TEXT_MAX = 5_000;
+
 /** The rich text with only the allowed tags and attributes (links: http(s), mailto, tel, #anchors and paths). */
 export function cleanRichText(html: unknown): string {
-  const input = typeof html === "string" ? html.slice(0, RICH_TEXT_MAX) : "";
+  return clean(typeof html === "string" ? html.slice(0, RICH_TEXT_MAX) : "", ALLOWED);
+}
+
+/**
+ * A headline's rich text (docs/FUNNELS.md "Page builder"): inline formatting only (bold, italic, underline, strike,
+ * word colours and highlights); separate paragraphs become line breaks, as a headline is one block.
+ */
+export function cleanInlineRichText(html: unknown): string {
+  const input = typeof html === "string" ? html.slice(0, INLINE_RICH_TEXT_MAX) : "";
+  return clean(input.replace(/<\/p>\s*<p\b[^>]*>/gi, "<br>"), INLINE)
+    .replace(/^(?:<br>)+|(?:<br>)+$/g, "")
+    .trim();
+}
+
+/** Whether inline rich text has any formatting (else the plain text says it all). */
+export function hasInlineFormatting(html: string): boolean {
+  return /<(?!br>)[a-z]/i.test(html);
+}
+
+function clean(input: string, allowed: ReadonlySet<string>): string {
   let out = "";
   const stack: string[] = [];
   let skip: string | null = null;
@@ -75,7 +99,7 @@ export function cleanRichText(html: unknown): string {
       if (!closing && !m[3]!.trim().endsWith("/")) skip = name;
       continue;
     }
-    if (!ALLOWED.has(name)) continue;
+    if (!allowed.has(name)) continue;
     if (closing) {
       const at = stack.lastIndexOf(name);
       if (at < 0) continue;

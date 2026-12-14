@@ -1,6 +1,9 @@
 import { Marked, type Tokens } from "marked";
 import sanitizeHtml from "sanitize-html";
 import TurndownService from "turndown";
+import { docSnippet } from "./doc-text";
+
+export { docSnippet };
 
 /**
  * The one format every doc is stored in (docs/DOCS.md): HTML in a fixed set of tags, the ones the editor (TipTap)
@@ -95,11 +98,6 @@ export function docHtmlToText(html: string): string {
     .trim();
 }
 
-/** A short preview for lists. */
-export function docSnippet(text: string, max = 160): string {
-  const one = text.replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
-}
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { accountPhoneCountry, popupCalendarIds, popupFormIds, bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, publicReviews, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { accountPhoneCountry, popupCalendarIds, popupFormIds, bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, pickableHosts, publicReviews, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
@@ -56,7 +56,11 @@ export async function loadBookingCalendar(calendarId: string): Promise<(PublicCa
     taken: countSeats(loaded.cal, loaded.busy),
     busy: iso([...loaded.busy, ...external]),
     price: price ? formatMoney(price.amount, price.currency) : null,
-    team: loaded.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: iso([...m.busy, ...(members.get(m.id) ?? [])]) })),
+    // Round robin with "Visitors pick who they meet": each member's name, so the visitor can choose (pickableHosts).
+    team: loaded.team.map((m) => {
+      const name = pickableHosts(loaded.cal).find((h) => h.id === m.id)?.name;
+      return { id: m.id, weeklyHours: m.weeklyHours, busy: iso([...m.busy, ...(members.get(m.id) ?? [])]), ...(name ? { name } : {}) };
+    }),
   };
 }
 

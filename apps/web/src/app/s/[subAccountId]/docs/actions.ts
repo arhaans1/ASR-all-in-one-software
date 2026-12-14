@@ -2,9 +2,7 @@
 
 import {
   addDocComment,
-  convertDocx,
   createDoc,
-  createImportedDoc,
   deleteDocComment,
   deleteDocForever,
   DocConflictError,
@@ -12,11 +10,7 @@ import {
   DOC_IMAGES_BUCKET,
   docImageFolder,
   docImagePath,
-  docOriginalPath,
   DOCS_BUCKET,
-  DOCX_MAX_BYTES,
-  DOCX_MIME,
-  downloadDocFile,
   editDocComment,
   getDoc,
   listDocComments,
@@ -32,34 +26,17 @@ import {
   UserFacingError,
 } from "@asr/core";
 import * as Sentry from "@sentry/nextjs";
-import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
-import { docAccess } from "@/lib/docs";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { commentsView, type DocCommentsState } from "./comments-view";
 
 export type { DocCommentsState, DocCommentView } from "./comments-view";
 import { asUser, canUseLibrary, requireModule } from "@/lib/session";
+import { access } from "./access";
 
 const base = (sub: string) => `/s/${sub}/docs`;
-
-/** The Library folder a form names (import from a folder's "New file" menu); the database checks it's this account's. */
-const formFolder = (form: FormData) => {
-  const id = formText(form, "folderId");
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
-};
-
-/** Docs open to the person, with what they may do (the database checks every write again). */
-async function access(sub: string, need: "view" | "edit" | "delete") {
-  const ctx = await requireModule(sub, "docs");
-  const can = docAccess(ctx);
-  if (!can.view) throw new UserFacingError("You can't open docs here.");
-  if (need === "edit" && !can.edit) throw new UserFacingError("You can view docs here but not edit them.");
-  if (need === "delete" && !can.delete) throw new UserFacingError("Only people who can delete docs can do that.");
-  return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
-}
 
 /** "New doc": a blank doc, then its editor. */
 export async function createDocAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
@@ -109,62 +86,6 @@ export async function restoreDocAction(sub: string, docId: string, _: ActionStat
     await asUser((tx) => setDocBinned(tx, scope, docId, false));
     revalidatePath(base(sub), "layout");
   }, "restoreDoc");
-}
-
-/**
- * "Import": a Word file (or a Google Docs file picked from Drive, sent as its Word export) or a Google Docs link
- * becomes a doc, with its comments. The file is kept in the docs bucket for download (as the person: storage rules).
- */
-export async function importDocAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
-  let id = "";
-  const result = await runAction(async () => {
-    const scope = await access(sub, "edit");
-    const file = form.get("file");
-    const link = formText(form, "link");
-    let got: { data: Buffer; name: string; source: "docx" | "google_doc" };
-    if (file instanceof File && file.size > 0) {
-      if (file.size > DOCX_MAX_BYTES) throw new UserFacingError("Word files can be up to 10 MB.");
-      got = { data: Buffer.from(await file.arrayBuffer()), name: file.name || "Document.docx", source: form.get("source") === "google_doc" ? "google_doc" : "docx" };
-    } else if (link) got = await downloadDocFile(link);
-    else throw new UserFacingError("Choose a Word file (.docx), or paste a Google Docs link.");
-    // The doc's id is chosen first: its images go to its folder of the doc-images bucket (as the person) while the
-    // file is converted.
-    const docId = randomUUID();
-    const supabase = await createSupabaseServerClient();
-    const images = supabase.storage.from(DOC_IMAGES_BUCKET);
-    const imagePaths: string[] = [];
-    const storeImage = async (webp: Buffer) => {
-      const path = docImagePath(sub, docId);
-      const { error } = await images.upload(path, new Uint8Array(webp), { contentType: "image/webp", cacheControl: "31536000", upsert: false });
-      if (error) throw new Error(error.message);
-      imagePaths.push(path);
-      return images.getPublicUrl(path).data.publicUrl;
-    };
-    const removeImages = () => (imagePaths.length ? images.remove(imagePaths).catch(() => undefined) : undefined);
-    const name = got.name.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 200) || "Document.docx";
-    const path = docOriginalPath(sub, name);
-    const storage = supabase.storage.from(DOCS_BUCKET);
-    try {
-      const converted = await convertDocx(got.data, { storeImage });
-      const { error } = await storage.upload(path, new Uint8Array(got.data), { contentType: DOCX_MIME, upsert: false });
-      if (error) {
-        console.error("doc import upload failed", error.message);
-        throw new UserFacingError("The file couldn't be saved. Please try again.");
-      }
-      try {
-        id = (await asUser((tx) => createImportedDoc(tx, scope, converted, { id: docId, fileName: name, source: got.source, original: { path, name }, folderId: formFolder(form) }))).id;
-      } catch (e) {
-        await storage.remove([path]).catch(() => undefined);
-        throw e;
-      }
-    } catch (e) {
-      await removeImages();
-      throw e;
-    }
-  }, "importDoc");
-  if (result?.error || !id) return result;
-  revalidatePath(base(sub));
-  redirect(`${base(sub)}/${id}`);
 }
 
 export async function deleteDocForeverAction(sub: string, docId: string, _: ActionState, __: FormData): Promise<ActionState> {

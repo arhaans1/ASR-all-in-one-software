@@ -161,10 +161,11 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
   tool(
     "get_free_slots",
-    "Open times on a calendar: exactly the times its public booking page offers (its hours, date-specific hours, notice period, buffers, booking window, bookings, group seats, team members, busy times in connected Google / Outlook calendars and blocked time). Give a date, or from / to (at most 31 days; default the next 7 days). Times are grouped by date in `timezone` (default: the calendar's). Pass a slot's startsAt to book_appointment.",
+    "Open times on a calendar: exactly the times its public booking page offers (its hours, date-specific hours, notice period, buffers, booking window, bookings, group seats, team members, busy times in connected Google / Outlook calendars and blocked time). Give a date, or from / to (at most 31 days; default the next 7 days). Times are grouped by date in `timezone` (default: the calendar's). Pass a slot's startsAt to book_appointment. Round robin calendars where visitors pick who they meet also return `team` (id, name): pass `team_member_id` for one person's times.",
     { ...subArg, calendar_id: z.uuid(), date: ymd.optional().describe("One day, YYYY-MM-DD (in timezone)"), from: ymd.optional().describe("First day, YYYY-MM-DD"), to: ymd.optional().describe("Last day, YYYY-MM-DD (included)"), timezone: z.string().max(64).optional().describe("IANA time zone, e.g. Asia/Kolkata (default: the calendar's)"),
-      duration_minutes: z.number().int().min(5).max(480).optional().describe("Lengths to choose from: the times for one of the calendar's lengths (lengths in the result; default its own length)") },
-    async ({ sub_account_id, calendar_id, date, from, to, timezone, duration_minutes }) => {
+      duration_minutes: z.number().int().min(5).max(480).optional().describe("Lengths to choose from: the times for one of the calendar's lengths (lengths in the result; default its own length)"),
+      team_member_id: z.uuid().optional().describe("Visitors pick who they meet: one team member's times (an id from `team` in the result; default anyone available)") },
+    async ({ sub_account_id, calendar_id, date, from, to, timezone, duration_minutes, team_member_id }) => {
       const a = await ctx.account(sub_account_id);
       const cal = await ctx.as((tx) => getCalendar(tx, a.scope.subAccountId, calendar_id));
       if (!cal) throw new UserFacingError("No calendar with that id in this client account.");
@@ -189,7 +190,10 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const length = duration_minutes ?? data.durationMinutes;
       if (!lengths.includes(length)) throw new UserFacingError(`This calendar offers ${lengths.join(", ")} minutes. Pass one of those as duration_minutes.`);
       const toBusy = (list: [string, string][]): Busy[] => list.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
-      const team = data.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) }));
+      const pickable = data.team.flatMap((m) => (m.name ? [{ id: m.id, name: m.name }] : []));
+      if (team_member_id && !pickable.some((m) => m.id === team_member_id))
+        throw new UserFacingError(pickable.length ? "That team member isn't on this calendar. Use an id from `team`." : "This calendar doesn't let visitors pick who they meet.");
+      const team = data.team.filter((m) => !team_member_id || m.id === team_member_id).map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) }));
       const time = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
       const label = new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
       const seats = (data.seatsPerSlot ?? 1) > 1;
@@ -208,6 +212,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         calendarTimezone: data.timezone,
         durationMinutes: length,
         ...(lengths.length > 1 ? { lengths } : {}),
+        ...(pickable.length ? { team: pickable, ...(team_member_id ? { teamMemberId: team_member_id } : {}) } : {}),
         from: first,
         to: last,
         paid: data.price !== null,
@@ -224,8 +229,9 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, calendar_id: z.uuid(), starts_at: z.iso.datetime({ offset: true }), name: z.string().min(1).max(120), email: z.email(), phone: z.string().max(40).default(""), notes: z.string().max(2000).default(""),
       answers: z.record(z.string(), z.string().max(2000)).default({}).describe("Answers to the calendar's booking questions, by question id (see list_calendars)"),
       duration_minutes: z.number().int().min(5).max(480).optional().describe("Lengths to choose from: how long, one of the calendar's lengths (get_free_slots with the same duration_minutes lists its times; default the calendar's length)"),
+      team_member_id: z.uuid().optional().describe("Visitors pick who they meet: the team member to book with (from get_free_slots' `team`; default anyone available)"),
     },
-    async ({ sub_account_id, calendar_id, starts_at, name, email, phone, notes, answers, duration_minutes }) => {
+    async ({ sub_account_id, calendar_id, starts_at, name, email, phone, notes, answers, duration_minutes, team_member_id }) => {
       // The person must be able to see the calendar; then it books through the public booking path.
       const a = await ctx.account(sub_account_id);
       const cal = await ctx.as((tx) => getCalendar(tx, a.scope.subAccountId, calendar_id));
@@ -234,7 +240,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       if (cal.productId) throw new UserFacingError("This calendar takes payment for bookings. Send the person the booking page link instead.");
       const context = await bookingContext(calendar_id, starts_at);
       if (context.price) throw new UserFacingError("This calendar takes payment for bookings. Send the person the booking page link instead.");
-      const booked = await placeBooking(calendar_id, { startsAt: starts_at, name, email, phone, notes, answers, durationMinutes: duration_minutes }, context);
+      const booked = await placeBooking(calendar_id, { startsAt: starts_at, name, email, phone, notes, answers, durationMinutes: duration_minutes, hostId: team_member_id }, context);
       const done = await finishFreeBooking(booked.appointmentId, ctx.origin);
       // The confirmation email (with the manage link and Meet link) goes out now, as for a booking on the page.
       await sendBookingMessagesNow(booked.appointmentId);

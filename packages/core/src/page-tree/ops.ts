@@ -137,6 +137,8 @@ export function updateNodeProps(root: PageNode[], id: string, patch: NodeProps, 
   if (!node) throw new TreeOpError(`There's no node "${id}" on the page.`);
   const apply = (base: NodeProps): NodeProps => {
     const out = mergeProps(base, patch);
+    // A headline's new plain text replaces its formatted version (docs/FUNNELS.md "Page builder").
+    if (node.type === "heading" && "text" in patch && !("html" in patch)) delete out.html;
     for (const [k, v] of Object.entries(patch)) {
       if (v === null) delete out[k];
       else if (v && typeof v === "object" && !Array.isArray(v)) {

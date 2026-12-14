@@ -19,7 +19,7 @@ import {
   withTree,
   wrapInSection,
 } from "../src/page-tree/ops";
-import { cleanRichText } from "../src/page-tree/rich-text";
+import { cleanInlineRichText, cleanRichText } from "../src/page-tree/rich-text";
 import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
 import { treeCss } from "../src/page-tree/style";
 import { ANIMATION_SCRIPT, treeHasAnimation } from "../src/page-tree/animation";
@@ -533,6 +533,28 @@ describe("cleanRichText", () => {
     expect(cleanRichText('<mark style="background-color: rgba(254, 240, 138, 0.5)">x</mark>')).toBe('<mark style="background-color:#fef08a80">x</mark>');
     expect(cleanRichText('<span style="color: rgb(1,2,3,4,5)">x</span>')).toBe("<span>x</span>");
     expect(cleanRichText('<span style="color: rgb(0 0 0 / 50%); background-color: url(x)">x</span>')).toBe("<span>x</span>");
+  });
+});
+
+describe("Formatted headlines", () => {
+  const parse = (root: PageNode[]) => parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root }).root!;
+  const h = (root: PageNode[]) => findNode(root, "h")!.props;
+  it("keeps inline formatting only, lines as line breaks", () => {
+    expect(cleanInlineRichText('<p>Get <span style="color: rgb(239, 68, 68)">paid</span> clients</p><p><a href="https://x.com">now</a></p><ul><li>x</li></ul>')).toBe('Get <span style="color:#ef4444">paid</span> clients<br>nowx');
+    expect(cleanInlineRichText("<p></p>")).toBe("");
+    expect(cleanInlineRichText('<p>A <mark style="background-color:#fef08a">B</mark><script>x</script></p>')).toBe('A <mark style="background-color:#fef08a">B</mark>');
+  });
+  it("keeps text as the headline's plain words, drops html without formatting, and a plain text edit drops the formatting", () => {
+    const formatted = parse(updateNodeProps(layout(), "h", { html: '<p>Get <strong>paid</strong> clients</p>' }));
+    expect(h(formatted)).toMatchObject({ html: "Get <strong>paid</strong> clients", text: "Get paid clients" });
+    const plain = parse(updateNodeProps(layout(), "h", { html: "<p>Just words</p>" }));
+    expect(h(plain).html).toBeUndefined();
+    expect(h(plain).text).toBe("Just words");
+    // An empty html leaves the text alone.
+    expect(h(parse(updateNodeProps(layout(), "h", { html: "" }))).text).toBe("Hello");
+    const edited = updateNodeProps(formatted, "h", { text: "New words" });
+    expect(h(edited).html).toBeUndefined();
+    expect(h(edited).text).toBe("New words");
   });
 });
 

@@ -4,6 +4,7 @@ import {
   isMemberBlocked,
   MEMBER_BLOCKED_MESSAGE,
   readPageDrafts,
+  upgradeBuildPagesToTree,
   UserFacingError,
   getFunnel,
   newBuildEffects,
@@ -119,6 +120,12 @@ export const BUILDER_TOOLS = [
 /** Page tree tools: only in blocks builds on accounts with the page builder. */
 const TREE_TOOLS = new Set(["list_element_types", "get_page_tree", "insert_node", "update_node", "move_node", "duplicate_node", "remove_node"]);
 
+/**
+ * Section edits that rewrite a whole page or section: not offered where pages are a tree (the node tools change one
+ * block), so the AI edits what was asked and the page stays selectable.
+ */
+const SECTION_EDITS = new Set(["update_page", "update_section"]);
+
 /** Tools that place things on section pages: blocks builds only (custom HTML pages wire forms in their own code). */
 const SECTION_EMBEDS = new Set(["embed_form", "list_page_popups", "set_page_popups", "embed_calendar", "embed_order_form"]);
 
@@ -126,7 +133,25 @@ const SECTION_EMBEDS = new Set(["embed_form", "list_page_popups", "set_page_popu
 const PUBLISHING = new Set(["publish_funnel", "publish_page", "publish_website"]);
 
 /** Tools that change one page's draft (page_id): the page's draft before is kept for the version history. */
-const PAGE_WRITES = new Set(["update_website_page", "edit_page_html", "update_page", "update_section", "set_page_seo", "set_page_popup", "update_page_details", "insert_node", "update_node", "move_node", "duplicate_node", "remove_node", "embed_form", "set_page_popups", "embed_calendar", "embed_order_form", "create_form_from_spec"]);
+const PAGE_WRITES = new Set([
+  "update_website_page",
+  "edit_page_html",
+  "update_page",
+  "update_section",
+  "set_page_seo",
+  "set_page_popup",
+  "update_page_details",
+  "insert_node",
+  "update_node",
+  "move_node",
+  "duplicate_node",
+  "remove_node",
+  "embed_form",
+  "set_page_popups",
+  "embed_calendar",
+  "embed_order_form",
+  "create_form_from_spec",
+]);
 
 type Registered = { name: string; description: string; shape: z.ZodRawShape; run: (args: never) => Promise<unknown>; strict: boolean };
 
@@ -154,7 +179,23 @@ function collect(ctx: McpCtx): Map<string, Registered> {
   const tool: ToolFn = (name, description, input, run, opts = {}) => {
     all.set(name, { name, description, shape: input, run: run as (args: never) => Promise<unknown>, strict: !!opts.strict });
   };
-  for (const group of [pageTools, pageManageTools, engageTools, calendarTools, productTools, moreTools, trackingTools, crmTools, mediaTools, libraryTools, customPageTools, pageTreeTools, embedTools, siteTools]) group(tool, ctx);
+  for (const group of [
+    pageTools,
+    pageManageTools,
+    engageTools,
+    calendarTools,
+    productTools,
+    moreTools,
+    trackingTools,
+    crmTools,
+    mediaTools,
+    libraryTools,
+    customPageTools,
+    pageTreeTools,
+    embedTools,
+    siteTools,
+  ])
+    group(tool, ctx);
   const allowed = new Map<string, Registered>();
   for (const name of BUILDER_TOOLS) {
     const t = all.get(name);
@@ -172,9 +213,7 @@ function parameters(shape: z.ZodRawShape): Record<string, unknown> {
 }
 
 const confirmArg = {
-  person_confirmed: z
-    .literal(true)
-    .describe("true only after the person confirmed in this chat, in a message after you told them exactly what will go live"),
+  person_confirmed: z.literal(true).describe("true only after the person confirmed in this chat, in a message after you told them exactly what will go live"),
 };
 
 function errorMessage(error: unknown): string {
@@ -194,7 +233,9 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
   const ctx = builderCtx(opts.claims, opts.origin, opts.subAccountId);
   const sub = opts.subAccountId;
   const registered = collect(ctx);
-  if (opts.mode !== "blocks" || !opts.pageTree) for (const name of TREE_TOOLS) registered.delete(name);
+  const tree = opts.mode === "blocks" && !!opts.pageTree;
+  if (!tree) for (const name of TREE_TOOLS) registered.delete(name);
+  else for (const name of SECTION_EDITS) registered.delete(name);
   if (opts.mode !== "blocks") for (const name of SECTION_EMBEDS) registered.delete(name);
   for (const name of PUBLISHING) {
     const t = registered.get(name);
@@ -210,7 +251,9 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
     const drafts = await ctx.as((tx) => readPageDrafts(tx, sub, fresh));
     for (const id of fresh) effects.before.set(id, drafts.get(id)?.content ?? null);
   };
+  let madeInCall: string[] = [];
   const created = (pageId: string, name: string) => {
+    madeInCall.push(pageId);
     if (!effects.before.has(pageId)) effects.before.set(pageId, null);
     effects.touchedPageIds.add(pageId);
     effects.assets.push({ kind: "page", id: pageId, name });
@@ -223,6 +266,7 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
   async function execute(call: { name: string; args: Record<string, unknown> }): Promise<ToolOutcome> {
     const t = registered.get(call.name);
     if (!t) return { content: `There is no tool named ${call.name}.`, isError: true };
+    madeInCall = [];
     try {
       const schema = t.strict ? z.strictObject(t.shape) : z.object(t.shape);
       // The build's own account, whatever the model sends.
@@ -316,7 +360,12 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
         meta.funnelId ??= args.funnel_id;
       }
 
-      let content = JSON.stringify(result ?? { ok: true });
+      // On the page builder, pages made with sections are stored as a tree right away (each section a block).
+      let upgraded: string[] = [];
+      if (tree && madeInCall.length) upgraded = await ctx.as((tx) => upgradeBuildPagesToTree(tx, sub, madeInCall));
+      let content = JSON.stringify(
+        upgraded.length ? { ...(result ?? {}), pageTree: "Stored as a page tree: read it with get_page_tree (outline: true) and change blocks with update_node." } : (result ?? { ok: true }),
+      );
       if (content.length > MAX_TOOL_JSON) content = `${content.slice(0, MAX_TOOL_JSON)}… [cut: the reply was too long]`;
       return { content, summary: summarize(call.name, args, r), meta };
     } catch (error) {
