@@ -16,6 +16,12 @@ The Calendars page has three tabs: **Calendar view** (the default once a calenda
   day grids cover 12 AM to midnight, fill the rest of the window and scroll inside themselves with sticky day headers
   (so the page has one scrollbar); they open at 8:00, the first earlier appointment, or an hour before now when today
   is shown (`gridOpenMinute` in `packages/core/src/appointment-view.ts`).
+  **Drag to move:** in the week and day grids a booked appointment can be dragged to another time or day (15-minute
+  steps, kept within the day, same length). A dashed outline shows where it lands; on drop a **Move this booking?**
+  dialog shows the old and new time, and **Move** reschedules it like Reschedule does (the visitor gets the
+  rescheduled message, a connected Google / Outlook event and a Zoom meeting move too). Nothing changes without the
+  confirm (`dropMinute` in `packages/core/src/appointment-view.ts`). In the month view, drop it on another day to move
+  it there at the same time.
 - **Appointment list.** Date and time, contact (opens the contact), calendar, assigned person, meeting link, status
   and created date. Filters: upcoming (soonest first), past, custom dates or all; calendar; assigned person; status;
   search by contact name, email or phone (4+ digits match the number however it's written). Sort by clicking a column

@@ -9,7 +9,7 @@ Calendars let people book time with you. Each calendar has its own booking page,
 
 The Calendars page has three tabs:
 
-- **Calendar view**: a month, week or day grid of every appointment (the default once you have a calendar).
+- **Calendar view**: a month, week or day grid of every appointment (the default once you have a calendar). In the week or day view, drag a booking to another time to move it (in the month view, to another day); confirm with **Move** and the visitor gets the rescheduled message.
 - **Appointment list**: a table of appointments you can filter, sort and export.
 - **Calendars**: one card per calendar, with its **Booking page**, **Appointments** and **Settings** links, its length, how many bookings are coming up and whether it is **Open** or **Paused**.
 
