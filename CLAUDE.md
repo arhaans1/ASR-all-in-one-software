@@ -19,7 +19,8 @@ designs where usage (AI, sending) is billed to the client.
   the MCP endpoint only, from an access key resolved by `app.resolve_api_token()` (`resolveApiToken`) or an
   OAuth access token resolved by `app.oauth_resolve_token()` (`resolveOAuthToken`). "Log in as" is the one
   exception: the verified user's live session from `app.resolve_impersonation()` swaps `sub` for the person
-  being viewed and adds `imp` (the session id), which `withUser` re-checks with `app.assert_impersonation()`.
+  being viewed and adds `imp` (the session id), which `withUser` re-checks with `app.assert_impersonation()`. The jobs tick's connection warm-up (`warmQueries` in
+  `packages/core/src/db-warm.ts`) sets claims for the nil id, which is no one and can read nothing; nothing else may make up claims.
 - Platform staff have no blanket access to tenant data: only through an agency's support grant
   (`app.platform_access` / `app.platform_sub_access`). Never add `OR app.is_platform_admin()` to a tenant policy.
   The one exception is the platform owner, who can open any agency or client account at any time with

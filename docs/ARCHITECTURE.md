@@ -287,6 +287,13 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   `plan_cache_mode = force_generic_plan` (migration 1008), so they plan once per connection: every page's access check
   went from about 8 ms to 4.5 ms in production. A `CREATE OR REPLACE` of one of them must repeat that `SET`
   (`packages/db/test/access-plans.test.ts` fails otherwise).
+- **Warm pooler connections.** "Once per connection" still costs the first page on each new server connection: Postgres
+  loads the tables' and functions' details and plans the helpers again (the account lookup took 95-115 ms there instead
+  of 3.7 ms). Supabase's pooler keeps only a few server connections and opens new ones under load or after recycling
+  them, so every minute the jobs tick runs `warmPoolerConnections` (`packages/core/src/db-warm.ts`): its own pool of
+  `DB_WARM_CONNECTIONS` (default 6, 0–10, 0 turns it off) transactions held open at once (so each gets a different
+  server connection), each running the account lookup and the access helpers as `authenticated` with the nil id. That id
+  is no one, so it reads nothing (`packages/core/test/db-warm.test.ts`). Free: no plan change, a few ms of database time.
 - **Each transaction sets its claims and role in one statement**: `withUser`, `withAnon` and `withService` use
   `set_config('role', ..., true)`, which is `SET LOCAL ROLE` (same permission check: only logins granted `app_service` can
   use it; `packages/db/test/role-helpers.test.ts`).
