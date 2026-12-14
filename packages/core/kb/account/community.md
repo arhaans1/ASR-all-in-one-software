@@ -101,7 +101,7 @@ People your team removed from the space or blocked can't join with a link. A cou
 ## Members and access
 
 - **Members** tab: who is in the space and when they joined. **Add member** adds someone by email.
-- **Member counts**: your team can open every live group in the portal with their own login, but they aren't listed as members. The Community tab shows them apart ("3 members · 2 team"), while the portal counts everyone who can open the group, so it shows 5 there. A course's students are members of its group.
+- **Member counts**: your team can open every live group in the portal with their own login. The Community tab shows them apart ("3 members · 2 team"), while the portal counts everyone who can open the community, so it shows 5 there: on the About card and on the portal's **Members** page, which lists your team too with a **Team** badge (or your own word for the team from Branding). The leaderboard, announcement emails, level automations and the public About page count only your students. A course's students are members of its group.
 - **Who gets access** (Settings): the products that give the group directly (pick one under **Product** to add it, or remove one) and the products that give it through its course. A product gives one community or group directly. You can also set this from a product's **Access** in [Payments](/help/payments).
 - **Course** (Settings, groups only): link the group to a course (its current students join) or choose **No course (a standalone group)** (members stay).
 - **Delete group** removes all its posts, comments, members and events. This can't be undone.

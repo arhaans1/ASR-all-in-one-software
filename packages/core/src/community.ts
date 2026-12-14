@@ -604,7 +604,7 @@ export type Leaderboard = {
   me: { points: number; level: number; period_points: number; rank: number | null };
   levels: { level: number; members: number }[];
 };
-export type MemberCard = { contact_id: string; name: string; points: number; level: number; bio: string | null; link: string | null; joined_at: string | null; me: boolean };
+export type MemberCard = { contact_id: string; name: string; points: number; level: number; bio: string | null; link: string | null; joined_at: string | null; me: boolean; /** The team's own portal access (contacts.team_user_id or source 'team'): the "Team" badge. */ team?: boolean };
 export type StudentProfile = { name: string; bio: string | null; link: string | null; notify_replies: boolean; notify_announcements: boolean; notify_unlocks?: boolean; points: number; level: number };
 
 export const leaderboardPeriod = (v: unknown): LeaderboardPeriod => (v === "7d" || v === "30d" ? v : v === "all" ? "all" : "30d");

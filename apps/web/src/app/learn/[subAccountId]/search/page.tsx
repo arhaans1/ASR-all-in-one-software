@@ -46,13 +46,13 @@ export default async function PortalSearchPage({ params, searchParams }: { param
             Nothing matches &ldquo;{q}&rdquo;.
           </p>
         ) : null}
-        {found && total ? <Results found={found} base={base} color={portal.color} memberLabel={memberLabel} /> : null}
+        {found && total ? <Results found={found} base={base} color={portal.color} memberLabel={memberLabel} teamBadge={words.TeamBadge} /> : null}
       </div>
     </PortalShell>
   );
 }
 
-function Results({ found, base, color, memberLabel }: { found: PortalSearch; base: string; color: string; memberLabel: string }) {
+function Results({ found, base, color, memberLabel, teamBadge }: { found: PortalSearch; base: string; color: string; memberLabel: string; teamBadge: string }) {
   return (
     <div className="space-y-5">
       <Group title="Posts" testid="search-posts" items={found.posts.map((p) => ({
@@ -76,7 +76,7 @@ function Results({ found, base, color, memberLabel }: { found: PortalSearch; bas
         href: `${base}/members?q=${encodeURIComponent(m.name)}`,
         icon: <UserRound className="size-4" style={{ color }} aria-hidden="true" />,
         title: m.name,
-        detail: null,
+        detail: m.team ? teamBadge : null,
         snippet: null,
       }))} />
       <Group title="Courses" testid="search-courses" items={found.courses.map((c) => ({

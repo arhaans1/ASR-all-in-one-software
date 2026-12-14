@@ -2255,7 +2255,7 @@ describe("member profiles", () => {
       expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
     }
     // The directory shows the name members see, never emails.
-    const dir = await call<{ members: Record<string, unknown>[] }>(sql`app.student_members(${ids.subA1}, ${stu!.id}, null, 10)`);
+    const dir = await call<{ members: Record<string, unknown>[] }>(sql`app.student_members(${ids.subA1}, ${stu!.id}, 'Hema', 10)`);
     expect(dir.members.find((m) => m.contact_id === stu!.id)).toMatchObject({ name: "Hema I", bio: "Yoga teacher" });
     expect(JSON.stringify(dir)).not.toContain("@example.com");
   });

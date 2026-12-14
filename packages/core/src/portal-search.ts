@@ -5,7 +5,7 @@ import type { UserTx } from "@asr/db";
 export type PortalSearch = {
   posts: { id: string; community_id: string; community: string; title: string | null; body: string; author: { name: string; team: boolean }; created_at: string }[];
   comments: { id: string; post_id: string; community_id: string; post: string; body: string; author: { name: string; team: boolean }; created_at: string }[];
-  members: { contact_id: string; name: string }[];
+  members: { contact_id: string; name: string; /** The team (the Members tab's "Team" badge). */ team?: boolean }[];
   courses: { id: string; title: string; access: boolean }[];
   lessons: { id: string; title: string; course_id: string; course: string }[];
 };
