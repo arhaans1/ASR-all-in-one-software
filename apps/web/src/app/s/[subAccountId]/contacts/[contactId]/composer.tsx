@@ -77,7 +77,7 @@ export function Composer({
 
   return (
     <div ref={box} className="scroll-mt-32 rounded-xl border border-line bg-surface shadow-xs" data-testid="composer">
-      <div role="tablist" aria-label="Write" className="flex gap-1 overflow-x-auto border-b border-line px-2 [scrollbar-width:none]">
+      <div role="tablist" aria-label="Write" className="@container flex gap-1 overflow-x-auto border-b border-line px-2 [scrollbar-width:none]">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -88,7 +88,7 @@ export function Composer({
             aria-controls={`${id}-panel`}
             onClick={() => setTab(t.key)}
             className={cn(
-              "relative inline-flex h-11 shrink-0 items-center gap-1.5 px-2.5 text-sm font-medium whitespace-nowrap transition-colors [&_svg]:size-4",
+              "relative inline-flex h-11 shrink-0 items-center gap-1.5 px-2.5 text-sm font-medium whitespace-nowrap transition-colors [&_svg]:size-4 @max-[31rem]:px-2 @max-[31rem]:[&_svg]:hidden",
               tab === t.key ? "text-ink after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-ink" : "text-muted hover:text-ink",
             )}
           >

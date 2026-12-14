@@ -314,6 +314,36 @@ still does.
 - MCP: `search_contacts` returns `lifecycleStage` for each contact and takes `stages`; `get_contact` returns
   `lifecycle` (stage and why); smart lists' `filter` takes `stages`.
 
+## Lifecycle stage
+
+Every contact has a **lifecycle stage**, set automatically from payments and deals. There's no field to edit: it
+changes on its own when someone pays, a deal opens or is won, or a year passes. The highest that applies wins:
+
+| Stage | When |
+| --- | --- |
+| **Customer** | a successful payment (an order with an amount, a payment on an invoice, a paid invoice) or a won deal in the last 12 months |
+| **Past customer** | paid or won a deal before, but nothing in the last 12 months |
+| **Prospect** | has an open deal |
+| **Lead** | everything else |
+
+Fully refunded orders, ₹0 orders, pending or failed payments and void invoices don't count; a partly refunded order
+still does.
+
+- **Contact page**: a pill next to the name. Hover or focus it for why ("Customer: paid ₹2,499 on 3 Dec 2026",
+  "Prospect: open deal “Braces” (₹5,000) since …"). The amount and the deal's name show only for people with the
+  Payments (payments, invoices) or Opportunities (deals) module; everyone who can see the contact sees the stage and date.
+- **Contacts list**: the **Lifecycle stage** filter (any of the ticked stages, saved in smart lists too) and the
+  **Lifecycle stage** column (Columns). The stage counts every payment and deal, even ones the person can't open.
+- **Find with AI** understands "customers", "past customers", "prospects".
+- Database (migration 1251): `app.contact_stage(sub_account_id, contact_id)` (the list's filter and column; null
+  unless the person can see the contact, the same check as the contacts policy) and `app.contact_lifecycle(contact_id)`
+  (the pill: stage, basis, date, and the amount / currency / label only with the module). Both run
+  `app.lifecycle_of`, which isn't granted to anyone. Worked out when read, so nothing goes stale and there's no tick.
+- Code: `packages/core/src/contact-lifecycle.ts` (stages, labels, `lifecycleReason`, browser-safe), `contactStages` and
+  `contactLifecycle` in `contacts.ts`.
+- MCP: `search_contacts` returns `lifecycleStage` for each contact and takes `stages`; `get_contact` returns
+  `lifecycle` (stage and why); smart lists' `filter` takes `stages`.
+
 ## Lead score
 
 Each contact has a **lead score**, a whole number (0 for new contacts) that goes up as they show interest, for

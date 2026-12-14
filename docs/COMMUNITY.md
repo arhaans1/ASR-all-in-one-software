@@ -34,11 +34,42 @@ included. A course's students are synced into its group's members (source `cours
 The portal's Members tab lists the team too, like Skool (1157): everyone who can open the main community, students and
 the team's own portal access (`community_members` / `course_enrollments` source `team`, or a contact linked to someone
 on the team, `contacts.team_user_id`), the team with the **Team** badge (`RoleBadge`, in the portal's own word for the
-team: Branding → "What you call your team", `portalWords().TeamBadge`). Sorted as before: most all-time points first,
-then by name. `app.portal_people(sub)` is that one list, with a `team` flag; the tab (`app.student_members`: `total` and
-`members[].team`), its search, the header search's people (`app.student_search`, `members[].team`) and the main
+team: Branding → "What you call your team", `portalWords().TeamBadge`). `app.portal_people(sub)` is that one list, with a
+`team` flag; the tab, its search, the header search's people (`app.student_search`, `members[].team`) and the main
 community's count (`app.community_member_count`: the About card's members and `student_space`) all read it, so the Members
-tab's total and the About card always agree. The team's Community tab shows the same people split ("3 members · 2 team").
+tab's count and the About card always agree. The team's Community tab shows the same people split ("3 members · 2 team").
+
+### The directory (1158, 1159)
+
+Laid out like Skool and GoKollab (`apps/web/src/app/learn/[subAccountId]/members/page.tsx`):
+
+- **Chips** above the list: **Members N** (everyone), **Team N** (the team's own word from Branding; owners, admins,
+  moderators and the team's portal access) and **Online N** (a portal page in the last 5 minutes); the active chip is
+  filled in the brand colour. On phones they scroll sideways (`ScrollRow`, with its swipe hint). `?f=team|online`.
+- **Search** (name, @handle or location; `?q=`) and **Sort**: Recently active (default), Newest (joined) or A–Z (`?sort=`).
+  30 a page with Previous / Next (`?page=`).
+- **A card per person** (white, 12px radius, 16px padding, on the portal's grey): 44px avatar with a green dot when online
+  and their level (members only: the team earns no points); the name in bold with a role pill (**Owner**, **Admin**,
+  **Moderator** outlined, or the team's word) and "(you)"; the grey **@handle** (under the name on wider screens, beside it
+  on phones); the bio, 2 lines; then **Online now** or **Active 2h ago**, **Joined 14 Dec 2026** and their **location**
+  (one wrapping row on phones, a row each on wider screens). With member chat on, a light **Chat** button on the right
+  (a round chat icon on phones), never on your own card. The whole card opens their profile.
+- **Profile page** `/learn/<sub>/members/<contact>`: large avatar, name and role, @handle, bio, last active, joined,
+  location, their link, level and points (members), and **Message** (or **Edit profile** on your own).
+- **About card** on the right on wide screens (`CommunityAboutCard`, shared with the Community tab): the main community's
+  cover, name and description with **Members / Online / Team**, the same numbers as the chips.
+- Empty states: "No members yet", "No one is online right now", "No one matches "…"" with **Clear search**.
+
+Data: `app.member_directory` (internal) over `app.portal_directory(sub)`: each person's role (`app.community_role` in the
+main community, else `team` for the team), name as members see it, @handle (the name in lower case with dashes and 4
+characters of the contact id), points, bio, link, `member_profiles.location`, joined (first active enrollment or
+community membership) and last active (the newer of `member_profiles.last_active_at` and `portal_visits.last_at`).
+`app.student_portal_visit` stamps `last_active_at` on every portal page (at most once a minute), the team included;
+`portal_visits` stays members-only. The portal calls `app.student_member_directory` and `app.student_member` (profile
+page) with `app_service` after the signed session (`studentMemberDirectory`, `studentMember`); members set their
+location on My profile (`app.student_save_location`, `saveStudentLocation`; up to 80 characters). The team reads the same
+list with `app.team_member_directory` (Courses or Community; MCP `list_portal_members`: counts, filter, search, sort,
+pages, each person's role, handle, location, joined, last active and online).
 
 Students only, on purpose (`app.portal_members`, which leaves out source `team`, unchanged):
 
@@ -49,7 +80,8 @@ Students only, on purpose (`app.portal_members`, which leaves out source `team`,
   signed-out visitor sees is customers, not staff;
 - analytics, the Members table and Progress (docs/COURSES.md "Team in the portal").
 
-Tests: `packages/db/test/team-portal.test.ts`, e2e `apps/e2e/tests/248-portal-members-team.spec.ts`.
+Tests: `packages/db/test/team-portal.test.ts`, e2e `apps/e2e/tests/248-portal-members-team.spec.ts` and
+`252-portal-members-directory.spec.ts` (chips, counts, search, sort, profile, Chat, screenshots at 1440 and 390).
 
 ## Banner
 

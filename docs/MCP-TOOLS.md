@@ -191,6 +191,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
 | `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |
 | `list_community_members` | Members (newest first, up to 1,000): name, email, status, how they joined, posts; optional `status` and `query`. |
+| `list_portal_members` | The portal's Members tab as members see it, team included: counts (members, team, online), `filter` all / team / online, `query` (name, @handle, place), `sort` recent / newest / name, `limit` / `offset`; each person's role, @handle, bio, link, location, joined, last active, online, level. |
 | `add_community_member` | `email` (and `name`): adds them (a contact is made if needed; a removed member comes back) and, unless `send_invite` is false, emails a 7-day sign-in link to the portal. `invite.status`: sent, blocked (a draft; `invite.reason`), no_access, invalid or failed. |
 | `send_portal_link` | `email` and `course_id` or `community_id`: emails a fresh 24-hour sign-in link to the student portal (the portal sign-in form's email). |
 | `set_community_member_status` | `member_id`, `status` (`removed` takes away access, posts stay; `active` brings them back). |

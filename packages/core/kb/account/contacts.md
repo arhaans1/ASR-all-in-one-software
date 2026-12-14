@@ -169,6 +169,17 @@ Next to the contact's name is their **lifecycle stage**. It's set automatically 
 
 Hover over it (or tab to it) to see why, for example "Customer: paid ₹2,499 on 3 Dec 2026". Refunded and ₹0 orders don't count. In the contacts list, filter by it with **Filters › Lifecycle stage** or show it as a column with **Columns › Lifecycle stage**.
 
+### Lifecycle stage
+
+Next to the contact's name is their **lifecycle stage**. It's set automatically from payments and deals, so there's nothing to edit:
+
+- **Customer**: paid you (an order, or a payment on an invoice) or won a deal in the last 12 months.
+- **Past customer**: paid or won a deal before, but not in the last 12 months.
+- **Prospect**: has an open deal.
+- **Lead**: everyone else.
+
+Hover over it (or tab to it) to see why, for example "Customer: paid ₹2,499 on 3 Dec 2026". Refunded and ₹0 orders don't count. In the contacts list, filter by it with **Filters › Lifecycle stage** or show it as a column with **Columns › Lifecycle stage**.
+
 Deleting a contact deletes their deals, notes, tasks and conversations for good. Their active automation runs stop. Orders, bookings and form submissions stay.
 
 ## Tasks

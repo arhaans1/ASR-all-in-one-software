@@ -61,9 +61,14 @@ test("portal rows that scroll sideways show a fade and chevron on phones, and no
   // The open tab is scrolled into view: Leaderboard, the last one.
   await member.goto(`/learn/${subAccountId}/leaderboard`);
   const open = member.locator('[data-scroll-row="Portal"] [aria-current="page"]');
-  const box = (await open.boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width + 1);
+  // boundingBox doesn't wait: let the page replace its loading screen and scroll the tab in first.
+  await expect(open).toBeVisible();
+  await expect
+    .poll(async () => {
+      const box = await open.boundingBox();
+      return !!box && box.x >= 0 && box.x + box.width <= PHONE.width + 1;
+    })
+    .toBe(true);
 
   // The group chips under Groups get the same hint.
   await member.goto(`/learn/${subAccountId}/groups`);
