@@ -91,6 +91,8 @@ export default async function EditPage({ params, searchParams }: { params: Promi
           title={page.title}
           slug={page.slug}
         />
+        {/* W2's AI chat, shown in the HTML editor's "Ask AI" panel (#page-ai-slot); outside the keyed editor so it survives a reload. */}
+        <PageAiChat subAccountId={subAccountId} pageId={page.id} />
       </>
     );
   }

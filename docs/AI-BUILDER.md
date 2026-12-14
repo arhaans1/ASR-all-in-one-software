@@ -55,7 +55,8 @@ chat on the left, a live preview of every step or page on the right, version his
 - **Builder blocks**: on accounts with the page builder (`PAGE_BUILDER`, `apps/web/src/lib/page-builder-flag.ts`), a
   blocks build gets the page tree tools (`list_element_types`, `get_page_tree`, `insert_node`, `update_node`,
   `move_node`, `duplicate_node`, `remove_node`; docs/MCP-TOOLS.md "Page builder") and the prompt's tree mode, so its pages
-  open in the drag-and-drop editor. Other accounts' blocks builds use typed sections (`create_page`, `update_section`).
+  open in the drag-and-drop editor. A blocks build about pages that already are trees (`buildUsesPageTree`) gets them on any account,
+  so an existing drag-and-drop page is edited as one. Other accounts' blocks builds use typed sections (`create_page`, `update_section`).
 - **Publishing**: `publish_funnel`, `publish_website` and `publish_page` take `person_confirmed: true` and are refused unless the request is a
   new message from the person and the assistant's previous message asked about going live. The prompt tells the model to
   say exactly what will go live and ask first.
@@ -81,7 +82,10 @@ chat on the left, a live preview of every step or page on the right, version his
   reload, with "Try again" (or "Continue"), which goes on from the saved message without sending it again; a message the
   server refused before saving it (no AI key, the plan's limit) goes back into the composer.
 - **Select**: click an element in the preview; the chip sends the element (its label, CSS path and HTML) with the next
-  message, and the model changes only that element. Custom HTML pages only (blocks pages follow with the page tree).
+  message, and the model changes only that element. On a builder (drag-and-drop) page the preview is the app's own page
+  (not sandboxed), so the builder picks the block itself: the nearest element with a node's class (`n-<id>`, `nodeClass`
+  in `@asr/core/page-tree`), and its `node_id` goes with the message (the prompt says to change that node with
+  `update_node`). Pages made of sections (v1) can't be selected.
 - **Preview** (right): the draft of each funnel step in order (else each page of its website, home first, and the build's other pages), through a signed preview
   address (`lib/ai-builder/state.ts` `previewSrc`, 6 hours), in the same sandbox as the published page. It switches to
   and reloads the page a tool just changed, keeping the scroll position. The new version loads hidden over the one on
@@ -109,9 +113,17 @@ with `editor: "builder"`, so the page tree tools (`update_node`, `insert_node`, 
 as the selection with its `node_id`, and the AI changes only that block unless asked for more. When a tool changed the
 page, the chat fires `asr:page-changed`, and the builder shows the new draft (or asks first when it has unsaved changes).
 After a message that changed the page, "Undo this change" (after a confirm) puts it back to the version before that
-message (`restoreBuildVersionAction`; the current draft stays in the page's history). The same versions are in Build
-with AI ("Open in Build with AI"). Nothing goes live until the
+message (`restoreBuildVersionAction`; the current draft stays in the page's history). When the panel first opens it shows
+the page's chat so far (`pageChatHistoryAction`, `pageChatHistory` in `packages/core/src/ai-builder/page-chat.ts`: the
+newest build about the page, its messages and an undo after each change), and the next message goes on with it. The
+same versions are in Build with AI ("Open in Build with AI"). Nothing goes live until the
 page is published.
+
+The custom HTML page editor has the same chat behind its "Ask AI" button (a panel above the code and preview,
+`#page-ai-slot`; the chat itself is rendered next to the editor so it survives the reload). With the panel open, an
+element picked with "Find in code" goes with the next message as the selection, with its HTML. Unsaved code is saved
+before a message is sent (the editor answers the chat's `asr:page-ai-send` event), and when the AI changed the page
+the editor loads its version (asking first if something was typed since), with the panel still open.
 
 ## MCP
 
@@ -136,9 +148,13 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   form and three custom HTML steps, the preview's step switcher, the funnel in Funnels, Publish asking first and going
   live only after the person confirms, and the live funnel (the opt-in form leads to the thank-you step, which greets
   the visitor by name).
+- `apps/e2e/tests/238-build-with-ai-select-block.spec.ts`: Select in Build with AI on a builder page: the headline
+  clicked in the preview goes with the message as its node id, and the AI changes only that block (`update_node`).
+- `apps/e2e/tests/237-html-page-ai-chat.spec.ts`: the HTML page editor's "Ask AI": an element picked with Find in code
+  and changed by the AI (`edit_page_html`), unsaved code saved first, the change loaded with the panel open, and Undo.
 - `apps/e2e/tests/236-page-builder-ai-chat.spec.ts`: "Ask AI" on a headline in the drag-and-drop builder, a message in
   the AI panel's chat changes that block (`update_node` on its node id), the builder shows it without a reload, and
-  "Undo this change" puts it back.
+  "Undo this change" puts it back, and opened again the panel shows the chat so far.
 - `apps/e2e/tests/234-build-with-ai-booking-funnel.spec.ts`: a call funnel whose booking step is a custom HTML page with
   its own booking form (`callFunnelScript`); live, booking a time goes on to the funnel's next step.
 - `apps/e2e/tests/235-build-with-ai-website.spec.ts`: a website from the chat (`websiteScript`): the website with its pages

@@ -402,6 +402,13 @@ export function startMocks(port: number) {
       if (turnResults.length) say("Done. The heading is friendlier now.");
       else if (!sel) say("Which block should I change?");
       else callTool({ name: "update_node", args: { page_id: sel[1], node_id: sel[2], props: { text: "Come on in, friend" } } });
+    } else if (/Make this part friendlier\./.test(askedText)) {
+      // The HTML editor's AI panel (spec 237): the element picked with Find in code comes with its HTML.
+      const pageId = /selected one element in the preview: .*?page_id ([0-9a-f-]{36})/.exec(askedText)?.[1];
+      const inner = /Its current HTML:\n<[^>]+>([^<]+)</.exec(askedText)?.[1];
+      if (turnResults.length) say("Done. That part is friendlier now.");
+      else if (!pageId || !inner) say("Which part should I change?");
+      else callTool({ name: "edit_page_html", args: { page_id: pageId, edits: [{ find: inner, replace: "Come in, we're glad you're here" }] } });
     } else if (/Publish it\.\s*$/.test(askedText)) say(madeSite ? "This will make the Smile Dental website live: Home and About us. Shall I publish it?" : "This will make the Free masterclass funnel live: Opt-in, Thank you and Replay sales page, and switch on its form. Shall I publish it?");
     else if (/Yes, publish\.\s*$/.test(askedText)) {
       const first = /"id":"([0-9a-f-]{36})"/.exec(results[0] ?? "")?.[1];

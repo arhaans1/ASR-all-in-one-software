@@ -196,6 +196,9 @@ The HTML page editor shows the code and the preview side by side (or either alon
   adds a line break). Only that element's part of the code changes. Bold, links and other inline formatting inside it
   stay. Click an image to give it a new https address (its `srcset` is removed so the new picture shows).
 - **Find in code**: click anything in the preview and its code is selected on the left.
+- **Ask AI**: a chat with the account's own AI key that changes the page (docs/AI-BUILDER.md "In the page editor").
+  With Find in code on, the element clicked in the preview goes with the next message, so the AI changes only that part.
+  Unsaved code is saved first; each change can be undone from the chat.
 - **Undo preview edit** steps back through these changes; the draft is saved as usual (Save draft, Ctrl+S) and every
   save is in Version history.
 - How: the preview (only the editor's, never a published page) is a copy of the page where each element carries
