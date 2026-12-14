@@ -30,7 +30,8 @@ test("Custom fields: a text-box list keeps one entry per line on the contact and
   await page.getByRole("link", { name: /Meena/ }).click();
   await expect(page.getByLabel("Branches")).toHaveValue("Anna Nagar\nAdyar");
   await page.getByLabel("Branches").fill("Anna Nagar\nAdyar\nVelachery");
-  await page.locator("form").filter({ has: page.getByLabel("Branches") }).getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByLabel("Branches").blur();
+  await expect(page.getByText(/saved\./).first()).toBeVisible();
   await expect.poll(stored).toEqual(["Anna Nagar", "Adyar", "Velachery"]);
 
   const csv = (await (await page.request.get(`/s/${subAccountId}/contacts/export`)).text()).replace(/^﻿/, "");
