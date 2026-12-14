@@ -1,7 +1,6 @@
 "use client";
 
 import { Download, QrCode } from "lucide-react";
-import QRCode from "qrcode";
 import { useState } from "react";
 import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -17,7 +16,8 @@ export function qrFileName(name: string) {
 
 /**
  * A "QR code" button for a share link (forms, funnel pages, payment links, webinars, the course portal). Opens the
- * code for the link, with PNG (print size) and SVG downloads. Made in the browser; nothing is sent anywhere.
+ * code for the link, with PNG (print size) and SVG downloads. Made in the browser; nothing is sent anywhere. The QR
+ * library is fetched when the dialog first opens, not with the page.
  */
 export function QrButton({ url, name, className, iconOnly }: { url: string; name: string; className?: string; iconOnly?: boolean }) {
   const [codes, setCodes] = useState<Codes | null>(null);
@@ -25,6 +25,8 @@ export function QrButton({ url, name, className, iconOnly }: { url: string; name
   const make = async () => {
     if (codes) return;
     try {
+      // The QR library loads only when a code is opened: CopyLink (and so this button) is on many pages' first load.
+      const { default: QRCode } = await import("qrcode");
       const opts = { margin: 2, errorCorrectionLevel: "M" as const, color: { dark: "#000000", light: "#ffffff" } };
       const [png, svg] = await Promise.all([QRCode.toDataURL(url, { ...opts, width: 1024 }), QRCode.toString(url, { ...opts, type: "svg" })]);
       setCodes({ png, svg: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` });
