@@ -40,7 +40,7 @@ import { AddAnyway } from "../add-anyway";
 import { ContactFields } from "../contact-fields";
 import { ColumnsPicker } from "./columns-picker";
 import { ContactsTable } from "./contacts-table";
-import { FilterBuilder } from "./filter-builder";
+import { FilterBuilder } from "./filter-button";
 import { contactsHref } from "./query";
 import { SmartListsBar } from "./smart-lists-bar";
 import { TagFilter } from "./tag-filter";

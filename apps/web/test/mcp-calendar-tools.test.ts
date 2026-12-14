@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const calls: unknown[][] = [];
 const CAL = "11111111-1111-4111-8111-111111111111";
+const MENU = "44444444-1111-4111-8111-111111111111";
 const row = () => ({
   id: CAL, name: "Strategy call", status: "active", description: null, durationMinutes: 30, slotIntervalMinutes: 30, bufferMinutes: 0, minNoticeMinutes: 120,
   maxDaysAhead: 60, timezone: "Asia/Kolkata", weeklyHours: { mon: [{ start: "10:00", end: "18:00" }] }, blockedDates: [], dateHours: {}, bookingQuestions: [],
@@ -32,6 +33,16 @@ vi.mock("@asr/core", async (importOriginal) => {
     getCalendarConnection: async () => null,
     hostCalendarStatus: async () => [{ userId: "u", provider: "google", connection: "composio_google" }],
     calendarZoomHosts: async () => [],
+    listBookingMenus: async () => [{ id: MENU, name: "Services", description: null, calendarIds: [CAL], status: "active" }],
+    getBookingMenu: async (_tx: unknown, _s: string, id: string) => ({ id, name: "Services", description: "Pick one", calendarIds: [CAL], status: "active" }),
+    saveBookingMenu: async (_tx: unknown, scope: unknown, input: unknown, id?: string) => {
+      calls.push(["menu", scope, input, id]);
+      return id ?? MENU;
+    },
+    deleteBookingMenu: async (_tx: unknown, _s: string, id: string) => {
+      calls.push(["delete-menu", id]);
+      return id === MENU;
+    },
   };
 });
 
@@ -122,5 +133,16 @@ describe("MCP calendar tools", () => {
     });
     await expect(setup("user")("get_calendar")({ calendar_id: "44444444-4444-4444-8444-444444444444" })).rejects.toThrow("No calendar with that id");
     expect(calls).toEqual([]);
+  });
+
+  it("booking menus: anyone with Calendars lists them; admins save and delete; links come back", async () => {
+    const listed = (await setup("user")("list_booking_menus")({ sub_account_id: SUB })) as { menus: Record<string, unknown>[] };
+    expect(listed.menus[0]).toMatchObject({ id: MENU, calendar_ids: [CAL], url: `https://crm.example.test/book/menu/${MENU}` });
+    await expect(setup("user")("save_booking_menu")({ sub_account_id: SUB, name: "Mine", calendar_ids: [] })).rejects.toThrow();
+    const saved = (await setup("admin")("save_booking_menu")({ sub_account_id: SUB, name: "Services", description: "Pick one", calendar_ids: [CAL], status: "active" })) as Record<string, unknown>;
+    expect(calls[0]).toEqual(["menu", { agencyId: "a", subAccountId: SUB }, { name: "Services", description: "Pick one", calendarIds: [CAL], status: "active" }, undefined]);
+    expect(saved).toMatchObject({ id: MENU, description: "Pick one", embed_code: expect.stringContaining(`/book/menu/${MENU}?embed=1`) });
+    expect(await setup("admin")("delete_booking_menu")({ sub_account_id: SUB, menu_id: MENU })).toEqual({ deleted: true });
+    await expect(setup("admin")("delete_booking_menu")({ sub_account_id: SUB, menu_id: CAL })).rejects.toThrow("No booking menu");
   });
 });

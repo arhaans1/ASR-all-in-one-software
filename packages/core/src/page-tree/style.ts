@@ -26,6 +26,12 @@ const SHADOWS: Record<string, string> = {
   lg: "0 12px 28px rgba(0,0,0,.14)",
   xl: "0 24px 56px rgba(0,0,0,.2)",
 };
+const TEXT_SHADOWS: Record<string, string> = {
+  none: "none",
+  soft: "0 1px 3px rgba(0,0,0,.3)",
+  strong: "0 2px 8px rgba(0,0,0,.6)",
+  glow: "0 0 14px color-mix(in srgb,var(--p) 70%,transparent)",
+};
 const FONT = /^[A-Za-z0-9 ]{1,40}$/;
 
 type Decls = Record<string, string>;
@@ -49,6 +55,7 @@ function styleDecls(rules: Rules, s: NodeStyle | undefined, sel: { outer: string
   add(rules, sel.outer, "text-align", s.textAlign && /^(left|center|right|justify)$/.test(s.textAlign) ? s.textAlign : null);
   add(rules, sel.text, "text-transform", s.textTransform && /^(none|uppercase|lowercase|capitalize)$/.test(s.textTransform) ? s.textTransform : null);
   add(rules, sel.text, "font-style", s.fontStyle === "italic" || s.fontStyle === "normal" ? s.fontStyle : null);
+  add(rules, sel.text, "text-shadow", s.textShadow ? (TEXT_SHADOWS[s.textShadow] ?? null) : null);
   const bg = color(s.background);
   add(rules, sel.inner, "background-color", bg);
   const layers: string[] = [];
@@ -79,6 +86,8 @@ function styleDecls(rules: Rules, s: NodeStyle | undefined, sel: { outer: string
   add(rules, sel.inner, "min-height", num(s.minHeight, 0, 3000) !== null ? `${num(s.minHeight, 0, 3000)}px` : null);
   add(rules, sel.inner, "gap", num(s.gap, 0, 400) !== null ? `${num(s.gap, 0, 400)}px` : null);
   add(rules, sel.outer, "opacity", num(s.opacity, 0, 1)?.toString());
+  // The rotate property, not transform, so entrance animations (which move with transform) don't undo it.
+  add(rules, sel.outer, "rotate", num(s.rotate, -180, 180) !== null ? `${num(s.rotate, -180, 180)}deg` : null);
 }
 
 const ALIGN: Record<string, string> = { top: "flex-start", center: "center", bottom: "flex-end", stretch: "stretch" };

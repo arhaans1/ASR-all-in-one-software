@@ -262,6 +262,20 @@ describe("MCP page tree tools", () => {
     await expect(call("set_page_look", { page_id: pageId, accent_2: "red" })).rejects.toThrow();
   });
 
+  it("sets, reads and removes a page's custom CSS, refusing CSS that loads files", async () => {
+    const call = setup(owner);
+    const css = ".n-hero1 h1{letter-spacing:.05em}";
+    const set = await call("set_page_look", { page_id: pageId, custom_css: css });
+    expect(set).toMatchObject({ ok: true, custom_css: css });
+    expect((await call("set_page_look", { page_id: pageId })).custom_css).toBe(css);
+    // Tree changes keep it.
+    await call("update_node", { page_id: pageId, node_id: "hero1", props: { heading: "Still styled" } });
+    expect((await withUser(t.admin, { sub: owner }, (tx) => getPage(tx, subAccountId, pageId)))!.content.customCss).toBe(css);
+    await expect(call("set_page_look", { page_id: pageId, custom_css: "body{background:url(https://x.test/a.png)}" })).rejects.toThrow(/can't load files/);
+    expect((await call("set_page_look", { page_id: pageId, custom_css: "" })).custom_css).toBeNull();
+    expect((await withUser(t.admin, { sub: owner }, (tx) => getPage(tx, subAccountId, pageId)))!.content.customCss).toBeUndefined();
+  });
+
   it("explains bad changes, and needs the funnels module and access to the page", async () => {
     const call = setup(owner);
     await expect(call("insert_node", { page_id: pageId, parent_id: "nope", element: "button" })).rejects.toThrow(/no node "nope"/);

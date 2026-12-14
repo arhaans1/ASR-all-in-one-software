@@ -1,5 +1,5 @@
 {
-  "id": "ca77d10f-2e79-4dc3-9db5-e9e0e44c48de",
+  "id": "7fd4e7d4-fc0f-424e-9759-db625ba23e02",
   "prevId": "d1c1b0c8-d488-4693-af10-04a27ea8b595",
   "version": "7",
   "dialect": "postgresql",
@@ -8205,6 +8205,127 @@
         "appointments_time_check": {
           "name": "appointments_time_check",
           "value": "\"appointments\".\"ends_at\" > \"appointments\".\"starts_at\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.booking_menus": {
+      "name": "booking_menus",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "calendar_ids": {
+          "name": "calendar_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "booking_menus_sub_account_idx": {
+          "name": "booking_menus_sub_account_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "booking_menus_sub_account_fk": {
+          "name": "booking_menus_sub_account_fk",
+          "tableFrom": "booking_menus",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "booking_menus_name_check": {
+          "name": "booking_menus_name_check",
+          "value": "char_length(btrim(\"booking_menus\".\"name\")) between 1 and 120"
+        },
+        "booking_menus_description_check": {
+          "name": "booking_menus_description_check",
+          "value": "\"booking_menus\".\"description\" is null or char_length(\"booking_menus\".\"description\") <= 2000"
+        },
+        "booking_menus_calendars_check": {
+          "name": "booking_menus_calendars_check",
+          "value": "cardinality(\"booking_menus\".\"calendar_ids\") <= 20"
+        },
+        "booking_menus_status_check": {
+          "name": "booking_menus_status_check",
+          "value": "\"booking_menus\".\"status\" in ('active', 'inactive')"
         }
       },
       "isRLSEnabled": false
@@ -18685,12 +18806,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "edited_at": {
-          "name": "edited_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -20236,12 +20351,6 @@
         "broadcast_id": {
           "name": "broadcast_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "edited_at": {
-          "name": "edited_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

@@ -1,5 +1,5 @@
 import "server-only";
-import { changePageTree, createGlobalNode, deleteSectionTemplate, getPageTree, globalNodeCopy, pagePlace, setPageLook, listSectionTemplates, renameSectionTemplate, savePageTree, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
+import { changePageTree, createGlobalNode, deleteSectionTemplate, getPageTree, globalNodeCopy, pagePlace, setPageCustomCss, setPageLook, listSectionTemplates, renameSectionTemplate, savePageTree, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
 import { CATALOG_CATEGORIES, ELEMENT_CATALOG, NODE_TYPE_LABELS, nodeLabel } from "@asr/core/page-tree/catalog";
 import { NATIVE_PROPS, nodeStyleSchema } from "@asr/core/page-tree/native";
 import {
@@ -351,7 +351,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_page_look",
-    'Set one section page\'s look, like the builder\'s Theme panel: brand colour (primary_color, #rrggbb), style (light or dark), font (sans = Modern, serif = Classic), Google fonts (heading_font, body_font; null or "" back to the default) and theme tokens: background, surface (cards, boxes), text_color, heading_color, muted_color, border_color, accent_2 (buttons become a gradient from primary_color to it), button_text, radius and button_radius (px, 40 = pill). A token set to null is cleared; clear_tokens removes them all. Omitted fields are kept. Changes the draft; publish the page to make it live. For every page of a funnel at once use set_funnel_look. Call with only page_id to read the look.',
+    'Set one section page\'s look, like the builder\'s Theme panel: brand colour (primary_color, #rrggbb), style (light or dark), font (sans = Modern, serif = Classic), Google fonts (heading_font, body_font; null or "" back to the default) and theme tokens: background, surface (cards, boxes), text_color, heading_color, muted_color, border_color, accent_2 (buttons become a gradient from primary_color to it), button_text, radius and button_radius (px, 40 = pill). A token set to null is cleared; clear_tokens removes them all. custom_css: the page\'s own CSS, drawn after its styles (a part\'s own class is .n-<node id>; at most 20,000 characters; no url(), @import, @font-face, < or backslashes; "" or null removes it). Omitted fields are kept. Changes the draft; publish the page to make it live. For every page of a funnel at once use set_funnel_look. Call with only page_id to read the look.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -362,8 +362,9 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       body_font: z.string().max(40).nullable().optional(),
       ...lookTokens,
       clear_tokens: z.boolean().optional().describe("Remove every theme token from the page"),
+      custom_css: z.string().max(20_000).nullable().optional().describe('The page\'s custom CSS ("" or null removes it)'),
     },
-    async ({ sub_account_id, page_id, primary_color, style, font, heading_font, body_font, clear_tokens, ...rest }) => {
+    async ({ sub_account_id, page_id, primary_color, style, font, heading_font, body_font, clear_tokens, custom_css, ...rest }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       const patch: Record<string, unknown> = {};
@@ -373,13 +374,15 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       }
       const tokens = clear_tokens ? null : Object.keys(patch).length ? patch : undefined;
       const changing = [primary_color, style, font, heading_font, body_font, tokens].some((v) => v !== undefined);
-      const theme = await ctx.as(async (tx) => {
-        if (changing) return setPageLook(tx, sub, page_id, { primaryColor: primary_color, style, font, headingFont: heading_font, bodyFont: body_font, tokens: tokens as never });
+      const { theme, css } = await ctx.as(async (tx) => {
+        const look = changing ? await setPageLook(tx, sub, page_id, { primaryColor: primary_color, style, font, headingFont: heading_font, bodyFont: body_font, tokens: tokens as never }) : null;
+        if (custom_css !== undefined) await setPageCustomCss(tx, sub, page_id, custom_css);
         const page = await getPageTree(tx, sub, page_id);
         if (!page) throw new UserFacingError("No page with that id.");
-        return page.content.theme;
+        return { theme: look ?? page.content.theme, css: page.content.customCss ?? null };
       });
-      return { ...(changing ? { ok: true } : {}), look: theme, editorUrl: editorUrl(sub, page_id) };
+      const changed = changing || custom_css !== undefined;
+      return { ...(changed ? { ok: true } : {}), look: theme, custom_css: css, editorUrl: editorUrl(sub, page_id) };
     },
   );
 }

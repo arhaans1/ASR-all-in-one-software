@@ -44,6 +44,12 @@ test("Websites: create a site, add pages with a sub-item, quick actions, menu to
   await expect(header.getByRole("link", { name: "About" })).toHaveAttribute("aria-current", "page");
   await expect(header.getByRole("link", { name: "Contact" })).toHaveAttribute("href", `/p/${subAccountId}/contact`);
   await expect(visitor.locator("[data-site-footer]")).toBeVisible();
+  // On the app's address the home links keep the home page's own address (nothing is served at /p/<account>).
+  await expect(header.getByRole("link", { name: "Home" })).toHaveAttribute("href", `/p/${subAccountId}/home`);
+  await expect(header.locator("a.asr-site-logo")).toHaveAttribute("href", `/p/${subAccountId}/home`);
+  await header.locator("a.asr-site-logo").click();
+  await visitor.waitForURL(`**/p/${subAccountId}/home`);
+  await expect(visitor.locator("[data-site-header]").getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
   await visitor.close();
 
   // Pencil: change About's address inline; the old one redirects.
@@ -275,6 +281,13 @@ test("Websites list: search by page address, sort, and tick websites to publish 
   }
   await page.goto(`/s/${subAccountId}/websites`);
   const table = page.getByTestId("websites-table");
+
+  // A website with no pages: "Open live site" is in its menu, greyed out with what to do first.
+  await page.getByRole("button", { name: "Alpha options" }).click();
+  const openLive = page.getByRole("menuitem", { name: /Open live site/ });
+  await expect(openLive).toHaveAttribute("aria-disabled", "true");
+  await expect(openLive).toContainText("Add a page first.");
+  await page.keyboard.press("Escape");
 
   // Search finds a website by one of its pages' addresses; Sort by name puts Alpha first.
   await db`insert into pages (agency_id, sub_account_id, title, slug, content, website_id)

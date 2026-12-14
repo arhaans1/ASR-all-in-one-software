@@ -344,6 +344,11 @@ describe("websites", () => {
     expect(chrome.footer).toMatchObject({ text: "© Clinic", links: [{ label: "About", href: "/about" }] });
     const onApp = (await withAnon(t.admin, (tx) => getSiteChrome(tx, home, { base: `/p/${sub}` })))!;
     expect(onApp.nav[1]!.href).toBe(`/p/${sub}/about`);
+    // On the app's address there is no page at /p/<account>: the home page keeps its own address there; on the
+    // client's own domain it is "/".
+    const [homeRow] = await t.admin.execute<{ slug: string }>(sql`select slug from pages where id = ${home}`);
+    expect([onApp.homeHref, onApp.nav[0]!.href]).toEqual([`/p/${sub}/${homeRow!.slug}`, `/p/${sub}/${homeRow!.slug}`]);
+    expect(chrome.homeHref).toBe("/");
 
     // "In menu" off: gone from the live menu only after publishing again.
     await as((tx) => setPageInMenu(tx, sub, site, about, false));

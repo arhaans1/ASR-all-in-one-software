@@ -1,6 +1,6 @@
 "use client";
 
-import { FUNNEL_PAGE_TYPE_KEYS, FUNNEL_PAGE_TYPES, type FunnelPageType } from "@asr/core/funnel-settings";
+import { FUNNEL_PAGE_TYPE_KEYS, FUNNEL_PAGE_TYPES, type FunnelPageType } from "@asr/core/funnel-basics";
 import { Check, FileText, Globe, Loader2, MonitorPlay, Plus, ShoppingCart, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type ReactNode } from "react";

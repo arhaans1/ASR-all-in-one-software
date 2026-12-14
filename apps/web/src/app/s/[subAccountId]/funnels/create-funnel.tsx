@@ -1,6 +1,6 @@
 "use client";
 
-import { FUNNEL_KINDS, parseWatchDelay, ROOM_KINDS, WHATSAPP_CHANNELS, type FunnelKind } from "@asr/core/funnel-settings";
+import { FUNNEL_KINDS, parseWatchDelay, ROOM_KINDS, WHATSAPP_CHANNELS, type FunnelKind } from "@asr/core/funnel-basics";
 import { Check, Loader2, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";

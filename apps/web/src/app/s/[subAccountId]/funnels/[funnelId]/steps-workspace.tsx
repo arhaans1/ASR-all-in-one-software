@@ -1,6 +1,6 @@
 "use client";
 
-import { FUNNEL_PAGE_TYPES } from "@asr/core/funnel-settings";
+import { FUNNEL_PAGE_TYPES } from "@asr/core/funnel-basics";
 import {
   ArrowDown,
   ArrowRightLeft,

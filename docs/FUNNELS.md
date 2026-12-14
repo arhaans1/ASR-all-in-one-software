@@ -84,7 +84,8 @@ the domain's root opens the site's home page). The menu, footer and look are a d
 `published_chrome` (and publishes the site's pages with unpublished changes), which is all visitors ever see. The
 page renderer reads it with `getSiteChrome(tx, pageId, { base })` (withAnon → `app.page_site_chrome`): the site's
 published menu with each linked page's current address (only published pages; `base` is "" on the client's domain and
-`/p/<account>` on the app's address), the active item marked. A page in no site, or a site not published, gets null
+`/p/<account>` on the app's address), the active item marked. The home page is `/` on the client's domain; on the app's
+address the menu and the site name keep its own `/p/<account>/<slug>`, since nothing is served at `/p/<account>` itself. A page in no site, or a site not published, gets null
 and renders exactly as before. Both renderers show it: `PublishedPageBody` (`components/page/published-page.tsx`)
 and light pages (`lib/page-lite-document.ts`, `LitePageData.chrome`, so the browser takes over the same HTML), with
 `<SiteHeader>` above the page's sections and `<SiteFooter>` below them (`loadSiteChrome` in `components/site-chrome.tsx`;
@@ -95,7 +96,8 @@ website shown) can be moved to a folder, published or deleted together (`website
 
 In the app, **Websites** (next to Funnels in the sidebar) lists the sites with folders (drag a row onto a folder),
 search (name, a page's name or address, or domain), sort (updated, name, pages, views), pages and 30-day views. A row's menu has **Open live site** (the domain's root when it's
-connected, else the live home page's app address; `homeSlug`), **Publish** (admins: `publishWebsite`, as on the
+connected, else the live home page's app address, or another live page's; `homeSlug`; greyed out with a hint while
+nothing is live), **Publish** (admins: `publishWebsite`, as on the
 site's header), **Duplicate** (`duplicateWebsite`: "<name> (copy)" with
 a draft copy of every page via `duplicatePage`, the page folders, and the menu, footer and look pointing at the copies;
 links to pages outside the site stay; no domain, not published; up to 100 pages) and, for admins of another client account
@@ -1308,6 +1310,17 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   A part to show starts hidden (Advanced → Show on); its hiding gives way (`:not(.asr-shown)`) once a click shows it,
   and a hidden part gets `asr-hid`. One small delegated script (`TOGGLE_SCRIPT`) is on pages that use it. In the builder:
   the button's Content tab → "Show or hide parts on click…", picking parts by their Layers name or text.
+- **Custom CSS:** a page's `customCss` (builder Theme panel → Custom CSS; MCP `set_page_look` `custom_css`), at most
+  20,000 characters, drawn in a `<style>` after the page's own styles on the live page, previews and the builder's canvas
+  (its own frame), so it wins. A part's own class is `.n-<node id>` (shown under Advanced → CSS classes, which also takes
+  classes of your own). It loads nothing and can't leave its `<style>`: no `url()`, `image-set()`, `src()`, `@import`,
+  `@font-face`, `<` or backslashes (`page-tree/custom-css.ts`, checked when saved and again when drawn); images go in
+  Background image, fonts in the Theme panel. The builder saves it while it can be used, else says why and keeps the
+  last CSS that could. Unlike the page's head and body code it needs no verified domain, because it can't run or load
+  anything. Not in the classic section editor.
+- **Text shadow and rotate:** `style.textShadow` (`soft`, `strong`, or `glow` in the brand colour) on text, and
+  `style.rotate` (−180 to 180 degrees) on any part but sections and blocks, both per device (Style → Typography, Spacing
+  and size). Rotation uses the CSS `rotate` property, so entrance animations, which move with `transform`, keep it.
 
 ### The builder (editor)
 

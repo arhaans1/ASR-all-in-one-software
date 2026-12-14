@@ -67,6 +67,7 @@ export type NodeStyle = {
   textAlign?: "left" | "center" | "right" | "justify";
   textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
   fontStyle?: "normal" | "italic";
+  textShadow?: "none" | "soft" | "strong" | "glow";
   padding?: Box;
   margin?: Box;
   borderWidth?: number;
@@ -80,6 +81,8 @@ export type NodeStyle = {
   minHeight?: number;
   gap?: number;
   opacity?: number;
+  /** Degrees, clockwise (the CSS rotate property). */
+  rotate?: number;
 };
 
 /** The Advanced tab's props (any native node). */

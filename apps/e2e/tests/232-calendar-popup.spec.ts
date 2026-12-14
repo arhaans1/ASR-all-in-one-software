@@ -78,12 +78,8 @@ test("pages: a button's When clicked opens a Book a call pop-up with an existing
   const open = async (heading: string) => {
     const section = page.locator("div.group\\/section").filter({ has: page.getByRole("heading", { name: heading }) });
     const settings = page.getByRole("dialog", { name: /settings/ });
-    // The editor refreshes after a pop-up is made, which can close a dialog opened just before; open it again.
-    await expect(async () => {
-      if (!(await settings.isVisible())) await section.getByRole("button", { name: "Links, images & items" }).click();
-      await settings.getByLabel("Button link: when clicked").selectOption("popup", { timeout: 5_000 });
-      await expect(settings.getByRole("button", { name: "Book a call: new calendar" })).toBeVisible({ timeout: 2_000 });
-    }).toPass({ timeout: 45_000 });
+    await section.getByRole("button", { name: "Links, images & items" }).click();
+    await settings.getByLabel("Button link: when clicked").selectOption("popup");
     return settings;
   };
 
@@ -91,6 +87,8 @@ test("pages: a button's When clicked opens a Book a call pop-up with an existing
   let settings = await open("First offer");
   await settings.getByLabel("Book a call with a calendar I have").selectOption(cal!.id);
   await expect(page.getByText("The button now opens that calendar in a pop-up.")).toBeVisible();
+  // The editor reloads the page after the change (and may remount, closing any dialog): wait until it has.
+  await expect(page.locator("html[data-page-refreshing]")).toHaveCount(0);
   await expect.poll(() => hrefOf("c1")).toMatch(/^#popup:pp-/);
   const first = (await content()).popups!.find((x) => x.calendarId === cal!.id)!;
   expect(await hrefOf("c1")).toBe(`#popup:${first.id}`);

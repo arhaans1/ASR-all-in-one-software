@@ -4240,14 +4240,14 @@
     {
       "idx": 607,
       "version": "7",
-      "when": 1797197672596,
+      "when": 1797199021000,
       "tag": "1000_calendar_duration_options",
       "breakpoints": true
     },
     {
       "idx": 608,
       "version": "7",
-      "when": 1797197681499,
+      "when": 1797199022000,
       "tag": "1001_calendar_duration_options_fns",
       "breakpoints": true
     },
@@ -4296,7 +4296,21 @@
     {
       "idx": 615,
       "version": "7",
-      "when": 1797211394777,
+      "when": 1797211268411,
+      "tag": "1005_booking_menus",
+      "breakpoints": true
+    },
+    {
+      "idx": 616,
+      "version": "7",
+      "when": 1797211276427,
+      "tag": "1006_booking_menus_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 617,
+      "version": "7",
+      "when": 1797213064656,
       "tag": "1151_community_edits",
       "breakpoints": true
     }

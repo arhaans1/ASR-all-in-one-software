@@ -17,7 +17,7 @@ import { syncHtmlForms } from "./html-form-sync";
 import { syncGlobalNodes, syncGlobalSections } from "./global-sections";
 import { funnelLookSchema } from "./funnel-look";
 import { cleanPageTokens } from "./page-tokens";
-import { blankSection, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
+import { blankSection, customCssSchema, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import type { PageNode } from "./page-tree/types";
 import { sectionsOf } from "./page-tree/walk";
@@ -561,6 +561,26 @@ export function applyPageLook(theme: PageContent["theme"], input: PageLookInput)
     else delete next.tokens;
   }
   return next;
+}
+
+/**
+ * Sets (or with "" / null removes) a section page's custom CSS: its draft; publishing makes it live. Drawn after the
+ * page's own styles on the live page, previews and the builder's canvas (docs/FUNNELS.md "Custom CSS").
+ */
+export async function setPageCustomCss(tx: UserTx, subAccountId: string, pageId: string, css: string | null) {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (!page) throw new UserFacingError("That page no longer exists.");
+  if (isHtmlPage(page.content)) throw new UserFacingError("This is a website (HTML) page: put its CSS in its HTML.");
+  const value = css?.trim() ? customCssSchema.safeParse(css.trim()) : null;
+  if (value && !value.success) throw new UserFacingError(value.error.issues[0]?.message ?? "This CSS can't be used.");
+  const content = value ? sql`jsonb_set(${pages.content}, '{customCss}', ${JSON.stringify(value.data)}::jsonb)` : sql`${pages.content} - 'customCss'`;
+  const rows = await tx
+    .update(pages)
+    .set({ content })
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
+    .returning({ id: pages.id });
+  if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+  return value ? value.data : null;
 }
 
 /** Sets one section page's look (its draft; publishing makes it live) and returns the page's theme. */
