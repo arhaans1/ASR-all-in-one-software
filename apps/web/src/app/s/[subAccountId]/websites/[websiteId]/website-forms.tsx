@@ -84,6 +84,19 @@ export function deletedPagesText(r: { deleted: number; skipped: string[] }): str
   return `${gone} Kept ${list}: ${r.skipped.length === 1 ? "it's a funnel step" : "they're funnel steps"} (remove ${r.skipped.length === 1 ? "it" : "them"} from the funnel first).`;
 }
 
+/** The question before taking pages offline (their drafts stay). */
+export function unpublishConfirm(n: number, title?: string): string {
+  const what = title ? `"${title}"` : `${n} page${n === 1 ? "" : "s"}`;
+  return `Take ${what} offline? Visitors get "not found" until ${n === 1 ? "it's" : "they're"} published again. The draft${n === 1 ? " is" : "s are"} kept.`;
+}
+
+export function unpublishedText(r: { unpublished: number; skipped: string[] }): string {
+  const done = r.unpublished ? `${r.unpublished} page${r.unpublished === 1 ? "" : "s"} taken offline.` : "Nothing to unpublish: those pages weren't live.";
+  if (!r.skipped.length) return done;
+  const list = r.skipped.length <= 3 ? r.skipped.map((t) => `"${t}"`).join(", ") : `${r.skipped.length} pages`;
+  return `${r.unpublished ? done : ""} Kept ${list} live: ${r.skipped.length === 1 ? "it's a step" : "they're steps"} of a live funnel (unpublish the funnel instead).`.trim();
+}
+
 /** Publish: the menu, footer and look go live on every page, and pages with unpublished changes are published. */
 export function PublishSiteButton({ subAccountId, websiteId, live, pending }: { subAccountId: string; websiteId: string; live: boolean; pending: number }) {
   const { busy, run } = useRun();

@@ -1837,7 +1837,7 @@ describe("community", () => {
     // The feed and single-post functions carry it (still server-only).
     const fn = sql`select app.community_post(${ids.subA1}, ${ids.subA1}, ${ok!.id})`;
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(fn)))).toBe("42501");
-    const def = await t.admin.execute<{ d: string }>(sql`select string_agg(pg_get_functiondef(p.oid), ' ') as d from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app' and p.proname in ('community_feed', 'community_post')`);
+    const def = await t.admin.execute<{ d: string }>(sql`select string_agg(pg_get_functiondef(p.oid), ' ') as d from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app' and p.proname in ('community_feed_page', 'community_post')`);
     expect(def[0]!.d.match(/'image_url', p\.image_url/g)).toHaveLength(2);
   });
 

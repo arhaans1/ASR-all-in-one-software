@@ -1,6 +1,7 @@
 import { type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { agencyAppOrigin } from "./agency-domain";
 import { UserFacingError } from "./errors";
 import { guarded } from "./permissions";
 
@@ -186,15 +187,30 @@ export async function onboardClient(tx: UserTx, agencyId: string, input: z.input
 }
 
 /**
+ * What the owner's invitation email needs. `appOrigin` is the agency's own app domain once it's live (white-label),
+ * so the link opens there like every other invite from the agency; null means the platform's address.
+ */
+function inviteResult(row: { email: string; owner_name: string | null; account_name: string; agency_name: string; app_domain: string | null }, token: string) {
+  return {
+    email: row.email,
+    ownerName: row.owner_name,
+    accountName: row.account_name,
+    agencyName: row.agency_name,
+    appOrigin: row.app_domain ? agencyAppOrigin({ appDomain: row.app_domain, appDomainStatus: "active" }) : null,
+    token,
+  };
+}
+
+/**
  * After a paid checkout (trusted, app_service): if the order created a client account, issue its
  * owner's invitation once. Returns what the invitation email needs, or null.
  */
 export async function issueCheckoutInvite(tx: UserTx, orderId: string) {
   const invite = newInviteToken();
-  const [row] = await tx.execute<{ email: string; owner_name: string | null; account_name: string; agency_name: string }>(
+  const [row] = await tx.execute<{ email: string; owner_name: string | null; account_name: string; agency_name: string; app_domain: string | null }>(
     sql`select * from app.onboarding_issue_invite(${orderId}::uuid, ${invite.hash})`,
   );
-  return row ? { email: row.email, ownerName: row.owner_name, accountName: row.account_name, agencyName: row.agency_name, token: invite.token } : null;
+  return row ? inviteResult(row, invite.token) : null;
 }
 
 /**
@@ -203,10 +219,10 @@ export async function issueCheckoutInvite(tx: UserTx, orderId: string) {
  */
 export async function issueSubscriptionInvite(tx: UserTx, subscriptionId: string) {
   const invite = newInviteToken();
-  const [row] = await tx.execute<{ email: string; owner_name: string | null; account_name: string; agency_name: string }>(
+  const [row] = await tx.execute<{ email: string; owner_name: string | null; account_name: string; agency_name: string; app_domain: string | null }>(
     sql`select * from app.subscription_onboarding_invite(${subscriptionId}::uuid, ${invite.hash})`,
   );
-  return row ? { email: row.email, ownerName: row.owner_name, accountName: row.account_name, agencyName: row.agency_name, token: invite.token } : null;
+  return row ? inviteResult(row, invite.token) : null;
 }
 
 export type OnboardingRow = {

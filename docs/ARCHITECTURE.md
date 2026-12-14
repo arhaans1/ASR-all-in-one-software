@@ -101,7 +101,8 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - HTTPS: with `VERCEL_API_TOKEN`, `VERCEL_PROJECT_ID` (and `VERCEL_TEAM_ID`) the domain is added to
   the Vercel project and checked like client domains (`appDomainStatus`, `appDomainDetail`,
   `appDomainRecords` in branding). Without them the platform owner adds it in the Vercel dashboard.
-- Invitations from the agency link to `https://<appDomain>` once its status is `active`.
+- Invitations from the agency link to `https://<appDomain>` once its status is `active`, including the new owner's
+  invitation after a checkout that sells a client plan (the invite functions return the live domain; 1204).
 - Email and password sign-in work on the domain straight away. Email links (magic link, sign-up
   confirmation) and Google sign-in redirect back to the domain, so each domain must be added once
   to Supabase Auth → URL Configuration → Redirect URLs (`https://app.youragency.com/**`).

@@ -276,6 +276,54 @@ describe("MCP page tree tools", () => {
     expect((await withUser(t.admin, { sub: owner }, (tx) => getPage(tx, subAccountId, pageId)))!.content.customCss).toBeUndefined();
   });
 
+  it("copies one part's look onto others, on the same page or from another page, keeping their words", async () => {
+    const call = setup(owner);
+    const as = <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+    const page = (await as((tx) => createPage(tx, { agencyId, subAccountId, userId: owner }, { title: "Style copy", content: emptyPage() }))).id;
+    const section = await call("insert_node", { page_id: page, element: "section" });
+    const col = (section.inside as { id: string; type: string }[]).find((x) => x.type === "column")!.id;
+    const src = await call("insert_node", { page_id: page, parent_id: col, element: "button", props: { label: "Source", style: { background: "#16a34a", radius: 40 } } });
+    await call("update_node", { page_id: page, node_id: src.nodeId, props: { style: { fontSize: 14 } }, device: "mobile" });
+    const a = await call("insert_node", { page_id: page, parent_id: col, element: "button", props: { label: "Target A", style: { color: "#ff0000" } } });
+    const b = await call("insert_node", { page_id: page, parent_id: col, element: "button", props: { label: "Target B" } });
+
+    const res = await call("copy_node_style", { page_id: page, from_node_id: src.nodeId, to_node_ids: [a.nodeId, b.nodeId, a.nodeId] });
+    expect(res.look).toEqual({ style: { background: "#16a34a", radius: 40 }, mobile: { fontSize: 14 } });
+    const tree = (await as((tx) => getPageTree(tx, subAccountId, page)))!.content.root;
+    const find = (id: unknown, nodes = tree): { props: Record<string, unknown>; responsive?: Record<string, unknown> } | undefined => {
+      for (const n of nodes) {
+        if (n.id === id) return n;
+        const hit = find(id, n.children ?? []);
+        if (hit) return hit;
+      }
+    };
+    for (const [id, label] of [[a.nodeId, "Target A"], [b.nodeId, "Target B"]] as const) {
+      expect(find(id)!.props).toMatchObject({ label, style: { background: "#16a34a", radius: 40 } });
+      expect(find(id)!.props.style).not.toHaveProperty("color");
+      expect(find(id)!.responsive).toEqual({ mobile: { style: { fontSize: 14 } } });
+    }
+
+    // From another page: the acceptance page's headline look onto this page's source button.
+    const other = (await as((tx) => getPageTree(tx, subAccountId, pageId)))!.content.root;
+    const headingOf = (nodes: typeof other): string | undefined => {
+      for (const n of nodes) {
+        if (n.type === "heading") return n.id;
+        const hit = headingOf(n.children ?? []);
+        if (hit) return hit;
+      }
+    };
+    const headingId = headingOf(other);
+    expect(headingId).toBeTruthy();
+    await call("update_node", { page_id: pageId, node_id: headingId, props: { style: { color: "#123456" } } });
+    const cross = await call("copy_node_style", { page_id: page, from_page_id: pageId, from_node_id: headingId, to_node_ids: [src.nodeId] });
+    expect((cross.look as { style: Record<string, unknown> }).style).toMatchObject({ color: "#123456" });
+    expect((cross.nodes as { props: { label: string } }[])[0]!.props.label).toBe("Source");
+
+    await expect(call("copy_node_style", { page_id: page, from_node_id: "nope", to_node_ids: [a.nodeId] })).rejects.toThrow(/no node "nope"/);
+    await expect(call("copy_node_style", { page_id: page, from_node_id: src.nodeId, to_node_ids: ["nope"] })).rejects.toThrow(/no node "nope"/);
+    await expect(setup(outsider)("copy_node_style", { page_id: page, from_node_id: src.nodeId, to_node_ids: [a.nodeId] })).rejects.toThrow();
+  });
+
   it("explains bad changes, and needs the funnels module and access to the page", async () => {
     const call = setup(owner);
     await expect(call("insert_node", { page_id: pageId, parent_id: "nope", element: "button" })).rejects.toThrow(/no node "nope"/);

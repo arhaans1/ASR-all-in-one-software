@@ -1,6 +1,7 @@
 // The page tree contract (content v2; docs/FUNNELS.md "Page builder"), owned by the editor core and shared by the AI
 // builder, the funnels and websites screens, forms and pop-ups, and MCP:
-//   content v2 = { version: 2, theme, seo, root: Node[], popups?, headCode?, bodyCode? }, plus `sections`, derived.
+//   content v2 = { version: 2, theme, seo, root: Node[], popup?, popups? (page-popups.ts), headCode?, bodyCode? }, plus
+//   `sections`, derived.
 //   Node = { id, type, props, children?, responsive?: { tablet?, mobile? }, hidden?: { desktop?, tablet?, mobile? }, globalId?, name? }
 // Hierarchy: section > row > column > element. Every v1 section type is a "block" element with its v1 props.
 

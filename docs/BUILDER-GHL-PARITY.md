@@ -66,4 +66,4 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Breadcrumb of the selected element | same | Same |
 | Global sections, saved sections | Make global, templates | Same |
 | Undo / redo, zoom, device preview | same | Same |
-| Right-click menu on the canvas; copy and paste an element's style; move up / down | Right-click menu (edit text, copy, paste, duplicate, copy style, paste style, move up, move down, parent, AI, delete); Ctrl+Alt+C / V; Alt+↑ / ↓ | Built |
+| Right-click menu on the canvas; copy and paste an element's style; move up / down | Right-click menu (edit text, copy, paste, duplicate, copy style, paste style, move up, move down, parent, AI, delete); Ctrl+Alt+C / V (MCP `copy_node_style`); Alt+↑ / ↓ | Built |

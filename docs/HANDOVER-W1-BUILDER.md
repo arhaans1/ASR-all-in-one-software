@@ -36,7 +36,9 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Paragraphs and formatted headlines edited in place on the canvas, floating formatting toolbar | #776 | merged |
 | Every headline edited as rich text in place (word colours on the canvas); the cursor goes where it was clicked | #786 | merged |
 | Canvas right-click menu; copy and paste a part's style (Ctrl+Alt+C / V); Enter and the toolbar's Edit text | #795 | merged |
-| Move a part up or down among its neighbours: Alt+↑ / Alt+↓ and the right-click menu | (this PR) | open |
+| Move a part up or down among its neighbours: Alt+↑ / Alt+↓ and the right-click menu | #804 | merged |
+| `content.popups` on W4's page-popups schema; older pages read pop-up by pop-up | #806 | merged |
+| MCP `copy_node_style`: Copy style / Paste style over MCP, on one page or from another | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.
@@ -79,7 +81,7 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 2. **Say ALL DONE** with a summary once the PM's live tests pass.
 
 ## Open notes / follow-ups
-- `content.popups`: switch to W4's `packages/core/src/page-popups.ts` schema once it lands (W4 owns that file).
+- `content.popups` uses W4's `page-popups.ts` schema on builder pages (typed on the tree; one bad pop-up no longer drops the others when an older page is read: `readPagePopups`). W4 still owns that file.
 - The pages list and funnels screens are W3's. The builder links to the classic editor and back, but the list itself is unchanged.
 - Global sections of the builder's own parts: copies are matched by `globalId` on the copy's top node; edited copies are found by comparing with the last saved tree (`savedRoot` in `builder.tsx`, `editedCopies` in `page-tree/server.ts` for MCP). Two people editing copies of the same global section at the same time: the last save wins.
 - `make_section_global` on a v2 page works through the sections index (`createGlobalSection` updates `content.sections`, and the tree picks up `globalId` on its next read). The builder also sets `globalId` on the node itself right away.

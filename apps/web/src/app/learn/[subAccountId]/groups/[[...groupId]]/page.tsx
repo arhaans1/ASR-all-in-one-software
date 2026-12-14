@@ -1,4 +1,4 @@
-import { communityFeed, portalWords, studentGroupCourses, studentJoinInfo } from "@asr/core";
+import { communityFeed, feedView, portalWords, studentGroupCourses, studentJoinInfo } from "@asr/core";
 import { Lock, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -18,7 +18,7 @@ export const metadata = { title: "Groups", robots: { index: false } };
  * Groups tab: every group down the side (a row of chips on phones). Groups the member has are
  * clickable and open their discussion; the rest show a lock and, when opened, the Pay button.
  */
-export default async function Groups({ params, searchParams }: { params: Promise<{ subAccountId: string; groupId?: string[] }>; searchParams: Promise<{ ch?: string; paid?: string }> }) {
+export default async function Groups({ params, searchParams }: { params: Promise<{ subAccountId: string; groupId?: string[] }>; searchParams: Promise<{ ch?: string; paid?: string; sort?: string; page?: string }> }) {
   const { subAccountId: sub, groupId: path } = await params;
   const base = await portalBase(sub);
   if (path && path.length > 1) notFound();
@@ -30,7 +30,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
   const selected = path?.[0] ? groups.find((g) => g.id === path[0]) : (groups.find((g) => g.access) ?? groups[0]);
   if (path?.[0] && !selected) notFound();
   const ch = typeof sp.ch === "string" ? sp.ch : null;
-  const feed = selected?.access ? await portalTx((tx) => communityFeed(tx, sub, portal.contactId, selected.id, ch)) : null;
+  const feed = selected?.access ? await portalTx((tx) => communityFeed(tx, sub, portal.contactId, selected.id, ch, feedView(sp.sort, sp.page))) : null;
   // A locked group without anything to buy may still be joinable (docs/COMMUNITY.md "Joining groups").
   // "Courses in this group" (docs/COURSES.md "Courses in a group"): what the group gives its members.
   const groupCourses = selected?.access ? await portalTx((tx) => studentGroupCourses(tx, sub, portal.contactId, selected.id)).catch(() => []) : [];

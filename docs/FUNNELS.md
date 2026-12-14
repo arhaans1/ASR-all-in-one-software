@@ -121,10 +121,10 @@ out without `funnels.custom_code` there; the toast lists them as things to set a
   Each row has the same quick actions as a funnel step: the pencil changes the address inline (the old one keeps
   working with a 308), the gear opens the quick-settings drawer (name, address, search and share details, the page's
   own code, where its forms send people; `savePageQuickSettings`), open the live page (off until it's published;
-  Preview shows the draft), edit and preview in a new tab, copy the address, and a menu: publish, set as home page,
-  duplicate, move to a folder, remove from the website or delete the page. "Add page" makes a blank page
+  Preview shows the draft), edit and preview in a new tab, copy the address, and a menu: publish, unpublish (a live
+  page), set as home page, duplicate, move to a folder, remove from the website or delete the page. "Add page" makes a blank page
   (`createWebsitePage`) or adds pages that are in no website and no funnel. People who can change pages can tick pages
-  (or every page shown) for **Publish**, **Move to folder**, **Move to website** (another site of the account;
+  (or every page shown) for **Publish**, **Unpublish** (below), **Move to folder**, **Move to website** (another site of the account;
   `addPagesToWebsite`, not into its menu), **Remove from website** (`websitePagesBulkAction`; the pages are kept), or
   **Delete…** (below). A page that moves to another website always leaves the old one's draft menu and home page first.
 - **Navigation**: the menu editor (drag to reorder, indent for one level of sub-items, links to a page of the site or
@@ -151,7 +151,7 @@ website", with one search over page names, addresses and funnel or website names
 websites, Unassigned). A funnel's group says when some of its steps aren't pages ("4 pages of 5 steps (Checkout isn't
 a page)"; `pageFunnels` returns `steps` and `nonPageSteps`). People who can change pages (admins) can tick pages (or a
 whole group) and **Add to website…** (`addPagesToWebsite`, optionally into the menu; pages in another site move) or
-**Publish** them (`publishPagesAction`) or **Delete…** them (`deletePages`, MCP `delete_pages`, after a confirmation: up to 200, deleted for good; pages that are a funnel step are kept and named in the toast; a page in a website leaves its menu and home page first). Domains, Tracking, New page and New HTML page stay on this page.
+**Publish** them (`publishPagesAction`), **Unpublish** them (`unpublishPages`, MCP `unpublish_pages`, after a confirmation: up to 200 live pages go offline, drafts kept; steps of a live funnel are kept live and named in the toast, since one offline step would break the funnel: unpublish the funnel instead; the same on a website's Pages tab, per page or ticked) or **Delete…** them (`deletePages`, MCP `delete_pages`, after a confirmation: up to 200, deleted for good; pages that are a funnel step are kept and named in the toast; a page in a website leaves its menu and home page first). Domains, Tracking, New page and New HTML page stay on this page.
 
 ## Steps tab
 
@@ -1412,8 +1412,13 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
 - **Right-click menu:** a right click on a part on the canvas selects it and opens its menu: Edit text (paragraphs and
   headlines; also a button on the part's toolbar), Copy, Paste, Duplicate, Copy style, Paste style (off until a style
   is copied), Move up, Move down (off at either end), Select the part around it, Ask AI, Delete. Arrow keys move through it; Escape or a click elsewhere closes
-  it. MCP has no clipboard: an AI copies a look by reading the part's `style` and `responsive` with `get_page_tree` and
-  setting them with `update_node`.
+  it. Over MCP, `copy_node_style` copies one part's look onto other parts, on the same page or from another page.
+- **Pop-ups on builder pages:** `content.popups` is W4's list (`pagePopupsSchema` in `page-popups.ts`; "Pop-ups"
+  above), typed as such on the tree (`PageTreeFields.popups`). The builder's Pop-ups panel writes it with
+  `applyPagePopups`, so the main pop-up ("#popup") stays in the older `popup` field and `pagePopups(content)` reads both
+  as one list, as on v1 pages; a v1 page opened in the builder keeps both fields unchanged. Saving checks the list as a
+  whole; reading an older page keeps each pop-up that reads, with today's defaults for settings it didn't have, and
+  leaves out only one that doesn't (`readPagePopups` in `page-schema.ts`; the editor says how many).
 - **Changed elsewhere:** each save sends the fingerprint of the tree the builder last loaded or saved (`treeStamp` in
   `page-tree/ops.ts`, `pageTreeStamp` in `pages.ts`); if the stored page changed since (another tab, a teammate, MCP or
   the AI), `saveTreeAction` saves nothing and the builder shows a banner: **Load the latest** (reloads the page as
