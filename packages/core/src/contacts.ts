@@ -3,6 +3,7 @@ import { and, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { DEFAULT_CONTACT_SORT, type ContactSort } from "./contact-columns";
+import { isLifecycleStage, type ContactLifecycle, type LifecycleStage } from "./contact-lifecycle";
 import { cleanFilter, dateCompareKind, isNumberValue, type ContactFilter } from "./contact-filter";
 import { assertWithinLimit } from "./plans";
 import { normalizeStoredPhone } from "./phone";
@@ -121,6 +122,8 @@ export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
   if (opts.dnd?.length) filters.push(sql`${contacts.dndChannels} && ${textArray(opts.dnd)}`);
   if (opts.owner === "none") filters.push(sql`${contacts.ownerUserId} is null`);
   else if (opts.owner) filters.push(eq(contacts.ownerUserId, opts.owner));
+  // Lifecycle stage comes from payments and deals whatever the person's own modules (app.contact_stage, migration 1251).
+  if (opts.stages?.length) filters.push(sql`app.contact_stage(${contacts.subAccountId}, ${contacts.id}) = any(${textArray(opts.stages)})`);
   if (opts.deal) {
     // Deals the person can see (row-level security): without the Opportunities module, "has a deal" matches no one.
     const d = opts.deal;
@@ -235,6 +238,34 @@ export async function listTags(tx: UserTx, subAccountId: string): Promise<{ tag:
     where ct.sub_account_id = ${subAccountId} and not exists (select 1 from used where lower(used.tag) = lower(ct.name))
     order by 1`);
   return [...rows];
+}
+
+/** Each contact's lifecycle stage (contacts the person can't see are left out), for the list's column and MCP. */
+export async function contactStages(tx: UserTx, subAccountId: string, contactIds: string[]): Promise<Map<string, LifecycleStage>> {
+  const ids = [...new Set(contactIds)].slice(0, 500);
+  if (!ids.length) return new Map();
+  const rows = await tx.execute<{ id: string; stage: string | null }>(
+    sql`select x.id, app.contact_stage(${subAccountId}, x.id) as stage from unnest(${sql`array[${sql.join(ids.map((i) => sql`${i}`), sql`, `)}]::uuid[]`}) as x(id)`,
+  );
+  const out = new Map<string, LifecycleStage>();
+  for (const r of rows) if (isLifecycleStage(r.stage)) out.set(r.id, r.stage);
+  return out;
+}
+
+/** A contact's lifecycle stage and why, for the contact page's stage pill (null when the person can't see the contact). */
+export async function contactLifecycle(tx: UserTx, contactId: string): Promise<ContactLifecycle | null> {
+  const [r] = await tx.execute<{ stage: string; basis: string | null; basis_at: string | Date | null; amount: string | number | null; currency: string | null; label: string | null }>(
+    sql`select stage, basis, basis_at, amount, currency, label from app.contact_lifecycle(${contactId})`,
+  );
+  if (!r || !isLifecycleStage(r.stage)) return null;
+  return {
+    stage: r.stage,
+    basis: (r.basis as ContactLifecycle["basis"]) ?? null,
+    basisAt: r.basis_at ? new Date(r.basis_at) : null,
+    amount: r.amount === null ? null : Number(r.amount),
+    currency: r.currency,
+    label: r.label,
+  };
 }
 
 export async function getContact(tx: UserTx, subAccountId: string, contactId: string) {

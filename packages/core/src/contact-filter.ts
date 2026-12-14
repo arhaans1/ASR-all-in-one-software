@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LIFECYCLE_LABELS, LIFECYCLE_STAGES } from "./contact-lifecycle";
 
 /**
  * Contact filters (docs/CONTACTS.md): the contacts list's search and filters, and what a smart list saves.
@@ -112,6 +113,8 @@ export const contactFilterSchema = z.object({
   fields: z.array(fieldConditionSchema).max(10).optional(),
   deal: dealConditionSchema.optional(),
   record: recordConditionSchema.optional(),
+  /** Lifecycle stage is any of these (set from payments and deals; contact-lifecycle.ts). */
+  stages: z.array(z.enum(LIFECYCLE_STAGES)).max(4).optional(),
 });
 export type ContactFilter = z.infer<typeof contactFilterSchema>;
 
@@ -187,6 +190,7 @@ export function describeFilter(
   for (const m of f.missing ?? []) out.push(`No ${m}`);
   if (f.emailable) out.push("Can get marketing email");
   for (const c of f.dnd ?? []) out.push(`Do not disturb: ${c === "email" ? "email" : "WhatsApp"}`);
+  if (f.stages?.length) out.push(`Lifecycle stage: ${f.stages.map((st) => LIFECYCLE_LABELS[st]).join(" or ")}`);
   if (f.owner) out.push(f.owner === "none" ? "No owner" : `Owner: ${labels.person?.(f.owner) ?? "someone"}`);
   if (f.deal) {
     const d = f.deal;

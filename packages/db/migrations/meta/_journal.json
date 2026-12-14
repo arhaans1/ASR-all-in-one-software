@@ -4544,6 +4544,13 @@
       "when": 1797259685254,
       "tag": "1159_member_directory_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 651,
+      "version": "7",
+      "when": 1797259700000,
+      "tag": "1251_contact_lifecycle",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@ import {
   listReviewRequests,
   canManage,
   contactDisplayName,
+  contactLifecycle,
   fieldSections,
   formatCustomValue,
   listCustomFieldGroups,
@@ -51,6 +52,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Avatar, Badge, Card, CardBody, CardHeader, Checkbox, formatDate, Input, formatMoney, Textarea } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { LifecyclePill } from "./lifecycle-pill";
 import { OwnerPicker } from "@/components/permissions/owner-picker";
 import { ContactFieldSections } from "@/components/contact-field-sections";
 import { addNoteAction, deleteContactAction, setContactDndAction, setLeadScoreAction,
@@ -96,7 +98,7 @@ export default async function ContactPage({
     !validId ? Promise.resolve(null) : asUser(async (tx) => {
       const contact = await getContact(tx, subAccountId, contactId);
       if (!contact) return null;
-      const [notes, tasks, fields, groups, records, billing, calls, activity] = await oneByOne(
+      const [notes, tasks, fields, groups, records, billing, calls, activity, lifecycle] = await oneByOne(
         () => listNotes(tx, subAccountId, contactId),
         () => listContactTasks(tx, subAccountId, contactId),
         () => listCustomFields(tx, subAccountId),
@@ -105,8 +107,9 @@ export default async function ContactPage({
         () => contactBilling(tx, subAccountId, contactId),
         () => listCalls(tx, subAccountId, contactId),
         () => contactActivity(tx, subAccountId, contactId, { kinds: activityKind ? [activityKind] : undefined, limit: 50 }),
+        () => contactLifecycle(tx, contactId),
       );
-      return { contact, notes, tasks, fields, groups, records, billing, calls, activity };
+      return { contact, notes, tasks, fields, groups, records, billing, calls, activity, lifecycle };
     }),
   );
   const ctx = await requireModule(subAccountId, "contacts");
@@ -155,7 +158,7 @@ export default async function ContactPage({
     ),
   ]);
   if (!base) notFound();
-  const { contact: c, notes, tasks, fields, groups, records, billing, calls, activity } = base;
+  const { contact: c, notes, tasks, fields, groups, records, billing, calls, activity, lifecycle } = base;
   const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, paymentFailures, courseAccess, communityAccess, courseChoices, communityChoices, canRemove] = cards;
   const [history, people, metaEvents, recordChoices] = admin;
   const name = contactDisplayName(c);
@@ -182,7 +185,10 @@ export default async function ContactPage({
         <div className="flex items-center gap-4">
           <Avatar name={name} size="lg" />
           <div className="min-w-0">
-            <h1 className="text-2xl font-semibold tracking-tight text-ink">{name}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight text-ink">{name}</h1>
+              <LifecyclePill lifecycle={lifecycle} />
+            </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
               {c.email ? (
                 <a href={`mailto:${c.email}`} className="inline-flex items-center gap-1.5 hover:text-ink">

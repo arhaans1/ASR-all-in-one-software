@@ -50,6 +50,7 @@ You can filter by:
 - **Deals** (if you can open Opportunities): **Has a deal** or **Has no deal**, optionally in one pipeline, at one stage, with one status (open, won, lost, abandoned). Example: "has an open deal in Sales › Booked".
 - **Custom object records**: has (or has no) linked record of an object, optionally with a name or field value.
 - **Lead score**: more than, less than, or is a number.
+- **Lifecycle stage**: Lead, Prospect, Customer or Past customer (tick any). See "Lifecycle stage" below.
 - **Field conditions** (up to 10, **Add a condition**): first name, last name, email, phone, company, source or any custom field, including tracking fields like UTM source and campaign. Conditions are **is**, **is not**, **contains**, **is empty**, **is not empty**. Date and time fields also have **is before** and **is after**; number and money fields have **is more than** and **is less than**.
 
 Active filters show as chips under the search box. The filter is part of the page address, so you can bookmark a filtered list or send the link to a teammate.
@@ -147,6 +148,17 @@ The cards on the page:
 - **Reviews** and **Proposals & invoices**, when those modules are on.
 - **History** (admins): every change to the contact, its notes and tasks.
 
+### Lifecycle stage
+
+Next to the contact's name is their **lifecycle stage**. It's set automatically from payments and deals, so there's nothing to edit:
+
+- **Customer**: paid you (an order, or a payment on an invoice) or won a deal in the last 12 months.
+- **Past customer**: paid or won a deal before, but not in the last 12 months.
+- **Prospect**: has an open deal.
+- **Lead**: everyone else.
+
+Hover over it (or tab to it) to see why, for example "Customer: paid ₹2,499 on 3 Dec 2026". Refunded and ₹0 orders don't count. In the contacts list, filter by it with **Filters › Lifecycle stage** or show it as a column with **Columns › Lifecycle stage**.
+
 Deleting a contact deletes their deals, notes, tasks and conversations for good. Their active automation runs stop. Orders, bookings and form submissions stay.
 
 ## Tasks
@@ -204,9 +216,9 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 
 ## Use it from AI apps (MCP)
 
-- `search_contacts`: find contacts by name, email or phone, by tag, or by field conditions.
+- `search_contacts`: find contacts by name, email or phone, by tag, by lifecycle stage (`stages`), or by field conditions. Each result has its `lifecycleStage`.
 - `export_csv` with `kind: "contacts"`: the same CSV as **Export** (every custom field as a column), for a search, a tag, a smart list or ticked `contact_ids`. Needs Export contacts. Big exports come in slices of up to 5,000 rows.
-- `get_contact`: a contact's details, notes and deals.
+- `get_contact`: a contact's details, notes and deals, and `lifecycle` (their stage and why).
 - `import_contacts`: import rows from a spreadsheet (up to 500 per call), skipping or updating contacts with the same email.
 - `fix_contact_phones`: preview or fix phone numbers saved without a country code (admins).
 - `create_contact`, `update_contact`, `delete_contact`: add, change or delete a contact.
