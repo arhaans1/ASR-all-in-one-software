@@ -8,6 +8,41 @@ import { z } from "zod";
 
 export type IntakeSecretKind = "domain_login" | "domain_password" | "gateway_login" | "gateway_password" | "gateway_key_secret";
 
+/** What a file question takes (docs/ONBOARDING-REVAMP.md "Onboarding form: file questions and conditions"). */
+export const INTAKE_FILE_ACCEPTS = ["images", "media", "documents", "any"] as const;
+export type IntakeFileAccept = (typeof INTAKE_FILE_ACCEPTS)[number];
+export const INTAKE_FILE_ACCEPT_LABELS: Record<IntakeFileAccept, string> = {
+  images: "Images",
+  media: "Images and videos",
+  documents: "Documents (PDF, Word, PowerPoint, Excel)",
+  any: "Images, videos or documents",
+};
+/** The kind of file a MIME type is, for a file question's `accept`. */
+export function intakeFileClass(mime: string): "image" | "video" | "document" | null {
+  if (["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mime)) return "image";
+  if (["video/mp4", "video/quicktime"].includes(mime)) return "video";
+  if (
+    [
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.ms-powerpoint",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ].includes(mime)
+  )
+    return "document";
+  return null;
+}
+export const intakeFileAccepts = (accept: IntakeFileAccept, cls: "image" | "video" | "document"): boolean =>
+  accept === "any" || (accept === "images" && cls === "image") || (accept === "media" && cls !== "document") || (accept === "documents" && cls === "document");
+/** The file input's accept attribute for a file question. */
+export function intakeFileInputAccept(accept: IntakeFileAccept): string {
+  const img = "image/png,image/jpeg,image/webp,image/gif";
+  const vid = "video/mp4,video/quicktime,.mov";
+  const doc = ".pdf,.docx,.pptx,.ppt,.xlsx,application/pdf";
+  return accept === "images" ? img : accept === "media" ? `${img},${vid}` : accept === "documents" ? doc : `${img},${vid},${doc}`;
+}
+
 export type IntakeColumn = { key: string; label: string; placeholder?: string };
 export type IntakeField = {
   key: string;
@@ -24,6 +59,12 @@ export type IntakeField = {
   /** Several choices (an agency's own question): the answer is a list of option values. */
   | { kind: "multiselect"; options: { value: string; label: string }[] }
   | { kind: "checkbox" }
+  /**
+   * Files (an agency's own question): uploaded into the Library, tagged with the question (IntakeQuestionFile); never
+   * part of the saved answers. `accept`: images, media (images and MP4 / MOV videos), documents (PDF, Word, PowerPoint,
+   * Excel) or any of those.
+   */
+  | { kind: "file"; accept: IntakeFileAccept; maxFiles: number }
   /** `examples` are placeholder rows: that many rows show from the start, each with its example (docs/ONBOARDING-REVAMP.md §3). */
   | { kind: "table"; columns: IntakeColumn[]; maxRows: number; examples?: Record<string, string>[] }
   /** A login: sealed into client_intake_secrets, never stored with the answers or shown again. */
@@ -294,10 +335,14 @@ export function sectionShown(section: IntakeSection, answers: IntakeAnswers, sec
 }
 
 /** Whether a question applies (e.g. the registrar login only when they chose to share it). */
-export function fieldShown(section: IntakeSection, field: IntakeField, answers: IntakeAnswers): boolean {
+export function fieldShown(section: IntakeSection, field: IntakeField, answers: IntakeAnswers, depth = 0): boolean {
   if (!field.showIf) return true;
   const other = section.fields.find((f) => f.key === field.showIf!.field);
+  // A question that depends on a hidden one is hidden too (the agency's conditions can chain; the depth stops a loop).
+  if (other && other !== field && depth < 10 && !fieldShown(section, other, answers, depth + 1)) return false;
   const v = other ? valueOf(answers, section, other) : undefined;
+  // Several choices: shown when any chosen value matches. A tick box is "true" when ticked.
+  if (Array.isArray(v)) return v.some((x) => field.showIf!.equals.includes(String(x)));
   return field.showIf.equals.includes(String(v ?? ""));
 }
 
@@ -356,6 +401,24 @@ export type IntakeUploadKind = keyof typeof INTAKE_UPLOADS;
 export const INTAKE_UPLOAD_KINDS = Object.keys(INTAKE_UPLOADS) as IntakeUploadKind[];
 /** A file the client added from the onboarding form (logo, photo or testimonial). */
 export type IntakeUpload = { id: string; kind: IntakeUploadKind; name: string; url: string; mime: string; sizeBytes: number; createdAt: string };
+/** A file the client added to one of the agency's own file questions (Library tags "onboarding", "question", "q:<section>.<question>"). */
+export type IntakeQuestionFile = { id: string; section: string; field: string; name: string; url: string | null; mime: string; sizeBytes: number; createdAt: string };
+/** The Library tag of a file question's files. */
+export const intakeQuestionTag = (section: string, field: string) => `q:${section}.${field}`;
+/**
+ * The answers with each file question's files filled in (a list of { id, name }), so completion, conditions and the
+ * team's view treat a file question like any other. Files are never saved with the answers themselves.
+ */
+export function withQuestionFiles(answers: IntakeAnswers, files: readonly Pick<IntakeQuestionFile, "id" | "section" | "field" | "name">[]): IntakeAnswers {
+  if (!files.length) return answers;
+  const out: IntakeAnswers = { ...answers };
+  for (const f of files) {
+    const sec = (out[f.section] = out[f.section] === answers[f.section] ? { ...(answers[f.section] ?? {}) } : out[f.section]!);
+    const list = Array.isArray(sec[f.field]) ? (sec[f.field] as unknown[]) : [];
+    sec[f.field] = [...list, { id: f.id, name: f.name }];
+  }
+  return out;
+}
 export const isIntakeUploadKind = (v: unknown): v is IntakeUploadKind => typeof v === "string" && v in INTAKE_UPLOADS;
 export type IntakeStepKey = (typeof INTAKE_STEP_KEYS)[number];
 
@@ -401,6 +464,11 @@ export function intakeAnswersView(answers: IntakeAnswers, saved: readonly Intake
     for (const f of s.fields) {
       if (!fieldShown(s, f, answers) || f.kind === "secret" || f.kind === "gateway_secret") continue;
       const v = answers[s.key]?.[f.key];
+      if (f.kind === "file") {
+        const files = Array.isArray(v) ? (v as unknown[]).filter((x): x is { name: string } => !!x && typeof (x as { name?: unknown }).name === "string") : [];
+        if (files.length) items.push({ key: f.key, label: f.label, value: files.map((x) => x.name).join(", ") });
+        continue;
+      }
       if (f.kind === "table") {
         const rows = Array.isArray(v) ? (v as Record<string, string>[]).filter((r) => r && Object.values(r).some((x) => typeof x === "string" && x.trim())) : [];
         if (rows.length) items.push({ key: f.key, label: f.label, rows, columns: f.columns });

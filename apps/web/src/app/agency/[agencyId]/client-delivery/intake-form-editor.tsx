@@ -1,7 +1,7 @@
 "use client";
 
-import { INTAKE_SECTIONS } from "@asr/core/client-intake-form";
-import { builtinIntakeField, CUSTOM_FIELD_KINDS, INTAKE_FIELD_KIND_LABELS, isBuiltinIntakeSection, isLockedIntakeField, type CustomFieldKind, type StoredIntakeField, type StoredIntakeSection } from "@asr/core/intake-form-builder";
+import { INTAKE_FILE_ACCEPT_LABELS, INTAKE_FILE_ACCEPTS, INTAKE_SECTIONS, type IntakeFileAccept } from "@asr/core/client-intake-form";
+import { builtinIntakeField, CONDITION_SOURCE_KINDS, CUSTOM_FIELD_KINDS, INTAKE_FIELD_KIND_LABELS, INTAKE_MAX_FILES, isBuiltinIntakeSection, isLockedIntakeField, type CustomFieldKind, type StoredIntakeField, type StoredIntakeSection } from "@asr/core/intake-form-builder";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -60,6 +60,7 @@ export function IntakeFormEditor({ agencyId, initial, customised }: { agencyId: 
           counted: false,
           ...(value === "select" || value === "multiselect" ? { options: [{ value: "", label: "First choice" }] } : {}),
           ...(value === "table" ? { columns: [{ key: "", label: "Column" }], maxRows: 10 } : {}),
+          ...(value === "file" ? { accept: "any" as const, maxFiles: 5 } : {}),
         };
     patchSection(i, { fields: [...sec.fields, field] });
   };
@@ -128,7 +129,7 @@ export function IntakeFormEditor({ agencyId, initial, customised }: { agencyId: 
                             {builtin ? (
                               <span className="text-xs text-muted">{BUILTIN_KIND_LABELS[f.kind] ?? f.kind} · built-in</span>
                             ) : (
-                              <select aria-label={`Answer type for ${f.label}`} className={select} value={f.kind} onChange={(e) => patchField(i, j, { kind: e.target.value, ...(e.target.value === "select" || e.target.value === "multiselect" ? { options: f.options ?? [{ value: "", label: "First choice" }] } : {}), ...(e.target.value === "table" ? { columns: f.columns ?? [{ key: "", label: "Column" }], maxRows: f.maxRows ?? 10 } : {}) })}>
+                              <select aria-label={`Answer type for ${f.label}`} className={select} value={f.kind} onChange={(e) => patchField(i, j, { kind: e.target.value, ...(e.target.value === "select" || e.target.value === "multiselect" ? { options: f.options ?? [{ value: "", label: "First choice" }] } : {}), ...(e.target.value === "table" ? { columns: f.columns ?? [{ key: "", label: "Column" }], maxRows: f.maxRows ?? 10 } : {}), ...(e.target.value === "file" ? { accept: f.accept ?? "any", maxFiles: f.maxFiles ?? 5 } : {}) })}>
                                 {CUSTOM_FIELD_KINDS.map((k) => (
                                   <option key={k} value={k}>
                                     {INTAKE_FIELD_KIND_LABELS[k]}
@@ -177,6 +178,25 @@ export function IntakeFormEditor({ agencyId, initial, customised }: { agencyId: 
                               </label>
                             </div>
                           ) : null}
+                          {!builtin && f.kind === "file" ? (
+                            <div className="flex flex-wrap items-end gap-3">
+                              <label className="text-xs text-muted">
+                                Takes
+                                <select aria-label={`File types for ${f.label}`} className={`${select} mt-1 block`} value={f.accept ?? "any"} onChange={(e) => patchField(i, j, { accept: e.target.value as IntakeFileAccept })}>
+                                  {INTAKE_FILE_ACCEPTS.map((a) => (
+                                    <option key={a} value={a}>
+                                      {INTAKE_FILE_ACCEPT_LABELS[a]}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="text-xs text-muted">
+                                Up to files
+                                <Input aria-label={`Most files for ${f.label}`} type="number" min={1} max={INTAKE_MAX_FILES} value={f.maxFiles ?? 5} onChange={(e) => patchField(i, j, { maxFiles: Math.max(1, Math.min(INTAKE_MAX_FILES, Number(e.target.value) || 1)) })} className="mt-1 h-8 w-20" />
+                              </label>
+                            </div>
+                          ) : null}
+                          {!builtin ? <ConditionEditor field={f} above={s.fields.slice(0, j)} sectionKey={s.key} onChange={(showIf) => patchField(i, j, { showIf })} /> : null}
                         </li>
                       );
                     })}
@@ -231,6 +251,71 @@ export function IntakeFormEditor({ agencyId, initial, customised }: { agencyId: 
         </span>
       </div>
       <p className="text-xs text-muted">Clients see the new form straight away. Answers they already gave stay saved, even for questions you remove.</p>
+    </div>
+  );
+}
+
+/** How the editor refers to a question above: its key, or its label until the form is saved. */
+const ref = (f: StoredIntakeField) => f.key || f.label;
+
+/**
+ * "Show only when": one of the agency's own questions can depend on a choice or tick box above it in the same section
+ * (docs/ONBOARDING-REVAMP.md "Onboarding form: file questions and conditions").
+ */
+function ConditionEditor({ field, above, sectionKey, onChange }: { field: StoredIntakeField; above: StoredIntakeField[]; sectionKey: string; onChange: (showIf: StoredIntakeField["showIf"]) => void }) {
+  const sources = above.filter((f) => (CONDITION_SOURCE_KINDS as readonly string[]).includes(f.kind));
+  const choices = (f: StoredIntakeField) => {
+    if (f.options) return f.options.map((o) => ({ value: o.value || o.label, label: o.label }));
+    const b = builtinIntakeField(sectionKey, f.key);
+    return b && (b.kind === "select" || b.kind === "multiselect") ? b.options : [];
+  };
+  const cond = field.showIf;
+  const src = cond ? sources.find((f) => ref(f) === cond.field || f.key === cond.field || f.label === cond.field) : undefined;
+  if (!sources.length && !cond) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted" data-testid="intake-condition">
+      <span>Show</span>
+      <select
+        aria-label={`When to show ${field.label}`}
+        className={select}
+        value={src ? ref(src) : ""}
+        onChange={(e) => {
+          const next = sources.find((f) => ref(f) === e.target.value);
+          if (!next) return onChange(undefined);
+          onChange({ field: ref(next), equals: next.kind === "checkbox" ? ["true"] : choices(next).slice(0, 1).map((o) => o.value) });
+        }}
+      >
+        <option value="">always</option>
+        {sources.map((f) => (
+          <option key={ref(f)} value={ref(f)}>
+            only when “{f.label}” is…
+          </option>
+        ))}
+      </select>
+      {src && cond ? (
+        src.kind === "checkbox" ? (
+          <select aria-label={`Answer of ${src.label} that shows ${field.label}`} className={select} value={cond.equals.includes("true") ? "true" : "false"} onChange={(e) => onChange({ field: ref(src), equals: e.target.value === "true" ? ["true"] : ["false", ""] })}>
+            <option value="true">ticked</option>
+            <option value="false">not ticked</option>
+          </select>
+        ) : (
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {choices(src).map((o) => (
+              <label key={o.value} className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={cond.equals.includes(o.value)}
+                  onChange={(e) => onChange({ field: ref(src), equals: e.target.checked ? [...cond.equals, o.value] : cond.equals.filter((v) => v !== o.value) })}
+                  aria-label={`Show ${field.label} when ${src.label} is ${o.label}`}
+                />
+                {o.label}
+              </label>
+            ))}
+          </span>
+        )
+      ) : cond ? (
+        <span className="text-danger">The question it depended on isn&apos;t above it any more.</span>
+      ) : null}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACCESS_SECTIONS, INTAKE_SECTIONS, INTAKE_UPLOADS, INTAKE_UPLOAD_KINDS, type IntakeField, type IntakeSection, type IntakeUploadKind } from "./client-intake-form";
+import { ACCESS_SECTIONS, INTAKE_FILE_ACCEPTS, INTAKE_SECTIONS, INTAKE_UPLOADS, INTAKE_UPLOAD_KINDS, type IntakeField, type IntakeFileAccept, type IntakeSection, type IntakeUploadKind } from "./client-intake-form";
 
 /**
  * The intake form builder (docs/ONBOARDING-REVAMP.md §9): each agency's own onboarding form. Browser-safe (the Client
@@ -12,7 +12,7 @@ import { ACCESS_SECTIONS, INTAKE_SECTIONS, INTAKE_UPLOADS, INTAKE_UPLOAD_KINDS, 
  */
 
 /** The kinds an agency's own questions can be. */
-export const CUSTOM_FIELD_KINDS = ["text", "textarea", "email", "tel", "url", "select", "multiselect", "checkbox", "table"] as const;
+export const CUSTOM_FIELD_KINDS = ["text", "textarea", "email", "tel", "url", "select", "multiselect", "checkbox", "table", "file"] as const;
 export type CustomFieldKind = (typeof CUSTOM_FIELD_KINDS)[number];
 export const INTAKE_FIELD_KIND_LABELS: Record<CustomFieldKind, string> = {
   text: "Short answer",
@@ -24,7 +24,12 @@ export const INTAKE_FIELD_KIND_LABELS: Record<CustomFieldKind, string> = {
   multiselect: "Several choices",
   checkbox: "Tick box",
   table: "Rows (table)",
+  file: "File upload",
 };
+/** How many files a file question takes at most. */
+export const INTAKE_MAX_FILES = 20;
+/** The kinds a condition can look at: a question above in the same section. */
+export const CONDITION_SOURCE_KINDS = ["select", "multiselect", "checkbox"] as const;
 
 /** Built-in questions the form's logic needs: they stay while their section is in the form (rename them freely). */
 export const LOCKED_INTAKE_FIELDS: Record<string, readonly string[]> = {
@@ -45,6 +50,11 @@ export type StoredIntakeField = {
   options?: { value: string; label: string }[];
   columns?: { key: string; label: string }[];
   maxRows?: number;
+  /** File questions: what they take and how many. */
+  accept?: IntakeFileAccept;
+  maxFiles?: number;
+  /** The agency's own questions: shown only when a choice or tick box above in the same section has one of these values ("true" / "false" for a tick box). */
+  showIf?: { field: string; equals: string[] };
 };
 export type StoredIntakeSection = { key: string; title: string; description?: string; fields: StoredIntakeField[] };
 
@@ -81,6 +91,12 @@ const fieldInput = z.object({
   options: z.array(optionInput).max(50, "Up to 50 choices").nullish(),
   columns: z.array(z.union([z.string(), z.object({ key: z.string().trim().max(60).optional(), label: z.string() })])).max(10, "Up to 10 columns").nullish(),
   maxRows: z.number().int().min(1).max(50, "Up to 50 rows").nullish(),
+  accept: z.enum(INTAKE_FILE_ACCEPTS, { message: "A file question takes images, media, documents or any" }).nullish(),
+  maxFiles: z.number().int().min(1, "A file question takes at least 1 file").max(INTAKE_MAX_FILES, `Up to ${INTAKE_MAX_FILES} files`).nullish(),
+  /** Show it only when the question above (`field`: its key or its label) has one of these answers (choices by value or label; a tick box: true or false). */
+  showIf: z
+    .object({ field: z.string().trim().min(1).max(300), equals: z.array(z.union([z.string().trim().max(200), z.boolean()])).max(50) })
+    .nullish(),
 });
 const sectionInput = z.object({
   key: z.string().trim().max(60).optional(),
@@ -143,6 +159,11 @@ export function cleanIntakeForm(input: unknown): StoredIntakeSection[] {
         field.columns = columns;
         field.maxRows = f.maxRows ?? 10;
       }
+      if (kind === "file") {
+        field.accept = f.accept ?? "any";
+        field.maxFiles = f.maxFiles ?? 5;
+      }
+      if (f.showIf) field.showIf = cleanCondition(f.label, f.showIf, fields, builtin);
       fields.push(field);
     }
     if (builtin) {
@@ -157,6 +178,45 @@ export function cleanIntakeForm(input: unknown): StoredIntakeSection[] {
   return out;
 }
 
+/** The choices of a question already in the section (a built-in one's come from the code). */
+function choicesOf(field: StoredIntakeField, builtin: IntakeSection | null): { value: string; label: string }[] {
+  if (field.options) return field.options;
+  const b = builtin?.fields.find((x) => x.key === field.key);
+  return b && (b.kind === "select" || b.kind === "multiselect") ? b.options : [];
+}
+
+/**
+ * A condition on one of the agency's own questions: the question it looks at (by key or label) must be a choice or tick
+ * box above it in the same section; answers are matched to that question's choices by value or label.
+ */
+function cleanCondition(label: string, cond: { field: string; equals: (string | boolean)[] }, above: readonly StoredIntakeField[], builtin: IntakeSection | null): { field: string; equals: string[] } {
+  const wanted = cond.field.trim();
+  const src = above.find((x) => x.key === wanted) ?? above.find((x) => x.label.trim().toLowerCase() === wanted.toLowerCase());
+  if (!src || !(CONDITION_SOURCE_KINDS as readonly string[]).includes(src.kind)) throw new Error(`"${label}" can only depend on a choice or tick-box question above it in the same section.`);
+  if (!cond.equals.length) throw new Error(`"${label}": choose which answers of "${src.label}" show it.`);
+  const equals = new Set<string>();
+  if (src.kind === "checkbox") {
+    for (const e of cond.equals) {
+      const v = typeof e === "boolean" ? e : ["true", "yes", "ticked"].includes(e.toLowerCase()) ? true : ["false", "no", "not ticked", ""].includes(e.toLowerCase()) ? false : null;
+      if (v === null) throw new Error(`"${label}": "${String(e)}" isn't an answer of a tick box (use ticked or not ticked).`);
+      if (v) equals.add("true");
+      else {
+        equals.add("false");
+        equals.add("");
+      }
+    }
+  } else {
+    const options = choicesOf(src, builtin);
+    for (const e of cond.equals) {
+      const x = String(e).trim();
+      const o = options.find((c) => c.value === x) ?? options.find((c) => c.label.trim().toLowerCase() === x.toLowerCase());
+      if (!o) throw new Error(`"${label}": "${x}" isn't one of the choices of "${src.label}".`);
+      equals.add(o.value);
+    }
+  }
+  return { field: src.key, equals: [...equals] };
+}
+
 function toStoredField(f: IntakeField): StoredIntakeField {
   return {
     key: f.key,
@@ -167,6 +227,8 @@ function toStoredField(f: IntakeField): StoredIntakeField {
     ...(f.placeholder ? { placeholder: f.placeholder } : {}),
     ...(f.kind === "multiselect" || (f.kind === "select" && f.key.startsWith("f_")) ? { options: f.options } : {}),
     ...(f.kind === "table" && f.key.startsWith("f_") ? { columns: f.columns.map((c) => ({ key: c.key, label: c.label })), maxRows: f.maxRows } : {}),
+    ...(f.kind === "file" ? { accept: f.accept, maxFiles: f.maxFiles } : {}),
+    ...(f.showIf && f.key.startsWith("f_") ? { showIf: f.showIf } : {}),
   };
 }
 
@@ -182,7 +244,17 @@ function customField(f: Record<string, unknown>): IntakeField | null {
   const label = str(f.label, 300);
   const kind = f.kind as CustomFieldKind;
   if (!key || !label || !(CUSTOM_FIELD_KINDS as readonly string[]).includes(kind)) return null;
-  const base = { key, label, counted: f.counted === true, ...(str(f.help, 500) ? { help: str(f.help, 500) } : {}), ...(str(f.placeholder, 500) ? { placeholder: str(f.placeholder, 500) } : {}) };
+  const cond = f.showIf as { field?: unknown; equals?: unknown } | undefined;
+  const showIf =
+    cond && typeof cond.field === "string" && Array.isArray(cond.equals) && cond.equals.length && cond.equals.every((e) => typeof e === "string")
+      ? { showIf: { field: cond.field, equals: (cond.equals as string[]).slice(0, 50) } }
+      : {};
+  const base = { key, label, counted: f.counted === true, ...(str(f.help, 500) ? { help: str(f.help, 500) } : {}), ...(str(f.placeholder, 500) ? { placeholder: str(f.placeholder, 500) } : {}), ...showIf };
+  if (kind === "file") {
+    const accept = (INTAKE_FILE_ACCEPTS as readonly unknown[]).includes(f.accept) ? (f.accept as IntakeFileAccept) : "any";
+    const maxFiles = typeof f.maxFiles === "number" && Number.isInteger(f.maxFiles) && f.maxFiles >= 1 && f.maxFiles <= INTAKE_MAX_FILES ? f.maxFiles : 5;
+    return { ...base, kind, accept, maxFiles };
+  }
   if (kind === "select" || kind === "multiselect") {
     const options = (Array.isArray(f.options) ? f.options : []).flatMap((o: unknown) => {
       const x = o as { value?: unknown; label?: unknown };

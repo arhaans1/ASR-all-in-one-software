@@ -1,6 +1,7 @@
 import "server-only";
-import { getAgencyAccess, getAgencyOnboardingVideo, getOnboardingLock, setAgencyOnboardingVideo, setOnboardingLock, UserFacingError } from "@asr/core";
+import { attachIntakeQuestionFile, completeOnboarding, getAgencyAccess, getAgencyOnboardingVideo, getOnboardingLock, setAgencyOnboardingVideo, setOnboardingLock, UserFacingError } from "@asr/core";
 import { z } from "zod";
+import { requireModuleAccess } from "./access";
 import type { McpCtx, ToolFn } from "./context";
 
 /**
@@ -76,6 +77,30 @@ export function onboardingLockTools(tool: ToolFn, ctx: McpCtx) {
         throw error;
       }
       return agencyVideo(agency_id);
+    },
+  );
+
+  tool(
+    "attach_onboarding_file",
+    "Put a file on one of the agency's own file questions in the client's onboarding form (section_key and question_key from get_onboarding_form, where kind is 'file'). " +
+      "Upload the file to the account's Library first (upload_media for images and videos, upload_library_file for PDF, Word, PowerPoint or Excel) and pass its id as file_id. " +
+      "It must be a type the question takes (accept) and the question must have room (maxFiles). The form's completion and onboarding steps catch up. Remove it again with remove_onboarding_file.",
+    { sub_account_id: z.uuid().optional(), file_id: z.uuid(), section_key: z.string().min(1).max(64), question_key: z.string().min(1).max(64) },
+    async ({ sub_account_id, file_id, section_key, question_key }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "onboarding");
+      const r = await ctx.as(async (tx) => {
+        const res = await attachIntakeQuestionFile(tx, a.scope, { fileId: file_id, section: section_key, field: question_key });
+        // A step it ticked may finish onboarding (a locked account then opens).
+        if (res.ticked.length) await completeOnboarding(tx, a.scope.subAccountId);
+        return res;
+      });
+      return {
+        file: { id: r.file.id, section_key: r.file.section, question_key: r.file.field, name: r.file.name, mime: r.file.mime },
+        completion: r.completion,
+        stepsTicked: r.ticked,
+        url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding`,
+      };
     },
   );
 }

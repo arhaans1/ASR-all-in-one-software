@@ -230,6 +230,8 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
         locked: isLockedIntakeField(s.key, f.key),
         ...(f.options ? { choices: f.options } : {}),
         ...(f.columns ? { columns: f.columns, maxRows: f.maxRows } : {}),
+        ...(f.kind === "file" ? { accept: f.accept, maxFiles: f.maxFiles } : {}),
+        ...(f.showIf ? { showIf: f.showIf } : {}),
       })),
     }));
 
@@ -252,7 +254,8 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
     "update_intake_form",
     "Replace an agency's client onboarding form (all sections, in order, each with all its questions), or pass reset true to go back to the built-in form. " +
       "Start from get_intake_form and send it back changed. Built-in sections and questions are matched by key: you can rename them (title, label), change help, example and required, reorder or remove them " +
-      "(locked questions are kept while their section is there). Your own questions take kind text, textarea, email, tel, url, select, multiselect (with choices: labels or {value, label}), checkbox or table (with columns and maxRows up to 50); " +
+      "(locked questions are kept while their section is there). Your own questions take kind text, textarea, email, tel, url, select, multiselect (with choices: labels or {value, label}), checkbox, table (with columns and maxRows up to 50) or file (accept: images, media (images and videos), documents (PDF, Word, PowerPoint, Excel) or any; maxFiles 1 to 20; the client uploads them, they go to the Library). " +
+      "Your own questions can also carry showIf {field: the key or label of a choice or tick-box question above it in the same section, equals: the choices (values or labels) that show it, or true / false for a tick box}. " +
       "pass back their key to keep answers already given (new ones get an f_ key, new sections a sec_ key). Up to 30 sections and 60 questions each. Clients see it straight away; answers already given stay saved. " +
       "Needs client_delivery.manage (agency owner or admin).",
     {
@@ -276,6 +279,9 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
                   choices: z.array(z.union([z.string(), z.object({ value: z.string().max(60).optional(), label: z.string() })])).max(50).nullish(),
                   columns: z.array(z.union([z.string(), z.object({ key: z.string().max(60).optional(), label: z.string() })])).max(10).nullish(),
                   maxRows: z.number().int().min(1).max(50).nullish(),
+                  accept: z.enum(["images", "media", "documents", "any"]).nullish(),
+                  maxFiles: z.number().int().min(1).max(20).nullish(),
+                  showIf: z.object({ field: z.string().min(1).max(300), equals: z.array(z.union([z.string().max(200), z.boolean()])).min(1).max(50) }).nullish(),
                 }),
               )
               .max(60)
@@ -294,7 +300,7 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
             key: s.key,
             title: s.title,
             description: s.description,
-            fields: s.questions.map((q) => ({ key: q.key, label: q.label, kind: q.kind, counted: q.required, help: q.help, placeholder: q.example, options: q.choices, columns: q.columns, maxRows: q.maxRows })),
+            fields: s.questions.map((q) => ({ key: q.key, label: q.label, kind: q.kind, counted: q.required, help: q.help, placeholder: q.example, options: q.choices, columns: q.columns, maxRows: q.maxRows, accept: q.accept, maxFiles: q.maxFiles, showIf: q.showIf })),
           }));
       const saved = await ctx.as((tx) => saveIntakeForm(tx, agency_id, input));
       return { customised: saved.customised, sections: formOut(saved.sections) };

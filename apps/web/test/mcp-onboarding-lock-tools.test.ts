@@ -17,13 +17,19 @@ vi.mock("@asr/core", async (importOriginal) => {
     getAgencyAccess: async (_tx: unknown, _u: string, agency: string) => (agency === AGENCY ? { agency: { id: AGENCY } } : null),
     getAgencyOnboardingVideo: async () => ({ started: true, url: video }),
     // The real address check, then the stored value.
+    attachIntakeQuestionFile: async (_tx: unknown, scope: { subAccountId: string }, input: { fileId: string; section: string; field: string }) => {
+      calls.push(["attach", scope.subAccountId, input.fileId, input.section, input.field]);
+      if (input.field !== "f_brand_guide") throw new real.UserFacingError("That question doesn't take files.");
+      return { file: { id: input.fileId, section: input.section, field: input.field, name: "Guide.pdf", url: null, mime: "application/pdf", sizeBytes: 1, createdAt: "" }, ticked: ["fill_worksheet"], completion: 100 };
+    },
+    completeOnboarding: async (_tx: unknown, sub: string) => (calls.push(["complete", sub]), { complete: true, unlocked: false }),
     setAgencyOnboardingVideo: async (_tx: unknown, agency: string, url: string | null) => (calls.push(["video", agency, url]), (video = real.onboardingVideoUrl.parse(url ?? ""))),
   };
 });
 
 const { onboardingLockTools } = await import("../src/lib/mcp/tools-onboarding-lock");
 
-function setup(account: (sub?: string) => Promise<unknown> = async (sub) => ({ scope: { subAccountId: sub ?? SUB } })) {
+function setup(account: (sub?: string) => Promise<unknown> = async (sub) => ({ scope: { subAccountId: sub ?? SUB }, level: "admin", modules: ["onboarding"], features: [] })) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
   const ctx = { userId: "u", origin: "https://crm.example.test", as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}), account };
@@ -67,5 +73,17 @@ describe("MCP onboarding lock", () => {
     expect(await t("set_onboarding_video")({ agency_id: AGENCY, video_url: null })).toMatchObject({ videoUrl: null });
     await expect(t("set_onboarding_video")({ agency_id: SUB, video_url: null })).rejects.toThrow(/aren't in that agency/);
     expect(calls.filter((c) => c[0] === "video")).toHaveLength(3);
+  });
+
+  it("puts a Library file on an onboarding form's file question", async () => {
+    const FILE = "77777777-2222-4333-8444-555555555555";
+    expect(await setup()("attach_onboarding_file")({ sub_account_id: SUB, file_id: FILE, section_key: "sec_brand", question_key: "f_brand_guide" })).toEqual({
+      file: { id: FILE, section_key: "sec_brand", question_key: "f_brand_guide", name: "Guide.pdf", mime: "application/pdf" },
+      completion: 100,
+      stepsTicked: ["fill_worksheet"],
+      url: `https://crm.example.test/s/${SUB}/dashboard/onboarding`,
+    });
+    expect(calls).toEqual([["attach", SUB, FILE, "sec_brand", "f_brand_guide"], ["complete", SUB]]);
+    await expect(setup()("attach_onboarding_file")({ sub_account_id: SUB, file_id: FILE, section_key: "sec_brand", question_key: "f_other" })).rejects.toThrow("That question doesn't take files.");
   });
 });

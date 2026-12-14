@@ -1,7 +1,7 @@
 import { projects, type UserTx } from "@asr/db";
 import { and, desc, eq, notInArray } from "drizzle-orm";
-import { getClientIntake, listIntakeUploads } from "./client-intake";
-import { intakeStepsDone } from "./client-intake-form";
+import { getClientIntake, listIntakeQuestionFiles, listIntakeUploads } from "./client-intake";
+import { intakeStepsDone, withQuestionFiles } from "./client-intake-form";
 import { accountIntakeForm, accountOnboardingSteps } from "./delivery";
 import { UserFacingError } from "./errors";
 import { stepWizardSection, type OnboardingStep } from "./onboarding-steps";
@@ -108,10 +108,11 @@ export async function getClientWorkspace(tx: UserTx, subAccountId: string, proje
     accountOnboardingSteps(tx, subAccountId),
     accountIntakeForm(tx, subAccountId),
   ]);
+  const files = await listIntakeQuestionFiles(tx, subAccountId);
   const wanted = projectId && /^[0-9a-f-]{36}$/i.test(projectId) ? projectId : null;
   const id = wanted ?? list[0]?.id ?? null;
   const project = id ? await getProject(tx, subAccountId, id) : null;
-  const intakeDone = intakeStepsDone(intake.answers, intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", [...new Set(uploads.map((u) => u.kind))], form.sections);
+  const intakeDone = intakeStepsDone(withQuestionFiles(intake.answers, files), intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", [...new Set(uploads.map((u) => u.kind))], form.sections);
   const checklist = onboardingChecklist(steps, intakeDone, project ? project.phases.flatMap((p) => p.tasks) : null);
   return {
     funnelType,

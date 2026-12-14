@@ -1,4 +1,4 @@
-import { accountIntakeForm, getClientIntake, getOnboardingVideoFor, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeUploads, ONBOARDING_LOCK_NOTE, onboardingSettings } from "@asr/core";
+import { accountIntakeForm, getClientIntake, getOnboardingVideoFor, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeQuestionFiles, listIntakeUploads, ONBOARDING_LOCK_NOTE, onboardingSettings } from "@asr/core";
 import { ClipboardList, Table2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { IntakeForm } from "@/components/projects/intake-form";
@@ -7,6 +7,7 @@ import { OnboardingLockNote, TeamLockBanner } from "@/components/projects/onboar
 import { cn } from "@/components/ui/cn";
 import { isClientView, loadWorkspace, requireWorkspace } from "@/lib/dashboard-tabs";
 import { asUser } from "@/lib/session";
+import { finishQuestionUploadAction, questionFileLinkAction, removeQuestionFileAction, startQuestionUploadAction, uploadQuestionImageAction } from "../../onboarding/question-file-actions";
 import {
   connectIntakeGatewayAction,
   finishIntakeVideoAction,
@@ -70,6 +71,7 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
           defaultFunnelId={funnels.find((f) => f.type === "cam")?.id ?? funnels[0]?.id ?? null}
           recipients={recipients}
           actions={{
+            fileLink: questionFileLinkAction.bind(null, subAccountId),
             sendLink: sendIntakeLinkAction.bind(null, subAccountId),
             reveal: revealIntakeSecretAction.bind(null, subAccountId),
             applyTax: applyIntakeTaxAction.bind(null, subAccountId),
@@ -81,7 +83,9 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
     );
   }
 
-  const [intake, uploads, form] = await asUser((tx) => Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId), accountIntakeForm(tx, subAccountId)]));
+  const [intake, uploads, form, questionFiles] = await asUser((tx) =>
+    Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId), accountIntakeForm(tx, subAccountId), listIntakeQuestionFiles(tx, subAccountId)]),
+  );
   const settings = onboardingSettings(ctx.agency.branding);
   const lockChecklist = ctx.onboardingLocked ? (await loadWorkspace(subAccountId)).checklist : null;
   const lockVideo = ctx.onboardingLocked ? await asUser((tx, user) => getOnboardingVideoFor(tx, user.sub, subAccountId)).catch(() => null) : null;
@@ -96,6 +100,16 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
         startStep={sp.step}
         form={form.sections}
         uploadKinds={form.uploads}
+        questionFiles={{
+          initial: questionFiles,
+          actions: {
+            onUploadImage: uploadQuestionImageAction.bind(null, subAccountId),
+            onStart: startQuestionUploadAction.bind(null, subAccountId),
+            onFinish: finishQuestionUploadAction.bind(null, subAccountId),
+            onRemove: removeQuestionFileAction.bind(null, subAccountId),
+            onLink: questionFileLinkAction.bind(null, subAccountId),
+          },
+        }}
         meta={{ agencyName: ctx.agency.name, businessId: settings.metaBusinessId, instructions: settings.metaInstructions, videoUrl: settings.metaVideoUrl }}
         onSaveSection={saveIntakeSectionAction.bind(null, subAccountId)}
         onSaveSecret={saveIntakeSecretAction.bind(null, subAccountId)}
