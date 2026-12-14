@@ -600,7 +600,7 @@ it is admin-only).
 | Tool | What it does |
 |---|---|
 | `list_smart_lists` | The saved contact filters, in order, with their `filter`, how many contacts match now (`count`) and a `url` that opens the list. |
-| `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`) and `deal`. Up to 50 per account. `move` (up / down, with `smart_list_id`) changes its place in the list. |
+| `save_smart_list` | A new list (`name` and `filter`), or with `smart_list_id` a new name and / or filter (the filter replaces the old one). `filter` takes `query`, `tags_all` / `tags_any` / `tags_none`, `source`, `created_from` / `created_to` (YYYY-MM-DD) or `created_within_days`, `has` / `missing` (email, phone), `emailable`, `dnd`, `owner` ("none" or a user id), `field_conditions` (as in `search_contacts`), `deal` and `stages` (lifecycle stages: lead, prospect, customer, past_customer). Up to 50 per account. `move` (up / down, with `smart_list_id`) changes its place in the list. |
 | `delete_smart_list` | Deletes the saved filter; the contacts stay. |
 | `create_tag` | `name` (needs "Edit contacts"): adds a tag to the account's tag list before any contact has it, so it can be picked in automations, forms and smart lists. An existing tag (any case) is returned as it is with `created: false`. |
 | `update_tag` | `tag`, `name` (admins): the same as `rename_tag`. |
@@ -609,7 +609,8 @@ it is admin-only).
 | `delete_tag` | Takes it off every contact and out of the tag list (admins); other uses stay. |
 | `find_duplicate_contacts` | Groups of possible duplicates (same phone, last 10 digits; then same full name), up to 100. |
 | `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
-| `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given. |
+| `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given, and `stages` (lifecycle stages: lead, prospect, customer, past_customer; set automatically from payments and deals, docs/CONTACTS.md "Lifecycle stage"). Each contact comes with `lifecycleStage`. |
+| `get_contact` | Also returns `lifecycle`: the stage and why (`basis`: payment, invoice, deal_won or deal_open, with `basisAt`; `amount` in paise, `currency` and `label` only with the Payments / Opportunities module). |
 | `list_trigger_links` | Links with `mergeTag` (e.g. `{{trigger_link.webinar}}`), destination, `clicks` and `people`. |
 | `create_trigger_link` | `name`, `destination_url` (https) and optional `slug`; returns the `mergeTag` to put in emails and WhatsApp messages. Links can't be edited. |
 | `delete_trigger_link` | Deletes it; links already sent stop working. |

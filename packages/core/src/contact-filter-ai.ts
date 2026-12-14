@@ -53,6 +53,7 @@ Keys:
 - owner: "none" for no owner, or a person's id from the list below
 - fields: up to 10 conditions {"key", "op", "value"}; op is one of: is, is_not, contains, empty, not_empty (text), before, after (dates, value "YYYY-MM-DD"), gt, lt (numbers). Use only the field keys below.
 - deal: {"pipelineId", "stageId", "status" (open, won, lost, abandoned), "none": true for contacts with no deal}; ids from the list below; {} means "has any deal".
+- stages: lifecycle stages, any of "lead", "prospect" (has an open deal), "customer" (paid or won a deal in the last 12 months), "past_customer" (paid or won before that); use this for "customers", "paying clients", "past customers", "prospects".
 
 Today is ${c.today} (India). "This month" starts on the 1st; "last week" is the last 7 days.
 

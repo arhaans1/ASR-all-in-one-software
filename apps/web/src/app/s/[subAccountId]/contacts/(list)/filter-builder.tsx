@@ -1,6 +1,7 @@
 "use client";
 
 import { cleanFilter, DEAL_STATUS_LABELS, DEAL_STATUSES, FIELD_OP_LABELS, fieldOpsFor, STANDARD_FILTER_FIELDS, VALUELESS_OPS, type ContactFilter, type FieldCondition } from "@asr/core/contact-filter";
+import { LIFECYCLE_LABELS, LIFECYCLE_RULES, LIFECYCLE_STAGES } from "@asr/core/contact-lifecycle";
 import { Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -97,7 +98,7 @@ export function FilterDialog({
   const router = useRouter();
   const [f, setF] = useState<ContactFilter>(filter);
   const set = <K extends keyof ContactFilter>(k: K, v: ContactFilter[K]) => setF((x) => ({ ...x, [k]: v }));
-  const toggle = <K extends "has" | "missing" | "dnd">(k: K, v: NonNullable<ContactFilter[K]>[number], on: boolean) => {
+  const toggle = <K extends "has" | "missing" | "dnd" | "stages">(k: K, v: NonNullable<ContactFilter[K]>[number], on: boolean) => {
     const cur = new Set<string>(f[k] ?? []);
     if (on) cur.add(v);
     else cur.delete(v);
@@ -178,6 +179,18 @@ export function FilterDialog({
               </Select>
             </div>
           </div>
+
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium text-ink">Lifecycle stage</legend>
+            <p className="mb-2 text-xs text-muted">Set automatically from payments and deals. Any of the ticked stages matches.</p>
+            <div className="grid gap-2 sm:grid-cols-4">
+              {LIFECYCLE_STAGES.map((st) => (
+                <span key={st} title={LIFECYCLE_RULES[st]}>
+                  <Checkbox label={LIFECYCLE_LABELS[st]} checked={f.stages?.includes(st) ?? false} onChange={(e) => toggle("stages", st, e.target.checked)} />
+                </span>
+              ))}
+            </div>
+          </fieldset>
 
           {pipelines.length ? (
             <div>

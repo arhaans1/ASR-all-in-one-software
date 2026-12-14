@@ -39,6 +39,9 @@ import {
   setContactsCompany,
   updateCompany,
   DEAL_STATUSES,
+  LIFECYCLE_STAGES,
+  contactLifecycle,
+  contactStages,
   FIELD_OPS,
   setContactDnd,
   addNote,
@@ -110,7 +113,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "search_contacts",
-    "Find contacts by name, email or phone, or list the newest. Optionally only those with a tag, or matching field conditions (all must match): is, is_not, contains, empty, not_empty on any field; before / after on date (YYYY-MM-DD), date-and-time (YYYY-MM-DDTHH:MM) and time (HH:MM) fields; gt / lt on number and amount fields.",
+    "Find contacts by name, email or phone, or list the newest, each with its lifecycle stage. Optionally only those with a tag, in some lifecycle stages, or matching field conditions (all must match): is, is_not, contains, empty, not_empty on any field; before / after on date (YYYY-MM-DD), date-and-time (YYYY-MM-DDTHH:MM) and time (HH:MM) fields; gt / lt on number and amount fields.",
     {
       ...subArg,
       query: z.string().max(200).optional(),
@@ -123,11 +126,16 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
         .object({ pipeline_id: z.uuid().optional(), stage_id: z.uuid().optional(), status: z.enum(DEAL_STATUSES).optional(), none: z.boolean().optional() })
         .optional()
         .describe("Only contacts with a deal matching every part given (pipeline, stage, status); with none: true, only contacts without one. {} = has any deal."),
+      stages: z
+        .array(z.enum(LIFECYCLE_STAGES))
+        .max(4)
+        .optional()
+        .describe("Only contacts in any of these lifecycle stages. Set automatically, never by hand: customer = a payment or won deal in the last 12 months, past_customer = only earlier, prospect = an open deal, lead = everything else"),
       smart_list_id: z.uuid().optional().describe("Only contacts in this smart list (list_smart_lists); the other filters narrow it further"),
       limit: z.number().int().min(1).max(200).default(25),
       offset: z.number().int().min(0).default(0),
     },
-    async ({ sub_account_id, query, tag, field_conditions, deal, smart_list_id, limit, offset }) => {
+    async ({ sub_account_id, query, tag, field_conditions, deal, stages, smart_list_id, limit, offset }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       const r = await ctx.as(async (tx) => {
@@ -140,13 +148,14 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
           tag,
           fields: [...(base.fields ?? []), ...(field_conditions ?? [])].slice(0, 20),
           deal: deal ? { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none } : base.deal,
+          stages: stages?.length ? stages : base.stages,
           limit,
           offset,
-        });
+        }).then(async (res) => ({ ...res, stageOf: await contactStages(tx, sub, res.rows.map((c) => c.id)) }));
       });
       return {
         total: r.total,
-        contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, companyId: c.companyId, tags: c.tags, leadScore: c.leadScore, dndChannels: c.dndChannels, source: c.source, createdAt: c.createdAt })),
+        contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, companyId: c.companyId, tags: c.tags, leadScore: c.leadScore, lifecycleStage: r.stageOf.get(c.id) ?? null, dndChannels: c.dndChannels, source: c.source, createdAt: c.createdAt })),
       };
     },
     { readOnly: true },
@@ -154,7 +163,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_contact",
-    "A contact's details with their notes and deals. `details` lists their custom fields by group (e.g. Qualifying details, Tracking details).",
+    "A contact's details with their notes and deals. `details` lists their custom fields by group (e.g. Qualifying details, Tracking details). `lifecycle` is their lifecycle stage (lead, prospect, customer, past_customer; set automatically from payments and deals) and why: the newest payment, paid invoice or won deal, else the newest open deal (amounts and deal names only with the Payments / Opportunities module).",
     { ...subArg, contact_id: z.uuid() },
     async ({ sub_account_id, contact_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -162,11 +171,12 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const c = await getContact(tx, sub, contact_id);
         if (!c) throw new UserFacingError("No contact with that id.");
-        const [notes, deals, defs, groups] = await Promise.all([
+        const [notes, deals, defs, groups, lifecycle] = await Promise.all([
           listNotes(tx, sub, contact_id).catch(() => []),
           listContactOpportunities(tx, sub, contact_id).catch(() => []),
           listCustomFields(tx, sub),
           listCustomFieldGroups(tx, sub),
+          contactLifecycle(tx, contact_id),
         ]);
         const values = (c.customFields ?? {}) as Record<string, unknown>;
         const details = fieldSections(defs, groups)
@@ -175,7 +185,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
             fields: s.fields.filter((f) => values[f.key] !== undefined && values[f.key] !== "").map((f) => ({ key: f.key, label: f.label, value: formatCustomValue(f, values[f.key]), readOnly: f.readOnly })),
           }))
           .filter((s) => s.fields.length);
-        return { ...c, url: contactUrl(sub, contact_id), details, notes, deals };
+        return { ...c, url: contactUrl(sub, contact_id), lifecycle, details, notes, deals };
       });
     },
     { readOnly: true },

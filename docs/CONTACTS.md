@@ -18,6 +18,7 @@ The contacts list (`/s/<account>/contacts`) searches, filters and acts on contac
 | Has email / phone, No email / phone | blank values count as missing |
 | Can get marketing email | has an email, not unsubscribed, no bounce or spam complaint |
 | Deals | has a deal / has no deal, optionally in a pipeline, at a stage of it, with a status (open, won, lost, abandoned), e.g. "has an open deal in Sales › Booked" or "no deal in Sales". Shown to people with the Opportunities module; deals someone can't see don't count |
+| Lifecycle stage | any of Lead, Prospect, Customer, Past customer (see "Lifecycle stage" below) |
 | Field conditions (up to 10) | first name, last name, email, phone, company, source, or any custom field by key, including the tracking fields (`utm_source`, `utm_campaign`, `fbclid`…): is, is not, contains, is empty, is not empty (ignoring case). Date, date-and-time and time fields also have **is before / is after** (stored values compare in order; a day against a date-and-time field compares the day only, so "after 4 Dec" leaves out 4 Dec), and number and amount fields **is more than / is less than** (as numbers). Values in another shape, or a value that isn't a date or number, match nothing. The builder only offers the conditions that fit the field's type |
 
 The filter lives in the address as `f=` (base64url JSON of `ContactFilter`, cleaned of empty parts), so a filtered list
@@ -226,6 +227,36 @@ filter it to one kind (`?activity=call`, …); items link to where they live. Re
 in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
 Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is. MCP:
 `get_contact_activity` (optional `kinds`, up to 200 items, each with its app link).
+
+## Lifecycle stage
+
+Every contact has a **lifecycle stage**, set automatically from payments and deals. There's no field to edit: it
+changes on its own when someone pays, a deal opens or is won, or a year passes. The highest that applies wins:
+
+| Stage | When |
+| --- | --- |
+| **Customer** | a successful payment (an order with an amount, a payment on an invoice, a paid invoice) or a won deal in the last 12 months |
+| **Past customer** | paid or won a deal before, but nothing in the last 12 months |
+| **Prospect** | has an open deal |
+| **Lead** | everything else |
+
+Fully refunded orders, ₹0 orders, pending or failed payments and void invoices don't count; a partly refunded order
+still does.
+
+- **Contact page**: a pill next to the name. Hover or focus it for why ("Customer: paid ₹2,499 on 3 Dec 2026",
+  "Prospect: open deal “Braces” (₹5,000) since …"). The amount and the deal's name show only for people with the
+  Payments (payments, invoices) or Opportunities (deals) module; everyone who can see the contact sees the stage and date.
+- **Contacts list**: the **Lifecycle stage** filter (any of the ticked stages, saved in smart lists too) and the
+  **Lifecycle stage** column (Columns). The stage counts every payment and deal, even ones the person can't open.
+- **Find with AI** understands "customers", "past customers", "prospects".
+- Database (migration 1251): `app.contact_stage(sub_account_id, contact_id)` (the list's filter and column; null
+  unless the person can see the contact, the same check as the contacts policy) and `app.contact_lifecycle(contact_id)`
+  (the pill: stage, basis, date, and the amount / currency / label only with the module). Both run
+  `app.lifecycle_of`, which isn't granted to anyone. Worked out when read, so nothing goes stale and there's no tick.
+- Code: `packages/core/src/contact-lifecycle.ts` (stages, labels, `lifecycleReason`, browser-safe), `contactStages` and
+  `contactLifecycle` in `contacts.ts`.
+- MCP: `search_contacts` returns `lifecycleStage` for each contact and takes `stages`; `get_contact` returns
+  `lifecycle` (stage and why); smart lists' `filter` takes `stages`.
 
 ## Lead score
 

@@ -4548,6 +4548,13 @@
     {
       "idx": 651,
       "version": "7",
+      "when": 1797259700000,
+      "tag": "1251_contact_lifecycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 652,
+      "version": "7",
       "when": 1797264519083,
       "tag": "1160_portal_team_identity",
       "breakpoints": true

@@ -13,6 +13,7 @@ import {
   renameTag,
   tagUses,
   DEAL_STATUSES,
+  LIFECYCLE_STAGES,
   deleteSmartList,
   deleteTriggerLink,
   FIELD_OPS,
@@ -63,6 +64,11 @@ export const filterArg = z
       .object({ pipeline_id: z.uuid().optional(), stage_id: z.uuid().optional(), status: z.enum(DEAL_STATUSES).optional(), none: z.boolean().optional() })
       .optional()
       .describe("Has a deal matching every part given; none: true = no deal"),
+    stages: z
+      .array(z.enum(LIFECYCLE_STAGES))
+      .max(4)
+      .optional()
+      .describe("Lifecycle stage is any of these (set automatically: customer = paid or won a deal in the last 12 months, past_customer = earlier, prospect = open deal, lead = the rest)"),
   })
   .describe("At least one filter");
 
@@ -84,6 +90,7 @@ export function toFilter(f: z.infer<typeof filterArg>): ContactFilter {
     owner: f.owner,
     fields: f.field_conditions,
     deal: f.deal && { pipelineId: f.deal.pipeline_id, stageId: f.deal.stage_id, status: f.deal.status, none: f.deal.none },
+    stages: f.stages,
   };
   const parsed = contactFilterSchema.safeParse(raw);
   if (!parsed.success) {
