@@ -252,6 +252,12 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   `withUser` would fail instead of seeing everything. Rotate its password with
   `ALTER ROLE app_server PASSWORD '...'` and update `DATABASE_URL` in Vercel.
 
+#### API roles' table rights
+Supabase's default privileges give `anon` and `authenticated` every right on each new public table; RLS decides which
+rows they read and write. TRUNCATE skips RLS, so migration 1155 takes it away from both roles on every public table and
+in `postgres`'s default privileges for new ones; `service_role` keeps it. `packages/db/test/table-grants.test.ts` fails
+if a table gives it back.
+
 #### Performance
 RLS policies call their helpers (`app.has_module`, `app.can`, `app.contact_in_scope`, ...) once per row, so those helpers
 have to be cheap. Keep these rules when adding or changing one (migration 0274):
