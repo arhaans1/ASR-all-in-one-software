@@ -1170,6 +1170,64 @@ test("page builder: the right-click menu copies one part's style to others; Ente
   await expect(canvas.getByLabel("Headline text")).toBeFocused();
 });
 
+test("page builder: Alt+arrow keys and the right-click menu move a part up and down among its neighbours", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderMoveBy");
+  const pageId = await newPage(page, subAccountId, "Move page", "move-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Move page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [
+          {
+            id: "r1",
+            type: "row",
+            props: {},
+            children: [
+              {
+                id: "c1",
+                type: "column",
+                props: {},
+                children: [
+                  { id: "hd", type: "heading", props: { text: "Headline", level: 2 } },
+                  { id: "pa", type: "paragraph", props: { html: "<p>Paragraph A</p>" } },
+                  { id: "pb", type: "paragraph", props: { html: "<p>Paragraph B</p>" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  const order = () => canvas.locator(".n-c1 [data-node-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-node-id")));
+  const stored = async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "c1")!.children ?? []).map((n) => n.id).join(",");
+
+  await canvas.locator(".n-pb").click();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect.poll(order).toEqual(["hd", "pb", "pa"]);
+
+  const menu = canvas.getByRole("menu", { name: "Part actions" });
+  // Near its right edge: the selected paragraph's toolbar sits over the headline's left side.
+  const hb = (await canvas.locator(".n-hd").boundingBox())!;
+  await canvas.locator(".n-hd").click({ button: "right", position: { x: hb.width - 12, y: hb.height / 2 } });
+  await expect(menu.getByRole("menuitem", { name: "Move up" })).toBeDisabled();
+  await menu.getByRole("menuitem", { name: "Move down" }).click();
+  await expect.poll(order).toEqual(["pb", "hd", "pa"]);
+  await eventually(async () => (await stored()) === "pb,hd,pa", "the new order saved");
+
+  // Undo puts it back.
+  await page.keyboard.press("Control+z");
+  await expect.poll(order).toEqual(["hd", "pb", "pa"]);
+});
+
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderPhone");
   const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);
