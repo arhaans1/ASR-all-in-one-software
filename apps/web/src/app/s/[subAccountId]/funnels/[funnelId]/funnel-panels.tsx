@@ -1,6 +1,7 @@
 "use client";
 
-import { formatWatchDelay, PLACEHOLDER_LEAD, ROOM_KINDS, WHATSAPP_CHANNELS, type FunnelSettings } from "@asr/core/funnel-settings";
+import { formatWatchDelay, PLACEHOLDER_LEAD, ROOM_KINDS, WHATSAPP_CHANNELS } from "@asr/core/funnel-basics";
+import type { FunnelSettings } from "@asr/core/funnel-settings";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Circle, Globe, Loader2, PauseCircle, Wrench } from "lucide-react";
 import { useRouter } from "next/navigation";

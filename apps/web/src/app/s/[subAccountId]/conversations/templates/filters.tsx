@@ -1,6 +1,6 @@
 "use client";
 
-import { TEMPLATE_STATUS_LABEL } from "@asr/core/whatsapp-template-schema";
+import { TEMPLATE_STATUS_LABEL } from "@asr/core/whatsapp-template-text";
 import { Search } from "lucide-react";
 import Link from "next/link";
 import { Input, Select } from "@/components/ui";

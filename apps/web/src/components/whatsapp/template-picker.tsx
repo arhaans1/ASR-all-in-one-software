@@ -1,7 +1,7 @@
 "use client";
 
 import type { TemplateChoice } from "@asr/core";
-import { fillTemplate } from "@asr/core/whatsapp-template-schema";
+import { fillTemplate } from "@asr/core/whatsapp-template-text";
 import { Input, Label, Select } from "@/components/ui";
 
 export type TemplateValue = { name: string; language: string; params: string[]; header: string; urlButtons: { index: number; param: string }[] };

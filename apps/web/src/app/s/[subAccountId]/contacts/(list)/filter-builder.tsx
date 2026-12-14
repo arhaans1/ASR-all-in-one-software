@@ -1,10 +1,10 @@
 "use client";
 
 import { cleanFilter, DEAL_STATUS_LABELS, DEAL_STATUSES, FIELD_OP_LABELS, fieldOpsFor, STANDARD_FILTER_FIELDS, VALUELESS_OPS, type ContactFilter, type FieldCondition } from "@asr/core/contact-filter";
-import { Filter, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Badge, Button, cn, Input } from "@/components/ui";
+import { Badge, Button, Input } from "@/components/ui";
 import { Checkbox, Label, Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
 import { FindWithAi } from "./find-with-ai";
@@ -56,20 +56,8 @@ function TagPicker({ label, value, onChange }: { label: string; value: string[];
   );
 }
 
-/** "Filters" button and dialog: builds a contact filter and opens the list with it (`f=` in the address). */
-export function FilterBuilder({
-  base,
-  list,
-  listFilter,
-  filter,
-  tag,
-  tags,
-  fields,
-  people,
-  pipelines,
-  objects = [],
-  subAccountId,
-}: {
+/** Props of the "Filters" button (filter-button.tsx), which loads this dialog when it's first needed. */
+export type FilterBuilderProps = {
   base: string;
   list: string | null;
   listFilter: ContactFilter | null;
@@ -84,9 +72,29 @@ export function FilterBuilder({
   objects?: { id: string; name: string; primaryLabel: string; fields: { key: string; label: string }[] }[];
   /** Shows "Find with AI" at the top of the dialog. */
   subAccountId?: string;
-}) {
+};
+
+/**
+ * The "Filters" dialog: builds a contact filter and opens the list with it (`f=` in the address). Loaded by the button
+ * in filter-button.tsx only when needed, so the filter rules (zod) stay out of the contacts list's first load. Mounted
+ * afresh each time it opens, so it starts from the list's current filter.
+ */
+export function FilterDialog({
+  open,
+  onOpenChange,
+  base,
+  list,
+  listFilter,
+  filter,
+  tag,
+  tags,
+  fields,
+  people,
+  pipelines,
+  objects = [],
+  subAccountId,
+}: FilterBuilderProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [f, setF] = useState<ContactFilter>(filter);
   const set = <K extends keyof ContactFilter>(k: K, v: ContactFilter[K]) => setF((x) => ({ ...x, [k]: v }));
   const toggle = <K extends "has" | "missing" | "dnd">(k: K, v: NonNullable<ContactFilter[K]>[number], on: boolean) => {
@@ -104,29 +112,16 @@ export function FilterBuilder({
     const cur = conditions[i]!;
     setCondition(i, { key, ...(ops.includes(cur.op) ? {} : { op: ops[0]!, value: "" }) });
   };
-  const active = Object.keys(cleanFilter({ ...filter, q: undefined })).length + (tag ? 1 : 0);
   const days = f.createdWithinDays ? String(f.createdWithinDays) : "";
 
   return (
-    <>
-      <Button
-        variant="secondary"
-        size="sm"
-        onClick={() => {
-          setF(filter);
-          setOpen(true);
-        }}
-        className={cn("h-9", active > 0 && "border-brand text-brand")}
-      >
-        <Filter /> Filters{active > 0 ? ` (${active})` : ""}
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen} title="Filter contacts" description="Contacts must match every filter you set." wide>
+    <Dialog open={open} onOpenChange={onOpenChange} title="Filter contacts" description="Contacts must match every filter you set." wide>
         <form
           className="space-y-5"
           onSubmit={(e) => {
             e.preventDefault();
             const clean = cleanFilter({ ...f, fields: conditions.filter((c) => c.key && (VALUELESS_OPS.includes(c.op) || c.value.trim())) });
-            setOpen(false);
+            onOpenChange(false);
             router.push(contactsHref(base, { list, filter: clean, listFilter, tag }));
           }}
         >
@@ -331,7 +326,7 @@ export function FilterBuilder({
               Clear all
             </Button>
             <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => setOpen(false)}>
+              <Button variant="secondary" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
               <Button type="submit">Show contacts</Button>
@@ -339,6 +334,5 @@ export function FilterBuilder({
           </div>
         </form>
       </Dialog>
-    </>
   );
 }
