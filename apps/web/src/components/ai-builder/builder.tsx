@@ -30,7 +30,7 @@ import { Dialog, Sheet } from "@/components/ui/overlay";
 import { MediaPicker } from "@/components/media-picker";
 import type { BuildState, BuildView, PublicMessageContent } from "@/lib/ai-builder/state";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
-import { compareBuildVersionAction, restoreBuildVersionAction, setBuildProviderAction, shareBuildPreviewAction } from "@/app/s/[subAccountId]/build/actions";
+import { briefTextAction, compareBuildVersionAction, restoreBuildVersionAction, setBuildProviderAction, shareBuildPreviewAction } from "@/app/s/[subAccountId]/build/actions";
 
 type Message = BuildState["messages"][number];
 type ToolStatus = { running?: boolean; ok?: boolean; summary?: string; meta?: Record<string, unknown> | null };
@@ -563,7 +563,7 @@ export function Builder({
               />
               <div className="mt-2 flex items-center gap-1.5">
                 <MediaPicker kind="image" label="Image" onPick={(url) => setImages((x) => (x.includes(url) || x.length >= 4 ? x : [...x, url]))} />
-                <DocButton onAdd={(d) => setDocs((x) => [...x.filter((y) => y.name !== d.name), d])} />
+                <DocButton subAccountId={subAccountId} onAdd={(d) => setDocs((x) => [...x.filter((y) => y.name !== d.name), d])} />
                 <button
                   type="button"
                   onClick={() => {
@@ -823,27 +823,40 @@ function Chip({ children, onRemove }: { children: React.ReactNode; onRemove: () 
   );
 }
 
-/** Text documents (brief, copy, notes) go into the message as context; at most 20,000 characters. */
-function DocButton({ onAdd }: { onAdd: (d: { name: string; text: string }) => void }) {
+/** Documents (brief, copy, notes: text files or Word) go into the message as context; at most 20,000 characters. */
+function DocButton({ subAccountId, onAdd }: { subAccountId: string; onAdd: (d: { name: string; text: string }) => void }) {
   const ref = useRef<HTMLInputElement | null>(null);
+  const [reading, setReading] = useState(false);
   return (
     <>
       <input
         ref={ref}
         type="file"
-        accept=".txt,.md,.csv,.html,.json,text/*"
+        accept=".txt,.md,.csv,.html,.json,text/*,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         className="hidden"
+        aria-label="Attach a document"
         onChange={async (e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
           if (!file) return;
+          // Word documents are read on the server (their text only); text files here.
+          if (/\.docx$/i.test(file.name)) {
+            if (file.size > 5 * 1024 * 1024) return void toast.error("That document is too big: attach one under 5 MB.");
+            const form = new FormData();
+            form.set("file", file);
+            setReading(true);
+            const res = await briefTextAction(subAccountId, form).finally(() => setReading(false));
+            if (!res.ok) return void toast.error(res.error);
+            if (res.data.truncated) toast.message("Only the first 20,000 characters of that document go with the message.");
+            return onAdd({ name: res.data.name, text: res.data.text });
+          }
           if (file.size > 400_000) return void toast.error("That file is too big: attach a text file under 400 KB.");
           const text = (await file.text()).slice(0, 20_000);
           onAdd({ name: file.name, text });
         }}
       />
-      <button type="button" onClick={() => ref.current?.click()} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted hover:bg-surface-muted" title="Attach a text document (brief, copy, notes)">
-        <FileText className="size-3.5" /> Doc
+      <button type="button" onClick={() => ref.current?.click()} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted hover:bg-surface-muted" title="Attach a document: a brief, copy or notes (text or Word)" disabled={reading}>
+        <FileText className="size-3.5" /> {reading ? "Reading…" : "Doc"}
       </button>
     </>
   );

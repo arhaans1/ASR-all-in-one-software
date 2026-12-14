@@ -17,6 +17,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     "customReportFromParams",
     "dimensions",
     "docImageFolder",
+    "docxBriefText",
     "driveFileId",
     "emailTemplateChoices",
     "emptyPage",
