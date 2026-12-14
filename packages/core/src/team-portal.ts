@@ -25,3 +25,13 @@ export async function canOpenTeamPortal(tx: UserTx, subAccountId: string): Promi
   )) as unknown as { ok: boolean }[];
   return row?.ok === true;
 }
+
+/**
+ * The app login a portal session's contact belongs to (the team's own portal profile, docs/COURSES.md "Team in the
+ * portal"), or null for a member. app_service, after the signed student session: the portal ends a team session when
+ * someone else is signed in to the app on that browser.
+ */
+export async function studentTeamUser(tx: UserTx, subAccountId: string, contactId: string): Promise<string | null> {
+  const [row] = (await tx.execute<{ u: string | null }>(sql`select app.student_team_user(${subAccountId}, ${contactId}) as u`)) as unknown as { u: string | null }[];
+  return row?.u ?? null;
+}

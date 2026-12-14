@@ -37,7 +37,8 @@ export async function PortalShell({ sub, tab, home, children, wide = false }: { 
   ];
   const width = wide ? "max-w-6xl" : "max-w-5xl";
   const sides = "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(0.25rem,env(safe-area-inset-right))] sm:pl-6 sm:pr-4";
-  const name = home.student?.first_name?.trim() ?? "";
+  // Their full name in the account menu; the team's own from their app login (1160).
+  const name = (home.student?.name ?? home.student?.first_name)?.trim() ?? "";
   const iconButton = "relative flex size-11 items-center justify-center rounded-full transition hover:bg-black/[0.05] hover:text-black";
   return (
     // --brand: the portal's main buttons (SubmitButton) in the business's own colour.

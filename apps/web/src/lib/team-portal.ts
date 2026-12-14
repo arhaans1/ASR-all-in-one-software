@@ -22,3 +22,19 @@ export async function teamPortalLogin(subAccountId: string): Promise<{ email: st
     return null;
   }
 }
+
+/**
+ * Who is signed in to the app on this browser (their user id), or null: not signed in, or a portal domain, where the
+ * app's session cookie isn't sent. The portal uses it to end a team member's portal session once someone else signs in
+ * to the app (docs/COURSES.md "Team in the portal").
+ */
+export async function appUserId(): Promise<string | null> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data } = await getClaimsFast(supabase.auth);
+    const sub = (data?.claims as UserClaims | undefined)?.sub;
+    return typeof sub === "string" && sub ? sub : null;
+  } catch {
+    return null;
+  }
+}

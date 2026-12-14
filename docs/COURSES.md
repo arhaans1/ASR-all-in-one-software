@@ -216,6 +216,15 @@ complete is saved, as them.
   redirecting, and sends them through `/s/<account>/open-portal`). After **Sign out** in the portal
   (`?signedout=1`) the sign-in page shows **Continue as <email>** instead. No second password or sign-up. On a client's
   own domain the app's session isn't sent, so there it's the button at the top of Courses & Community, or the email link.
+- **Their own name and email (1160).** The portal shows a team member's app login, not their CRM contact, which forms and
+  the team can change: `app.student_home`'s `student` (first name, full `name`, email) and `app.member_display_name`
+  (posts, comments, Members) read `profiles.full_name` and `profiles.email` first, the contact's fields only as a
+  fallback. A member's (no app login) come from their contact, as before.
+- **One person per browser (1160).** A team member's portal session belongs to their app login: whenever someone is
+  signed in to the app on that browser, `currentStudent` (`apps/web/src/lib/learn.ts`, every portal page and action)
+  asks `app.student_team_user` (app_service, after the signed session) whose login the session's contact is, and ends
+  the session when it's someone else's. The home page then opens the portal as the person now signed in (through
+  `/s/<account>/open-portal`). Members' sessions, previews and portal domains (no app cookie) are unaffected.
 - Never the other way: signing in to the portal (email link or Google) or being given a course or group never creates
   an app user, a membership or a team link. Only a staff membership with Courses or Community links a contact.
 - Code: `openTeamPortal` (`packages/core/src/team-portal.ts`), `apps/web/src/app/s/[subAccountId]/open-portal/route.ts`,
@@ -228,8 +237,10 @@ Courses or Community module; both permission keys stay as they are and each tab 
 (`learning/access.ts` `requireLearning`):
 
 - **Overview** (`learning/page.tsx`, core `learningOverview`): the portal link (`portalOrigin`, with a QR code), members
-  (people with access of their own: active course access or group membership, not `source = 'team'`), active this week
-  (seen in a course, or posted or commented, in 7 days), courses and average completion, **Needs attention** (waiting
+  (everyone on the portal's Members tab, `app.team_portal_counts` over `app.portal_people` since 1160: people with
+  active course access or group membership, and the team's own portal profiles, shown as "incl. N team"; the same number
+  as the portal's Members chip and About card), active this week (of those, who opened the portal or a lesson, or posted
+  or commented, in 7 days), courses and average completion, **Needs attention** (waiting
   posts, join requests, submitted assignments, top-level lesson comments by a member with no team reply) and the
   set-up list (a published course, a live community, a team post in the main community, a first member). Branding and
   the portal domain join the list in Phases 3 and 4.
