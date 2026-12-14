@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
 import type { PagePopupEntry } from "@asr/core/page-popups";
 import { pageEmbedInfoAction, type EmbedInfo } from "./actions";
 
@@ -26,6 +26,7 @@ export type PageEmbeds = {
 };
 
 const Ctx = createContext<PageEmbeds | null>(null);
+const REFRESHING_ATTR = "data-page-refreshing";
 
 export function PageEmbedsProvider({
   subAccountId,
@@ -56,10 +57,18 @@ export function PageEmbedsProvider({
       live = false;
     };
   }, [asked, subAccountId, pageId]);
+  // While the editor reloads the page after a server change, <html data-page-refreshing> is set (from the call until the
+  // refreshed page is shown), so anything that must wait for the editor to settle can (the e2e tests do).
+  const [refreshing, startRefresh] = useTransition();
+  useEffect(() => {
+    if (!refreshing) document.documentElement.removeAttribute(REFRESHING_ATTR);
+  }, [refreshing]);
+  useEffect(() => () => document.documentElement.removeAttribute(REFRESHING_ATTR), []);
   const reload = useCallback(() => {
     setAsked(false);
     setInfo(null);
-    router.refresh();
+    document.documentElement.setAttribute(REFRESHING_ATTR, "");
+    startRefresh(() => router.refresh());
   }, [router]);
   return <Ctx.Provider value={{ subAccountId, pageId, saveFirst, reload, info, loadInfo, popups, sections }}>{children}</Ctx.Provider>;
 }
