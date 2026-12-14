@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2, FlaskConical, Copy, History, MousePointerClick, Type, Undo2 } from "lucide-react";
+import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2, FlaskConical, Copy, History, MousePointerClick, Sparkles, Type, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -13,6 +13,9 @@ import type { FormSyncResult } from "@asr/core";
 import { applyPreviewImageEdit, applyPreviewTextEdit, mapHtmlSource } from "@asr/core/html-source-map";
 import { withEditBridge } from "@/lib/html-edit-bridge";
 import { deletePageAction, duplicatePageAction, publishPageAction, saveHtmlPageAction, updatePageDetailsAction } from "../actions";
+
+/** The AI panel stays open across the reload after the AI changed the page (the editor remounts on the new draft). */
+const aiOpenAfterReload = new Set<string>();
 
 /** Website pages: the HTML on the left, a sandboxed preview on the right; publish when it's ready. */
 export function HtmlPageEditor({
@@ -48,6 +51,11 @@ export function HtmlPageEditor({
   const [view, setView] = useState<"split" | "code" | "preview">("split");
   const [mode, setMode] = useState<"off" | "select" | "text">("off");
   const [undo, setUndo] = useState<string[]>([]);
+  // "Ask AI" (docs/AI-BUILDER.md "In the page editor"): the chat (PageAiChat, outside this editor) shows in #page-ai-slot.
+  const [aiOpen, setAiOpen] = useState(() => aiOpenAfterReload.has(pageId));
+  useEffect(() => void aiOpenAfterReload.delete(pageId), [pageId]);
+  const aiOpenRef = useRef(aiOpen);
+  aiOpenRef.current = aiOpen;
   const frame = useRef<HTMLIFrameElement>(null);
   const code = useRef<HTMLTextAreaElement>(null);
   const scrollY = useRef(0);
@@ -107,7 +115,13 @@ export function HtmlPageEditor({
         scrollY.current = d.y;
       } else if (d.type === "pick" && typeof d.id === "number") {
         const span = m.spans[d.id];
-        if (span && latest.current === m.source) showInCode(span.start, span.end);
+        if (span && latest.current === m.source) {
+          showInCode(span.start, span.end);
+          // With the AI panel open, the picked element goes with the next message.
+          const html = m.source.slice(span.start, span.end);
+          const label = /^<([a-z][\w-]*)/i.exec(html)?.[1]?.toLowerCase() ?? "element";
+          if (aiOpenRef.current) window.dispatchEvent(new CustomEvent("asr:page-ai", { detail: { pageId, html, label } }));
+        }
       } else if ((d.type === "text" || d.type === "image") && typeof d.id === "number") {
         if (latest.current !== m.source) return void toast.error("The code changed while you were editing. Try again in a moment.");
         let next: string | null = null;
@@ -126,7 +140,7 @@ export function HtmlPageEditor({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [showInCode]);
+  }, [showInCode, pageId]);
 
   useEffect(() => {
     frame.current?.contentWindow?.postMessage({ source: "asr-html-edit-parent", type: "mode", mode }, "*");
@@ -166,6 +180,26 @@ export function HtmlPageEditor({
     setLive((l) => ({ ...l, inSync: false }));
     return true;
   }, [subAccountId, pageId]);
+
+  // The AI works on the saved draft: unsaved code is saved before a message goes; its changes then load here.
+  useEffect(() => {
+    const onSend = (e: Event) => {
+      const d = (e as CustomEvent<{ pageId?: string; waitFor?: Promise<boolean>[] }>).detail;
+      if (d?.pageId === pageId && latest.current !== saved) d.waitFor?.push(save());
+    };
+    const onChanged = (e: Event) => {
+      if ((e as CustomEvent<{ pageId?: string }>).detail?.pageId !== pageId) return;
+      if (latest.current !== saved && !window.confirm("The AI changed this page. Load its version? What you typed since the last save is lost.")) return;
+      if (aiOpenRef.current) aiOpenAfterReload.add(pageId);
+      router.refresh();
+    };
+    window.addEventListener("asr:page-ai-send", onSend);
+    window.addEventListener("asr:page-changed", onChanged);
+    return () => {
+      window.removeEventListener("asr:page-ai-send", onSend);
+      window.removeEventListener("asr:page-changed", onChanged);
+    };
+  }, [pageId, saved, save, router]);
 
   const publish = (on: boolean) =>
     startPublish(async () => {
@@ -253,6 +287,9 @@ export function HtmlPageEditor({
             </Button>
           </>
         ) : null}
+        <Button size="sm" variant={aiOpen ? "primary" : "secondary"} aria-pressed={aiOpen} onClick={() => setAiOpen((o) => !o)} title="Ask AI to change this page">
+          <Sparkles /> Ask AI
+        </Button>
         {undo.length ? (
           <Button size="sm" variant="ghost" onClick={undoEdit}>
             <Undo2 /> Undo preview edit
@@ -260,6 +297,12 @@ export function HtmlPageEditor({
         ) : null}
         {mode === "text" ? <span className="text-xs text-muted">Enter keeps it, Esc cancels. Links and forms are paused.</span> : null}
       </div>
+      {aiOpen ? (
+        <div className="mb-3 rounded-xl border border-line bg-surface p-3">
+          <p className="text-xs text-muted">Tip: turn on Find in code and click a part of the preview to ask about just that part.</p>
+          <div id="page-ai-slot" data-page-id={pageId} />
+        </div>
+      ) : null}
       <div className={`grid gap-4 ${view === "split" ? "lg:grid-cols-2" : ""}`}>
         <div className={`space-y-2 ${view === "preview" ? "hidden" : ""}`}>
           <textarea

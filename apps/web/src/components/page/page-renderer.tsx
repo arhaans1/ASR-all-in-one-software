@@ -4,6 +4,7 @@ import { mapLinks, safeHref, safeImageUrl, type ButtonEvents } from "@asr/core/p
 import { trackClick } from "./track-click";
 import { ANIMATION_SCRIPT, treeHasAnimation } from "@asr/core/page-tree/animation";
 import { TOGGLE_SCRIPT, treeHasToggle } from "@asr/core/page-tree/toggle";
+import { safeCustomCss } from "@asr/core/page-tree/custom-css";
 import type { PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, nodeClass, sectionFromNode } from "@asr/core/page-tree/walk";
 import { TreeRenderContext, type TreeRender } from "./tree-context";
@@ -1190,6 +1191,9 @@ export function PageRenderer({
   // The tree's style sheet (treeCss), made by the caller: on the server for live pages (the light page puts it in
   // <head>), so the visitor's script doesn't carry the code that writes it.
   const css = root ? (treeStyle ?? "") : "";
+  // The page's custom CSS (docs/FUNNELS.md "Custom CSS"), after the page's styles so it wins. Not in the old section
+  // editor, whose page isn't in a frame of its own.
+  const customCss = root && frame === undefined ? safeCustomCss(content.customCss) : "";
   const treeRender: TreeRender = {
     block: (n) => <BlockInTree node={n} p={p} />,
     toned: (tone, children) => <Toned tone={SECTION_TONES_SET.has(tone ?? "") ? (tone as SectionTone) : undefined} p={p}>{children}</Toned>,
@@ -1217,6 +1221,7 @@ export function PageRenderer({
     >
       {fontLinks ? <PageFontLinks hrefs={fonts.hrefs} /> : null}
       {css ? <style dangerouslySetInnerHTML={{ __html: css }} /> : null}
+      {customCss ? <style data-custom-css="" dangerouslySetInnerHTML={{ __html: customCss }} /> : null}
       {/* Animated parts wait until they're on screen (docs/FUNNELS.md "Animations"); before the parts, so none flashes. */}
       {frame === undefined && !editorTree && root && treeHasAnimation(root) ? <script dangerouslySetInnerHTML={{ __html: ANIMATION_SCRIPT }} /> : null}
       {/* Buttons that show or hide parts (docs/FUNNELS.md "Show and hide on click"). */}

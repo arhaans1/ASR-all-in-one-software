@@ -3,6 +3,7 @@ import {
   documentContactChoices,
   gridBounds,
   LIST_PAGE_SIZE,
+  listBookingMenus,
   listCalendars,
   listHostCandidates,
   listRangeBounds,
@@ -16,10 +17,12 @@ import { CalendarDays, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, cn, EmptyState, Field, PageHeader } from "@/components/ui";
+import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { createCalendarAction } from "./actions";
 import { AppointmentTable } from "./appointment-table";
 import { BookAppointmentButton } from "./book-appointment";
+import { BookingMenus } from "./booking-menus";
 import { CalendarGrid } from "./calendar-grid";
 
 export const metadata = { title: "Calendars" };
@@ -45,7 +48,7 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
   const data = await asUser(async (tx) => {
     const cals = await listCalendars(tx, subAccountId);
     const tab: Tab = requested ?? (cals.length ? "calendar" : "calendars");
-    if (tab === "calendars") return { cals, tab, users: [], grid: null, list: null };
+    if (tab === "calendars") return { cals, tab, users: [], grid: null, list: null, menus: await listBookingMenus(tx, subAccountId) };
     const users = (await listHostCandidates(tx, subAccountId)).map((u) => ({ userId: u.userId, name: u.name }));
     if (tab === "calendar") {
       const { from, to } = gridBounds(gridParams.view, gridParams.date, tz);
@@ -165,6 +168,9 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
             ))}
           </div>
         )
+      ) : null}
+      {tab === "calendars" && cals.length > 0 && "menus" in data && data.menus ? (
+        <BookingMenus subAccountId={subAccountId} menus={data.menus} calendars={cals.map((c) => ({ id: c.id, name: c.name, status: c.status }))} origin={await requestOrigin()} manager={manager} />
       ) : null}
     </>
   );

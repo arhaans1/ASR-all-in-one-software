@@ -78,6 +78,14 @@ host" on the booking page; `null` removes them), `status` (active / paused), and
 Every reply has `bookingUrl` (`/book/<id>`), `embedCode` (the same iframe as the Share card) and `settingsUrl`.
 Use the calendar id in a page's booking section or a funnel's booking step.
 
+Booking menus (docs/CALENDARS.md "Booking menus"): one page listing several calendars.
+
+| Tool | What it does |
+|---|---|
+| `list_booking_menus` | The account's menus (anyone with Calendars): `id`, `name`, `description`, `calendar_ids` in the order shown, `status`, `url` (`/book/menu/<id>`), `embed_code`. Read-only. |
+| `save_booking_menu` | Admins: creates a menu (no `menu_id`) or replaces one's `name`, `description`, `calendar_ids` (up to 20 of the account's own calendars, in order; another account's are refused) and `status` (active / inactive: the link stops working). Returns the menu with its links. |
+| `delete_booking_menu` | Admins: deletes a menu (destructive; its link stops working, the calendars stay). |
+
 ## Courses and communities
 
 Admin-only, with the Courses or Community module (the same as the course builder and the community settings).
@@ -1153,6 +1161,7 @@ can do the same build. These read its chats and go back to their versions (Funne
 | Tool | What it does |
 |---|---|
 | `list_ai_build_sessions` | Build with AI chats, newest first: title, target (funnel / website / page and id), newest version, link to open it. `target_id` narrows to one target. Read-only. |
+| `get_page_ai_chat` | A page's own AI chat, as the page editor's AI panel shows it: the newest chat about `page_id`, its recent messages (`limit`, default 30), and after each change `undoToVersion` for `restore_ai_checkpoint`. `null` when the page has no chat. Read-only. |
 | `get_ai_build_session` | One chat: its thread (messages, the tools the AI called with a short result; `full_results` for everything) and its versions (pages held, records created). Read-only. |
 | `restore_ai_checkpoint` | Puts every page the build touched back as it was at `version` (0: before the build). Current drafts are kept in each page's own history; live pages change on publish. Records made later are listed, not deleted. |
 
@@ -1232,9 +1241,9 @@ block).
 |---|---|
 | `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
 | `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections, and where it lives (`place`: its funnel, with the step showing it and the funnel's pages in step order, or its website with its pages; null for neither). Read-only. |
-| `set_page_look` | One section page's look, like the builder's Theme panel: `primary_color`, `style`, `font`, `heading_font`, `body_font` and the theme tokens of `set_funnel_look` (`background`, `surface`, `text_color`, `heading_color`, `muted_color`, `border_color`, `accent_2`, `button_text`, `radius`, `button_radius`; null clears one, `clear_tokens` all). Omitted fields are kept; changes the draft. With only `page_id` it reads the look. |
+| `set_page_look` | One section page's look, like the builder's Theme panel: `primary_color`, `style`, `font`, `heading_font`, `body_font` and the theme tokens of `set_funnel_look` (`background`, `surface`, `text_color`, `heading_color`, `muted_color`, `border_color`, `accent_2`, `button_text`, `radius`, `button_radius`; null clears one, `clear_tokens` all) and `custom_css`, the page's own CSS (a part's class is `.n-<node id>`; at most 20,000 characters; no `url()`, `@import`, `@font-face`, `<` or backslashes; `""` or null removes it). Omitted fields are kept; changes the draft. With only `page_id` it reads the look and its CSS. |
 | `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), or a global section made from the builder's own parts (`global_id`, a linked copy), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column; one straight in a `tab_group` (the Tabs element, `element: "tabs"`) or an `accordion` (`element: "accordion"`; items have `title` and `open`) gets a new tab or item (at most 8 tabs, 20 items). Returns `nodeId`, the new ids `inside` it and the outline. |
-| `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. An `animation` prop (`entrance`, `duration`, `delay`, `easing`, `scale`, `loop`; docs/FUNNELS.md "Animations") animates any native part; a button's `hover` (`effect`, `duration`, `color`) sets its hover effect; a section's, row's or column's `backgroundVideo` (https .mp4 or .webm) plays behind it. A button's `toggle` (`show`, `hide`: lists of node ids) hides and shows those parts on click instead of following its link (a part to show starts hidden). Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). `detach: true` makes a copy of a global section (a node with a `globalId`, shown in `get_page_tree`'s outline) the page's own, like Detach in the builder. |
+| `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. An `animation` prop (`entrance`, `duration`, `delay`, `easing`, `scale`, `loop`; docs/FUNNELS.md "Animations") animates any native part; a button's `hover` (`effect`, `duration`, `color`) sets its hover effect; `style.textShadow` (none, soft, strong, glow) and `style.rotate` (degrees) work like other style keys; a section's, row's or column's `backgroundVideo` (https .mp4 or .webm) plays behind it. A button's `toggle` (`show`, `hide`: lists of node ids) hides and shows those parts on click instead of following its link (a part to show starts hidden). Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). `detach: true` makes a copy of a global section (a node with a `globalId`, shown in `get_page_tree`'s outline) the page's own, like Detach in the builder. |
 | `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
 | `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
 | `remove_node` | Removes a node and everything inside it. |

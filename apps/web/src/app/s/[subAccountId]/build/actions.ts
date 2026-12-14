@@ -6,15 +6,17 @@ import {
   deleteBuildSession,
   getPage,
   isHtmlPage,
+  latestPageSession,
   listBuildCheckpoints,
-  listBuildSessions,
   mustBuildSession,
+  pageChatHistory,
   pagePreviewToken,
   planRestore,
   restoreBuildCheckpoint,
   updateBuildSession,
   UserFacingError,
   type AiProvider,
+  type PageChatLine,
   type RestorePlan,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
@@ -41,6 +43,15 @@ export async function startBuildAction(
   });
 }
 
+/** The page editor AI chat's recent messages (docs/AI-BUILDER.md "In the page editor"), read as the person. */
+export async function pageChatHistoryAction(subAccountId: string, pageId: string): Promise<DataResult<{ sessionId: string | null; lines: PageChatLine[] }>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (!UUID.test(pageId)) throw new UserFacingError("Pick a page.");
+    return asUser((tx) => pageChatHistory(tx, subAccountId, pageId));
+  });
+}
+
 /**
  * The page builder's AI panel (docs/AI-BUILDER.md "In the page editor"): the latest chat about this page, else a new
  * one, in the page's own mode. Read and written as the person (RLS).
@@ -53,7 +64,7 @@ export async function pageChatAction(subAccountId: string, pageId: string): Prom
       const page = await getPage(tx, subAccountId, pageId);
       if (!page) throw new UserFacingError("That page no longer exists.");
       const mode = isHtmlPage(page.content) ? "html" : "blocks";
-      const last = (await listBuildSessions(tx, subAccountId, { targetId: pageId, limit: 10 })).find((b) => b.targetKind === "page");
+      const last = await latestPageSession(tx, subAccountId, pageId);
       if (last) {
         if (last.mode !== mode) await updateBuildSession(tx, subAccountId, last.id, { mode });
         return { id: last.id };

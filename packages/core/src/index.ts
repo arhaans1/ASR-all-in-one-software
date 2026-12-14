@@ -66,6 +66,7 @@ export * from "./form-ai";
 export * from "./availability";
 export * from "./calendars";
 export * from "./appointment-search";
+export * from "./booking-menus";
 export * from "./appointment-booking";
 export * from "./appointment-view";
 export * from "./payment-providers";

@@ -25,7 +25,8 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | GoHighLevel parity audit (docs/BUILDER-GHL-PARITY.md); entrance and loop animations on any native part | #726 | merged |
 | Hover effects on buttons (GHL parity) | #728 | merged |
 | Background video on sections, rows and columns (GHL parity) | #731 | merged |
-| Buttons that show and hide parts on click (GHL "Hide & Show Elements"; `toggle`) | (this PR) | open |
+| Buttons that show and hide parts on click (GHL "Hide & Show Elements"; `toggle`) | #735 | merged |
+| Page custom CSS (Theme panel, MCP `set_page_look` `custom_css`); text shadow and rotate (GHL parity; the audit's last rows) | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.

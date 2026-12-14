@@ -1,6 +1,6 @@
 import "server-only";
 import { purgeAccountPages } from "@/lib/public-cache";
-import { getBuildSession, listBuildCheckpoints, listBuildMessages, listBuildSessions, restoreBuildCheckpoint, UserFacingError, type CheckpointPage } from "@asr/core";
+import { getBuildSession, latestPageSession, listBuildCheckpoints, listBuildMessages, listBuildSessions, pageChatHistory, restoreBuildCheckpoint, UserFacingError, type CheckpointPage } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
@@ -26,6 +26,30 @@ export function aiBuildTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       const rows = await ctx.as((tx) => listBuildSessions(tx, sub, { targetId: target_id, limit }));
       return rows.map((s) => ({ id: s.id, title: s.title, target: s.targetKind ? { kind: s.targetKind, id: s.targetId } : null, mode: s.mode, model: s.model, status: s.status, version: s.version, updatedAt: iso(s.updatedAt), url: link(sub, s.id) }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_page_ai_chat",
+    "The AI chat of one page, as the page editor's AI panel shows it (docs/AI-BUILDER.md \"In the page editor\"): the newest Build with AI chat about that page, its recent messages and, after each message that changed something, the version to restore (restore_ai_checkpoint) to undo it. null when the page has no chat yet.",
+    { ...subArg, page_id: z.uuid(), limit: z.number().int().min(1).max(200).optional().describe("Most recent lines to return (default 30)") },
+    async ({ sub_account_id, page_id, limit }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const s = await latestPageSession(tx, sub, page_id);
+        if (!s) return null;
+        const { lines } = await pageChatHistory(tx, sub, page_id, limit ?? 30);
+        return {
+          id: s.id,
+          title: s.title,
+          mode: s.mode,
+          version: s.version,
+          url: link(sub, s.id),
+          lines: lines.map((l) => (l.role === "undo" ? { role: "change", undoToVersion: l.undo } : { role: l.role, text: l.text })),
+        };
+      });
     },
     { readOnly: true },
   );

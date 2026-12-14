@@ -18,6 +18,7 @@ import {
   listBuildCheckpoints,
   listBuildMessages,
   newBuildEffects,
+  pageChatHistory,
   restoreBuildCheckpoint,
   runBuildTurn,
   saveAiCredential,
@@ -266,6 +267,29 @@ describe("runBuildTurn", () => {
     expect((await as((tx) => buildPages(tx, s))).map((p) => p.title)).toEqual(["Home", "About"]);
     // The version records the website it made (Restore lists it, never deletes it silently).
     expect((await as((tx) => listBuildCheckpoints(tx, subAccountId, session.id))).at(-1)!.assets).toEqual([{ kind: "website", id: s.targetId, name: "Smile Dental site" }]);
+  });
+
+  it("the page editor's chat shows the page's own build: its messages and an undo after each change", async () => {
+    const page = await as((tx) => createHtmlPage(tx, scope(), { title: "Offer", html: PAGE }));
+    expect(await as((tx) => pageChatHistory(tx, subAccountId, page.id))).toEqual({ sessionId: null, lines: [] });
+    const session = await as((tx) => createBuildSession(tx, scope(), { targetKind: "page", targetId: page.id, mode: "html", title: "Edit Offer" }));
+    const run = (text: string, replies: Parameters<typeof scripted>[0]) =>
+      runBuildTurn({ as, scope: scope(), sessionId: session.id, input: { text }, makeTools: fakeTools({}), emit: () => {}, deadline: Date.now() + 60_000, client: scripted(replies) });
+    await run("Make the headline bolder", [
+      { stop: "tool_use", message: { role: "assistant", text: "", toolCalls: [{ id: "h1", name: "edit_page", args: { page_id: page.id, headline: "Bold headline" } }] } },
+      { stop: "end", message: { role: "assistant", text: "Changed.", toolCalls: [] } },
+    ]);
+    await run("Thanks", [{ stop: "end", message: { role: "assistant", text: "Any time.", toolCalls: [] } }]);
+    expect(await as((tx) => pageChatHistory(tx, subAccountId, page.id))).toEqual({
+      sessionId: session.id,
+      lines: [
+        { role: "user", text: "Make the headline bolder" },
+        { role: "assistant", text: "Changed." },
+        { role: "undo", text: "", undo: 0 },
+        { role: "user", text: "Thanks" },
+        { role: "assistant", text: "Any time." },
+      ],
+    });
   });
 
   it("Edit with AI on a page is about the page, or about the whole website from its home page", async () => {
