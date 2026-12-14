@@ -33,8 +33,8 @@ import { checkEmailTypo, checkLeadPhone, parseEmail } from "./lead-check";
 import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type ResolveMx } from "./lead-check-server";
 import { safeHref } from "./page-schema";
 import { answerText, signaturePath } from "./form-signature";
-import { formFileMaxBytes, isFormFileAnswer, type FormFileAnswer } from "./form-file";
-import { finishFormUploads, storedFormFilePath, verifyFormUploadToken, type FormFileStore } from "./form-files";
+import { formAnswerFiles, formFileMaxBytes, formFileMaxCount, formFileTypes, type FormFileAnswer } from "./form-file";
+import { finishFormUploads, storedFormFilePath, verifyFormUploadToken, type FormFileStore, type FormUpload } from "./form-files";
 import { cleanPageUrl, cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { deliverMessage } from "./conversations";
@@ -210,7 +210,7 @@ export async function formSubmissionFile(tx: UserTx, subAccountId: string, formI
     .from(formSubmissions)
     .where(and(eq(formSubmissions.id, submissionId), eq(formSubmissions.subAccountId, subAccountId), eq(formSubmissions.formId, formId)))
     .limit(1);
-  const file = row?.answers.find((a) => isFormFileAnswer(a.file) && a.file.path === path)?.file;
+  const file = row?.answers.flatMap((a) => formAnswerFiles(a)).find((f) => f.path === path);
   return file && storedFormFilePath(file.path, subAccountId, formId) ? file : null;
 }
 
@@ -296,7 +296,7 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
   const leads = form.settings.validateLeads;
   const answers: FormAnswer[] = [];
   // "File upload" questions: the uploads their tokens name, checked by their bytes on submit (form-files.ts).
-  const uploads: Record<string, { path: string; name: string; maxBytes: number }> = {};
+  const uploads: FormUpload[] = [];
   const text = (v: FormValues[string]) => (Array.isArray(v) ? v.join(", ") : (v ?? "")).trim().slice(0, 5000);
 
   for (const f of visibleFields(form.fields, raw, form.settings.layout)) {
@@ -371,14 +371,24 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
         if (!signaturePath(typeof value === "string" ? value.trim() : "")) errors[f.id] = "Please sign in the box (draw your signature).";
         break;
       case "file": {
-        const upload = verifyFormUploadToken(typeof value === "string" ? value.trim() : "", form.subAccountId, form.id, f.id);
-        if (!upload) {
-          errors[f.id] = "Please attach the file again.";
+        // One token per file (a list when the question takes several).
+        const tokens = [...new Set((Array.isArray(value) ? value : [value ?? ""]).map((v) => String(v).trim()).filter(Boolean))];
+        const max = formFileMaxCount(f);
+        if (tokens.length > max) {
+          errors[f.id] = `Attach up to ${max} files.`;
           break;
         }
-        uploads[f.id] = { ...upload, maxBytes: formFileMaxBytes(f) };
-        // The file itself is filled in on submit, once its bytes are checked.
-        answers.push({ label, value: upload.name.slice(0, 200), file: { path: upload.path, name: upload.name, size: 0, type: "" } });
+        const found = tokens.map((t) => verifyFormUploadToken(t, form.subAccountId, form.id, f.id));
+        if (found.some((u) => !u)) {
+          errors[f.id] = tokens.length > 1 ? "Please attach the files again." : "Please attach the file again.";
+          break;
+        }
+        const list = found as { path: string; name: string }[];
+        for (const u of list) uploads.push({ fieldId: f.id, path: u.path, name: u.name, maxBytes: formFileMaxBytes(f), types: formFileTypes(f) });
+        // The files themselves are filled in on submit, once their bytes are checked.
+        const placeholders = list.map((u) => ({ path: u.path, name: u.name, size: 0, type: "" }));
+        const names = list.map((u) => u.name).join(", ").slice(0, 2000);
+        answers.push(max > 1 ? { label, value: names, files: placeholders } : { label, value: names, file: placeholders[0]! });
         continue;
       }
       case "checkboxes": {
@@ -486,16 +496,15 @@ export async function submitForm(
   await checkLeads(form, raw, checked, leadOpts);
   const { contact, custom, answers, disqualified } = checked;
   // "File upload" answers: once everything else passed, each file is read back and checked by its bytes.
-  if (Object.keys(checked.uploads).length) {
-    if (!fileStore) throw new FormValidationError(Object.fromEntries(Object.keys(checked.uploads).map((id) => [id, "Files can't be attached to this form here."])));
+  if (checked.uploads.length) {
+    if (!fileStore) throw new FormValidationError(Object.fromEntries(checked.uploads.map((u) => [u.fieldId, "Files can't be attached to this form here."])));
     const { files, errors } = await finishFormUploads(checked.uploads, form.subAccountId, form.id, fileStore);
     if (Object.keys(errors).length) throw new FormValidationError(errors);
+    const stored = (f: FormFileAnswer) => files.get(f.path) ?? f;
     for (const a of answers) {
-      const done = a.file ? Object.entries(checked.uploads).find(([, u]) => u.path === a.file!.path) : undefined;
-      if (done) {
-        a.file = files[done[0]]!;
-        a.value = a.file.name.slice(0, 200);
-      }
+      if (a.file) a.file = stored(a.file);
+      if (a.files) a.files = a.files.map(stored);
+      if (a.file || a.files) a.value = formAnswerFiles(a).map((f) => f.name).join(", ").slice(0, 2000);
     }
   }
   // Scored surveys: the total and its outcome go on the response; app.submit_form adds the outcome's
@@ -545,7 +554,7 @@ export async function submitForm(
 export const newFieldId = () => randomUUID().slice(0, 8);
 
 /** One answer on a response; "File upload" answers carry the stored file (the value is its name). */
-export type FormAnswer = { label: string; value: string; file?: FormFileAnswer };
+export type FormAnswer = { label: string; value: string; file?: FormFileAnswer; files?: FormFileAnswer[] };
 
 // ── Team notifications (runner, withService) ────────────────────────────────────────────
 

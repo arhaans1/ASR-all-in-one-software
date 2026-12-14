@@ -14,7 +14,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Numbers | Number, monetary | Number, money (₹) |
 | Choices | Dropdown (single/multi), radio, checkbox group | Dropdown (one choice), checkboxes (many choices; GHL's multi-select and checkbox group), radio, yes/no |
 | Dates | Date, time, date-time | Date, time, date and time (typed "30/11/2026 2:30 pm" or picked; shown Indian style; stored as the account's local time) |
-| Files | File upload, signature | Signature on forms (stored on the submission). File upload: never on public forms (decided) |
+| Files | File upload, signature | Signature on forms (stored on the submission). File upload questions: up to 5 files each, chosen types, checked by their bytes, in a private bucket (docs/FORMS.md "File upload") |
 | Other | User picker | Not a field type: contacts have an owner and deals an assigned person, which is what GHL's user picker is mostly used for (filters, bulk "assign owner", automations) |
 | Records | Contacts, opportunities, companies, custom objects | Contacts, deals, companies (docs/CONTACTS.md "Companies"), custom objects with their own fields, linked to contacts, deals and companies (associations, shown on both sides) and imported from CSV (docs/CONTACTS.md "Custom objects"); the "Custom object record added or changed" automation trigger and the "Create or update custom object record" step, with `{{record.*}}`, export to CSV and a contacts filter by record (docs/AUTOMATIONS-MCP.md) |
 | Organisation | Folders (groups), placeholder, description, unique key | Groups (create, rename, reorder, delete, bulk move, drag to reorder fields), placeholder, stable key (merge tag) |
@@ -72,7 +72,7 @@ hosted link, iframe embed and page section. Since then: signature field, multi-s
 one question per screen, scored surveys, team notifications, confirmation emails to the person,
 lead validation, custom-designed (headless) forms and pop-ups (docs/FORMS.md, docs/CUSTOM-PAGES.md).
 Disqualify rules are done (tag, alternate message/redirect, optional booking block). Decided not
-to do: file upload on public forms (ever) and CAPTCHA (lead validation instead). Survey "jump to"
+to do: CAPTCHA (lead validation instead). File upload questions are done (docs/FORMS.md "File upload"). Survey "jump to"
 between steps is done too: an answer can skip ahead to a later step or finish the form (docs/FORMS.md "Jump to a step"). Submissions download as a CSV (docs/FORMS.md "Export submissions").
 Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "Rating questions").
 QR codes for share links (forms, funnel and website pages, payment links, webinars) are done too (docs/FORMS.md "QR codes").
