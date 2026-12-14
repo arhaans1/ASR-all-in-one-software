@@ -6,6 +6,8 @@
 #     the e2e app, the WhatsApp worker, CI config or other files the web app never reads.
 # Anything unclear (no previous deploy, its commit not in the clone, a redeploy of the same commit) builds.
 set -u
+# Vercel runs this from the project's root directory, not the repository's: compare the whole repository.
+cd "$(git rev-parse --show-toplevel)" || exit 1
 
 if [ "${VERCEL_ENV:-}" != "production" ]; then
   echo "Skipping: not a production deploy (${VERCEL_ENV:-unknown})."
