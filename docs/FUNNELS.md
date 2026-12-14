@@ -1412,8 +1412,7 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
 - **Right-click menu:** a right click on a part on the canvas selects it and opens its menu: Edit text (paragraphs and
   headlines; also a button on the part's toolbar), Copy, Paste, Duplicate, Copy style, Paste style (off until a style
   is copied), Move up, Move down (off at either end), Select the part around it, Ask AI, Delete. Arrow keys move through it; Escape or a click elsewhere closes
-  it. MCP has no clipboard: an AI copies a look by reading the part's `style` and `responsive` with `get_page_tree` and
-  setting them with `update_node`.
+  it. Over MCP, `copy_node_style` copies one part's look onto other parts, on the same page or from another page.
 - **Pop-ups on builder pages:** `content.popups` is W4's list (`pagePopupsSchema` in `page-popups.ts`; "Pop-ups"
   above), typed as such on the tree (`PageTreeFields.popups`). The builder's Pop-ups panel writes it with
   `applyPagePopups`, so the main pop-up ("#popup") stays in the older `popup` field and `pagePopups(content)` reads both
