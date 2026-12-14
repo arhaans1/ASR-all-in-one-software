@@ -86,4 +86,15 @@ test("Funnels list: folders, drag a funnel onto a folder, Live / Drafts views an
   expect(rest.map((r) => r.id)).toEqual([a]);
   const pagesAfter = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId}`;
   expect(pagesAfter[0]!.n).toBe(pagesBefore[0]!.n);
+
+  // Grid view: cards can be ticked too (one by one or all shown), for the same bulk bar.
+  await page.getByRole("button", { name: "Grid view" }).click();
+  const grid = page.getByTestId("funnels-grid");
+  await grid.getByRole("checkbox", { name: "Select Masterclass A" }).check();
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await grid.getByRole("checkbox", { name: "Select Masterclass A" }).uncheck();
+  await expect(page.getByText("1 selected")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Select every funnel shown" }).check();
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete…" })).toBeVisible();
 });
