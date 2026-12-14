@@ -109,6 +109,8 @@ In a lesson, click **Add assignment** and write **What should students do?** (up
 
 - **Must be approved to complete the lesson**: students can't use "Mark as complete" until you approve their answer.
 - **Students can attach files**: students can add up to 3 files with their answer (PDF, Word, Excel, PowerPoint or photos, 10 MB each), or hand in files without writing anything. Photos are saved as smaller WebP images. Only your team (with Courses) and the student can open the files: click a file's name on the **Assignments** tab to download it. When a student hands in again they can keep, remove or add files; removed files are deleted.
+- When a student hands in an answer, the people who can review it (**Edit courses** in this account) get an alert in the bell, on their phone if notifications are on, and by email, with a link to the **Assignments** tab. More answers to the same course don't add alerts until you've opened it.
+- Automations can start from **Assignment handed in** or **Assignment reviewed** (approved or changes asked), and their messages can use `{{assignment.lesson}}`, `{{assignment.course}}`, `{{assignment.result}}` and `{{assignment.feedback}}`.
 - Review answers on the **Assignments** tab (waiting answers first): **Approve**, or **Ask for changes** with feedback the student sees, then **Save review**. Students can hand in again only after you ask for changes. Approved answers are locked.
 - Students get a notification in the portal's bell when you review their answer.
 
@@ -322,7 +324,7 @@ Click **View as** at the top of **Courses & Community** to see the member portal
 
 ## How it connects
 
-- **Automations** triggers: "Course access granted", "Course access removed", "Course started (opened for the first time)", "Lesson completed", "Course module completed", "Course completed (every lesson done)", "Quiz submitted (passed or failed)", "Signed in to the student portal", "Member inactive for X days" (no portal visits, lessons or videos; once each time they go quiet), "Watched X% of a lesson's video" (once per lesson) and "Reached a community level" (only levels reached while the automation is on). Team members and previews never start them. Steps: **Give course access** and **Remove course access**, and a condition for "they have access to a course".
+- **Automations** triggers: "Course access granted", "Course access removed", "Course started (opened for the first time)", "Lesson completed", "Course module completed", "Course completed (every lesson done)", "Quiz submitted (passed or failed)", "Assignment handed in", "Assignment reviewed" (approved or changes asked), "Signed in to the student portal", "Member inactive for X days" (no portal visits, lessons or videos; once each time they go quiet), "Watched X% of a lesson's video" (once per lesson) and "Reached a community level" (only levels reached while the automation is on). Team members and previews never start them. Steps: **Give course access** and **Remove course access**, and a condition for "they have access to a course".
 - **Payments**: products give courses; refunds with access removal and ended subscriptions take them away.
 - **Community**: each course has a group that students join with the course.
 

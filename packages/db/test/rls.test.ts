@@ -1552,6 +1552,10 @@ describe("courses", () => {
     expect(await pgError(anon((tx) => tx.execute(sql`select app.student_submit_assignment(${ids.subA1}::uuid, ${stu!.id}::uuid, ${l!.id}::uuid, 'x'::text, '[]'::jsonb)`)))).toBe("42501");
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.assignment_file_ok('{}'::jsonb, ${ids.subA1}::uuid, ${stu!.id}::uuid)`)))).toBe("42501");
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(assignmentSubmissions).set({ files: [] })))).toBe("42501");
+    // 1150: the alert trigger and the runner's {{assignment.*}} aren't callable by anyone signed in or signed out.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.workflow_assignment_context(gen_random_uuid())`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.workflow_assignment_context(gen_random_uuid())`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.assignment_activity()`)))).toBe("42501");
     // Another agency can't review it; a review can't put it back to "waiting".
     expect(await as(ids.ownerB, (tx) => tx.update(assignmentSubmissions).set({ status: "approved" }).returning())).toEqual([]);
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(assignmentSubmissions).set({ status: "submitted", feedback: "x" }).where(eq(assignmentSubmissions.id, row!.id))))).toBe("23514");

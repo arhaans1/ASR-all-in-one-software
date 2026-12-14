@@ -84,7 +84,7 @@ Choose one trigger per workflow. Available triggers:
 
 **Courses and community**
 - Course module completed, Lesson completed, Course completed (every lesson done), Course started (opened for the first time)
-- Quiz submitted (passed or failed)
+- Quiz submitted (passed or failed), Assignment handed in, Assignment reviewed (approved or changes asked)
 - Course access granted, Course access removed
 - Community access granted, Community access removed
 - Signed in to the student portal

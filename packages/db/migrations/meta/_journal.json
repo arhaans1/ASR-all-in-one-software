@@ -4271,6 +4271,13 @@
       "when": 1797199300000,
       "tag": "1009_assignment_files",
       "breakpoints": true
+    },
+    {
+      "idx": 612,
+      "version": "7",
+      "when": 1797207955888,
+      "tag": "1150_assignment_alerts",
+      "breakpoints": true
     }
   ]
 }

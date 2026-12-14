@@ -266,6 +266,8 @@ export const TRIGGER_GROUPS: CatalogGroup<TriggerType>[] = [
       { key: "lesson_completed", icon: BookOpen },
       { key: "module_completed", icon: BookOpen },
       { key: "quiz_submitted", icon: ClipboardList },
+      { key: "assignment_submitted", icon: ClipboardList },
+      { key: "assignment_reviewed", icon: ClipboardList },
       { key: "course_completed", icon: GraduationCap },
       { key: "course_access_removed", icon: GraduationCap },
       { key: "community_access_granted", icon: Users },

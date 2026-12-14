@@ -277,6 +277,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             ? { type, courseId: null, moduleNumber: null }
           : type === "quiz_submitted"
             ? { type, courseId: null, result: null }
+          : type === "assignment_reviewed"
+            ? { type, courseId: null, result: null }
           : type === "member_inactive"
             ? { type, courseId: null, days: 7 }
           : type === "lesson_watched"
@@ -465,6 +467,18 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 </div>
               ) : null}
               {trigger.type === "quiz_submitted" ? <p className="text-xs text-muted sm:col-span-2">Each time a student hands in a lesson quiz. Steps can use {"{{quiz.score}}"} (percent), {"{{quiz.result}}"}, {"{{quiz.lesson}}"} and {"{{quiz.course}}"}.</p> : null}
+              {trigger.type === "assignment_reviewed" ? (
+                <div>
+                  <Label htmlFor="trig-assignment-result">Review</Label>
+                  <Select id="trig-assignment-result" value={trigger.result ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, result: (e.target.value || null) as typeof trigger.result }); touch(); }}>
+                    <option value="">Approved or changes asked</option>
+                    <option value="approved">Approved</option>
+                    <option value="changes">Changes asked</option>
+                  </Select>
+                </div>
+              ) : null}
+              {trigger.type === "assignment_submitted" ? <p className="text-xs text-muted sm:col-span-2">Each time a student hands in a lesson&apos;s assignment, or hands it in again after you asked for changes. The people who review answers also get it in their alerts. Steps can use {"{{assignment.lesson}}"}, {"{{assignment.course}}"} and {"{{assignment.result}}"}.</p> : null}
+              {trigger.type === "assignment_reviewed" ? <p className="text-xs text-muted sm:col-span-2">When the team approves an answer or asks for changes on the course&apos;s Assignments tab. Steps can use {"{{assignment.lesson}}"}, {"{{assignment.course}}"}, {"{{assignment.result}}"} (approved or changes requested) and {"{{assignment.feedback}}"}.</p> : null}
               {trigger.type === "member_inactive" ? (
                 <>
                   {refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any member")}
