@@ -6,9 +6,10 @@ import { cleanRichText } from "@asr/core/page-tree/rich-text";
 import { MAX_TABS, type PageNode } from "@asr/core/page-tree/types";
 import { ANIMATED_CLASS, nodeAnimation } from "@asr/core/page-tree/animation";
 import { nodeToggle } from "@asr/core/page-tree/toggle";
+import { videoOptions, videoPlayerSrc } from "@asr/core/page-tree/video";
 import { bgVideo, isBlockType, nodeClass } from "@asr/core/page-tree/walk";
 import { ArrowRight, Award, Calendar, Check, Clock, Heart, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap, type LucideIcon } from "lucide-react";
-import { useContext, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { FileVideo } from "@/components/video/file-video";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
@@ -28,6 +29,16 @@ const ICON: Record<string, LucideIcon> = {
 };
 
 export type { TreeRender };
+
+/**
+ * An icon: one of the first 16 (a component) or one of the larger set (docs/FUNNELS.md "Icons"): an empty svg painted
+ * through the icon's mask, which treeCss writes for the icons the page uses.
+ */
+function NodeIcon({ name, className }: { name: string; className?: string }) {
+  const Icon = ICON[name];
+  if (Icon) return <Icon className={className} aria-hidden />;
+  return /^[a-z0-9-]{1,40}$/.test(name) ? <svg className={cn("asr-svg", `asr-i-${name}`, className)} width="24" height="24" aria-hidden /> : null;
+}
 
 const str = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallback);
 
@@ -138,13 +149,13 @@ function ButtonNode({ node }: { node: PageNode }) {
   const variant = ["primary", "outline", "ghost", "link"].includes(str(p.variant)) ? str(p.variant) : "primary";
   const size = ["sm", "md", "lg", "xl"].includes(str(p.size)) ? str(p.size) : "md";
   const cls = `asr-btn asr-btn-${variant} asr-btn-${size}`;
-  const Icon = p.icon && p.icon !== "none" ? ICON[str(p.icon)] : undefined;
+  const icon = p.icon && p.icon !== "none" ? str(p.icon) : null;
   const sublabel = str(p.sublabel);
   const inner = (
     <SectionIdContext.Provider value={node.id}>
       <span className="inline-flex items-center gap-2">
         <T value={str(p.label)} path={["label"]} placeholder="Button text" />
-        {Icon ? <Icon aria-hidden /> : null}
+        {icon ? <NodeIcon name={icon} /> : null}
       </span>
       {sublabel || editing ? <T as="small" value={sublabel || null} path={["sublabel"]} optional placeholder="Second line (optional)" /> : null}
     </SectionIdContext.Provider>
@@ -224,27 +235,79 @@ function VideoNode({ node }: { node: PageNode }) {
   const editing = useEditing();
   const embed = videoEmbed(str(node.props.url));
   const aspect = str(node.props.aspect, "16/9");
+  // Options (docs/FUNNELS.md "Video options"): autoplay (muted), loop, controls, a cover until play, a sticky player.
+  const o = videoOptions(node);
+  const [play, setPlay] = useState(false);
+  const covered = !!o.cover && !o.autoplay && !play && embed?.kind === "iframe";
+  const box = useRef<HTMLDivElement>(null);
+  const [pinned, setPinned] = useState(false);
+  const [unpinned, setUnpinned] = useState(false);
+  useEffect(() => {
+    if (!o.sticky || editing || unpinned || typeof IntersectionObserver === "undefined" || !box.current) return;
+    // Pins once the visitor has seen it and scrolled past it (it's above the screen); back in place when it's in view.
+    let seen = false;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e) return;
+      if (e.isIntersecting) {
+        seen = true;
+        setPinned(false);
+      } else if (seen && e.boundingClientRect.top < 0) setPinned(true);
+    });
+    io.observe(box.current);
+    return () => io.disconnect();
+  }, [o.sticky, editing, unpinned]);
   let player: ReactNode = null;
-  if (embed?.kind === "iframe") {
+  if (covered) {
+    player = (
+      <button type="button" className="asr-vid-cover" onClick={() => !editing && setPlay(true)} aria-label="Play the video">
+        <img src={o.cover!} alt="" loading="lazy" decoding="async" />
+        <span className="asr-vid-play" aria-hidden />
+      </button>
+    );
+  } else if (embed?.kind === "iframe") {
     player = (
       <iframe
-        src={embed.provider === "YouTube" ? `${embed.src}&modestbranding=1&playsinline=1` : embed.src}
+        src={videoPlayerSrc(embed, o, play)}
         title="Video"
         className={cn(editing && "pointer-events-none")}
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
         allowFullScreen
-        loading="lazy"
+        loading={o.autoplay || play ? undefined : "lazy"}
         referrerPolicy="strict-origin-when-cross-origin"
       />
     );
-  } else if (embed?.kind === "video") player = <FileVideo src={embed.src} fallback={embed.fallback} className="size-full" />;
-  else if (embed) player = <a href={safeHref(embed.href) ?? "#"} target="_blank" rel="noopener noreferrer" className="absolute inset-0 flex items-center justify-center text-white">Watch the video</a>;
+  } else if (embed?.kind === "video") {
+    // Google Drive files keep their fallback player (FileVideo); other files take the options themselves.
+    player = embed.fallback ? (
+      <FileVideo src={embed.src} fallback={embed.fallback} className="size-full" />
+    ) : (
+      <video
+        src={embed.src}
+        poster={o.cover ?? undefined}
+        controls={o.controls}
+        autoPlay={o.autoplay && !editing}
+        muted={o.autoplay}
+        loop={o.loop}
+        playsInline
+        preload={o.autoplay ? "auto" : "metadata"}
+        controlsList="nodownload"
+        onContextMenu={(e) => e.preventDefault()}
+      />
+    );
+  } else if (embed) player = <a href={safeHref(embed.href) ?? "#"} target="_blank" rel="noopener noreferrer" className="absolute inset-0 flex items-center justify-center text-white">Watch the video</a>;
   else if (editing) player = <div className="absolute inset-0 flex items-center justify-center text-sm text-white/70">Add a YouTube, Vimeo, Loom or .mp4 link</div>;
   if (!player) return null;
   return (
     <div {...attrs}>
-      <div className="asr-vid-in" style={{ aspectRatio: aspect }}>
-        {player}
+      <div ref={box} className="asr-vid-in" style={{ aspectRatio: aspect }}>
+        <div className={cn("asr-vid-p", pinned && "asr-vid-pin")} style={pinned ? { aspectRatio: aspect } : undefined}>
+          {player}
+          {pinned ? (
+            <button type="button" className="asr-vid-x" aria-label="Close the small player" onClick={() => (setPinned(false), setUnpinned(true))}>
+              ×
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -254,14 +317,13 @@ function ListNode({ node }: { node: PageNode }) {
   const attrs = useNodeAttrs(node, "asr-el asr-list");
   const items = Array.isArray(node.props.items) ? (node.props.items as unknown[]).filter((x): x is string => typeof x === "string") : [];
   const marker = str(node.props.marker, "check");
-  const Icon = ICON[marker];
   const Tag = marker === "number" ? "ol" : "ul";
   return (
     <Tag {...attrs}>
       <SectionIdContext.Provider value={node.id}>
         {items.map((text, i) => (
           <li key={i}>
-            {marker === "none" ? null : marker === "number" ? <span className="asr-mk font-semibold">{i + 1}.</span> : marker === "dot" || !Icon ? <span className="asr-mk">•</span> : <Icon className="asr-mk size-[1.1em]" aria-hidden />}
+            {marker === "none" ? null : marker === "number" ? <span className="asr-mk font-semibold">{i + 1}.</span> : marker === "dot" ? <span className="asr-mk">•</span> : <NodeIcon name={marker} className="asr-mk size-[1.1em]" />}
             <T value={text} path={["items", i]} />
           </li>
         ))}
@@ -273,10 +335,9 @@ function ListNode({ node }: { node: PageNode }) {
 function IconNode({ node }: { node: PageNode }) {
   const attrs = useNodeAttrs(node, "asr-el");
   const editing = useEditing();
-  const Icon = ICON[str(node.props.icon, "star")] ?? Star;
   const icon = (
     <span className="asr-ico">
-      <Icon aria-hidden />
+      <NodeIcon name={str(node.props.icon, "star")} />
     </span>
   );
   const link = !editing && node.props.href ? linkProps(str(node.props.href)) : null;

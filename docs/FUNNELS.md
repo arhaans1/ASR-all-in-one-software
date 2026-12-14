@@ -1324,6 +1324,19 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   entrance animations, which move with `transform`, keep it. Slant is a transform kept in `--asr-tf`, which every
   animation's keyframes add after their own move (`keepSkew` in `animation.ts`), so a loop never straightens the part;
   animated parts reset it (`.asr-anim{--asr-tf:initial}`) so they don't take a slanted parent's.
+- **Video options:** the video element's `autoplay` (always muted, which browsers require), `loop`, `controls`
+  (false hides them), `cover` (an https image shown until the visitor clicks play; the player isn't loaded until then,
+  so the page opens faster, and the click starts it with sound) and `sticky` (once the visitor has seen it and scrolled
+  past, it keeps playing in a corner, 360 px wide at most, with a close button). YouTube, Vimeo, Bunny and Loom take
+  them as player address options (`videoPlayerSrc` in `page-tree/video.ts`; a provider ignores what it doesn't
+  support, e.g. Bunny's controls), video files as `<video>` attributes (the cover is their poster). Google Drive files
+  keep their own player. In the builder: the video's Content tab. A video inside a part with a loop animation or a
+  slant can't pin to the corner (the transform holds it in place).
+- **Icons:** the icon element, bullet list markers and buttons' icons choose from about 230 icons (Lucide, ISC licence;
+  `page-tree/icon-set.ts`), searchable by name in the builder's icon picker. The first 16 (`ICONS`, also used by the
+  ready-made sections) stay components; the rest are drawn as CSS masks (`icon-mask.ts`): an empty `<svg class="asr-svg
+  asr-i-<name>">` filled with the text colour through the icon's shape, whose mask `treeCss` writes for the icons the
+  page uses, on the server for live pages. So a page carries only its own icons and the visitor's script none.
 
 ### The builder (editor)
 

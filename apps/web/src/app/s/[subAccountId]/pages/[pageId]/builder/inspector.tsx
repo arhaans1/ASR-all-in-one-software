@@ -1,6 +1,5 @@
 "use client";
 
-import { ICONS } from "@asr/core/page-schema";
 import { EASINGS, ENTRANCE_LABELS, ENTRANCES, LOOP_LABELS, LOOPS, type Entrance, type Loop } from "@asr/core/page-tree/animation";
 import { HOVER_EFFECTS, HOVER_LABELS, HOVER_USES_COLOR, type HoverEffect } from "@asr/core/page-tree/hover";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
@@ -13,6 +12,7 @@ import { MediaPicker } from "@/components/media-picker";
 import { ClickActionField } from "@/components/page-embeds";
 import { cn } from "@/components/ui/cn";
 import { BoxInput, ColorInput, DEVICE_ICONS, Field, Group, NumberInput, Segmented, SelectInput, TextInput, Toggle, type Overrides } from "./fields";
+import { IconPicker } from "./icon-picker";
 import { kindColor } from "./canvas";
 
 const RichTextBox = dynamic(() => import("./rich-text-box").then((m) => m.RichTextBox), { ssr: false, loading: () => <div className="min-h-24 rounded-md border border-line" /> });
@@ -239,7 +239,7 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
           </Field>
           <Toggle id={id("fw")} label="Full width" checked={p.fullWidth === true} onChange={(v) => set("fullWidth")(v || null)} />
           <Field label="Icon" htmlFor={id("icon")}>
-            <SelectInput id={id("icon")} value={p.icon as "star" | undefined} onChange={set("icon")} options={[["arrow-right", "Arrow"], ...ICONS.map((i) => [i, i] as const)]} empty="None" />
+            <IconPicker id={id("icon")} value={typeof p.icon === "string" && p.icon !== "none" ? p.icon : undefined} onChange={(v) => onProps({ icon: v }, { key: "icon" })} extra={[["", "None"]]} empty="None" />
           </Field>
           <Field label="Track click as Meta event" htmlFor={id("meta")} hint="e.g. Lead, InitiateCheckout, Schedule. Needs the page's Meta pixel.">
             <TextInput id={id("meta")} value={typeof p.metaEvent === "string" ? p.metaEvent : str((p.metaEvent as { name?: string } | undefined)?.name)} onChange={set("metaEvent")} placeholder="none" />
@@ -282,6 +282,19 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
           <Field label="Shape" htmlFor={id("aspect")}>
             <SelectInput id={id("aspect")} value={p.aspect as "16/9" | undefined} onChange={set("aspect")} options={[["16/9", "16:9 wide"], ["9/16", "9:16 vertical"], ["4/3", "4:3"], ["1/1", "Square"]]} empty="16:9 (default)" />
           </Field>
+          {/* Options (docs/FUNNELS.md "Video options"); a default is stored as nothing. */}
+          <Toggle id={id("autoplay")} label="Autoplay (muted)" checked={p.autoplay === true} onChange={(v) => onProps({ autoplay: v || null }, { key: "autoplay" })} />
+          <Toggle id={id("loop")} label="Loop" checked={p.loop === true} onChange={(v) => onProps({ loop: v || null }, { key: "loop" })} />
+          <Toggle id={id("controls")} label="Show controls" checked={p.controls !== false} onChange={(v) => onProps({ controls: v ? null : false }, { key: "controls" })} />
+          <Toggle id={id("sticky")} label="Keep playing in a corner when scrolled past" checked={p.sticky === true} onChange={(v) => onProps({ sticky: v || null }, { key: "sticky" })} />
+          {p.autoplay === true ? null : (
+            <Field label="Cover image" htmlFor={id("cover")} hint="Shown until the visitor clicks play; the player loads only then, so the page opens faster.">
+              <div className="flex items-center gap-1">
+                <TextInput id={id("cover")} value={str(p.cover)} onChange={(v) => onProps({ cover: /^https:\/\/\S+$/.test(v.trim()) ? v.trim() : v.trim() ? undefined : null }, { key: "cover" })} placeholder="https://…" />
+                <MediaPicker onPick={(url) => onProps({ cover: url }, { key: "cover" })} />
+              </div>
+            </Field>
+          )}
         </Group>
       );
     case "list":
@@ -297,7 +310,7 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
             />
           </Field>
           <Field label="Marker" htmlFor={id("marker")}>
-            <SelectInput id={id("marker")} value={p.marker as "check" | undefined} onChange={set("marker")} options={[...ICONS.map((i) => [i, i] as const), ["dot", "Dot"], ["number", "Numbers"], ["none", "None"]]} empty="Tick (default)" />
+            <IconPicker id={id("marker")} value={typeof p.marker === "string" ? p.marker : "check"} onChange={(v) => onProps({ marker: v }, { key: "marker" })} extra={[["dot", "Dot"], ["number", "Numbers"], ["none", "None"]]} />
           </Field>
         </Group>
       );
@@ -305,7 +318,7 @@ function ContentFields({ node, onProps, onAddPanel, parts }: { node: PageNode; o
       return (
         <Group title="Icon">
           <Field label="Icon" htmlFor={id("icon")}>
-            <SelectInput id={id("icon")} value={p.icon as "star" | undefined} onChange={set("icon")} options={ICONS.map((i) => [i, i] as const)} />
+            <IconPicker id={id("icon")} value={typeof p.icon === "string" ? p.icon : "star"} onChange={(v) => onProps({ icon: v ?? "star" }, { key: "icon" })} />
           </Field>
           <Field label="Size" htmlFor={id("size")}>
             <NumberInput id={id("size")} value={num(p.size)} onChange={set("size")} min={8} max={400} unit="px" placeholder="40" />
