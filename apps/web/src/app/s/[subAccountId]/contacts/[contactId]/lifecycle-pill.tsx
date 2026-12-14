@@ -23,7 +23,7 @@ export function LifecyclePill({ lifecycle }: { lifecycle: ContactLifecycle | nul
       </Badge>
       <span
         role="tooltip"
-        className="pointer-events-none invisible absolute top-full left-0 z-30 mt-1.5 w-64 rounded-md border border-line bg-surface p-2 text-xs leading-relaxed text-ink opacity-0 shadow-lg transition group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100"
+        className="pointer-events-none absolute top-full left-0 z-30 mt-1.5 hidden w-64 max-w-[calc(100vw-2rem)] rounded-md border border-line bg-surface p-2 text-xs leading-relaxed text-ink shadow-lg group-hover:block group-focus-visible:block"
       >
         {reason}
       </span>
