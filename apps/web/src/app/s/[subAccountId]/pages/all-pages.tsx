@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Filter, Globe, Rocket, Search, Trash2, X } from "lucide-react";
+import { ExternalLink, EyeOff, Filter, Globe, Rocket, Search, Trash2, X } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -8,8 +8,8 @@ import { toast } from "sonner";
 import { QrButton } from "@/components/qr-code";
 import { Badge, Button, formatDate, Input, Label, Select, table } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
-import { addExistingPagesAction, deletePagesAction, publishPagesAction } from "../websites/actions";
-import { deletedPagesText } from "../websites/[websiteId]/website-forms";
+import { addExistingPagesAction, deletePagesAction, publishPagesAction, unpublishPagesAction } from "../websites/actions";
+import { deletedPagesText, unpublishConfirm, unpublishedText } from "../websites/[websiteId]/website-forms";
 
 export type ListedPage = {
   id: string;
@@ -124,6 +124,16 @@ export function AllPages({
             onClick={() => run(() => publishPagesAction(subAccountId, picked.map((p) => p.id)), (n) => `${n} page${n === 1 ? "" : "s"} published.`)}
           >
             <Rocket /> Publish
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(unpublishConfirm(picked.length))) run(() => unpublishPagesAction(subAccountId, picked.map((p) => p.id)), unpublishedText);
+            }}
+          >
+            <EyeOff /> Unpublish
           </Button>
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDeleting(true)}>
             <Trash2 /> Delete…

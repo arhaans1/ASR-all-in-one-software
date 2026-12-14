@@ -1,5 +1,5 @@
-import { moderatorQueue, portalWords, studentCommunityRoles, studentPendingPosts, studentPolls, type CommunityFeed, type PortalWords } from "@asr/core";
-import { Heart, MessageCircle, Pin } from "lucide-react";
+import { FEED_PAGE_SIZE, moderatorQueue, portalWords, studentCommunityRoles, studentPendingPosts, studentPolls, type CommunityFeed, type FeedSort, type PortalWords } from "@asr/core";
+import { ChevronLeft, ChevronRight, Heart, MessageCircle, Pin } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { deletePendingAction, likeAction, memberPostAction } from "../actions";
@@ -15,9 +15,26 @@ import { portalBase } from "@/lib/portal-base";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
+const SORTS: { id: FeedSort; label: string }[] = [
+  { id: "new", label: "New" },
+  { id: "active", label: "Active" },
+  { id: "top", label: "Top" },
+];
+
+/** A feed address: channel, sort and page, leaving out the defaults. */
+export function feedHref(base: string, view: { ch?: string | null; sort?: FeedSort; page?: number }) {
+  const q = new URLSearchParams();
+  if (view.ch) q.set("ch", view.ch);
+  if (view.sort && view.sort !== "new") q.set("sort", view.sort);
+  if (view.page && view.page > 1) q.set("page", String(view.page));
+  const qs = q.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
 /**
- * A community or group feed: channel filter, the post box and the posts. `base` is the page the
- * channel links go to (the Community tab or the group's page).
+ * A community or group feed: channel filter, sort, the post box and the posts, a page at a time
+ * (docs/COMMUNITY.md "Sorting and older posts"). `base` is the page the channel links go to (the
+ * Community tab or the group's page).
  */
 export async function Feed({ sub, contactId, feed, base, channel, color, me, words = portalWords() }: { sub: string; contactId: string; feed: CommunityFeed; base: string; channel: string | null; color: string; /** The member's name, for the composer's avatar. */ me: string; /** What the business calls members and its team (Branding). */ words?: PortalWords }) {
   const communityId = feed.community.id;
@@ -34,6 +51,46 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
   const chName = Object.fromEntries(feed.channels.map((c) => [c.id, chLabel(c)]));
   const root = await portalBase(sub);
   const postUrl = (id: string) => `${root}/community/${communityId}/p/${id}`;
+  const sort: FeedSort = feed.sort ?? "new";
+  const page = Math.floor((feed.offset ?? 0) / FEED_PAGE_SIZE) + 1;
+  const sortBar = (
+    <nav aria-label="Sort posts" className="flex items-center justify-end gap-1 text-xs">
+      <span className="mr-1 text-black/45">Sort</span>
+      {SORTS.map((o) => {
+        const on = sort === o.id;
+        return (
+          <Link
+            key={o.id}
+            href={feedHref(base, { ch: channel, sort: o.id })}
+            aria-current={on ? "true" : undefined}
+            className={`rounded-full px-2.5 py-1 font-medium transition ${on ? "bg-black/[0.07] text-black" : "text-black/55 hover:bg-black/[0.04] hover:text-black"}`}
+          >
+            {o.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+  const pager =
+    page > 1 || feed.has_more ? (
+      <nav aria-label="Pages" className="flex items-center justify-between gap-3 pt-1 text-sm">
+        {page > 1 ? (
+          <Link href={feedHref(base, { ch: channel, sort, page: page - 1 })} className="inline-flex items-center gap-1 rounded-full bg-white px-3.5 py-2 font-medium text-black/70 shadow-sm ring-1 ring-black/5 hover:text-black">
+            <ChevronLeft className="size-4" aria-hidden="true" /> {sort === "new" ? "Newer posts" : "Previous"}
+          </Link>
+        ) : (
+          <span />
+        )}
+        <span className="text-xs text-black/45">Page {page}</span>
+        {feed.has_more ? (
+          <Link href={feedHref(base, { ch: channel, sort, page: page + 1 })} className="inline-flex items-center gap-1 rounded-full bg-white px-3.5 py-2 font-medium text-black/70 shadow-sm ring-1 ring-black/5 hover:text-black">
+            {sort === "new" ? "Older posts" : "More posts"} <ChevronRight className="size-4" aria-hidden="true" />
+          </Link>
+        ) : (
+          <span />
+        )}
+      </nav>
+    ) : null;
   const pills = (
     <nav aria-label="Channels" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 text-[13px] [scrollbar-width:none]">
       {[{ id: null as string | null, name: "All" }, ...feed.channels.map((c) => ({ id: c.id as string | null, name: chLabel(c) }))].map((c) => {
@@ -41,7 +98,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
         return (
           <Link
             key={c.id ?? "all"}
-            href={c.id ? `${base}?ch=${c.id}` : base}
+            href={feedHref(base, { ch: c.id, sort })}
             aria-current={on ? "page" : undefined}
             className={`rounded-full px-3 py-1.5 font-medium whitespace-nowrap transition ${on ? "text-white shadow-sm" : "bg-white text-black/65 ring-1 ring-black/[0.07] hover:text-black hover:ring-black/15"}`}
             style={on ? { backgroundColor: color } : undefined}
@@ -85,7 +142,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
       ) : null}
       {queue ? <ModQueue sub={sub} queue={queue} color={color} /> : null}
       {feed.channels.length > 1 ? pills : null}
-      {pending.posts.length ? (
+      {page === 1 && pending.posts.length ? (
         <section aria-label="Waiting for approval" className="space-y-2">
           {pending.posts.map((q) => (
             <article key={q.id} data-pending-post className="rounded-2xl border border-dashed border-black/15 bg-white/70 p-4">
@@ -106,7 +163,15 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
           ))}
         </section>
       ) : null}
-      {feed.posts.length === 0 ? (
+      {feed.posts.length > 1 || page > 1 ? sortBar : null}
+      {feed.posts.length === 0 && page > 1 ? (
+        <div className="rounded-2xl bg-white px-6 py-10 text-center shadow-sm ring-1 ring-black/5">
+          <p className="font-semibold">No more posts</p>
+          <Link href={feedHref(base, { ch: channel, sort })} className="mt-2 inline-block text-sm font-medium underline underline-offset-2" style={{ color }}>
+            Back to the first page
+          </Link>
+        </div>
+      ) : feed.posts.length === 0 ? (
         <div className="rounded-2xl bg-white px-6 py-12 text-center shadow-sm ring-1 ring-black/5">
           <MessageCircle className="mx-auto size-8 text-black/20" aria-hidden="true" />
           <p className="mt-3 font-semibold">No posts yet</p>
@@ -131,6 +196,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
                 <p className="text-xs text-black/45">
                   {TIME.format(new Date(p.created_at))}
                   {p.edited_at ? " · Edited" : ""}
+                  {sort === "active" && p.active_at && p.active_at !== p.created_at ? ` · Last comment ${TIME.format(new Date(p.active_at))}` : ""}
                   {feed.channels.length > 1 && chName[p.channel_id] ? <> · <span className="font-medium text-black/55">{chName[p.channel_id]}</span></> : null}
                 </p>
               </div>
@@ -160,6 +226,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
           </div>
         </article>
       ))}
+      {pager}
     </div>
   );
 }

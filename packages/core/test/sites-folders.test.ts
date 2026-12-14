@@ -31,6 +31,7 @@ import {
   recordPageView,
   renameFolder,
   setPageInMenu,
+  unpublishPages,
   updateWebsite,
   websitesBulk,
 } from "../src";
@@ -246,6 +247,27 @@ describe("delete pages", () => {
     const w = (await as((tx) => getWebsite(tx, sub, site)))!;
     expect(w.nav.items.map((i) => i.pageId)).toEqual([b]);
     expect(w.homePageId).toBeNull();
+  });
+});
+
+describe("unpublish pages", () => {
+  it("takes ticked live pages offline (drafts kept), keeps steps of a live funnel live, and skips pages already offline", async () => {
+    const a = await page("unpub-a");
+    const draft = await page("unpub-draft", false);
+    const liveStep = await page("unpub-live-step");
+    const draftStep = await page("unpub-draft-step");
+    await step(await funnel("Unpub live", "published"), 0, liveStep);
+    await step(await funnel("Unpub draft"), 0, draftStep);
+    const r = await as((tx) => unpublishPages(tx, sub, [a, draft, liveStep, draftStep, a]));
+    expect(r).toEqual({ unpublished: 2, skipped: ["unpub-live-step"] });
+    const rows = await t.admin.execute<{ id: string; live: boolean; has_draft: boolean }>(
+      sql`select id, published_at is not null and published_content is not null as live, content is not null as has_draft from pages where id in (${a}, ${draft}, ${liveStep}, ${draftStep})`,
+    );
+    const live = Object.fromEntries(rows.map((x) => [x.id, x.live]));
+    expect(live).toEqual({ [a]: false, [draft]: false, [liveStep]: true, [draftStep]: false });
+    expect(rows.every((x) => x.has_draft)).toBe(true);
+    expect(await as((tx) => unpublishPages(tx, sub, [a]))).toEqual({ unpublished: 0, skipped: [] });
+    await expect(as((tx) => unpublishPages(tx, sub, []))).rejects.toThrow("Tick the pages first.");
   });
 });
 

@@ -259,6 +259,22 @@ member chose Unfollow there. Their own posts need no button: comments there alre
   and members who commented and didn't choose Unfollow), next to the likes, with **Edited** and each comment's likes
   under the comments. MCP `get_community_post` returns the same (`followers`, comments' `likeCount`, `editedAt`).
 
+## Sorting and older posts
+
+Members sort a feed (the Community tab and each group) and page back through older posts (Skool's sort and pages).
+**Sort** above the posts has **New** (pinned first, then newest; the default), **Active** (pinned first, then the
+latest post or comment, with "Last comment <time>" on each post) and **Top** (most likes, then most comments, then
+newest; pinned posts aren't lifted). The feed shows 30 posts a page; **Older posts** / **Newer posts** (**More posts** /
+**Previous** for Active and Top) move between pages. Channel, sort and page are in the address (`?ch=…&sort=…&page=…`),
+so the channel pills keep the sort and a sort link goes back to the first page. Posts waiting for approval show on the
+first page only.
+
+- `app.community_feed_page` (migration 1156; `app_service`, after the signed session; checks `community_is_member`)
+  takes the sort, an offset (up to 10,000) and a page size (1 to 100) and returns the feed with `sort`, `offset`,
+  `has_more` and each post's `active_at` (Active only). Posts with the same sort values keep a fixed order (newest, then
+  id), so pages don't overlap. `app.community_feed` (same signature as before) now calls it with New and the first page.
+- `feedView` (packages/core) reads `?sort=` and `?page=` (unknown values are New, page 1; at most page 300).
+
 ## Roles and moderation
 
 Three roles moderate a community or group, in the team app and right inside the member portal (Courses & Community
@@ -488,7 +504,7 @@ and events".
 
 `student_space`, `student_communities` (what the member can open), `student_leaderboard`,
 `student_members`, `student_events`, `student_chats`, `student_chat`, `student_send_chat`, `student_block_member`, `student_chat_unread`, `member_chat_notice`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
-the team's comment action after the RLS insert), `community_feed` / `community_post`
+the team's comment action after the RLS insert), `community_feed` / `community_feed_page` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
 / `community_edit_own_post` / `community_edit_own_comment` / `community_toggle_comment_like` / `community_reply_comment` / `community_follow_post`
 (all gated by `community_is_member`), `ensure_general_community`, and moderation: `student_community_roles` and `student_mod_*` (see "Roles and moderation"). Staff use the tables under RLS

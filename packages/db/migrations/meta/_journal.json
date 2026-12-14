@@ -4411,6 +4411,13 @@
       "when": 1797230572584,
       "tag": "1204_checkout_invite_domain",
       "breakpoints": true
+    },
+    {
+      "idx": 632,
+      "version": "7",
+      "when": 1797231794426,
+      "tag": "1156_feed_sort",
+      "breakpoints": true
     }
   ]
 }

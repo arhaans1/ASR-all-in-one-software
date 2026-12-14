@@ -1,4 +1,4 @@
-import { communityFeed, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
+import { communityFeed, feedView, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
@@ -37,7 +37,7 @@ const GOOGLE_MESSAGES: Record<string, string> = {
   off: "Google sign-in isn't available right now. Use the email link below.",
 };
 
-export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; signedout?: string; next?: string }> }) {
+export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; signedout?: string; next?: string; sort?: string; page?: string }> }) {
   const { subAccountId } = await params;
   const base = await portalBase(subAccountId);
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
@@ -156,7 +156,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const { space, color } = portal;
   const general = space.general?.access ? space.general : null;
   const ch = typeof sp.ch === "string" ? sp.ch : null;
-  const feed = general ? await portalTx((tx) => communityFeed(tx, subAccountId, portal.contactId, general.id, ch)) : null;
+  const feed = general ? await portalTx((tx) => communityFeed(tx, subAccountId, portal.contactId, general.id, ch, feedView(sp.sort, sp.page))) : null;
   const myGroups = space.groups.filter((g) => g.access);
   const myCourses = space.courses.filter((c) => c.access);
   // Each course's next lesson (student_home, 0948) for "Continue learning".

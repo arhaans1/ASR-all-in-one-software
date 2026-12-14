@@ -151,10 +151,21 @@ test("All pages: tick pages to add them to a website or publish them; duplicate 
   // Publish the ticked pages.
   await page.locator('tr[data-page-row="Lonely page"]').getByRole("checkbox", { name: "Select Lonely page" }).check();
   await page.locator('tr[data-page-row="Welcome"]').getByRole("checkbox", { name: "Select Welcome" }).check();
-  await page.locator("[data-bulk-bar]").getByRole("button", { name: "Publish" }).click();
+  await page.locator("[data-bulk-bar]").getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("2 pages published.")).toBeVisible();
   const live = await db<{ n: number }[]>`select count(*)::int as n from pages where website_id = ${websiteId} and published_content is not null`;
   expect(live[0]!.n).toBe(2);
+
+  // Unpublish a ticked page (asks first): it goes offline and keeps its draft; publish it again.
+  await page.locator('tr[data-page-row="Lonely page"]').getByRole("checkbox", { name: "Select Lonely page" }).check();
+  page.once("dialog", (d) => void d.accept());
+  await page.locator("[data-bulk-bar]").getByRole("button", { name: "Unpublish" }).click();
+  await expect(page.getByText("1 page taken offline.")).toBeVisible();
+  const [offline] = await db<{ live: boolean; draft: boolean }[]>`select published_at is not null as live, content is not null as draft from pages where sub_account_id = ${subAccountId} and slug = 'lonely'`;
+  expect(offline).toEqual({ live: false, draft: true });
+  await page.locator('tr[data-page-row="Lonely page"]').getByRole("checkbox", { name: "Select Lonely page" }).check();
+  await page.locator("[data-bulk-bar]").getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByText("1 page published.")).toBeVisible();
 
   // Publish the website from the list's row menu; then Open live site opens its home page.
   await page.goto(`/s/${subAccountId}/websites`);
@@ -184,10 +195,18 @@ test("All pages: tick pages to add them to a website or publish them; duplicate 
   await expect(pagesTable.locator("tr[data-site-page]")).toHaveCount(2);
   await pagesTable.getByRole("checkbox", { name: "Select every page shown" }).check();
   await expect(page.locator("[data-site-bulk-bar]")).toContainText("2 pages ticked");
-  await page.locator("[data-site-bulk-bar]").getByRole("button", { name: "Publish" }).click();
+  await page.locator("[data-site-bulk-bar]").getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("2 pages published.")).toBeVisible();
   const liveCopies = await db<{ n: number }[]>`select count(*)::int as n from pages where website_id = ${copyId} and published_content is not null`;
   expect(liveCopies[0]!.n).toBe(2);
+  // A live page's row menu: Unpublish page (asks first).
+  await pagesTable.locator('tr[data-site-page="Lonely page (copy)"]').getByRole("button", { name: 'More actions for "Lonely page (copy)"' }).click();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("menuitem", { name: "Unpublish page" }).click();
+  await expect(page.getByText("1 page taken offline.")).toBeVisible();
+  const [copyOffline] = await db<{ live: boolean }[]>`select published_at is not null as live from pages where website_id = ${copyId} and slug = 'lonely-copy'`;
+  expect(copyOffline!.live).toBe(false);
+  await expect(pagesTable.locator('tr[data-site-page="Lonely page (copy)"]')).toContainText("Draft");
   await pagesTable.getByRole("checkbox", { name: "Select Lonely page (copy)" }).check();
   await page.locator("[data-site-bulk-bar]").getByRole("button", { name: "Remove from website" }).click();
   await expect(page.getByText("1 page taken out of the website. The pages are kept.")).toBeVisible();
@@ -315,7 +334,7 @@ test("Websites list: search by page address, sort, and tick websites to publish 
   await table.getByRole("checkbox", { name: "Select every website shown" }).check();
   const bar = page.locator("[data-websites-bulk-bar]");
   await expect(bar).toContainText("2 selected");
-  await bar.getByRole("button", { name: "Publish" }).click();
+  await bar.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("2 websites published: the menu and footer are on every page, and 1 page went live.")).toBeVisible();
   await expect(table.locator('tr[data-website-row="Alpha"]')).toContainText("Live");
   await expect(table.locator('tr[data-website-row="Beta"]')).toContainText("Live");
