@@ -510,6 +510,9 @@ export const TRACK_EVENT_PATH = "/api/track/event";
 /** Where a published page counts its view for funnel stats (docs/FUNNELS.md "Stats"; public, rate limited). */
 export const TRACK_VIEW_PATH = "/api/track/view";
 
+/** Where a published page counts its pop-ups opening and converting (docs/FUNNELS.md "Pop-up numbers"; public, rate limited). */
+export const TRACK_POPUP_PATH = "/api/track/popup";
+
 /**
  * Where an edge-cached page (the same HTML for every visitor) gets this visit's tracking and the visitor's first-party
  * cookies right after it loads (same origin; docs/FUNNELS.md "Speed (edge cache)").
@@ -530,7 +533,7 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
   const token = typeof options.pageToken === "string" && /^[A-Za-z0-9._-]{10,120}$/.test(options.pageToken) ? options.pageToken : "";
   const names: Record<string, string> = {};
   for (const [d, n] of Object.entries(options.names ?? {})) if (/^[A-Za-z]{1,40}$/.test(d) && typeof n === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n)) names[d] = n;
-  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, V: TRACK_VISIT_PATH, l: options.lead !== false, n: names, K: PAGE_KEYS, C: PAGE_VISIT_COOKIE };
+  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, o: TRACK_POPUP_PATH, V: TRACK_VISIT_PATH, l: options.lead !== false, n: names, K: PAGE_KEYS, C: PAGE_VISIT_COOKIE };
   const core =
     // A page from the edge cache has no visit inside: it's in the proxy's short-lived cookie. A form in a pop-up or embed
     // (forms.js) takes the page around it's tracking from #asr_trk: that's the visit that counts.
@@ -551,6 +554,8 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     "event:function(n,v){if(typeof n!=='string'||!N.test(n))return null;var e=id();v=v&&typeof v==='object'?v:{};t.track(n,v,e);if(!c.k)return e;" +
     "var b=JSON.stringify({t:c.k,name:n,data:v,event_id:e,tracking:t.get()});" +
     "send(c.u,b);return e}};" +
+    // A published page's pop-ups: 'open' when one opens, 'convert' when its form is sent or a call booked in it.
+    "t.popup=function(i,e){if(c.k&&c.o&&typeof i==='string'&&/^(main|pp-[a-z0-9]{4,20})$/.test(i)&&(e==='open'||e==='convert')&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.visitor_id||''))send(c.o,JSON.stringify({t:c.k,v:data.visitor_id,p:i,e:e}))};" +
     // In a pop-up or embed the page around the frame may get its visit later (an edge-cached page asks the server after
     // it loads, and forms.js can load the frame before that): the page sends its tracking again ('asr:trk') when it has
     // it, and `sync` asks for it right before a submission (waits at most `ms`, then goes on with what it has). It also
