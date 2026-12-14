@@ -21,7 +21,7 @@ test("a booking menu lists several calendars on one link, in the chosen order, a
   await dialog.getByLabel("Name", { exact: true }).fill("Book a visit");
   await dialog.getByLabel("Description").fill("Pick what you need.");
   // Both calendars start ticked; the review goes first.
-  await expect(dialog.getByLabel("Free consultation")).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "Free consultation" })).toBeChecked();
   await dialog.getByRole("button", { name: "Move Treatment review up" }).click();
   await dialog.getByRole("button", { name: "Create menu" }).click();
   await expect(page.getByText("Booking menu created.")).toBeVisible();
@@ -41,9 +41,9 @@ test("a booking menu lists several calendars on one link, in the chosen order, a
   await expect(visitor.getByRole("heading", { name: "Treatment review" })).toBeVisible();
 
   // Turned off: the link stops working.
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByRole("dialog", { name: "Edit booking menu" }).getByLabel("Live (the link works)").uncheck();
-  await page.getByRole("dialog", { name: "Edit booking menu" }).getByRole("button", { name: "Save" }).click();
+  await page.getByRole("dialog", { name: "Edit booking menu" }).getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Booking menu saved.")).toBeVisible();
   const res = await visitor.goto(new URL(link).pathname);
   expect(res?.status()).toBe(404);
