@@ -13,6 +13,7 @@ import {
   listBuildCheckpoints,
   mustBuildSession,
   pageChatHistory,
+  pageNodePath,
   pagePreviewToken,
   planRestore,
   restoreBuildCheckpoint,
@@ -147,6 +148,15 @@ export async function restoreBuildVersionAction(subAccountId: string, sessionId:
       if (session.status === "running" && Date.now() - session.updatedAt.getTime() < 6 * 60_000) throw new UserFacingError("Wait for the build to finish its current message first.");
       return restoreBuildCheckpoint(tx, subAccountId, sessionId, version);
     });
+  });
+}
+
+/** Where a block picked with Select sits on a builder page ("Section › Headline"), for the selection chip. */
+export async function selectedNodePathAction(subAccountId: string, pageId: string, nodeId: string): Promise<DataResult<string[] | null>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    if (!UUID.test(pageId) || !/^[A-Za-z0-9_-]{1,64}$/.test(nodeId)) return null;
+    return asUser((tx) => pageNodePath(tx, subAccountId, pageId, nodeId));
   });
 }
 
