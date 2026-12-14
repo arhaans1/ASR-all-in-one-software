@@ -1414,6 +1414,12 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   is copied), Move up, Move down (off at either end), Select the part around it, Ask AI, Delete. Arrow keys move through it; Escape or a click elsewhere closes
   it. MCP has no clipboard: an AI copies a look by reading the part's `style` and `responsive` with `get_page_tree` and
   setting them with `update_node`.
+- **Pop-ups on builder pages:** `content.popups` is W4's list (`pagePopupsSchema` in `page-popups.ts`; "Pop-ups"
+  above), typed as such on the tree (`PageTreeFields.popups`). The builder's Pop-ups panel writes it with
+  `applyPagePopups`, so the main pop-up ("#popup") stays in the older `popup` field and `pagePopups(content)` reads both
+  as one list, as on v1 pages; a v1 page opened in the builder keeps both fields unchanged. Saving checks the list as a
+  whole; reading an older page keeps each pop-up that reads, with today's defaults for settings it didn't have, and
+  leaves out only one that doesn't (`readPagePopups` in `page-schema.ts`; the editor says how many).
 - **Changed elsewhere:** each save sends the fingerprint of the tree the builder last loaded or saved (`treeStamp` in
   `page-tree/ops.ts`, `pageTreeStamp` in `pages.ts`); if the stored page changed since (another tab, a teammate, MCP or
   the AI), `saveTreeAction` saves nothing and the builder shows a banner: **Load the latest** (reloads the page as
