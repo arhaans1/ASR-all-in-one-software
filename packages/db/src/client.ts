@@ -29,15 +29,27 @@ export function poolMax(env: string | undefined = process.env.DB_POOL_MAX): numb
   return Number.isFinite(n) && n >= 1 && n <= 10 ? n : DEFAULT_POOL_MAX;
 }
 
+/**
+ * Seconds a connection may sit unused before it closes. Supabase's pooler takes at most 200 clients at once (this plan),
+ * and a burst of visitors starts many server instances: without a limit, each kept its connections open for as long as
+ * it lived. At 20 s, though, most clicks in the app came after a longer pause (reading a page) and opened a new
+ * connection first (TLS, sign-in, often a hop between pooler nodes): about 4,400 new connections in 20 hours on
+ * Dec 13. Two minutes covers a normal pause between clicks; a burst's instances still give theirs back soon after. DB_IDLE_TIMEOUT (5–600) changes it without a deploy of new code.
+ */
+export const DEFAULT_IDLE_TIMEOUT = 120;
+
+export function idleTimeout(env: string | undefined = process.env.DB_IDLE_TIMEOUT): number {
+  const n = Number.parseInt(env ?? "", 10);
+  return Number.isFinite(n) && n >= 5 && n <= 600 ? n : DEFAULT_IDLE_TIMEOUT;
+}
+
 export function createDatabase(url: string, options: { max?: number } = {}): Database {
   const client = postgres(url, {
     // Supabase's transaction pooler (port 6543) does not support prepared statements. patches/postgres@3.4.9.patch
     // remembers each query's parameter types instead, so a repeated query takes one round trip (docs/ARCHITECTURE.md).
     prepare: false,
     max: options.max ?? poolMax(),
-    // Close a connection after 20 s unused. Supabase's pooler takes at most 200 clients at once (this plan), and a burst
-    // of visitors starts many server instances: without this, each kept its connections open for as long as it lived.
-    idle_timeout: 20,
+    idle_timeout: idleTimeout(),
   });
   return drizzle(client, { schema });
 }
