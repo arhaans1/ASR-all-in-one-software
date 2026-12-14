@@ -8,6 +8,7 @@ const calls: unknown[][] = [];
 let lock: "open" | "locked" = "open";
 const AGENCY = "66666666-2222-4333-8444-555555555555";
 let video: string | null = null;
+let poster: string | null = null;
 let alertEmails: string[] = [];
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
@@ -16,7 +17,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     getOnboardingLock: async (_tx: unknown, sub: string) => (sub === SUB ? { lock, completedAt: null, lockable: true } : null),
     setOnboardingLock: async (_tx: unknown, sub: string, to: "open" | "locked") => (calls.push(["set", sub, to]), void (lock = to)),
     getAgencyAccess: async (_tx: unknown, _u: string, agency: string) => (agency === AGENCY ? { agency: { id: AGENCY } } : null),
-    getAgencyOnboardingVideo: async () => ({ started: true, url: video }),
+    getAgencyOnboardingVideo: async () => ({ started: true, url: video, posterUrl: poster }),
     // The real address check, then the stored value.
     attachIntakeQuestionFile: async (_tx: unknown, scope: { subAccountId: string }, input: { fileId: string; section: string; field: string }) => {
       calls.push(["attach", scope.subAccountId, input.fileId, input.section, input.field]);
@@ -27,7 +28,12 @@ vi.mock("@asr/core", async (importOriginal) => {
     // The real cleaning, then the stored value.
     setAgencyAlertEmails: async (_tx: unknown, agency: string, list: string[]) => ((alertEmails = real.cleanAlertEmails(list)), calls.push(["alerts", agency]), alertEmails),
     completeOnboarding: async (_tx: unknown, sub: string) => (calls.push(["complete", sub]), { complete: true, unlocked: false }),
-    setAgencyOnboardingVideo: async (_tx: unknown, agency: string, url: string | null) => (calls.push(["video", agency, url]), (video = real.onboardingVideoUrl.parse(url ?? ""))),
+    setAgencyOnboardingVideo: async (_tx: unknown, agency: string, url: string | null, posterUrl?: string | null) => {
+      calls.push(["video", agency, url]);
+      video = real.onboardingVideoUrl.parse(url ?? "");
+      if (posterUrl !== undefined) poster = real.onboardingVideoPosterUrl.parse(posterUrl ?? "");
+      return video;
+    },
   };
 });
 
@@ -45,6 +51,7 @@ beforeEach(() => {
   calls.length = 0;
   lock = "open";
   video = null;
+  poster = null;
 });
 
 describe("MCP onboarding lock", () => {
@@ -71,12 +78,17 @@ describe("MCP onboarding lock", () => {
 
   it("sets, reads and clears the agency's onboarding video", async () => {
     const t = setup();
-    expect(await t("get_onboarding_video")({ agency_id: AGENCY })).toEqual({ clientDeliverySetUp: true, videoUrl: null, settingsUrl: `https://crm.example.test/agency/${AGENCY}/client-delivery` });
+    expect(await t("get_onboarding_video")({ agency_id: AGENCY })).toEqual({ clientDeliverySetUp: true, videoUrl: null, posterUrl: null, posterShown: false, settingsUrl: `https://crm.example.test/agency/${AGENCY}/client-delivery` });
     expect(await t("set_onboarding_video")({ agency_id: AGENCY, video_url: "https://youtu.be/abcdefgh" })).toMatchObject({ videoUrl: "https://youtu.be/abcdefgh" });
     await expect(t("set_onboarding_video")({ agency_id: AGENCY, video_url: "https://example.com/page" })).rejects.toThrow(/isn't a video we can play/);
     expect(await t("set_onboarding_video")({ agency_id: AGENCY, video_url: null })).toMatchObject({ videoUrl: null });
     await expect(t("set_onboarding_video")({ agency_id: SUB, video_url: null })).rejects.toThrow(/aren't in that agency/);
     expect(calls.filter((c) => c[0] === "video")).toHaveLength(3);
+    // A poster for a video file; leaving it out keeps it, null removes it.
+    expect(await t("set_onboarding_video")({ agency_id: AGENCY, video_url: "https://files.example.com/a/welcome.mp4", poster_url: "https://files.example.com/a/poster.jpg" })).toMatchObject({ posterUrl: "https://files.example.com/a/poster.jpg", posterShown: true });
+    expect(await t("set_onboarding_video")({ agency_id: AGENCY, video_url: "https://youtu.be/abcdefgh" })).toMatchObject({ posterUrl: "https://files.example.com/a/poster.jpg", posterShown: false });
+    await expect(t("set_onboarding_video")({ agency_id: AGENCY, video_url: "https://youtu.be/abcdefgh", poster_url: "http://x.com/a.jpg" })).rejects.toThrow(/starts with https/);
+    expect(await t("set_onboarding_video")({ agency_id: AGENCY, video_url: "https://youtu.be/abcdefgh", poster_url: null })).toMatchObject({ posterUrl: null });
   });
 
   it("puts a Library file on an onboarding form's file question", async () => {

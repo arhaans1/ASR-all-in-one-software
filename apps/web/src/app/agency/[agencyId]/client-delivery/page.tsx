@@ -67,7 +67,7 @@ export default async function ClientDeliveryPage({ params }: { params: Promise<{
             description="A short explainer that plays over the app, the rest blurred behind it, the first time a client signs in to an account locked until onboarding is complete. They continue to their onboarding form from it and can replay it from the Onboarding tab. No video: they go straight to the form."
           />
           <CardBody>
-            <OnboardingVideoForm action={saveOnboardingVideoAction.bind(null, agencyId)} initial={video.url} libraryAccountId={libraryAccount} />
+            <OnboardingVideoForm action={saveOnboardingVideoAction.bind(null, agencyId)} initial={video.url} initialPoster={video.posterUrl} libraryAccountId={libraryAccount} />
           </CardBody>
         </Card>
       ) : null}

@@ -17,11 +17,14 @@ const REPLAY_EVENT = "asr:onboarding-video";
 export function OnboardingVideoOverlay({
   subAccountId,
   url,
+  posterUrl,
   initiallyOpen,
   dismiss,
 }: {
   subAccountId: string;
   url: string;
+  /** The still a video file shows before it plays (null: its first frame). */
+  posterUrl?: string | null;
   initiallyOpen: boolean;
   dismiss: (subAccountId: string) => Promise<void>;
 }) {
@@ -64,7 +67,7 @@ export function OnboardingVideoOverlay({
           {embed.kind === "iframe" ? (
             <iframe src={embed.src} title="Onboarding video" className="aspect-video w-full rounded-lg border border-line bg-black" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
           ) : (
-            <FileVideo src={embed.src} fallback={embed.fallback} title="Onboarding video" className="aspect-video w-full rounded-lg border border-line bg-black" />
+            <FileVideo src={embed.src} fallback={embed.fallback} poster={posterUrl} title="Onboarding video" className="aspect-video w-full rounded-lg border border-line bg-black" />
           )}
         </div>
         <div className="mt-4 flex justify-center">

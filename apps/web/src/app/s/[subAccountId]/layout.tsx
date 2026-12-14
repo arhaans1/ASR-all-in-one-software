@@ -341,7 +341,7 @@ export default async function SubAccountLayout({
             }))}
           />
           {children}
-          {onboardingVideo?.url ? <OnboardingVideoOverlay subAccountId={subAccountId} url={onboardingVideo.url} initiallyOpen={!onboardingVideo.seen} dismiss={dismissOnboardingVideoAction} /> : null}
+          {onboardingVideo?.url ? <OnboardingVideoOverlay subAccountId={subAccountId} url={onboardingVideo.url} posterUrl={onboardingVideo.posterUrl} initiallyOpen={!onboardingVideo.seen} dismiss={dismissOnboardingVideoAction} /> : null}
         </>
       )}
     </AppShell>

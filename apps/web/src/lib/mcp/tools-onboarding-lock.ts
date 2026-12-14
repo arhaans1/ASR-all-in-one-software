@@ -1,5 +1,5 @@
 import "server-only";
-import { ALERT_EMAILS_MAX, attachIntakeQuestionFile, cleanAlertEmails, completeOnboarding, getAgencyAccess, getAgencyAlertEmails, getAgencyOnboardingVideo, getOnboardingLock, setAgencyAlertEmails, setAgencyOnboardingVideo, setOnboardingLock, UserFacingError } from "@asr/core";
+import { ALERT_EMAILS_MAX, attachIntakeQuestionFile, cleanAlertEmails, completeOnboarding, getAgencyAccess, getAgencyAlertEmails, getAgencyOnboardingVideo, getOnboardingLock, onboardingVideoTakesPoster, setAgencyAlertEmails, setAgencyOnboardingVideo, setOnboardingLock, UserFacingError } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import type { McpCtx, ToolFn } from "./context";
@@ -51,7 +51,7 @@ export function onboardingLockTools(tool: ToolFn, ctx: McpCtx) {
     const access = await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agencyId));
     if (!access) throw new UserFacingError("You aren't in that agency.");
     const v = await ctx.as((tx) => getAgencyOnboardingVideo(tx, agencyId));
-    return { clientDeliverySetUp: v.started, videoUrl: v.url, settingsUrl: `${ctx.origin}/agency/${agencyId}/client-delivery` };
+    return { clientDeliverySetUp: v.started, videoUrl: v.url, posterUrl: v.posterUrl, posterShown: onboardingVideoTakesPoster(v.url), settingsUrl: `${ctx.origin}/agency/${agencyId}/client-delivery` };
   };
 
   tool(
@@ -66,12 +66,14 @@ export function onboardingLockTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "set_onboarding_video",
     "Set or clear an agency's onboarding video (Agency → Client delivery → Onboarding video; needs 'Client delivery setup' and client delivery started). " +
-      "video_url: a YouTube, Vimeo, Loom or Bunny link, a public Google Drive video, or the url of a video in the agency's own account's Library (pick_library_media); null or empty removes it.",
-    { agency_id: z.uuid(), video_url: z.string().max(2000).nullable() },
-    async ({ agency_id, video_url }) => {
+      "video_url: a YouTube, Vimeo, Loom or Bunny link, a public Google Drive video, or the url of a video in the agency's own account's Library (pick_library_media); null or empty removes it. " +
+      "poster_url (optional): an https image shown before a video file (Library or Google Drive) starts playing, e.g. an image from the agency's own account's Library; " +
+      "YouTube, Vimeo, Loom and Bunny show their own thumbnail. Leave it out to keep the current poster; null or empty removes it.",
+    { agency_id: z.uuid(), video_url: z.string().max(2000).nullable(), poster_url: z.string().max(2000).nullable().optional() },
+    async ({ agency_id, video_url, poster_url }) => {
       await agencyVideo(agency_id);
       try {
-        await ctx.as((tx) => setAgencyOnboardingVideo(tx, agency_id, video_url));
+        await ctx.as((tx) => setAgencyOnboardingVideo(tx, agency_id, video_url, poster_url));
       } catch (error) {
         if (error instanceof z.ZodError) throw new UserFacingError(error.issues.map((i) => i.message).join("; "));
         throw error;

@@ -139,6 +139,12 @@ The agency's **onboarding explainer** plays over the app the first time a client
   **Continue to onboarding** button under it, which remembers the dismissal for that person and account
   (`user_preferences.prefs.onboardingVideoSeen[<account id>]`, their own row) and opens the onboarding form. The
   Onboarding tab's **Watch the welcome video again** replays it.
+- **Poster image (optional).** The still a video file (Library or Google Drive) shows before it plays
+  (`agency_delivery.onboarding_video_poster_url`, migrations 1216/1217): an https image, picked from the agency's own
+  account's Library with "Add from Library" or pasted (`onboardingVideoPosterUrl`). YouTube, Vimeo, Loom and Bunny show
+  their own thumbnail, so it's used for video files only (`onboardingVideoTakesPoster`). Clients read it through
+  `app.onboarding_video_poster(sub)` (same rule as the video). MCP `set_onboarding_video` takes `poster_url` (left out:
+  kept; null or empty: removed).
 
 ### Task timing and order
 

@@ -4509,6 +4509,20 @@
       "when": 1797245153639,
       "tag": "1401_calendar_color",
       "breakpoints": true
+    },
+    {
+      "idx": 646,
+      "version": "7",
+      "when": 1797247187405,
+      "tag": "1216_onboarding_video_poster",
+      "breakpoints": true
+    },
+    {
+      "idx": 647,
+      "version": "7",
+      "when": 1797247205595,
+      "tag": "1217_onboarding_video_poster_fns",
+      "breakpoints": true
     }
   ]
 }
