@@ -2151,6 +2151,22 @@ describe("community", () => {
       expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
       expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
     }
+    // 1153: members reply through the portal's function, the team with its own insert (RLS); the database keeps a reply
+    // on the answered comment's post, one level deep.
+    const reply = await call<string>(sql`app.community_reply_comment(${ids.subA1}, ${mem!.id}, ${ownComment!.id}, 'Same here')`);
+    expect((await t.admin.select().from(communityComments).where(eq(communityComments.id, reply)))[0]!.parentId).toBe(ownComment!.id);
+    expect(await call(sql`app.community_reply_comment(${ids.subA1}, ${out!.id}, ${ownComment!.id}, 'Hi')`)).toBeNull();
+    expect(await call(sql`app.community_reply_comment(${ids.subB1}, ${mem!.id}, ${ownComment!.id}, 'Hi')`)).toBeNull();
+    const [teamReply] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(communityComments).values({ ...base, postId: teamPost!.id, parentId: reply, authorUserId: ids.clientAdmin, body: "Thanks both" }).returning(),
+    );
+    expect(teamReply!.parentId).toBe(ownComment!.id);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityComments).values({ ...base, postId, parentId: ownComment!.id, authorUserId: ids.clientAdmin, body: "x" })))).toBe("22023");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(communityComments).values({ agencyId: ids.agencyB, subAccountId: ids.subB1, postId: teamPost!.id, parentId: ownComment!.id, authorUserId: ids.ownerB, body: "x" })))).not.toBeNull();
+    for (const fn of [sql`app.community_reply_comment(${ids.subA1}::uuid, ${mem!.id}::uuid, ${ownComment!.id}::uuid, 'x'::text)`, sql`app.community_comment_thread()`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
+    }
     expect(await call(sql`app.community_delete_own(${ids.subA1}, ${out!.id}, 'post', ${postId})`)).toBe(false);
     expect(await call(sql`app.community_delete_own(${ids.subA1}, ${mem!.id}, 'post', ${postId})`)).toBe(true);
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityLikes).values({ ...base, postId: teamPost!.id, contactId: mem!.id })))).toBe("42501");

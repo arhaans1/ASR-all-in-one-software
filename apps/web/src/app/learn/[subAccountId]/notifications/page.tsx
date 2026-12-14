@@ -1,5 +1,5 @@
 import { markNotificationsRead, notificationHref, studentNotifications, type StudentNotification } from "@asr/core";
-import { AtSign, Bell, CalendarDays, ClipboardPen, GraduationCap, LockOpen, Megaphone, MessageCircle } from "lucide-react";
+import { AtSign, Bell, CalendarDays, ClipboardPen, GraduationCap, LockOpen, Megaphone, MessageCircle, Reply } from "lucide-react";
 import Link from "next/link";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
@@ -9,12 +9,14 @@ import { portalBase } from "@/lib/portal-base";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Notifications", robots: { index: false } };
 
-const ICON = { comment: MessageCircle, lesson_reply: GraduationCap, team_post: Megaphone, event: CalendarDays, mention: AtSign, assignment: ClipboardPen, unlock: LockOpen } as const;
+const ICON = { comment: MessageCircle, reply: Reply, lesson_reply: GraduationCap, team_post: Megaphone, event: CalendarDays, mention: AtSign, assignment: ClipboardPen, unlock: LockOpen } as const;
 
 function line(n: StudentNotification) {
   switch (n.kind) {
     case "comment":
       return <><b>{n.by}</b> commented on your post <b>{n.title}</b></>;
+    case "reply":
+      return <><b>{n.by}</b> replied to your comment on <b>{n.title}</b></>;
     case "lesson_reply":
       return <><b>{n.by}</b> replied to your question on <b>{n.title}</b></>;
     case "team_post":
