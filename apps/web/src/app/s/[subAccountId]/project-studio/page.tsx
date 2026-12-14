@@ -1,6 +1,6 @@
 import { budgetStatus, getCamInputs, getSubAccountRouting, isStuckJob, listFunnels, listJobs, listStudioItems } from "@asr/core";
 import { FileText, LayoutTemplate, Mails, Megaphone, PenTool } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { BudgetBanner } from "@/components/ai-spend";
 import { Badge, ButtonLink, Card, EmptyState, formatDate, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";

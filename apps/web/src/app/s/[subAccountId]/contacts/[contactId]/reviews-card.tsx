@@ -1,6 +1,6 @@
 import type { ReviewRequestRow } from "@asr/core";
 import { Star } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Card, CardBody, CardHeader, Select } from "@/components/ui";
 import { sendReviewRequestAction } from "../../reputation/actions";

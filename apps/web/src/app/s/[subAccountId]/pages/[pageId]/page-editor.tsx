@@ -4,7 +4,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { AI_SECTION_TYPES, blankSection, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
   ArrowDown, ArrowUp, Check, ClipboardCopy, Copy, ExternalLink, Eye, Globe, Layers, Loader2, Monitor, MoreHorizontal, PanelTop, Plus, Settings2, Smartphone, Code2, Sparkles, Trash2, FlaskConical, Unlink, Undo2, Redo2, History, LayoutTemplate, Megaphone, AlignLeft, LayoutGrid, Columns2, ListOrdered, PanelsTopLeft, Hash, CircleHelp, Users, ImageIcon, Video, Images, GalleryHorizontal, Music, Award, MapPin, Quote, Star, MousePointerClick, ClipboardList, CalendarDays, ShoppingCart, BadgeIndianRupee, Timer, Gauge, Receipt, Lock, SeparatorHorizontal, Share2, PanelBottom, Code } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";

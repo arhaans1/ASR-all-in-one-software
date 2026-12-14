@@ -2,7 +2,7 @@ import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvita
 import { LogInAs } from "@/components/permissions/log-in-as";
 import { MemberPermissions } from "@/components/permissions/member-permissions";
 import { KeyRound, Users, UsersRound } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { InviteRoleFields } from "@/components/permissions/invite-role-fields";
 import { ConfirmDialog } from "@/components/confirm-dialog";

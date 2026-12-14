@@ -2,7 +2,7 @@
 
 import type { SocialImportResult, SocialImportRow } from "@asr/core";
 import { AlertTriangle, CheckCircle2, Download, Loader2, Upload } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import Papa from "papaparse";
 import { useState } from "react";
 import { Button, buttonClass, Card, CardBody, Label, Select } from "@/components/ui";

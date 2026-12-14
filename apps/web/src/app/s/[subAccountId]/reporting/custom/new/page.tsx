@@ -19,7 +19,7 @@ import {
   visibleModules,
   type ReportSource,
 } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";

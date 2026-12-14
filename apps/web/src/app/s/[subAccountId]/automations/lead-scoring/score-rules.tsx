@@ -2,7 +2,7 @@
 
 import { SCORE_EVENTS, type ScoreEvent, type ScoreRef, type ScoreRule } from "@asr/core/lead-scoring-events";
 import { Gauge, Pencil, Plus, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Card, EmptyState, Input, Label, Select } from "@/components/ui";

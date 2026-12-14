@@ -69,7 +69,8 @@ test("community: a live group with a team post and an event; a member posts, lik
   await expect(page.getByText("Hi all, I'm Neha from Pune.")).toBeVisible();
   await main.getByRole("link", { name: "1 comment" }).click();
   await expect(page.getByText("Thanks for having me!")).toBeVisible();
-  await expect(page.getByText(/· 1 like$/)).toBeVisible();
+  // …and how many members follow the post (docs/COMMUNITY.md "Following posts").
+  await expect(page.getByText(/· 1 like · \d+ members? following$/)).toBeVisible();
 
   // Moderation: the member's post is removed and disappears for members.
   await page.goto(`/s/${subAccountId}/community/${communityId}?tab=feed`);

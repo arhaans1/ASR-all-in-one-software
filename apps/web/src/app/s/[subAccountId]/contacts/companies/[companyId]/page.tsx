@@ -1,6 +1,6 @@
 import { companyContactChoices, getCompany, linkableObjectRecords, linkedObjectRecords, stateName, visibleModules } from "@asr/core";
 import { ArrowLeft, Boxes, Building2, Globe, Mail, MapPin, Phone, Receipt, UserPlus } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, Card, CardHeader, formatMoney, PageHeader, SelectField } from "@/components/ui";

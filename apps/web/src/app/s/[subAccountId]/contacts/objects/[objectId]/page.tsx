@@ -1,6 +1,6 @@
 import { canManage, formatCustomValue, getCustomObject, listObjectRecords, objectFieldDefs } from "@asr/core";
 import { ArrowLeft, Boxes, Download, Search } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { CustomFieldInput } from "@/components/custom-field-input";
 import { FormDialog } from "@/components/form-dialog";

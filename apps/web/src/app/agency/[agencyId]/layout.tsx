@@ -3,7 +3,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import type { NavSection } from "@/components/shell/icons";
 import { getAgencyBillingPause, hasAgencyVisit, isPlatformOwner, oneByOne, supportCanOpen } from "@asr/core";
 import { AgencyPauseBanner } from "@/components/agency-billing-pause";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
 import { asUser, preloadShellData, requireAgency, startLoading } from "@/lib/session";

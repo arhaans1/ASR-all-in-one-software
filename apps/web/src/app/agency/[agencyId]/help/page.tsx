@@ -1,5 +1,5 @@
 import { searchKbArticles } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { HelpCenter } from "@/components/help/help-center";
 import { buttonClass } from "@/components/ui/button";
 import { asUser, requireAgency, startLoading } from "@/lib/session";

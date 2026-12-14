@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, type ComponentProps, type FocusEvent, type MouseEvent, type TouchEvent } from "react";
+// What `useRouter()` reads, without its throw when no app router is mounted (a dialog rendered to a string in a test).
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { useContext, useEffect, useRef, type ComponentProps, type FocusEvent, type MouseEvent, type TouchEvent } from "react";
 
 /**
  * How long the pointer rests on a link before its page is fetched. Long enough that sweeping the pointer down the
@@ -18,31 +19,46 @@ export const INTENT_DELAY_MS = 90;
 const FRESH_MS = 25_000;
 const fetched = new Map<string, number>();
 
+/** Only same-site paths are fetched ahead: not other sites, mail links or links that open a new tab. */
+function intentHref(href: ComponentProps<typeof Link>["href"], target: string | undefined): string | null {
+  if (typeof href !== "string" || (target && target !== "_self")) return null;
+  return href.startsWith("/") && !href.startsWith("//") ? href : null;
+}
+
 /**
  * App pages are rendered per request with no loading screen (docs/ARCHITECTURE.md "No loading screens in the app"),
  * so a plain `Link` can only fetch the shared layout ahead and the click still waits for the server. This fetches the
  * whole page (its data included) once the pointer rests on the link, a finger touches it or it gets keyboard focus, so
  * the click usually shows the page at once.
  *
- * It doesn't fetch on sight: a plain `Link` asks the server for every app link that scrolls into view (about 25 menu
- * items on each page load, each its own server request), which only gives the layout and costs a request each.
+ * It doesn't fetch on sight: a plain `Link` asks the server for every app link that scrolls into view (15 requests on
+ * one funnel page, each running the account layout and the page title's reads), which only gives the layout and costs
+ * a request and a few database transactions each. Every link in the app is this one (`import { IntentLink as Link }`;
+ * test/links-intent-only.test.ts keeps it that way).
+ *
+ * Passing `prefetch` gives a plain `Link` with that setting: `prefetch={false}` (downloads such as CSV exports) fetches
+ * nothing ahead, not even on hover.
  */
-export function IntentLink({ href, prefetch = false, onClick, onMouseEnter, onMouseLeave, onTouchStart, onFocus, ...rest }: ComponentProps<typeof Link> & { href: string }) {
-  const router = useRouter();
+export function IntentLink({ href, prefetch, target, onClick, onMouseEnter, onMouseLeave, onTouchStart, onFocus, ...rest }: ComponentProps<typeof Link>) {
+  const router = useContext(AppRouterContext);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clear = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
   };
   useEffect(() => clear, []);
+  const path = prefetch === undefined && router ? intentHref(href, target) : null;
+  if (path === null) {
+    return <Link href={href} prefetch={prefetch === undefined ? false : prefetch} target={target} onClick={onClick} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave} onTouchStart={onTouchStart} onFocus={onFocus} {...rest} />;
+  }
   const fetchNow = () => {
     clear();
-    const last = fetched.get(href);
+    const last = fetched.get(path);
     if (last !== undefined && Date.now() - last < FRESH_MS) return;
-    fetched.set(href, Date.now());
+    fetched.set(path, Date.now());
     // `kind: "full"` (PrefetchKind.FULL) fetches the page's data too, not only its layout. The enum lives in a private
     // Next module, so its string value is passed.
-    router.prefetch(href, { kind: "full" } as unknown as Parameters<typeof router.prefetch>[1]);
+    router?.prefetch(path, { kind: "full" } as unknown as Parameters<typeof router.prefetch>[1]);
   };
   const soon = () => {
     clear();
@@ -51,11 +67,12 @@ export function IntentLink({ href, prefetch = false, onClick, onMouseEnter, onMo
   return (
     <Link
       href={href}
-      prefetch={prefetch}
+      prefetch={false}
+      target={target}
       onClick={(e: MouseEvent<HTMLAnchorElement>) => {
         // Clicked before the rest ran out: the click's own request loads the page, so don't fetch it twice.
         clear();
-        fetched.set(href, Date.now());
+        fetched.set(path, Date.now());
         onClick?.(e);
       }}
       onMouseEnter={(e: MouseEvent<HTMLAnchorElement>) => {

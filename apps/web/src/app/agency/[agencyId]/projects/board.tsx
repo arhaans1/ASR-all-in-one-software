@@ -2,7 +2,7 @@
 
 import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { BOARD_PROJECT_STATUSES, PROJECT_STATUSES, type ProjectStatus } from "@asr/core/project-templates";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useEffect, useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, cn, Select } from "@/components/ui";

@@ -1,6 +1,6 @@
 import { appOrigin, creditNoteLink, formatMoney, invoiceLink, levelFor, portalWords, priceLabel, retryToken, studentDocuments, studentOrders, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
 import { KIND_LABEL } from "@asr/core/document-math";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";

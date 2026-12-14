@@ -19,7 +19,7 @@ import {
   trialEligible,
   stateName,
 } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { Check } from "lucide-react";

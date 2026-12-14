@@ -3,7 +3,7 @@
 import type { SocialPostItem } from "@asr/core";
 import { SOCIAL_STATUS_LABELS } from "@asr/core/social-client";
 import { ChevronLeft, ChevronRight, Film, Images } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { toast } from "sonner";

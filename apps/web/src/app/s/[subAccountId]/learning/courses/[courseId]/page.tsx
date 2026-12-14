@@ -1,6 +1,6 @@
 import { ASSIGNMENT_STATUS_LABELS, fileSizeLabel, canManage, courseProducts, groupCourseRuleText, formatMoney, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl } from "@asr/core";
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle, Paperclip } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { StatTile } from "@/components/charts";

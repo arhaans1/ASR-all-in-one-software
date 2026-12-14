@@ -3,7 +3,7 @@
 import type { ContactQuery } from "@asr/core";
 import { contactSortCookie, DEFAULT_CONTACT_SORT, isSortableContactColumn, nextContactSort, serializeContactSort, type ContactSort, type ContactSortKey } from "@asr/core/contact-columns";
 import { ArrowDown, ArrowUp, BellOff, Download, Kanban, Megaphone, Merge, PenLine, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";

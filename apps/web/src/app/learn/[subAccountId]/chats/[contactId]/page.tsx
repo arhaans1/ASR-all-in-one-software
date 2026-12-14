@@ -1,5 +1,5 @@
 import { studentChat, studentChatUnread } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";

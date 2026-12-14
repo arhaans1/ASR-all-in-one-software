@@ -24,7 +24,9 @@ describe("/cdn/img (stored image copies on pages' own domains)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/webp");
     expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, s-maxage=31536000, immutable");
+    expect(res.headers.get("cdn-cache-control")).toBe("public, max-age=31536000, immutable");
     expect(res.headers.get("set-cookie")).toBeNull();
+    expect(res.headers.get("vary")).toBeNull();
     expect(await res.text()).toBe("RIFFxxxxWEBP");
   });
 
@@ -42,7 +44,7 @@ describe("/cdn/img (stored image copies on pages' own domains)", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 400 })));
     const missing = await call("acc/abc.w320.webp");
     expect(missing.status).toBe(404);
-    expect(missing.headers.get("cache-control")).toBe("public, s-maxage=60");
+    expect(missing.headers.get("cache-control")).toBe("public, s-maxage=600");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })));
     const down = await call("acc/abc.w320.webp");
     expect(down.status).toBe(502);

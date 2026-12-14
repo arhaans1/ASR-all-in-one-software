@@ -13,7 +13,7 @@ import {
   type Transaction,
 } from "@asr/core";
 import { ChevronLeft, ChevronRight, Download, FileText, ReceiptText } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Badge, Button, ButtonLink, Card, EmptyState, Input, PageHeader, Select, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";

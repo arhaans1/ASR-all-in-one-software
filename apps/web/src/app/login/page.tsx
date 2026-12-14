@@ -2,7 +2,7 @@ import { agencyAppBrand, parseAppManifestQuery, resolveAppDomain, type AppDomain
 import { getDatabase, withAnon } from "@asr/db";
 import { CheckCircle2, Mail } from "lucide-react";
 import { cookies, headers } from "next/headers";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { cn, Field } from "@/components/ui";
 import { sendPasswordReset, sendSignInLinkAction, signIn, signInWithGoogle, signUp } from "./actions";

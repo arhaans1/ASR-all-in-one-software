@@ -1,6 +1,6 @@
 import { listEmailTemplates, STARTER_EMAIL_TEMPLATES } from "@asr/core";
 import { LayoutTemplate } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ButtonLink, Card, CardBody, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser } from "@/lib/session";
 import { requireEmailSender } from "./access";

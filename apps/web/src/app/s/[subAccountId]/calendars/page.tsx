@@ -15,7 +15,7 @@ import {
   withParams,
 } from "@asr/core";
 import { CalendarDays, ExternalLink } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, cn, EmptyState, Field, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";

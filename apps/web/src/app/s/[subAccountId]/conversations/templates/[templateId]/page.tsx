@@ -1,6 +1,6 @@
 import { canManage, getTemplate } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { asUser, requireModule } from "@/lib/session";
 import { TemplateEditor } from "./editor";

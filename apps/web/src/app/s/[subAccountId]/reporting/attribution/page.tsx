@@ -1,5 +1,5 @@
 import { ATTRIBUTION_GROUPS, ATTRIBUTION_MODELS, attributionGroup, attributionModel, attributionReport, formatMoney, reportDays, type AttributionGroup, type AttributionModel } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { RankedBars, StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
 import { PrintReportButton } from "@/components/print-report-button";

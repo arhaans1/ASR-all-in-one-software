@@ -1,5 +1,5 @@
 import { supportCanOpen } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { openTicketAction } from "@/app/support/actions";
 import { NewTicketForm } from "@/components/support/tickets";
 import { Card, EmptyState, PageHeader } from "@/components/ui";

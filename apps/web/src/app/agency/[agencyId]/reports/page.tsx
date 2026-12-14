@@ -1,5 +1,5 @@
 import { agencyReport, formatMoney, parseRevenueRange, rangeQuery } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { RevenueRangePicker } from "@/components/revenue-range-picker";
 import { StatTile } from "@/components/charts";
 import { PageHeader, table } from "@/components/ui";

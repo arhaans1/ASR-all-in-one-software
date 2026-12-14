@@ -1,6 +1,6 @@
 import { canManage, listWebinars } from "@asr/core";
 import { Presentation } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";

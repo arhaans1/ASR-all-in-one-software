@@ -2,7 +2,7 @@
 
 import type { ContactFilter } from "@asr/core/contact-filter";
 import { ArrowLeft, ArrowRight, Bookmark, ChevronDown, Pencil, RefreshCw, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";

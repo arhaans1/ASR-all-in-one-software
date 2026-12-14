@@ -1,5 +1,5 @@
 import { leaderboardPeriod, LEVEL_POINTS, levelFor, POINTS_FOR, studentLeaderboard } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";
 import { PortalShell } from "../_ui/shell";

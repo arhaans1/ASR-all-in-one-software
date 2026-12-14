@@ -1,5 +1,5 @@
 import { canManage, customReportParams, describeReport, getCustomReport, pinnedReportIds, runCustomReport } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { PrintReportButton } from "@/components/print-report-button";

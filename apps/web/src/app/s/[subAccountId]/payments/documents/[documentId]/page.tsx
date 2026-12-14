@@ -2,7 +2,7 @@ import { documentContactChoices, documentLink, documentSignReminders, listDocume
 import { CONVERTS_TO, dueNow, everyLabel, isOverdue, KIND_LABEL, nextDueDate, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
 import type { DocumentSeller } from "@asr/db";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { DocumentView } from "@/components/billing-doc/document-view";

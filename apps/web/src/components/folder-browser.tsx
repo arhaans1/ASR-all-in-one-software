@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight, Folder, FolderInput, FolderOpen, GripVertical, MoreVertical, Pencil, Trash2, X } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";

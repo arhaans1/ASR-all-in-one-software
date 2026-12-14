@@ -1,5 +1,5 @@
 import { getAgencySupportSettings, listAgencyAiKeys, listClientChatAccounts, listSupportThreads, supportInboxCounts, type SupportStatus } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { saveAgencySupportAction } from "@/app/support/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { TicketList } from "@/components/support/tickets";

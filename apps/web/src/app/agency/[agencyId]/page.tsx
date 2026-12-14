@@ -1,6 +1,6 @@
 import { clientCardStats, listAgencyFunnelTypes, listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listUpgradeRequests, pageSubAccounts, PAUSE_REASONS, oneByOne } from "@asr/core";
 import { ArrowUpRight, Building2, ChevronLeft, ChevronRight } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { AccountMenu } from "@/components/account-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";

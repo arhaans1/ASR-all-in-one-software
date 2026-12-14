@@ -1,5 +1,5 @@
 import { getProspectAudit } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ProspectReport } from "@/components/prospecting/prospect-report";
 import { PageHeader } from "@/components/ui";

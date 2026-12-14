@@ -1,7 +1,7 @@
 import { projectStatusLabel, summarizeProject, type getProject } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { ExternalLink } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ProjectBoard } from "@/components/projects/board";
 import { STAGE_TONE } from "@/components/projects/stage";
 import { Badge, buttonClass } from "@/components/ui";

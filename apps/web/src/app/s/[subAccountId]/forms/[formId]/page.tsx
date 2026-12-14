@@ -1,6 +1,6 @@
 import { getForm, idleFormAutomations, listCustomFields, listHostCandidates, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { IdleAutomationsNotice } from "@/components/automations/idle-automations-notice";
 import { requestOrigin } from "@/lib/actions";

@@ -1,5 +1,5 @@
 import { getSupportThread, isAgencyDesk, listAgencySupportTeam, markSupportRead } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { agencyReplyAction, agencyUpdateAction, askAsrAboutAction } from "@/app/support/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";

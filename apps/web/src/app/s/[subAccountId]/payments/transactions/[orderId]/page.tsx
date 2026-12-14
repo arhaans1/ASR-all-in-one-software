@@ -1,5 +1,5 @@
 import { formatMoney, getOrderDetail, getTaxProfile, listProducts, oneByOne, PAYMENT_PROVIDERS } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";

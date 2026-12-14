@@ -1,6 +1,6 @@
 import { canManage, listCourses } from "@asr/core";
 import { GraduationCap, Layers, PlayCircle, Users } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";

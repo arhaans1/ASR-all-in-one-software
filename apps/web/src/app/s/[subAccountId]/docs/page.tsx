@@ -1,6 +1,6 @@
 import { listDocs } from "@asr/core";
 import { FileText, Search, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DocImport } from "@/components/docs/doc-import";

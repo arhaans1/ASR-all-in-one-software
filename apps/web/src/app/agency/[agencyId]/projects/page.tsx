@@ -1,7 +1,7 @@
 import { ACTIVE_PROJECT_STATUSES, funnelTypeChoices, funnelTypeName, getProject, listAgencyFunnelTypes, listAgencyTeam, listProjects, listSubAccounts, projectStatusLabel } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { FolderKanban, KanbanSquare, PanelLeft, Table2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { StatTile } from "@/components/charts";
 import { FormDialog } from "@/components/form-dialog";
 import { ProjectFields } from "@/components/projects/fields";

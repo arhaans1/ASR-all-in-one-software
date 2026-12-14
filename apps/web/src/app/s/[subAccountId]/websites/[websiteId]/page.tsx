@@ -1,6 +1,6 @@
 import { canEditCustomCode, canManage, getDomainSiteSettings, getSiteTracking, getWebsite, listDomains, listMetaDatasets, listPages, listWebsites, oneByOne, unassignedPages, websiteStats } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { AiButton } from "@/components/ai-button";
 import { Badge, buttonClass, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";

@@ -1,6 +1,6 @@
 import { AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetSettings, DEFAULT_HANDOFF, embeddedSignupConfig, getAiConnection, getConversationAi, listChannels, listHostCandidates, listKnowledgePages, listWhatsAppQrNumbers, countryFromTimeZone, DEFAULT_COUNTRY, WEEKDAYS } from "@asr/core";
 import { ArrowLeft, Bot, Mail, MessageCircle, type LucideIcon } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Suspense, type ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";

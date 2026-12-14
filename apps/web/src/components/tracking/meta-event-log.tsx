@@ -1,5 +1,5 @@
 import type { MetaEventLogEntry } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Badge } from "@/components/ui";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 

@@ -1,6 +1,6 @@
 import { canImportContacts, listCustomFields, listPipelinesWithStages } from "@asr/core";
 import { ArrowLeft, KanbanSquare } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { DealImportWizard } from "./import-wizard";

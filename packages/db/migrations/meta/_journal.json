@@ -4390,6 +4390,20 @@
       "when": 1797226704399,
       "tag": "1154_post_follows",
       "breakpoints": true
+    },
+    {
+      "idx": 629,
+      "version": "7",
+      "when": 1797228268862,
+      "tag": "1155_revoke_truncate",
+      "breakpoints": true
+    },
+    {
+      "idx": 630,
+      "version": "7",
+      "when": 1797228328862,
+      "tag": "1400_public_cache_quiet_updates",
+      "breakpoints": true
     }
   ]
 }

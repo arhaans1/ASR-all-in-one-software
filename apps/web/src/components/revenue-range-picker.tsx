@@ -1,5 +1,5 @@
 import { RANGE_PRESETS, type RevenueRange } from "@asr/core/revenue-range";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { buttonClass } from "./ui";
 import { cn } from "./ui/cn";
 import { DateField } from "./ui/date-field";

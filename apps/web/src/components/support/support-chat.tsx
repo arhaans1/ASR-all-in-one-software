@@ -2,7 +2,7 @@
 
 import type { ChatView } from "@asr/core";
 import { MessageCircleQuestionMark, Send, X } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { supportChatHandoffAction, supportChatLoadAction, supportChatSendAction } from "@/app/support/chat-actions";
 import { Button, cn, Textarea } from "@/components/ui";

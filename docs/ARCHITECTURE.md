@@ -23,11 +23,16 @@ a Suspense fallback up for at least 300 ms before it shows the content, so a loa
 ~360 ms however fast the server was. Without one, a page shows as soon as it arrives, usually in about 100 ms.
 `components/nav-feedback.tsx` gives the instant feedback instead: the clicked item lights up at once, and a centred
 spinner shows over the old page after 150 ms (a cold start). Don't add a `loading.tsx` there, and don't wrap a whole
-page in `<Suspense>`. Menu items and page tabs are `IntentLink`s (`components/intent-link.tsx`): when the pointer rests
+page in `<Suspense>`. Every link in the app is an `IntentLink` (`components/intent-link.tsx`, imported as
+`import { IntentLink as Link } from "@/components/intent-link"`; `apps/web/test/links-intent-only.test.ts` fails on a
+plain `next/link` import): when the pointer rests
 on one for 90 ms (or a finger touches it, or it gets keyboard focus), the whole page, data included, is fetched ahead,
 so the click usually shows it at once; the router keeps it 30 s (`staleTimes.static`). They don't fetch on sight: a
 plain `Link` asks the server about every app link that scrolls into view (about 25 menu items on each page load, one
-server request each) and gets only the layout. `apps/e2e/perf/scale.perf.ts` measures public pages, app pages and tab switches while one agency
+server request each) and gets only the layout. Each of those requests still runs the account layout and the page's
+`generateMetadata` (two or three database transactions): one funnel page used to send 15 of them on load, about 30
+transactions for nothing. A link with an explicit `prefetch` is a plain `Link` with that setting (`prefetch={false}` on
+CSV downloads fetches nothing, not even on hover). `apps/e2e/perf/scale.perf.ts` measures public pages, app pages and tab switches while one agency
 grows to hundreds of client accounts (synthetic data, local).
 
 **Cold starts.** A fresh server instance spends most of its first request compiling and running the server code it
@@ -251,6 +256,12 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   privileges of its own and can only switch into `authenticated`. A query that skipped
   `withUser` would fail instead of seeing everything. Rotate its password with
   `ALTER ROLE app_server PASSWORD '...'` and update `DATABASE_URL` in Vercel.
+
+#### API roles' table rights
+Supabase's default privileges give `anon` and `authenticated` every right on each new public table; RLS decides which
+rows they read and write. TRUNCATE skips RLS, so migration 1155 takes it away from both roles on every public table and
+in `postgres`'s default privileges for new ones; `service_role` keeps it. `packages/db/test/table-grants.test.ts` fails
+if a table gives it back.
 
 #### Performance
 RLS policies call their helpers (`app.has_module`, `app.can`, `app.contact_in_scope`, ...) once per row, so those helpers

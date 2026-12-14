@@ -1,6 +1,6 @@
 import { cellText, columnLetters, findTab, getSheet, getSheetVersion, listSheetVersions } from "@asr/core";
 import { ArrowLeft, Bookmark } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";

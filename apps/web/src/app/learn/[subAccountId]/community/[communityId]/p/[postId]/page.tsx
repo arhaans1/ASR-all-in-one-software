@@ -1,6 +1,6 @@
 import { communityPost, portalWords, studentCommunityRoles, studentPolls } from "@asr/core";
 import { ArrowLeft, Bell, BellOff, Heart } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { requirePortal } from "../../../../_ui/load";

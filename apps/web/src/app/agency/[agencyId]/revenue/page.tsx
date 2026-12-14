@@ -1,5 +1,5 @@
 import { agencySaasRevenueParallel, PAUSE_REASONS, parseRevenueRange, rangeQuery } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { RankedBars, StatTile } from "@/components/charts";
 import { RevenueMonthly, RevenuePlans, RevenueProducts } from "@/components/revenue-sections";
 import { RevenueRangePicker } from "@/components/revenue-range-picker";

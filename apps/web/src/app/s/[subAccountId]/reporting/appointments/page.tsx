@@ -1,5 +1,5 @@
 import { APPOINTMENT_DATES, APPOINTMENT_GROUPS, appointmentDate, appointmentGroup, appointmentReport, cancelRate, reportDays, showRate, type AppointmentDate, type AppointmentGroup } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
 import { PrintReportButton } from "@/components/print-report-button";

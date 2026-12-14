@@ -1,6 +1,6 @@
 import { COMPLETION_BANDS, courseAnalytics, courseWatchReport, learningOverviewStats, lessonRetention } from "@asr/core";
 import { Download } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, Heatmap, RankedBars, StatTile } from "@/components/charts";
 import { Card, CardBody, CardHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";

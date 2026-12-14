@@ -1,6 +1,6 @@
-import { canManage, getPost, listComments } from "@asr/core";
+import { canManage, getPost, listComments, postFollowerCount } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, Textarea } from "@/components/ui";
@@ -17,10 +17,10 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
   if (!/^[0-9a-f-]{36}$/i.test(postId)) notFound();
   const data = await asUser(async (tx) => {
     const post = await getPost(tx, subAccountId, postId);
-    return post ? { post, comments: await listComments(tx, postId) } : null;
+    return post ? { post, comments: await listComments(tx, postId), followers: await postFollowerCount(tx, postId) } : null;
   });
   if (!data) notFound();
-  const { post, comments } = data;
+  const { post, comments, followers } = data;
   // Moderators: agency staff and client-account admins, plus staff given "Moderate the community".
   const manager = canManage(ctx.level) || ctx.permissions.includes("community.moderate");
   // Replies sit under their top-level comment (docs/COMMUNITY.md "Replies to comments").
@@ -29,7 +29,7 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
   type Comment = (typeof comments)[number];
   const comment = (c: Comment) => (
     <>
-      <p className="flex items-center gap-2 text-xs text-muted"><span className="font-medium text-ink">{c.authorName}</span>{c.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}<span>{zoneTime(c.createdAt, ctx.subAccount.timezone, SHORT_TIME)}</span>
+      <p className="flex items-center gap-2 text-xs text-muted"><span className="font-medium text-ink">{c.authorName}</span>{c.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}<span>{zoneTime(c.createdAt, ctx.subAccount.timezone, SHORT_TIME)}{c.editedAt ? " · Edited" : ""}</span>{c.likeCount ? <span>{plural(c.likeCount, "like")}</span> : null}
         {manager ? <ActionForm action={deleteCommentAction.bind(null, subAccountId, communityId, postId, c.id)} className="ml-auto"><SubmitButton variant="ghost" size="sm" className="h-6 text-xs text-danger">Delete</SubmitButton></ActionForm> : null}
       </p>
       <p className="mt-1 text-sm whitespace-pre-wrap text-ink">{c.body}</p>
@@ -40,7 +40,7 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
       <Link href={`/s/${subAccountId}/learning/community/${communityId}`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Feed</Link>
       <Card>
         <CardBody className="space-y-2">
-          <p className="text-xs text-muted">{zoneTime(post.createdAt, ctx.subAccount.timezone, SHORT_TIME)} · {plural(post.likeCount, "like")}</p>
+          <p className="text-xs text-muted">{zoneTime(post.createdAt, ctx.subAccount.timezone, SHORT_TIME)}{post.editedAt ? " · Edited" : ""} · {plural(post.likeCount, "like")} · {plural(followers, "member")} following</p>
           {post.title ? <p className="text-lg font-semibold text-ink">{post.title}</p> : null}
           <p className="text-sm whitespace-pre-wrap text-ink">{post.body}</p>
           {post.imageUrl ? (

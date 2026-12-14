@@ -1,6 +1,6 @@
 import { canManage, listTriggerLinks } from "@asr/core";
 import { ArrowLeft, Link2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";

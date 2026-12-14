@@ -2,7 +2,7 @@
 
 import type { ChecklistKey, MemberOnboarding } from "@asr/core";
 import { Check, X } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { onboardingDoneAction } from "../actions";
