@@ -197,7 +197,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `unblock_member` | `contact_id`. Unblocks; nothing is given back by itself. |
 | `list_blocked_members` | Who is blocked (name, email, when, by whom). Read-only. |
 | `get_community_post` | A post with its comments. |
-| `comment_on_community_post` | Comments as the team; the post's author gets the usual reply email if they want it. |
+| `comment_on_community_post` | Comments as the team, or with `reply_to_comment_id` replies under a comment; the post's author (or the comment's, for a reply) gets the usual reply email if they want it. |
 | `delete_community_comment` | Deletes a comment (moderators, or your own). |
 | `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. Approving a request to the main community (from the About page) also emails them a sign-in link. |
 

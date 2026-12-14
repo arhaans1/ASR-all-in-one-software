@@ -4,7 +4,7 @@ import { z } from "zod";
 import { assertSendingReady } from "./broadcasts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { parsePollOptions } from "./community-polls";
-import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { hasPgCode, isForeignKeyViolation, isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { memberPortalUrl } from "./portal-address";
 import type { TransportFactory } from "./messaging-providers";
 import { descNullsLast } from "./sql-order";
@@ -230,6 +230,8 @@ export async function listComments(tx: UserTx, postId: string) {
   return tx
     .select({
       id: communityComments.id,
+      /** A reply: the top-level comment it sits under (1153). */
+      parentId: communityComments.parentId,
       body: communityComments.body,
       createdAt: communityComments.createdAt,
       authorIsTeam: sql<boolean>`${communityComments.authorUserId} is not null`,
@@ -317,13 +319,18 @@ export async function recentCommunityActivity(tx: UserTx, subAccountId: string, 
     .slice(0, limit);
 }
 
-/** Returns the new comment's id (for the reply email to the post's author). */
-export async function addTeamComment(tx: UserTx, scope: Scope, postId: string, body: string) {
-  const [row] = await tx
-    .insert(communityComments)
-    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, postId, authorUserId: scope.userId, body: text(5000).parse(body) })
-    .returning({ id: communityComments.id });
-  return row!.id;
+/** Returns the new comment's id (for the reply email). `parentId` makes it a reply under that comment (same post). */
+export async function addTeamComment(tx: UserTx, scope: Scope, postId: string, body: string, parentId?: string | null) {
+  if (parentId && !uuid(parentId)) throw new UserFacingError("That comment isn't there any more.");
+  const values = { agencyId: scope.agencyId, subAccountId: scope.subAccountId, postId, parentId: parentId || null, authorUserId: scope.userId, body: text(5000).parse(body) };
+  try {
+    const [row] = await tx.insert(communityComments).values(values).returning({ id: communityComments.id });
+    return row!.id;
+  } catch (error) {
+    // The comment answered is gone, or on another post (the database's own check).
+    if (parentId && (hasPgCode(error, "22023") || isForeignKeyViolation(error))) throw new UserFacingError("That comment isn't there any more.");
+    throw error;
+  }
 }
 
 /**
@@ -435,7 +442,7 @@ export async function setMemberStatus(tx: UserTx, subAccountId: string, memberId
 type Author = { name: string; team: boolean; contact_id?: string };
 export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; edited_at?: string | null; liked: boolean; mine: boolean; author: Author };
 export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null; icon_url?: string | null }; channels: { id: string; name: string; team_only: boolean; emoji?: string | null }[]; posts: FeedPost[] };
-export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; /** Theirs, and editable here (1151). */ can_edit?: boolean; comments: { id: string; body: string; created_at: string; edited_at?: string | null; mine: boolean; like_count?: number; liked?: boolean; author: Author }[] };
+export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; /** Theirs, and editable here (1151). */ can_edit?: boolean; comments: { id: string; /** A reply: the top-level comment it sits under (1153). */ parent_id?: string | null; body: string; created_at: string; edited_at?: string | null; mine: boolean; like_count?: number; liked?: boolean; author: Author }[] };
 
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;
 const uuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
@@ -511,6 +518,12 @@ export async function addMemberComment(tx: UserTx, sub: string, contactId: strin
   if (!id) throw new UserFacingError("You can't comment here.");
   return id;
 }
+/** A member replies to a comment (one level: a reply to a reply goes under the same comment). Returns the reply's id. */
+export async function replyMemberComment(tx: UserTx, sub: string, contactId: string, commentId: string, body: string) {
+  const id = uuid(commentId) ? await one<string>(tx, sql`app.community_reply_comment(${sub}, ${contactId}, ${commentId}::uuid, ${text(5000).parse(body)})`) : null;
+  if (!id) throw new UserFacingError("You can't reply here.");
+  return id;
+}
 export async function toggleLike(tx: UserTx, sub: string, contactId: string, postId: string) {
   return one<boolean>(tx, sql`app.community_toggle_like(${sub}, ${contactId}, ${postId}::uuid)`);
 }
@@ -575,19 +588,21 @@ export async function saveStudentProfile(tx: UserTx, sub: string, contactId: str
 }
 
 /**
- * Emails a member that someone replied to their post (run withService, after the comment is saved).
+ * Emails a member that someone replied to their post, or under their comment (run withService, after the comment is saved).
  * The database decides whether to send: not for their own comments, replies switched off, no access
  * any more, or another reply email in the last 30 minutes.
  */
 export async function sendReplyNotice(tx: UserTx, commentId: string, origin: string, deps: { transport?: TransportFactory } = {}) {
-  const n = await one<{ sub_account_id: string; contact_id: string; email: string; community_id: string; post_id: string; post: string; comment: string; by: string; business: string }>(
+  const n = await one<{ sub_account_id: string; contact_id: string; email: string; community_id: string; post_id: string; kind?: "comment" | "reply"; post: string; parent?: string | null; comment: string; by: string; business: string }>(
     tx,
     sql`app.community_reply_notice(${commentId}::uuid)`,
   );
   if (!n) return null;
   const portal = await memberPortalUrl(tx, n.sub_account_id, origin);
-  const subject = `${n.by} replied to your post`;
-  const body = `${n.by} replied to your post "${n.post.trim()}":\n\n${n.comment.trim()}\n\nRead and reply: ${portal}/community/${n.community_id}/p/${n.post_id}\n\nTo stop these emails, open your profile: ${portal}/account\n\n${n.business}`;
+  const reply = n.kind === "reply";
+  const subject = reply ? `${n.by} replied to your comment` : `${n.by} replied to your post`;
+  const what = reply ? `your comment "${(n.parent ?? "").trim()}" on "${n.post.trim()}"` : `your post "${n.post.trim()}"`;
+  const body = `${n.by} replied to ${what}:\n\n${n.comment.trim()}\n\nRead and reply: ${portal}/community/${n.community_id}/p/${n.post_id}\n\nTo stop these emails, open your profile: ${portal}/account\n\n${n.business}`;
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${n.sub_account_id}, ${n.contact_id}, ${subject}, ${body}) as id`);
   if (!row?.id) return null;
   const q: QueuedMessage = { messageId: row.id, subAccountId: n.sub_account_id, channel: "email", to: n.email, subject, body, portal: true };
@@ -598,7 +613,7 @@ export async function sendReplyNotice(tx: UserTx, commentId: string, origin: str
 // ── In-portal notifications (docs/COMMUNITY.md "Notifications") ───────────────────────────────
 
 export type StudentNotification = {
-  kind: "comment" | "lesson_reply" | "team_post" | "event" | "mention" | "assignment" | "unlock";
+  kind: "comment" | "reply" | "lesson_reply" | "team_post" | "event" | "mention" | "assignment" | "unlock";
   id: string;
   /** assignment: the review, "approved" or "changes". */
   status?: string;
@@ -630,7 +645,7 @@ export async function markNotificationsRead(tx: UserTx, sub: string, contactId: 
 
 /** Where a notification leads in the portal; `base` is where the portal's pages live ("/learn/<account>", or "" on its domain). */
 export function notificationHref(base: string, n: StudentNotification) {
-  if ((n.kind === "comment" || n.kind === "team_post" || n.kind === "mention") && n.community_id && n.post_id) return `${base}/community/${n.community_id}/p/${n.post_id}`;
+  if ((n.kind === "comment" || n.kind === "reply" || n.kind === "team_post" || n.kind === "mention") && n.community_id && n.post_id) return `${base}/community/${n.community_id}/p/${n.post_id}`;
   if ((n.kind === "lesson_reply" || n.kind === "assignment") && n.course_id && n.lesson_id) return `${base}/c/${n.course_id}?l=${n.lesson_id}`;
   if (n.kind === "event") return `${base}/calendar`;
   if (n.kind === "unlock" && n.course_id) return `${base}/c/${n.course_id}`;

@@ -23,6 +23,18 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
   const { post, comments } = data;
   // Moderators: agency staff and client-account admins, plus staff given "Moderate the community".
   const manager = canManage(ctx.level) || ctx.permissions.includes("community.moderate");
+  // Replies sit under their top-level comment (docs/COMMUNITY.md "Replies to comments").
+  const tops = comments.filter((c) => !c.parentId);
+  const repliesOf = (id: string) => comments.filter((c) => c.parentId === id);
+  type Comment = (typeof comments)[number];
+  const comment = (c: Comment) => (
+    <>
+      <p className="flex items-center gap-2 text-xs text-muted"><span className="font-medium text-ink">{c.authorName}</span>{c.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}<span>{zoneTime(c.createdAt, ctx.subAccount.timezone, SHORT_TIME)}</span>
+        {manager ? <ActionForm action={deleteCommentAction.bind(null, subAccountId, communityId, postId, c.id)} className="ml-auto"><SubmitButton variant="ghost" size="sm" className="h-6 text-xs text-danger">Delete</SubmitButton></ActionForm> : null}
+      </p>
+      <p className="mt-1 text-sm whitespace-pre-wrap text-ink">{c.body}</p>
+    </>
+  );
   return (
     <div className="max-w-2xl">
       <Link href={`/s/${subAccountId}/learning/community/${communityId}`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Feed</Link>
@@ -45,18 +57,27 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
       </Card>
       <h2 className="mt-6 mb-3 text-sm font-semibold text-ink">{plural(comments.length, "comment")}</h2>
       <ul className="space-y-3">
-        {comments.map((c) => (
+        {tops.map((c) => (
           <li key={c.id} className="rounded-xl border border-line bg-surface px-4 py-3">
-            <p className="flex items-center gap-2 text-xs text-muted"><span className="font-medium text-ink">{c.authorName}</span>{c.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}<span>{zoneTime(c.createdAt, ctx.subAccount.timezone, SHORT_TIME)}</span>
-              {manager ? <ActionForm action={deleteCommentAction.bind(null, subAccountId, communityId, postId, c.id)} className="ml-auto"><SubmitButton variant="ghost" size="sm" className="h-6 text-xs text-danger">Delete</SubmitButton></ActionForm> : null}
-            </p>
-            <p className="mt-1 text-sm whitespace-pre-wrap text-ink">{c.body}</p>
+            {comment(c)}
+            {repliesOf(c.id).length ? (
+              <ul className="mt-3 space-y-3 border-l-2 border-line pl-4">
+                {repliesOf(c.id).map((r) => <li key={r.id}>{comment(r)}</li>)}
+              </ul>
+            ) : null}
+            <details className="mt-2">
+              <summary className="cursor-pointer text-xs text-muted hover:text-ink">Reply</summary>
+              <ActionForm action={teamCommentAction.bind(null, subAccountId, communityId, postId, c.id)} resetOnSuccess className="mt-2 space-y-2">
+                <Textarea name="body" rows={2} required placeholder={`Reply to ${c.authorName}…`} aria-label={`Reply to ${c.authorName}`} />
+                <SubmitButton size="sm">Reply</SubmitButton>
+              </ActionForm>
+            </details>
           </li>
         ))}
       </ul>
-      <ActionForm action={teamCommentAction.bind(null, subAccountId, communityId, postId)} resetOnSuccess className="mt-4 space-y-2">
-        <Textarea name="body" rows={2} required placeholder="Reply as team…" aria-label="Reply" />
-        <SubmitButton size="sm">Reply</SubmitButton>
+      <ActionForm action={teamCommentAction.bind(null, subAccountId, communityId, postId, null)} resetOnSuccess className="mt-4 space-y-2">
+        <Textarea name="body" rows={2} required placeholder="Comment as team…" aria-label="Comment" />
+        <SubmitButton size="sm">Comment</SubmitButton>
       </ActionForm>
     </div>
   );
