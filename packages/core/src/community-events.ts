@@ -165,16 +165,17 @@ function eventWhen(at: string | Date, timezone: string) {
 }
 
 /** The reminder email for one member (docs/COMMUNITY.md "Event reminders"). */
-export function eventReminderEmail(r: Omit<DueReminder, "event_id" | "contact_id" | "email">, portal: string | null = r.origin ? `${r.origin}/learn/${r.sub_account_id}` : null) {
+export function eventReminderEmail(r: Omit<DueReminder, "event_id" | "contact_id" | "email"> & { event_id?: string }, portal: string | null = r.origin ? `${r.origin}/learn/${r.sub_account_id}` : null) {
   const when = eventWhen(r.starts_at, r.timezone);
   const subject = r.kind === "1h" ? `Starting soon: ${r.title}` : `Reminder: ${r.title} is coming up`;
   const where = r.location ? (/^https?:\/\//i.test(r.location) ? `Join here: ${r.location}` : `Where: ${r.location}`) : null;
-  const calendar = portal ? `${portal}/calendar` : null;
+  // The event on the portal's calendar, with its "Add to calendar" button (docs/COMMUNITY.md "Add to calendar").
+  const calendar = portal ? (r.event_id ? `${portal}/calendar?e=${r.event_id}` : `${portal}/calendar`) : null;
   const body = [
     `Hi ${r.first_name?.trim() || "there"},`,
     r.kind === "1h" ? `${r.title} in ${r.community_name} starts within the hour: ${when}.` : `${r.title} in ${r.community_name} is on ${when}.`,
     where,
-    calendar ? `See it on the community calendar: ${calendar}` : null,
+    calendar ? `Add it to your calendar, or see it on the community calendar: ${calendar}` : null,
     r.business_name,
   ]
     .filter(Boolean)
@@ -250,7 +251,7 @@ export function eventIcs(event: CalendarEvent, organizer: string, url?: string) 
   return `${lines.map(fold).join("\r\n")}\r\n`;
 }
 
-/** "Add to Google Calendar" link. */
+/** "Add to calendar" → Google Calendar: its new-event page, filled in. */
 export function googleCalendarLink(event: CalendarEvent) {
   const start = new Date(event.starts_at);
   const end = new Date(start.getTime() + event.duration_minutes * 60_000);
@@ -258,6 +259,16 @@ export function googleCalendarLink(event: CalendarEvent) {
   if (event.description) q.set("details", event.description.slice(0, 1500));
   if (event.location) q.set("location", event.location);
   return `https://calendar.google.com/calendar/render?${q}`;
+}
+
+/** "Add to calendar" → Outlook: Outlook on the web's new-event page, filled in (docs/COMMUNITY.md "Add to calendar"). */
+export function outlookCalendarLink(event: CalendarEvent) {
+  const start = new Date(event.starts_at);
+  const end = new Date(start.getTime() + event.duration_minutes * 60_000);
+  const q = new URLSearchParams({ path: "/calendar/action/compose", rru: "addevent", subject: event.title, startdt: start.toISOString(), enddt: end.toISOString() });
+  if (event.description) q.set("body", event.description.slice(0, 1500));
+  if (event.location) q.set("location", event.location);
+  return `https://outlook.live.com/calendar/0/action/compose?${q}`;
 }
 
 /** Whether an event's location is a link members can open. */

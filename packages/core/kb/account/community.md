@@ -115,7 +115,7 @@ Live calls, Q&As and meet-ups, in the main community or a group.
 3. Optionally tick **Email members a reminder**: **A day before** and/or **An hour before**.
 4. Click **Add event**.
 
-Members see events from every live space they can open on the portal's **Calendar** tab (up to 90 days ahead), with **Join**, **Add to Google Calendar** and a calendar file download. Reminders go from the account's own email to the space's members who haven't turned off announcement emails, once each. Moving an event to a new time sends reminders again for the new time.
+Members see events from every live space they can open on the portal's **Calendar** tab (up to 90 days ahead), with **Join** and **Add to calendar**, which offers Google Calendar, Apple Calendar, Outlook, or the Outlook app or another calendar. Reminders go from the account's own email to the space's members who haven't turned off announcement emails, once each. Moving an event to a new time sends reminders again for the new time.
 
 ## Member chat
 
