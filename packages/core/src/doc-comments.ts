@@ -6,7 +6,10 @@ import { alias } from "drizzle-orm/pg-core";
 import { anchorCommentInHtml, commentIdsInHtml, removeCommentMark, sanitizeDocHtml } from "./doc-format";
 import { DocConflictError, getDoc, type DocScope } from "./docs";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { docMentionCandidates } from "./mention-candidates";
 import { mentionedTeam } from "./note-mentions";
+
+export { docMentionCandidates };
 
 /**
  * Doc comments (docs/DOCS.md "Comments"), Google Docs style: a comment on a piece of text (highlighted in the doc by a
@@ -53,12 +56,6 @@ function cleanBody(body: string): string {
   if (!clean) throw new UserFacingError("Write a comment first.");
   if (clean.length > DOC_COMMENT_MAX) throw new UserFacingError("That comment is too long (10,000 characters at most).");
   return clean;
-}
-
-/** The people who can be @mentioned on a doc: everyone who works in the account (and the agency) and can open its docs. */
-export async function docMentionCandidates(tx: UserTx, subAccountId: string): Promise<{ userId: string; name: string }[]> {
-  const rows = await tx.execute<{ user_id: string; name: string }>(sql`select user_id, name from app.doc_mention_candidates(${subAccountId}::uuid)`);
-  return rows.map((r) => ({ userId: r.user_id, name: r.name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** A doc's comment threads, oldest first, each with its replies. */

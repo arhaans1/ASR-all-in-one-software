@@ -3,7 +3,7 @@ import { profiles, sheetComments } from "@asr/db/schema";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { randomUUID } from "node:crypto";
-import { docMentionCandidates } from "./doc-comments";
+import { docMentionCandidates } from "./mention-candidates";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { mentionedTeam } from "./note-mentions";
 import { findTab, parseA1, rangeA1, type SheetCommentThreadView } from "./sheet-format";

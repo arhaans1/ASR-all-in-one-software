@@ -1,5 +1,5 @@
 import type { UserTx } from "@asr/db";
-import { listDocs } from "./docs";
+import { listDocs } from "./docs-list";
 import type { LibraryNative } from "./library-client";
 import { listSheets } from "./sheets";
 
