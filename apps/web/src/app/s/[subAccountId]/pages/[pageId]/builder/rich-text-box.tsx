@@ -29,17 +29,20 @@ const HIGHLIGHTS = ["#fef08a", "#bbf7d0", "#bfdbfe", "#fbcfe8", "#fed7aa", "#e5e
  * highlights, links and lists. What it writes is cleaned again on save (cleanRichText), so only the allowed tags reach
  * the page.
  */
-export function RichTextBox({ value, onChange, label, swatches = [] }: { value: string; onChange: (html: string) => void; label: string; swatches?: string[] }) {
+export function RichTextBox({ value, onChange, label, swatches = [], inline = false }: { value: string; onChange: (html: string) => void; label: string; swatches?: string[]; inline?: boolean }) {
   const [palette, setPalette] = useState<"color" | "highlight" | null>(null);
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ heading: false, codeBlock: false, code: false, horizontalRule: false, blockquote: false, link: { openOnClick: false, autolink: true, protocols: ["mailto", "tel"] } }),
+      // Inline (headlines): no lists or links; Enter starts a new line.
+      inline
+        ? StarterKit.configure({ heading: false, codeBlock: false, code: false, horizontalRule: false, blockquote: false, bulletList: false, orderedList: false, listItem: false, listKeymap: false, link: false })
+        : StarterKit.configure({ heading: false, codeBlock: false, code: false, horizontalRule: false, blockquote: false, link: { openOnClick: false, autolink: true, protocols: ["mailto", "tel"] } }),
       TextColor,
       Highlight.configure({ multicolor: true }),
     ],
     content: value,
     immediatelyRender: false,
-    editorProps: { attributes: { class: "prose-sm min-h-24 px-2 py-1.5 text-sm text-ink outline-none [&_a]:text-brand [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5", "aria-label": label } },
+    editorProps: { attributes: { class: (inline ? "min-h-12 " : "min-h-24 ") + "prose-sm px-2 py-1.5 text-sm text-ink outline-none [&_a]:text-brand [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5", "aria-label": label } },
     onUpdate: ({ editor: e }) => onChange(e.isEmpty ? "" : e.getHTML()),
   });
   // A change from elsewhere (undo, the canvas, AI): show it.
@@ -67,15 +70,17 @@ export function RichTextBox({ value, onChange, label, swatches = [] }: { value: 
         {btn(state?.italic, "Italic", <Italic />, () => chain().toggleItalic().run())}
         {btn(state?.underline, "Underline", <Underline />, () => chain().toggleUnderline().run())}
         {btn(state?.strike, "Strikethrough", <Strikethrough />, () => chain().toggleStrike().run())}
-        {btn(state?.link, "Link", <Link2 />, () => {
-          if (editor.isActive("link")) return void chain().unsetLink().run();
-          const href = window.prompt("Link (https://…, #section, tel:… or mailto:…)", "https://");
-          if (href && href !== "https://") chain().extendMarkRange("link").setLink({ href }).run();
-        })}
+        {inline
+          ? null
+          : btn(state?.link, "Link", <Link2 />, () => {
+              if (editor.isActive("link")) return void chain().unsetLink().run();
+              const href = window.prompt("Link (https://…, #section, tel:… or mailto:…)", "https://");
+              if (href && href !== "https://") chain().extendMarkRange("link").setLink({ href }).run();
+            })}
         {btn(state?.color || palette === "color", "Text colour", <Baseline />, () => setPalette(palette === "color" ? null : "color"))}
         {btn(state?.highlight || palette === "highlight", "Highlight", <Highlighter />, () => setPalette(palette === "highlight" ? null : "highlight"))}
-        {btn(state?.ul, "Bulleted list", <List />, () => chain().toggleBulletList().run())}
-        {btn(state?.ol, "Numbered list", <ListOrdered />, () => chain().toggleOrderedList().run())}
+        {inline ? null : btn(state?.ul, "Bulleted list", <List />, () => chain().toggleBulletList().run())}
+        {inline ? null : btn(state?.ol, "Numbered list", <ListOrdered />, () => chain().toggleOrderedList().run())}
       </div>
       {palette ? (
         <div role="group" aria-label={palette === "color" ? "Text colours" : "Highlight colours"} className="flex flex-wrap items-center gap-1 border-b border-line p-1.5">

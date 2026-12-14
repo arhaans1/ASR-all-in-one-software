@@ -7,7 +7,7 @@ import { cleanButtonEvents } from "../page-links";
 import { EASINGS, ENTRANCES, LOOPS } from "./animation";
 import { HOVER_EFFECTS } from "./hover";
 import { ELEMENT_ICONS } from "./icon-mask";
-import { cleanRichText, RICH_TEXT_MAX } from "./rich-text";
+import { cleanInlineRichText, cleanRichText, hasInlineFormatting, INLINE_RICH_TEXT_MAX, richTextToPlain, RICH_TEXT_MAX } from "./rich-text";
 import type { ElementType, LayoutType } from "./types";
 
 /** #rrggbb, #rrggbbaa, "transparent" or "brand" (the page's brand colour). */
@@ -157,10 +157,21 @@ export const headingProps = z
   .object({
     ...common,
     text: z.string().max(1000),
+    html: z
+      .string()
+      .max(INLINE_RICH_TEXT_MAX)
+      .transform(cleanInlineRichText)
+      .describe('Optional formatted headline (wins over text): <strong>, <em>, <u>, <s>, <br>, <span style="color:#hex"> and <mark style="background-color:#hex">; text is kept as its plain words'),
     level: z.number().int().min(1).max(6).describe("1 = the page's main heading (h1)"),
     href: hrefValue,
   })
-  .partial();
+  .partial()
+  // A formatted headline keeps `text` as its plain words (SEO, layers, search, AI); one without formatting is just text.
+  .transform(({ html, ...p }) => {
+    if (!html) return p;
+    if (!hasInlineFormatting(html)) return { ...p, text: richTextToPlain(html).slice(0, 1000) };
+    return { ...p, html, text: richTextToPlain(html).slice(0, 1000) };
+  });
 
 export const paragraphProps = z
   .object({

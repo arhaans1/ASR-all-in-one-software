@@ -947,6 +947,41 @@ test("page builder: a paragraph's words get a colour and a highlight that show o
   await live.close();
 });
 
+test("page builder: a headline's word gets a colour; the page keeps its plain words for search", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderHeadColour");
+  const pageId = await newPage(page, subAccountId, "Headline page", "headline-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Headline page", description: "" },
+    root: [{ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "hd", type: "heading", props: { text: "Get paid clients", level: 1 } }] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.locator(".n-hd").click();
+  const box = page.getByLabel("Headline text");
+  await expect(box).toContainText("Get paid clients");
+  await box.press("Home");
+  for (let i = 0; i < 4; i++) await box.press("ArrowRight");
+  for (let i = 0; i < 4; i++) await box.press("Shift+ArrowRight");
+  await page.getByRole("button", { name: "Text colour", exact: true }).click();
+  await page.getByRole("button", { name: "Colour #ef4444" }).click();
+  await expect(canvas.locator(".n-hd h1 span")).toHaveCSS("color", "rgb(239, 68, 68)");
+  await eventually(async () => {
+    const p = find((await storedRoot(pageId)).root!, (n) => n.id === "hd")?.props as { html?: string; text?: string };
+    return p.html === 'Get <span style="color:#ef4444">paid</span> clients' && p.text === "Get paid clients";
+  }, "the formatted headline saved with its plain words");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/headline-page`);
+  await expect(live.getByRole("heading", { level: 1, name: "Get paid clients" })).toBeVisible();
+  await expect(live.locator(".n-hd h1 span")).toHaveCSS("color", "rgb(239, 68, 68)");
+  await live.close();
+});
+
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderPhone");
   const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);

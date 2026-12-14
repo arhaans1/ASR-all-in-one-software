@@ -1257,7 +1257,10 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   `pills`, `align` of the tab names `left`, `center`, `right` or `stretch`) and `tab` (one panel, named by `label`),
   `accordion` (library key `accordion`: `variant` `boxed` or `lines`, `exclusive` keeps one item open at a time) and
   `accordion_item` (`title`, `open` when the page loads); native
-  elements `heading` (h1–h6, plain text, optional link), `paragraph`
+  elements `heading` (h1–h6, optional link; plain `text`, or `html` with inline formatting: bold, italic, underline,
+  strikethrough, word colours and highlights, line breaks. The Inspector's headline box writes `html` only when there's
+  formatting, and `text` always holds the plain words for search, layers and AI; a plain text edit, such as on the
+  canvas, drops the formatting; a formatted headline is edited in the Inspector), `paragraph`
   (rich text: an allowlist of tags, cleaned when saved and again when drawn; in the builder bold, italic, underline,
   strikethrough, word colours (`<span style="color:#hex">`), highlights (`<mark style="background-color:#hex">`, the
   brand colours first), links and lists; colours an editor reads back as `rgb()` are kept as hex), `button` (link, `#popup`,
