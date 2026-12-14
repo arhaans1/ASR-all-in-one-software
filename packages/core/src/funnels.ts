@@ -750,6 +750,31 @@ export async function unpublishFunnel(tx: UserTx, subAccountId: string, funnelId
   }
 }
 
+/**
+ * Renames a funnel (admins). The name must be unique in the client account (ignoring case). A linked webinar without
+ * its own event title is named after the funnel, so it follows. Pages, forms and automations keep their names.
+ */
+export async function renameFunnel(tx: UserTx, subAccountId: string, funnelId: string, name: string): Promise<{ name: string }> {
+  const next = z.string().trim().min(1, "Name the funnel.").max(80, "Use at most 80 characters.").parse(name);
+  const [f] = await tx.select({ name: funnels.name, settings: funnels.settings, assets: funnels.assets }).from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  if (!f) throw new UserFacingError("No funnel with that id.");
+  if (f.name === next) return { name: next };
+  const clash = await tx
+    .select({ id: funnels.id })
+    .from(funnels)
+    .where(and(eq(funnels.subAccountId, subAccountId), sql`lower(${funnels.name}) = lower(${next})`, sql`${funnels.id} <> ${funnelId}`));
+  if (clash.length) throw new UserFacingError(`Another funnel is already called "${next}".`);
+  try {
+    const rows = await tx.update(funnels).set({ name: next }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
+    if (!rows.length) throw new UserFacingError(ADMIN_ONLY);
+    const settings = f.settings as Partial<FunnelSettings> | null;
+    if (f.assets?.webinarId && !settings?.eventTitle) await tx.update(webinars).set({ title: next.slice(0, 200) }).where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, f.assets.webinarId)));
+  } catch (error) {
+    rethrow(error);
+  }
+  return { name: next };
+}
+
 /** What deleting funnels did to their step pages: how many went, and the titles of those kept (a step of another funnel too). */
 export type FunnelPagesDeleted = { pagesDeleted: number; keptPages: string[] };
 

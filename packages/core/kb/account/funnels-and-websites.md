@@ -222,7 +222,9 @@ Placeholder text never leaves the app: a message or broadcast that still has it 
 
 On the **Funnels** list, a live funnel with a problem shows **Live, needs attention** (amber) instead of **Live**, with the first problem underneath and all of them when you point at it: a page that isn't published, placeholder text on a live page (for example after **Publish anyway**), a checkout whose product is archived, or (for admins) a checkout whose payment gateway isn't connected, so it can't take payments. Fix it and the badge goes back to **Live**.
 
-### Duplicate or delete a funnel
+### Rename, duplicate or delete a funnel
+
+**Rename** is in the funnel's menu (⋯) on the Funnels list and at the top of the funnel's page. Each funnel in a client account needs its own name. Its pages, forms and automations keep their names; a webinar funnel's webinar takes the new name unless you set an event title.
 
 **Duplicate** makes a draft copy "<name> (copy)" with its own pages, forms (paused), automations (drafts), pipeline and webinar, all re-linked to each other. Contacts, submissions and stats stay with the original.
 

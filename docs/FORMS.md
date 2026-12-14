@@ -121,10 +121,14 @@ template, are put in the group of that name); a later release stops writing it.
 - Headless forms (`data-asr-form`) accept a signature only as that same encoded value.
 
 ## File upload
-- "File upload" is a question kind: the visitor attaches one file, a PDF, Word (DOCX), Excel (XLSX) or PowerPoint
-  (PPTX) file or a photo (JPG, PNG, WebP, GIF or HEIC). Nothing else is offered or accepted (no executables, HTML,
-  SVG, text or macro files). Each question's largest file is 10 MB unless it sets its own ("Largest file (MB)" in the
-  builder, `maxMb` on the field, at most 25 MB: the bucket's limit). Required file questions need a file.
+- "File upload" is a question kind: the visitor attaches a PDF, Word (DOCX), Excel (XLSX) or PowerPoint (PPTX) file
+  or a photo (JPG, PNG, WebP, GIF or HEIC). Nothing else is offered or accepted (no executables, HTML, SVG, text or
+  macro files). Each question's largest file is 10 MB unless it sets its own ("Largest file (MB)" in the builder,
+  `maxMb` on the field, at most 25 MB: the bucket's limit). Required file questions need a file.
+- A question takes one file unless it allows more ("Allow up to (files)", `maxFiles`, at most 5), and every kind above
+  unless it ticks only some ("File types", `fileTypes`: `pdf`, `word`, `excel`, `powerpoint`, `image`; none or all
+  ticked means all). The picker offers only those types, the upload route refuses others, and the byte check on submit
+  refuses a file whose content is another type (a Word file renamed .pdf on a PDF-only question).
 - When the file is picked, the browser asks `POST /api/forms/<form>/upload` (`fieldId`, `name`, `size`) for a one-time
   upload address and sends the file straight to Storage (requests to the app stop at 4.5 MB on Vercel). The address
   is only given for a published (active) form whose question takes a file, in the form's own folder of the private
@@ -135,7 +139,9 @@ template, are put in the group of that name); a later release stops writing it.
   each file back and checks its bytes: documents must be what their name says and have no macros; photos are stored
   again as WebP (at most 2400 px, metadata such as GPS removed) and the original removed; anything else is removed and
   the question shows what's wrong. The answer then holds the file's name as its `value` and the stored file as
-  `file` (`{ path, name, size, type }`) in `form_submissions.answers` (`packages/core/src/form-files.ts`).
+  `file` (`{ path, name, size, type }`) in `form_submissions.answers` (`packages/core/src/form-files.ts`). On a
+  question that takes several, the value is a list of tokens (at most `maxFiles`), and the answer holds the names
+  joined with ", " as its `value` and the stored files as `files` (a list of the same); `formAnswerFiles` reads either.
 - The server key is used for this only (CLAUDE.md): visitors have no Supabase session. The team downloads a file from
   **Submissions** (the file's name is a link) with its own session: a one-minute signed link, after their own read of
   the response (RLS, the funnels module) listed it; storage RLS gives the `form-files` bucket to the same people.

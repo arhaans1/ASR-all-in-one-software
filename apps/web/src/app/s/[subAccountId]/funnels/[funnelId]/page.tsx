@@ -15,6 +15,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
 import { saveFunnelTrackingAction } from "../../pages/tracking/actions";
+import { RenameFunnelButton } from "../rename-funnel";
 import { copyFunnelToAccountAction, deleteFunnelAction, duplicateFunnelAction, setFunnelLookAction } from "../actions";
 import { CopyToAccountButton } from "./copy-to-account";
 import { DuplicateButton } from "@/components/duplicate-button";
@@ -129,6 +130,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                 <Eye /> Preview watch page
               </a>
             ) : null}
+            {admin ? <RenameFunnelButton subAccountId={subAccountId} funnel={{ id: f.id, name: f.name }} /> : null}
             {admin ? <DuplicateButton action={duplicateFunnelAction.bind(null, subAccountId, f.id)} /> : null}
             {admin && copyTargets.length ? <CopyToAccountButton accounts={copyTargets} action={copyFunnelToAccountAction.bind(null, subAccountId, f.id)} /> : null}
             {admin ? <PublishButton subAccountId={subAccountId} funnelId={f.id} published={f.status === "published"} /> : null}

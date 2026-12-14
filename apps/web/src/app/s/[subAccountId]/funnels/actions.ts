@@ -14,6 +14,7 @@ import {
   moveFunnelStep,
   publishFunnelStepPage,
   removeFunnelStep,
+  renameFunnel,
   renameFunnelStep,
   setFunnelStepPath,
   setFunnelStepUrl,
@@ -362,6 +363,17 @@ export async function deleteFunnelsAction(subAccountId: string, funnelIds: strin
     const r = await asUser((tx) => deleteFunnels(tx, subAccountId, funnelIds, { keepPages }));
     purgeAccountPages(subAccountId);
     revalidatePath(base(subAccountId));
+    return r;
+  });
+}
+
+/** Rename a funnel (the Funnels list's row menu and the funnel page's header). */
+export async function renameFunnelAction(subAccountId: string, funnelId: string, name: string): Promise<DataResult<{ name: string }>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    const r = await asUser((tx) => renameFunnel(tx, subAccountId, funnelId, name));
+    revalidatePath(base(subAccountId));
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
     return r;
   });
 }

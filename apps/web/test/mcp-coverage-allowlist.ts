@@ -119,6 +119,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     moveCustomField: "move_custom_fields / reorder_custom_fields",
     moveTeamTask: "update_team_task",
     onboardClient: "create_client_account",
+    pageNodePath: "get_page_tree (the tree with every node's parents)",
     saveCamInputs: "save_cam_inputs",
     saveEmailSettings: "update_email_settings",
     saveForm: "update_form",

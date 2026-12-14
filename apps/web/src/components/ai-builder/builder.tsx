@@ -37,6 +37,7 @@ import {
   compareBuildVersionAction,
   removeBuildRecordsAction,
   restoreBuildVersionAction,
+  selectedNodePathAction,
   setBuildProviderAction,
   shareBuildPreviewAction,
 } from "@/app/s/[subAccountId]/build/actions";
@@ -219,9 +220,17 @@ export function Builder({ subAccountId, initial, keys, agencyAi, firstPrompt }: 
       e.stopPropagation();
       const hit = treeNodeAt(e.target instanceof doc!.defaultView!.Element ? e.target : null);
       if (!hit) return void toast.error("This page is made of sections: Select works on builder pages and custom HTML pages.");
-      setSelection({ pageId, pageTitle, label: elementLabel(hit.el), html: hit.el.outerHTML.slice(0, 6000), nodeId: hit.id });
+      const picked = { pageId, pageTitle, label: elementLabel(hit.el), html: hit.el.outerHTML.slice(0, 6000), nodeId: hit.id };
+      setSelection(picked);
       setSelecting(false);
       setMobilePane("chat");
+      // The chip then names where the block sits, as the Layers panel does: "Opt-in › Section › Headline".
+      void selectedNodePathAction(subAccountId, pageId, hit.id).then((res) => {
+        if (!res.ok || !res.data?.length) return;
+        const text = /"(.*)"$/.exec(picked.label)?.[1];
+        const label = [pageTitle, ...res.data].join(" › ") + (text ? ` "${text.length > 30 ? `${text.slice(0, 29)}…` : text}"` : "");
+        setSelection((s) => (s && s.pageId === pageId && s.nodeId === hit.id ? { ...s, label } : s));
+      });
     };
     const stop = (e: Event) => e.preventDefault();
     const detach = () => {
@@ -253,7 +262,7 @@ export function Builder({ subAccountId, initial, keys, agencyAi, firstPrompt }: 
       frame.removeEventListener("load", attach);
       detach();
     };
-  }, [selecting, view, reload]);
+  }, [selecting, view, reload, subAccountId]);
 
   /** Shows a page in the preview, reloading it (keeping where the person had scrolled). */
   const showPage = useCallback((pageId: string, views: BuildView[]) => {

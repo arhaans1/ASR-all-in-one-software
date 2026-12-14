@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowRightLeft, Copy, ExternalLink, Folder, FolderInput, FolderPlus, LayoutGrid, List, MoreHorizontal, Pencil, Search, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, Copy, ExternalLink, Folder, FolderInput, FolderPlus, LayoutGrid, List, MoreHorizontal, Pencil, PenLine, Search, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
@@ -10,6 +10,7 @@ import { Badge, Button, buttonClass, formatMoney, Input, Label, Select } from "@
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { aiBuildHref } from "@/lib/ai-builder-links";
+import { RenameFunnelDialog } from "./rename-funnel";
 import { AiButton } from "@/components/ai-button";
 import { copyFunnelRowAction, createFolderAction, deleteFolderAction, deleteFunnelRowAction, deleteFunnelsAction, duplicateFunnelRowAction, moveToFolderAction, renameFolderAction } from "./actions";
 
@@ -130,6 +131,7 @@ export function FunnelsBrowser({
   const [folderDialog, setFolderDialog] = useState<{ mode: "new" } | { mode: "rename"; folder: FolderRow } | null>(null);
   const [copyFor, setCopyFor] = useState<BrowserFunnel | null>(null);
   const [deleteFor, setDeleteFor] = useState<BrowserFunnel | null>(null);
+  const [renameFor, setRenameFor] = useState<BrowserFunnel | null>(null);
   const [bulkDelete, setBulkDelete] = useState(false);
   const [keepPages, setKeepPages] = useState(false);
   const { busy, run } = useRun();
@@ -476,7 +478,7 @@ export function FunnelsBrowser({
                     </td>
                     <td className="px-2 py-2 whitespace-nowrap text-muted">{ago(f.updatedAt)}</td>
                     <td className="px-3 py-2 text-right">
-                      <RowMenu f={f} base={base} subAccountId={subAccountId} admin={admin} folders={folders} copy={copyTargets.length > 0} onMove={(id) => move([f.id], id)} onCopy={() => setCopyFor(f)} onDelete={() => setDeleteFor(f)} run={run} busy={busy} />
+                      <RowMenu f={f} base={base} subAccountId={subAccountId} admin={admin} folders={folders} copy={copyTargets.length > 0} onMove={(id) => move([f.id], id)} onCopy={() => setCopyFor(f)} onRename={() => setRenameFor(f)} onDelete={() => setDeleteFor(f)} run={run} busy={busy} />
                     </td>
                   </tr>
                 ))}
@@ -515,7 +517,7 @@ export function FunnelsBrowser({
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <StatusBadge f={f} />
-                    <RowMenu f={f} base={base} subAccountId={subAccountId} admin={admin} folders={folders} copy={copyTargets.length > 0} onMove={(id) => move([f.id], id)} onCopy={() => setCopyFor(f)} onDelete={() => setDeleteFor(f)} run={run} busy={busy} />
+                    <RowMenu f={f} base={base} subAccountId={subAccountId} admin={admin} folders={folders} copy={copyTargets.length > 0} onMove={(id) => move([f.id], id)} onCopy={() => setCopyFor(f)} onRename={() => setRenameFor(f)} onDelete={() => setDeleteFor(f)} run={run} busy={busy} />
                   </div>
                 </div>
                 </li>
@@ -570,6 +572,8 @@ export function FunnelsBrowser({
           </div>
         </form>
       </Dialog>
+
+      <RenameFunnelDialog subAccountId={subAccountId} funnel={renameFor} onClose={() => setRenameFor(null)} />
 
       <Dialog
         open={!!deleteFor}
@@ -674,6 +678,7 @@ function RowMenu({
   copy,
   onMove,
   onCopy,
+  onRename,
   onDelete,
   run,
   busy,
@@ -686,6 +691,7 @@ function RowMenu({
   copy: boolean;
   onMove: (folderId: string | null) => void;
   onCopy: () => void;
+  onRename: () => void;
   onDelete: () => void;
   run: ReturnType<typeof useRun>["run"];
   busy: boolean;
@@ -713,6 +719,9 @@ function RowMenu({
       ) : null}
       {admin ? (
         <>
+          <DropdownItem onSelect={onRename}>
+            <PenLine /> Rename
+          </DropdownItem>
           <DropdownItem onSelect={() => run(() => duplicateFunnelRowAction(subAccountId, f.id), (c: { name: string }) => `Duplicated as "${c.name}" (a draft).`, (c: { id: string }) => router.push(`${base}/${c.id}`))}>
             <Copy /> Duplicate
           </DropdownItem>

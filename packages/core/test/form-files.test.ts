@@ -1,4 +1,5 @@
-import { withAnon, withUser, type UserTx } from "@asr/db";
+import { withAnon, withService, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -86,6 +87,7 @@ beforeAll(async () => {
     { ...newField("email", "email"), required: true },
     { ...newField("file", "cv"), label: "Your CV", required: true },
     { ...newField("file", "photo"), label: "A photo", maxMb: 20 },
+    { ...newField("file", "docs"), label: "Reports", maxFiles: 3, fileTypes: ["pdf" as const, "image" as const] },
   ];
   await as((tx) => saveForm(tx, subAccountId, formId, { name: "Application", fields, settings: form.settings }));
   await leadChecksOff(t.admin);
@@ -175,5 +177,50 @@ describe("form file uploads", () => {
     expect((err as FormValidationError).fieldErrors.email).toBeTruthy();
     expect(s.files.size).toBe(1);
     await visitor((tx) => submitForm(tx, formId, { email: "second@example.com", cv }, {}, {}, {}, s.store));
+  });
+
+  it("takes several files on a question that allows them, of its own types only", async () => {
+    const s = memoryStore();
+    const form = await visitor((tx) => getPublicForm(tx, formId));
+    // The question takes PDFs and photos, not Word files.
+    await expect(startFormUpload(form, "docs", "notes.docx", 10, s.store)).rejects.toThrow("PDF or Photos");
+    const a = await attach(s, "docs", "Blood test.pdf", pdf);
+    const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: "#3366cc" } }).png().toBuffer();
+    const b = await attach(s, "docs", "scan.png", png);
+    const cv = await attach(s, "cv", "cv.pdf", pdf);
+
+    // More than it allows is refused (before any file is checked).
+    const tooMany = await visitor((tx) => submitForm(tx, formId, { email: "m@example.com", cv, docs: [a, b, a + "x", "ffu1.y.z"] }, {}, {}, {}, s.store)).catch((e) => e);
+    expect((tooMany as FormValidationError).fieldErrors.docs).toBe("Attach up to 3 files.");
+
+    // A Word file renamed .pdf on the PDF-and-photos question is refused by its bytes, and removed.
+    const word = await attach(s, "docs", "sneaky.pdf", Buffer.from("PK\u0003\u0004 not really"));
+    const refused = await visitor((tx) => submitForm(tx, formId, { email: "m@example.com", cv, docs: [a, word] }, {}, {}, {}, s.store)).catch((e) => e);
+    expect((refused as FormValidationError).fieldErrors.docs).toBeTruthy();
+
+    await visitor((tx) => submitForm(tx, formId, { email: "m@example.com", cv, docs: [a, b] }, {}, {}, {}, s.store));
+    const rows = await as((tx) => listSubmissions(tx, subAccountId, formId));
+    const row = rows.find((r) => r.answers.some((x) => x.label === "Reports" && x.files))!;
+    const docs = row.answers.find((x) => x.label === "Reports")!;
+    expect(docs.value).toBe("Blood test.pdf, scan.webp");
+    expect(docs.file).toBeUndefined();
+    expect(docs.files).toHaveLength(2);
+    expect(docs.files![1]).toMatchObject({ name: "scan.webp", type: "image/webp" });
+    // Each listed file opens for the team.
+    for (const f of docs.files!) expect(await as((tx) => formSubmissionFile(tx, subAccountId, formId, row.id, f.path))).toMatchObject({ name: f.name });
+
+    // The jobs tick's sweep keeps form files a response lists (as file or files) and removes the rest after a day (the
+    // test database has no Storage, so a stand-in storage.objects table is enough for the function).
+    const cvPath = row.answers.find((x) => x.label === "Your CV")!.file!.path;
+    const stray = `${subAccountId}/${formId}/${crypto.randomUUID()}.pdf`;
+    const fresh = `${subAccountId}/${formId}/${crypto.randomUUID()}.pdf`;
+    await t.admin.execute(sql`create schema if not exists storage`);
+    await t.admin.execute(sql`create table if not exists storage.objects (bucket_id text, name text, created_at timestamptz default now())`);
+    await t.admin.execute(sql`insert into storage.objects (bucket_id, name, created_at) values
+      ('form-files', ${cvPath}, now() - interval '2 days'), ('form-files', ${docs.files![0]!.path}, now() - interval '2 days'),
+      ('form-files', ${docs.files![1]!.path}, now() - interval '2 days'), ('form-files', ${stray}, now() - interval '2 days'),
+      ('form-files', ${fresh}, now() - interval '1 hour'), ('form-files', ${`${subAccountId}/not-a-form/x.pdf`}, now() - interval '2 days')`);
+    const swept = await withService(t.admin, (tx) => tx.execute<{ bucket_id: string; name: string }>(sql`select * from app.orphan_storage_files(100)`));
+    expect(swept.filter((r) => r.bucket_id === "form-files").map((r) => r.name).sort()).toEqual([stray, `${subAccountId}/not-a-form/x.pdf`].sort());
   });
 });

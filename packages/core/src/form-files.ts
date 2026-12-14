@@ -1,6 +1,19 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { UserFacingError } from "./errors";
-import { FORM_FILE_MAX_BYTES, FORM_FILE_TYPES_HELP, FORM_UPLOAD_PREFIX, formFileMaxBytes, formFileMaxMb, isFormUploadToken, type FormFileAnswer } from "./form-file";
+import {
+  FORM_FILE_MAX_BYTES,
+  FORM_FILE_TYPES_HELP,
+  FORM_UPLOAD_PREFIX,
+  formFileMaxBytes,
+  formFileMaxMb,
+  formFileTypeOfMime,
+  formFileTypeOfName,
+  formFileTypes,
+  formFileTypesText,
+  isFormUploadToken,
+  type FormFileAnswer,
+  type FormFileType,
+} from "./form-file";
 import { loadSharp } from "./lazy-modules";
 import { checkLibraryDocument, sniffLibraryDocument } from "./library";
 import { LIBRARY_DOC_MIMES, type LibraryDocMime } from "./library-client";
@@ -234,6 +247,8 @@ export async function startFormUpload(
   const name = cleanName(fileName);
   const kind = formUploadKind(name);
   if (!kind) throw new UserFacingError(`"${name}" can't be attached. ${FORM_FILE_TYPES_HELP}`);
+  const type = formFileTypeOfName(name);
+  if (!type || !formFileTypes(field).includes(type)) throw new UserFacingError(`"${name}" can't be attached here. This question takes ${formFileTypesText(field)}.`);
   if (!Number.isFinite(size) || size <= 0) throw new UserFacingError(`"${name}" is empty.`);
   const mb = formFileMaxMb(field);
   if (size > Math.min(formFileMaxBytes(field), FORM_FILE_MAX_BYTES)) throw new UserFacingError(`"${name}" is over ${mb} MB. Files can be up to ${mb} MB.`);
@@ -242,20 +257,25 @@ export async function startFormUpload(
   return { url, contentType: kind.contentType, token: formUploadToken(path, fieldId, name, now) };
 }
 
+/** One uploaded file named by a submitted token, with its question's limits. */
+export type FormUpload = { fieldId: string; path: string; name: string; maxBytes: number; types: FormFileType[] };
+
 /**
  * On submit, after the other answers passed: reads back each file the visitor uploaded and checks its bytes (see the
  * top of this file). All files are checked before anything is stored again, so a refused file never loses another
- * one's upload. Throws a field error map ({ [fieldId]: message }) when a file is missing or refused.
+ * one's upload. Returns the stored file for each upload's path, or field errors ({ [fieldId]: message }) when a file
+ * is missing or refused (refused files are removed).
  */
 export async function finishFormUploads(
-  uploads: Record<string, { path: string; name: string; maxBytes: number }>,
+  uploads: FormUpload[],
   subAccountId: string,
   formId: string,
   store: FormFileStore,
-): Promise<{ files: Record<string, FormFileAnswer>; errors: Record<string, string> }> {
+): Promise<{ files: Map<string, FormFileAnswer>; errors: Record<string, string> }> {
   const errors: Record<string, string> = {};
-  const ready: { fieldId: string; path: string; size: number; prepared: Awaited<ReturnType<typeof prepareFormFile>> }[] = [];
-  for (const [fieldId, u] of Object.entries(uploads)) {
+  const ready: { path: string; size: number; prepared: Awaited<ReturnType<typeof prepareFormFile>> }[] = [];
+  for (const u of uploads) {
+    const fieldId = u.fieldId;
     if (!ownFormUploadPath(u.path, subAccountId, formId)) {
       errors[fieldId] = "That upload didn't work. Please attach the file again.";
       continue;
@@ -271,25 +291,27 @@ export async function finishFormUploads(
       const prepared = await prepareFormFile(data, u.name, max);
       const ext = u.path.slice(u.path.lastIndexOf(".") + 1);
       if (prepared.type !== "image/webp" && prepared.ext !== ext) throw new UserFacingError(`"${prepared.name}" isn't the kind of file its name says. Please attach it again.`);
-      ready.push({ fieldId, path: u.path, size: data.length, prepared });
+      const type = formFileTypeOfMime(prepared.type);
+      if (!type || !u.types.includes(type)) throw new UserFacingError(`"${prepared.name}" can't be attached here. Please attach another file.`);
+      ready.push({ path: u.path, size: data.length, prepared });
     } catch (error) {
       if (!(error instanceof UserFacingError)) throw error;
       errors[fieldId] = error.message;
       await removeFormFiles([u.path], store);
     }
   }
-  if (Object.keys(errors).length) return { files: {}, errors };
-  const files: Record<string, FormFileAnswer> = {};
+  if (Object.keys(errors).length) return { files: new Map(), errors };
+  const files = new Map<string, FormFileAnswer>();
   for (const r of ready) {
     if (r.prepared.type !== "image/webp") {
-      files[r.fieldId] = { path: r.path, name: r.prepared.name, size: r.size, type: r.prepared.type };
+      files.set(r.path, { path: r.path, name: r.prepared.name, size: r.size, type: r.prepared.type });
       continue;
     }
     // A photo: stored again as the re-encoded WebP, and the upload removed.
     const webp = `${subAccountId}/${formId}/${randomUUID()}.webp`;
     await store.put(webp, r.prepared.data, "image/webp");
     await removeFormFiles([r.path], store);
-    files[r.fieldId] = { path: webp, name: r.prepared.name, size: r.prepared.data.length, type: "image/webp" };
+    files.set(r.path, { path: webp, name: r.prepared.name, size: r.prepared.data.length, type: "image/webp" });
   }
   return { files, errors };
 }

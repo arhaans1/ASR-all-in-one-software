@@ -34,7 +34,9 @@ grows to hundreds of client accounts (synthetic data, local).
 loads, not in the database. Two things keep that small: `@asr/core` is `"sideEffects": false`, so a page loads only
 the core modules it uses, not all ~265 behind the `@asr/core` barrel (keep core modules free of top-level side effects:
 no registering into shared state on import); and `@sentry/nextjs` is in `serverExternalPackages`, so Node loads it once
-instead of a bundled copy in each server layer. `apps/e2e/perf/cold-start.ts` times the first and second request on a
+instead of a bundled copy in each server layer. Sentry's build-time instrumentation (`buildTimeInstrumentation`) is
+off for the same reason: it bundled another copy of Sentry into the proxy, which runs before every page (~250 ms of a
+cold start); the cost is no automatic database or AI call spans in sampled traces. `apps/e2e/perf/cold-start.ts` times the first and second request on a
 fresh `next start` (Vercel skips Next's preloading of every route, so measure with it off, as that file says).
 
 **Verifying the session without waiting.** The proxy and the pages check the access token with `getClaimsFast`

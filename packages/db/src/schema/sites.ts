@@ -445,6 +445,9 @@ export const formVisits = pgTable(
   ],
 );
 
+/** A file on a form response's "File upload" answer (docs/FORMS.md "File upload"). */
+type FormSubmissionFile = { path: string; name: string; size: number; type: string };
+
 /** One submitted form: the answers as shown to the visitor, and the contact it created/updated. */
 export const formSubmissions = pgTable(
   "form_submissions",
@@ -453,7 +456,7 @@ export const formSubmissions = pgTable(
     ...tenantColumns,
     formId: uuid("form_id").notNull(),
     contactId: uuid("contact_id"),
-    answers: jsonb("answers").$type<{ label: string; value: string; file?: { path: string; name: string; size: number; type: string } }[]>().notNull().default([]),
+    answers: jsonb("answers").$type<{ label: string; value: string; file?: FormSubmissionFile; files?: FormSubmissionFile[] }[]>().notNull().default([]),
     /** An answer matched one of the form's disqualify rules. */
     disqualified: boolean("disqualified").notNull().default(false),
     /** Page, referrer and UTM parameters. */
