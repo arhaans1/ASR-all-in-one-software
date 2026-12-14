@@ -185,6 +185,26 @@ A community or group can check members' posts before anyone sees them (GHL / Sko
   that checks posts. The team reads pending posts under RLS (the Community module) and declines them as a delete
   under RLS (admins and moderators); nobody signed in can add or change them.
 
+## Editing your posts and comments
+
+Members fix their own posts and comments in the portal (GHL / Skool "edit post").
+
+- On a post's page, the author's own post has **Edit my post**: the title and text turn into a form (**Save** /
+  **Cancel**). The image stays as it is; to change it, delete the post and post again. The same limits as posting
+  apply: title up to 200 characters, text up to 10,000, and the text may be empty only when the post has an image.
+- Their own comments have **Edit** next to **Delete** (up to 5,000 characters, not empty).
+- Once the title or text really changes, the post or comment shows **· Edited** next to its time, in the feed and on
+  the post's page (`edited_at` on `community_posts` and `community_comments`, migration 1151). Saving the same text
+  doesn't mark it. Likes, comments and pins don't count as edits, and the post keeps its place in the feed.
+- Editing is off in a space that checks members' posts first ("Post approval"): an edit would skip that check, so the
+  button isn't shown and the server refuses ("Delete it and post again instead"). It's also off once the member can't
+  see the space any more, or the post's channel became team only.
+- Edits don't send notifications, points or mention alerts again.
+- Writes come only from the portal's server functions after the signed session (`app.community_edit_own_post`,
+  `app.community_edit_own_comment`, both `app_service`; each checks the author and `community_is_member`).
+  `app.community_post` also returns `can_edit` for the post page. The team edits nothing of members' (moderators can
+  still delete).
+
 ## Roles and moderation
 
 Three roles moderate a community or group, in the team app and right inside the member portal (Courses & Community
@@ -413,5 +433,6 @@ and events".
 `student_members`, `student_events`, `student_chats`, `student_chat`, `student_send_chat`, `student_block_member`, `student_chat_unread`, `member_chat_notice`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
 the team's comment action after the RLS insert), `community_feed` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
+/ `community_edit_own_post` / `community_edit_own_comment`
 (all gated by `community_is_member`), `ensure_general_community`, and moderation: `student_community_roles` and `student_mod_*` (see "Roles and moderation"). Staff use the tables under RLS
 (`community` module; admins manage).

@@ -433,9 +433,9 @@ export async function setMemberStatus(tx: UserTx, subAccountId: string, memberId
 // ── Portal (withService, after the session check) ──────────────────────────────────────
 
 type Author = { name: string; team: boolean; contact_id?: string };
-export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; liked: boolean; mine: boolean; author: Author };
+export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; edited_at?: string | null; liked: boolean; mine: boolean; author: Author };
 export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null; icon_url?: string | null }; channels: { id: string; name: string; team_only: boolean; emoji?: string | null }[]; posts: FeedPost[] };
-export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; comments: { id: string; body: string; created_at: string; mine: boolean; author: Author }[] };
+export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; /** Theirs, and editable here (1151). */ can_edit?: boolean; comments: { id: string; body: string; created_at: string; edited_at?: string | null; mine: boolean; author: Author }[] };
 
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;
 const uuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
@@ -490,6 +490,21 @@ export async function createMemberPost(tx: UserTx, sub: string, contactId: strin
 /** A member deletes their own post. Returns its image address ("" for none), or null if nothing was deleted. */
 export async function deleteOwnPost(tx: UserTx, sub: string, contactId: string, postId: string) {
   return uuid(postId) ? one<string | null>(tx, sql`app.community_delete_own_post(${sub}, ${contactId}, ${postId}::uuid)`) : null;
+}
+/**
+ * A member edits the title and text of their own post (the image stays). Refused in communities that check members'
+ * posts first, since an edit would skip that check. Marks the post "edited" when something changed.
+ */
+export async function editOwnPost(tx: UserTx, sub: string, contactId: string, postId: string, input: { title: string; body: string; hasImage: boolean }) {
+  const body = input.hasImage ? input.body.trim().slice(0, 10_000) : text(10_000).parse(input.body);
+  const result = uuid(postId) ? await one<"saved" | "approval">(tx, sql`app.community_edit_own_post(${sub}, ${contactId}, ${postId}::uuid, ${input.title.slice(0, 200)}, ${body})`) : null;
+  if (result === "approval") throw new UserFacingError("Posts here are checked by the team first, so they can't be edited. Delete it and post again instead.");
+  if (!result) throw new UserFacingError("You can't edit this post.");
+}
+/** A member edits their own comment. Marks it "edited" when the text changed. */
+export async function editOwnComment(tx: UserTx, sub: string, contactId: string, commentId: string, body: string) {
+  const result = uuid(commentId) ? await one<"saved">(tx, sql`app.community_edit_own_comment(${sub}, ${contactId}, ${commentId}::uuid, ${text(5000).parse(body)})`) : null;
+  if (!result) throw new UserFacingError("You can't edit this comment.");
 }
 export async function addMemberComment(tx: UserTx, sub: string, contactId: string, postId: string, body: string) {
   const id = await one<string>(tx, sql`app.community_add_comment(${sub}, ${contactId}, ${postId}::uuid, ${text(5000).parse(body)})`);

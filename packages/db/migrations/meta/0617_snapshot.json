@@ -1,5 +1,5 @@
 {
-  "id": "fd5a1e32-820e-43bb-93d0-16ce2413b668",
+  "id": "25d17b9f-137e-44a9-a2d8-69358bc4fd3d",
   "prevId": "09ce1c9a-ce22-4e01-910a-7558cff20e13",
   "version": "7",
   "dialect": "postgresql",
@@ -8326,203 +8326,6 @@
         "booking_menus_status_check": {
           "name": "booking_menus_status_check",
           "value": "\"booking_menus\".\"status\" in ('active', 'inactive')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.calendar_blocks": {
-      "name": "calendar_blocks",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "calendar_id": {
-          "name": "calendar_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "starts_at": {
-          "name": "starts_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ends_at": {
-          "name": "ends_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "calendar_blocks_sub_account_idx": {
-          "name": "calendar_blocks_sub_account_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "starts_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "calendar_blocks_calendar_idx": {
-          "name": "calendar_blocks_calendar_idx",
-          "columns": [
-            {
-              "expression": "calendar_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "starts_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "calendar_blocks_user_idx": {
-          "name": "calendar_blocks_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "starts_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "calendar_blocks_user_id_profiles_id_fk": {
-          "name": "calendar_blocks_user_id_profiles_id_fk",
-          "tableFrom": "calendar_blocks",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "calendar_blocks_sub_account_fk": {
-          "name": "calendar_blocks_sub_account_fk",
-          "tableFrom": "calendar_blocks",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "calendar_blocks_calendar_fk": {
-          "name": "calendar_blocks_calendar_fk",
-          "tableFrom": "calendar_blocks",
-          "tableTo": "calendars",
-          "columnsFrom": [
-            "calendar_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "calendar_blocks_target_check": {
-          "name": "calendar_blocks_target_check",
-          "value": "(\"calendar_blocks\".\"calendar_id\" is null) <> (\"calendar_blocks\".\"user_id\" is null)"
-        },
-        "calendar_blocks_time_check": {
-          "name": "calendar_blocks_time_check",
-          "value": "\"calendar_blocks\".\"ends_at\" > \"calendar_blocks\".\"starts_at\" and \"calendar_blocks\".\"ends_at\" - \"calendar_blocks\".\"starts_at\" <= interval '31 days'"
-        },
-        "calendar_blocks_title_check": {
-          "name": "calendar_blocks_title_check",
-          "value": "\"calendar_blocks\".\"title\" is null or char_length(\"calendar_blocks\".\"title\") <= 120"
         }
       },
       "isRLSEnabled": false
@@ -19003,6 +18806,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "edited_at": {
+          "name": "edited_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -20548,6 +20357,12 @@
         "broadcast_id": {
           "name": "broadcast_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "edited_at": {
+          "name": "edited_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

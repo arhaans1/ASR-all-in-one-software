@@ -34,7 +34,24 @@ import { compareBuildVersionAction, restoreBuildVersionAction, setBuildProviderA
 
 type Message = BuildState["messages"][number];
 type ToolStatus = { running?: boolean; ok?: boolean; summary?: string; meta?: Record<string, unknown> | null };
-type Selection = { pageId: string; pageTitle?: string; label?: string; path?: string; html?: string };
+type Selection = { pageId: string; pageTitle?: string; label?: string; path?: string; html?: string; nodeId?: string };
+
+/** The page tree node an element of a builder page belongs to: every node's outer element has the class `n-<id>`
+ * (nodeClass in @asr/core/page-tree), on live pages and previews alike. Null on pages made of sections. */
+function treeNodeAt(el: Element | null): { el: Element; id: string } | null {
+  for (let x = el; x; x = x.parentElement) {
+    const c = Array.from(x.classList).find((k) => /^n-[A-Za-z0-9_-]{1,64}$/.test(k));
+    if (c) return { el: x, id: c.slice(2) };
+  }
+  return null;
+}
+
+/** How a picked element reads in the chip: its tag and the start of its text. */
+function elementLabel(el: Element): string {
+  const h = el as HTMLElement;
+  const t = (h.innerText || el.getAttribute("alt") || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  return el.tagName.toLowerCase() + (t ? ` "${t}"` : "");
+}
 type Device = "desktop" | "tablet" | "mobile";
 type AiKey = { provider: string; label: string; model: string };
 
@@ -173,6 +190,67 @@ export function Builder({
   useEffect(() => {
     frameRef.current?.contentWindow?.postMessage({ source: "asr-build-parent", type: "select", on: selecting }, "*");
   }, [selecting]);
+
+  // Select on a builder page: its preview is the app's own page (same origin, not sandboxed), so the builder outlines
+  // and picks the block under the pointer itself; the block's node id goes with the next message (update_node).
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!selecting || !frame || view?.kind !== "sections" || !view.pageId) return;
+    const pageId = view.pageId;
+    const pageTitle = view.label;
+    let doc: Document | null = null;
+    let box: HTMLDivElement | null = null;
+    const show = (e: Event) => {
+      const hit = treeNodeAt(e.target instanceof doc!.defaultView!.Element ? e.target : null);
+      if (!hit) return void (box && (box.style.display = "none"));
+      if (!box) {
+        box = doc!.createElement("div");
+        box.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #7c3aed;background:rgba(124,58,237,.08);border-radius:4px";
+        doc!.documentElement.appendChild(box);
+      }
+      const r = hit.el.getBoundingClientRect();
+      Object.assign(box.style, { display: "block", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    };
+    const pick = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const hit = treeNodeAt(e.target instanceof doc!.defaultView!.Element ? e.target : null);
+      if (!hit) return void toast.error("This page is made of sections: Select works on builder pages and custom HTML pages.");
+      setSelection({ pageId, pageTitle, label: elementLabel(hit.el), html: hit.el.outerHTML.slice(0, 6000), nodeId: hit.id });
+      setSelecting(false);
+      setMobilePane("chat");
+    };
+    const stop = (e: Event) => e.preventDefault();
+    const detach = () => {
+      if (!doc) return;
+      doc.removeEventListener("mouseover", show, true);
+      doc.removeEventListener("click", pick, true);
+      doc.removeEventListener("submit", stop, true);
+      doc.documentElement.style.cursor = "";
+      box?.remove();
+      box = null;
+      doc = null;
+    };
+    const attach = () => {
+      detach();
+      try {
+        doc = frame.contentDocument;
+      } catch {
+        doc = null;
+      }
+      if (!doc?.documentElement) return;
+      doc.addEventListener("mouseover", show, true);
+      doc.addEventListener("click", pick, true);
+      doc.addEventListener("submit", stop, true);
+      doc.documentElement.style.cursor = "crosshair";
+    };
+    if (frame.contentDocument?.readyState === "complete") attach();
+    frame.addEventListener("load", attach);
+    return () => {
+      frame.removeEventListener("load", attach);
+      detach();
+    };
+  }, [selecting, view, reload]);
 
   /** Shows a page in the preview, reloading it (keeping where the person had scrolled). */
   const showPage = useCallback((pageId: string, views: BuildView[]) => {
@@ -489,7 +567,7 @@ export function Builder({
                 <button
                   type="button"
                   onClick={() => {
-                    if (view?.kind !== "html") return void toast.error("Select works on custom HTML pages: pick one in the preview.");
+                    if (view?.kind !== "html" && view?.kind !== "sections") return void toast.error("Select works on pages: pick one in the preview.");
                     setSelecting((s) => !s);
                     setMobilePane("preview");
                   }}

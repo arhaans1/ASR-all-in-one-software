@@ -1,4 +1,4 @@
-import { runBuildTurn, UserFacingError, type BuildTurnEvent } from "@asr/core";
+import { buildUsesPageTree, runBuildTurn, UserFacingError, type BuildTurnEvent } from "@asr/core";
 import { getDatabase, withUser } from "@asr/db";
 import { z } from "zod";
 import { buildTools } from "@/lib/ai-builder/tools";
@@ -49,7 +49,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
   const origin = originOf(request);
   const deadline = Date.now() + 240_000;
   const { editor, ...input } = parsed.data;
-  const pageTree = editor === "builder" || pageBuilderOn(subAccountId);
+  // The page tree tools: from the page builder's own panel, on accounts with the page builder, and in builds about pages
+  // that already are trees.
+  const pageTree = editor === "builder" || pageBuilderOn(subAccountId) || (await as((tx) => buildUsesPageTree(tx, subAccountId, sessionId)));
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({

@@ -1169,6 +1169,7 @@ can do the same build. These read its chats and go back to their versions (Funne
 | Tool | What it does |
 |---|---|
 | `list_ai_build_sessions` | Build with AI chats, newest first: title, target (funnel / website / page and id), newest version, link to open it. `target_id` narrows to one target. Read-only. |
+| `get_page_ai_chat` | A page's own AI chat, as the page editor's AI panel shows it: the newest chat about `page_id`, its recent messages (`limit`, default 30), and after each change `undoToVersion` for `restore_ai_checkpoint`. `null` when the page has no chat. Read-only. |
 | `get_ai_build_session` | One chat: its thread (messages, the tools the AI called with a short result; `full_results` for everything) and its versions (pages held, records created). Read-only. |
 | `restore_ai_checkpoint` | Puts every page the build touched back as it was at `version` (0: before the build). Current drafts are kept in each page's own history; live pages change on publish. Records made later are listed, not deleted. |
 

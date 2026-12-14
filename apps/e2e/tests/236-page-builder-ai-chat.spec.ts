@@ -3,7 +3,8 @@ import { db, eventually, newWorkspace } from "./helpers";
 
 // docs/AI-BUILDER.md "In the page editor": "Ask AI" on a block in the drag-and-drop builder opens the AI panel's chat
 // with that block picked; the message goes to the page's Build with AI chat (servers/mocks.ts: update_node on the
-// block's node_id), the builder shows the changed draft without a reload, and "Undo this change" puts it back.
+// block's node_id), the builder shows the changed draft without a reload, "Undo this change" puts it back, and the panel shows the
+// chat so far when the page is opened again.
 type Node = { id: string; type: string; props: Record<string, unknown>; children?: Node[] };
 
 test("page builder: Ask AI on a block changes it from the AI panel's chat, and Undo puts it back", async ({ page }) => {
@@ -68,4 +69,11 @@ test("page builder: Ask AI on a block changes it from the AI panel's chat, and U
     return row!.content.root?.[0]?.children?.[0]?.children?.[0]?.children?.[0]?.props.text === "Welcome in";
   }, "the headline is back");
   await expect(canvas.getByRole("heading", { name: "Welcome in" })).toBeVisible({ timeout: 20_000 });
+
+  // Opened again later, the AI panel shows the page's chat so far, and the next message goes on with the same chat.
+  await page.reload();
+  await page.getByRole("navigation", { name: "Builder panels" }).getByRole("button", { name: "AI" }).click();
+  await expect(chat.getByText("Make this heading friendlier.")).toBeVisible();
+  await expect(chat.getByText("Done. The heading is friendlier now.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open in Build with AI" })).toHaveAttribute("href", `/s/${subAccountId}/build/${session!.id}`);
 });
