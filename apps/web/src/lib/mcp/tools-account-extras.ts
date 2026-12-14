@@ -33,6 +33,7 @@ import {
   sectionShown,
   setAiModel,
   setClientTaskDone,
+  completeOnboarding,
   submitIntake,
   syncIntakeSteps,
   UserFacingError,
@@ -377,7 +378,10 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const r = await submitIntake(tx, a.scope);
-        return intakeResult(sub, r, await syncIntakeSteps(tx, sub));
+        const ticked = await syncIntakeSteps(tx, sub);
+        // Every required step done too: onboarding is complete (a locked account opens; docs/ONBOARDING-REVAMP.md "Onboarding lock").
+        const done = await completeOnboarding(tx, sub);
+        return { ...intakeResult(sub, r, ticked), onboardingComplete: done.complete, appUnlocked: done.unlocked };
       });
     },
   );
@@ -400,8 +404,11 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
     { ...subArg, task_id: z.uuid(), done: z.boolean() },
     async ({ sub_account_id, task_id, done }) => {
       const a = await onboarding(sub_account_id);
-      await ctx.as((tx) => setClientTaskDone(tx, task_id, done));
-      return { task_id, done, url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding` };
+      const finished = await ctx.as(async (tx) => {
+        await setClientTaskDone(tx, task_id, done);
+        return done ? completeOnboarding(tx, a.scope.subAccountId) : { complete: false, unlocked: false };
+      });
+      return { task_id, done, onboardingComplete: finished.complete, appUnlocked: finished.unlocked, url: `${ctx.origin}/s/${a.scope.subAccountId}/dashboard/onboarding` };
     },
   );
 }

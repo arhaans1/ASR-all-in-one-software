@@ -57,6 +57,7 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
         ownerEmail: formText(form, "ownerEmail"),
         ownerName: formText(form, "ownerName") || undefined,
         management,
+        onboardingLock: formText(form, "onboardingLock") === "locked" ? "locked" : "open",
       });
       // The client's funnel type (docs/ONBOARDING-REVAMP.md); no project yet: the team launches it when it's ready.
       // Self-managed accounts have no funnel type or project (§6).

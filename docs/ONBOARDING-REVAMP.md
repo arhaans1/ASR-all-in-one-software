@@ -92,6 +92,36 @@ Routes (one layout with the tab bar, each tab its own page and loading state):
   migration 0501 copies any set links into the project's team notes ("Important links") so they're still visible.
 - More than one project: a switcher (newest active first).
 
+### Onboarding lock
+
+A managed client account can be **locked until onboarding is complete** (`sub_accounts.onboarding_lock`, migrations
+1207/1208). Default **Open**; every existing account stays open; self-managed and internal accounts are never locked.
+
+- **Choosing it.** The New client account dialog ("Client's app access": Open / Lock app until onboarding is
+  complete) and the account's Edit dialog or Settings → Account (people who can create client accounts), the team's
+  **Unlock now** on the Onboarding tab, and MCP `get_onboarding_lock` / `set_onboarding_lock`. All go through
+  `app.set_onboarding_lock`: locking needs `sub_accounts.create`; opening also works for the team's people with
+  `projects.edit` in the account. The client can't change it (they may update the account's name and time zone only).
+- **Who is held.** The client's own logins only (`seesClientSide`: no agency-wide membership, no platform support
+  visit). The agency team always sees everything, with a banner on the Onboarding tab.
+- **Enforced in the database.** `app.can_uncached` (so `app.can`, `app.has_module`, every RLS policy and function
+  that asks them) refuses every permission but Client onboarding's to the client's own people while the account is
+  locked. `app.my_permissions` is unchanged: it lists what they'll have, so the menu can show it with a lock. The MCP
+  context narrows a locked client's modules and permissions to Client onboarding.
+- **Enforced in the app.** `requireSubAccount` (every page and server action of the account) sends a locked client to
+  `/s/<id>/dashboard/onboarding?locked=1` from any other page of the account, with the note "Complete your onboarding
+  first to continue." (the proxy's `x-asr-path` names the page; server actions post to their own page). Allowed:
+  the Onboarding tab, its old `/onboarding` address and Help (`onboardingLockAllows`). The sidebar shows Onboarding
+  first and every other item with a lock (the Dashboard not at all, no upgrade prompts); the Dashboard's tab bar shows
+  Onboarding only. The Onboarding tab lists the agency's link and custom steps to tick, above the form.
+- **Opening.** When the client submits the form and every required step is done (the checklist; with a project, also
+  every onboarding task of the newest open project), `completeOnboarding` → `app.complete_onboarding` opens the
+  account, keeps `onboarding_completed_at` and alerts the team (`team_notifications` kind `onboarding_complete`: the
+  project's manager, else the agency's people who edit projects; bell, push and email like other alerts). It runs
+  after the submit, after a step ticks (the client's own steps, files, logins, the gateway) and from MCP
+  `submit_onboarding_form` / `set_onboarding_step`; it does nothing before that or again after. Required link and
+  custom steps can only be ticked once there's a project; before that the team unlocks by hand if they need to.
+
 ## 3. Intake wizard (Onboarding tab)
 
 - Horizontal stepper, one section at a time, Next / Back, step chips clickable, progress bar. Order: Your details,

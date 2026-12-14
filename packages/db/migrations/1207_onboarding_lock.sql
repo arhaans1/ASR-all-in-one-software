@@ -1,0 +1,5 @@
+ALTER TABLE "team_notifications" DROP CONSTRAINT "team_notifications_kind_check";--> statement-breakpoint
+ALTER TABLE "sub_accounts" ADD COLUMN "onboarding_lock" text DEFAULT 'open' NOT NULL;--> statement-breakpoint
+ALTER TABLE "sub_accounts" ADD COLUMN "onboarding_completed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "sub_accounts" ADD CONSTRAINT "sub_accounts_onboarding_lock_check" CHECK ("sub_accounts"."onboarding_lock" in ('open', 'locked'));--> statement-breakpoint
+ALTER TABLE "team_notifications" ADD CONSTRAINT "team_notifications_kind_check" CHECK ("team_notifications"."kind" in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete'));

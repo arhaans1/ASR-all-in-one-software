@@ -4432,6 +4432,20 @@
       "when": 1797233256695,
       "tag": "1206_template_dependencies_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 635,
+      "version": "7",
+      "when": 1797235133444,
+      "tag": "1207_onboarding_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 636,
+      "version": "7",
+      "when": 1797235149699,
+      "tag": "1208_onboarding_lock_fns",
+      "breakpoints": true
     }
   ]
 }

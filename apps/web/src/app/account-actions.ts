@@ -19,12 +19,14 @@ export async function updateSubAccountAction(agencyId: string, subAccountId: str
     await requireUser();
     const kind = formText(form, "kind");
     const management = formText(form, "management");
+    const onboardingLock = formText(form, "onboardingLock");
     await asUser(async (tx) => {
       await updateSubAccount(tx, subAccountId, {
         name: formText(form, "name"),
         timezone: formText(form, "timezone"),
         kind: kind === "client" || kind === "internal" ? kind : undefined,
         management: management === "managed" || management === "self" ? management : undefined,
+        onboardingLock: onboardingLock === "open" || onboardingLock === "locked" ? onboardingLock : undefined,
       });
       // Settings → Account also has the business phone and address ({{location.phone}} / {{location.address}}).
       if (form.has("business_phone")) await setAccountBusiness(tx, subAccountId, { phone: formText(form, "business_phone"), address: formText(form, "business_address") });
