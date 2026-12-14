@@ -7,6 +7,7 @@ import { signOutAction } from "../actions";
 import { TabRow } from "./tab-scroll";
 import { portalBase, portalHome } from "@/lib/portal-base";
 import { OnboardingDialog } from "./onboarding";
+import { InstallAppButton } from "./install-app";
 
 export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile" | "search";
 
@@ -52,6 +53,8 @@ export async function PortalShell({ sub, tab, home, children, wide = false }: { 
           )}
           <p className="min-w-0 truncate font-semibold">{home.business_name}</p>
           <div className="ml-auto flex items-center gap-3">
+            {/* Installs this portal as its own app, in the business's name (docs/COURSES.md "Install the portal as an app"). */}
+            <InstallAppButton base={base} name={home.business_name} color={color} />
             {/* One search across posts, comments, members, courses and lessons (docs/COURSES.md "Portal search"). */}
             <Link href={`${base}/search`} prefetch={false} aria-label="Search" className={`flex size-8 items-center justify-center rounded-full hover:bg-black/5 hover:text-black ${tab === "search" ? "text-black" : "text-black/60"}`}>
               <Search className="size-5" aria-hidden="true" />

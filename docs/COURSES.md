@@ -108,6 +108,29 @@ letsencrypt.org, and DNS can take up to 24 hours. The `/learn/<account>` link ke
 - MCP: `add_domain` with `purpose: "portal"` (admins with Courses or Community; no `home_page_id` / `funnel_id`),
   `list_domains` returns each domain's `purpose`, `verify_domain` and `remove_domain` work for it too.
 
+## Install the portal as an app
+
+Members install the portal as the business's own app, like the team app's **Install app**, never the team app or the
+platform's. Signed in, the portal's header has **Install app** (a download icon on phones, "Install app" from tablet
+width up) and **My account** has an **App** card with the same button. Chrome, Edge and Android show the browser's own
+install prompt; iPhone and iPad (Safari has none) show the Share → **Add to Home Screen** steps; other browsers the
+browser-menu steps. All the wording uses the business's name. Running as the installed app (or just installed), the
+header button goes away and the card says **App installed**.
+
+- What installs is the portal's own manifest (`/learn/<account>/app.webmanifest`, linked by the portal's layout): the
+  business's name, app icon and colour (Branding), `start_url`, `scope` and `id` the portal's home: `/learn/<account>`
+  (or `/learn/<address name>`) on the app's address, `/` on the portal domain. The installed app opens on the community
+  and courses, and links outside the portal leave it.
+- Its service worker is the portal's own, `<portal>/portal-sw.js` (`app/learn/[subAccountId]/portal-sw.js/route.ts`; on
+  the portal domain the proxy brings `/portal-sw.js` there), registered with the portal's home as its scope.
+  `Service-Worker-Allowed` names that scope, so it covers `/learn/<account>` itself and nothing else on the host: never
+  the team app (which keeps `/sw.js`, scope `/`), and the team app's worker doesn't control the portal (the longer
+  scope wins). It stores nothing: pages come from the network, with a plain "You're offline" notice when there's no
+  connection. No push here.
+- The browser's install state (`beforeinstallprompt`, standalone, iPhone) is shared with the team app's menu item
+  (`components/install-prompt.ts`); the portal's button and steps are `app/learn/[subAccountId]/_ui/install-app.tsx`.
+- e2e: `246-portal-install-app.spec.ts`.
+
 ## Portal address
 
 Without its own domain, the portal's link ends with a name instead of the account's id: `<app>/learn/<slug>`, like
