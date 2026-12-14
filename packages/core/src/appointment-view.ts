@@ -142,6 +142,23 @@ export function gridOpenMinute(starts: number[], nowMinute: number | null): numb
   return Math.max(0, Math.min(target, 23 * 60));
 }
 
+/**
+ * Dragging a booking in the week / day grid: the new start (minutes since midnight) for the pointer `y` pixels below
+ * the day column's top, `grab` pixels below where the booking was picked up. Snaps to `step` minutes (15) and keeps the
+ * booking inside the day.
+ */
+export function dropMinute(y: number, grab: number, hourPx: number, durationMinutes: number, step = 15): number {
+  const raw = ((y - grab) / hourPx) * 60;
+  const snapped = Math.round(raw / step) * step;
+  const last = Math.floor((24 * 60 - Math.min(Math.max(durationMinutes, 0), 24 * 60)) / step) * step;
+  return Math.max(0, Math.min(snapped, last));
+}
+
+/** "HH:MM" (24-hour) for minutes since midnight. */
+export function minuteToHhmm(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}
+
 /** Colours for calendars or people, readable on white and dark backgrounds. */
 export const APPOINTMENT_COLORS = ["#4f46e5", "#0891b2", "#059669", "#d97706", "#db2777", "#7c3aed", "#2563eb", "#dc2626", "#65a30d", "#0d9488", "#c026d3", "#ea580c"];
 export const colorAt = (index: number) => (index < 0 ? "#64748b" : APPOINTMENT_COLORS[index % APPOINTMENT_COLORS.length]!);

@@ -114,7 +114,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
 | Booking by staff | Book an appointment for a contact from the calendar or contact, outside availability | Same (docs/CALENDARS.md "Booking for a contact"); clashes refused, confirmation optional |
-| Views | Calendar (day / week / month) and appointment list | Same, with filters and CSV export |
+| Views | Calendar (day / week / month) and appointment list, drag an appointment to reschedule it | Same, with filters and CSV export; drag a booking in the week or day view to another time and confirm (docs/CALENDARS.md "Calendar view and appointment list") |
 | Team calendars | Round robin, collective | Round robin (by availability or equally) with lead assignment, and the team can change who a booking is with (docs/CALENDARS.md "Changing who it's with"); collective: everyone attends, a time is open when all are free (docs/CALENDARS.md "Collective calendars") |
 | Pick a team member | Visitors choose the staff member | A round robin calendar can let visitors pick who they meet, or anyone available (docs/CALENDARS.md "Visitors pick who they meet") |
 | Recurring appointments | Book a recurring appointment series | **Repeat** when the team books for a contact: every week, 2 weeks, 4 weeks or month, 2 to 12 bookings, all or nothing if one clashes, one confirmation, each booking its own afterwards (docs/CALENDARS.md "Repeat bookings") |
