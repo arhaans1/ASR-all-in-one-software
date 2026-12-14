@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { createSign, generateKeyPairSync, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { withinOneUtcDay } from "./utc-day";
 import {
   addAgencySendingDomain,
   addSendingDomain,
@@ -38,6 +39,7 @@ import {
   saveEmailSettings,
   sendTestEmail,
   sesApi,
+  startOfUtcMonth,
   SesError,
   sesTenantName,
   snsStringToSign,
@@ -100,14 +102,22 @@ function sns(type: SnsMessage["Type"], message: unknown, extra: Partial<SnsMessa
 }
 const event = (raw: string, opts: Parameters<typeof handleSesNotification>[2] = {}) => run((tx) => handleSesNotification(tx, raw, { topicArns: [TOPIC], getCert, ...opts }));
 
+// The send limits and usage counts use the database's day (email_usage.day, "this month"), so the file runs inside one
+// UTC day and takes its dates from the database (test/utc-day.ts): a run that crossed midnight split the counts.
+let today: string;
+const dbNow = async () => new Date((await t.admin.execute<{ ms: number }>(sql`select (extract(epoch from now()) * 1000)::float8 as ms`))[0]!.ms);
+const thisMonth = () => startOfUtcMonth(new Date(`${today}T00:00:00Z`));
+
 beforeAll(async () => {
   t = await createTestDb();
+  today = await withinOneUtcDay(dbNow);
   owner = await t.createUser("owner@example.com");
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
-});
+}, 240_000); // up to 3 minutes' wait for the new UTC day
 
 afterAll(async () => {
+  if (today) expect((await dbNow()).toISOString().slice(0, 10), "the file ran past midnight UTC: raise withinOneUtcDay's budget").toBe(today);
   await t?.cleanup();
 });
 
@@ -227,7 +237,7 @@ describe("built-in email", () => {
     expect(mk.html).toContain("font-size:12px");
     expect(mk.html).not.toMatch(/Unsubscribe: https:/);
     expect(mk.html).toContain("See you at 5pm.");
-    const usage = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }));
+    const usage = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }, thisMonth()));
     expect(usage).toEqual([expect.objectContaining({ name: "Smile Dental", sent: 2, delivered: 0 })]);
 
     // A test email from the settings page.
@@ -410,7 +420,6 @@ describe("built-in email", () => {
   });
 
   it("the plan's allowance counts built-in sends this month; agencies cap accounts; test emails still go out", async () => {
-    const today = new Date().toISOString().slice(0, 10);
     const setSent = (n: number) =>
       t.admin.execute(sql`insert into public.email_usage (agency_id, sub_account_id, day, sent) values (${agencyId}, ${subAccountId}, ${today}::date, ${n})
         on conflict (sub_account_id, day) do update set sent = excluded.sent`);
@@ -437,7 +446,7 @@ describe("built-in email", () => {
     expect(await send()).toMatchObject({ ok: true });
 
     // Usage per account, for a month, and as CSV.
-    const rows = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }));
+    const rows = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }, thisMonth()));
     expect(rows.find((r) => r.subAccountId === subAccountId)).toMatchObject({ sent: 11, monthlyCap: 11 });
     const lastYear = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }, new Date(Date.UTC(2025, 0, 1))));
     expect(lastYear.find((r) => r.subAccountId === subAccountId)!.sent).toBe(0);
