@@ -1,5 +1,5 @@
 import { communityPost, portalWords, studentCommunityRoles, studentPolls } from "@asr/core";
-import { ArrowLeft, Heart } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, Heart } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -12,7 +12,7 @@ import { ModDeleteComment, ModPostMenu } from "../../../../_ui/moderation";
 import { authorRole, canRemove, RoleBadge } from "../../../../_ui/role-badge";
 import { OwnCommentBlock, OwnPost } from "../../../../_ui/own-edit";
 import { ReplyButton, ReplyThread } from "../../../../_ui/reply-thread";
-import { commentLikeAction, deleteOwnAction, editOwnCommentAction, editOwnPostAction, likeAction, memberCommentAction, memberReplyAction } from "../../../../actions";
+import { commentLikeAction, deleteOwnAction, editOwnCommentAction, editOwnPostAction, followPostAction, likeAction, memberCommentAction, memberReplyAction } from "../../../../actions";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
@@ -110,6 +110,17 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
                 <Heart className={`size-4 ${post.liked ? "fill-current" : ""}`} /> {post.like_count}
               </button>
             </form>
+            {post.mine ? null : (
+              // Follow: new comments come to the bell (docs/COMMUNITY.md "Following posts"); commenting follows too.
+              <form action={followPostAction.bind(null, subAccountId, post.id, !post.following)}>
+                <button
+                  title={post.following ? "You get a notification when someone comments. Click to stop." : "Get a notification when someone comments"}
+                  className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 hover:bg-black/[0.04]"
+                >
+                  {post.following ? <BellOff className="size-4" /> : <Bell className="size-4" />} {post.following ? "Unfollow" : "Follow"}
+                </button>
+              </form>
+            )}
             {post.mine ? (
               <form action={deleteOwnAction.bind(null, subAccountId, communityId, "post", post.id, post.id)} className="ml-auto">
                 <ConfirmSubmit message="Delete your post? Its comments go with it." className="rounded-full px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50">Delete my post</ConfirmSubmit>
