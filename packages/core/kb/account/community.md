@@ -157,7 +157,7 @@ Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015, 8015 and 33015 all-time poi
 
 ### Notifications and emails
 
-A bell in the portal shows new notifications from the last 30 days: comments on their post, replies under their lesson questions, team posts in their spaces, new events, assignment reviews and mentions. When someone comments on a member's post, the author also gets an email (at most one every 30 minutes, unless they turned reply emails off).
+A bell in the portal shows new notifications from the last 30 days: comments on their post, replies under their comments, replies under their lesson questions, team posts in their spaces, new events, assignment reviews and mentions. When someone comments on a member's post, the author also gets an email; a reply under a member's comment emails the comment's author instead (at most one every 30 minutes, unless they turned reply emails off).
 
 ## Open the portal as yourself
 
@@ -170,6 +170,10 @@ Moderators (and admins) can delete any post or comment in the Feed, on a post's 
 Members can also fix their own posts and comments in the portal: **Edit my post** on the post's page (title and text; the image stays) and **Edit** under their comments. Once something changes, it shows **Edited** next to its time. Editing is off in a space where you check members' posts first, since an edit would skip your check; there members delete the post and post again.
 
 Members can also like comments: the heart under each comment shows **Like**, then the number of likes. A like on someone's comment gives them a point, just like a like on their post.
+
+### Replies to comments
+
+Members reply right under a comment: click **Reply** under it, write and click **Reply**. Replies show indented under the comment they answer. Replying to a reply adds to the same thread and starts with `@Name`, so that person is notified too. Your team can reply the same way on a post's page in **Courses & Community** (**Reply** under each comment). Replies count as comments for points. Deleting a comment also deletes the replies under it.
 
 ### Roles: owners, admins and moderators
 

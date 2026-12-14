@@ -198,7 +198,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `unblock_member` | `contact_id`. Unblocks; nothing is given back by itself. |
 | `list_blocked_members` | Who is blocked (name, email, when, by whom). Read-only. |
 | `get_community_post` | A post with its comments. |
-| `comment_on_community_post` | Comments as the team; the post's author gets the usual reply email if they want it. |
+| `comment_on_community_post` | Comments as the team, or with `reply_to_comment_id` replies under a comment; the post's author (or the comment's, for a reply) gets the usual reply email if they want it. |
 | `delete_community_comment` | Deletes a comment (moderators, or your own). |
 | `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. Approving a request to the main community (from the About page) also emails them a sign-in link. |
 
@@ -1240,6 +1240,7 @@ funnels reads). Renaming, the address and reordering also work through `update_f
 |---|---|
 | `get_funnel_step` | One step: status (draft, published, unpublished_changes), `liveUrl` (connected domain first), `appUrl`, `previewUrl`, `editUrl`, 30-day views, uniques, opt-ins, sales and revenue, search and share details, whether it has its own head / body code, the forms on the page, `nextStep` and its A/B test. |
 | `update_funnel_step_settings` | The settings drawer in one save: `name`, `slug` (the old address 308-redirects, the funnel's forms follow), `seo_title`, `seo_description`, `share_image`, `noindex`, `head_code`, `body_code` (custom code permission). Live once the page is published. |
+| `copy_funnel_step_to_funnel` | `to_funnel_id`: a copy of the step (same name; a page step gets a new draft page with the same content at its own address) becomes the other funnel's last step; the original stays. The other funnel's forms are re-pointed. |
 | `move_funnel_step_to_funnel` | `to_funnel_id` and optional `position` (1 = first): the step leaves this funnel with its page, address and stats; both funnels' forms are re-pointed. |
 | `delete_funnel_step` | Removes the step and deletes its page (the address stops working). `force` after the user saw what still points at it. Ask first. |
 

@@ -4,6 +4,7 @@ import { ArrowUpRight, Building2, Search } from "lucide-react";
 import Link from "next/link";
 import { useDeferredValue, useState } from "react";
 import { inputClass } from "@/components/ui";
+import { accountHome } from "@/lib/account-home";
 
 export type WorkspaceAgency = { id: string; name: string; subtitle: string };
 export type WorkspaceClient = { id: string; name: string; agencyName: string };
@@ -62,7 +63,7 @@ export function WorkspaceList({ agencies, clients, accountOnly = false }: { agen
           <h2 className="mb-3 text-sm font-semibold text-ink">{accountOnly ? "Your accounts" : "Client accounts"}</h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {shownClients.map((s) => (
-              <Tile key={s.id} href={`/s/${s.id}`} title={s.name} subtitle={accountOnly ? "Open account" : s.agencyName} icon="client" />
+              <Tile key={s.id} href={accountHome(s.id)} title={s.name} subtitle={accountOnly ? "Open account" : s.agencyName} icon="client" />
             ))}
           </div>
         </section>

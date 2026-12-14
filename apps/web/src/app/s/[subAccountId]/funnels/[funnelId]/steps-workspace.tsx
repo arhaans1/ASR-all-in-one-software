@@ -134,7 +134,7 @@ export function StepsWorkspace({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<PanelTab>("overview");
   const [drawerFor, setDrawerFor] = useState<string | null>(null);
-  const [moveFor, setMoveFor] = useState<string | null>(null);
+  const [moveFor, setMoveFor] = useState<{ id: string; copy: boolean } | null>(null);
   const [removeFor, setRemoveFor] = useState<string | null>(null);
   const [slugFor, setSlugFor] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -174,7 +174,8 @@ export function StepsWorkspace({
     editSlug: canEdit && s.kind === "page" && s.slug ? () => (setSelectedId(s.id), setSlugFor(s.id)) : null,
     settings: canEdit && s.kind === "page" ? () => setDrawerFor(s.id) : null,
     duplicate: canEdit && (s.kind === "page" || s.kind === "link" || s.kind === "checkout") ? () => run(() => duplicateFunnelStepAction(subAccountId, funnelId, s.id), s.kind === "page" ? "Step duplicated: the copy is a draft page." : "Step duplicated.") : null,
-    move: canEdit && otherFunnels.length && (s.kind === "page" || s.kind === "link" || s.kind === "checkout") ? () => setMoveFor(s.id) : null,
+    move: canEdit && otherFunnels.length && (s.kind === "page" || s.kind === "link" || s.kind === "checkout") ? () => setMoveFor({ id: s.id, copy: false }) : null,
+    copy: canEdit && otherFunnels.length && (s.kind === "page" || s.kind === "link" || s.kind === "checkout") ? () => setMoveFor({ id: s.id, copy: true }) : null,
     remove: canEdit && (steps.length > 1 || scratch) ? () => setRemoveFor(s.id) : null,
     up: canEdit && i > 0 ? () => run(() => moveFunnelStepAction(subAccountId, funnelId, s.id, i - 1)) : null,
     down: canEdit && i < steps.length - 1 ? () => run(() => moveFunnelStepAction(subAccountId, funnelId, s.id, i + 1)) : null,
@@ -289,7 +290,7 @@ export function StepsWorkspace({
           <StepSettingsForm subAccountId={subAccountId} funnelId={funnelId} step={byId(drawerFor)!} mode="drawer" canCode={canCode} onSaved={() => setDrawerFor(null)} />
         </Sheet>
       ) : null}
-      {byId(moveFor) ? <MoveDialog subAccountId={subAccountId} funnelId={funnelId} step={byId(moveFor)!} funnels={otherFunnels} onClose={() => setMoveFor(null)} /> : null}
+      {moveFor && byId(moveFor.id) ? <MoveDialog subAccountId={subAccountId} funnelId={funnelId} step={byId(moveFor.id)!} copy={moveFor.copy} funnels={otherFunnels} onClose={() => setMoveFor(null)} /> : null}
       {byId(removeFor) ? <RemoveStepDialog subAccountId={subAccountId} funnelId={funnelId} step={byId(removeFor)!} open onOpenChange={(o) => !o && setRemoveFor(null)} onRemoved={() => setSelectedId(null)} /> : null}
     </div>
   );
@@ -300,6 +301,7 @@ type StepActions = {
   settings: (() => void) | null;
   duplicate: (() => void) | null;
   move: (() => void) | null;
+  copy: (() => void) | null;
   remove: (() => void) | null;
   up: (() => void) | null;
   down: (() => void) | null;
@@ -384,6 +386,11 @@ function StepMenu({ step: s, a, busy }: { step: WorkspaceStep; a: StepActions; b
       {a.duplicate ? (
         <DropdownItem onSelect={a.duplicate}>
           <CopyPlus /> Duplicate step
+        </DropdownItem>
+      ) : null}
+      {a.copy ? (
+        <DropdownItem onSelect={a.copy}>
+          <Copy /> Copy to another funnel
         </DropdownItem>
       ) : null}
       {a.move ? (
@@ -950,19 +957,28 @@ function AfterSubmit({ step: s, subAccountId }: { step: WorkspaceStep; subAccoun
   );
 }
 
-function MoveDialog({ subAccountId, funnelId, step: s, funnels, onClose }: { subAccountId: string; funnelId: string; step: WorkspaceStep; funnels: { id: string; name: string }[]; onClose: () => void }) {
+function MoveDialog({ subAccountId, funnelId, step: s, copy, funnels, onClose }: { subAccountId: string; funnelId: string; step: WorkspaceStep; copy: boolean; funnels: { id: string; name: string }[]; onClose: () => void }) {
   const [to, setTo] = useState(funnels[0]?.id ?? "");
   const { busy, run } = useRun();
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={`Move "${s.name}" to another funnel`} description="It leaves this funnel and becomes the last step of the other one, with its page, address and stats. Both funnels' forms are re-pointed.">
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={copy ? `Copy "${s.name}" to another funnel` : `Move "${s.name}" to another funnel`}
+      description={
+        copy
+          ? `A copy becomes the last step of the other funnel${s.kind === "page" ? ", with a new draft page at its own address" : ""}. This step stays here as it is.`
+          : "It leaves this funnel and becomes the last step of the other one, with its page, address and stats. Both funnels' forms are re-pointed."
+      }
+    >
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
           run(
             async () => {
-              const res = await moveFunnelStepToFunnelAction(subAccountId, funnelId, s.id, to);
-              if (res.ok) toast.success(`Moved to "${res.data.funnelName}".`);
+              const res = copy ? await duplicateFunnelStepAction(subAccountId, funnelId, s.id, to) : await moveFunnelStepToFunnelAction(subAccountId, funnelId, s.id, to);
+              if (res.ok) toast.success(copy ? `Copied to "${res.data.funnelName}".` : `Moved to "${res.data.funnelName}".`);
               return res;
             },
             undefined,
@@ -985,7 +1001,7 @@ function MoveDialog({ subAccountId, funnelId, step: s, funnels, onClose }: { sub
             Cancel
           </Button>
           <Button type="submit" disabled={busy || !to}>
-            {busy ? <Loader2 className="animate-spin" /> : <ArrowRightLeft />} Move step
+            {busy ? <Loader2 className="animate-spin" /> : copy ? <Copy /> : <ArrowRightLeft />} {copy ? "Copy step" : "Move step"}
           </Button>
         </div>
       </form>

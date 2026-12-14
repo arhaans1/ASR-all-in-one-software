@@ -33,6 +33,8 @@ import { builderPagesAction, createGlobalNodeAction, deleteSavedAction, pageStam
 import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
 import { SiteChromeFrame } from "./site-chrome-frame";
 import { DEVICE_ICONS } from "./fields";
+import { RichTextBox } from "./rich-text-box";
+import { richOnCanvas, richPatch, richValue } from "./rich-value";
 import { Inspector, partLabel, type InspectorTab, type PagePart } from "./inspector";
 import { AddPanel, LayersPanel, MediaPanel, PagesPanel, RAIL_TABS, SavedPanel, type RailTab, type SavedItem } from "./left-rail";
 import { accepts, dropItem, isWithin, pasteNode, pathTo, type DragItem, type DropTarget } from "./tree-edit";
@@ -131,6 +133,8 @@ export function PageBuilder({
   const latest = useRef(content);
   const root = content.root;
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The paragraph or formatted headline being edited in place on the canvas (a click on it once it's selected).
+  const [richEditId, setRichEditId] = useState<string | null>(null);
   const [device, setDevice] = useState<Device>("desktop");
   const [zoom, setZoom] = useState<"fit" | number>("fit");
   // After a change made elsewhere reloads the builder (it remounts), the same panel stays open, e.g. the AI chat.
@@ -314,6 +318,7 @@ export function PageBuilder({
   // ---- Node actions ------------------------------------------------------------------------------------------------
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
+    setRichEditId((cur) => (cur === id ? cur : null));
     if (id) setInspectorOpen(true);
   }, []);
   const removeSelected = useCallback(
@@ -668,6 +673,29 @@ export function PageBuilder({
   }, [rail]);
 
   const selected = selectedId ? findNode(root, selectedId) : null;
+  // On the canvas, the part being edited in place is drawn as the same rich text box as the Inspector's.
+  const treeEditor = useMemo(
+    () => ({
+      editor: {
+        richText: (node: PageNode) =>
+          node.id === richEditId && richOnCanvas(node) ? (
+            <RichTextBox
+              canvas
+              inline={node.type === "heading"}
+              label={node.type === "heading" ? "Headline text" : "Paragraph text"}
+              swatches={brandColors}
+              value={richValue(node)}
+              onChange={(html) => {
+                const { patch, key } = richPatch(node, html);
+                change((r) => updateNodeProps(r, node.id, patch), `${node.id}:desktop:${key}`, node.id);
+              }}
+              onDone={() => setRichEditId(null)}
+            />
+          ) : null,
+      },
+    }),
+    [richEditId, brandColors, change],
+  );
   const askAi = (id: string) => {
     select(id);
     setRail("ai");
@@ -933,7 +961,11 @@ export function PageBuilder({
             selectedId={selectedId}
             dragging={drag !== null}
             drop={drag?.indicator ?? null}
-            onSelect={select}
+            onSelect={(id) => {
+              const n = id && id === selectedId ? findNode(latest.current.root, id) : null;
+              if (n && richOnCanvas(n)) setRichEditId(n.id);
+              else select(id);
+            }}
             onStartMove={(id, e) => {
               const n = findNode(latest.current.root, id);
               if (n) startDrag({ kind: "move", id, type: n.type, label: nodeLabel(n) }, e, true);
@@ -945,7 +977,7 @@ export function PageBuilder({
           >
             <EditContext.Provider value={editApi}>
               {siteChrome ? <SiteChromeFrame part="header" chrome={siteChrome} editHref={`/s/${subAccountId}/websites/${siteChrome.websiteId}`} /> : null}
-              <PageRenderer content={content} businessName={businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} tree={{ editor: {} }} treeStyle={css} plainFooter={!siteChrome} />
+              <PageRenderer content={content} businessName={businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} tree={treeEditor} treeStyle={css} plainFooter={!siteChrome} />
               {siteChrome ? <SiteChromeFrame part="footer" chrome={siteChrome} editHref={`/s/${subAccountId}/websites/${siteChrome.websiteId}`} /> : null}
             </EditContext.Provider>
           </Canvas>

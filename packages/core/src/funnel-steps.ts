@@ -321,21 +321,26 @@ export async function addFunnelStep(tx: UserTx, scope: Scope, funnelId: string, 
 /**
  * Duplicates a step right after it: a page step gets a copy of its page (a new draft with its own web address, same
  * sections and form / calendar choices), a link or checkout step the same link. The copy is named "<name> (copy)".
+ * With `toFunnelId` (GHL's Clone to another funnel), the copy goes to the end of that funnel instead, keeping the
+ * step's name, with an address based on that funnel's name; both funnels' forms are re-pointed.
  * Webinar, form and calendar steps belong to what the template made and aren't copied.
  */
-export async function duplicateFunnelStep(tx: UserTx, scope: Scope, funnelId: string, stepId: string) {
+export async function duplicateFunnelStep(tx: UserTx, scope: Scope, funnelId: string, stepId: string, opts: { toFunnelId?: string } = {}) {
   try {
     const { funnel, steps } = await loadSteps(tx, scope.subAccountId, funnelId);
     const step = findStep(steps, stepId);
-    const at = steps.indexOf(step) + 1;
-    const name = funnelStepNameSchema.parse(`${step.name.slice(0, 73)} (copy)`);
+    const elsewhere = opts.toFunnelId && opts.toFunnelId !== funnelId ? await loadSteps(tx, scope.subAccountId, opts.toFunnelId) : null;
+    const target = elsewhere ?? { funnel, steps };
+    const targetId = elsewhere ? opts.toFunnelId! : funnelId;
+    const at = elsewhere ? target.steps.length : steps.indexOf(step) + 1;
+    const name = funnelStepNameSchema.parse(elsewhere ? step.name : `${step.name.slice(0, 73)} (copy)`);
     let pageId: string | null = null;
     if (step.kind === "page") {
       if (!step.pageId) throw new UserFacingError("This step has no page to copy.");
       const [src] = await tx.select({ content: pages.content }).from(pages).where(eq(pages.id, step.pageId));
       if (!src) throw new UserFacingError("That page no longer exists in this account.");
-      const slug = await newStepSlug(tx, scope.subAccountId, funnel.name, steps, name);
-      const created = await createPage(tx, scope, { title: `${funnel.name}: ${name}`.slice(0, 120), slug, content: copiedContent(src.content, name) });
+      const slug = await newStepSlug(tx, scope.subAccountId, target.funnel.name, target.steps, name);
+      const created = await createPage(tx, scope, { title: `${target.funnel.name}: ${name}`.slice(0, 120), slug, content: copiedContent(src.content, name) });
       pageId = created.id;
     } else if (step.kind !== "link" && step.kind !== "checkout") {
       throw new UserFacingError("Only page, link and checkout steps can be duplicated.");
@@ -343,14 +348,14 @@ export async function duplicateFunnelStep(tx: UserTx, scope: Scope, funnelId: st
     const key = step.kind === "page" ? stepKey(funnelStepPageType(step.key)) : `${step.kind}_${randomUUID().slice(0, 8)}`;
     const [row] = await tx
       .insert(funnelSteps)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId, position: at, key, name, kind: step.kind, pageId, url: step.kind === "page" ? null : step.url })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId: targetId, position: at, key, name, kind: step.kind, pageId, url: step.kind === "page" ? null : step.url })
       .returning({ id: funnelSteps.id, position: funnelSteps.position });
     if (!row) throw new UserFacingError(ADMIN_ONLY);
-    const ordered: { id: string; position: number }[] = [...steps];
+    const ordered: { id: string; position: number }[] = [...target.steps];
     ordered.splice(at, 0, row);
     await writeOrder(tx, ordered);
-    await syncFunnelFormRedirects(tx, scope.subAccountId, funnelId);
-    return { id: row.id, pageId };
+    await syncFunnelFormRedirects(tx, scope.subAccountId, targetId);
+    return { id: row.id, pageId, funnelId: targetId, funnelName: target.funnel.name };
   } catch (error) {
     rethrow(error);
   }

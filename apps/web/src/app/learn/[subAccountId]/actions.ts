@@ -25,6 +25,7 @@ import {
   editOwnPost,
   MAX_COMMUNITY_IMAGE_BYTES,
   removeCommunityImage,
+  replyMemberComment,
   deleteStudentLessonComment,
   moderatorClosePoll,
   moderatorDecideJoin,
@@ -413,6 +414,20 @@ export async function memberCommentAction(subAccountId: string, communityId: str
     await notifyReply(commentId);
   } catch (error) {
     return { error: error instanceof UserFacingError ? error.message : "Couldn't comment. Please try again." };
+  }
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+  return { ok: true, at: Date.now() };
+}
+
+/** A member replies to a comment (docs/COMMUNITY.md "Replies to comments"); the comment's author gets the reply email. */
+export async function memberReplyAction(subAccountId: string, commentId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const contactId = await member(subAccountId);
+  try {
+    const replyId = await withService(getDatabase(), (tx) => replyMemberComment(tx, subAccountId, contactId, commentId, String(form.get("body") ?? "")));
+    await notifyReply(replyId);
+  } catch (error) {
+    if (!(error instanceof UserFacingError)) console.error("member reply failed", error);
+    return { error: error instanceof UserFacingError ? error.message : "Couldn't reply. Please try again." };
   }
   revalidatePath(`/learn/${subAccountId}`, "layout");
   return { ok: true, at: Date.now() };

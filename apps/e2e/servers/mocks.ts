@@ -402,6 +402,11 @@ export function startMocks(port: number) {
       if (turnResults.length) say("Done. The heading is friendlier now.");
       else if (!sel) say("Which block should I change?");
       else callTool({ name: "update_node", args: { page_id: sel[1], node_id: sel[2], props: { text: "Come on in, friend" } } });
+    } else if (/Add a thank-you page\./.test(askedText)) {
+      // A builder-blocks build makes a page with ready sections (spec 238): it is stored as a page tree right away.
+      const hero = { type: "hero", eyebrow: null, heading: "Thank you for joining", subheading: "Your first class details are on the way.", ctaLabel: "See the schedule", ctaHref: "#schedule", secondaryCtaLabel: null, secondaryCtaHref: null, imageUrl: null, align: "center" };
+      if (turnResults.length) say("Done. The thank-you page is ready.");
+      else callTool({ name: "create_page", args: { title: "Thank you", page: { theme: { primaryColor: "#2f6f4f", style: "light", font: "sans" }, seo: { title: "Thank you", description: "Thanks for joining" }, sections: [hero] } } });
     } else if (/Make this part friendlier\./.test(askedText)) {
       // The HTML editor's AI panel (spec 237): the element picked with Find in code comes with its HTML.
       const pageId = /selected one element in the preview: .*?page_id ([0-9a-f-]{36})/.exec(askedText)?.[1];

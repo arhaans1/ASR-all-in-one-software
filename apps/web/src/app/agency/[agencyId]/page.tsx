@@ -11,6 +11,7 @@ import { archiveSubAccountAction, restoreSubAccountAction, updateSubAccountActio
 import { onboardClientAction } from "../../actions";
 import { NeedsAttention } from "./attention";
 import { setClientPausedAction } from "./features/actions";
+import { accountHome } from "@/lib/account-home";
 
 export const metadata = { title: "Client accounts" };
 
@@ -148,7 +149,7 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
             const reason = s.billingPauseReason ? PAUSE_REASONS[s.billingPauseReason as keyof typeof PAUSE_REASONS] : null;
             return (
               <div key={s.id} className="flex flex-col rounded-xl border border-line bg-surface shadow-xs transition hover:border-line-strong hover:shadow-sm">
-                <Link href={`/s/${s.id}`} className="group flex-1 p-5">
+                <Link href={accountHome(s.id)} className="group flex-1 p-5">
                   <div className="flex items-start justify-between">
                     <span className="flex size-10 items-center justify-center rounded-lg bg-brand-soft text-base font-semibold text-brand">
                       {s.name.slice(0, 1).toUpperCase()}

@@ -168,7 +168,8 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   the visitor by name).
 - `apps/e2e/tests/238-build-with-ai-select-block.spec.ts`: Select in Build with AI on a builder page: the headline
   clicked in the preview goes with the message as its node id, and the AI changes only that block (`update_node`); a
-  Word brief goes in as its text; Compare with previous shows the headline before and after.
+  Word brief goes in as its text; Compare with previous shows the headline before and after; a new page made with
+  ready sections in that build is stored as a page tree, and only block edits are offered (no `update_page`).
 - `apps/e2e/tests/237-html-page-ai-chat.spec.ts`: the HTML page editor's "Ask AI": an element picked with Find in code
   and changed by the AI (`edit_page_html`), unsaved code saved first, the change loaded with the panel open, and Undo.
 - `apps/e2e/tests/236-page-builder-ai-chat.spec.ts`: "Ask AI" on a headline in the drag-and-drop builder, a message in

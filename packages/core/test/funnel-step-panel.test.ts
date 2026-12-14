@@ -2,7 +2,7 @@ import { forms, pages, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, funnelStepDetails, getFunnel, instantiateFunnelTemplate, moveFunnelStepToFunnel, saveFunnelStepSettings, ymdInZone, zonedTimeToUtc } from "../src";
+import { createAgency, createSubAccount, duplicateFunnelStep, funnelStepDetails, getFunnel, instantiateFunnelTemplate, moveFunnelStepToFunnel, saveFunnelStepSettings, ymdInZone, zonedTimeToUtc } from "../src";
 
 process.env.APP_URL = "https://crm.example.test";
 
@@ -89,5 +89,23 @@ describe("funnel step panel", () => {
     // Back again, at the second place.
     await as((tx) => moveFunnelStepToFunnel(tx, subAccountId, other, thanks.id, funnelId, { position: 1 }));
     expect((await funnel()).steps[1]!.id).toBe(thanks.id);
+  });
+
+  it("copies a step to another funnel: a new draft page at the end there, the original stays", async () => {
+    const other = (await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "blank", name: "Copy target" }))).id;
+    const f = await funnel();
+    const thanks = f.steps.find((s) => s.name === "You're in")!;
+    const r = await as((tx) => duplicateFunnelStep(tx, scope(), funnelId, thanks.id, { toFunnelId: other }));
+    expect(r).toMatchObject({ funnelId: other, funnelName: "Copy target" });
+    expect((await funnel()).steps.map((s) => s.id)).toEqual(f.steps.map((s) => s.id));
+    const target = await funnel(other);
+    expect(target.steps.map((s) => s.name)).toEqual(["You're in"]);
+    const copy = target.steps[0]!;
+    expect(copy.pageId).toBe(r!.pageId);
+    expect(copy.pageId).not.toBe(thanks.pageId);
+    const [pg] = await t.admin.select({ title: pages.title, publishedAt: pages.publishedAt }).from(pages).where(eq(pages.id, copy.pageId!));
+    expect(pg).toEqual({ title: "Copy target: You're in", publishedAt: null });
+    // Not by outsiders.
+    await expect(as((tx) => duplicateFunnelStep(tx, scope(), funnelId, thanks.id, { toFunnelId: other }), outsider)).rejects.toThrow();
   });
 });

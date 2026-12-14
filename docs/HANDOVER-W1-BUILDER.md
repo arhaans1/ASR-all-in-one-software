@@ -32,7 +32,8 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | A larger searchable icon set (about 230 Lucide icons as CSS masks) for icons, list markers and buttons; 390 px no-sideways-scroll e2e | #749 | merged |
 | Fixed (parallax) background with image size and position; images that open full screen on click | #756 | merged |
 | Word colours and highlights in paragraphs (rich text) | #764 | merged |
-| Word colours, highlights, bold and italics in headlines (`heading.html`, `text` kept as the plain words) | (this PR) | open |
+| Word colours, highlights, bold and italics in headlines (`heading.html`, `text` kept as the plain words) | #770 | merged |
+| Paragraphs and formatted headlines edited in place on the canvas, floating formatting toolbar | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.

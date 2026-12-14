@@ -11,7 +11,6 @@ import {
   listPaymentAccounts,
   listProducts,
   listSubscriptions,
-  myPermissions,
   PAYMENT_PROVIDERS,
   PROVIDER_KEYS,
   priceLabel,
@@ -111,14 +110,15 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   // Products, orders and the rest load while the access check runs (RLS applies), in two transactions
   // side by side.
   const catalog = startLoading(
-    asUser((tx) => oneByOne(() => listProducts(tx, subAccountId), () => listCoupons(tx, subAccountId), () => myPermissions(tx, subAccountId), () => getTaxProfile(tx, subAccountId))),
+    asUser((tx) => oneByOne(() => listProducts(tx, subAccountId), () => listCoupons(tx, subAccountId), () => getTaxProfile(tx, subAccountId))),
   );
   const history = startLoading(asUser((tx) => listSubscriptions(tx, subAccountId, { limit: 100 })));
   const ctx = await requireModule(subAccountId, "payments");
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
   const sellsPlans = manager && ctx.subAccount.kind === "internal";
-  const [[items, couponList, perms, tax], subs, [accounts, courseList, communityList, clientPlans]] = await Promise.all([
+  const perms = ctx.permissions; // came with the account (requireSubAccount)
+  const [[items, couponList, tax], subs, [accounts, courseList, communityList, clientPlans]] = await Promise.all([
     catalog(),
     history(),
     manager

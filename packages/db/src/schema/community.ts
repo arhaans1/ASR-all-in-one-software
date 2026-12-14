@@ -289,6 +289,8 @@ export const communityComments = pgTable(
       .references(() => communityPosts.id, { onDelete: "cascade" }),
     authorContactId: uuid("author_contact_id"),
     authorUserId: uuid("author_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /** A reply: the top-level comment it sits under (one level only; 1153). Deleting that comment removes its replies. */
+    parentId: uuid("parent_id"),
     body: text("body").notNull(),
     /** When the author last changed the text (shown as "edited"; 1151). */
     editedAt: timestamp("edited_at", { withTimezone: true }),
@@ -300,7 +302,9 @@ export const communityComments = pgTable(
     unique("community_comments_id_sub_account_key").on(t.id, t.subAccountId),
     foreignKey({ name: "community_comments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_comments_post_fk", columns: [t.postId, t.subAccountId], foreignColumns: [communityPosts.id, communityPosts.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "community_comments_parent_fk", columns: [t.parentId, t.subAccountId], foreignColumns: [t.id, t.subAccountId] }).onDelete("cascade"),
     index("community_comments_post_idx").on(t.postId, t.createdAt),
+    index("community_comments_parent_idx").on(t.parentId),
   ],
 );
 

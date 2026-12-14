@@ -11,7 +11,8 @@ import { PersonAvatar } from "../../../../_ui/level";
 import { ModDeleteComment, ModPostMenu } from "../../../../_ui/moderation";
 import { authorRole, canRemove, RoleBadge } from "../../../../_ui/role-badge";
 import { OwnCommentBlock, OwnPost } from "../../../../_ui/own-edit";
-import { commentLikeAction, deleteOwnAction, editOwnCommentAction, editOwnPostAction, likeAction, memberCommentAction } from "../../../../actions";
+import { ReplyButton, ReplyThread } from "../../../../_ui/reply-thread";
+import { commentLikeAction, deleteOwnAction, editOwnCommentAction, editOwnPostAction, likeAction, memberCommentAction, memberReplyAction } from "../../../../actions";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
@@ -39,6 +40,46 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
         {c.like_count ? c.like_count : "Like"}
       </button>
     </form>
+  );
+  // Replies sit under their top-level comment (one level; docs/COMMUNITY.md "Replies to comments").
+  const tops = post.comments.filter((c) => !c.parent_id);
+  const repliesOf = (id: string) => post.comments.filter((c) => c.parent_id === id);
+  const comment = (c: (typeof post.comments)[number]) => (
+    <div className="flex gap-3">
+      <PersonAvatar name={c.author.name} team={authorRole(c.author, roles.roles) === "team"} brand={color} size="sm" />
+      <div className="min-w-0 flex-1">
+        {c.mine ? (
+          <OwnCommentBlock
+            body={c.body}
+            save={editOwnCommentAction.bind(null, subAccountId, c.id)}
+            header={<p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>}
+            footer={
+              <>
+                <span>{TIME.format(new Date(c.created_at))}{c.edited_at ? " · Edited" : ""}</span>
+                {commentLike(c)}
+                <ReplyButton name="" />
+                <form action={deleteOwnAction.bind(null, subAccountId, communityId, "comment", c.id, post.id)}>
+                  <ConfirmSubmit message={c.parent_id ? "Delete your reply?" : "Delete your comment? Its replies go with it."} className="text-red-600 hover:underline">Delete</ConfirmSubmit>
+                </form>
+              </>
+            }
+          />
+        ) : (
+          <>
+            <div className="rounded-2xl rounded-tl-sm bg-black/[0.035] px-3.5 py-2.5">
+              <p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>
+              <p className="mt-0.5 text-[15px] whitespace-pre-wrap">{c.body}</p>
+            </div>
+            <p className="mt-1 flex items-center gap-3 px-1 text-xs text-black/45">
+              <span>{TIME.format(new Date(c.created_at))}{c.edited_at ? " · Edited" : ""}</span>
+              {commentLike(c)}
+              <ReplyButton name={c.author.name === "Member" ? "" : c.author.name} />
+              {canRemove(roles.me, c.author, roles.roles) ? <ModDeleteComment sub={subAccountId} commentId={c.id} /> : null}
+            </p>
+          </>
+        )}
+      </div>
+    </div>
   );
   return (
     <PortalShell sub={subAccountId} tab={general ? "community" : "groups"} home={home}>
@@ -78,39 +119,18 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
         </article>
         <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5 sm:p-6">
           <h2 className="text-sm font-semibold">{plural(post.comments.length, "comment")}</h2>
-          {post.comments.length ? (
+          {tops.length ? (
             <ul className="mt-4 space-y-4">
-              {post.comments.map((c) => (
-                <li key={c.id} className="flex gap-3">
-                  <PersonAvatar name={c.author.name} team={authorRole(c.author, roles.roles) === "team"} brand={color} size="sm" />
-                  <div className="min-w-0 flex-1">
-                    {c.mine ? (
-                      <OwnCommentBlock
-                        body={c.body}
-                        save={editOwnCommentAction.bind(null, subAccountId, c.id)}
-                        header={<p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>}
-                        footer={
-                          <>
-                            <span>{TIME.format(new Date(c.created_at))}{c.edited_at ? " · Edited" : ""}</span>
-                            {commentLike(c)}
-                            <form action={deleteOwnAction.bind(null, subAccountId, communityId, "comment", c.id, post.id)}><ConfirmSubmit message="Delete your comment?" className="text-red-600 hover:underline">Delete</ConfirmSubmit></form>
-                          </>
-                        }
-                      />
-                    ) : (
-                      <>
-                        <div className="rounded-2xl rounded-tl-sm bg-black/[0.035] px-3.5 py-2.5">
-                          <p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>
-                          <p className="mt-0.5 text-[15px] whitespace-pre-wrap">{c.body}</p>
-                        </div>
-                        <p className="mt-1 flex items-center gap-3 px-1 text-xs text-black/45">
-                          <span>{TIME.format(new Date(c.created_at))}{c.edited_at ? " · Edited" : ""}</span>
-                          {commentLike(c)}
-                          {canRemove(roles.me, c.author, roles.roles) ? <ModDeleteComment sub={subAccountId} commentId={c.id} /> : null}
-                        </p>
-                      </>
-                    )}
-                  </div>
+              {tops.map((c) => (
+                <li key={c.id}>
+                  <ReplyThread save={memberReplyAction.bind(null, subAccountId, c.id)}>
+                    {comment(c)}
+                    {repliesOf(c.id).length ? (
+                      <ul className="mt-3 ml-11 space-y-3">
+                        {repliesOf(c.id).map((r) => <li key={r.id}>{comment(r)}</li>)}
+                      </ul>
+                    ) : null}
+                  </ReplyThread>
                 </li>
               ))}
             </ul>

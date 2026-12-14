@@ -1,5 +1,5 @@
 {
-  "id": "87a1d351-5c43-4188-9a92-bf55a810784c",
+  "id": "a6fa114c-5bfa-41e4-b343-c34f7fa7d74b",
   "prevId": "9b783134-1010-4668-b792-8a2f56be7092",
   "version": "7",
   "dialect": "postgresql",
@@ -9027,13 +9027,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "look_busy_percent": {
-          "name": "look_busy_percent",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "duration_options": {
           "name": "duration_options",
           "type": "integer[]",
@@ -9165,10 +9158,6 @@
         "calendars_max_per_day_check": {
           "name": "calendars_max_per_day_check",
           "value": "\"calendars\".\"max_per_day\" is null or \"calendars\".\"max_per_day\" between 1 and 100"
-        },
-        "calendars_look_busy_check": {
-          "name": "calendars_look_busy_check",
-          "value": "\"calendars\".\"look_busy_percent\" between 0 and 50"
         },
         "calendars_duration_options_check": {
           "name": "calendars_duration_options_check",
@@ -19114,6 +19103,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "body": {
           "name": "body",
           "type": "text",
@@ -19153,6 +19148,21 @@
             },
             {
               "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "community_comments_parent_idx": {
+          "name": "community_comments_parent_idx",
+          "columns": [
+            {
+              "expression": "parent_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -19212,6 +19222,21 @@
           "tableTo": "community_posts",
           "columnsFrom": [
             "post_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "community_comments_parent_fk": {
+          "name": "community_comments_parent_fk",
+          "tableFrom": "community_comments",
+          "tableTo": "community_comments",
+          "columnsFrom": [
+            "parent_id",
             "sub_account_id"
           ],
           "columnsTo": [

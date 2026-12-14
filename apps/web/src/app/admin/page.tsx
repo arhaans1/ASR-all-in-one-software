@@ -10,6 +10,7 @@ import { BrandColorField } from "@/components/brand-color-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, updateAgencyAction } from "./actions";
 import { DEFAULT_TIME_ZONE, SHORT_TIME, zoneTime } from "@/lib/zone-time";
+import { accountHome } from "@/lib/account-home";
 
 export const metadata = { title: "Super admin" };
 
@@ -95,7 +96,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <ul className="divide-y divide-line">
             {grants.map((g) => (
               <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-sm">
-                <Link href={g.sub_account_id ? `/s/${g.sub_account_id}` : `/agency/${g.agency_id}`} className="font-medium text-ink hover:underline">
+                <Link href={g.sub_account_id ? accountHome(g.sub_account_id) : `/agency/${g.agency_id}`} className="font-medium text-ink hover:underline">
                   {g.agency_name}
                   {g.sub_account_name ? ` · ${g.sub_account_name}` : " (whole agency)"}
                 </Link>

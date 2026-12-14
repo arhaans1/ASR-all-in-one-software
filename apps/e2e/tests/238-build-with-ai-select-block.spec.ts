@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { docx, para, run } from "../../../packages/core/test/docx-fixture";
-import { db, eventually, newWorkspace } from "./helpers";
+import { db, eventually, newWorkspace, sentTo } from "./helpers";
 
 // docs/AI-BUILDER.md "The builder screen" → Select: on a builder (drag-and-drop) page, Select in Build with AI picks the
 // block clicked in the preview and sends its node id with the next message, so the AI changes only that block
@@ -76,4 +76,19 @@ test("Build with AI: Select picks a block on a builder page and the AI changes o
   >`select content from ai_build_messages where sub_account_id = ${subAccountId} and role = 'user' and content->'selection' is not null`;
   expect(sent!.content.selection?.nodeId).toBe("t1");
   expect(sent!.content.text).toContain('[Attached document "Brief.docx"]\nTone: warm and plain, for first-time visitors.');
+
+  // A new page made with ready sections in this builder build is stored as a page tree right away, and the AI is
+  // offered only block-by-block edits (update_node), not whole-page rewrites (docs/AI-BUILDER.md "Builder blocks").
+  await page.getByLabel("Message", { exact: true }).fill("Add a thank-you page.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Done. The thank-you page is ready.")).toBeVisible({ timeout: 60_000 });
+  const [made] = await db<{ content: { version?: number; root?: Node[] } }[]>`select content from pages where sub_account_id = ${subAccountId} and title = 'Thank you'`;
+  expect(made!.content.version).toBe(2);
+  expect(JSON.stringify(made!.content.root)).toContain("Thank you for joining");
+  const offered = (await sentTo("openai"))
+    .filter((r) => r.path === "/v1/chat/completions" && JSON.stringify(r.body).includes(subAccountId))
+    .flatMap((r) => ((r.body.tools ?? []) as { function?: { name?: string } }[]).map((t) => t.function?.name));
+  expect(offered).toContain("update_node");
+  expect(offered).not.toContain("update_page");
+  expect(offered).not.toContain("update_section");
 });

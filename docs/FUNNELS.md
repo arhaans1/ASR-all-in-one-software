@@ -176,10 +176,12 @@ saves, Escape cancels, with a note that the old address keeps working with a 308
 drawer (name, address, search and share details, head / body code, and where the page's forms send people; one save,
 `saveFunnelStepSettings`), **open the live page** in a new tab (off, with a tooltip, until the page is published:
 Preview shows the draft), **edit** and **preview** in a new tab, **copy the address**, and a menu with **Duplicate step**,
+**Copy to another funnel** (`duplicateFunnelStep` with `toFunnelId`, GHL's Clone: a copy with the same name, and for a
+page step a new draft page at its own address, becomes the other funnel's last step; the original stays),
 **Move to another funnel** (`moveFunnelStepToFunnel`: the step goes to the end of the other funnel with its page,
 address and stats; both funnels' forms are re-pointed), **Move up / down**, and **Remove or delete…** (the page stays
 under Pages, or, with "Delete the page too", it's deleted and its address stops working). Over MCP: `get_funnel_step`,
-`update_funnel_step_settings`, `move_funnel_step_to_funnel`, `delete_funnel_step` (docs/MCP-TOOLS.md).
+`update_funnel_step_settings`, `copy_funnel_step_to_funnel`, `move_funnel_step_to_funnel`, `delete_funnel_step` (docs/MCP-TOOLS.md).
 
 The **Settings** tab also lists what the funnel created (forms, automations, pipeline, webinar, tags), the Funnel look
 and **Delete funnel**. **Sales** shows the funnel's product, its checkout and offer steps, and each step's 30-day sales
@@ -1387,7 +1389,11 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
 - **Canvas:** the page drawn by `PageRenderer` inside an iframe (the app's styles mirrored into it), with node ids on
   every part. Hover outlines and tags (sections green, rows and columns blue, elements purple), and on the selected part
   a toolbar above it: drag to move, select the part around it, duplicate, ask AI, delete (a grey strip above the page,
-  in the editor only, leaves room for it, so it never covers the first headline). Text is edited in place. Drag and drop
+  in the editor only, leaves room for it, so it never covers the first headline). Text is edited in place: plain words
+  (headlines, buttons) where they are; a paragraph or a formatted headline by clicking it again once it's selected (or a
+  double click), which swaps it for the Inspector's rich text box in the page's own look, focused, with its toolbar
+  (bold, italic, underline, strike, text colour, highlight, link, lists) floating below it; Escape or selecting anything
+  else ends (`richText` in `TreeRender.editor`, `rich-value.ts` writes the same props as the Inspector). Drag and drop
   is the builder's own (pointer events, no library): the innermost part under the pointer that takes the item, between
   its children by their middles, else before / after it, climbing outwards; an element dropped at the top of the page
   gets a section (and a row and column), and "2 columns" dropped into a new section's empty column take its row's place.

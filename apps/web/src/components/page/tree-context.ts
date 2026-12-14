@@ -11,7 +11,7 @@ export type TreeRender = {
   image: (props: { src: string; alt: string; style?: CSSProperties }) => ReactNode;
   /** The editor: data-node-* attributes on every node, empty containers shown, sticky off. */
   editor?: {
-    /** A paragraph being edited (the editor's rich text box), or null to draw it. */
+    /** A paragraph or formatted headline being edited in place (the editor's rich text box), or null to draw it. */
     richText?: (node: PageNode) => ReactNode | null;
   };
 };
