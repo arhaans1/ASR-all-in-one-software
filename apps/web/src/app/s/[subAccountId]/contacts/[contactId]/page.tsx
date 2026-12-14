@@ -38,7 +38,6 @@ import {
   CALL_DIRECTIONS,
   CALL_OUTCOMES,
 } from "@asr/core";
-import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ActivityFeed } from "@/components/activity-feed";
@@ -62,6 +61,7 @@ import { DocumentsCard } from "./documents-card";
 import { AppointmentsCard, DealsCard, RecordsCard, TasksCard } from "./linked-cards";
 import { GlanceSkeleton, GlanceStrip, RecordHeader, StatusChip, WhatsAppGroupChip, type GlanceData } from "./record-header";
 import { MoreMenu, QuickActions, TagEditor, UnblockButton } from "./record-header-actions";
+import { RecordNav } from "./record-nav";
 import type { RecordTab } from "./record-events";
 import { CopyButton, MobileActionBar, RecordZones } from "./record-shell";
 import { ReviewsCard } from "./reviews-card";
@@ -371,9 +371,7 @@ export default async function ContactPage({
 
   return (
     <div data-wide className="mx-auto w-full max-w-[1600px] pb-28 lg:pb-0">
-      <Link href={`/s/${subAccountId}/contacts`} className="mb-3 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Contacts
-      </Link>
+      <RecordNav subAccountId={subAccountId} contactId={contactId} name={name} messageTab={whatsapp && c.phone ? "whatsapp" : "email"} />
       <RecordHeader
         name={name}
         subline={

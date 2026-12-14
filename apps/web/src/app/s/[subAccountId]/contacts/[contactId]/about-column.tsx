@@ -49,6 +49,7 @@ export function AboutColumn({ userId, children }: { userId: string; children: Re
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search fields"
             aria-label="Search fields"
+            data-field-search
             className="h-9 w-full rounded-lg border border-control-border bg-surface pr-3 pl-8 text-sm text-ink outline-none placeholder:text-subtle focus:border-brand focus:ring-3 focus:ring-brand/15"
           />
         </div>
@@ -83,9 +84,9 @@ export function AboutColumn({ userId, children }: { userId: string; children: Re
 }
 
 /** The custom-field groups, filtered by the About column's search box and "Hide empty". */
-export function AboutFieldSections(props: Omit<ComponentProps<typeof ContactFieldSections>, "search" | "hideEmpty">) {
-  const { search, hideEmpty } = useAbout();
-  return <ContactFieldSections {...props} search={search} hideEmpty={hideEmpty} />;
+export function AboutFieldSections(props: Omit<ComponentProps<typeof ContactFieldSections>, "search" | "hideEmpty" | "autoSave">) {
+  const { search, hideEmpty, track } = useAbout();
+  return <ContactFieldSections {...props} search={search} hideEmpty={hideEmpty} autoSave={track} />;
 }
 
 /** A small on/off switch (a checkbox underneath, so labels and keyboards work). */

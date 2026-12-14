@@ -4,7 +4,8 @@ import type { CustomFieldDef } from "@asr/core";
 import { visibleFieldSections, type CustomFieldGroup, type FieldSection } from "@asr/core/custom-field-sections";
 import { firstKey, TOUCH_KEYS } from "@asr/core/tracking-fields";
 import { ChevronDown, Lock, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import type { ActionState } from "@/lib/actions";
 import { ActionForm, SubmitButton } from "./action-form";
 import { CustomFieldInput } from "./custom-field-input";
@@ -49,6 +50,7 @@ export function ContactFieldSections({
   search: searchProp,
   hideEmpty: hideEmptyProp,
   firstFilledOpen = false,
+  autoSave,
 }: {
   sections: FieldSection[];
   values: Record<string, unknown>;
@@ -64,6 +66,11 @@ export function ContactFieldSections({
   hideEmpty?: boolean;
   /** The contact page: only the first group with a value starts open (each person's own choice is remembered). */
   firstFilledOpen?: boolean;
+  /**
+   * The contact page: no Save buttons, each group saves itself when a choice changes or a typed field is left (or on
+   * Enter), with Undo in the toast. Every save goes through this (the About column's "Saving… / Auto-saved" mark).
+   */
+  autoSave?: (save: Promise<ActionState>) => Promise<ActionState>;
 }) {
   const controlled = searchProp !== undefined;
   const [ownSearch, setSearch] = useState("");
@@ -147,7 +154,15 @@ export function ContactFieldSections({
                     ))}
                   </dl>
                 ) : null}
-                {editable.length ? (
+                {editable.length && autoSave ? (
+                  <AutoSaveFields action={action} track={autoSave} label={s.group?.name ?? "Other details"} values={values}>
+                    {editable.map((def: CustomFieldDef) => (
+                      <div key={def.id} data-field={def.key}>
+                        <CustomFieldInput def={def} value={values[def.key]} />
+                      </div>
+                    ))}
+                  </AutoSaveFields>
+                ) : editable.length ? (
                   <ActionForm action={action} className="space-y-4" successMessage="Saved.">
                     {editable.map((def: CustomFieldDef) => (
                       <div key={def.id} data-field={def.key}>
@@ -165,6 +180,99 @@ export function ContactFieldSections({
         );
       })}
     </div>
+  );
+}
+
+/** Typed fields save when they're left (or on Enter); choices (lists, ticks, dates) save as soon as they change. */
+const TYPED = new Set(["text", "email", "tel", "number", "url", "time", "datetime-local", "search", "password"]);
+const typed = (el: EventTarget) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && TYPED.has(el.type));
+type Snapshot = [string, string][];
+const snapshot = (form: HTMLFormElement): Snapshot => [...new FormData(form).entries()].map(([k, v]) => [k, typeof v === "string" ? v : ""]);
+const same = (a: Snapshot | null, b: Snapshot) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * One custom-field group that saves itself (docs/CONTACTS.md "Contact page"): the whole group is sent, as with the
+ * Save button before, but only when something in it changed. Undo sends the group as it was before that change and
+ * shows those values again once the page has them.
+ */
+function AutoSaveFields({
+  action,
+  track,
+  label,
+  values,
+  children,
+}: {
+  action: (state: ActionState, form: FormData) => Promise<ActionState>;
+  track: (save: Promise<ActionState>) => Promise<ActionState>;
+  label: string;
+  values: Record<string, unknown>;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLFormElement>(null);
+  const saved = useRef<Snapshot | null>(null);
+  const undone = useRef(false);
+  const [version, setVersion] = useState(0);
+  // What's saved now: read from the inputs each time they're (re)drawn.
+  useEffect(() => {
+    if (ref.current) saved.current = snapshot(ref.current);
+  }, [version]);
+  // After an Undo, draw the inputs again from the values the server sent back.
+  useEffect(() => {
+    if (!undone.current) return;
+    undone.current = false;
+    setVersion((v) => v + 1);
+  }, [values]);
+
+  const send = async (next: Snapshot, previous: Snapshot, undo: boolean) => {
+    const form = new FormData();
+    for (const [k, v] of next) form.append(k, v);
+    saved.current = next;
+    const res = await track(action(undefined, form));
+    if (res?.error) {
+      saved.current = previous;
+      toast.error(res.error);
+      return;
+    }
+    if (undo) {
+      undone.current = true;
+      toast.success(`${label}: change undone.`);
+      return;
+    }
+    toast.success(`${label} saved.`, { action: { label: "Undo", onClick: () => void send(previous, next, true) } });
+  };
+  const check = () => {
+    const form = ref.current;
+    if (!form || !saved.current) return;
+    const next = snapshot(form);
+    if (same(saved.current, next)) return;
+    void send(next, saved.current, false);
+  };
+
+  return (
+    <form
+      key={version}
+      ref={ref}
+      className="space-y-4"
+      data-autosave
+      onSubmit={(e) => {
+        e.preventDefault();
+        check();
+      }}
+      onChange={(e) => {
+        if (!typed(e.target)) check();
+      }}
+      onBlur={(e) => {
+        if (typed(e.target)) check();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement && typed(e.target)) {
+          e.preventDefault();
+          check();
+        }
+      }}
+    >
+      {children}
+    </form>
   );
 }
 

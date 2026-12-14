@@ -4,10 +4,14 @@ import {
   addNote,
   bulkAddTag,
   bulkRemoveTag,
+  cleanFilter,
   contactActivity,
+  contactIdsPage,
+  contactSortCookie,
   CONTACT_EDIT_FIELDS,
   deliverMessage,
   openConversation,
+  parseContactSort,
   pinNote,
   queueMessage,
   requestPaymentRetryEmail,
@@ -15,9 +19,11 @@ import {
   UserFacingError,
   type ActivityItem,
   type ContactEditField,
+  type ContactQuery,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { parseTimelineFilter, TIMELINE_PAGE, timelineKinds } from "./timeline-filters";
@@ -33,6 +39,21 @@ export async function saveContactFieldAction(subAccountId: string, contactId: st
     if (!saved) throw new UserFacingError("This contact no longer exists.");
     revalidatePath(contactPath(subAccountId, contactId));
     return saved;
+  });
+}
+
+/**
+ * Previous / next on the contact page past the page the list showed: that list's ids from `offset` (its filters,
+ * smart list and tag as the list sent them, its sort from the same cookie), read as the person (RLS).
+ */
+export async function contactListPageAction(subAccountId: string, query: ContactQuery, offset: number): Promise<DataResult<{ ids: string[]; offset: number }>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    const start = Math.max(0, Math.floor(Number(offset) || 0));
+    const tag = typeof query?.tag === "string" ? query.tag : undefined;
+    const sort = parseContactSort((await cookies()).get(contactSortCookie(subAccountId))?.value);
+    const ids = await asUser((tx) => contactIdsPage(tx, subAccountId, { ...cleanFilter(query ?? {}), ...(tag ? { tag } : {}), sort, limit: 50, offset: start }));
+    return { ids, offset: start };
   });
 }
 

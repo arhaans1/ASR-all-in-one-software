@@ -43,6 +43,7 @@ import { ColumnsPicker } from "./columns-picker";
 import { ContactsTable } from "./contacts-table";
 import { FilterBuilder } from "./filter-button";
 import { contactsHref } from "./query";
+import { RememberList } from "./remember-list";
 import { SmartListsBar } from "./smart-lists-bar";
 import { TagFilter } from "./tag-filter";
 
@@ -305,6 +306,15 @@ export default async function ContactsPage({
         )
       ) : (
         <>
+          <RememberList
+            subAccountId={subAccountId}
+            base={here}
+            label={active ? active.name : filtered || q ? "filtered contacts" : null}
+            query={query}
+            total={result.total}
+            offset={(pageNum - 1) * PAGE_SIZE}
+            ids={result.rows.map((c) => c.id)}
+          />
           <ContactsTable
             key={`${here}|${pageNum}|${sort.key}|${sort.desc}`}
             subAccountId={subAccountId}
