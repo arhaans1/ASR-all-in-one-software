@@ -2138,6 +2138,19 @@ describe("community", () => {
       expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
       expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
     }
+    // 1152: likes on comments go through the portal's function only; the team reads them in its own account.
+    const { communityCommentLikes } = await import("../src/schema");
+    expect(await call(sql`app.community_toggle_comment_like(${ids.subA1}, ${out!.id}, ${ownComment!.id})`)).toBeNull();
+    expect(await call(sql`app.community_toggle_comment_like(${ids.subA1}, ${mem!.id}, ${ownComment!.id})`)).toBe(true);
+    expect((await t.admin.select().from(communityComments).where(eq(communityComments.id, ownComment!.id)))[0]!.likeCount).toBe(1);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(communityCommentLikes))).toHaveLength(1);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityCommentLikes))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityCommentLikes).values({ ...base, commentId: ownComment!.id, contactId: out!.id })))).toBe("42501");
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(communityCommentLikes).returning())).toEqual([]);
+    for (const fn of [sql`app.community_toggle_comment_like(${ids.subA1}::uuid, ${mem!.id}::uuid, ${ownComment!.id}::uuid)`, sql`app.community_comment_like_counts()`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select ${fn}`)))).toBe("42501");
+    }
     expect(await call(sql`app.community_delete_own(${ids.subA1}, ${out!.id}, 'post', ${postId})`)).toBe(false);
     expect(await call(sql`app.community_delete_own(${ids.subA1}, ${mem!.id}, 'post', ${postId})`)).toBe(true);
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityLikes).values({ ...base, postId: teamPost!.id, contactId: mem!.id })))).toBe("42501");

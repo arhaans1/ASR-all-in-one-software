@@ -601,7 +601,7 @@ source `team`) are never counted, and previews write nothing.
 (lessons done of total), progress, courses completed (every lesson done), modules completed (every lesson in the module
 done), lessons completed, watch time (`lesson_watch_stats.seconds_watched`), last active (latest of a portal page load
 in `portal_visits`, a course visit, a post or a comment), active days (days in `portal_visits`), posts, comments, likes
-received (from other people), community level (the leaderboard's points: 2 a post, 1 a comment, 1 a like received, 1 a
+received (from other people), community level (the leaderboard's points: 2 a post, 1 a comment, 1 a like received on a post or comment, 1 a
 lesson completed; `levelFor`), joined (first course access or group membership) and last post. Course columns need
 Courses and community columns need Community (RLS returns nothing without the module, `memberStatsFor`).
 

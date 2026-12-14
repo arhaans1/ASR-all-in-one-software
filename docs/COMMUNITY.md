@@ -205,6 +205,20 @@ Members fix their own posts and comments in the portal (GHL / Skool "edit post")
   `app.community_post` also returns `can_edit` for the post page. The team edits nothing of members' (moderators can
   still delete).
 
+## Likes on comments
+
+Members like comments as well as posts (GHL / Skool "like a comment"). Under each comment on a post's page there's a
+heart: **Like** while nobody has liked it, then the number of likes; it turns red for the member who liked it, and a
+second tap takes the like back.
+
+- A like on your comment is a point, like a like on your post (not your own; taking it back takes the point away).
+- `community_comment_likes` (migration 1152) holds one like per member and comment, and `community_comments.like_count`
+  is kept in step by a trigger. Likes go with the comment when it's deleted, and move to the kept contact when contacts
+  are merged.
+- Writes come only from the portal's `app.community_toggle_comment_like` (`app_service`, after the signed session;
+  checks `community_is_member`). The team reads likes under RLS (the Community module); nobody signed in adds or
+  removes them. `app.community_post` returns `like_count` and `liked` for each comment.
+
 ## Roles and moderation
 
 Three roles moderate a community or group, in the team app and right inside the member portal (Courses & Community
@@ -295,7 +309,7 @@ lesson takes its points away (`app.community_points(sub, since)`):
 | --- | --- |
 | A post | 2 |
 | A comment | 1 |
-| A like on your post (not your own) | 1 |
+| A like on your post or comment (not your own) | 1 |
 | A finished lesson | 1 |
 
 The team's own posts and comments don't score. Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015,
@@ -433,6 +447,6 @@ and events".
 `student_members`, `student_events`, `student_chats`, `student_chat`, `student_send_chat`, `student_block_member`, `student_chat_unread`, `member_chat_notice`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
 the team's comment action after the RLS insert), `community_feed` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
-/ `community_edit_own_post` / `community_edit_own_comment`
+/ `community_edit_own_post` / `community_edit_own_comment` / `community_toggle_comment_like`
 (all gated by `community_is_member`), `ensure_general_community`, and moderation: `student_community_roles` and `student_mod_*` (see "Roles and moderation"). Staff use the tables under RLS
 (`community` module; admins manage).
