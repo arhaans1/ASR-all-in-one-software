@@ -31,17 +31,19 @@ included. A course's students are synced into its group's members (source `cours
 
 ## Banner
 
-Every space can have a banner (`communities.cover_image_url`, an https link; a course's group starts with the course's
-cover). Settings → Details has **Banner image** (saved with **Save details**) with **Upload** (into the Library's "LMS banners" folder, as the person)
-and **Add from Library**; `updateCommunity` takes `coverImageUrl` ("" removes it, left out keeps it). The portal shows
-it across the top of the main community (`app.community_feed` returns `community.cover_image_url`, 0943) and of a group
-(the groups list already had it); nothing shows without one. MCP: `cover_image_url` on `create_community` and
-`update_community`; `list_communities` and both tools return `coverImageUrl`.
+Every space can have a cover image (`communities.cover_image_url`, an https link; a course's group starts with the course's
+cover). Settings → Details has **Cover image** (formerly "Banner image"; saved with **Save details**) with **Upload** (into
+the Library's "LMS banners" folder, as the person) and **Add from Library**; `updateCommunity` takes `coverImageUrl` (""
+removes it, left out keeps it). The portal shows it across the top of the main community (`app.community_feed` returns
+`community.cover_image_url`, 0943) and of a group (the groups list already had it), cropped to its middle band, and on
+the main community's About card at 16:9 (docs/COURSES.md "Community cover image"); nothing shows across the top without
+one, and the About card falls back to the brand gradient. Recommended size 1600 × 900. MCP: `cover_image_url` on
+`create_community` and `update_community`; `list_communities` and both tools return `coverImageUrl`.
 
 ## Group icon
 
 The main community and every group can have a square icon too (`communities.icon_url`, 0952: https, at most 1,000
-characters, checked by the table). Settings → Details has **Icon** under the banner (Upload, Add from Library or a link;
+characters, checked by the table). Settings → Details has **Icon** under the cover image (Upload, Add from Library or a link;
 **Save details**). The portal shows it beside the group's name at the top of the group, and as the group's small image in
 the groups list and "Your groups" (else the banner, else the coloured square with the people icon). `app.community_feed`
 returns `community.icon_url` and `app.student_space` returns each group's and the main community's `icon_url` (0953).
