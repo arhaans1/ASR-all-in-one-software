@@ -5,8 +5,8 @@ import type { PageNode } from "@asr/core/page-tree/types";
 
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Whether the canvas edits this part as rich text (a paragraph, or a headline with formatting). */
-export const richOnCanvas = (node: PageNode) => node.type === "paragraph" || (node.type === "heading" && typeof node.props.html === "string" && node.props.html !== "");
+/** Whether the canvas edits this part as rich text in place (paragraphs and headlines). */
+export const richOnCanvas = (node: PageNode) => node.type === "paragraph" || node.type === "heading";
 
 /** What the editor shows: a paragraph's html; a headline's html, or its plain text with its line breaks. */
 export function richValue(node: PageNode): string {

@@ -120,10 +120,10 @@ function Heading({ node }: { node: PageNode }) {
   const Tag = `h${level}` as "h2";
   const text = str(node.props.text);
   const link = !editing && node.props.href ? linkProps(str(node.props.href)) : null;
-  // A formatted headline (word colours, highlights, bold…) is drawn from its cleaned html and edited as rich text, in the
-  // Inspector or in place on the canvas.
+  // A formatted headline (word colours, highlights, bold…) is drawn from its cleaned html. Any headline can be edited as
+  // rich text, in the Inspector or in place on the canvas (a click once it's selected).
   const html = node.props.html ? cleanInlineRichText(node.props.html) : "";
-  const editingBox = html ? ctx?.editor?.richText?.(node) : null;
+  const editingBox = ctx?.editor?.richText?.(node);
   if (editingBox) {
     return (
       <div {...attrs}>

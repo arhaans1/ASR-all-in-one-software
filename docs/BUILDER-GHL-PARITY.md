@@ -10,7 +10,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | --- | --- | --- |
 | Headline, sub-headline, paragraph, bullet list | heading, paragraph, list (native) | Same |
 | Text editor: colour and highlight single words | Text colour and Highlight (brand colours first) in paragraphs and headlines (`heading.html`) | Built |
-| Edit text on the canvas with a floating toolbar | Click a selected paragraph or formatted headline (or double click): the rich text box in place, toolbar below it | Built |
+| Edit text on the canvas with a floating toolbar | Click a selected paragraph or headline (or double click): the rich text box in place, cursor where clicked, toolbar below it | Built |
 | Button (with sub-text) | button (native, `sublabel`) | Same; actions and hover effects below |
 | Image (link, or open full screen on click) | picture (native; `href`, or `zoom`) | Built (click to enlarge) |
 | Video (YouTube, Vimeo, MP4) | video_embed (native) | Same |
