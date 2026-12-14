@@ -144,7 +144,7 @@ export function Builder({
   const [reload, setReload] = useState(0);
   const [mobilePane, setMobilePane] = useState<"chat" | "preview">("chat");
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [compare, setCompare] = useState<{ before: string | null; after: string | null; title: string } | null>(null);
+  const [compare, setCompare] = useState<{ kind: "html" | "page"; before: string | null; after: string | null; title: string } | null>(null);
   const [provider, setProvider] = useState(initial.session.provider ?? "");
   const abortRef = useRef<AbortController | null>(null);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -397,7 +397,7 @@ export function Builder({
   };
 
   const openCompare = async (from: number, to: number) => {
-    if (!view?.pageId || view.kind !== "html") return void toast.error("Compare works on custom HTML pages: pick one in the preview.");
+    if (!view?.pageId || (view.kind !== "html" && view.kind !== "sections")) return void toast.error("Compare works on pages: pick one in the preview.");
     const res = await compareBuildVersionAction(subAccountId, sessionId, from, to, view.pageId);
     if (!res.ok) return void toast.error(res.error);
     if (!res.data.after) return void toast.error(`"${view.label}" didn't change in that version.`);
@@ -712,8 +712,10 @@ export function Builder({
             {(["before", "after"] as const).map((k) => (
               <div key={k}>
                 <p className="mb-1 text-xs font-medium text-muted">{k === "before" ? "Before" : "After"}</p>
-                {compare[k] ? (
+                {compare[k] && compare.kind === "html" ? (
                   <iframe title={k} srcDoc={compare[k]!} sandbox={SITE_IFRAME_SANDBOX} className="h-[65vh] w-full rounded-lg border border-line bg-white" />
+                ) : compare[k] ? (
+                  <iframe title={k} src={compare[k]!} className="h-[65vh] w-full rounded-lg border border-line bg-white" />
                 ) : (
                   <p className="rounded-lg border border-dashed border-line p-6 text-sm text-muted">The page didn&apos;t exist yet.</p>
                 )}
