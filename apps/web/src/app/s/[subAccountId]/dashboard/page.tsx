@@ -28,7 +28,7 @@ import {
   formatMoney,
 } from "@/components/ui";
 import { dashboardTabs, isClientView, loadWorkspace } from "@/lib/dashboard-tabs";
-import { asUser, getShellData, requireSubAccount } from "@/lib/session";
+import { asUser, getShellData, requireSubAccount, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { CustomizeDashboard } from "./customize";
 import { ReportView } from "../reporting/custom/report-view";
@@ -58,15 +58,37 @@ export default async function DashboardPage({
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const base = `/s/${subAccountId}`;
   // Saved custom reports the person pinned (docs/REPORTING.md "On your dashboard"), counted now as them (RLS).
-  const pinned: { report: SavedCustomReport; result: CustomReportResult | null }[] = modules.includes("reporting")
-    ? await asUser(async (tx) => {
-        const out: { report: SavedCustomReport; result: CustomReportResult | null }[] = [];
-        for (const report of await dashboardReports(tx, subAccountId, shell.prefs)) {
-          out.push({ report, result: await runCustomReport(tx, subAccountId, report.definition).catch(() => null) });
-        }
-        return out;
-      })
-    : [];
+  // Started here and awaited at the end, with the widgets, instead of before them: neither needs the other.
+  const pinnedLoad = startLoading<{ report: SavedCustomReport; result: CustomReportResult | null }[]>(
+    modules.includes("reporting")
+      ? asUser(async (tx) => {
+          const out: { report: SavedCustomReport; result: CustomReportResult | null }[] = [];
+          for (const report of await dashboardReports(tx, subAccountId, shell.prefs)) {
+            out.push({ report, result: await runCustomReport(tx, subAccountId, report.definition).catch(() => null) });
+          }
+          return out;
+        })
+      : Promise.resolve([]),
+  );
+  const when = <T,>(key: DashboardWidget, load: () => Promise<T>) =>
+    shown.has(key) ? load() : Promise.resolve(null);
+  // Each widget is its own read as the signed-in person (row-level security), side by side.
+  const widgetsLoad = startLoading(
+    Promise.all([
+      when("numbers", () => clientReportParallel(asUser, subAccountId, 30)),
+      when("tasks", () =>
+        asUser((tx) => dashboardTasks(tx, subAccountId, ctx.userId)),
+      ),
+      when("appointments", () =>
+        asUser((tx) => dashboardAppointments(tx, subAccountId)),
+      ),
+      when("conversations", () =>
+        asUser((tx) => dashboardConversations(tx, subAccountId)),
+      ),
+      when("deals", () => asUser((tx) => dashboardDeals(tx, subAccountId))),
+      when("leads", () => asUser((tx) => dashboardLeads(tx, subAccountId))),
+    ]),
+  );
   // The project at a glance (docs/ONBOARDING-REVAMP.md §2), for people with Client onboarding or Projects.
   const ws = dashboardTabs(ctx).includes("project")
     ? await loadWorkspace(subAccountId)
@@ -93,24 +115,8 @@ export default async function DashboardPage({
         ws.project!.id,
       ),
     );
-  const when = <T,>(key: DashboardWidget, load: () => Promise<T>) =>
-    shown.has(key) ? load() : Promise.resolve(null);
-  // Each widget is its own read as the signed-in person (row-level security), side by side.
-  const [report, tasks, appointments, conversations, deals, leads] =
-    await Promise.all([
-      when("numbers", () => clientReportParallel(asUser, subAccountId, 30)),
-      when("tasks", () =>
-        asUser((tx) => dashboardTasks(tx, subAccountId, ctx.userId)),
-      ),
-      when("appointments", () =>
-        asUser((tx) => dashboardAppointments(tx, subAccountId)),
-      ),
-      when("conversations", () =>
-        asUser((tx) => dashboardConversations(tx, subAccountId)),
-      ),
-      when("deals", () => asUser((tx) => dashboardDeals(tx, subAccountId))),
-      when("leads", () => asUser((tx) => dashboardLeads(tx, subAccountId))),
-    ]);
+  const [pinned, [report, tasks, appointments, conversations, deals, leads]] =
+    await Promise.all([pinnedLoad(), widgetsLoad()]);
 
   const more = (href: string, label: string) => (
     <Link
