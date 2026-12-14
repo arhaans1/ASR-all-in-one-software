@@ -176,10 +176,12 @@ saves, Escape cancels, with a note that the old address keeps working with a 308
 drawer (name, address, search and share details, head / body code, and where the page's forms send people; one save,
 `saveFunnelStepSettings`), **open the live page** in a new tab (off, with a tooltip, until the page is published:
 Preview shows the draft), **edit** and **preview** in a new tab, **copy the address**, and a menu with **Duplicate step**,
+**Copy to another funnel** (`duplicateFunnelStep` with `toFunnelId`, GHL's Clone: a copy with the same name, and for a
+page step a new draft page at its own address, becomes the other funnel's last step; the original stays),
 **Move to another funnel** (`moveFunnelStepToFunnel`: the step goes to the end of the other funnel with its page,
 address and stats; both funnels' forms are re-pointed), **Move up / down**, and **Remove or delete…** (the page stays
 under Pages, or, with "Delete the page too", it's deleted and its address stops working). Over MCP: `get_funnel_step`,
-`update_funnel_step_settings`, `move_funnel_step_to_funnel`, `delete_funnel_step` (docs/MCP-TOOLS.md).
+`update_funnel_step_settings`, `copy_funnel_step_to_funnel`, `move_funnel_step_to_funnel`, `delete_funnel_step` (docs/MCP-TOOLS.md).
 
 The **Settings** tab also lists what the funnel created (forms, automations, pipeline, webinar, tags), the Funnel look
 and **Delete funnel**. **Sales** shows the funnel's product, its checkout and offer steps, and each step's 30-day sales

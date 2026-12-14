@@ -66,6 +66,18 @@ test("Funnel Steps tab: switch steps without a reload, quick settings drawer, mo
   expect(moved308.headers().location).toContain(`/p/${subAccountId}/habits-guide?utm_source=ad&fbclid=x1`);
   expect((await page.request.get(`/p/${subAccountId}/habits-guide`)).status()).toBe(200);
 
+  // Copy the second step to the other funnel: the copy is its last step, the original stays here.
+  await steps(page).nth(1).getByRole("button", { name: `More actions for "${second}"` }).click();
+  await page.getByRole("menuitem", { name: "Copy to another funnel" }).click();
+  await page.getByRole("dialog").getByLabel("Funnel").selectOption({ label: "Other funnel" });
+  await page.getByRole("dialog").getByRole("button", { name: "Copy step" }).click();
+  await expect(page.getByText('Copied to "Other funnel".')).toBeVisible();
+  await expect(steps(page).filter({ hasText: second })).toHaveCount(1);
+  const copied = await db<{ name: string; published_at: Date | null }[]>`
+    select s.name, p.published_at from funnel_steps s join pages p on p.id = s.page_id where s.funnel_id = ${other} order by s.position`;
+  expect(copied.at(-1)).toEqual({ name: second, published_at: null });
+  await db`delete from funnel_steps where funnel_id = ${other} and name = ${second}`;
+
   // Move the second step to the other funnel.
   await steps(page).nth(1).getByRole("button", { name: `More actions for "${second}"` }).click();
   await page.getByRole("menuitem", { name: "Move to another funnel" }).click();

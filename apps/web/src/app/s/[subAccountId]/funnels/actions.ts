@@ -221,12 +221,14 @@ export async function funnelStepReferencesAction(subAccountId: string, funnelId:
   });
 }
 
-export async function duplicateFunnelStepAction(subAccountId: string, funnelId: string, stepId: string): Promise<DataResult<null>> {
+/** Duplicate a step in its funnel, or (with `toFunnelId`) copy it to the end of another funnel of the account. */
+export async function duplicateFunnelStepAction(subAccountId: string, funnelId: string, stepId: string, toFunnelId?: string): Promise<DataResult<{ funnelName: string }>> {
   return runDataAction(async () => {
     const scope = await adminScope(subAccountId);
-    await asUser((tx) => duplicateFunnelStep(tx, scope, funnelId, stepId));
+    const r = await asUser((tx) => duplicateFunnelStep(tx, scope, funnelId, stepId, { toFunnelId }));
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
-    return null;
+    if (r!.funnelId !== funnelId) revalidatePath(`${base(subAccountId)}/${r!.funnelId}`);
+    return { funnelName: r!.funnelName };
   });
 }
 
