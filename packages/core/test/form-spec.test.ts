@@ -39,6 +39,22 @@ afterAll(async () => {
 });
 
 describe("buildFormFields / formInputNames", () => {
+  it("passes a File upload question's limits through, and only on file questions", () => {
+    const [cv, docs, text] = buildFormFields(
+      [
+        { kind: "file", label: "CV", maxMb: 5 },
+        { kind: "file", label: "Reports", maxFiles: 3, fileTypes: ["pdf", "image", "pdf"] },
+        { kind: "text", label: "Notes", maxFiles: 3, fileTypes: ["pdf"] },
+      ],
+      [],
+    );
+    expect(cv).toMatchObject({ kind: "file", maxMb: 5 });
+    expect(cv!.maxFiles).toBeUndefined();
+    expect(docs).toMatchObject({ maxFiles: 3, fileTypes: ["pdf", "image"] });
+    expect(text!.maxFiles).toBeUndefined();
+    expect(text!.fileTypes).toBeUndefined();
+  });
+
   const defs = [
     { key: "city", label: "City", readOnly: false },
     { key: "utm_source", label: "UTM source", readOnly: true },

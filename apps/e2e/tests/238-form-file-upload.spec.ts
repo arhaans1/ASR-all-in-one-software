@@ -89,3 +89,59 @@ test("forms: a File upload question takes a checked file, and the team downloads
   const signedOut = await visitor.request.get((await link.getAttribute("href"))!, { maxRedirects: 0 });
   expect(signedOut.status()).not.toBe(200);
 });
+
+test("forms: a File upload question can take several files, of its chosen types only", async ({ page, browser }) => {
+  const { agencyId, subAccountId } = await newWorkspace(page, "FormFilesMany");
+  const fields = [field("email", "email", "Email"), field("docs", "file", "Reports", { maxFiles: 2, fileTypes: ["pdf"] })];
+  const [form] = await db`insert into forms (agency_id, sub_account_id, name, fields, settings)
+    values (${agencyId}, ${subAccountId}, 'Reports', ${db.json(fields)}, ${db.json({ validateLeads: false })}) returning id`;
+  const formId = form!.id as string;
+
+  // A visitor address of its own, so the per-IP limit counts only this test's uploads.
+  const ip = `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`;
+  const visitor = await browser.newPage({ extraHTTPHeaders: { "x-forwarded-for": ip } });
+  await visitor.goto(`/f/${formId}`);
+  const box = visitor.getByTestId("form-file-field");
+  await expect(box.getByText("Choose files")).toBeVisible();
+  await expect(box.getByText("PDF · up to 10 MB each, 2 files at most")).toBeVisible();
+  const picker = visitor.locator('input[type="file"]');
+  await expect(picker).toHaveAttribute("multiple", "");
+  await expect(picker).toHaveAttribute("accept", ".pdf,application/pdf");
+
+  // Three at once is more than it takes.
+  const pdf = (name: string) => ({ name, mimeType: "application/pdf", buffer: PDF });
+  await picker.setInputFiles([pdf("a.pdf"), pdf("b.pdf"), pdf("c.pdf")]);
+  await expect(box.getByRole("alert")).toContainText("up to 2 files");
+
+  // A Word file isn't one of its types: the upload route turns it away.
+  await picker.setInputFiles({ name: "notes.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from("PK") });
+  await expect(box.getByRole("alert")).toContainText("can't be attached here");
+
+  // Two PDFs, one after the other; then it's full.
+  await picker.setInputFiles(pdf("Lab report.pdf"));
+  await expect(box.getByText("Lab report.pdf")).toBeVisible();
+  await expect(box.getByText("Add another file")).toBeVisible();
+  await picker.setInputFiles(pdf("Scan 2.pdf"));
+  await expect(box.getByText("Scan 2.pdf")).toBeVisible();
+  await expect(box.getByText("Add another file")).toHaveCount(0);
+
+  await visitor.getByLabel("Email").fill("ravi@gmail.com");
+  await visitor.getByRole("button", { name: "Submit" }).click();
+  await expect(visitor.getByText("Thank you! We'll be in touch soon.")).toBeVisible();
+
+  const [row] = await db`select id, answers from form_submissions where form_id = ${formId}`;
+  const answer = (row!.answers as { label: string; value: string; file?: unknown; files?: { path: string; name: string }[] }[]).find((a) => a.label === "Reports")!;
+  expect(answer.value).toBe("Lab report.pdf, Scan 2.pdf");
+  expect(answer.file).toBeUndefined();
+  expect(answer.files!.map((f) => f.name)).toEqual(["Lab report.pdf", "Scan 2.pdf"]);
+
+  // The team sees a link for each file, and each downloads.
+  await page.goto(`/s/${subAccountId}/forms/${formId}/submissions`);
+  for (const name of ["Lab report.pdf", "Scan 2.pdf"]) {
+    const link = page.getByRole("link", { name });
+    await expect(link).toBeVisible();
+    const download = await page.request.get((await link.getAttribute("href"))!);
+    expect(download.status(), name).toBe(200);
+    expect(Buffer.from(await download.body()).equals(PDF)).toBe(true);
+  }
+});

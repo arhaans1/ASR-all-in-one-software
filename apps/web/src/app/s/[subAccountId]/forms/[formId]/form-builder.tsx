@@ -33,6 +33,7 @@ import { DuplicateButton } from "@/components/duplicate-button";
 import { FormThemePanel } from "./form-theme-panel";
 import { PopupHeaderPanel } from "./popup-header-panel";
 import { hasFormTheme, resolveFormTheme } from "@asr/core/form-theme";
+import { FORM_FILE_TYPES, FORM_FILE_TYPE_LABELS, formFileTypes } from "@asr/core/form-file";
 
 type Def = PublicFormData["customDefs"][number];
 
@@ -537,7 +538,43 @@ function FieldEditor({ field: f, earlier, later, defs, onChange }: { field: Form
                 onChange({ maxMb: Number.isFinite(n) && n >= 1 ? Math.min(25, n) : undefined });
               }}
             />
-            <p className="mt-1 text-xs text-muted">PDF, Word, Excel, PowerPoint or a photo. Photos are stored as WebP.</p>
+            <div className="mt-3" />
+            <Label htmlFor={`n-${f.id}`} hint="up to 5">Allow up to (files)</Label>
+            <Input
+              id={`n-${f.id}`}
+              type="number"
+              min={1}
+              max={5}
+              value={f.maxFiles ?? 1}
+              onChange={(e) => {
+                const n = Math.round(Number(e.target.value));
+                onChange({ maxFiles: Number.isFinite(n) && n > 1 ? Math.min(5, n) : undefined });
+              }}
+            />
+            <fieldset className="mt-3">
+              <legend className="mb-1 text-sm font-medium text-ink">File types</legend>
+              {FORM_FILE_TYPES.map((t) => {
+                const on = !f.fileTypes?.length || f.fileTypes.includes(t);
+                return (
+                  <label key={t} className="flex items-center gap-2 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-brand"
+                      checked={on}
+                      onChange={(e) => {
+                        const now = formFileTypes(f).filter((x) => x !== t);
+                        const next = e.target.checked ? FORM_FILE_TYPES.filter((x) => x === t || now.includes(x)) : now;
+                        // At least one; all of them is the same as none chosen.
+                        if (!next.length) return;
+                        onChange({ fileTypes: next.length === FORM_FILE_TYPES.length ? undefined : next });
+                      }}
+                    />
+                    {FORM_FILE_TYPE_LABELS[t]}
+                  </label>
+                );
+              })}
+            </fieldset>
+            <p className="mt-1 text-xs text-muted">Photos are stored as WebP. Each file is checked when the form is sent.</p>
           </div>
         ) : null}
         {f.kind === "hidden" ? (
