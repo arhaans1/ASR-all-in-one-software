@@ -13,6 +13,7 @@ import {
   createSubAccount,
   createWebsite,
   deleteFolder,
+  deleteFunnel,
   deleteFunnels,
   deletePages,
   deleteWebsite,
@@ -248,17 +249,34 @@ describe("delete pages", () => {
 });
 
 describe("delete funnels", () => {
-  it("deletes the ticked funnels only; their pages stay", async () => {
+  it("deletes the ticked funnels and their step pages; a page another funnel uses is kept", async () => {
     const p1 = await page("df-1");
+    const shared = await page("df-shared");
     const f1 = await funnel("Df one");
     const f2 = await funnel("Df two");
     const f3 = await funnel("Df three");
     await step(f1, 0, p1);
-    expect(await as((tx) => deleteFunnels(tx, sub, [f1, f2, f2]))).toBe(2);
+    await step(f1, 1, shared);
+    await step(f3, 0, shared);
+    expect(await as((tx) => deleteFunnels(tx, sub, [f1, f2, f2]))).toEqual({ funnels: 2, pagesDeleted: 1, keptPages: [expect.any(String)] });
     const left = await t.admin.execute<{ id: string }>(sql`select id from funnels where id in (${f1}, ${f2}, ${f3})`);
     expect(left.map((r) => r.id)).toEqual([f3]);
+    expect(await t.admin.execute(sql`select 1 from pages where id = ${p1}`)).toHaveLength(0);
+    expect(await t.admin.execute(sql`select 1 from pages where id = ${shared}`)).toHaveLength(1);
+    expect(await as((tx) => deleteFunnels(tx, sub, []))).toEqual({ funnels: 0, pagesDeleted: 0, keptPages: [] });
+  });
+
+  it("with keepPages, only the funnels go; one funnel the same way", async () => {
+    const p1 = await page("dfk-1");
+    const p2 = await page("dfk-2");
+    const f1 = await funnel("Dfk one");
+    const f2 = await funnel("Dfk two");
+    await step(f1, 0, p1);
+    await step(f2, 0, p2);
+    expect(await as((tx) => deleteFunnels(tx, sub, [f1], { keepPages: true }))).toEqual({ funnels: 1, pagesDeleted: 0, keptPages: [] });
     expect(await t.admin.execute(sql`select 1 from pages where id = ${p1}`)).toHaveLength(1);
-    expect(await as((tx) => deleteFunnels(tx, sub, []))).toBe(0);
+    expect(await as((tx) => deleteFunnel(tx, sub, f2))).toEqual({ pagesDeleted: 1, keptPages: [] });
+    expect(await t.admin.execute(sql`select 1 from pages where id = ${p2}`)).toHaveLength(0);
   });
 });
 

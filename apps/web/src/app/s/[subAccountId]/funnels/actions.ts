@@ -140,10 +140,11 @@ export async function publishFunnelAction(subAccountId: string, funnelId: string
   });
 }
 
-export async function deleteFunnelAction(subAccountId: string, funnelId: string, _: ActionState): Promise<ActionState> {
+export async function deleteFunnelAction(subAccountId: string, funnelId: string, _: ActionState, formData: FormData): Promise<ActionState> {
   const state = await runAction(async () => {
     await adminScope(subAccountId);
-    await asUser((tx) => deleteFunnel(tx, subAccountId, funnelId));
+    await asUser((tx) => deleteFunnel(tx, subAccountId, funnelId, { keepPages: formData.get("keepPages") === "on" }));
+    purgeAccountPages(subAccountId);
   });
   if (state?.error) return state;
   redirect(base(subAccountId));
@@ -354,21 +355,23 @@ export async function copyFunnelRowAction(subAccountId: string, funnelId: string
   });
 }
 
-/** The Funnels list's bulk Delete: only the funnels go (their pages, forms and automations stay). */
-export async function deleteFunnelsAction(subAccountId: string, funnelIds: string[]): Promise<DataResult<number>> {
+/** The Funnels list's bulk Delete: the funnels and their step pages (unless `keepPages`); forms and automations stay. */
+export async function deleteFunnelsAction(subAccountId: string, funnelIds: string[], keepPages = false): Promise<DataResult<{ funnels: number; pagesDeleted: number; keptPages: string[] }>> {
   return runDataAction(async () => {
     await adminScope(subAccountId);
-    const n = await asUser((tx) => deleteFunnels(tx, subAccountId, funnelIds));
+    const r = await asUser((tx) => deleteFunnels(tx, subAccountId, funnelIds, { keepPages }));
+    purgeAccountPages(subAccountId);
     revalidatePath(base(subAccountId));
-    return n;
+    return r;
   });
 }
 
-export async function deleteFunnelRowAction(subAccountId: string, funnelId: string): Promise<DataResult<null>> {
+export async function deleteFunnelRowAction(subAccountId: string, funnelId: string, keepPages = false): Promise<DataResult<{ pagesDeleted: number; keptPages: string[] }>> {
   return runDataAction(async () => {
     await adminScope(subAccountId);
-    await asUser((tx) => deleteFunnel(tx, subAccountId, funnelId));
+    const r = await asUser((tx) => deleteFunnel(tx, subAccountId, funnelId, { keepPages }));
+    purgeAccountPages(subAccountId);
     revalidatePath(base(subAccountId));
-    return null;
+    return r;
   });
 }

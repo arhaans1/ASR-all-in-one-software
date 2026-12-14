@@ -65,6 +65,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   const f = await funnel();
   if (!f) notFound();
   const admin = canManage(ctx.level);
+  const stepPages = f.steps.filter((s) => s.pageId).length;
   // Forms taking submissions whose automations are off (draft or paused): their submissions go nowhere.
   const liveForms = f.forms.filter((x) => x.status === "active").map((x) => x.id);
   const idle = liveForms.length ? await asUser((tx) => idleFormAutomations(tx, subAccountId, liveForms)).catch(() => []) : [];
@@ -326,11 +327,20 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
               </button>
             }
             title="Delete this funnel?"
-            description="Only the funnel itself is deleted. Its pages, forms, automations, pipeline and webinar stay, so nothing a contact relies on breaks; delete those separately if you want."
+            description={`${stepPages ? `Its ${stepPages} page${stepPages === 1 ? " is" : "s are"} deleted too, live ones included: their addresses stop working. ` : ""}Its forms, automations, pipeline and webinar stay.`}
           >
             <ActionForm action={deleteFunnelAction.bind(null, subAccountId, f.id)}>
-              <div className="flex justify-end">
-                <SubmitButton variant="danger">Delete funnel</SubmitButton>
+              {stepPages ? (
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="keepPages" className="mt-0.5 size-4 accent-brand" />
+                  <span>
+                    Keep the pages
+                    <span className="block text-xs text-muted">Only the funnel goes; its pages stay in All pages with their addresses.</span>
+                  </span>
+                </label>
+              ) : null}
+              <div className="mt-4 flex justify-end">
+                <SubmitButton variant="danger">{stepPages ? "Delete funnel and pages" : "Delete funnel"}</SubmitButton>
               </div>
             </ActionForm>
           </Dialog>
