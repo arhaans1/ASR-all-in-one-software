@@ -18,7 +18,7 @@ test("a booking menu lists several calendars on one link, in the chosen order, a
   await page.goto(`/s/${subAccountId}/calendars?tab=calendars`);
   await page.getByRole("button", { name: "New booking menu" }).click();
   const dialog = page.getByRole("dialog", { name: "New booking menu" });
-  await dialog.getByLabel("Name").fill("Book a visit");
+  await dialog.getByLabel("Name", { exact: true }).fill("Book a visit");
   await dialog.getByLabel("Description").fill("Pick what you need.");
   // Both calendars start ticked; the review goes first.
   await expect(dialog.getByLabel("Free consultation")).toBeChecked();
