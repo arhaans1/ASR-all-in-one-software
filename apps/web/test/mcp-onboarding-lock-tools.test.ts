@@ -8,6 +8,7 @@ const calls: unknown[][] = [];
 let lock: "open" | "locked" = "open";
 const AGENCY = "66666666-2222-4333-8444-555555555555";
 let video: string | null = null;
+let alertEmails: string[] = [];
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
@@ -22,6 +23,9 @@ vi.mock("@asr/core", async (importOriginal) => {
       if (input.field !== "f_brand_guide") throw new real.UserFacingError("That question doesn't take files.");
       return { file: { id: input.fileId, section: input.section, field: input.field, name: "Guide.pdf", url: null, mime: "application/pdf", sizeBytes: 1, createdAt: "" }, ticked: ["fill_worksheet"], completion: 100 };
     },
+    getAgencyAlertEmails: async () => ({ emails: alertEmails, supportEmail: null }),
+    // The real cleaning, then the stored value.
+    setAgencyAlertEmails: async (_tx: unknown, agency: string, list: string[]) => ((alertEmails = real.cleanAlertEmails(list)), calls.push(["alerts", agency]), alertEmails),
     completeOnboarding: async (_tx: unknown, sub: string) => (calls.push(["complete", sub]), { complete: true, unlocked: false }),
     setAgencyOnboardingVideo: async (_tx: unknown, agency: string, url: string | null) => (calls.push(["video", agency, url]), (video = real.onboardingVideoUrl.parse(url ?? ""))),
   };
@@ -85,5 +89,22 @@ describe("MCP onboarding lock", () => {
     });
     expect(calls).toEqual([["attach", SUB, FILE, "sec_brand", "f_brand_guide"], ["complete", SUB]]);
     await expect(setup()("attach_onboarding_file")({ sub_account_id: SUB, file_id: FILE, section_key: "sec_brand", question_key: "f_other" })).rejects.toThrow("That question doesn't take files.");
+  });
+
+  it("reads and changes the agency's alert emails", async () => {
+    calls.length = 0;
+    const t = setup();
+    expect(await t("get_agency_alert_emails")({ agency_id: AGENCY })).toEqual({
+      emails: [],
+      alwaysSentTo: "the agency owners' sign-in emails",
+      max: 10,
+      settingsUrl: `https://crm.example.test/agency/${AGENCY}/settings#alert-emails`,
+    });
+    expect((await t("set_agency_alert_emails")({ agency_id: AGENCY, emails: ["Ops@A.example", "lead@a.example"] })).emails).toEqual(["ops@a.example", "lead@a.example"]);
+    expect((await t("set_agency_alert_emails")({ agency_id: AGENCY, add: ["new@a.example"], remove: ["LEAD@a.example"] })).emails).toEqual(["ops@a.example", "new@a.example"]);
+    await expect(t("set_agency_alert_emails")({ agency_id: AGENCY, add: ["nope"] })).rejects.toThrow(/isn't a valid email/);
+    await expect(t("set_agency_alert_emails")({ agency_id: AGENCY })).rejects.toThrow(/Pass emails, add or remove/);
+    await expect(t("get_agency_alert_emails")({ agency_id: "77777777-2222-4333-8444-555555555555" })).rejects.toThrow(/aren't in that agency/);
+    expect(calls.filter((c) => c[0] === "alerts")).toHaveLength(2);
   });
 });

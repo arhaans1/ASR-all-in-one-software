@@ -1,4 +1,4 @@
-import { agencyAppDomain, DEFAULT_BRAND_COLOR, getMailboxChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
+import { agencyAppDomain, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getMailboxChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
 import { ArrowDown, ArrowUp, ExternalLink, Globe, ImageIcon, Link2, Pencil, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -22,6 +22,7 @@ import {
   uploadDarkLogoAction,
   uploadLogoAction,
 } from "./actions";
+import { AlertEmailsCard } from "./alert-emails";
 import { MenuLinkFields } from "./menu-link-fields";
 
 export const metadata = { title: "Agency settings" };
@@ -33,8 +34,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
   const brand = resolveBranding(ctx.agency.branding);
   const canManageTeam = ctx.permissions.includes("team.manage");
   const canEditLinks = ctx.permissions.includes("white_label.manage");
-  const [checker, menuLinks, accounts] = await asUser((tx) =>
-    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId)]),
+  const [checker, menuLinks, accounts, alertEmails] = await asUser((tx) =>
+    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId), getAgencyAlertEmails(tx, agencyId)]),
   );
   const clientAccounts = accounts.filter((a) => a.kind === "client").map((a) => ({ id: a.id, name: a.name }));
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
@@ -47,6 +48,7 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
     { id: "app-domain", label: "App domain" },
     { id: "menu-links", label: "Menu links" },
     { id: "onboarding", label: "Client onboarding" },
+    { id: "alert-emails", label: "Alert emails" },
     ...(canManageTeam ? [{ id: "email-checking", label: "Email checking" }] : []),
   ];
 
@@ -266,6 +268,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
             </ActionForm>
           </CardBody>
         </Card>
+
+        <AlertEmailsCard agencyId={agencyId} settings={alertEmails} canEdit={ctx.permissions.includes("billing.manage")} />
 
         {canManageTeam ? (
           <Card id="email-checking">

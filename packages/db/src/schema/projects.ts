@@ -158,6 +158,11 @@ export const clientIntake = pgTable(
     /** Percent of the questions answered (0 to 100), for the team's lists. */
     completion: integer("completion").notNull().default(0),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    /**
+     * Just submitted: the every-minute tick emails the agency (its address and alert emails) and clears it
+     * (app.intake_alert_emails_claim). Set by the trigger app.intake_submitted_alert, which also rings the team's bell.
+     */
+    alertDue: boolean("alert_due").notNull().default(false),
     updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -167,6 +172,7 @@ export const clientIntake = pgTable(
     unique("client_intake_sub_account_key").on(t.subAccountId),
     check("client_intake_status_check", sql`${t.status} in ('not_started', 'in_progress', 'submitted')`),
     check("client_intake_completion_check", sql`${t.completion} between 0 and 100`),
+    index("client_intake_alert_due_idx").on(t.subAccountId).where(sql`${t.alertDue}`),
     check("client_intake_answers_check", sql`jsonb_typeof(${t.answers}) = 'object' and pg_column_size(${t.answers}) <= 262144`),
   ],
 );

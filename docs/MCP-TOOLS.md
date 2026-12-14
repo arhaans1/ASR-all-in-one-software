@@ -1386,3 +1386,14 @@ The agency's own questions in the onboarding form can take files and can be show
 | `update_intake_form` | Own questions also take kind `file` with `accept` (`images`, `media`, `documents` or `any`) and `maxFiles` (1 to 20), and `showIf` {`field`: the key or label of a choice or tick-box question above it in the same section, `equals`: its choices (values or labels), or `true` / `false` for a tick box}. `get_intake_form` returns them. |
 | `get_onboarding_form` | File questions show `accept` and `maxFiles`; their files are in `questionFiles` (id, section_key, question_key, name, mime). |
 | `attach_onboarding_file` | Puts a file already in the account's Library (`upload_media` for images and videos, `upload_library_file` for documents) on a file question: `file_id`, `section_key`, `question_key`. Checks the type and the room left; the completion and steps catch up. `remove_onboarding_file` takes it off again. |
+
+## Intake submitted alert
+
+When a client submits their onboarding form, the team's bell rings and the agency's own address plus its alert emails
+are emailed (docs/ONBOARDING-REVAMP.md "Intake submitted alert").
+
+| Tool | What it does |
+|---|---|
+| `get_agency_alert_emails` | An agency's alert emails (`emails`), who always gets them too (`alwaysSentTo`: the support email, else the owners), the limit and the settings page. |
+| `set_agency_alert_emails` | Agency owners: `emails` replaces the list, `add` / `remove` change single addresses (at most 10; trimmed, lower-cased, repeats dropped, invalid addresses refused). |
+| `list_my_alerts` | Shows the `intake_submitted` alert ("… submitted their onboarding form", linking to the responses) to the people it was for. |

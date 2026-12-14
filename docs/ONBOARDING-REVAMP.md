@@ -499,6 +499,28 @@ Built (PR 8, migrations 0510, 0511): the onboarding form (intake form builder).
   and the files in `questionFiles`; `attach_onboarding_file` puts a file already uploaded to the Library (`upload_media`,
   `upload_library_file`) on a question; `remove_onboarding_file` takes it off.
 
+### Intake submitted alert
+
+When a client account's onboarding form becomes submitted (the first time; correcting an answer or submitting again later
+doesn't repeat it), the agency is told (migrations 1214, 1215):
+
+- **The bell** (`team_notifications`, kind `intake_submitted`, "<Account> submitted their onboarding form", linking to
+  `/s/<account>/dashboard/onboarding?view=responses`): the people on the account, i.e. agency staff assigned to it and the
+  newest open project's manager, else the agency's owners and admins. An unread one isn't repeated. Rung by the trigger
+  `app.intake_submitted_alert` on `client_intake`, so the app, the MCP connector and any other way of submitting all
+  alert. These bell rows aren't emailed one by one; push notifications to devices still go out (docs/PUSH.md).
+- **An email** to the agency's own address (its support email under Help → Client support, else its owners' sign-in
+  emails) and to its **Alert emails**: the trigger marks the form `alert_due`, and the every-minute tick
+  (`runIntakeAlerts`, `app.intake_alert_emails_claim` as `app_service`) emails each address once from the platform's
+  sender with the agency's name, linking to the responses on the agency's own app domain once it's live.
+- **Alert emails** (Agency settings → Alert emails, `agency_alert_settings`): up to 10 extra addresses; agency members
+  read them, owners add and remove them. The app and the database both trim, lower-case, drop repeats and refuse
+  anything that isn't an address (`cleanAlertEmails`, trigger `app.agency_alert_settings_clean`). Meant for every alert
+  the agency gets by email; the intake alert is the first.
+- MCP: `get_agency_alert_emails`, `set_agency_alert_emails` (replace the list, or `add` / `remove`); the bell shows in
+  `list_my_alerts`.
+- The onboarding-complete alert (intake submitted and every required step done; "Onboarding lock") stays as it was.
+
 ## Data kept
 
 - Intake answers, logins, uploads, projects, phases, tasks, notes and update reads are untouched (only renamed

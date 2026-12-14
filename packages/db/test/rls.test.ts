@@ -7373,3 +7373,27 @@ describe("blocked time (calendar_blocks; docs/CALENDARS.md \"Blocking off time\"
     expect(await t.admin.select().from(calendarBlocks).where(eq(calendarBlocks.id, calBlock!.id))).toEqual([]);
   });
 });
+
+describe("agency alert emails (1214, 1215)", () => {
+  it("agency members read them, only owners change them, clients and other agencies see nothing, addresses are tidied", async () => {
+    const { agencyAlertSettings } = await import("../src/schema");
+    const read = (userId: string) => as(userId, (tx) => tx.select({ emails: agencyAlertSettings.emails }).from(agencyAlertSettings).where(eq(agencyAlertSettings.agencyId, ids.agencyA)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(agencyAlertSettings).values({ agencyId: ids.agencyA, emails: ["x@client.example"] })))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(agencyAlertSettings).values({ agencyId: ids.agencyA, emails: ["x@b.example"] })))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.insert(agencyAlertSettings).values({ agencyId: ids.agencyA, emails: [" Ops@Agency-A.example ", "ops@agency-a.example", "", "lead@agency-a.example"] }));
+    expect(await read(ids.ownerA)).toEqual([{ emails: ["ops@agency-a.example", "lead@agency-a.example"] }]);
+    expect(await read(ids.clientAdmin)).toEqual([]);
+    expect(await read(ids.clientUser)).toEqual([]);
+    expect(await read(ids.ownerB)).toEqual([]);
+    // Bad addresses and more than 10 are refused by the database too.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(agencyAlertSettings).set({ emails: ["not an email"] }).where(eq(agencyAlertSettings.agencyId, ids.agencyA))))).toBe("22023");
+    const eleven = Array.from({ length: 11 }, (_, i) => `a${i}@agency-a.example`);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(agencyAlertSettings).set({ emails: eleven }).where(eq(agencyAlertSettings.agencyId, ids.agencyA))))).toBe("22023");
+    // Clients can't change or remove them.
+    await as(ids.clientAdmin, (tx) => tx.update(agencyAlertSettings).set({ emails: [] }).where(eq(agencyAlertSettings.agencyId, ids.agencyA)));
+    await as(ids.clientAdmin, (tx) => tx.delete(agencyAlertSettings).where(eq(agencyAlertSettings.agencyId, ids.agencyA)));
+    expect(await read(ids.ownerA)).toEqual([{ emails: ["ops@agency-a.example", "lead@agency-a.example"] }]);
+    await as(ids.ownerA, (tx) => tx.delete(agencyAlertSettings).where(eq(agencyAlertSettings.agencyId, ids.agencyA)));
+    expect(await read(ids.ownerA)).toEqual([]);
+  });
+});

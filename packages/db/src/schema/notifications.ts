@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, foreignKey, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
-import { profiles, subAccounts } from "./tenancy";
+import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
  * In-app alerts for the team (one row per person), e.g. "Your WhatsApp (QR) number was unlinked". Each is shown in the
@@ -23,7 +23,8 @@ export const teamNotifications = pgTable(
      * comment), "doc_comment" (a new comment on a doc they made, or a reply in a thread they're in) and
      * "assignment_submitted" (a student handed in a course assignment that waits for review, 1150) and "onboarding_complete"
      * (a managed client finished onboarding: intake submitted and every required step done; docs/ONBOARDING-REVAMP.md
-     * "Onboarding lock").
+     * "Onboarding lock") and "intake_submitted" (a client submitted their onboarding form; the agency's address and
+     * its alert emails get the email instead, see agencyAlertSettings).
      */
     kind: text("kind").notNull(),
     title: text("title").notNull(),
@@ -39,12 +40,30 @@ export const teamNotifications = pgTable(
   },
   (t) => [
     foreignKey({ name: "team_notifications_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
-    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete')`),
+    check("team_notifications_kind_check", sql`${t.kind} in ('whatsapp_qr_unlinked', 'social_post_failed', 'social_approval_requested', 'social_approval_decided', 'note_mention', 'doc_mention', 'doc_comment', 'assignment_submitted', 'onboarding_complete', 'intake_submitted')`),
     check("team_notifications_link_check", sql`${t.link} is null or ${t.link} like '/%'`),
     index("team_notifications_user_idx").on(t.userId, t.subAccountId, t.createdAt.desc()).where(sql`${t.readAt} is null`),
     index("team_notifications_email_idx").on(t.createdAt).where(sql`${t.email} and ${t.emailedAt} is null`),
     index("team_notifications_push_idx").on(t.createdAt).where(sql`${t.pushedAt} is null`),
   ],
+);
+
+/**
+ * Where an agency's alert emails go (docs/ONBOARDING-REVAMP.md "Intake submitted alert"): besides the agency's own
+ * address (its support email, else its owners), these extra addresses get them too, e.g. "a client submitted their
+ * onboarding form". Agency members read it; owners change it. Addresses are checked and tidied by a trigger
+ * (app.agency_alert_settings_clean): lower case, no repeats, at most 10.
+ */
+export const agencyAlertSettings = pgTable(
+  "agency_alert_settings",
+  {
+    agencyId: uuid("agency_id")
+      .primaryKey()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    emails: text("emails").array().notNull().default(sql`'{}'::text[]`),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("agency_alert_settings_emails_check", sql`cardinality(${t.emails}) <= 10`)],
 );
 
 /**
