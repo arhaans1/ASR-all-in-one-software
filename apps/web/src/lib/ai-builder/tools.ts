@@ -11,6 +11,8 @@ import {
   type AiChatTool,
   type ToolOutcome,
 } from "@asr/core";
+import { catalogItem, NODE_TYPE_LABELS, nodeLabel } from "@asr/core/page-tree/catalog";
+import type { PageNode } from "@asr/core/page-tree/types";
 import { getDatabase, withService, withUser, type UserClaims, type UserTx } from "@asr/db";
 import { z } from "zod";
 import type { McpCtx, ToolFn } from "../mcp/context";
@@ -401,6 +403,20 @@ function isLookRead(name: string, args: Record<string, unknown>): boolean {
 }
 
 /** A short line for the tool card in the chat. */
+/** What insert_node added, for the chat card: the library element's name, a node's type, or a saved or global section. */
+function insertedLabel(args: Record<string, unknown>): string {
+  if (args.template_id) return "a saved section";
+  if (args.global_id) return "a global section";
+  const node = args.node as { type?: unknown } | undefined;
+  const label = typeof args.element === "string" ? catalogItem(args.element)?.label : typeof node?.type === "string" ? NODE_TYPE_LABELS[node.type] : undefined;
+  if (!label) return "a block";
+  const word = lowerLabel(label);
+  return `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
+}
+
+/** "Image and text" → "image and text"; "FAQ" stays. */
+const lowerLabel = (label: string) => label.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase());
+
 function summarize(name: string, args: Record<string, unknown>, r: Record<string, unknown>): string {
   const q = (v: unknown) => (typeof v === "string" && v ? ` "${v.slice(0, 60)}"` : "");
   switch (name) {
@@ -447,6 +463,23 @@ function summarize(name: string, args: Record<string, unknown>, r: Record<string
       return "Published the website";
     case "get_page_html":
       return args.search ? `Looked for${q(args.search)}` : "Read the page";
+    case "get_page_tree":
+      return args.node_id ? "Read part of the page" : "Read the page";
+    case "list_element_types":
+      return "Looked at the blocks it can add";
+    case "insert_node":
+      return `Added ${insertedLabel(args)}`;
+    case "update_node": {
+      const n = r.node as PageNode | undefined;
+      if (!n) return "Changed a block";
+      return n.name ? `Changed${q(n.name)}` : `Changed the ${lowerLabel(nodeLabel(n))}`;
+    }
+    case "move_node":
+      return "Moved a block";
+    case "duplicate_node":
+      return "Copied a block";
+    case "remove_node":
+      return "Removed a block";
     default:
       return name.replace(/_/g, " ");
   }
