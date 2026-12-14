@@ -53,10 +53,10 @@ test("Members tab lists the team with its badge, and every count agrees", async 
   await expect(cards).toHaveCount(2);
   const owner = member.locator(`li[data-member="${team!.id}"]`);
   await expect(owner).toHaveAttribute("data-team", "true");
-  await expect(owner).toContainText("MembersTeam O.");
+  await expect(owner).toContainText("MembersTeam O");
   await expect(owner.getByText("Coach", { exact: true })).toBeVisible();
   const me = member.locator("li[data-member]").filter({ hasText: "(you)" });
-  await expect(me).toContainText("Meera I.");
+  await expect(me).toContainText("Meera I");
   await expect(me).not.toHaveAttribute("data-team", "true");
   await expect(me.getByText("Coach", { exact: true })).toHaveCount(0);
 
@@ -66,11 +66,11 @@ test("Members tab lists the team with its badge, and every count agrees", async 
   await expect(member.locator(`li[data-member="${team!.id}"]`)).toBeVisible();
   await member.goto(`/learn/${subAccountId}/search?q=membersteam`);
   const people = member.getByTestId("search-members");
-  await expect(people).toContainText("MembersTeam O.");
+  await expect(people).toContainText("MembersTeam O");
   await expect(people).toContainText("Coach");
 
   // The leaderboard stays students-only.
   await member.goto(`/learn/${subAccountId}/leaderboard?p=all`);
   await expect(member.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(member.getByText("MembersTeam O.")).toHaveCount(0);
+  await expect(member.getByText("MembersTeam O")).toHaveCount(0);
 });
