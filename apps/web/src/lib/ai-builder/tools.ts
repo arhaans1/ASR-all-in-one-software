@@ -46,6 +46,7 @@ export const BUILDER_TOOLS = [
   "set_page_seo",
   "set_page_popup",
   "set_page_look",
+  "set_funnel_look",
   "get_preview_link",
   "list_section_types",
   "create_page",
@@ -131,7 +132,7 @@ const SECTION_EDITS = new Set(["update_page", "update_section"]);
  * Tools for section and tree pages: blocks builds only (custom HTML pages wire forms and set their look in their own
  * code). set_page_look is how a tree build changes a page's colours and fonts, since update_page isn't offered there.
  */
-const SECTION_EMBEDS = new Set(["embed_form", "list_page_popups", "set_page_popups", "embed_calendar", "embed_order_form", "set_page_look"]);
+const SECTION_EMBEDS = new Set(["embed_form", "list_page_popups", "set_page_popups", "embed_calendar", "embed_order_form", "set_page_look", "set_funnel_look"]);
 
 /** Tools that go live: they need the person's go-ahead in the chat first (person_confirmed). */
 const PUBLISHING = new Set(["publish_funnel", "publish_page", "publish_website"]);
@@ -281,8 +282,15 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
         if (!opts.canPublish()) throw new UserFacingError("Publishing needs the person's go-ahead in a new message. Tell them what will go live and ask them to confirm.");
         delete args.person_confirmed;
       }
-      // set_page_look with only page_id reads the look: no change to record.
-      const lookRead = call.name === "set_page_look" && Object.keys(args).every((k) => k === "page_id" || k === "sub_account_id");
+      // set_page_look with only page_id (set_funnel_look with only funnel_id) reads the look: no change to record.
+      const lookRead = isLookRead(call.name, args);
+      // set_funnel_look changes every section page of the funnel: each one's draft before is kept for the history.
+      // (Website (HTML) pages keep their own design, so they aren't counted as changed.)
+      let funnelLook = call.name === "set_funnel_look" && !lookRead ? [...(await funnelPages(String(args.funnel_id))).keys()] : [];
+      if (funnelLook.length) {
+        await remember(funnelLook);
+        funnelLook = funnelLook.filter((id) => typeof (effects.before.get(id) as { html?: unknown } | null | undefined)?.html !== "string");
+      }
       const pageId = typeof args.page_id === "string" ? args.page_id : null;
       const writes = !!pageId && PAGE_WRITES.has(call.name) && !lookRead;
       if (writes) await remember([pageId!]);
@@ -292,6 +300,8 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
       const meta: Record<string, unknown> = {};
       const r = result ?? {};
 
+      for (const id of funnelLook) effects.touchedPageIds.add(id);
+      if (funnelLook[0]) meta.pageId = funnelLook[0];
       if (writes) {
         effects.touchedPageIds.add(pageId!);
         meta.pageId = pageId;
@@ -384,6 +394,12 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
   return { tools, execute, effects, ctx };
 }
 
+/** set_page_look / set_funnel_look called with only the page or funnel: a read of the look, not a change. */
+function isLookRead(name: string, args: Record<string, unknown>): boolean {
+  const id = name === "set_page_look" ? "page_id" : name === "set_funnel_look" ? "funnel_id" : null;
+  return !!id && Object.keys(args).every((k) => k === id || k === "sub_account_id");
+}
+
 /** A short line for the tool card in the chat. */
 function summarize(name: string, args: Record<string, unknown>, r: Record<string, unknown>): string {
   const q = (v: unknown) => (typeof v === "string" && v ? ` "${v.slice(0, 60)}"` : "");
@@ -400,7 +416,9 @@ function summarize(name: string, args: Record<string, unknown>, r: Record<string
     case "update_page":
       return "Updated the page";
     case "set_page_look":
-      return Object.keys(args).some((k) => k !== "page_id" && k !== "sub_account_id") ? "Changed the page's look" : "Read the page's look";
+      return isLookRead(name, args) ? "Read the page's look" : "Changed the page's look";
+    case "set_funnel_look":
+      return isLookRead(name, args) ? "Read the funnel's look" : "Changed the funnel's look";
     case "create_form":
       return `Created form${q(args.name)}`;
     case "update_form":

@@ -9,6 +9,9 @@ const saved: unknown[][] = [];
 const NEW_PAGE = "33333333-2222-4333-8444-555555555555";
 const upgraded: string[][] = [];
 const looks: [string, Record<string, unknown>][] = [];
+const FUNNEL = "44444444-2222-4333-8444-555555555555";
+const SECTION_PAGE = "55555555-2222-4333-8444-555555555555";
+const SECTION_DRAFT = { version: 2, root: [], theme: { primaryColor: "#333333" } };
 let html = "<!doctype html><html><body><h1>Old</h1></body></html>";
 
 vi.mock("@asr/db", async (importOriginal) => {
@@ -21,7 +24,20 @@ vi.mock("@asr/core", async (importOriginal) => {
     ...real,
     getSubAccountAccess: async () => ({ level: "agency_admin", modules: ["funnels"], features: {}, agency: { id: "a" }, subAccount: { id: SUB } }),
     getPage: async (_tx: unknown, _sub: string, id: string) => (id === PAGE ? { id, title: "Home", slug: "home", content: { html } } : null),
-    readPageDrafts: async (_tx: unknown, _sub: string, ids: string[]) => new Map(ids.map((id) => [id, { title: "Home", slug: "home", content: { html } }])),
+    readPageDrafts: async (_tx: unknown, _sub: string, ids: string[]) => new Map(ids.map((id) => [id, { title: "Home", slug: "home", content: id === SECTION_PAGE ? SECTION_DRAFT : { html } }])),
+    getFunnel: async (_tx: unknown, _sub: string, id: string) =>
+      id === FUNNEL
+        ? {
+            id,
+            steps: [
+              { name: "Opt-in", pageId: SECTION_PAGE },
+              { name: "Custom", pageId: PAGE },
+              { name: "Checkout", pageId: null },
+            ],
+          }
+        : null,
+    setFunnelLook: async (_tx: unknown, _sub: string, id: string, look: Record<string, unknown>) => (looks.push([id, look]), { updated: 1, skipped: 1, forms: 0 }),
+    getFunnelLook: async () => ({ theme: { primaryColor: "#333333" }, sectionPages: 1, htmlPages: 1, forms: 0 }),
     createPage: async () => ({ id: NEW_PAGE, slug: "offer" }),
     upgradeBuildPagesToTree: async (_tx: unknown, _sub: string, ids: string[]) => (upgraded.push(ids), ids),
     setPageLook: async (_tx: unknown, _sub: string, id: string, look: Record<string, unknown>) => (looks.push([id, look]), { primaryColor: look.primaryColor ?? "#333333" }),
@@ -146,6 +162,26 @@ describe("Build with AI tools", () => {
     expect(looks).toEqual([[PAGE, expect.objectContaining({ primaryColor: "#22c55e" })]]);
     expect([...b.effects.touchedPageIds]).toEqual([PAGE]);
     expect(b.effects.before.get(PAGE)).toEqual({ html: "<!doctype html><html><body><h1>Old</h1></body></html>" });
+  });
+
+  it("changes a funnel's look in blocks builds, keeping each section page's draft before", async () => {
+    const b = buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree: true, canPublish: () => false });
+    expect(make().tools.map((t) => t.name)).not.toContain("set_funnel_look");
+    looks.length = 0;
+    const read = await b.execute({ id: "1", name: "set_funnel_look", args: { funnel_id: FUNNEL } });
+    expect(read.content).not.toMatch(/^(Invalid|Something|Your|Only)/);
+    expect(read.summary).toBe("Read the funnel's look");
+    expect(looks).toEqual([]);
+    expect([...b.effects.touchedPageIds]).toEqual([]);
+
+    const green = await b.execute({ id: "2", name: "set_funnel_look", args: { funnel_id: FUNNEL, primary_color: "#22c55e" } });
+    expect(green.content).not.toMatch(/^(Invalid|Something|Your|Only)/);
+    expect(green.summary).toBe("Changed the funnel's look");
+    expect(looks).toEqual([[FUNNEL, expect.objectContaining({ primaryColor: "#22c55e" })]]);
+    // The section page counts as changed, with its draft before; the HTML page keeps its own design.
+    expect([...b.effects.touchedPageIds]).toEqual([SECTION_PAGE]);
+    expect(b.effects.before.get(SECTION_PAGE)).toEqual(SECTION_DRAFT);
+    expect(green.meta).toEqual({ pageId: SECTION_PAGE, funnelId: FUNNEL });
   });
 
   it("publishes only when the request may", async () => {
