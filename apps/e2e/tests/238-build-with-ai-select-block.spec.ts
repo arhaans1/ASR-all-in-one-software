@@ -44,7 +44,8 @@ test("Build with AI: Select picks a block on a builder page and the AI changes o
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await preview.getByRole("heading", { name: "Welcome in" }).click();
   await expect(preview.getByText("We teach calm, clear skincare.")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Chat" }).getByText('div "Welcome in"')).toBeVisible();
+  // Named where it sits, as the Layers panel names it (rows and columns left out).
+  await expect(page.getByRole("region", { name: "Chat" }).getByText('Welcome page › Section › Headline "Welcome in"')).toBeVisible();
 
   // A Word document as the brief: its text goes with the message.
   const brief = await docx({ body: para(run("Tone: warm and plain, for first-time visitors.")) });

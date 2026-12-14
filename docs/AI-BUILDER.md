@@ -93,7 +93,9 @@ chat on the left, a live preview of every step or page on the right, version his
   message, and the model changes only that element. On a builder (drag-and-drop) page the preview is the app's own page
   (not sandboxed), so the builder picks the block itself: the nearest element with a node's class (`n-<id>`, `nodeClass`
   in `@asr/core/page-tree`), and its `node_id` goes with the message (the prompt says to change that node with
-  `update_node`). Pages made of sections (v1) can't be selected.
+  `update_node`). The chip names where the block sits, as the Layers panel does ("Opt-in › Section › Headline",
+  rows and columns left out; `pageNodePath` in `packages/core/src/ai-builder/node-path.ts`, read as the person). Pages
+  made of sections (v1) can't be selected.
 - **Preview** (right): the draft of each funnel step in order (else each page of its website, home first, and the build's other pages), through a signed preview
   address (`lib/ai-builder/state.ts` `previewSrc`, 6 hours), in the same sandbox as the published page. It switches to
   and reloads the page a tool just changed, keeping the scroll position. The new version loads hidden over the one on
