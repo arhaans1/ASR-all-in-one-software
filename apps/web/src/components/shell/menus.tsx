@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Check, ChevronsUpDown, CircleHelp, LayoutGrid, LogOut, Search, ShieldCheck, UserRound } from "lucide-react";
+import { Building2, Check, ChevronsUpDown, CircleHelp, LayoutGrid, Lock, LogOut, Search, ShieldCheck, UserRound } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useState } from "react";
 import { Avatar } from "../ui/display";
@@ -134,6 +134,7 @@ export function UserMenu({
   home,
   helpHref = null,
   theme = "system",
+  lockedHref = null,
 }: {
   name: string;
   email: string;
@@ -142,7 +143,14 @@ export function UserMenu({
   /** Help articles for where they are (or their workspace); none when there's nowhere to send them. */
   helpHref?: string | null;
   theme?: ThemeChoice;
+  /**
+   * While the account is locked until onboarding is complete (docs/ONBOARDING-REVAMP.md "Onboarding lock"): My profile
+   * and Help show a lock and open Onboarding with the note, like the rest of the menu. Sign out, the theme and
+   * Install app stay.
+   */
+  lockedHref?: string | null;
 }) {
+  const lockMark = <Lock className="ml-auto !size-3.5 text-subtle" aria-label="(locked until onboarding is complete)" />;
   const [installHelp, setInstallHelp] = useState(false);
   return (
     <>
@@ -168,8 +176,9 @@ export function UserMenu({
       {/* Everything that belongs to the person (details, email signature, calendar, notifications, sign-in, AI apps)
           is one page with sections; business settings stay in each account (docs/ARCHITECTURE.md "My profile"). */}
       <DropdownItem asChild>
-        <Link href="/account">
+        <Link href={lockedHref ?? "/account"}>
           <UserRound /> My profile
+          {lockedHref ? lockMark : null}
         </Link>
       </DropdownItem>
       {home ? (
@@ -188,8 +197,9 @@ export function UserMenu({
       ) : null}
       {helpHref ? (
         <DropdownItem asChild>
-          <Link href={helpHref}>
+          <Link href={lockedHref ?? helpHref}>
             <CircleHelp /> Help
+            {lockedHref ? lockMark : null}
           </Link>
         </DropdownItem>
       ) : null}

@@ -111,7 +111,7 @@ A managed client account can be **locked until onboarding is complete** (`sub_ac
 - **Enforced in the app.** `requireSubAccount` (every page and server action of the account) sends a locked client to
   `/s/<id>/dashboard/onboarding?locked=1` from any other page of the account, with the note "Complete your onboarding
   first to continue." (the proxy's `x-asr-path` names the page; server actions post to their own page). Allowed:
-  the Onboarding tab, its old `/onboarding` address and Help (`onboardingLockAllows`). Addresses under `/s/<id>/` that
+  the Onboarding tab and its old `/onboarding` address only (`onboardingLockAllows`; Help waits too). Addresses under `/s/<id>/` that
   aren't pages (typos, made-up links such as `/dashboard/contacts`) go through the account's catch-all page
   (`app/s/[subAccountId]/[...rest]`), so a locked client is sent to Onboarding there too; everyone else gets the 404.
   Each redirect also shows the note as a toast. The sidebar shows Onboarding first and every other item with a lock
@@ -119,6 +119,12 @@ A managed client account can be **locked until onboarding is complete** (`sub_ac
   banner always says the app is locked, counts the checklist as "N of M onboarding tasks done" (not the form's
   sections) and lists the agency's link and custom steps to tick, above the form. In the account switcher the client's
   own people show their role in their own account (Admin or Team member, as on the Team page).
+- **My profile and connections.** Someone whose every account is locked (no agency-wide membership, not platform
+  staff, no open account: `onboardingHoldFor`) is sent to Onboarding with the note from My profile (`/account` and all
+  its sections) and from the connect addresses of their own calendar, Zoom and Google (`requireNotOnboardingHeld`), so
+  there's nothing to do but onboarding. Someone who also works in an open account or an agency keeps them. In the user
+  menu My profile and Help show a lock and open Onboarding; Sign out, the theme and Install app stay. The sidebar's
+  "Ask for help" chat with the agency stays, so a stuck client can still ask.
 - **Opening.** When the client submits the form and every required step is done (the checklist; with a project, also
   every onboarding task of the newest open project), `completeOnboarding` → `app.complete_onboarding` opens the
   account, keeps `onboarding_completed_at` and alerts the team (`team_notifications` kind `onboarding_complete`: the

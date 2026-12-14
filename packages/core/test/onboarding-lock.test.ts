@@ -8,6 +8,7 @@ import {
   createSubAccount,
   getOnboardingLock,
   getSubAccountAccess,
+  onboardingHoldFor,
   onboardingLockAllows,
   onboardingLockHref,
   saveIntakeSection,
@@ -21,10 +22,10 @@ import {
 
 describe("onboarding lock: which pages a locked client may open", () => {
   const sub = "11111111-2222-4333-8444-555555555555";
-  it("lets the Onboarding tab, its old address and Help through, and nothing else of the account", () => {
-    for (const ok of [`/s/${sub}/dashboard/onboarding`, `/s/${sub}/dashboard/onboarding?locked=1`, `/s/${sub}/onboarding`, `/s/${sub}/help`, `/s/${sub}/help/articles/x`, `/api/library/upload`, "/account", `/s/other/contacts`])
+  it("lets the Onboarding tab and its old address through, and nothing else of the account (Help waits too)", () => {
+    for (const ok of [`/s/${sub}/dashboard/onboarding`, `/s/${sub}/dashboard/onboarding?locked=1`, `/s/${sub}/onboarding`, `/api/library/upload`, "/account", `/s/other/contacts`])
       expect(onboardingLockAllows(ok, sub), ok).toBe(true);
-    for (const no of [`/s/${sub}`, `/s/${sub}/`, `/s/${sub}/dashboard`, `/s/${sub}/dashboard/project`, `/s/${sub}/contacts`, `/s/${sub}/media`, `/s/${sub}/profile`, `/s/${sub}/dashboard/onboardingx`])
+    for (const no of [`/s/${sub}`, `/s/${sub}/`, `/s/${sub}/dashboard`, `/s/${sub}/dashboard/project`, `/s/${sub}/contacts`, `/s/${sub}/media`, `/s/${sub}/profile`, `/s/${sub}/help`, `/s/${sub}/help/articles/x`, `/s/${sub}/dashboard/onboardingx`, `/s/${sub}/dashboard/contacts`])
       expect(onboardingLockAllows(no, sub), no).toBe(false);
     expect(onboardingLockHref(sub)).toBe(`/s/${sub}/dashboard/onboarding?locked=1`);
   });
@@ -129,5 +130,24 @@ describe("onboarding lock (database)", () => {
     await as(owner, (tx) => setSubAccountManagement(tx, subAccountId, "managed"));
     expect(await can(client, "contacts.view")).toBe(false);
     await as(owner, (tx) => setOnboardingLock(tx, subAccountId, "open"));
+  });
+
+  it("holds My profile for people whose every account is locked; not the team, nor anyone with an open place", async () => {
+    await as(owner, (tx) => setOnboardingLock(tx, subAccountId, "locked"));
+    expect(await as(client, (tx) => onboardingHoldFor(tx, client))).toBe(subAccountId);
+    expect(await as(owner, (tx) => onboardingHoldFor(tx, owner))).toBeNull();
+    // Also in an open account: My profile is theirs again.
+    const other = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Open Clinic" }));
+    await t.admin.insert(subAccountMembers).values({ subAccountId: other, agencyId, userId: client, role: "user", modules: ["contacts"] });
+    expect(await as(client, (tx) => onboardingHoldFor(tx, client))).toBeNull();
+    await as(owner, (tx) => setOnboardingLock(tx, other, "locked"));
+    expect(await as(client, (tx) => onboardingHoldFor(tx, client))).toBe(subAccountId);
+    // Opened: not held.
+    await as(owner, (tx) => setOnboardingLock(tx, subAccountId, "open"));
+    expect(await as(client, (tx) => onboardingHoldFor(tx, client))).toBeNull();
+    await as(owner, (tx) => setOnboardingLock(tx, other, "open"));
+    // Nowhere at all: nothing to hold.
+    const nobody = await t.createUser("lock-nobody@example.com");
+    expect(await as(nobody, (tx) => onboardingHoldFor(tx, nobody))).toBeNull();
   });
 });

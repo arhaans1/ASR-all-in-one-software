@@ -49,8 +49,11 @@ test("onboarding lock: the client only reaches Onboarding until the team unlocks
   // Any other page of the account, loaded directly, sends them to Onboarding with the note and a toast: real pages
   // (modules they have and don't have), the account's home, and addresses that aren't pages at all.
   const toast = client.locator("[data-sonner-toast]").filter({ hasText: "Complete your onboarding first to continue." });
-  for (const path of ["", "dashboard", "contacts", "dashboard/project", "conversations", "settings", "profile", "dashboard/contacts", "no-such-page/deeper"]) {
-    await client.goto(`/s/${sub}/${path}`);
+  const accountPages = ["", "dashboard", "contacts", "dashboard/project", "conversations", "settings", "profile", "help", "help/getting-started", "dashboard/contacts", "no-such-page/deeper"];
+  // My profile, its sections and the person's own connections (calendars, Zoom, Google) wait too.
+  const profilePages = ["/account", "/account/calendar", "/account/apps", "/account/security", "/account/notifications", "/account/email", "/account/signature", "/api/zoom/connect", "/api/google-calendar/connect", "/api/calendar-oauth/google/start?for=me"];
+  for (const path of [...accountPages.map((p) => `/s/${sub}/${p}`), ...profilePages]) {
+    await client.goto(path);
     await client.waitForURL(new RegExp(`/s/${sub}/dashboard/onboarding\\?locked=1$`));
     await expect(client.getByText("Page not found")).toHaveCount(0);
   }
@@ -65,6 +68,20 @@ test("onboarding lock: the client only reaches Onboarding until the team unlocks
   await expect(menu.filter({ hasText: /^Dashboard$/ })).toHaveCount(0);
   const contacts = menu.filter({ hasText: "Contacts" });
   await expect(contacts.getByLabel("(locked until onboarding is complete)")).toBeVisible();
+  // The user menu: My profile and Help locked like the rest; Sign out, the theme and Install app still there.
+  await client.getByRole("button", { name: /Kavya Rao/ }).first().click();
+  const profileItem = client.getByRole("menuitem", { name: /My profile/ });
+  await expect(profileItem.getByLabel("(locked until onboarding is complete)")).toBeVisible();
+  await expect(client.getByRole("menuitem", { name: /^Help/ }).getByLabel("(locked until onboarding is complete)")).toBeVisible();
+  await expect(client.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+  await expect(client.getByRole("menuitem", { name: /Install app/ })).toBeVisible();
+  await client.getByRole("menuitem", { name: /Dark/ }).click();
+  await expect(client.locator("html")).toHaveAttribute("data-theme", "dark");
+  await client.getByRole("button", { name: /Kavya Rao/ }).first().click();
+  await client.getByRole("menuitem", { name: /My profile/ }).click();
+  await client.waitForURL(/\?locked=1$/);
+  await expect(toast).toBeVisible();
+
   // Opened plainly the note still says the app is locked (no toast); a locked menu item shows the toast again.
   await client.goto(`/s/${sub}/dashboard/onboarding`);
   await expect(note).toHaveCount(1);
@@ -81,6 +98,8 @@ test("onboarding lock: the client only reaches Onboarding until the team unlocks
   await expect(page.getByTestId("team-lock-banner")).toHaveCount(0);
   await client.goto(`/s/${sub}/contacts`);
   await expect(client).toHaveURL(new RegExp(`/s/${sub}/contacts`));
+  await client.goto("/account");
+  await expect(client).toHaveURL(/\/account$/);
   await client.goto(`/s/${sub}/dashboard/onboarding`);
   await expect(client.getByTestId("onboarding-lock-note")).toHaveCount(0);
   await expect(client.locator("[data-nav-item]").filter({ hasText: /^Dashboard$/ })).toHaveCount(1);

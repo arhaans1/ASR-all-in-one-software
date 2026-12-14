@@ -5,7 +5,7 @@ import { homeAgency, homeAppMetadata } from "@/lib/app-brand";
 import { appViewport } from "@/lib/pwa";
 import { cookies } from "next/headers";
 import { LAST_WORKSPACE_COOKIE, readLastWorkspace } from "@/lib/app-brand-cookie";
-import { getShellData, requireUser } from "@/lib/session";
+import { getShellData, requireNotOnboardingHeld, requireUser } from "@/lib/session";
 import { AccountNav } from "./account-nav";
 
 export const generateMetadata = homeAppMetadata;
@@ -15,10 +15,13 @@ export const viewport = appViewport;
  * My profile (docs/ARCHITECTURE.md "My profile"): everything that belongs to the person rather than to a business, in
  * one place with sections. Business-wide setup (sending domains, WhatsApp, payments) stays in each account's Settings.
  * People who work for one agency keep its white-label look here too. The agency or client account they came from (the
- * last one open in this browser, if it's still theirs) is first in the menu, to go back to.
+ * last one open in this browser, if it's still theirs) is first in the menu, to go back to. Someone whose every account
+ * is locked until onboarding is complete is sent to Onboarding instead (requireNotOnboardingHeld).
  */
 export default async function AccountLayout({ children }: { children: ReactNode }) {
   await requireUser();
+  // A client held by onboarding locks everywhere they work: nothing but onboarding until it's done.
+  await requireNotOnboardingHeld();
   const [agency, last, { workspaces: ws }] = await Promise.all([homeAgency().catch(() => null), cookies().then((c) => readLastWorkspace(c.get(LAST_WORKSPACE_COOKIE)?.value)), getShellData()]);
   const lastName = last ? (last.kind === "agency" ? ws.agencies : ws.subAccounts).find((w) => w.id === last.id)?.name : undefined;
   const back = last && lastName ? { href: last.href, label: `Back to ${lastName}` } : null;
