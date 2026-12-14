@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { cleanButtonEvents } from "../page-links";
 import { EASINGS, ENTRANCES, LOOPS } from "./animation";
+import { HOVER_EFFECTS } from "./hover";
 import { ICONS } from "./icons";
 import { cleanRichText, RICH_TEXT_MAX } from "./rich-text";
 import type { ElementType, LayoutType } from "./types";
@@ -164,6 +165,10 @@ export const buttonProps = z
     size: z.enum(["sm", "md", "lg", "xl"]),
     fullWidth: z.boolean(),
     icon: z.enum([...ICONS, "arrow-right", "none"]),
+    hover: z
+      .object({ effect: z.enum(HOVER_EFFECTS), duration: px(0.1, 3).describe("Seconds, default 0.3"), color: colorValue.describe("For fade, sweep, ring and glow; default the brand colour") })
+      .partial()
+      .describe('Hover effect on computers (docs/FUNNELS.md "Animations"); "none" turns off the default lift'),
     /** "Track click as Meta event": the event name, or { name, value, currency }. */
     metaEvent: z.unknown().transform((v) => cleanButtonEvents({ click: v })?.click),
   })

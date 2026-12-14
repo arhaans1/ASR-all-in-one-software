@@ -1279,7 +1279,11 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   tiny inline script (`ANIMATION_SCRIPT`, before the parts) holds each animated part at its first frame until a little
   of it is on screen, then lets it play once; without script, or for visitors whose device asks for less motion, nothing
   waits (and with reduced motion nothing moves). Parts coming in from the side don't widen the page. In the builder
-  they're under Advanced → Animation and play on the canvas. See docs/BUILDER-GHL-PARITY.md for what's left to match
+  they're under Advanced → Animation and play on the canvas. Buttons also have a `hover` effect (`effect`: none (no
+  lift), grow, shrink, pulse, float, rotate, skew, wobble, buzz, fade to colour, sweep to the right, sweep down, ring,
+  underline, shadow, glow; `duration` 0.1–3 s; `color` for fade, sweeps, ring and glow, default the brand colour),
+  under Advanced → Hover. Hover effects apply only on devices that really hover and screens 1024 px and wider, so phones
+  never get stuck in one; without one a button lifts a little. See docs/BUILDER-GHL-PARITY.md for what's left to match
   GoHighLevel's builder.
 
 ### The builder (editor)
