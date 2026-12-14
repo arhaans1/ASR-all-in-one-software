@@ -91,6 +91,11 @@ export type FunnelTemplateTask = {
   isApproval?: boolean;
   /** Kept from the starter so features that look a task up by key keep working ("record_vsl", "approve_copy"). */
   taskKey?: string;
+  /** Business days after work starts when it starts, and how many it takes (docs/ONBOARDING-REVAMP.md "Task timing and order"). */
+  startDays?: number;
+  durationDays?: number;
+  /** The name of an earlier task of the template it waits for. */
+  dependsOn?: string;
 };
 
 /** A phase of an agency's funnel type template. The shared Client Onboarding phase isn't part of it. */

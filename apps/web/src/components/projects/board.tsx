@@ -1,6 +1,6 @@
 "use client";
 
-import { formatProjectDate, summarizeProject, type PhaseSummary } from "@asr/core/project-progress";
+import { formatProjectDate, summarizeProject, waitingFor, type PhaseSummary } from "@asr/core/project-progress";
 import { ArrowDown, ArrowUp, CalendarClock, Check, ChevronDown, Loader2, Lock, Pencil, Plus, Trash2, UserRound, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
@@ -20,6 +20,10 @@ export type BoardTask = {
   done: boolean;
   completedAt: Date | string | null;
   assigneeId?: string | null;
+  /** Timing and order (docs/ONBOARDING-REVAMP.md "Task timing and order"). */
+  startDays?: number | null;
+  durationDays?: number | null;
+  dependsOn?: string | null;
 };
 export type BoardPhase = { id: string; name: string; position: number; dueAfter: string | null; dueDays: number | null; tasks: BoardTask[] };
 
@@ -36,6 +40,10 @@ type Op =
   | { op: "assignTask"; id: string; assigneeId: string | null };
 
 type Filter = "all" | "team" | "client";
+
+/** "Day 3 · 2 days": when the template planned it, in business days after work starts. */
+const taskTiming = (t: BoardTask) =>
+  [t.startDays != null ? `Day ${t.startDays + 1}` : null, t.durationDays != null ? `${t.durationDays} day${t.durationDays === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
 
 /**
  * The project board: one column in project order. The phase in hand is open at the top, later
@@ -84,6 +92,7 @@ export function ProjectBoard({
     });
 
   const summary = summarizeProject(phases);
+  const allTasks = phases.flatMap((p) => p.tasks);
   const byId = new Map(summary.phases.map((p) => [p.id, p]));
   const matches = (t: BoardTask) => filter === "all" || (filter === "client" ? t.owner === "client" : t.owner !== "client");
   const isDone = (p: BoardPhase) => {
@@ -143,7 +152,7 @@ export function ProjectBoard({
                   type="checkbox"
                   className="size-4 shrink-0 accent-[var(--brand)]"
                   checked={t.done}
-                  disabled={!canEdit || pending}
+                  disabled={!canEdit || pending || (!t.done && !!waitingFor(t, allTasks))}
                   aria-label={`Done: ${t.name}`}
                   onChange={(e) => run({ op: "setDone", id: t.id, done: e.target.checked })}
                 />
@@ -152,6 +161,12 @@ export function ProjectBoard({
                   <div className="mt-0.5 flex flex-wrap gap-1.5">
                     {t.isOnboarding ? <Badge>Onboarding</Badge> : null}
                     {t.isApproval ? <Badge tone="warning">Client approval</Badge> : null}
+                    {waitingFor(t, allTasks) ? (
+                      <Badge>
+                        <Lock className="size-3" /> After “{waitingFor(t, allTasks)!.name}”
+                      </Badge>
+                    ) : null}
+                    {t.startDays != null || t.durationDays != null ? <span className="text-xs text-muted">{taskTiming(t)}</span> : null}
                     {t.done && t.completedAt ? <span className="text-xs text-muted">{formatProjectDate(t.completedAt)}</span> : null}
                   </div>
                 </div>

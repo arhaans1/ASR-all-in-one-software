@@ -1363,3 +1363,15 @@ A managed client account can keep its client's own logins on the Onboarding tab 
 | `set_onboarding_lock` | `lock: "locked"` keeps the client on the Onboarding tab (needs "Create client accounts" at the agency); `lock: "open"` unlocks it by hand (also the team's people who edit projects there). It opens by itself once the client submits the form with every required step done. Ask first. |
 | `get_onboarding_video` | An agency's onboarding video (`videoUrl`, null for none): it plays over the app the first time a client of a locked account signs in, with "Continue to onboarding" under it. Also whether client delivery is set up. |
 | `set_onboarding_video` | Sets it (`video_url`: a YouTube, Vimeo, Loom or Bunny link, a public Google Drive video, or a Library video's `url` from the agency's own account via `pick_library_media`) or removes it (null or empty). Needs "Client delivery setup" and client delivery started. |
+
+## Task timing and order
+
+Task templates in a funnel type can give each task a start day, a length and an earlier task it waits for
+(docs/ONBOARDING-REVAMP.md "Task timing and order"). Launched projects keep them, and a waiting task can't be ticked
+done before the task it waits for.
+
+| Tool | What it does |
+|---|---|
+| `get_agency_funnel_type` | Each task also has `start_days` (0 = the day work starts), `duration_days` and `depends_on` (the name of an earlier task, or null). |
+| `update_agency_funnel_type` | Takes the same three per task: `start_days` 0 to 365, `duration_days` 1 to 365, `depends_on` the name of an earlier task no other task shares. Anything else is refused with the reason. |
+| `edit_project_board` | `setDone` on a task that waits for an unfinished task is refused: "Finish "X" first: this task waits for it." |

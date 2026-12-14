@@ -99,10 +99,22 @@ export const projectTasks = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
     completedBy: uuid("completed_by").references(() => profiles.id, { onDelete: "set null" }),
     assigneeId: uuid("assignee_id").references(() => profiles.id, { onDelete: "set null" }),
+    /**
+     * From the funnel type's task template (docs/ONBOARDING-REVAMP.md "Task timing and order"): when the task starts,
+     * in business days after work starts (onboarding complete), and how many business days it takes. The timeline
+     * draws its phase from them.
+     */
+    startDays: integer("start_days"),
+    durationDays: integer("duration_days"),
+    /** A task of the same project that must be done first: this one can't be ticked until it is (app.project_task_order). */
+    dependsOn: uuid("depends_on"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({ name: "project_tasks_depends_on_fk", columns: [t.dependsOn], foreignColumns: [t.id] }).onDelete("set null"),
+    check("project_tasks_start_days_check", sql`${t.startDays} is null or ${t.startDays} between 0 and 365`),
+    check("project_tasks_duration_days_check", sql`${t.durationDays} is null or ${t.durationDays} between 1 and 365`),
     foreignKey({ name: "project_tasks_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "project_tasks_project_fk", columns: [t.projectId, t.subAccountId], foreignColumns: [projects.id, projects.subAccountId] }).onDelete("cascade"),
     foreignKey({ name: "project_tasks_phase_fk", columns: [t.phaseId, t.projectId], foreignColumns: [projectPhases.id, projectPhases.projectId] }).onDelete("cascade"),

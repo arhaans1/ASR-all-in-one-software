@@ -17,6 +17,17 @@ export interface ProjectTaskLike {
   taskKey: string | null;
   done: boolean;
   completedAt: string | Date | null;
+  /** Timing and order (docs/ONBOARDING-REVAMP.md "Task timing and order"). */
+  startDays?: number | null;
+  durationDays?: number | null;
+  dependsOn?: string | null;
+}
+
+/** The task this one waits for while that isn't done yet (it can't be ticked until then), or null. */
+export function waitingFor<T extends ProjectTaskLike>(task: T, all: readonly T[]): T | null {
+  if (!task.dependsOn || task.done) return null;
+  const before = all.find((t) => t.id === task.dependsOn);
+  return before && !before.done ? before : null;
 }
 
 export interface PhaseLike<T extends ProjectTaskLike = ProjectTaskLike> {

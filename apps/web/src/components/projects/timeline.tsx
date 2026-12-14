@@ -3,6 +3,13 @@ import { Badge } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 
 const DAY = 86_400_000;
+
+/** A phase's planned window from its tasks' start and length (business days after work starts), if any task has one. */
+function plannedDays(tasks: PhaseLike["tasks"]): { start: number; end: number } | null {
+  const timed = tasks.filter((t) => t.startDays != null || t.durationDays != null);
+  if (!timed.length) return null;
+  return { start: Math.min(...timed.map((t) => t.startDays ?? 0)), end: Math.max(...timed.map((t) => (t.startDays ?? 0) + (t.durationDays ?? 1))) };
+}
 const STATUS = { done: ["Done", "success", "bg-success"], active: ["In progress", "brand", "bg-brand"], awaiting: ["Waiting for approval", "warning", "bg-warning"], upcoming: ["Coming up", "neutral", "bg-line-strong"] } as const;
 
 /**
@@ -13,13 +20,19 @@ const STATUS = { done: ["Done", "success", "bg-success"], active: ["In progress"
 export function ProjectTimeline({ phases, createdAt, now = new Date() }: { phases: PhaseLike[]; createdAt: Date | string; now?: Date }) {
   const summary = summarizeProject(phases, now);
   let cursor = new Date(createdAt);
+  // Work starts when onboarding is complete (or, until then, where the onboarding phases end); tasks with a planned
+  // start and length (docs/ONBOARDING-REVAMP.md "Task timing and order") place their phase from there.
+  let workStart: Date | null = summary.onboardingCompletedAt ? new Date(summary.onboardingCompletedAt) : null;
   const rows = summary.phases.map((p) => {
-    const start = cursor;
+    const plan = plannedDays(p.tasks);
+    if (!p.tasks.some((t) => t.isOnboarding)) workStart ??= cursor;
+    const planned = plan && workStart && !p.tasks.some((t) => t.isOnboarding) ? { start: new Date(addBusinessDays(workStart.toISOString(), plan.start)), end: new Date(addBusinessDays(workStart.toISOString(), plan.end)) } : null;
+    const start = planned && p.status !== "done" ? planned.start : cursor;
     const known = p.completedAt ?? p.dueDate;
-    let end = known ? new Date(known) : new Date(addBusinessDays(start.toISOString(), p.dueDays ?? 3));
+    let end = known ? new Date(known) : planned ? planned.end : new Date(addBusinessDays(start.toISOString(), p.dueDays ?? 3));
     if (end < start) end = start;
     if (!known && p.status !== "done" && end < now) end = new Date(addBusinessDays(now.toISOString(), p.dueDays ?? 3));
-    cursor = end;
+    cursor = planned ? (end > cursor ? end : cursor) : end;
     return { ...p, start, end, estimated: !known };
   });
   if (!rows.length) return <p className="text-sm text-muted">No phases yet.</p>;
