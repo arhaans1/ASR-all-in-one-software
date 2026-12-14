@@ -4446,6 +4446,20 @@
       "when": 1797235149699,
       "tag": "1208_onboarding_lock_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 637,
+      "version": "7",
+      "when": 1797236654742,
+      "tag": "1209_onboarding_video",
+      "breakpoints": true
+    },
+    {
+      "idx": 638,
+      "version": "7",
+      "when": 1797236671249,
+      "tag": "1210_onboarding_video_fns",
+      "breakpoints": true
     }
   ]
 }

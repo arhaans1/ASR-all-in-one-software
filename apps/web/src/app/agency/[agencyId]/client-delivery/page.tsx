@@ -1,13 +1,14 @@
-import { DELIVERY_STARTERS, funnelTypeChoices, getAgencyDelivery, getAgencyIntakeForm, getAgencyOnboardingSteps, listAgencyFunnelTypes } from "@asr/core";
+import { agencyLibraryAccountId, DELIVERY_STARTERS, funnelTypeChoices, getAgencyDelivery, getAgencyOnboardingVideo, getAgencyIntakeForm, getAgencyOnboardingSteps, listAgencyFunnelTypes } from "@asr/core";
 import { notFound } from "next/navigation";
 import { FormDialog } from "@/components/form-dialog";
 import { Card, CardBody, CardHeader, Field, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
-import { createFunnelTypeAction } from "./actions";
+import { createFunnelTypeAction, saveOnboardingVideoAction } from "./actions";
 import { LibraryTemplateEditor, StartDelivery } from "./editor";
 import { FunnelTypesList } from "./funnel-types";
 import { IntakeFormEditor } from "./intake-form-editor";
 import { OnboardingStepsEditor } from "./onboarding-steps";
+import { OnboardingVideoForm } from "./onboarding-video";
 
 export const metadata = { title: "Client delivery" };
 
@@ -20,9 +21,16 @@ export default async function ClientDeliveryPage({ params }: { params: Promise<{
   const { agencyId } = await params;
   const ctx = await requireAgency(agencyId);
   if (!ctx.permissions.includes("client_delivery.manage")) notFound();
-  const [delivery, funnels, onboarding, intakeForm] = await asUser(
+  const [delivery, funnels, onboarding, intakeForm, video, libraryAccount] = await asUser(
     async (tx) =>
-      [await getAgencyDelivery(tx, agencyId), await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true }), await getAgencyOnboardingSteps(tx, agencyId), await getAgencyIntakeForm(tx, agencyId)] as const,
+      [
+        await getAgencyDelivery(tx, agencyId),
+        await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true }),
+        await getAgencyOnboardingSteps(tx, agencyId),
+        await getAgencyIntakeForm(tx, agencyId),
+        await getAgencyOnboardingVideo(tx, agencyId),
+        await agencyLibraryAccountId(tx, agencyId),
+      ] as const,
   );
   const choices = funnelTypeChoices(funnels.types);
   return (
@@ -49,6 +57,17 @@ export default async function ClientDeliveryPage({ params }: { params: Promise<{
           />
           <CardBody>
             <OnboardingStepsEditor key={JSON.stringify(onboarding.steps)} agencyId={agencyId} initial={onboarding.steps} customised={onboarding.customised} />
+          </CardBody>
+        </Card>
+      ) : null}
+      {delivery.exists ? (
+        <Card className="mt-6">
+          <CardHeader
+            title="Onboarding video"
+            description="A short explainer that plays over the app, the rest blurred behind it, the first time a client signs in to an account locked until onboarding is complete. They continue to their onboarding form from it and can replay it from the Onboarding tab. No video: they go straight to the form."
+          />
+          <CardBody>
+            <OnboardingVideoForm action={saveOnboardingVideoAction.bind(null, agencyId)} initial={video.url} libraryAccountId={libraryAccount} />
           </CardBody>
         </Card>
       ) : null}

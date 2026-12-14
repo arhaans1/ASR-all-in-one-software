@@ -2,6 +2,7 @@ import type { OnboardingItem } from "@asr/core";
 import { CheckCircle2, Circle, ExternalLink, Lock, LockOpen } from "lucide-react";
 import type { ActionState } from "@/lib/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { ReplayOnboardingVideo } from "./onboarding-video";
 import { StepTick, type TickAction } from "./step-tick";
 
 /**
@@ -9,7 +10,7 @@ import { StepTick, type TickAction } from "./step-tick";
  * lock"): why the rest of the app is closed, how far they are, and the agency's link and custom steps to tick (the
  * form below covers the others).
  */
-export function OnboardingLockNote({ note, checklist, onTick }: { note: string | null; checklist: OnboardingItem[]; onTick: TickAction }) {
+export function OnboardingLockNote({ note, checklist, onTick, video }: { note: string | null; checklist: OnboardingItem[]; onTick: TickAction; /** The agency has an onboarding video to replay. */ video?: boolean }) {
   const done = checklist.filter((c) => c.done).length;
   const own = checklist.filter((c) => !c.step);
   return (
@@ -24,6 +25,11 @@ export function OnboardingLockNote({ note, checklist, onTick }: { note: string |
             The rest of the app opens as soon as onboarding is complete: fill in the form below, do every required step and submit it.
             {checklist.length ? ` ${done} of ${checklist.length} steps done.` : ""}
           </p>
+          {video ? (
+            <p className="mt-2">
+              <ReplayOnboardingVideo />
+            </p>
+          ) : null}
           {own.length ? (
             <ul className="mt-3 space-y-1">
               {own.map((c) => (
