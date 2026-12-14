@@ -1337,6 +1337,15 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   ready-made sections) stay components; the rest are drawn as CSS masks (`icon-mask.ts`): an empty `<svg class="asr-svg
   asr-i-<name>">` filled with the text colour through the icon's shape, whose mask `treeCss` writes for the icons the
   page uses, on the server for live pages. So a page carries only its own icons and the visitor's script none.
+- **Fixed (parallax) background and image size:** with a background image, Style → Background and border also has
+  "Image size" (`style.backgroundSize`: fill, show all, actual size), "Image position" (`style.backgroundPosition`) and
+  "Fixed while scrolling (parallax)" (`style.backgroundFixed`): the image stays still while the content scrolls over it.
+  Touch screens scroll it normally (`background-attachment:var(--asr-bga,fixed)`, and `--asr-bga:scroll` under
+  `@media (hover:none)`), because iPhones draw fixed backgrounds hugely zoomed.
+- **Click to enlarge:** an image's `zoom` (Content tab → "Click to enlarge (full screen)") opens it full screen over a
+  dark backdrop on the live page; a click, the × or Escape closes it, and focus goes back to the image. An image with a
+  link follows the link instead. The full-size original loads only on click. In a portal on `<body>`, so it stays full
+  screen inside a rotated, slanted or animated part.
 
 ### The builder (editor)
 

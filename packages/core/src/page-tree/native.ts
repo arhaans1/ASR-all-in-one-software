@@ -32,6 +32,7 @@ export const nodeStyleSchema = z
     backgroundImage: httpsUrl,
     backgroundSize: z.enum(["cover", "contain", "auto"]),
     backgroundPosition: z.enum(["center", "top", "bottom", "left", "right"]),
+    backgroundFixed: z.boolean().describe("The background image stays still while the page scrolls (parallax); phones scroll it normally"),
     gradient: z.object({ from: colorValue, to: colorValue, angle: px(0, 360) }),
     overlay: colorValue,
     fontFamily: z.string().trim().max(40).regex(/^[A-Za-z0-9 ]*$/),
@@ -204,6 +205,7 @@ export const pictureProps = z
     aspect: z.enum(["auto", "1/1", "4/3", "3/2", "16/9", "3/4", "9/16"]),
     fit: z.enum(["cover", "contain"]),
     caption: z.string().max(300),
+    zoom: z.boolean().describe("A click opens the image full screen (not when it has a link)"),
   })
   .partial();
 

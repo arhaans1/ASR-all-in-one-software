@@ -55,6 +55,7 @@ export type NodeStyle = {
   backgroundImage?: string;
   backgroundSize?: "cover" | "contain" | "auto";
   backgroundPosition?: "center" | "top" | "bottom" | "left" | "right";
+  backgroundFixed?: boolean;
   /** A gradient over the background colour: from → to at an angle (deg). */
   gradient?: { from: string; to: string; angle: number };
   /** A colour over a background image (#rrggbbaa for see-through). */

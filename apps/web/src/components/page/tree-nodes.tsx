@@ -9,7 +9,8 @@ import { nodeToggle } from "@asr/core/page-tree/toggle";
 import { videoOptions, videoPlayerSrc } from "@asr/core/page-tree/video";
 import { bgVideo, isBlockType, nodeClass } from "@asr/core/page-tree/walk";
 import { ArrowRight, Award, Calendar, Check, Clock, Heart, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap, type LucideIcon } from "lucide-react";
-import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { FileVideo } from "@/components/video/file-video";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
@@ -222,11 +223,50 @@ function Picture({ node }: { node: PageNode }) {
   if (!img) return null;
   const link = !editing && p.href ? linkProps(str(p.href)) : null;
   const caption = str(p.caption);
+  const zoom = !editing && !link && p.zoom === true && !!src;
   return (
     <figure {...attrs}>
-      {link ? <a {...link}>{img}</a> : img}
+      {link ? <a {...link}>{img}</a> : zoom ? <ZoomImage src={src!} alt={str(p.alt)}>{img}</ZoomImage> : img}
       {caption ? <figcaption>{caption}</figcaption> : null}
     </figure>
+  );
+}
+
+// "Click to enlarge" (docs/FUNNELS.md "Images"): the image full screen, closed by a click, the × or Escape. A portal
+// keeps it full screen even inside a rotated, slanted or animated part (a transform traps position:fixed).
+function ZoomImage({ src, alt, children }: { src: string; alt: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  // A layout effect: live pages run on Preact, whose plain effects wait a frame, and which ignores autoFocus.
+  useLayoutEffect(() => {
+    if (!open) return;
+    close.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      opener.current?.focus();
+    };
+  }, [open]);
+  return (
+    <>
+      <button ref={opener} type="button" className="asr-zoom" aria-label={alt ? `Enlarge: ${alt}` : "Enlarge the image"} onClick={() => setOpen(true)}>
+        {children}
+      </button>
+      {open
+        ? createPortal(
+            <div className="asr-lb" role="dialog" aria-modal="true" aria-label={alt || "Image"} onClick={() => setOpen(false)}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- the full-size original, loaded only on click */}
+              <img src={src} alt={alt} />
+              <button ref={close} type="button" className="asr-lb-x" aria-label="Close" onClick={() => setOpen(false)}>
+                ×
+              </button>
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }
 

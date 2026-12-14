@@ -28,8 +28,9 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Buttons that show and hide parts on click (GHL "Hide & Show Elements"; `toggle`) | #735 | merged |
 | Page custom CSS (Theme panel, MCP `set_page_look` `custom_css`); text shadow and rotate (GHL parity) | #738 | merged |
 | Skew (slant) that animations keep (`--asr-tf`) | #745 | merged |
-| Video options: autoplay, loop, controls, cover until play, sticky corner player | (this PR) | open |
-| A larger searchable icon set (about 230 Lucide icons as CSS masks) for icons, list markers and buttons; 390 px no-sideways-scroll e2e | (this PR) | open |
+| Video options: autoplay, loop, controls, cover until play, sticky corner player | #749 | merged |
+| A larger searchable icon set (about 230 Lucide icons as CSS masks) for icons, list markers and buttons; 390 px no-sideways-scroll e2e | #749 | merged |
+| Fixed (parallax) background with image size and position; images that open full screen on click | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.

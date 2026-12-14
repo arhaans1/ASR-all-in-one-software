@@ -71,6 +71,8 @@ function styleDecls(rules: Rules, s: NodeStyle | undefined, sel: { outer: string
       add(rules, sel.inner, "background-size", s.backgroundSize && /^(cover|contain|auto)$/.test(s.backgroundSize) ? s.backgroundSize : "cover");
       add(rules, sel.inner, "background-position", s.backgroundPosition && /^(center|top|bottom|left|right)$/.test(s.backgroundPosition) ? s.backgroundPosition : "center");
       add(rules, sel.inner, "background-repeat", "no-repeat");
+      // Fixed (parallax) background; touch screens scroll it normally (iOS draws fixed backgrounds hugely zoomed).
+      if (s.backgroundFixed === true) add(rules, sel.inner, "background-attachment", "var(--asr-bga,fixed)");
     }
   }
   add(rules, sel.inner, "padding", box(s.padding, 0, 600));
@@ -273,6 +275,11 @@ export const TREE_BASE_CSS =
   ".asr-vid-p{position:absolute;inset:0;border-radius:inherit;overflow:hidden;background:#000}" +
   ".asr-vid-pin{position:fixed;inset:auto 16px 16px auto;width:min(360px,70vw);height:auto;z-index:60;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.35)}" +
   ".asr-vid-x{position:absolute;top:6px;right:6px;z-index:1;width:28px;height:28px;border-radius:9999px;background:rgba(0,0,0,.65);color:#fff;font-size:18px;line-height:28px;border:0;cursor:pointer}" +
+  "@media (hover:none){:root{--asr-bga:scroll}}" +
+  ".asr-zoom{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in;color:inherit}" +
+  ".asr-lb{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:4vmin;background:rgba(0,0,0,.88);cursor:zoom-out}" +
+  ".asr-lb img{max-width:100%;max-height:100%;object-fit:contain;border-radius:4px}" +
+  ".asr-lb-x{position:absolute;top:12px;right:12px;width:40px;height:40px;border:0;border-radius:999px;background:rgba(255,255,255,.15);color:#fff;font-size:24px;line-height:1;cursor:pointer}" +
   ".asr-vid-cover{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;cursor:pointer;background:#000}.asr-vid-cover img{width:100%;height:100%;object-fit:cover;display:block}" +
   ".asr-vid-play{position:absolute;left:50%;top:50%;width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:9999px;background:var(--p,#111);box-shadow:0 8px 24px rgba(0,0,0,.35)}" +
   ".asr-vid-play::after{content:\"\";position:absolute;left:29px;top:22px;border-style:solid;border-width:14px 0 14px 22px;border-color:transparent transparent transparent var(--on-p,#fff)}" +
