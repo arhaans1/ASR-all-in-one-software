@@ -1,0 +1,46 @@
+name: Preview branch
+
+# Vercel builds previews only for preview/* branches (vercel.json "git.deploymentEnabled",
+# scripts/vercel-ignore-build.sh). Adding the "preview" label to a pull request points preview/pr-<number> at its
+# head, so Vercel builds a preview of it; new pushes move the branch along. Removing the label or closing the
+# pull request deletes the branch.
+
+on:
+  pull_request:
+    types: [labeled, unlabeled, synchronize, reopened, closed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preview-branch-${{ github.event.pull_request.number }}
+
+jobs:
+  sync:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (contains(github.event.pull_request.labels.*.name, 'preview') ||
+       (github.event.action == 'unlabeled' && github.event.label.name == 'preview'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Move or delete preview/pr-${{ github.event.pull_request.number }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          WANT: ${{ github.event.action != 'closed' && contains(github.event.pull_request.labels.*.name, 'preview') }}
+        run: |
+          ref="heads/preview/pr-$NUMBER"
+          if [ "$WANT" = "true" ]; then
+            if gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/$ref" -f sha="$SHA" -F force=true >/dev/null 2>&1; then
+              echo "Moved preview/pr-$NUMBER to ${SHA:0:7}; Vercel builds its preview."
+            else
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/$ref" -f sha="$SHA" >/dev/null
+              echo "Created preview/pr-$NUMBER at ${SHA:0:7}; Vercel builds its preview."
+            fi
+          elif gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/$ref" >/dev/null 2>&1; then
+            echo "Deleted preview/pr-$NUMBER."
+          else
+            echo "No preview/pr-$NUMBER branch to delete."
+          fi
