@@ -19,6 +19,7 @@ import {
   getTaxProfile,
   listAiCredentials,
   listApiTokens,
+  listIntakeQuestionFiles,
   listIntakeUploads,
   listMyOAuthApps,
   listTeamNotifications,
@@ -319,6 +320,8 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
       ...base,
       ...(f.kind === "select" || f.kind === "multiselect" ? { options: f.options } : {}),
       ...(f.kind === "table" ? { columns: f.columns.map((c) => ({ key: c.key, label: c.label })), maxRows: f.maxRows } : {}),
+      // File questions: the files are listed in questionFiles; add one with attach_onboarding_file.
+      ...(f.kind === "file" ? { accept: f.accept, maxFiles: f.maxFiles } : {}),
       value: value ?? null,
     };
   };
@@ -337,7 +340,7 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id }) => {
       const a = await onboarding(sub_account_id);
       const sub = a.scope.subAccountId;
-      const [form, intake, uploads] = await ctx.as((tx) => Promise.all([accountIntakeForm(tx, sub), getClientIntake(tx, sub), listIntakeUploads(tx, sub)]));
+      const [form, intake, uploads, questionFiles] = await ctx.as((tx) => Promise.all([accountIntakeForm(tx, sub), getClientIntake(tx, sub), listIntakeUploads(tx, sub), listIntakeQuestionFiles(tx, sub)]));
       return {
         status: intake.status,
         completion: intake.completion,
@@ -347,6 +350,7 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
           .map((s) => ({ key: s.key, title: s.title, ...(s.description ? { description: s.description } : {}), questions: s.fields.filter((f) => fieldShown(s, f, intake.answers)).map((f) => question(f, intake.answers[s.key]?.[f.key])) })),
         loginsSaved: intake.secretsSaved.map((x) => x.kind),
         files: uploads.map((u) => ({ id: u.id, kind: u.kind, name: u.name, url: u.url })),
+        questionFiles: questionFiles.map((f) => ({ id: f.id, section_key: f.section, question_key: f.field, name: f.name, mime: f.mime })),
         url: `${ctx.origin}/s/${sub}/dashboard/onboarding`,
       };
     },

@@ -11,6 +11,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     "blockRangeFromLocal",
     "canSeeAppointment",
     "checkDriveVideo",
+    "checkIntakeQuestionUpload",
     "checkIntakeUpload",
     "checkUpload",
     "cleanFilter",
@@ -101,7 +102,12 @@ export const NOT_IN_MCP: Record<string, string> = {
     "startImpersonation",
     "zoomStartUrl",
   ]),
-  ...because("A browser upload; MCP uploads with upload_media and upload_library_file", ["registerIntakeUpload"]),
+  ...because("A browser upload; MCP uploads with upload_media and upload_library_file, then attach_onboarding_file", [
+    "intakeQuestionFileLocation",
+    "registerIntakeQuestionFile",
+    "registerIntakeUpload",
+  ]),
+  ...coveredBy({ removeIntakeQuestionFile: "remove_onboarding_file" }),
   ...because("A person's own signature or payment: done by that person in the app", ["countersignDocument", "startAgencySubscription"]),
   ...because("Someone outside the team on a signed guest link", ["guestComment", "guestDecide"]),
   ...because("A person's own dismissal of the onboarding video over their app; the team sets the video with set_onboarding_video", [

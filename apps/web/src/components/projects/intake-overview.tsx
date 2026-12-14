@@ -3,6 +3,7 @@ import { INTAKE_UPLOAD_KINDS, INTAKE_UPLOADS, type IntakeCamField, type IntakeSe
 import { CheckCircle2, Circle, ExternalLink, FileVideo, Lock } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Badge, Card, CardBody, CardHeader } from "@/components/ui";
+import { OpenQuestionFile } from "./intake-question-files";
 import { CamFromIntake, SecretReveal, SendFormLink, TeamActionButton } from "./intake-team";
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
@@ -38,6 +39,8 @@ export function IntakeOverviewView({
     applyTax: () => Promise<Result<null>>;
     connectGateway: () => Promise<Result<null>>;
     toCam: (funnelId: string) => Promise<Result<{ filled: IntakeCamField[]; kept: IntakeCamField[] }>>;
+    /** A 10-minute link to a document on one of the form's file questions. */
+    fileLink?: (id: string) => Promise<Result<{ url: string }>>;
   };
 }) {
   const answered = intake.sections.reduce((n, s) => n + s.items.length, 0);
@@ -152,6 +155,24 @@ export function IntakeOverviewView({
                 </div>
               );
             })}
+            {intake.questionFiles.length ? (
+              <div data-testid="intake-question-files">
+                <p className="mb-1 text-xs font-medium text-muted">From the form&apos;s questions ({intake.questionFiles.length})</p>
+                <ul className="space-y-1">
+                  {intake.questionFiles.map((f) => (
+                    <li key={f.id} className="truncate">
+                      {f.url ? (
+                        <a href={f.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">{f.name}</a>
+                      ) : actions.fileLink ? (
+                        <OpenQuestionFile id={f.id} name={f.name} onLink={actions.fileLink} />
+                      ) : (
+                        <span className="text-ink">{f.name}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </CardBody>
         </Card>
 

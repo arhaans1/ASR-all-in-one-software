@@ -1375,3 +1375,14 @@ done before the task it waits for.
 | `get_agency_funnel_type` | Each task also has `start_days` (0 = the day work starts), `duration_days` and `depends_on` (the name of an earlier task, or null). |
 | `update_agency_funnel_type` | Takes the same three per task: `start_days` 0 to 365, `duration_days` 1 to 365, `depends_on` the name of an earlier task no other task shares. Anything else is refused with the reason. |
 | `edit_project_board` | `setDone` on a task that waits for an unfinished task is refused: "Finish "X" first: this task waits for it." |
+
+## Onboarding form: file questions and conditions
+
+The agency's own questions in the onboarding form can take files and can be shown only for some answers
+(docs/ONBOARDING-REVAMP.md "Onboarding form: file questions and conditions").
+
+| Tool | What it does |
+|---|---|
+| `update_intake_form` | Own questions also take kind `file` with `accept` (`images`, `media`, `documents` or `any`) and `maxFiles` (1 to 20), and `showIf` {`field`: the key or label of a choice or tick-box question above it in the same section, `equals`: its choices (values or labels), or `true` / `false` for a tick box}. `get_intake_form` returns them. |
+| `get_onboarding_form` | File questions show `accept` and `maxFiles`; their files are in `questionFiles` (id, section_key, question_key, name, mime). |
+| `attach_onboarding_file` | Puts a file already in the account's Library (`upload_media` for images and videos, `upload_library_file` for documents) on a file question: `file_id`, `section_key`, `question_key`. Checks the type and the room left; the completion and steps catch up. `remove_onboarding_file` takes it off again. |

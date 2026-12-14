@@ -470,8 +470,34 @@ Built (PR 8, migrations 0510, 0511): the onboarding form (intake form builder).
   remove, put a built-in one back, add your own) and their questions (label, answer type for your own, required, help,
   example, choices one per line, table columns and rows, reorder, remove, put a built-in one back), "Use the built-in form".
 - MCP: `get_intake_form`, `update_intake_form` (the whole form, or `reset`); `get_client_intake` shows the account's form.
-- Not yet: file-upload questions of the agency's own (the Files step has the logo, photos and testimonials), conditions
-  on the agency's own questions, editing the built-in questions' choices.
+- File-upload questions and conditions on the agency's own questions are built (W4, migration 1213): see "Onboarding
+  form: file questions and conditions" below. Not yet: editing the built-in questions' choices.
+
+### Onboarding form: file questions and conditions
+
+- **File upload** is a kind of the agency's own questions: `accept` (`images`, `media` = images and MP4 / MOV videos,
+  `documents` = PDF, Word (DOCX), PowerPoint (PPTX, PPT), Excel (XLSX), or `any`) and `maxFiles` (1 to 20, default 5).
+  The client uploads in the question itself. Images go through the server (read as images, up to 10 MB); videos and
+  documents go straight from the browser on a one-time upload address, then the server checks the type and size
+  (documents by their bytes: no macros) before the Library row is added as the person (RLS), and removes the file again if
+  that's refused (`app/s/[subAccountId]/onboarding/question-file-actions.ts`, the same rules as the Files step and the
+  Library's documents). Images and videos land in the public media bucket (`<account>/other/`), documents in the private
+  library bucket (`<account>/docs/`); documents open on a 10-minute signed link.
+- The files are Library items tagged `onboarding`, `question` and `q:<section>.<question>` (`listIntakeQuestionFiles`),
+  never part of the saved answers. Completion, the steps the form ticks and the team's view count a file question by its
+  files (`withQuestionFiles`), so a required one is answered once it has a file; adding or removing one counts the form
+  again. The team sees the file names with the answers and the files under Files ("From the form's questions").
+- **Conditions** (`showIf`): any of the agency's own questions can be shown only when a choice, several-choices or tick-box
+  question above it in the same section has one of the chosen answers (several choices: any of them; tick box: ticked
+  or not ticked). Built-in choice questions above work too. Hidden questions don't count, and a question that depends on
+  a hidden one is hidden too. The editor's "Show always / only when …" row under each of the agency's questions sets it;
+  saving refuses a condition on a question below, a text question, or an answer the question doesn't have.
+- The database checks the same (`app.intake_form_check`, migration 1213): file questions only with `f_` keys and a valid
+  `accept` and `maxFiles`, conditions only on `f_` questions and only on a question above.
+- MCP: `get_intake_form` / `update_intake_form` read and take `accept`, `maxFiles` and `showIf` (by key or label, answers
+  by value or label, `true` / `false` for a tick box); `get_onboarding_form` lists the file questions with what they take
+  and the files in `questionFiles`; `attach_onboarding_file` puts a file already uploaded to the Library (`upload_media`,
+  `upload_library_file`) on a question; `remove_onboarding_file` takes it off.
 
 ## Data kept
 

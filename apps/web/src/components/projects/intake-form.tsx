@@ -2,6 +2,7 @@
 
 import {
   fieldShown,
+  withQuestionFiles,
   INTAKE_SECTIONS,
   intakeProgress,
   sectionShown,
@@ -9,6 +10,7 @@ import {
   type IntakeField,
   type IntakeSecretKind,
   type IntakeSection,
+  type IntakeQuestionFile,
   type IntakeUpload,
   type IntakeUploadKind,
   INTAKE_UPLOAD_KINDS,
@@ -18,6 +20,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, buttonClass, Card, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { QuestionFiles, type QuestionFileActions } from "./intake-question-files";
 import { IntakeUploads, type IntakeFileActions } from "./intake-uploads";
 import { META_PARTNERS_URL, MetaAccessGuide } from "./meta-guide";
 
@@ -65,6 +68,7 @@ export function IntakeForm({
   meta,
   form = INTAKE_SECTIONS,
   uploadKinds = INTAKE_UPLOAD_KINDS,
+  questionFiles,
 }: {
   initial: { answers: IntakeAnswers; status: string; secretsSaved: { kind: IntakeSecretKind; updatedAt: string }[]; uploads: IntakeUpload[] };
   onSaveSection: (section: string, values: Record<string, unknown>) => Promise<Result<SaveResult>>;
@@ -80,6 +84,8 @@ export function IntakeForm({
   form?: readonly IntakeSection[];
   /** The uploads the agency's onboarding steps ask for; no Files step without any. */
   uploadKinds?: readonly IntakeUploadKind[];
+  /** Files on the agency's own file questions, and how to add and remove them. */
+  questionFiles?: { initial: IntakeQuestionFile[]; actions: QuestionFileActions };
 }) {
   const [answers, setAnswers] = useState<IntakeAnswers>(initial.answers);
   const [status, setStatus] = useState(initial.status);
@@ -87,6 +93,9 @@ export function IntakeForm({
   const [saving, setSaving] = useState<Record<string, "saving" | "saved" | "error">>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [uploads, setUploads] = useState(initial.uploads);
+  const [qFiles, setQFiles] = useState<IntakeQuestionFile[]>(questionFiles?.initial ?? []);
+  // File questions count by their files (never saved with the answers); conditions read the same view.
+  const shownAnswers = withQuestionFiles(answers, qFiles);
   const filesDone = uploadKinds.every((k) => uploads.some((u) => u.kind === k));
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const latest = useRef(answers);
@@ -140,8 +149,8 @@ export function IntakeForm({
     timers.current[sectionKey] = setTimeout(() => void save(sectionKey), SAVE_DELAY);
   };
 
-  const progress = intakeProgress(answers, [...saved.keys()], form);
-  const sections = form.filter((s) => sectionShown(s, answers, form));
+  const progress = intakeProgress(shownAnswers, [...saved.keys()], form);
+  const sections = form.filter((s) => sectionShown(s, shownAnswers, form));
   const [submitting, startSubmit] = useTransition();
   const submit = () =>
     startSubmit(async () => {
@@ -273,8 +282,26 @@ export function IntakeForm({
           ) : null}
           <div className="space-y-4 px-5 py-4">
             {section.fields
-              .filter((f) => fieldShown(section, f, answers))
-              .map((f) => (
+              .filter((f) => fieldShown(section, f, shownAnswers))
+              .map((f) =>
+              f.kind === "file" ? (
+                questionFiles ? (
+                  <QuestionFiles
+                    key={f.key}
+                    id={`intake-${section.key}-${f.key}`}
+                    sectionKey={section.key}
+                    field={f}
+                    hint={f.counted ? undefined : "Optional"}
+                    files={qFiles.filter((x) => x.section === section.key && x.field === f.key)}
+                    actions={questionFiles.actions}
+                    onAdded={(res) => {
+                      setQFiles((list) => [...list, res.file]);
+                      announce(res.ticked);
+                    }}
+                    onRemoved={(id) => setQFiles((list) => list.filter((x) => x.id !== id))}
+                  />
+                ) : null
+              ) : (
               <FieldInput
                 key={f.key}
                 section={section}

@@ -4,8 +4,15 @@ import { FINISHED_PROJECT_STATUSES } from "./project-templates";
 import { decryptSecret, encryptSecret } from "./ai";
 import { limitLabel, mediaFileUrl, UPLOAD_LIMITS, type FileStorage } from "./file-storage";
 import {
+  INTAKE_FILE_ACCEPT_LABELS,
   INTAKE_UPLOAD_KINDS,
   INTAKE_UPLOADS,
+  intakeFileAccepts,
+  intakeFileClass,
+  intakeQuestionTag,
+  withQuestionFiles,
+  type IntakeField,
+  type IntakeQuestionFile,
   intakeProgress,
   intakeAnswersView,
   intakeCamPatch,
@@ -67,9 +74,10 @@ export async function getClientIntake(tx: UserTx, subAccountId: string): Promise
 }
 
 async function writeAnswers(tx: UserTx, scope: Scope, answers: IntakeAnswers, submit: boolean, saved: ClientIntake["secretsSaved"]) {
-  // The completion counts the questions of the account's own form (the agency's, docs/ONBOARDING-REVAMP.md §9).
-  const { sections } = await accountIntakeForm(tx, scope.subAccountId);
-  const completion = intakeProgress(answers, saved.map((s) => s.kind), sections).percent;
+  // The completion counts the questions of the account's own form (the agency's, docs/ONBOARDING-REVAMP.md §9), its
+  // file questions by the files they have.
+  const [{ sections }, files] = await Promise.all([accountIntakeForm(tx, scope.subAccountId), listIntakeQuestionFiles(tx, scope.subAccountId)]);
+  const completion = intakeProgress(withQuestionFiles(answers, files), saved.map((s) => s.kind), sections).percent;
   const values = {
     answers,
     completion,
@@ -228,9 +236,9 @@ export async function connectIntakeGateway(
  */
 export async function syncIntakeSteps(tx: UserTx, subAccountId: string): Promise<string[]> {
   const intake = await getClientIntake(tx, subAccountId);
-  const [uploads, form] = await Promise.all([listIntakeUploads(tx, subAccountId), accountIntakeForm(tx, subAccountId)]);
+  const [uploads, form, files] = await Promise.all([listIntakeUploads(tx, subAccountId), accountIntakeForm(tx, subAccountId), listIntakeQuestionFiles(tx, subAccountId)]);
   const uploaded = [...new Set(uploads.map((u) => u.kind))];
-  const want = intakeStepsDone(intake.answers, intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", uploaded, form.sections);
+  const want = intakeStepsDone(withQuestionFiles(intake.answers, files), intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", uploaded, form.sections);
   if (!want.length) return [];
   const tasks = await tx
     .select({ id: projectTasks.id, key: projectTasks.taskKey })
@@ -308,14 +316,179 @@ export async function registerIntakeUpload(
   }
 }
 
+// ── The agency's own file questions (docs/ONBOARDING-REVAMP.md "Onboarding form: file questions and conditions") ──
+
+/** The files on the form's file questions, oldest first. Images and videos have a public address; documents a signed link on request. */
+export async function listIntakeQuestionFiles(tx: UserTx, subAccountId: string): Promise<IntakeQuestionFile[]> {
+  const rows = await tx
+    .select({ id: mediaAssets.id, name: mediaAssets.name, path: mediaAssets.path, bucket: mediaAssets.bucket, storage: mediaAssets.storage, mime: mediaAssets.mime, sizeBytes: mediaAssets.sizeBytes, tags: mediaAssets.tags, createdAt: mediaAssets.createdAt })
+    .from(mediaAssets)
+    .where(and(eq(mediaAssets.subAccountId, subAccountId), arrayContains(mediaAssets.tags, ["onboarding", "question"]), isNull(mediaAssets.deletedAt)))
+    .orderBy(mediaAssets.createdAt)
+    .limit(500);
+  return rows.flatMap((r) => {
+    const m = r.tags.map((t) => /^q:([a-z][a-zA-Z0-9_]{0,60})\.([a-zA-Z][a-zA-Z0-9_]{0,40})$/.exec(t)).find(Boolean);
+    if (!m) return [];
+    return [{ id: r.id, section: m[1]!, field: m[2]!, name: r.name, url: r.bucket === "media" ? mediaFileUrl(r) : null, mime: r.mime, sizeBytes: r.sizeBytes, createdAt: r.createdAt.toISOString() }];
+  });
+}
+
+/** Where a file on a file question is kept (for a signed link), if the person can read it and it's still on the form. */
+export async function intakeQuestionFileLocation(tx: UserTx, subAccountId: string, id: string): Promise<{ bucket: "media" | "library"; storage: FileStorage; path: string; name: string } | null> {
+  const [row] = await tx
+    .select({ bucket: mediaAssets.bucket, storage: mediaAssets.storage, path: mediaAssets.path, name: mediaAssets.name })
+    .from(mediaAssets)
+    .where(and(eq(mediaAssets.id, id), eq(mediaAssets.subAccountId, subAccountId), arrayContains(mediaAssets.tags, ["onboarding", "question"]), isNull(mediaAssets.deletedAt)));
+  return row ? { bucket: row.bucket === "library" ? "library" : "media", storage: row.storage as FileStorage, path: row.path, name: row.name } : null;
+}
+
+/** The account's file question (section and question keys), or a refusal in words. */
+export async function intakeFileQuestion(tx: UserTx, subAccountId: string, sectionKey: unknown, fieldKey: unknown): Promise<{ section: string; field: Extract<IntakeField, { kind: "file" }> }> {
+  const { sections } = await accountIntakeForm(tx, subAccountId);
+  const section = sections.find((s) => s.key === sectionKey);
+  const field = section?.fields.find((f) => f.key === fieldKey);
+  if (!section || !field || field.kind !== "file") throw new UserFacingError("That question doesn't take files.");
+  return { section: section.key, field };
+}
+
+/**
+ * Checks a file for a file question before it's stored: the type the question takes, the size, and room for one more.
+ * Returns where it goes: images and videos in the public media bucket ("<account>/other/"), documents in the private
+ * library bucket ("<account>/docs/").
+ */
+export async function checkIntakeQuestionUpload(
+  tx: UserTx,
+  subAccountId: string,
+  input: { section: unknown; field: unknown; mime: string; sizeBytes: number; storage?: FileStorage },
+): Promise<{ section: string; field: string; bucket: "media" | "library"; folder: string; cls: "image" | "video" | "document" }> {
+  const q = await intakeFileQuestion(tx, subAccountId, input.section, input.field);
+  const cls = intakeFileClass(input.mime);
+  if (!cls || !intakeFileAccepts(q.field.accept, cls)) throw new UserFacingError(`"${q.field.label}" takes ${INTAKE_FILE_ACCEPT_LABELS[q.field.accept].toLowerCase()}.`);
+  const storage = input.storage ?? "supabase";
+  if (!(input.sizeBytes > 0)) throw new UserFacingError("That file is empty.");
+  const max = cls === "image" ? MEDIA_MAX_BYTES : cls === "video" ? UPLOAD_LIMITS[storage].video : UPLOAD_LIMITS[storage].document;
+  if (input.sizeBytes > max) throw new UserFacingError(`${cls === "image" ? "Images" : cls === "video" ? "Videos" : "Documents"} can be up to ${limitLabel(max)}.`);
+  const have = (await listIntakeQuestionFiles(tx, subAccountId)).filter((f) => f.section === q.section && f.field === q.field.key).length;
+  if (have >= q.field.maxFiles) throw new UserFacingError(`"${q.field.label}" takes up to ${q.field.maxFiles} file${q.field.maxFiles === 1 ? "" : "s"}. Remove one first.`);
+  return { section: q.section, field: q.field.key, bucket: cls === "document" ? "library" : "media", folder: cls === "document" ? "docs" : "other", cls };
+}
+
+/**
+ * Records a file the client stored at `path` (with their own session, or R2 after the server's checks) on a file
+ * question: in the Library, tagged "onboarding", "question" and the question. Then the completion and steps catch up.
+ */
+export async function registerIntakeQuestionFile(
+  tx: UserTx,
+  scope: Scope,
+  input: { section: unknown; field: unknown; path: string; name: string; mime: string; sizeBytes: number; width?: number | null; height?: number | null; storage?: FileStorage },
+): Promise<{ file: IntakeQuestionFile; ticked: string[]; completion: number }> {
+  const storage = input.storage ?? "supabase";
+  const where = await checkIntakeQuestionUpload(tx, scope.subAccountId, { section: input.section, field: input.field, mime: input.mime, sizeBytes: input.sizeBytes, storage });
+  const prefix = `${scope.subAccountId}/${where.folder}/`;
+  if (!input.path.startsWith(prefix) || !/^[0-9a-f-]{36}\.[a-z0-9]{2,5}$/.test(input.path.slice(prefix.length))) throw new UserFacingError("That file isn't in this account's library.");
+  const name = input.name.trim().slice(0, 200) || "File";
+  try {
+    const [row] = await tx
+      .insert(mediaAssets)
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        folder: "other",
+        name,
+        bucket: where.bucket,
+        storage,
+        path: input.path,
+        mime: input.mime,
+        sizeBytes: input.sizeBytes,
+        width: input.width ?? null,
+        height: input.height ?? null,
+        tags: ["onboarding", "question", intakeQuestionTag(where.section, where.field)],
+        createdBy: scope.userId,
+      })
+      .returning({ id: mediaAssets.id, createdAt: mediaAssets.createdAt });
+    const after = await refreshIntakeCompletion(tx, scope);
+    const ticked = await syncIntakeSteps(tx, scope.subAccountId);
+    return {
+      file: { id: row!.id, section: where.section, field: where.field, name, url: where.bucket === "media" ? mediaFileUrl({ path: input.path, storage }) : null, mime: input.mime, sizeBytes: input.sizeBytes, createdAt: row!.createdAt.toISOString() },
+      ticked,
+      completion: after.completion,
+    };
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You can't add files to this onboarding form.");
+    if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("That file is already uploaded.");
+    throw error;
+  }
+}
+
+/**
+ * Puts a file already in the account's Library on a file question (MCP: upload it with upload_media or
+ * upload_library_file first). Same checks as an upload; the file stays where it is in the Library.
+ */
+export async function attachIntakeQuestionFile(tx: UserTx, scope: Scope, input: { fileId: string; section: unknown; field: unknown }): Promise<{ file: IntakeQuestionFile; ticked: string[]; completion: number }> {
+  const [asset] = await tx
+    .select({ id: mediaAssets.id, name: mediaAssets.name, path: mediaAssets.path, bucket: mediaAssets.bucket, storage: mediaAssets.storage, mime: mediaAssets.mime, sizeBytes: mediaAssets.sizeBytes, tags: mediaAssets.tags, createdAt: mediaAssets.createdAt })
+    .from(mediaAssets)
+    .where(and(eq(mediaAssets.id, input.fileId), eq(mediaAssets.subAccountId, scope.subAccountId), isNull(mediaAssets.deletedAt)));
+  if (!asset) throw new UserFacingError("That file isn't in this account's Library.");
+  if (asset.tags.includes("question")) throw new UserFacingError("That file is already on a question. Remove it there first.");
+  const where = await checkIntakeQuestionUpload(tx, scope.subAccountId, { section: input.section, field: input.field, mime: asset.mime, sizeBytes: asset.sizeBytes, storage: asset.storage as FileStorage });
+  const tags = [...new Set([...asset.tags, "onboarding", "question", intakeQuestionTag(where.section, where.field)])];
+  const rows = await tx.update(mediaAssets).set({ tags }).where(eq(mediaAssets.id, asset.id)).returning({ id: mediaAssets.id });
+  if (!rows.length) throw new UserFacingError("You can't add files to this onboarding form.");
+  const after = await refreshIntakeCompletion(tx, scope);
+  const ticked = await syncIntakeSteps(tx, scope.subAccountId);
+  return {
+    file: { id: asset.id, section: where.section, field: where.field, name: asset.name, url: asset.bucket === "media" ? mediaFileUrl(asset) : null, mime: asset.mime, sizeBytes: asset.sizeBytes, createdAt: asset.createdAt.toISOString() },
+    ticked,
+    completion: after.completion,
+  };
+}
+
+/**
+ * Counts the form again after its files changed. Only the completion is written (never the answers, so an answer saved
+ * at the same moment isn't overwritten); a form nobody started yet is started.
+ */
+export async function refreshIntakeCompletion(tx: UserTx, scope: Scope): Promise<{ completion: number }> {
+  const [current, { sections }, files] = await Promise.all([getClientIntake(tx, scope.subAccountId), accountIntakeForm(tx, scope.subAccountId), listIntakeQuestionFiles(tx, scope.subAccountId)]);
+  const completion = intakeProgress(withQuestionFiles(current.answers, files), current.secretsSaved.map((s) => s.kind), sections).percent;
+  try {
+    const [row] = await tx
+      .insert(clientIntake)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, status: "in_progress", answers: {}, completion, updatedBy: scope.userId })
+      .onConflictDoUpdate({ target: clientIntake.subAccountId, set: { completion } })
+      .returning({ completion: clientIntake.completion });
+    return { completion: row!.completion };
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You can't change this onboarding form.");
+    throw error;
+  }
+}
+
 /** Takes a file back out of the form (archived in the library, like everywhere else). Only the person who added it. */
 export async function removeIntakeUpload(tx: UserTx, subAccountId: string, id: string) {
   const rows = await tx
     .update(mediaAssets)
     .set({ deletedAt: sql`now()` })
     .where(and(eq(mediaAssets.id, id), eq(mediaAssets.subAccountId, subAccountId), arrayContains(mediaAssets.tags, ["onboarding"]), isNull(mediaAssets.deletedAt)))
-    .returning({ id: mediaAssets.id });
+    .returning({ id: mediaAssets.id, tags: mediaAssets.tags });
   if (!rows.length) throw new UserFacingError("You can only remove files you added yourself.");
+  // A file question may not be answered any more: count the form again.
+  if (rows[0]!.tags.includes("question")) await recountIntakeCompletion(tx, subAccountId);
+}
+
+/** Counts a started form again (its file questions changed); nothing to do before the client starts it. */
+async function recountIntakeCompletion(tx: UserTx, subAccountId: string) {
+  const [row] = await tx.select({ answers: clientIntake.answers }).from(clientIntake).where(eq(clientIntake.subAccountId, subAccountId));
+  if (!row) return;
+  const [intake, { sections }, files] = await Promise.all([getClientIntake(tx, subAccountId), accountIntakeForm(tx, subAccountId), listIntakeQuestionFiles(tx, subAccountId)]);
+  const completion = intakeProgress(withQuestionFiles(intake.answers, files), intake.secretsSaved.map((s) => s.kind), sections).percent;
+  await tx.update(clientIntake).set({ completion }).where(eq(clientIntake.subAccountId, subAccountId));
+}
+
+/** Takes a file off a file question (archived in the Library); the form is counted again. */
+export async function removeIntakeQuestionFile(tx: UserTx, scope: Scope, id: string) {
+  await removeIntakeUpload(tx, scope.subAccountId, id);
+  return { completion: (await getClientIntake(tx, scope.subAccountId)).completion };
 }
 
 // ── The team's side (the project's Intake tab and the MCP connector) ──────────────────────
@@ -351,22 +524,31 @@ export type IntakeOverview = {
   sections: IntakeSectionView[];
   secretsSaved: { kind: IntakeSecretKind; updatedAt: string }[];
   uploads: IntakeUpload[];
+  /** Files on the agency's own file questions. */
+  questionFiles: IntakeQuestionFile[];
   canViewSecrets: boolean;
   /** Handed to the team because the client couldn't do it themselves. */
   pending: { taxProfile: boolean; gatewayKey: boolean };
 };
 
 export async function getIntakeOverview(tx: UserTx, subAccountId: string): Promise<IntakeOverview> {
-  const [intake, uploads, canViewSecrets, form] = await Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId), canViewIntakeSecrets(tx, subAccountId), accountIntakeForm(tx, subAccountId)]);
+  const [intake, uploads, canViewSecrets, form, files] = await Promise.all([
+    getClientIntake(tx, subAccountId),
+    listIntakeUploads(tx, subAccountId),
+    canViewIntakeSecrets(tx, subAccountId),
+    accountIntakeForm(tx, subAccountId),
+    listIntakeQuestionFiles(tx, subAccountId),
+  ]);
   const saved = intake.secretsSaved.map((s) => s.kind);
   return {
     status: intake.status,
     completion: intake.completion,
     submittedAt: intake.submittedAt,
     updatedAt: intake.updatedAt,
-    sections: intakeAnswersView(intake.answers, saved, form.sections),
+    sections: intakeAnswersView(withQuestionFiles(intake.answers, files), saved, form.sections),
     secretsSaved: intake.secretsSaved,
     uploads,
+    questionFiles: files,
     canViewSecrets,
     pending: {
       taxProfile: intake.answers.business?.taxProfile === "pending",

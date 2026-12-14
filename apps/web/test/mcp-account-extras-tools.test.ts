@@ -62,6 +62,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     accountIntakeForm: async () => ({ sections: real.INTAKE_SECTIONS, uploads: [] }),
     getClientIntake: async () => ({ answers: { contact: { firstName: "Priya" } }, status: "in_progress", completion: 20, submittedAt: null, updatedAt: null, secretsSaved: [] }),
     listIntakeUploads: async () => [{ id: FILE, kind: "logo", name: "logo.png", url: "https://cdn.test/logo.png", mime: "image/png", sizeBytes: 10, createdAt: "2026-12-01" }],
+    listIntakeQuestionFiles: async () => [],
     saveIntakeSection: async (_tx: unknown, _scope: unknown, key: string, values: object) => (calls.push(["saveSection", key, values]), { status: "in_progress", completion: 40, answers: { business: values } }),
     applyIntakeTaxProfile: async () => (calls.push(["intakeTax"]), "pending"),
     syncIntakeSteps: async () => ["worksheet"],
