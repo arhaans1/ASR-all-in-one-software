@@ -36,7 +36,9 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   await expect(preview.getByRole("heading", { name: "Morning yoga in Bandra" })).toBeVisible({ timeout: 30_000 });
 
   // What the AI was given: the build's tools, never ones that delete or send, and no account to choose.
-  const calls = (await sentTo("openai")).filter((r) => r.path === "/v1/chat/completions");
+  // Only this account's requests: other Build with AI tests talk to the same stand-in at the same time.
+  const ours = async () => (await sentTo("openai")).filter((r) => r.path === "/v1/chat/completions" && JSON.stringify(r.body).includes(subAccountId));
+  const calls = await ours();
   expect(calls.length).toBeGreaterThanOrEqual(2);
   const tools = (calls[0]!.body.tools as { function: { name: string; parameters: { properties?: Record<string, unknown> } } }[]).map((t) => t.function);
   const names = tools.map((t) => t.name);
@@ -63,7 +65,7 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   expect((await db`select id from forms where sub_account_id = ${subAccountId}`).length).toBe(1);
   await expect.poll(async () => (await db<{ version: number }[]>`select version from ai_build_sessions where id = ${sessionId}`)[0]!.version).toBe(2);
   // The AI got the selected element with the message.
-  const asked = (await sentTo("openai")).filter((r) => r.path === "/v1/chat/completions").map((r) => r.body.messages as { role: string; content: unknown }[]);
+  const asked = (await ours()).map((r) => r.body.messages as { role: string; content: unknown }[]);
   const lastAsk = asked.at(-1)!.filter((m) => m.role === "user").at(-1)!;
   expect(String(lastAsk.content)).toContain("[The person selected one element in the preview");
   expect(String(lastAsk.content)).toContain("<h1>Morning yoga in Bandra</h1>");
