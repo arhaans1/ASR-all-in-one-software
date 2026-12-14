@@ -146,16 +146,24 @@ export async function restoreBuildVersionAction(subAccountId: string, sessionId:
 }
 
 /** A page's HTML in two versions of the build (Compare; 0: before the build). Custom HTML pages only. */
-export async function compareBuildVersionAction(subAccountId: string, sessionId: string, from: number, to: number, pageId: string): Promise<DataResult<{ before: string | null; after: string | null }>> {
+export async function compareBuildVersionAction(
+  subAccountId: string,
+  sessionId: string,
+  from: number,
+  to: number,
+  pageId: string,
+): Promise<DataResult<{ kind: "html" | "page"; before: string | null; after: string | null }>> {
   return runDataAction(async () => {
     await scopeOf(subAccountId);
-    if (!UUID.test(pageId) || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 1) throw new UserFacingError("Pick a version and a page.");
+    if (!UUID.test(pageId) || !UUID.test(sessionId) || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 1) throw new UserFacingError("Pick a version and a page.");
     const checkpoints = await asUser((tx) => listBuildCheckpoints(tx, subAccountId, sessionId));
-    const html = (v: number) => {
-      const content = planRestore(checkpoints, v).contents.get(pageId);
-      return content && typeof content.html === "string" ? content.html : null;
-    };
-    return { before: html(from), after: html(to) };
+    const at = (v: number) => planRestore(checkpoints, v).contents.get(pageId) ?? null;
+    const [before, after] = [at(from), at(to)];
+    // Custom HTML pages: their HTML, shown in a sandbox. Builder pages: the version preview's address, rendered by the
+    // app as the published page would be (app/preview/[subAccountId]/[pageId]/version).
+    if (typeof (after ?? before)?.html === "string") return { kind: "html" as const, before: typeof before?.html === "string" ? before.html : null, after: typeof after?.html === "string" ? after.html : null };
+    const src = (v: number, c: Record<string, unknown> | null) => (c ? `/preview/${subAccountId}/${pageId}/version?s=${sessionId}&v=${v}` : null);
+    return { kind: "page" as const, before: src(from, before), after: src(to, after) };
   });
 }
 

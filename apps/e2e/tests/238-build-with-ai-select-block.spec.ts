@@ -4,7 +4,7 @@ import { db, eventually, newWorkspace } from "./helpers";
 
 // docs/AI-BUILDER.md "The builder screen" → Select: on a builder (drag-and-drop) page, Select in Build with AI picks the
 // block clicked in the preview and sends its node id with the next message, so the AI changes only that block
-// (servers/mocks.ts: update_node on the selection's node_id). A Word brief attached with Doc goes in as its text.
+// (servers/mocks.ts: update_node on the selection's node_id). A Word brief attached with Doc goes in as its text, and Compare shows the block before and after.
 type Node = { id: string; type: string; props: Record<string, unknown>; children?: Node[] };
 
 test("Build with AI: Select picks a block on a builder page and the AI changes only that block", async ({ page }) => {
@@ -62,6 +62,13 @@ test("Build with AI: Select picks a block on a builder page and the AI changes o
     return col[0]?.props.text === "Come on in, friend" && col[1]?.props.html === "<p>We teach calm, clear skincare.</p>";
   }, "the AI changed only the headline");
   await expect(preview.getByRole("heading", { name: "Come on in, friend" })).toBeVisible({ timeout: 20_000 });
+  // Compare with previous shows the page before and after that message, rendered as visitors would see it.
+  await page.getByRole("button", { name: "Compare with previous" }).click();
+  const compare = page.getByRole("dialog");
+  await expect(compare.frameLocator('iframe[title="before"]').getByRole("heading", { name: "Welcome in" })).toBeVisible();
+  await expect(compare.frameLocator('iframe[title="after"]').getByRole("heading", { name: "Come on in, friend" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
   // The message carried the block's node id.
   const [sent] = await db<
     { content: { text: string; selection?: { nodeId?: string } } }[]

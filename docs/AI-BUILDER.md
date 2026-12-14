@@ -78,7 +78,9 @@ chat on the left, a live preview of every step or page on the right, version his
   such as a brief go into the message: text files, or Word documents (.docx, up to 5 MB), whose text the server reads in
   memory (`docxBriefText`, after the Funnels check) and nothing is kept; at most 20,000 characters), the AI picker (the account's own keys; "Default AI" is the newest key,
   else the agency's), Stop, and per message that changed something "Undo this change" (restores the version before it)
-  and "Compare with previous" (the previewed custom page before and after, side by side). A message that runs out of
+  and "Compare with previous" (the previewed page before and after, side by side: a custom page's HTML in the sandbox, a builder
+  page rendered by the app as visitors would see it from the version the build kept, `/preview/<account>/<page>/version?s=<build>&v=<n>`,
+  read as the person). A message that runs out of
   time continues by itself. After an error from the AI provider (or Stop) the build keeps the error, also after a
   reload, with "Try again" (or "Continue"), which goes on from the saved message without sending it again; a message the
   server refused before saving it (no AI key, the plan's limit) goes back into the composer.
@@ -150,7 +152,8 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   live only after the person confirms, and the live funnel (the opt-in form leads to the thank-you step, which greets
   the visitor by name).
 - `apps/e2e/tests/238-build-with-ai-select-block.spec.ts`: Select in Build with AI on a builder page: the headline
-  clicked in the preview goes with the message as its node id, and the AI changes only that block (`update_node`).
+  clicked in the preview goes with the message as its node id, and the AI changes only that block (`update_node`); a
+  Word brief goes in as its text; Compare with previous shows the headline before and after.
 - `apps/e2e/tests/237-html-page-ai-chat.spec.ts`: the HTML page editor's "Ask AI": an element picked with Find in code
   and changed by the AI (`edit_page_html`), unsaved code saved first, the change loaded with the panel open, and Undo.
 - `apps/e2e/tests/236-page-builder-ai-chat.spec.ts`: "Ask AI" on a headline in the drag-and-drop builder, a message in
