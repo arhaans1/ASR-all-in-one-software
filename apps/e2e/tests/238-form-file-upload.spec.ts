@@ -27,7 +27,9 @@ test("forms: a File upload question takes a checked file, and the team downloads
   const formId = form!.id as string;
 
   // The upload route only hands out addresses for allowed files within the question's limit.
-  const start = (body: Record<string, unknown>) => page.request.post(`/api/forms/${formId}/upload`, { data: body });
+  // A visitor address of its own, so the per-IP limit counts only this test's calls.
+  const ip = `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${1 + Math.floor(Math.random() * 250)}`;
+  const start = (body: Record<string, unknown>) => page.request.post(`/api/forms/${formId}/upload`, { data: body, headers: { "x-forwarded-for": ip } });
   for (const name of ["run.exe", "page.html", "logo.svg", "notes.txt"]) {
     const r = await start({ fieldId: "cv", name, size: 100 });
     expect(r.status(), name).toBe(400);
@@ -35,6 +37,13 @@ test("forms: a File upload question takes a checked file, and the team downloads
   }
   expect((await (await start({ fieldId: "cv", name: "big.pdf", size: 2 * 1024 * 1024 })).json()).error).toContain("over 1 MB");
   expect((await (await start({ fieldId: "email", name: "cv.pdf", size: 100 })).json()).error).toContain("doesn't take files");
+  // A good file gets a one-time address and a token; the 11th request in a minute from one visitor is turned away.
+  const ok = await start({ fieldId: "cv", name: "cv.pdf", size: 100 });
+  expect(ok.status()).toBe(200);
+  expect(await ok.json()).toMatchObject({ contentType: "application/pdf", token: expect.stringMatching(/^ffu1\./) });
+  for (let i = 0; i < 3; i++) expect((await start({ fieldId: "cv", name: "cv.pdf", size: 100 })).status()).toBe(200);
+  const limited = await start({ fieldId: "cv", name: "cv.pdf", size: 100 });
+  expect(limited.status()).toBe(429);
 
   const visitor = await browser.newPage();
   await visitor.goto(`/f/${formId}`);
@@ -44,7 +53,7 @@ test("forms: a File upload question takes a checked file, and the team downloads
 
   // Too big for this question: caught before anything is sent.
   await picker.setInputFiles({ name: "Huge.pdf", mimeType: "application/pdf", buffer: Buffer.concat([PDF, Buffer.alloc(1024 * 1024)]) });
-  await expect(visitor.getByRole("alert")).toContainText('"Huge.pdf" is over 1 MB');
+  await expect(visitor.getByTestId("form-file-field").getByRole("alert")).toContainText('"Huge.pdf" is over 1 MB');
 
   // A page saved as .pdf uploads, but the server's byte check refuses it on submit.
   await picker.setInputFiles({ name: "evil.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html><script>alert(1)</script></html>") });
