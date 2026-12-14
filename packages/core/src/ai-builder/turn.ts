@@ -3,6 +3,8 @@ import type { AiChatClient, AiChatTool, AiChatToolCall } from "../ai-chat";
 import { createChatClient } from "../ai-chat";
 import { UserFacingError } from "../errors";
 import { getFunnel } from "../funnels";
+import { getPage } from "../pages";
+import { isHtmlPage } from "../page-schema";
 import { getWebsite } from "../websites";
 import { prepareAiRequest, recordAiUsage } from "../page-ai";
 import { runBuildLoop, toChatMessages, type BuildEvent, type BuildSelection, type BuildStop, type ToolOutcome } from "./agent";
@@ -181,6 +183,22 @@ function retarget(session: BuildSession, next: Pick<BuildSession, "targetKind" |
   if (!session.targetKind) return next;
   const loose = session.targetKind === "page" || (session.targetKind === "website" && !session.targetId);
   return loose && next.targetId && next.targetKind !== "page" ? next : null;
+}
+
+/**
+ * What "Edit with AI" on a page is about: the page, or its whole website when it is the site's home page (the website's
+ * own Edit with AI links to its home page). Its mode follows the page (custom HTML or sections). Null when the person
+ * can't read the page (RLS).
+ */
+export async function buildSubjectForPage(tx: UserTx, subAccountId: string, pageId: string): Promise<{ kind: "page" | "website"; id: string; name: string; mode: BuildMode } | null> {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (!page) return null;
+  const mode: BuildMode = isHtmlPage(page.content) ? "html" : "blocks";
+  if (page.websiteId) {
+    const w = await getWebsite(tx, subAccountId, page.websiteId);
+    if (w && w.homePageId === page.id) return { kind: "website", id: w.id, name: w.name, mode };
+  }
+  return { kind: "page", id: page.id, name: page.title, mode };
 }
 
 /** The pages of this build so far: the target funnel's steps, then the pages its versions hold. */

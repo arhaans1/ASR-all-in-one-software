@@ -1,9 +1,8 @@
 /**
- * Where the "Build with AI" and "Edit with AI" buttons on the Funnels, Websites and step pages go (W2's chat builder,
- * docs/AI-BUILDER.md). Until its page exists the buttons show as "coming soon" instead of linking to a 404: set
- * AI_BUILDER_PATH to the route (relative to /s/<account>) once it ships.
+ * Where the "Build with AI" and "Edit with AI" buttons on the Funnels, Websites and step pages go: the chat builder's
+ * start page (docs/AI-BUILDER.md), which reads ?target=funnel|website and ?page=<id>. null shows them as "coming soon".
  */
-export const AI_BUILDER_PATH: string | null = null;
+export const AI_BUILDER_PATH: string | null = "build";
 
 /** Build a new funnel or website with AI; null while the builder isn't live. */
 export function aiBuildHref(subAccountId: string, target: "funnel" | "website"): string | null {
