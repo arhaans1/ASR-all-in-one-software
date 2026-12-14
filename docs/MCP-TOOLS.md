@@ -172,7 +172,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 
 | Tool | What it does |
 |---|---|
-| `list_community_posts` | `community_id` (optionally `channel_id`): the newest 100 posts (pinned first) with likes, comments and poll results, the scheduled team posts and the channels. |
+| `list_community_posts` | `community_id` (optionally `channel_id`, `sort`: new / active / top, `offset` for older pages): up to 100 posts with likes, comments, latest activity and poll results, `hasMore`, the scheduled team posts and the channels. |
 | `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (`email_community_post` does that). |
 
 | `create_community_post` | Posts as the team: `channel` (id or name), `title`, `body`, `image_url` (https), `poll_answers` (2–6). With `publish_at` it waits and goes live then. Members aren't emailed (use Email members on the post in the app). |

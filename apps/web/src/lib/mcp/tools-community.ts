@@ -34,6 +34,7 @@ import {
   listMembers,
   listPendingPosts,
   listPosts,
+  FEED_SORTS,
   listScheduledPosts,
   saveCommunityEvent,
   setJoinSettings,
@@ -102,17 +103,26 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_community_posts",
-    "A community's newest posts (pinned first, up to 100), optionally in one channel: title, text, image, author, likes, comments and poll results; plus the scheduled team posts waiting to go out (times in the account's time zone) and the channels.",
-    { ...subArg, community_id: z.uuid(), channel_id: z.uuid().optional() },
-    async ({ sub_account_id, community_id, channel_id }) => {
+    "A community's posts, up to 100 at a time, optionally in one channel: title, text, image, author, likes, comments, latest activity and poll results; plus the scheduled team posts waiting to go out (times in the account's time zone) and the channels. sort: new (default: pinned first, then newest), active (pinned first, then the latest post or comment) or top (most likes, then comments). For older posts pass offset (e.g. 100) while hasMore is true.",
+    {
+      ...subArg,
+      community_id: z.uuid(),
+      channel_id: z.uuid().optional(),
+      sort: z.enum(FEED_SORTS).optional(),
+      offset: z.number().int().min(0).max(10_000).optional(),
+    },
+    async ({ sub_account_id, community_id, channel_id, sort, offset }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const c = await community(tx, sub, community_id);
-        const [posts, scheduled, tz] = await Promise.all([listPosts(tx, community_id, channel_id), listScheduledPosts(tx, sub, community_id), accountTimeZone(tx, sub)]);
+        const [posts, scheduled, tz] = await Promise.all([listPosts(tx, community_id, channel_id, { sort, offset, limit: 101 }), listScheduledPosts(tx, sub, community_id), accountTimeZone(tx, sub)]);
         return {
           channels: c.channels.map((ch) => ({ id: ch.id, name: ch.name, teamOnly: ch.teamOnly })),
-          posts: posts.map((p) => ({
+          sort: sort ?? "new",
+          offset: offset ?? 0,
+          hasMore: posts.length > 100,
+          posts: posts.slice(0, 100).map((p) => ({
             id: p.id,
             channelId: p.channelId,
             title: p.title,
@@ -125,6 +135,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
             byTeam: p.authorIsTeam,
             poll: p.pollOptions ? { answers: p.pollOptions, votes: p.pollCounts, closed: !!p.pollClosedAt } : null,
             createdAt: p.createdAt,
+            activeAt: p.activeAt,
           })),
           scheduled: scheduled.map((s) => ({ id: s.id, channelId: s.channelId, title: s.title, body: s.body, publishAt: eventInputValue(s.publishAt, tz), author: s.authorName })),
           timeZone: tz,
