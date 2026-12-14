@@ -1,7 +1,7 @@
 "use client";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ExternalLink, Loader2, Menu, X } from "lucide-react";
+import { ExternalLink, Loader2, Lock, Menu, X } from "lucide-react";
 import { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
@@ -19,7 +19,7 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
   // How specifically an item matches a path (the length of the matching link or `also` path), or -1.
   const under = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
   const score = (it: NavItem, path: string) =>
-    it.external ? -1 : it.exact ? (path === it.href ? it.href.length : -1) : Math.max(-1, ...[it.href, ...(it.also ?? [])].map((h) => (under(path, h) ? h.length : -1)));
+    it.external || it.locked ? -1 : it.exact ? (path === it.href ? it.href.length : -1) : Math.max(-1, ...[it.href, ...(it.also ?? [])].map((h) => (under(path, h) ? h.length : -1)));
   // While a page is loading, the item being opened is lit (if the link is one of the menu's).
   const at = pendingPath && sections.some((sec) => sec.items.some((it) => score(it, pendingPath) >= 0)) ? pendingPath : pathname;
   // Only the most specific match is lit: on /admin/support, "Support inbox" and not also "Super admin" (/admin).
@@ -38,7 +38,7 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
           <ul className="flex flex-col gap-0.5">
             {section.items.map((item) => {
               const Icon = NAV_ICONS[item.icon];
-              const active = !item.external && item.href === activeHref;
+              const active = !item.external && !item.locked && item.href === activeHref;
               const itemClass = cn(
                 "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors",
                 active ? "bg-brand-soft text-brand" : "text-muted hover:bg-surface-muted hover:text-ink",
@@ -55,7 +55,7 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
                 );
               }
               return (
-                <li key={item.href}>
+                <li key={item.locked ? `${item.label}:locked` : item.href}>
                   <IntentLink
                     href={item.href}
                     onClick={onNavigate}
@@ -65,6 +65,7 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
                   >
                     <Icon className="size-4 shrink-0" />
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {item.locked ? <Lock className="size-3.5 shrink-0 opacity-60" aria-label="(locked until onboarding is complete)" /> : null}
                     <ItemPending />
                   </IntentLink>
                 </li>

@@ -9,7 +9,7 @@ import { Field, SelectField } from "./ui";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator } from "./ui/overlay";
 
 type Action = (state: ActionState, form: FormData) => Promise<ActionState>;
-export type AccountSummary = { id: string; name: string; timezone: string; kind: "client" | "internal"; management: "managed" | "self" };
+export type AccountSummary = { id: string; name: string; timezone: string; kind: "client" | "internal"; management: "managed" | "self"; onboardingLock?: "open" | "locked" };
 
 /** IANA time zones the browser knows, plus the account's own (the database checks the name again). */
 function useTimezones(current: string) {
@@ -61,7 +61,26 @@ export function SubAccountFields({ account, canChangeKind, idPrefix = "acct" }: 
           <p className="mt-1 text-xs text-muted">Self-managed: no onboarding, project tracker or fixed Library folders (they become ordinary folders; nothing is deleted).</p>
         </div>
       ) : null}
+      {canChangeKind && account.onboardingLock ? <OnboardingLockField id={`${idPrefix}-${account.id}-lock`} defaultValue={account.onboardingLock} /> : null}
     </>
+  );
+}
+
+/**
+ * Onboarding lock (docs/ONBOARDING-REVAMP.md "Onboarding lock"): managed client accounts only. Choosing Open unlocks
+ * an account that's locked now.
+ */
+export function OnboardingLockField({ id, defaultValue = "open" }: { id?: string; defaultValue?: "open" | "locked" }) {
+  return (
+    <div>
+      <SelectField label="Client's app access" name="onboardingLock" {...(id ? { id } : {})} defaultValue={defaultValue}>
+        <option value="open">Open</option>
+        <option value="locked">Lock app until onboarding is complete</option>
+      </SelectField>
+      <p className="mt-1 text-xs text-muted">
+        Locked: the client&apos;s own logins only see the Onboarding tab until they finish it; then the whole app opens. Your team always sees everything. Managed client accounts only.
+      </p>
+    </div>
   );
 }
 

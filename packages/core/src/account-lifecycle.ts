@@ -43,16 +43,22 @@ export const subAccountEditInput = z.object({
   kind: z.enum(["client", "internal"]).optional(),
   /** Managed by the agency or self-managed by the client (sub_accounts.create); leave empty to keep it. */
   management: z.enum(["managed", "self"]).optional(),
+  /** Lock the app until onboarding is complete, or open it (docs/ONBOARDING-REVAMP.md "Onboarding lock"); leave empty to keep it. */
+  onboardingLock: z.enum(["open", "locked"]).optional(),
 });
 
 /**
- * A client account's name and time zone (settings.edit), whether it's a client or the agency's own, and who manages it
- * (both sub_accounts.create).
+ * A client account's name and time zone (settings.edit), whether it's a client or the agency's own, who manages it
+ * (both sub_accounts.create) and the onboarding lock (app.set_onboarding_lock).
  */
 export async function updateSubAccount(tx: UserTx, subAccountId: string, input: z.input<typeof subAccountEditInput>) {
   const d = subAccountEditInput.parse(input);
   await guarded(() => tx.execute(sql`select app.update_sub_account(${subAccountId}::uuid, ${d.name}, ${d.timezone}, ${d.kind ?? null})`));
   if (d.management) await setSubAccountManagement(tx, subAccountId, d.management);
+  // A self-managed (or internal) account is never locked: only an explicit lock there is refused.
+  if (d.onboardingLock && !(d.onboardingLock === "locked" && (d.management === "self" || d.kind === "internal"))) {
+    await guarded(() => tx.execute(sql`select app.set_onboarding_lock(${subAccountId}::uuid, ${d.onboardingLock})`));
+  }
 }
 
 /** Settings → Account: the business's phone and address, for {{location.phone}} / {{location.address}} (docs/CUSTOM-VALUES.md). */

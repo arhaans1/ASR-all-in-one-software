@@ -140,6 +140,15 @@ export const subAccounts = pgTable(
      */
     management: text("management").notNull().default("managed"),
     /**
+     * Onboarding lock (docs/ONBOARDING-REVAMP.md "Onboarding lock"): "locked" keeps the client's own logins on the
+     * Onboarding tab until onboarding is complete (app.can refuses everything but Client onboarding for them); "open"
+     * (the default) doesn't. Managed client accounts only. Set with app.set_onboarding_lock; opened by
+     * app.complete_onboarding once the client is done.
+     */
+    onboardingLock: text("onboarding_lock").notNull().default("open"),
+    /** When the client first finished onboarding (intake submitted and every required step done; app.complete_onboarding). */
+    onboardingCompletedAt: timestamp("onboarding_completed_at", { withTimezone: true }),
+    /**
      * Whether AI features in this account may use the agency's AI keys (docs/AI-CONNECTION.md) when it has none of its
      * own. The agency turns it off per client on Agency → AI settings (app.set_sub_account_agency_ai).
      */
@@ -155,6 +164,7 @@ export const subAccounts = pgTable(
     check("sub_accounts_kind_check", sql`${t.kind} in ('client', 'internal')`),
     check("sub_accounts_status_check", sql`${t.status} in ('active', 'suspended')`),
     check("sub_accounts_management_check", sql`${t.management} in ('managed', 'self')`),
+    check("sub_accounts_onboarding_lock_check", sql`${t.onboardingLock} in ('open', 'locked')`),
     check("sub_accounts_funnel_type_check", sql`${t.funnelType} ~ '^[a-z][a-z0-9_]{1,63}$'`),
     // Target for the composite foreign keys on every tenant table.
     unique("sub_accounts_id_agency_key").on(t.id, t.agencyId),

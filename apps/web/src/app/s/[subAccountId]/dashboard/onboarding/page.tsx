@@ -1,10 +1,11 @@
-import { accountIntakeForm, getClientIntake, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeUploads, onboardingSettings } from "@asr/core";
+import { accountIntakeForm, getClientIntake, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeUploads, ONBOARDING_LOCK_NOTE, onboardingSettings } from "@asr/core";
 import { ClipboardList, Table2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { IntakeForm } from "@/components/projects/intake-form";
 import { IntakeOverviewView } from "@/components/projects/intake-overview";
+import { OnboardingLockNote, TeamLockBanner } from "@/components/projects/onboarding-lock";
 import { cn } from "@/components/ui/cn";
-import { isClientView, requireWorkspace } from "@/lib/dashboard-tabs";
+import { isClientView, loadWorkspace, requireWorkspace } from "@/lib/dashboard-tabs";
 import { asUser } from "@/lib/session";
 import {
   connectIntakeGatewayAction,
@@ -16,6 +17,8 @@ import {
   submitIntakeAction,
   uploadIntakeFileAction,
 } from "../../onboarding/intake-actions";
+import { setStepAction } from "../../onboarding/actions";
+import { unlockOnboardingAction } from "../../onboarding/lock-actions";
 import { applyIntakeTaxAction, connectIntakeGatewayTeamAction, intakeToCamAction, revealIntakeSecretAction, sendIntakeLinkAction } from "../../projects/intake-actions";
 
 export const metadata = { title: "Onboarding" };
@@ -24,7 +27,7 @@ export const metadata = { title: "Onboarding" };
  * The Onboarding tab (docs/ONBOARDING-REVAMP.md §3): the onboarding form, which asks for everything the team needs.
  * The team also gets "Responses": the answers, shared logins and what's waiting for them.
  */
-export default async function OnboardingTab({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ view?: string; step?: string }> }) {
+export default async function OnboardingTab({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ view?: string; step?: string; locked?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
   const ctx = await requireWorkspace(subAccountId);
@@ -33,6 +36,13 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
   const canFill = ctx.modules.includes("onboarding");
   const view = team && (sp.view === "responses" || !canFill) ? "responses" : "form";
   const base = `/s/${subAccountId}/dashboard/onboarding`;
+
+  // Onboarding lock (docs/ONBOARDING-REVAMP.md "Onboarding lock"): the team sees that the client is held here, and
+  // can open the app by hand (the database checks who may).
+  const teamLock =
+    !client && ctx.onboardingLock === "locked" && ctx.subAccount.kind === "client" && ctx.subAccount.management === "managed" ? (
+      <TeamLockBanner unlock={team || ctx.level === "agency_owner" || ctx.level === "platform_admin" ? unlockOnboardingAction.bind(null, subAccountId) : null} />
+    ) : null;
 
   const toggle = team && canFill ? (
     <div className="mb-4 inline-flex rounded-lg border border-line bg-surface p-0.5" role="tablist" aria-label="Onboarding view">
@@ -51,6 +61,7 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
     const [overview, funnels, recipients] = await asUser((tx) => Promise.all([getIntakeOverview(tx, subAccountId), listFunnels(tx, subAccountId), intakeLinkRecipients(tx, subAccountId)]));
     return (
       <>
+        {teamLock}
         {toggle}
         <IntakeOverviewView
           subAccountId={subAccountId}
@@ -72,8 +83,11 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
 
   const [intake, uploads, form] = await asUser((tx) => Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId), accountIntakeForm(tx, subAccountId)]));
   const settings = onboardingSettings(ctx.agency.branding);
+  const lockChecklist = ctx.onboardingLocked ? (await loadWorkspace(subAccountId)).checklist : null;
   return (
     <>
+      {teamLock}
+      {lockChecklist ? <OnboardingLockNote note={sp.locked ? ONBOARDING_LOCK_NOTE : null} checklist={lockChecklist} onTick={setStepAction.bind(null, subAccountId)} /> : null}
       {toggle}
       {!client ? <div className="mb-4 rounded-lg border border-brand/20 bg-brand-soft px-4 py-2 text-sm text-brand">You&apos;re seeing the client&apos;s form. Changes you make here save to their answers.</div> : null}
       <IntakeForm

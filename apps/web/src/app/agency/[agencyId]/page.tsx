@@ -1,7 +1,7 @@
 import { clientCardStats, listAgencyFunnelTypes, listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listUpgradeRequests, pageSubAccounts, PAUSE_REASONS, oneByOne } from "@asr/core";
 import { ArrowUpRight, Building2, ChevronLeft, ChevronRight } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import { AccountMenu } from "@/components/account-menu";
+import { AccountMenu, OnboardingLockField } from "@/components/account-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { LiveSearch } from "@/components/live-search";
@@ -74,6 +74,7 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
         </SelectField>
         <p className="mt-1 text-xs text-muted">Self-managed accounts get no funnel type, onboarding, project tracker or fixed Library folders: just the Library with their own folders.</p>
       </div>
+      <OnboardingLockField />
       <SelectField label="Funnel type (managed accounts; you can change it later)" name="funnelType" defaultValue="">
         <option value="">Decide later</option>
         {funnelTypes.map((f) => (
@@ -174,7 +175,7 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
                 <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-2">
                   <span className="text-xs text-muted">{s.kind === "internal" ? "Our own workspace" : "Client business"}</span>
                   <AccountMenu
-                    account={{ id: s.id, name: s.name, timezone: s.timezone, kind: s.kind as "client" | "internal", management: s.management as "managed" | "self" }}
+                    account={{ id: s.id, name: s.name, timezone: s.timezone, kind: s.kind as "client" | "internal", management: s.management as "managed" | "self", onboardingLock: s.onboardingLock as "open" | "locked" }}
                     canEdit={canEdit}
                     canChangeKind={canCreate}
                     editAction={updateSubAccountAction.bind(null, agencyId, s.id)}

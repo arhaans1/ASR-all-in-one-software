@@ -5,6 +5,8 @@ import {
   getSubAccountAccess,
   isModuleKey,
   isPlatformAdmin,
+  onboardingLockAllows,
+  onboardingLockHref,
   loadShellData,
   resolveImpersonation,
   visibleModules,
@@ -102,6 +104,12 @@ export const requireSubAccount = cache(async (subAccountId: string): Promise<Sub
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
   const access = await asUser((tx, user) => getSubAccountAccess(tx, user.sub, subAccountId));
   if (!access) notFound();
+  // Onboarding lock (docs/ONBOARDING-REVAMP.md "Onboarding lock"): the client's own people only reach the Onboarding
+  // tab until onboarding is complete. The proxy names the page asked for (server actions post to their page); the
+  // database refuses the rest of the account's data to them either way (app.can, 1208).
+  if (access.onboardingLocked && !onboardingLockAllows((await headers()).get(REQUEST_PATH_HEADER) ?? "", subAccountId)) {
+    redirect(onboardingLockHref(subAccountId));
+  }
   const user = await requireUser();
   return { ...access, userId: user.sub };
 });

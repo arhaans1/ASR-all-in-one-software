@@ -6,6 +6,7 @@ import {
   supportCanChat,
   menuLinkUrl,
   MODULES,
+  onboardingLockHref,
   modulePath,
   PAUSE_REASONS,
   visibleModules,
@@ -230,6 +231,22 @@ export default async function SubAccountLayout({
   }
   // Help articles are a link in the help chat and the user menu, not a menu item.
 
+  // Onboarding lock (docs/ONBOARDING-REVAMP.md "Onboarding lock"): the client sees Onboarding first and everything
+  // else with a lock (the Dashboard not at all); each locked item opens Onboarding with the note. The plan's upgrade
+  // prompts wait until the app opens.
+  const lockedNav: NavSection[] | null = ctx.onboardingLocked
+    ? [
+        { label: "", items: [{ href: `${base}/dashboard/onboarding`, label: "Onboarding", icon: "onboarding" }] },
+        ...sections
+          .filter((sec) => sec.label !== "Upgrade")
+          .map((sec) => ({
+            label: sec.label,
+            items: sec.items.filter((i) => i.icon !== "dashboard").map((i) => ({ href: onboardingLockHref(subAccountId), label: i.label, icon: i.icon, locked: true })),
+          }))
+          .filter((sec) => sec.items.length > 0),
+      ]
+    : null;
+
   // SaaS mode: paused for the client's own people (agency staff keep access), or about to be.
   const paused = isPaused(ctx.billing);
   const lockedOut = paused && ctx.permissions.length === 0;
@@ -270,7 +287,7 @@ export default async function SubAccountLayout({
 
   return (
     <AppShell
-      sections={sections}
+      sections={lockedNav ?? sections}
       current={{
         name: ctx.subAccount.name,
         // People who only work in this account see their role, not the agency behind it (white-label).
