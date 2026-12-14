@@ -102,9 +102,11 @@ export default async function SubmissionPage({ params }: { params: Promise<{ sub
             <h2 className="text-sm font-semibold text-ink">Where it came from</h2>
             <p className="mt-1 text-sm break-words text-muted">{source || "Direct (no campaign)"}</p>
             {row.meta.page ? <p className="mt-1 truncate text-xs text-muted" title={row.meta.page}>{row.meta.page}</p> : null}
-            <div className="mt-3">
-              <TrackingSnapshot tracking={row.tracking} />
-            </div>
+            {Object.values(row.tracking).some(Boolean) ? (
+              <div className="mt-3">
+                <TrackingSnapshot tracking={row.tracking} />
+              </div>
+            ) : null}
           </section>
         </aside>
       </div>

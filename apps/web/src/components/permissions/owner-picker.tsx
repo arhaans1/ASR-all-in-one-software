@@ -1,5 +1,6 @@
 "use client";
 
+import { UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -40,14 +41,20 @@ export function OwnerPicker({
       <div className={cn(inline && "relative flex items-center")}>
         {inline ? (
           <span className="pointer-events-none absolute left-1.5 z-10">
-            <Avatar name={owner?.name ?? "?"} size="sm" />
+            {owner ? (
+              <Avatar name={owner.name} size="sm" />
+            ) : (
+              <span aria-hidden className="grid size-6 place-items-center rounded-full border border-dashed border-line-strong text-subtle">
+                <UserRound className="size-3.5" />
+              </span>
+            )}
           </span>
         ) : null}
       <Select
         id="contact-owner"
         value={value}
         disabled={disabled || busy}
-        className={cn(inline && "h-8 w-auto max-w-44 rounded-full pl-8 text-sm")}
+        className={cn(inline && "h-8 w-auto max-w-44 rounded-full py-0 pl-9 text-sm")}
         onChange={(e) => {
           const next = e.target.value;
           const prev = value;

@@ -47,8 +47,8 @@ export function RecordHeader({
 }) {
   return (
     <section className="mb-4 rounded-2xl border border-line bg-surface p-4 shadow-xs sm:p-5" data-testid="contact-header">
-      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-        <div className="flex min-w-0 flex-1 items-start gap-4">
+      <div className="grid items-start gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:max-2xl:[grid-template-areas:'id_owner'_'actions_actions'] 2xl:[grid-template-areas:'id_owner'_'id_actions']">
+        <div className="flex min-w-0 items-start gap-4 sm:[grid-area:id]">
           <Avatar name={name} size="xl" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -93,9 +93,9 @@ export function RecordHeader({
             </div>
           </div>
         </div>
-        <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:flex-col sm:items-end">{owner}</div>
+        <div className="flex items-center justify-between gap-3 sm:justify-end sm:[grid-area:owner]">{owner}</div>
+        <div className="mt-1 max-lg:hidden sm:[grid-area:actions] 2xl:mt-0 2xl:self-end 2xl:[&>*]:justify-end">{actions}</div>
       </div>
-      <div className="mt-4 max-lg:hidden">{actions}</div>
       {glance}
     </section>
   );
@@ -185,28 +185,31 @@ export function GlanceStrip({ data, tz }: { data: GlanceData; tz: string }) {
     });
   if (!cells.length) return null;
   return (
-    <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" data-testid="contact-glance">
-      {cells.map((c) => (
-        <div
-          key={c.key}
-          data-glance={c.key}
-          className={cn("min-w-0 rounded-xl border px-3 py-2.5", c.tone === "warning" ? "border-warning/30 bg-warning/8" : "border-line bg-surface")}
-        >
-          <dt className="truncate text-[11px] font-semibold tracking-wide text-muted uppercase">{c.label}</dt>
-          <dd className={cn("mt-1 truncate text-sm font-semibold text-ink tabular-nums", c.tone === "warning" && "text-warning")}>{c.value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="mt-4 overflow-hidden rounded-xl border border-line">
+      <dl className="-m-px flex flex-wrap" data-testid="contact-glance">
+        {cells.map((c) => (
+          <div key={c.key} data-glance={c.key} className="min-w-0 flex-[1_1_9rem] border-t border-l border-line px-3.5 py-3">
+            <dt className="truncate text-[11px] font-semibold tracking-wide text-muted uppercase">{c.label}</dt>
+            <dd className={cn("mt-1 truncate text-[15px] font-semibold text-ink tabular-nums", c.tone === "warning" && "text-warning")}>{c.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
 /** The glance strip's placeholder while the linked records load (the header and About don't wait for them). */
 export function GlanceSkeleton() {
   return (
-    <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" aria-hidden>
-      {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="h-[62px] animate-pulse rounded-xl border border-line bg-surface-muted/60" />
-      ))}
+    <div className="mt-4 overflow-hidden rounded-xl border border-line" aria-hidden>
+      <div className="-m-px flex flex-wrap">
+        {Array.from({ length: 5 }, (_, i) => (
+          <div key={i} className="h-[66px] flex-[1_1_9rem] border-t border-l border-line px-3.5 py-3">
+            <div className="h-2.5 w-20 animate-pulse rounded bg-surface-muted" />
+            <div className="mt-2.5 h-3.5 w-16 animate-pulse rounded bg-surface-muted" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

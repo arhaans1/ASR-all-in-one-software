@@ -59,11 +59,11 @@ export function RecordZones({ about, activity, linked, initialTab }: { about: Re
           </button>
         ))}
       </div>
-      <div className="grid items-start gap-4 lg:grid-cols-[296px_minmax(0,1fr)] lg:[grid-template-areas:'about_activity'_'linked_activity'] min-[1360px]:grid-cols-[296px_minmax(0,1fr)_312px] min-[1360px]:[grid-template-areas:'about_activity_linked'] 2xl:grid-cols-[320px_minmax(0,1fr)_340px]">
+      <div className="grid items-start gap-4 lg:max-[1359px]:grid-cols-[296px_minmax(0,1fr)] lg:max-[1359px]:[grid-template-areas:'about_activity'_'linked_activity'] min-[1360px]:grid-cols-[296px_minmax(0,1fr)_312px] min-[1360px]:[grid-template-areas:'about_activity_linked'] 2xl:grid-cols-[320px_minmax(0,1fr)_340px]">
         <div id={`${id}-panel-details`} data-zone="about" className={cn("min-w-0 space-y-3 lg:[grid-area:about]", tab !== "details" && "max-lg:hidden")}>
           {about}
         </div>
-        <div id={`${id}-panel-activity`} data-zone="activity" className={cn("min-w-0 space-y-3 lg:row-span-2 lg:[grid-area:activity]", tab !== "activity" && "max-lg:hidden")}>
+        <div id={`${id}-panel-activity`} data-zone="activity" className={cn("min-w-0 space-y-3 lg:[grid-area:activity] lg:max-[1359px]:row-span-2", tab !== "activity" && "max-lg:hidden")}>
           {activity}
         </div>
         <div id={`${id}-panel-overview`} data-zone="linked" className={cn("min-w-0 space-y-3 lg:[grid-area:linked]", tab !== "overview" && "max-lg:hidden")}>

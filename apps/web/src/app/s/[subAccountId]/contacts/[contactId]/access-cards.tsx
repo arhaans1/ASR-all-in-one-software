@@ -44,7 +44,7 @@ export function PaymentsCard({
   const paid = orders.filter((o) => o.status === "paid" || o.status === "refunded");
   const byCurrency = new Map<string, number>();
   for (const o of paid) byCurrency.set(o.currency, (byCurrency.get(o.currency) ?? 0) + o.amount - o.refundedAmount);
-  const total = [...byCurrency].map(([cur, amount]) => formatMoney(amount, cur)).join(" + ");
+  const total = [...byCurrency].map(([cur, amount]) => formatMoney(amount, cur).replace(/\.00$/, "")).join(" + ");
   const row = "flex items-start justify-between gap-3 px-4 py-2.5 text-sm";
   return (
     <LinkedCard id="payments" userId={userId} title="Payments" icon={<CreditCard />} meta={paid.length ? `${total} spent` : undefined}>
