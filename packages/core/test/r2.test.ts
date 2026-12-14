@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { fileStore, limitLabel, libraryStorage, mediaFileUrl, parseListing, purgeOrphanR2Files, r2Client, r2Config, storedFileUrl, thumbnailSource, UPLOAD_LIMITS, type R2Client } from "../src";
 
 // docs/R2.md: Library files in Cloudflare R2, off until every setting is there.
@@ -95,6 +97,38 @@ describe("R2 client", () => {
     expect(await c.get("library", `${SUB}/docs/a.pdf`, 5)).toBeNull();
     await c.remove("media", [`${SUB}/a.png`, `${SUB}/b.png`]);
     expect(calls.filter((r) => r.method === "DELETE").map((r) => new URL(r.url).pathname)).toEqual([`/asr-library-public/${SUB}/a.png`, `/asr-library-public/${SUB}/b.png`]);
+  });
+
+  it("sends a file's length, even through Next.js's fetch (R2 refuses a PUT without one: 411)", async () => {
+    // A stand-in for R2: a PUT must say how long it is, and the bytes must match.
+    const seen: { length: string | undefined; chunked: boolean; bytes: number }[] = [];
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        const bytes = Buffer.concat(chunks).byteLength;
+        seen.push({ length: req.headers["content-length"], chunked: /chunked/i.test(req.headers["transfer-encoding"] ?? ""), bytes });
+        res.statusCode = req.method === "PUT" && !req.headers["content-length"] ? 411 : 200;
+        res.end();
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      // Like Next.js's patched fetch: a Request input is rebuilt from its body stream (patch-fetch.js, doOriginalFetch).
+      const nextLikeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        if (input instanceof Request) {
+          return fetch(new Request(input.url, { method: input.method, headers: input.headers, body: input.body, duplex: "half", signal: init?.signal } as RequestInit));
+        }
+        return fetch(input, init);
+      }) as typeof fetch;
+      const c = r2Client(r2Config({ ...ENV, R2_ENDPOINT: endpoint })!, nextLikeFetch);
+      const jpg = new Uint8Array(4321).fill(7);
+      await c.put("media", `${SUB}/09 Onboarding/asr-onboarding-poster.jpg`, jpg, "image/jpeg");
+      expect(seen).toEqual([{ length: "4321", chunked: false, bytes: 4321 }]);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 
   it("reads S3 listings", () => {
