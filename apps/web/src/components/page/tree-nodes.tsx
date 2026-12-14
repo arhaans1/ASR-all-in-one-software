@@ -5,6 +5,7 @@ import { POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent } from "@asr/core/
 import { cleanRichText } from "@asr/core/page-tree/rich-text";
 import { MAX_TABS, type PageNode } from "@asr/core/page-tree/types";
 import { ANIMATED_CLASS, nodeAnimation } from "@asr/core/page-tree/animation";
+import { nodeToggle } from "@asr/core/page-tree/toggle";
 import { bgVideo, isBlockType, nodeClass } from "@asr/core/page-tree/walk";
 import { ArrowRight, Award, Calendar, Check, Clock, Heart, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap, type LucideIcon } from "lucide-react";
 import { useContext, type CSSProperties, type ReactNode } from "react";
@@ -152,6 +153,16 @@ function ButtonNode({ node }: { node: PageNode }) {
   const event = p.metaEvent as ButtonEvent | undefined;
   const onTrack = event && !editing ? () => trackClick(event) : undefined;
   if (editing) return <div {...attrs}><span className={cls}>{inner}</span></div>;
+  // Show or hide parts on click (docs/FUNNELS.md "Show and hide on click"): the page's toggle script does it.
+  const toggle = nodeToggle(node);
+  if (toggle)
+    return (
+      <div {...attrs}>
+        <button type="button" className={cls} data-asr-show={toggle.show.join(" ") || undefined} data-asr-hide={toggle.hide.join(" ") || undefined} onClick={onTrack}>
+          {inner}
+        </button>
+      </div>
+    );
   if (href === POPUP_HREF || href.startsWith(`${POPUP_HREF}:`)) {
     // "#popup" opens the page's pop-up; "#popup:<form id>" is opened by the forms script.
     if (href === POPUP_HREF && popup.enabled)

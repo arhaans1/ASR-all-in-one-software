@@ -24,7 +24,8 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Native Accordion element (`accordion` > `accordion_item`; items hold rows, elements and blocks; `<details>` on live pages) | #723 | merged |
 | GoHighLevel parity audit (docs/BUILDER-GHL-PARITY.md); entrance and loop animations on any native part | #726 | merged |
 | Hover effects on buttons (GHL parity) | #728 | merged |
-| Background video on sections, rows and columns (GHL parity) | (this PR) | open |
+| Background video on sections, rows and columns (GHL parity) | #731 | merged |
+| Buttons that show and hide parts on click (GHL "Hide & Show Elements"; `toggle`) | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.

@@ -1285,6 +1285,16 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   under Advanced → Hover. Hover effects apply only on devices that really hover and screens 1024 px and wider, so phones
   never get stuck in one; without one a button lifts a little. See docs/BUILDER-GHL-PARITY.md for what's left to match
   GoHighLevel's builder.
+- **Background video:** a section, row or column can have `backgroundVideo`, an https link to an .mp4 or .webm file
+  (Style → Background and border, or the Library's videos). It plays muted, looped and inline behind the part's content,
+  over its background colour and image (the image shows while the video loads), with the `overlay` colour on top. It's
+  plain HTML (`muted` in the markup, so browsers autoplay it), `preload="metadata"`, and hidden for visitors who ask for
+  less motion. Keep these files short and small: they play on phones too.
+- **Show and hide on click:** a button's `toggle` (`show` and `hide`, lists of part ids, at most 30 each) makes a click
+  hide some parts and show others instead of following the button's link, like GoHighLevel's "Hide & Show Elements".
+  A part to show starts hidden (Advanced → Show on); its hiding gives way (`:not(.asr-shown)`) once a click shows it,
+  and a hidden part gets `asr-hid`. One small delegated script (`TOGGLE_SCRIPT`) is on pages that use it. In the builder:
+  the button's Content tab → "Show or hide parts on click…", picking parts by their Layers name or text.
 
 ### The builder (editor)
 

@@ -649,3 +649,44 @@ test("page builder: an entrance animation plays when its part scrolls into view,
   expect(await plain.locator(".n-low").evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
   await plain.close();
 });
+
+test("page builder: a button shows a hidden part and hides another on click", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderToggle");
+  const pageId = await newPage(page, subAccountId, "Toggle page", "toggle-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Toggle page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "intro", type: "heading", props: { text: "Read the intro", level: 2 } }, { id: "more", type: "paragraph", props: { html: "<p>The full story</p>" }, hidden: { desktop: true, tablet: true, mobile: true } }, { id: "btn", type: "button", props: { label: "Read more", href: "https://example.com/" } }] }] }],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await canvas.getByText("Read more").click();
+  await page.getByRole("button", { name: "Show or hide parts on click…" }).click();
+  await page.locator('[id$="-hide"][id^="tg-"]').selectOption({ label: "Headline: Read the intro" });
+  await page.locator('[id$="-show"][id^="tg-"]').selectOption({ label: "Paragraph: The full story" });
+  await eventually(async () => {
+    const t = find((await storedRoot(pageId)).root!, (n) => n.id === "btn")?.props.toggle as { show?: string[]; hide?: string[] } | undefined;
+    return t?.show?.join() === "more" && t.hide?.join() === "intro";
+  }, "the button's show and hide saved");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/toggle-page`);
+  await expect(live.getByText("Read the intro")).toBeVisible();
+  await expect(live.getByText("The full story")).toBeHidden();
+  await live.getByRole("button", { name: "Read more" }).click();
+  await expect(live.getByText("The full story")).toBeVisible();
+  await expect(live.getByText("Read the intro")).toBeHidden();
+  expect(live.url()).toContain("/p/");
+  await live.close();
+});
