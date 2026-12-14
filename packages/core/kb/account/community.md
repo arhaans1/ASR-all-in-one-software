@@ -144,6 +144,8 @@ The magnifying glass at the top of every portal page searches everything at once
 
 Members click **Write something…** to open the post box, then post (with one image up to 5 MB), comment, like and mention others with `@Name`. Team posts show the account's colour and a **Team** mark. Other members see their first name and last initial, level and what they write, never their email.
 
+Above the posts, **Sort** chooses the order: **New** (newest first), **Active** (posts with the latest comments first, with "Last comment" and its time) or **Top** (most likes first). Pinned posts stay at the top in New and Active. A feed shows 30 posts at a time; **Older posts** (or **More posts**) at the bottom opens the next page, and the channel and sort stay as chosen.
+
 ### Points and levels
 
 | Activity | Points |

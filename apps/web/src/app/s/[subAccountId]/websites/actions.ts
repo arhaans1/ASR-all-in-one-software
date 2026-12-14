@@ -21,6 +21,7 @@ import {
   savePageQuickSettings,
   setPageFolder,
   setPageInMenu,
+  unpublishPages,
   unpublishWebsite,
   updateWebsite,
   UserFacingError,
@@ -226,6 +227,18 @@ export async function publishPagesAction(subAccountId: string, pageIds: string[]
     revalidatePath(`/s/${subAccountId}/pages`);
     refresh(subAccountId);
     return ids.length;
+  });
+}
+
+/** Ticked pages (or one page's menu) on All pages or a website's Pages tab, taken offline; steps of a live funnel are skipped. */
+export async function unpublishPagesAction(subAccountId: string, pageIds: string[], websiteId?: string): Promise<DataResult<{ unpublished: number; skipped: string[] }>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    const r = await asUser((tx) => unpublishPages(tx, subAccountId, pageIds));
+    if (r.unpublished) purgeAccountPages(subAccountId);
+    revalidatePath(`/s/${subAccountId}/pages`);
+    refresh(subAccountId, websiteId);
+    return r;
   });
 }
 

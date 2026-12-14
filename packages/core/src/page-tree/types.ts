@@ -3,6 +3,7 @@
 // (every v1 section type: hero, features, pricing, form, booking, checkout…), which render exactly as before.
 
 import type { SectionType } from "../page-schema";
+import type { PagePopupEntry } from "../page-popups";
 
 export type Device = "desktop" | "tablet" | "mobile";
 export const DEVICES: readonly Device[] = ["desktop", "tablet", "mobile"];
@@ -107,8 +108,11 @@ export type NodeAdvanced = {
 export type PageTreeFields = {
   version: 2;
   root: PageNode[];
-  /** Pop-ups (docs/FORMS.md; schema owned by page-popups.ts). */
-  popups?: unknown[];
+  /**
+   * Pop-ups, as W4's `pagePopupsSchema` (page-popups.ts; docs/FUNNELS.md "Pop-ups"). The first one ("#popup") may still
+   * be in the older `popup` field, as `applyPagePopups` writes it; `pagePopups(content)` reads both as one list.
+   */
+  popups?: PagePopupEntry[];
 };
 
 /** At most this many nodes in a page, and this deep. */
