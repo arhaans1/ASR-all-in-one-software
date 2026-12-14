@@ -77,7 +77,9 @@ describe("forms", () => {
   it("validates like the visitor saw it, then creates the contact with tags, custom field and a note", async () => {
     await leadChecksOff(t.admin);
     const pub = (await visitor((tx) => getPublicForm(tx, formId)))!;
-    expect(pub.customDefs).toEqual([expect.objectContaining({ key: "treatment", options: ["Implants", "Whitening"] })]);
+    // Every form also saves its questions' answers in their own contact fields (docs/FORMS.md).
+    expect(pub.customDefs).toEqual(expect.arrayContaining([expect.objectContaining({ key: "treatment", options: ["Implants", "Whitening"] })]));
+    expect(pub.customDefs.map((d) => d.label)).toEqual(expect.arrayContaining(["Do you have insurance?", "Insurer"]));
     const err = await visitor((tx) => submitForm(tx, formId, { name: "Ravi", email: "nope", insured: "Yes", treat: "Braces" }, {})).catch((e) => e);
     expect(err).toBeInstanceOf(FormValidationError);
     expect(err.fieldErrors).toMatchObject({ email: "Enter a valid email address.", insurer: "This field is required.", ok: "Please tick this box to continue." });

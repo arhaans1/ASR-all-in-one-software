@@ -80,10 +80,12 @@ Decided, not deferred:
 
 ## Save answers on the contact
 
-Form setting "Save answers on the contact" (`settings.saveAnswers`): on for new forms; forms made
-before it stay off until switched on. When on, every question (short / long answer, dropdown,
-single and multiple choice, date, number; not consent, hidden, headings or the contact's own fields)
-is saved in its own contact custom field:
+Every form saves its answers on the contact. The old "Save answers on the contact" switch
+(`settings.saveAnswers`) is always on now: the setting is kept only so older forms still parse, and
+`false` is ignored (an older form gets its fields mapped the next time it's saved). Every question
+(short / long answer, dropdown, single and multiple choice, date, number; not consent, hidden,
+headings or the contact's own fields) is saved in its own contact custom field, shown on the
+contact's page in the left column (the Details tab on phones) under its field group:
 
 - Saving the form calls `mapFormAnswerFields` (`packages/core/src/custom-field-groups.ts`), which
   runs `app.form_answer_fields(form, questions, group)`. That function makes each missing field

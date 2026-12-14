@@ -26,6 +26,8 @@ test("reputation: a review request by email; a low rating asks what went wrong b
   await expect(add).toBeHidden();
   const contact = await eventually(async () => (await db`select id from contacts where sub_account_id = ${subAccountId} and email = ${email}`)[0], "the contact");
   await page.goto(`/s/${subAccountId}/contacts/${contact.id}`);
+  // Reviews starts collapsed on the contact page (the right column); open it.
+  await page.locator('[data-card="reviews"] h2 button').click();
   const ask = page.locator("form").filter({ has: page.getByRole("button", { name: "Ask for a review" }) });
   await ask.getByLabel("Send by").selectOption("email");
   await ask.getByRole("button", { name: "Ask for a review" }).click();

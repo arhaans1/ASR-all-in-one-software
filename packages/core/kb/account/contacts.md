@@ -129,24 +129,45 @@ Open **More** › **Export** at the top of the page to download every contact th
 
 ## A contact's page
 
-Click a contact to open their page. At the top are **Message** (opens their conversation, if you have Conversations), **Book appointment** (if you can book) and **Delete contact** (admins).
+Click a contact to open their page. It has a header across the top, then three columns: **About** on the left, the composer and timeline in the middle, and everything linked to them on the right.
 
-The cards on the page:
+**The header** shows their name, lifecycle stage and lead score, job title, company and city (when known), email and phone (each with a copy button), when they were last contacted, where they came from and when they were added. Under that are their tags (**+ Tag** adds one, × removes it) and chips such as **Messages blocked**, **DND: Email** or **WhatsApp group on** (with **Turn off**). **Owner** on the right sets who the contact belongs to.
 
-- **Contact details**: edit the fields and click **Save changes**. The **Owner** picker sets who the contact belongs to. A company name links to the company's page.
+The buttons: **Message** opens their conversation; **Call**, **Email**, **WhatsApp**, **Note** and **Task** open that tab in the composer below; **Book** books an appointment. **⋯** has **Block messages** (or **Unblock messages**), **Merge duplicates**, **Export as CSV**, **Copy link** and **Delete contact** (admins).
+
+**At a glance**, under the header: lifetime value, open deals, the next appointment, open tasks (overdue in red), course progress and payments (amber when a charge failed). Cells for modules you can't see aren't shown.
+
+**About** (left):
+
+- **Search fields** finds a field by name or value; **Hide empty fields** hides the ones with nothing in them.
+- **Contact info** and **Lead & source**: click a field, change it and press Enter or click away. It saves by itself ("✓ Auto-saved"), and the message that says so has **Undo**. Esc puts the old value back.
 - **Lead score**: a whole number that goes up as they show interest. Set it by hand here, or let scoring rules (Automations › Lead scoring) and the **Change lead score** automation step change it. Raising it can start **Lead score reached** automations.
-- **Do not disturb**: tick **Email** and/or **WhatsApp**. Nothing is sent on a ticked channel: your messages, automations, broadcasts, reminders and confirmations alike. A reply of STOP (or UNSUBSCRIBE, OPT OUT) ticks it by itself; START or UNSTOP unticks it. Each change leaves a note.
-- **AI summary**: **Summarise with AI** writes 3 to 6 short lines on where things stand and one suggested next step, from the messages, notes, deals, bookings and orders you can see. It uses the account's AI key. **Save as note** keeps it; **Refresh** writes a new one. Nothing is sent to the contact.
-- **Tasks**: follow-ups like "Call back about the quote". Click **Add task**, fill in **Task**, **Notes**, **Due**, **Assigned to** and **Repeat**, then save. Tick a task to mark it done; use the pencil to edit it.
-- **Calls**: calls made on your own phones. **Log a call**: choose outgoing or incoming, **How it went** (Connected, No answer, Left a voicemail, Busy, Wrong number), **Minutes (optional)**, **When** and **Notes**. Only the person who logged a call, or an admin, can change or delete it.
-- **Notes**: add a note with **Add note**. Use the pin to keep important notes ("Prefers WhatsApp") at the top.
-- **Activity**: everything that happened, newest first (latest 50): messages, calls, notes, tasks, appointments, deals, payments, form submissions and automations. Use the chips to show one kind.
-- **Deals** and **Appointments**: their deals and bookings.
-- **Records**: custom object records linked to them. **Link** adds one.
-- **Payments** and **Courses and communities**: orders, subscriptions and course or community access (**Give course**, **Add to community**), if you can see those modules.
+- **Messaging preferences**: a **Do not disturb** switch for **Email** and for **WhatsApp**. Nothing is sent on a channel that's on: your messages, automations, broadcasts, reminders and confirmations alike. A reply of STOP (or UNSUBSCRIBE, OPT OUT) turns it on by itself; START or UNSTOP turns it off. Each change leaves a note. A blocked contact shows **Unblock contact** here.
+- Your **custom field** groups, then **Other details**. Form answers are here too: each form saves its questions in a group named after the form (or in **Qualifying details**). The first group with something in it starts open; click a group's name to open or close it. Change the values and click **Save**.
 - **Billing details**: their billing name, GSTIN and address for proposals and invoices, with **Request billing details** to send them a form.
-- **Reviews** and **Proposals & invoices**, when those modules are on.
-- **History** (admins): every change to the contact, its notes and tasks.
+
+The page remembers which sections you opened.
+
+**The middle**:
+
+- **Catch-up**: **Summarise with AI** writes 3 to 6 short lines on where things stand and one suggested next step, from the messages, notes, deals, bookings and orders you can see. It uses the account's AI key. **Save as note** keeps it; the refresh button writes a new one. Nothing is sent to the contact.
+- **The composer**, with tabs **Note**, **WhatsApp**, **Email**, **Log call**, **Task** and **Meeting**. **Log call** records a call made on your own phone: outgoing or incoming, **How it went** (Connected, No answer, Left a voicemail, Busy, Wrong number), **Minutes (optional)**, **When** and **Notes**. Only the person who logged a call, or an admin, can delete it.
+- **The timeline**: everything that happened, newest first and grouped by day: messages, calls, notes, tasks, appointments, deals, payments, form submissions and automations. The chips (with counts) show one kind; admins also get **Changes**, every change to the contact, its notes and tasks. **Load older activity** shows more. Click a **Form submitted** item to see every question and answer just as they were sent, with **Open submission** for the full page; the **Forms** chip shows only submissions. Pin a note to keep it in the yellow **Pinned** card at the top ("Prefers WhatsApp").
+
+**The right column** has a card for each thing linked to them: **Deals** (with a bar showing the stage; **+** adds a deal), **Appointments** (**+** books one; past ones are folded), **Tasks**, **Courses & communities** (with progress; **Give course**, **Add to community**), **Payments** (what they've spent; a failed charge has **Send link** to email them the pay link again), **Proposals & invoices**, **Reviews** and **Linked records & company**. Click a card's name to fold it. You only see the cards for modules you can use.
+
+**On a phone** the page has three tabs, **Activity**, **Details** and **Overview**, and a bar along the bottom with **Message**, **Call**, **WhatsApp**, **Note** and **More**.
+
+### Lifecycle stage
+
+Next to the contact's name is their **lifecycle stage**. It's set automatically from payments and deals, so there's nothing to edit:
+
+- **Customer**: paid you (an order, or a payment on an invoice) or won a deal in the last 12 months.
+- **Past customer**: paid or won a deal before, but not in the last 12 months.
+- **Prospect**: has an open deal.
+- **Lead**: everyone else.
+
+Hover over it (or tab to it) to see why, for example "Customer: paid ₹2,499 on 3 Dec 2026". Refunded and ₹0 orders don't count. In the contacts list, filter by it with **Filters › Lifecycle stage** or show it as a column with **Columns › Lifecycle stage**.
 
 ### Lifecycle stage
 
@@ -224,7 +245,8 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 - `create_contact`, `update_contact`, `delete_contact`: add, change or delete a contact.
 - `tag_contacts`, `list_tags`: add or remove tags; list tags with counts.
 - `create_tag`, `update_tag`, `delete_tag`, `get_tag_uses`: add a tag before anyone has it, rename it everywhere, delete it, and see what uses it.
-- `add_contact_note`: add a note.
+- `add_contact_note`, `pin_contact_note`: add a note; pin or unpin one.
+- `get_contact_activity`: the contact's timeline (filter by kind, page back with `before`), with counts per kind.
 - `log_contact_call`, `list_contact_calls`: log calls and read the call log.
 - `set_contact_dnd`: turn Do not disturb on or off.
 - `list_custom_fields`, `create_custom_field`: read and add custom fields.

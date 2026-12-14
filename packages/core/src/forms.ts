@@ -199,6 +199,17 @@ export async function listSubmissions(tx: UserTx, subAccountId: string, formId: 
     .limit(Math.min(limit, 500));
 }
 
+/** One response to a form (RLS: the person's own read), or null. */
+export async function getSubmission(tx: UserTx, subAccountId: string, formId: string, submissionId: string) {
+  if (![subAccountId, formId, submissionId].every((id) => /^[0-9a-f-]{36}$/i.test(id))) return null;
+  const [row] = await tx
+    .select()
+    .from(formSubmissions)
+    .where(and(eq(formSubmissions.id, submissionId), eq(formSubmissions.subAccountId, subAccountId), eq(formSubmissions.formId, formId)))
+    .limit(1);
+  return row ?? null;
+}
+
 /**
  * The stored file a response's "File upload" answer lists (RLS: the person's own read of the response), for a
  * download or a signed link; null when the response doesn't list that path.
@@ -289,9 +300,9 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
   const contact: Record<string, string> = {};
   const customRaw: Record<string, string> = {};
   const customFieldIds: Record<string, string> = {};
-  // "Save answers on the contact": question answers go to their mapped contact fields.
+  // Answers go to their mapped contact fields (every form saves them on the contact).
   const answerValues: Record<string, StoredCustomValue> = {};
-  const answerDefs = new Map(form.settings.saveAnswers ? form.customDefs.map((d) => [d.key, d]) : []);
+  const answerDefs = new Map(form.customDefs.map((d) => [d.key, d]));
   const fieldIds: { email?: string; phone?: string } = {};
   const leads = form.settings.validateLeads;
   const answers: FormAnswer[] = [];

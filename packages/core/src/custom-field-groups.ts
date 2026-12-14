@@ -219,8 +219,8 @@ export async function moveCustomField(tx: UserTx, subAccountId: string, fields: 
  * `customFieldKey` so renaming the question keeps the mapping. Runs through `app.form_answer_fields`
  * so people who can edit forms but not custom fields can still save. Returns the fields with keys set.
  */
-export async function mapFormAnswerFields(tx: UserTx, formId: string, fields: FormField[], settings: Pick<FormSettings, "saveAnswers" | "answersGroup">): Promise<FormField[]> {
-  if (!settings.saveAnswers) return fields;
+export async function mapFormAnswerFields(tx: UserTx, formId: string, fields: FormField[], settings: Pick<FormSettings, "answersGroup">): Promise<FormField[]> {
+  // Every form saves its answers on the contact (the old "Save answers" switch is always on now).
   const questions = fields.filter((f) => ANSWER_FIELD_TYPES[f.kind]);
   if (!questions.length) return fields;
   const input = questions.map((f) => ({ id: f.id, label: f.label, type: ANSWER_FIELD_TYPES[f.kind], options: f.options, key: f.customFieldKey || null }));

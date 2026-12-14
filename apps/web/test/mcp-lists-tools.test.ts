@@ -26,8 +26,11 @@ vi.mock("@asr/core", async (importOriginal) => {
     getChatWidget: async () => widget,
     findDuplicateGroups: async () => [{ reason: "phone", key: "9810000001", contacts: [{ id: LIST }, { id: LINK }] }],
     getContact: async (_tx: unknown, _sub: string, id: string) => (id === LIST || id === LINK ? { id } : null),
+    contactActivityCounts: async () => ({ message: 1, call: 0, note: 0, task: 0, appointment: 0, deal: 0, payment: 0, form: 0, automation: 0 }),
     contactActivity: async (_tx: unknown, _sub: string, _id: string, opts: unknown) => (
-      calls.push(["activity", opts]), [{ id: "m", kind: "message", at: new Date("2026-12-01T00:00:00Z"), title: "Email received: Hi", detail: "Hello", by: null, href: "/conversations?c=x" }]
+      calls.push(["activity", opts]), [{ id: "m", kind: "message", at: new Date("2026-12-01T00:00:00Z"), title: "Email received: Hi", detail: "Hello", by: null, href: "/conversations?c=x" },
+        { id: "s1", kind: "form", at: new Date("2026-11-30T00:00:00Z"), title: "Filled in Quiz", detail: null, by: null, href: "/forms/f9/submissions/s1", formId: "f9", disqualified: false,
+          answers: [{ label: "Budget?", value: "Under 50k" }, { label: "Sign here", value: "sig:v1:M0 0", signature: true }, { label: "CV", value: "cv.pdf", files: [{ name: "cv.pdf", path: "a/b/cv.pdf", size: 10 }] }] }]
     ),
     listCustomFields: async () => [{ id: "f1", key: "budget", label: "Budget", type: "number", options: [] }],
     listCustomFieldGroups: async () => [{ id: "g1", object: "contact", name: "Money", position: 0, kind: "custom", systemKey: null }],
@@ -195,9 +198,17 @@ describe("MCP contact activity", () => {
   beforeEach(() => void (calls.length = 0));
 
   it("returns the timeline with app links, only for contacts in the account", async () => {
-    const out = (await setup()("get_contact_activity")({ contact_id: LIST, kinds: ["message"], limit: 10 })) as { items: { url: string }[]; url: string };
+    const out = (await setup()("get_contact_activity")({ contact_id: LIST, kinds: ["message"], limit: 10 })) as { items: { url: string }[]; url: string; has_more: boolean; counts: Record<string, number> };
     expect(out.items[0]!.url).toBe(`https://crm.example.test/s/${SUB}/conversations?c=x`);
-    expect(calls[0]).toEqual(["activity", { kinds: ["message"], limit: 10 }]);
+    expect(out.has_more).toBe(false);
+    expect(out.counts.message).toBe(1);
+    // Form submissions carry every answer as submitted (signatures named, files by name).
+    expect(out.items[1]).toMatchObject({ kind: "form", form_id: "f9", disqualified: false, answers: [{ label: "Budget?", value: "Under 50k" }, { label: "Sign here", value: "Signed (drawn signature)" }, { label: "CV", value: "cv.pdf", files: ["cv.pdf"] }] });
+    // One more than asked, to know whether there's more.
+    expect(calls[0]).toEqual(["activity", { kinds: ["message"], limit: 11, before: undefined }]);
+    calls.length = 0;
+    await setup()("get_contact_activity")({ contact_id: LIST, limit: 1, before: "2026-12-01T00:00:00Z" });
+    expect(calls[0]).toEqual(["activity", { kinds: undefined, limit: 2, before: new Date("2026-12-01T00:00:00Z") }]);
     await expect(setup()("get_contact_activity")({ contact_id: CHAT, limit: 10 })).rejects.toThrow(/No contact/);
   });
 });

@@ -83,9 +83,9 @@ export function initials(name: string) {
 }
 
 /** Initials avatar with a stable colour per name. */
-export function Avatar({ name, size = "md", src }: { name: string; size?: "sm" | "md" | "lg"; src?: string | null }) {
+export function Avatar({ name, size = "md", src }: { name: string; size?: "sm" | "md" | "lg" | "xl"; src?: string | null }) {
   const color = AVATAR_COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
-  const dims = { sm: "size-6 text-[10px]", md: "size-8 text-xs", lg: "size-10 text-sm" }[size];
+  const dims = { sm: "size-6 text-[10px]", md: "size-8 text-xs", lg: "size-10 text-sm", xl: "size-16 text-xl" }[size];
   if (src) return <img src={src} alt="" className={cn("shrink-0 rounded-full object-cover", dims)} />;
   return (
     <span className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white", dims)} style={{ background: color }}>

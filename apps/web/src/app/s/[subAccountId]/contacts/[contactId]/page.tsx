@@ -14,10 +14,8 @@ import {
   listContactOpportunities,
   listCustomFields,
   listNotes,
-  listCalls,
   contactActivity,
-  ACTIVITY_KINDS,
-  type ActivityKind,
+  contactActivityCounts,
   visibleModules,
   listAccountPeople,
   listMetaEventLog,
@@ -35,44 +33,42 @@ import {
   listOrders,
   listSubscriptions,
   listPaymentFailures,
+  listPipelinesWithStages,
   oneByOne,
+  CALL_DIRECTIONS,
+  CALL_OUTCOMES,
 } from "@asr/core";
-import { requestOrigin } from "@/lib/actions";
-import { ContactBlockButton } from "../../conversations/thread-menu";
-import { AddTaskButton, TaskList } from "@/components/contact-tasks";
-import { ActivityFeed } from "@/components/activity-feed";
-import { zoneTime } from "@/lib/zone-time";
-import { MetaEventLogList } from "@/components/tracking/meta-event-log";
-import { openConversationAction, turnOffWhatsAppGroupAction } from "../../conversations/actions";
-import { AppointmentList } from "@/components/appointment-list";
-import { BookAppointmentButton } from "../../calendars/book-appointment";
-import { ArrowLeft, Pin, PinOff, Boxes, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare, Users } from "lucide-react";
-import { IntentLink as Link } from "@/components/intent-link";
+import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
-import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Avatar, Badge, Card, CardBody, CardHeader, Checkbox, formatDate, Input, formatMoney, Textarea } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
-import { LifecyclePill } from "./lifecycle-pill";
+import { Suspense } from "react";
+import { ActivityFeed } from "@/components/activity-feed";
+import { IntentLink as Link } from "@/components/intent-link";
 import { OwnerPicker } from "@/components/permissions/owner-picker";
-import { ContactFieldSections } from "@/components/contact-field-sections";
-import { addNoteAction, deleteContactAction, setContactDndAction, setLeadScoreAction,
-  updateContactAction, updateContactCustomFieldsAction } from "../actions";
-import { ContactFields } from "../contact-fields";
-import { BillingCard } from "./billing-card";
-import { CallsCard } from "./calls-card";
-import { ActivityCard } from "./activity-card";
-import { pinNoteAction } from "./call-actions";
-import { DocumentsCard } from "./documents-card";
-import { ReviewsCard } from "./reviews-card";
-import { AiSummaryCard } from "./ai-summary-card";
+import { MetaEventLogList } from "@/components/tracking/meta-event-log";
+import { formatDate } from "@/components/ui";
+import { requestOrigin } from "@/lib/actions";
+import { sendableChannels } from "@/lib/sendable-channels";
+import { asUser, requireModule, startLoading } from "@/lib/session";
+import { zoneTime } from "@/lib/zone-time";
+import { openConversationAction, turnOffWhatsAppGroupAction } from "../../conversations/actions";
+import { createOpportunityAction } from "../../opportunities/actions";
+import { deleteContactAction, updateContactCustomFieldsAction } from "../actions";
+import { AboutColumn, AboutFieldSections, AboutRow, AboutSection, DndSwitches, InlineField, LeadScoreField } from "./about-column";
 import { AccessCard, PaymentsCard } from "./access-cards";
-import { FormDialog } from "@/components/form-dialog";
-import { ConfirmDialog } from "@/components/confirm-dialog";
-import { SelectField } from "@/components/ui";
-import { linkRecordToContactAction } from "../objects/actions";
-import { UnlinkButton } from "../objects/object-buttons";
+import { AiSummaryCard } from "./ai-summary-card";
+import { BillingCard } from "./billing-card";
+import { Composer } from "./composer";
+import { DocumentsCard } from "./documents-card";
+import { AppointmentsCard, DealsCard, RecordsCard, TasksCard } from "./linked-cards";
+import { GlanceSkeleton, GlanceStrip, RecordHeader, StatusChip, WhatsAppGroupChip, type GlanceData } from "./record-header";
+import { MoreMenu, QuickActions, TagEditor, UnblockButton } from "./record-header-actions";
+import type { RecordTab } from "./record-events";
+import { CopyButton, MobileActionBar, RecordZones } from "./record-shell";
+import { ReviewsCard } from "./reviews-card";
+import { Timeline } from "./timeline";
+import { parseTimelineFilter, TIMELINE_PAGE, timelineCounts, timelineKinds } from "./timeline-filters";
 
-const STATUS_TONE = { open: "brand", won: "success", lost: "danger", abandoned: "neutral" } as const;
+const TABS: RecordTab[] = ["activity", "details", "overview"];
 
 /** The browser tab shows whose record it is (several contacts are often open side by side). */
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
@@ -82,465 +78,526 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
   return { title: c ? contactDisplayName(c) : "Contact" };
 }
 
+type Has = { deals: boolean; calendars: boolean; reviews: boolean; payments: boolean; courses: boolean; community: boolean; conversations: boolean };
+
+/**
+ * The contact record (docs/CONTACTS.md "Contact page"): a header with who they are and what to do next, then About
+ * (left), the composer and timeline (centre) and everything linked to them (right). The header, About and the timeline
+ * come from the first loads; the glance strip and the linked cards stream in after, so nothing waits on them.
+ */
 export default async function ContactPage({
   params,
   searchParams,
 }: {
   params: Promise<{ subAccountId: string; contactId: string }>;
-  searchParams: Promise<{ activity?: string }>;
+  searchParams: Promise<{ activity?: string; tab?: string }>;
 }) {
   const { subAccountId, contactId } = await params;
-  const { activity: activityParam } = await searchParams;
-  const activityKind = activityParam && activityParam in ACTIVITY_KINDS ? (activityParam as ActivityKind) : null;
+  const { activity: activityParam, tab: tabParam } = await searchParams;
+  // "Changes" has no item kinds of its own, so the first page doesn't depend on who looks; who may see it is checked below.
+  const asked = parseTimelineFilter(activityParam, true);
   const validId = /^[0-9a-f-]{36}$/i.test(contactId);
   // The contact's own records don't depend on the role: start them while the access check runs.
   const core = startLoading(
-    !validId ? Promise.resolve(null) : asUser(async (tx) => {
-      const contact = await getContact(tx, subAccountId, contactId);
-      if (!contact) return null;
-      const [notes, tasks, fields, groups, records, billing, calls, activity, lifecycle] = await oneByOne(
-        () => listNotes(tx, subAccountId, contactId),
-        () => listContactTasks(tx, subAccountId, contactId),
-        () => listCustomFields(tx, subAccountId),
-        () => listCustomFieldGroups(tx, subAccountId),
-        () => contactObjectRecords(tx, subAccountId, contactId),
-        () => contactBilling(tx, subAccountId, contactId),
-        () => listCalls(tx, subAccountId, contactId),
-        () => contactActivity(tx, subAccountId, contactId, { kinds: activityKind ? [activityKind] : undefined, limit: 50 }),
-        () => contactLifecycle(tx, contactId),
-      );
-      return { contact, notes, tasks, fields, groups, records, billing, calls, activity, lifecycle };
-    }),
+    !validId
+      ? Promise.resolve(null)
+      : asUser(async (tx) => {
+          const contact = await getContact(tx, subAccountId, contactId);
+          if (!contact) return null;
+          const [notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch] = await oneByOne(
+            () => listNotes(tx, subAccountId, contactId),
+            () => listContactTasks(tx, subAccountId, contactId),
+            () => listCustomFields(tx, subAccountId),
+            () => listCustomFieldGroups(tx, subAccountId),
+            () => contactBilling(tx, subAccountId, contactId),
+            () => contactLifecycle(tx, contactId),
+            () => contactActivityCounts(tx, subAccountId, contactId),
+            () => contactActivity(tx, subAccountId, contactId, { kinds: timelineKinds(asked), limit: TIMELINE_PAGE + 1 }),
+            () => contactActivity(tx, subAccountId, contactId, { kinds: ["message", "call"], limit: 1 }),
+          );
+          return { contact, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch };
+        }),
   );
   const ctx = await requireModule(subAccountId, "contacts");
   if (!validId) notFound();
-  const canSeeDeals = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "opportunities");
-  const canSeeAppointments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "calendars");
-  const canSeeReviews = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "reputation");
-  const canSeePayments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "payments");
-  const canSeeCourses = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "courses");
-  const canSeeCommunity = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "community");
-  const canBook = canSeeAppointments && (ctx.level === "platform_admin" || ctx.permissions.includes("calendars.book"));
+  const visible = new Set(visibleModules(ctx.level, ctx.modules).map((m) => m.key));
+  const can = (perm: string) => ctx.level === "platform_admin" || ctx.permissions.includes(perm);
+  const isAdmin = canManage(ctx.level);
+  const has: Has = {
+    deals: visible.has("opportunities"),
+    calendars: visible.has("calendars"),
+    reviews: visible.has("reputation"),
+    payments: visible.has("payments"),
+    courses: visible.has("courses"),
+    community: visible.has("community"),
+    conversations: visible.has("conversations"),
+  };
+  const canEdit = can("contacts.edit");
+  const canBook = has.calendars && can("calendars.book");
+  const canSend = has.conversations && can("conversations.send");
+  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
 
-  // The role-dependent cards, in two more transactions that run alongside (RLS applies to each).
-  const [base, cards, admin] = await Promise.all([
+  // The linked cards, in a transaction the page doesn't wait for (RLS applies). The glance strip reads the same load.
+  const cards = startLoading(
+    asUser((tx) =>
+      oneByOne(
+        () => (has.deals ? listContactOpportunities(tx, subAccountId, contactId) : Promise.resolve([])),
+        () =>
+          has.calendars
+            ? listAppointments(tx, subAccountId, { contactId, from: new Date(Date.now() - 365 * 86_400_000), to: new Date(Date.now() + 365 * 86_400_000) })
+            : Promise.resolve([]),
+        () => (has.reviews ? listReviewRequests(tx, subAccountId, { contactId, limit: 5 }) : Promise.resolve([])),
+        () => (has.payments ? contactDocuments(tx, subAccountId, contactId) : Promise.resolve(null)),
+        () => (canBook ? teamBookingCalendars(tx, subAccountId) : Promise.resolve([])),
+        () => (canBook ? listHostCandidates(tx, subAccountId) : Promise.resolve([])),
+        () => (has.payments ? listOrders(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
+        () => (has.payments ? listSubscriptions(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
+        () => (has.payments ? listPaymentFailures(tx, subAccountId, { contactId, limit: 20 }) : Promise.resolve([])),
+        () => (has.courses ? contactCourses(tx, subAccountId, contactId) : Promise.resolve([])),
+        () => (has.community ? contactCommunities(tx, subAccountId, contactId) : Promise.resolve([])),
+        () => (has.courses ? listCourses(tx, subAccountId) : Promise.resolve([])),
+        () => (has.community ? listCommunities(tx, subAccountId) : Promise.resolve([])),
+        () => (has.courses && has.community ? canRemoveMembers(tx, subAccountId) : Promise.resolve(false)),
+        () => contactObjectRecords(tx, subAccountId, contactId),
+        () => (canEdit ? objectRecordChoices(tx, subAccountId, contactId) : Promise.resolve([])),
+        () => (has.deals && can("opportunities.create") ? listPipelinesWithStages(tx, subAccountId) : Promise.resolve([])),
+      ),
+    ),
+  );
+
+  // What the header and the timeline need besides the contact: the team, what can be sent, and the change log (managers).
+  const [base, extra] = await Promise.all([
     core(),
     asUser((tx) =>
       oneByOne(
-        () => (canSeeDeals ? listContactOpportunities(tx, subAccountId, contactId) : Promise.resolve([])),
-        () =>
-          canSeeAppointments
-            ? listAppointments(tx, subAccountId, { contactId, from: new Date(Date.now() - 365 * 86_400_000), to: new Date(Date.now() + 365 * 86_400_000) })
-            : Promise.resolve([]),
-        () => (canSeeReviews ? listReviewRequests(tx, subAccountId, { contactId, limit: 5 }) : Promise.resolve([])),
-        () => (canSeePayments ? contactDocuments(tx, subAccountId, contactId) : Promise.resolve(null)),
-        () => (canBook ? teamBookingCalendars(tx, subAccountId) : Promise.resolve([])),
-        () => (canBook ? listHostCandidates(tx, subAccountId) : Promise.resolve([])),
-        () => (canSeePayments ? listOrders(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
-        () => (canSeePayments ? listSubscriptions(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
-        () => (canSeePayments ? listPaymentFailures(tx, subAccountId, { contactId, limit: 20 }) : Promise.resolve([])),
-        () => (canSeeCourses ? contactCourses(tx, subAccountId, contactId) : Promise.resolve([])),
-        () => (canSeeCommunity ? contactCommunities(tx, subAccountId, contactId) : Promise.resolve([])),
-        () => (canSeeCourses ? listCourses(tx, subAccountId) : Promise.resolve([])),
-        () => (canSeeCommunity ? listCommunities(tx, subAccountId) : Promise.resolve([])),
-        () => (canSeeCourses && canSeeCommunity ? canRemoveMembers(tx, subAccountId) : Promise.resolve(false)),
-      ),
-    ),
-    asUser((tx) =>
-      oneByOne(
-        // RLS returns history only to managers (agency staff, client admins); others get [].
-        () => (canManage(ctx.level) ? listAuditLog(tx, { agencyId: ctx.agency.id, contactId }, { limit: 20 }) : Promise.resolve([])),
         () => listAccountPeople(tx, ctx.agency.id, subAccountId),
-        // Meta events sent about this contact (admins only, like History).
-        () => (canManage(ctx.level) ? listMetaEventLog(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
-        () => (ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit") ? objectRecordChoices(tx, subAccountId, contactId) : Promise.resolve([])),
+        () => (canSend ? sendableChannels(tx, subAccountId) : Promise.resolve([] as string[])),
+        // RLS returns history only to managers (agency staff, client admins); others get [].
+        () => (isAdmin ? listAuditLog(tx, { agencyId: ctx.agency.id, contactId }, { limit: 20 }) : Promise.resolve([])),
+        // Meta events sent about this contact (managers only, like the change log).
+        () => (isAdmin ? listMetaEventLog(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
       ),
     ),
   ]);
   if (!base) notFound();
-  const { contact: c, notes, tasks, fields, groups, records, billing, calls, activity, lifecycle } = base;
-  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, paymentFailures, courseAccess, communityAccess, courseChoices, communityChoices, canRemove] = cards;
-  const [history, people, metaEvents, recordChoices] = admin;
+  const { contact: c, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch } = base;
+  const [people, channels, history, metaEvents] = extra;
+  const filter = parseTimelineFilter(activityParam, isAdmin);
   const name = contactDisplayName(c);
-  const recordGroups: [string, typeof recordChoices][] = [];
-  for (const r of recordChoices) {
-    const last = recordGroups.at(-1);
-    if (last?.[0] === r.pluralName) last[1].push(r);
-    else recordGroups.push([r.pluralName, [r]]);
-  }
-  const canEdit = ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit");
-  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const personOpts = people.map((p) => ({ value: p.userId, label: p.name }));
   const taskItems = tasks.map((t) => ({ ...t, dueAt: t.dueAt?.toISOString() ?? null, completedAt: t.completedAt?.toISOString() ?? null }));
   const values = (c.customFields ?? {}) as Record<string, unknown>;
   const display = Object.fromEntries(fields.map((f) => [f.key, formatCustomValue(f, values[f.key])]));
+  const isTeamMember = Boolean(c.teamUserId);
+  const messageAction = has.conversations ? openConversationAction.bind(null, subAccountId, contactId) : null;
+  const canMessage = canSend && !isTeamMember;
+  const whatsapp = channels.includes("whatsapp") ? "whatsapp" : channels.includes("whatsapp_qr") ? "whatsapp_qr" : null;
+  const pinned = notes
+    .filter((n) => n.pinnedAt)
+    .map((n) => ({ id: n.id, body: n.body, author: n.authorName ?? n.authorEmail ?? "Someone", at: n.createdAt }));
+  const lastContacted = lastTouch[0] ? zoneTime(lastTouch[0].at, tz, { day: "numeric", month: "short", year: "numeric" }) : null;
+  const initialTab = TABS.includes(tabParam as RecordTab) ? (tabParam as RecordTab) : null;
+  const billingLink = billing ? billingDetailsLink(await requestOrigin(), contactId) : "";
+
+  const company = c.companyName ? (
+    c.companyId ? (
+      <Link href={`/s/${subAccountId}/contacts/companies/${c.companyId}`} className="hover:text-ink hover:underline">
+        {c.companyName}
+      </Link>
+    ) : (
+      c.companyName
+    )
+  ) : null;
+  const customText = (keys: string[]) => {
+    for (const k of keys) {
+      const v = values[k];
+      if (typeof v === "string" && v.trim()) return v.trim();
+    }
+    return null;
+  };
+  const sublineParts = [customText(["job_title", "title", "designation"]), company, customText(["city"]), tz.split("/").pop()?.replace(/_/g, " ")].filter(Boolean);
+
+  const status = (
+    <>
+      {c.messagesBlockedAt ? <StatusChip tone="danger">Messages blocked</StatusChip> : null}
+      {c.unsubscribedAt ? <StatusChip tone="warning">Unsubscribed</StatusChip> : null}
+      {c.dndChannels.map((ch) => (
+        <StatusChip key={ch} tone="warning">
+          DND: {ch === "email" ? "Email" : "WhatsApp"}
+        </StatusChip>
+      ))}
+      {c.portalBlockedAt ? <StatusChip tone="danger">Portal blocked</StatusChip> : null}
+      {c.waGroupJid ? (
+        <WhatsAppGroupChip on={Boolean(c.waGroupChannelId)} turnOff={canEdit && c.waGroupChannelId ? turnOffWhatsAppGroupAction.bind(null, subAccountId, contactId) : null} />
+      ) : null}
+    </>
+  );
+
+  const about = (
+    <AboutColumn userId={ctx.userId}>
+      <AboutSection id="info" userId={ctx.userId} title="Contact info">
+        <InlineField subAccountId={subAccountId} contactId={contactId} field="firstName" label="First name" value={c.firstName ?? ""} disabled={!canEdit} />
+        <InlineField subAccountId={subAccountId} contactId={contactId} field="lastName" label="Last name" value={c.lastName ?? ""} disabled={!canEdit} />
+        <InlineField
+          subAccountId={subAccountId}
+          contactId={contactId}
+          field="email"
+          label="Email"
+          type="email"
+          value={c.email ?? ""}
+          disabled={!canEdit}
+          after={c.email ? <CopyButton text={c.email} label="Copy email" /> : null}
+        />
+        <InlineField
+          subAccountId={subAccountId}
+          contactId={contactId}
+          field="phone"
+          label="Phone"
+          type="tel"
+          value={c.phone ?? ""}
+          disabled={!canEdit}
+          after={c.phone ? <CopyButton text={c.phone} label="Copy phone" /> : null}
+        />
+        <InlineField subAccountId={subAccountId} contactId={contactId} field="companyName" label="Company" value={c.companyName ?? ""} disabled={!canEdit} />
+      </AboutSection>
+      <AboutSection id="lead" userId={ctx.userId} title="Lead & source">
+        <LeadScoreField subAccountId={subAccountId} contactId={contactId} score={c.leadScore} disabled={!canEdit} />
+        <InlineField subAccountId={subAccountId} contactId={contactId} field="source" label="Source" value={c.source ?? ""} disabled={!canEdit} />
+        <AboutRow label="Added" value={formatDate(c.createdAt)} text={formatDate(c.createdAt)} />
+        <AboutRow label="Last contacted" value={lastContacted ?? "Never"} text={lastContacted} />
+      </AboutSection>
+      <AboutSection id="messaging" userId={ctx.userId} title="Messaging preferences">
+        <DndSwitches subAccountId={subAccountId} contactId={contactId} channels={c.dndChannels} disabled={!canEdit} />
+        {c.messagesBlockedAt ? (
+          <AboutRow label="Messages" text="Blocked">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-danger">Blocked</span>
+              {has.conversations && canSend && !isTeamMember ? <UnblockButton subAccountId={subAccountId} contactId={contactId} name={name} /> : null}
+            </span>
+          </AboutRow>
+        ) : null}
+        {c.waGroupJid ? (
+          <AboutRow
+            label="WhatsApp group"
+            text="WhatsApp group"
+            value={c.waGroupChannelId ? "On" : "Off · turn it on again under Conversations → Channels → Groups."}
+          />
+        ) : null}
+        <p className="pt-1 pb-2 text-xs leading-relaxed text-muted">Nothing is sent on a Do not disturb channel. A STOP reply turns it on by itself; START turns it off.</p>
+      </AboutSection>
+      <AboutFieldSections
+        sections={fieldSections(fields, groups)}
+        values={values}
+        display={display}
+        userId={ctx.userId}
+        subAccountId={subAccountId}
+        action={updateContactCustomFieldsAction.bind(null, subAccountId, contactId)}
+        firstFilledOpen
+      />
+      {billing ? (
+        <AboutSection id="billing" userId={ctx.userId} title="Billing details" defaultOpen={false}>
+          <BillingCard subAccountId={subAccountId} billing={billing} link={billingLink} canSend={canEdit} bare />
+        </AboutSection>
+      ) : null}
+    </AboutColumn>
+  );
+
+  const activity = (
+    <>
+      <AiSummaryCard subAccountId={subAccountId} contactId={contactId} tz={tz} />
+      <Composer
+        subAccountId={subAccountId}
+        contactId={contactId}
+        tz={tz}
+        phone={c.phone}
+        email={c.email}
+        people={personOpts}
+        userId={ctx.userId}
+        whatsapp={whatsapp}
+        canEmail={channels.includes("email")}
+        canMessage={canMessage}
+        canBook={canBook}
+        callOptions={{ directions: Object.entries(CALL_DIRECTIONS), outcomes: Object.entries(CALL_OUTCOMES) }}
+      />
+      <Timeline
+        subAccountId={subAccountId}
+        contactId={contactId}
+        contactName={c.firstName?.trim() || name}
+        tz={tz}
+        userId={ctx.userId}
+        isAdmin={isAdmin}
+        initialFilter={filter}
+        initialItems={items.slice(0, TIMELINE_PAGE)}
+        initialMore={items.length > TIMELINE_PAGE}
+        counts={timelineCounts(counts)}
+        pinned={pinned}
+        changes={
+          isAdmin ? (
+            <>
+              <ActivityFeed entries={history} compact timeZone={tz} />
+              {metaEvents.length ? (
+                <div className="mt-5 border-t border-line pt-4">
+                  <p className="mb-1 text-xs font-medium tracking-wide text-muted uppercase">Meta events</p>
+                  <MetaEventLogList entries={metaEvents} subAccountId={subAccountId} showContact={false} timeZone={tz} />
+                </div>
+              ) : null}
+            </>
+          ) : null
+        }
+      />
+    </>
+  );
+
+  const linked = (
+    <Suspense fallback={<LinkedSkeleton />}>
+      <LinkedColumn
+        load={cards}
+        subAccountId={subAccountId}
+        contactId={contactId}
+        userId={ctx.userId}
+        name={name}
+        tz={tz}
+        has={has}
+        canEdit={canEdit}
+        canBook={canBook}
+        canManagePayments={can("payments.manage")}
+        canSendReview={can("reputation.send")}
+        contact={{ email: c.email, phone: c.phone, companyId: c.companyId, companyName: c.companyName, portalBlockedAt: c.portalBlockedAt }}
+        tasks={taskItems}
+        people={personOpts}
+      />
+    </Suspense>
+  );
 
   return (
-    <>
-      <Link href={`/s/${subAccountId}/contacts`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+    <div data-wide className="mx-auto w-full max-w-[1600px] pb-28 lg:pb-0">
+      <Link href={`/s/${subAccountId}/contacts`} className="mb-3 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
         <ArrowLeft className="size-4" /> Contacts
       </Link>
-
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <Avatar name={name} size="lg" />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight text-ink">{name}</h1>
-              <LifecyclePill lifecycle={lifecycle} />
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
-              {c.email ? (
-                <a href={`mailto:${c.email}`} className="inline-flex items-center gap-1.5 hover:text-ink">
-                  <Mail className="size-3.5" /> {c.email}
-                </a>
-              ) : null}
-              {c.phone ? (
-                <a href={`tel:${c.phone.replace(/\s/g, "")}`} className="inline-flex items-center gap-1.5 hover:text-ink">
-                  <Phone className="size-3.5" /> {c.phone}
-                </a>
-              ) : null}
-              {c.companyName && c.companyId ? (
-                <Link href={`/s/${subAccountId}/contacts/companies/${c.companyId}`} className="inline-flex items-center gap-1.5 hover:text-ink">
-                  <Building className="size-3.5" /> {c.companyName}
-                </Link>
-              ) : c.companyName ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <Building className="size-3.5" /> {c.companyName}
+      <RecordHeader
+        name={name}
+        subline={
+          sublineParts.length ? (
+            <>
+              {sublineParts.map((p, i) => (
+                <span key={i}>
+                  {i ? " · " : null}
+                  {p}
                 </span>
-              ) : null}
-            </div>
-            {c.waGroupJid ? (
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  <Users className="size-3.5" /> WhatsApp group
-                </span>
-                {c.waGroupChannelId ? <Badge tone="success">On</Badge> : <Badge tone="neutral">Off</Badge>}
-                {c.waGroupChannelId ? (
-                  <ConfirmDialog
-                    trigger="Turn off"
-                    triggerClassName="h-7 px-2 text-xs"
-                    title="Turn this group off?"
-                    description="Nothing more is sent to the group or recorded from it, and its automations stop sending. The contact and its conversation stay. Turn it on again from the number's Groups."
-                    action={turnOffWhatsAppGroupAction.bind(null, subAccountId, contactId)}
-                    confirmLabel="Turn off"
-                  />
-                ) : (
-                  <span className="text-xs">Turn it on again under Conversations → Channels → Groups.</span>
-                )}
-              </div>
-            ) : null}
-            {c.tags.length || c.dndChannels.length || c.messagesBlockedAt ? (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {c.messagesBlockedAt ? <Badge tone="danger">Messages blocked</Badge> : null}
-                {c.dndChannels.map((ch) => (
-                  <Badge key={ch} tone="danger">
-                    Do not disturb: {ch === "email" ? "email" : "WhatsApp"}
-                  </Badge>
-                ))}
-                {c.tags.map((t) => (
-                  <Badge key={t}>{t}</Badge>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-        {visibleModules(ctx.level, ctx.modules).some((m) => m.key === "conversations") ? (
-          <form action={openConversationAction.bind(null, subAccountId, contactId)}>
-            <button className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-action px-3 text-xs font-medium text-on-action hover:bg-action-hover">
-              <MessagesSquare className="size-4" /> Message
-            </button>
-          </form>
-        ) : null}
-        {visibleModules(ctx.level, ctx.modules).some((m) => m.key === "conversations") && !c.teamUserId && (ctx.level === "platform_admin" || ctx.permissions.includes("conversations.send")) ? (
-          <ContactBlockButton subAccountId={subAccountId} contactId={contactId} name={name} blocked={!!c.messagesBlockedAt} />
-        ) : null}
-        {canManage(ctx.level) ? (
-          <ConfirmDialog
-            trigger={
-              <>
-                <Trash2 className="size-4" /> Delete contact
-              </>
+              ))}
+            </>
+          ) : null
+        }
+        lifecycle={lifecycle}
+        leadScore={c.leadScore}
+        email={c.email}
+        phone={c.phone}
+        lastContacted={lastContacted}
+        sourceLine={`${c.source ? `${c.source} · ` : ""}added ${formatDate(c.createdAt)}`}
+        tags={<TagEditor subAccountId={subAccountId} contactId={contactId} tags={c.tags} canEdit={canEdit} />}
+        status={status}
+        owner={<OwnerPicker subAccountId={subAccountId} contactId={contactId} ownerUserId={c.ownerUserId ?? null} people={people} disabled={!canEdit} inline />}
+        actions={
+          <QuickActions
+            messageAction={messageAction}
+            can={{ message: canMessage, book: canBook }}
+            more={
+              <MoreMenu
+                subAccountId={subAccountId}
+                contactId={contactId}
+                name={name}
+                blocked={Boolean(c.messagesBlockedAt)}
+                canBlock={canMessage}
+                canMerge={can("contacts.edit") && can("contacts.delete")}
+                canExport={can("contacts.export")}
+                deleteAction={isAdmin ? deleteContactAction.bind(null, subAccountId, contactId) : null}
+              />
             }
-            triggerClassName="text-danger hover:bg-danger/10 hover:text-danger"
-            title="Delete this contact?"
-            description="This deletes the contact for good, with their deals, notes, tasks and conversations. It can't be undone."
-            action={deleteContactAction.bind(null, subAccountId, contactId)}
-            confirmLabel="Delete contact"
           />
-        ) : null}
-        </div>
-      </div>
+        }
+        glance={
+          <Suspense fallback={<GlanceSkeleton />}>
+            <Glance load={cards} has={has} tasks={taskItems} tz={tz} />
+          </Suspense>
+        }
+      />
+      <RecordZones about={about} activity={activity} linked={linked} initialTab={initialTab} />
+      <MobileActionBar
+        messageAction={messageAction}
+        phone={c.phone}
+        can={{ whatsapp: canMessage && Boolean(whatsapp), email: canMessage, book: canBook, block: canMessage, blocked: Boolean(c.messagesBlockedAt), remove: isAdmin }}
+      />
+    </div>
+  );
+}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
-        <div className="h-fit space-y-4">
-          <Card>
-            <CardHeader title="Contact details" description={`Added ${formatDate(c.createdAt)}${c.source ? ` · from ${c.source}` : ""}`} />
-            <CardBody>
-              <OwnerPicker subAccountId={subAccountId} contactId={contactId} ownerUserId={c.ownerUserId ?? null} people={people} disabled={!(ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit"))} />
-              <ActionForm action={updateContactAction.bind(null, subAccountId, contactId)} className="space-y-4" successMessage="Contact saved.">
-                <ContactFields values={c} />
-                <div className="flex justify-end border-t border-line pt-4">
-                  <SubmitButton>Save changes</SubmitButton>
-                </div>
-              </ActionForm>
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader title="Lead score" description="Points from scoring rules (Automations → Lead scoring), automations (“Change lead score”) or set by hand. Raising it can start “Lead score reached” automations." />
-            <CardBody>
-              <ActionForm action={setLeadScoreAction.bind(null, subAccountId, contactId)} className="flex items-end gap-2" successMessage="Lead score saved.">
-                <div className="w-32">
-                  <Input name="score" type="number" step={1} defaultValue={c.leadScore} disabled={!canEdit} aria-label="Lead score" />
-                </div>
-                {canEdit ? (
-                  <SubmitButton size="sm" variant="secondary">
-                    Set score
-                  </SubmitButton>
-                ) : null}
-              </ActionForm>
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader title="Do not disturb" description="Nothing is sent on a channel that's ticked: your messages, automations and broadcasts. A STOP reply ticks it by itself; START unticks it." />
-            <CardBody>
-              <ActionForm action={setContactDndAction.bind(null, subAccountId, contactId)} className="space-y-3" successMessage="Saved.">
-                <div className="flex flex-wrap gap-x-6 gap-y-2">
-                  <Checkbox name="dnd" value="email" label="Email" defaultChecked={c.dndChannels.includes("email")} disabled={!canEdit} />
-                  <Checkbox name="dnd" value="whatsapp" label="WhatsApp" defaultChecked={c.dndChannels.includes("whatsapp")} disabled={!canEdit} />
-                </div>
-                {canEdit ? (
-                  <div className="flex justify-end">
-                    <SubmitButton size="sm" variant="secondary">
-                      Save
-                    </SubmitButton>
-                  </div>
-                ) : null}
-              </ActionForm>
-            </CardBody>
-          </Card>
-          {billing ? <BillingCard subAccountId={subAccountId} billing={billing} link={billingDetailsLink(await requestOrigin(), contactId)} canSend={canEdit} /> : null}
-          {documents ? (
-            <DocumentsCard subAccountId={subAccountId} contactId={contactId} docs={documents} canCreate={ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage")} />
-          ) : null}
-          <ContactFieldSections
-            sections={fieldSections(fields, groups)}
-            values={values}
-            display={display}
-            userId={ctx.userId}
-            subAccountId={subAccountId}
-            action={updateContactCustomFieldsAction.bind(null, subAccountId, contactId)}
-          />
-        </div>
+type CardsLoad = () => Promise<
+  [
+    Awaited<ReturnType<typeof listContactOpportunities>>,
+    Awaited<ReturnType<typeof listAppointments>>,
+    Awaited<ReturnType<typeof listReviewRequests>>,
+    Awaited<ReturnType<typeof contactDocuments>> | null,
+    Awaited<ReturnType<typeof teamBookingCalendars>>,
+    Awaited<ReturnType<typeof listHostCandidates>>,
+    Awaited<ReturnType<typeof listOrders>>,
+    Awaited<ReturnType<typeof listSubscriptions>>,
+    Awaited<ReturnType<typeof listPaymentFailures>>,
+    Awaited<ReturnType<typeof contactCourses>>,
+    Awaited<ReturnType<typeof contactCommunities>>,
+    Awaited<ReturnType<typeof listCourses>>,
+    Awaited<ReturnType<typeof listCommunities>>,
+    boolean,
+    Awaited<ReturnType<typeof contactObjectRecords>>,
+    Awaited<ReturnType<typeof objectRecordChoices>>,
+    Awaited<ReturnType<typeof listPipelinesWithStages>>,
+  ]
+>;
+type TaskItem = { status: string; dueAt: string | null };
 
-        <div className="space-y-6">
-          <AiSummaryCard subAccountId={subAccountId} contactId={contactId} />
-          {canSeeDeals ? (
-            <Card>
-              <CardHeader title="Deals" description={deals.length ? `${deals.length} in pipelines` : undefined} />
-              {deals.length === 0 ? (
-                <CardBody className="flex items-center gap-3 text-sm text-muted">
-                  <KanbanSquare className="size-4" /> No deals yet.
-                  <Link href={`/s/${subAccountId}/opportunities`} className="font-medium text-brand hover:underline">
-                    Open pipeline
-                  </Link>
-                </CardBody>
-              ) : (
-                <ul className="divide-y divide-line">
-                  {deals.map((d) => (
-                    <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-ink">{d.title}</p>
-                        <p className="text-xs text-muted">
-                          {d.pipelineName} · {d.stageName}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-ink tabular-nums">{formatMoney(Number(d.value), d.currency)}</span>
-                        <Badge tone={STATUS_TONE[d.status]} className="capitalize">
-                          {d.status}
-                        </Badge>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          ) : null}
+/** The glance strip under the header, worked out from the linked cards' data once it's in. */
+async function Glance<T extends TaskItem>({ load, has, tasks, tz }: { load: CardsLoad; has: Has; tasks: T[]; tz: string }) {
+  const [deals, appts, , , , , orders, subscriptions, failures, courses] = await load();
+  const now = Date.now();
+  const paid = orders.filter((o) => o.status === "paid" || o.status === "refunded");
+  const currency = paid[0]?.currency ?? "INR";
+  const open = deals.filter((d) => d.status === "open");
+  const next = appts
+    .filter((a) => a.status === "booked" && a.startsAt.getTime() >= now)
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())[0];
+  const openTasks = tasks.filter((t) => t.status === "open");
+  const learning = courses.filter((x) => x.status === "active" && x.lessons > 0);
+  const data: GlanceData = {
+    ltv: has.payments ? { amount: paid.filter((o) => o.currency === currency).reduce((sum, o) => sum + o.amount - o.refundedAmount, 0), currency } : null,
+    openDeals: has.deals ? { count: open.length, value: open.reduce((sum, d) => sum + Number(d.value), 0), currency: open[0]?.currency ?? "INR" } : null,
+    nextAppointment: has.calendars ? (next?.startsAt ?? null) : undefined,
+    tasks: { open: openTasks.length, overdue: openTasks.filter((t) => t.dueAt && Date.parse(t.dueAt) < now).length },
+    courseProgress: has.courses && learning.length ? Math.round((learning.reduce((sum, x) => sum + Math.min(x.completed, x.lessons) / x.lessons, 0) / learning.length) * 100) : null,
+    payments: has.payments ? { failed: failures.filter((f) => !f.resolvedAt).length, active: subscriptions.filter((s) => s.status === "active").length } : null,
+  };
+  return <GlanceStrip data={data} tz={tz} />;
+}
 
-          {records.length || recordChoices.length ? (
-            <Card>
-              <CardHeader
-                title="Records"
-                description={records.length ? undefined : "Custom object records linked to this contact."}
-                actions={
-                  canEdit && recordChoices.length ? (
-                    <FormDialog trigger="Link" triggerVariant="secondary" title="Link a record" action={linkRecordToContactAction.bind(null, subAccountId, contactId)} submitLabel="Link" successMessage="Record linked.">
-                      <SelectField label="Record" name="recordId" required defaultValue="">
-                        <option value="" disabled>Pick a record</option>
-                        {recordGroups.map(([group, list]) => (
-                          <optgroup key={group} label={group}>
-                            {list.map((r) => (
-                              <option key={r.id} value={r.id}>
-                                {r.name}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </SelectField>
-                    </FormDialog>
-                  ) : null
-                }
-              />
-              {records.length ? (
-                <ul className="divide-y divide-line">
-                  {records.map((r) => (
-                    <li key={r.id} className="flex items-center justify-between gap-2 px-5 py-2.5 text-sm">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Boxes className="size-4 shrink-0 text-muted" />
-                        <Link href={`/s/${subAccountId}/contacts/objects/${r.objectId}/${r.id}`} className="truncate font-medium text-ink hover:text-brand hover:underline">
-                          {r.name}
-                        </Link>
-                        <span className="shrink-0 text-xs text-muted">{r.objectName}</span>
-                      </div>
-                      {canEdit ? <UnlinkButton subAccountId={subAccountId} recordId={r.id} contactId={contactId} label={`Unlink ${r.name}`} /> : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </Card>
-          ) : null}
-
-          {appts.length || bookingCalendars.length ? (
-            <Card>
-              <CardHeader
-                title="Appointments"
-                actions={
-                  bookingCalendars.length ? (
-                    <BookAppointmentButton
-                      subAccountId={subAccountId}
-                      calendars={bookingCalendars}
-                      hosts={bookingHosts.map((h) => ({ userId: h.userId, name: h.name }))}
-                      contactId={contactId}
-                      today={new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}
-                      tz={tz}
-                      triggerVariant="secondary"
-                    />
-                  ) : null
-                }
-              />
-              <CardBody>
-                {appts.length ? <AppointmentList rows={appts} subAccountId={subAccountId} showContact={false} viewerId={ctx.userId} /> : <p className="text-sm text-muted">No appointments yet.</p>}
-              </CardBody>
-            </Card>
-          ) : null}
-
-          {canSeePayments ? <PaymentsCard subAccountId={subAccountId} timeZone={ctx.subAccount.timezone} orders={orders} subscriptions={subscriptions} failures={paymentFailures} /> : null}
-          {canSeeCourses || canSeeCommunity ? (
-            <AccessCard
-              subAccountId={subAccountId}
-              contactId={contactId}
-              courses={courseAccess}
-              communities={communityAccess}
-              courseChoices={courseChoices}
-              communityChoices={communityChoices}
-              canCourses={canSeeCourses}
-              canCommunity={canSeeCommunity}
-              canRemove={canRemove}
-              blockedAt={c.portalBlockedAt}
-              name={name}
-              timeZone={ctx.subAccount.timezone}
-            />
-          ) : null}
-          {canSeeReviews ? (
-            <ReviewsCard
-              subAccountId={subAccountId}
-              contactId={contactId}
-              reviews={reviews}
-              canSend={ctx.level === "platform_admin" || ctx.permissions.includes("reputation.send")}
-              hasEmail={Boolean(c.email)}
-              hasPhone={Boolean(c.phone)}
-              timeZone={ctx.subAccount.timezone}
-            />
-          ) : null}
-
-          <Card>
-            <CardHeader
-              title="Tasks"
-              description={tasks.some((t) => t.status === "open") ? `${tasks.filter((t) => t.status === "open").length} open` : "Follow-ups to do for this contact."}
-              actions={<AddTaskButton subAccountId={subAccountId} contactId={contactId} people={personOpts} tz={tz} defaultAssignee={ctx.userId} />}
-            />
-            <CardBody>
-              <TaskList subAccountId={subAccountId} tasks={taskItems} people={personOpts} tz={tz} empty="No tasks yet." />
-            </CardBody>
-          </Card>
-
-          <CallsCard subAccountId={subAccountId} contactId={contactId} calls={calls} tz={tz} userId={ctx.userId} isAdmin={canManage(ctx.level)} />
-
-          <Card>
-            <CardHeader title="Notes" description="Meetings and anything worth remembering. Pin the ones the team should see first." />
-            <CardBody>
-              <ActionForm action={addNoteAction.bind(null, subAccountId, contactId)} resetOnSuccess successMessage="Note added.">
-                <Textarea name="body" required rows={3} placeholder="Write a note…" aria-label="New note" />
-                <div className="mt-2 flex justify-end">
-                  <SubmitButton size="sm">Add note</SubmitButton>
-                </div>
-              </ActionForm>
-              {notes.length === 0 ? (
-                <p className="mt-6 flex items-center gap-2 text-sm text-muted">
-                  <MessageSquareText className="size-4" /> No notes yet.
-                </p>
-              ) : (
-                <ol className="mt-6 space-y-5 border-l border-line pl-5">
-                  {notes.map((n) => {
-                    const author = n.authorName ?? n.authorEmail ?? "Someone";
-                    return (
-                      <li key={n.id} className="relative" data-note={n.pinnedAt ? "pinned" : ""}>
-                        <span className="absolute top-0.5 -left-[31px] rounded-full ring-4 ring-surface">
-                          <Avatar name={author} size="sm" />
-                        </span>
-                        <p className="text-xs text-muted">
-                          <span className="font-medium text-ink">{author}</span> ·{" "}
-                          {zoneTime(n.createdAt, ctx.subAccount.timezone)}
-                          {n.pinnedAt ? (
-                            <Badge tone="brand" className="ml-2">
-                              <Pin className="size-3" /> Pinned
-                            </Badge>
-                          ) : null}
-                        </p>
-                        <ActionForm action={pinNoteAction.bind(null, subAccountId, contactId, n.id, !n.pinnedAt)} className="absolute top-0 right-0">
-                          <SubmitButton size="sm" variant="ghost" aria-label={n.pinnedAt ? "Unpin this note" : "Pin this note"}>
-                            {n.pinnedAt ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-                          </SubmitButton>
-                        </ActionForm>
-                        <p className="mt-1 text-sm whitespace-pre-wrap text-ink">{n.body}</p>
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
-            </CardBody>
-          </Card>
-
-          <ActivityCard subAccountId={subAccountId} contactId={contactId} items={activity} kind={activityKind} tz={tz} />
-
-          {canManage(ctx.level) ? (
-            <Card>
-              <CardHeader title="History" description="Changes to this contact, its notes and tasks." />
-              <CardBody>
-                <ActivityFeed entries={history} compact timeZone={ctx.subAccount.timezone} />
-                {metaEvents.length ? (
-                  <div className="mt-5 border-t border-line pt-4">
-                    <p className="mb-1 text-xs font-medium tracking-wide text-muted uppercase">Meta events</p>
-                    <MetaEventLogList entries={metaEvents} subAccountId={subAccountId} showContact={false} timeZone={ctx.subAccount.timezone} />
-                  </div>
-                ) : null}
-              </CardBody>
-            </Card>
-          ) : null}
-        </div>
-      </div>
+/** The right-hand column: a card for each module that's on, in the order people look for them. */
+async function LinkedColumn({
+  load,
+  subAccountId,
+  contactId,
+  userId,
+  name,
+  tz,
+  has,
+  canEdit,
+  canBook,
+  canManagePayments,
+  canSendReview,
+  contact,
+  tasks,
+  people,
+}: {
+  load: CardsLoad;
+  subAccountId: string;
+  contactId: string;
+  userId: string;
+  name: string;
+  tz: string;
+  has: Has;
+  canEdit: boolean;
+  canBook: boolean;
+  canManagePayments: boolean;
+  canSendReview: boolean;
+  contact: { email: string | null; phone: string | null; companyId: string | null; companyName: string | null; portalBlockedAt: Date | null };
+  tasks: Parameters<typeof TasksCard>[0]["tasks"];
+  people: { value: string; label: string }[];
+}) {
+  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, failures, courseAccess, communityAccess, courseChoices, communityChoices, canRemove, records, recordChoices, pipelines] =
+    await load();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return (
+    <>
+      {has.deals ? (
+        <DealsCard
+          subAccountId={subAccountId}
+          contactId={contactId}
+          userId={userId}
+          name={name}
+          deals={deals}
+          create={pipelines.length ? { action: createOpportunityAction.bind(null, subAccountId), pipelines } : null}
+        />
+      ) : null}
+      {has.calendars ? (
+        <AppointmentsCard
+          subAccountId={subAccountId}
+          userId={userId}
+          appts={appts}
+          book={
+            canBook && bookingCalendars.length
+              ? { calendars: bookingCalendars, hosts: bookingHosts.map((h) => ({ userId: h.userId, name: h.name })), contactId, today, tz }
+              : null
+          }
+        />
+      ) : null}
+      <TasksCard subAccountId={subAccountId} contactId={contactId} userId={userId} tasks={tasks} people={people} tz={tz} />
+      {has.courses || has.community ? (
+        <AccessCard
+          subAccountId={subAccountId}
+          contactId={contactId}
+          userId={userId}
+          courses={courseAccess}
+          communities={communityAccess}
+          courseChoices={courseChoices}
+          communityChoices={communityChoices}
+          canCourses={has.courses}
+          canCommunity={has.community}
+          canRemove={canRemove}
+          blockedAt={contact.portalBlockedAt}
+          name={name}
+          timeZone={tz}
+        />
+      ) : null}
+      {has.payments ? (
+        <PaymentsCard
+          subAccountId={subAccountId}
+          contactId={contactId}
+          userId={userId}
+          timeZone={tz}
+          orders={orders}
+          subscriptions={subscriptions}
+          failures={failures}
+          canManage={canManagePayments}
+        />
+      ) : null}
+      {documents ? <DocumentsCard subAccountId={subAccountId} contactId={contactId} userId={userId} docs={documents} canCreate={canManagePayments} /> : null}
+      {has.reviews ? (
+        <ReviewsCard
+          subAccountId={subAccountId}
+          contactId={contactId}
+          userId={userId}
+          reviews={reviews}
+          canSend={canSendReview}
+          hasEmail={Boolean(contact.email)}
+          hasPhone={Boolean(contact.phone)}
+          timeZone={tz}
+        />
+      ) : null}
+      <RecordsCard
+        subAccountId={subAccountId}
+        contactId={contactId}
+        userId={userId}
+        company={{ id: contact.companyId, name: contact.companyName }}
+        records={records}
+        choices={recordChoices}
+        canEdit={canEdit}
+      />
     </>
+  );
+}
+
+function LinkedSkeleton() {
+  return (
+    <div className="space-y-3" aria-hidden>
+      {[132, 104, 148].map((h) => (
+        <div key={h} className="animate-pulse rounded-xl border border-line bg-surface" style={{ height: h }} />
+      ))}
+    </div>
   );
 }

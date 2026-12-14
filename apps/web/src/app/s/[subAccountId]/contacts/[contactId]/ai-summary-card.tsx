@@ -1,16 +1,19 @@
 "use client";
 
-import { Sparkles } from "lucide-react";
+import { RefreshCw, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Button, Card, CardBody, CardHeader } from "@/components/ui";
+import { Button } from "@/components/ui";
+import { zoneTime } from "@/lib/zone-time";
 import { saveSummaryNoteAction, summarizeContactAction } from "./ai-summary-actions";
 
 /**
  * "Summarise with AI": who the contact is, where things stand and a suggested next step, from what the person can see
  * on this contact, written by the account's own AI key. Shown here only; "Save as note" keeps it.
  */
-export function AiSummaryCard({ subAccountId, contactId }: { subAccountId: string; contactId: string }) {
+export function AiSummaryCard({ subAccountId, contactId, tz }: { subAccountId: string; contactId: string; tz?: string }) {
+  const [hidden, setHidden] = useState(false);
+  const [at, setAt] = useState<Date | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -21,6 +24,7 @@ export function AiSummaryCard({ subAccountId, contactId }: { subAccountId: strin
       const res = await summarizeContactAction(subAccountId, contactId);
       if (!res.ok) return void toast.error(res.error);
       setResult(res.data);
+      setAt(new Date());
       setSaved(false);
     } finally {
       setBusy(false);
@@ -39,24 +43,35 @@ export function AiSummaryCard({ subAccountId, contactId }: { subAccountId: strin
       setSaving(false);
     }
   };
+  if (hidden) return null;
   return (
-    <Card data-testid="ai-summary">
-      <CardHeader
-        title="AI summary"
-        description="Where things stand with this contact and what to do next, from their messages, notes, deals, bookings and orders. Uses your AI key."
-        actions={
-          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void run()}>
-            <Sparkles /> {busy ? "Summarising…" : result ? "Refresh" : "Summarise with AI"}
+    <section data-testid="ai-summary" className="rounded-xl border border-brand/20 bg-gradient-to-br from-brand-soft/70 to-surface px-4 py-3 shadow-xs">
+      <div className="flex items-center gap-2">
+        <Sparkles className="size-4 shrink-0 text-brand" aria-hidden />
+        <h2 className="min-w-0 flex-1 truncate text-sm">
+          <span className="font-semibold text-ink">Catch-up</span>
+          <span className="text-muted">{at ? ` · generated ${zoneTime(at, tz ?? null, { hour: "numeric", minute: "2-digit" })}` : " · AI summary"}</span>
+        </h2>
+        {result ? (
+          <Button type="button" size="icon" variant="ghost" disabled={busy} onClick={() => void run()} aria-label="Refresh the catch-up" title="Refresh">
+            <RefreshCw className={busy ? "animate-spin" : undefined} />
           </Button>
-        }
-      />
+        ) : (
+          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void run()}>
+            {busy ? "Summarising…" : "Summarise with AI"}
+          </Button>
+        )}
+        <Button type="button" size="icon" variant="ghost" onClick={() => setHidden(true)} aria-label="Hide the catch-up" title="Hide">
+          <X />
+        </Button>
+      </div>
       {result ? (
-        <CardBody className="space-y-3 text-sm">
+        <div className="mt-2 space-y-2.5 text-sm">
           <div className="whitespace-pre-line text-ink" role="status">
             {result.summary}
           </div>
           {result.nextStep ? (
-            <p className="rounded-lg bg-brand/5 px-3 py-2 text-ink">
+            <p className="rounded-lg bg-surface/70 px-3 py-2 text-ink ring-1 ring-brand/15">
               <span className="font-medium">Next step: </span>
               {result.nextStep}
             </p>
@@ -66,8 +81,10 @@ export function AiSummaryCard({ subAccountId, contactId }: { subAccountId: strin
               {saved ? "Saved as a note" : saving ? "Saving…" : "Save as note"}
             </Button>
           </div>
-        </CardBody>
-      ) : null}
-    </Card>
+        </div>
+      ) : (
+        <p className="mt-1 text-xs text-muted">Where things stand and what to do next, from their messages, notes, deals, bookings and orders. Uses your AI key.</p>
+      )}
+    </section>
   );
 }

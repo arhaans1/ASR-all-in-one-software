@@ -142,9 +142,57 @@ contacts** and **Delete contacts**.
 
 The AI connector has `find_duplicate_contacts` and `merge_contacts` (docs/MCP-TOOLS.md).
 
+## Contact page
+
+A contact's page (`/s/<account>/contacts/<id>`) is in three parts under a header, so the record reads like HubSpot,
+Attio or Close: who they are and what to do next at the top, their details on the left, what happened in the
+middle, and everything linked to them on the right.
+
+- **Header**: avatar, name, the automatic **lifecycle stage** pill (see "Lifecycle stage"; its tooltip says why), the
+  lead score, a line with job title, company, city and the account's time zone (only what's known), email and phone
+  with copy buttons, when they were last contacted (newest message or call), source and the day they were added, tags
+  (**+ Tag** adds one, × removes it), and status chips: **Messages blocked**, **DND: Email / WhatsApp**,
+  **Portal blocked**, **Unsubscribed** and **WhatsApp group** (with **Turn off**). The owner picker sits on the right.
+  Quick actions: **Message** (opens their conversation), **Call** (the composer's Log call, with a tel: link),
+  **Email**, **WhatsApp**, **Book**, **Note** and **Task**, then **⋯** with Block / Unblock messages, Merge duplicates,
+  Export as CSV, Copy link and **Delete contact** (last, in red, confirmed).
+- **At a glance** strip: lifetime value (paid orders less refunds), open deals (count and value), the next appointment,
+  open tasks (overdue in red), average course progress and payments (amber with the number of failed charges). A cell
+  whose module the person doesn't have isn't shown.
+- **About** (left): **Search fields**, **Hide empty fields** and a **Saving… / ✓ Auto-saved** marker. Contact info
+  (first and last name, email, phone, company), Lead & source (lead score, source, added, last contacted) and
+  Messaging preferences (a Do not disturb switch per channel, blocked state with **Unblock contact**, WhatsApp group)
+  save each field as you leave it (Enter, or click away; Esc puts it back), with **Undo** in the "saved" toast.
+  Then the custom field groups: only the first group with a value starts open, "Other details" comes last. Form
+  answers show here too: every form saves each question in its own custom field, in a group named after the form or
+  in "Qualifying details" (docs/FORMS.md "Save answers on the contact"). **Billing
+  details** starts closed. Which sections are open is remembered per person in this browser.
+- **Centre**: the **Catch-up** strip (Summarise with AI, see below), the **composer** with tabs Note · WhatsApp ·
+  Email · Log call · Task · Meeting (WhatsApp and Email need Conversations' Send permission and a connected channel;
+  Meeting needs Calendars → Book), and the **timeline** (see "Activity"): filter chips with counts, the pinned notes
+  in an amber card on top, items grouped by day, and **Load older activity**.
+- **Right**: a card per linked thing, each with a count, **+** where you can add one, and a chevron to fold it (the
+  choice is remembered): Deals (stage bar per deal, **+** adds one for this contact), Appointments (upcoming with a
+  date block; past ones folded), Tasks, Courses & communities (progress bars), Payments ("₹X spent"; a failed charge
+  in amber with **Send link**, which emails the pay link again), Proposals & invoices, Reviews, and Linked records &
+  company. A card whose module is off isn't there. Cards with nothing in them start folded where that helps (Reviews,
+  Proposals & invoices, Linked records).
+- **Phones and tablets** (narrower than 1024 px): tabs **Activity / Details / Overview** (`?tab=activity|details|
+  overview`) instead of columns, the glance strip as a 2×3 grid, and a bar fixed to the bottom with **Message**,
+  **Call**, **WhatsApp**, **Note** and **More** (a sheet with email, booking, task, call log, block and delete). It
+  keeps clear of the phone's home indicator, and every target is at least 40 px.
+- **Loading**: the header, About and the timeline come from the first loads; the glance strip and the right column
+  stream in after (`Suspense`), so they never hold the page up.
+- Permissions are the same as before: each part is read as the person (RLS), and the buttons follow their
+  permissions (e.g. Delete contact for admins, Export for Contacts → Export).
+
+Code: `apps/web/src/app/s/[subAccountId]/contacts/[contactId]/` (`page.tsx`, `record-header.tsx`, `about-column.tsx`,
+`composer.tsx`, `timeline.tsx`, `linked-cards.tsx`, `record-shell.tsx`), `updateContactField` and
+`contactActivityCounts` in `packages/core`.
+
 ## Summarise with AI
 
-The contact page's **AI summary** card: **Summarise with AI** reads what the person can see about the contact and the
+The contact page's **Catch-up** strip (above the composer): **Summarise with AI** reads what the person can see about the contact and the
 account's own AI key (Settings → AI; one AI request from the plan, billed to the client's Claude, ChatGPT, Grok or
 OpenRouter account) writes 3 to 6 short lines (who they are, what they bought or booked, where a deal stands, what they
 last asked and when, anything open) and one suggested next step.
@@ -200,10 +248,10 @@ February; the one after that counts from February. The list shows "Repeats every
 
 ## Call log
 
-Calls are made on the team's own phones (the app places no calls), so the **Calls** card on a contact's page logs
-them: **Log a call** asks whether it was outgoing or incoming, **How it went** (Connected, No answer, Left a
+Calls are made on the team's own phones (the app places no calls), so the composer's **Log call** tab on a contact's
+page logs them (the header's **Call** opens it, with a tel: link to their number). It asks whether it was outgoing or incoming, **How it went** (Connected, No answer, Left a
 voicemail, Busy, Wrong number), minutes (optional), when (now by default, in the account's time zone; not in the
-future) and notes. The card lists the newest first with who logged each one.
+future) and notes. Calls show in the timeline (the **Calls** chip shows only them) with who logged each one.
 
 - Table `contact_calls` (migrations 0816/0817), tied to the contact (`(contact_id, sub_account_id)` foreign key);
   deleting the contact deletes its calls, and a merge moves them to the kept contact (`app.merge_contacts`).
@@ -213,20 +261,58 @@ future) and notes. The card lists the newest first with who logged each one.
 
 ## Pinned notes
 
-The pin on a note keeps it at the top of the contact's notes (a **Pinned** badge; most recently pinned first), for
+The pin on a note in the timeline puts it in the amber **Pinned** card above the timeline (most recently pinned first), for
 things everyone should see before calling, such as "Prefers WhatsApp" or "Only after 6 pm". The pin again unpins.
 Column `contact_notes.pinned_at` (migration 0816); same access as editing notes.
 
 ## Activity
 
-The **Activity** card on a contact's page lists everything that happened with them, newest first (the latest 50):
-messages sent and received (and internal notes), logged calls, notes, tasks added and done, appointments booked
-(with when they are), deals added and won, deal stage and pipeline moves, value and owner changes, lost and
-reopened deals (with who made them; see "Deal history"), payments, form submissions and automations they were added to. Chips
-filter it to one kind (`?activity=call`, …); items link to where they live. Read as the person (`contactActivity`
-in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
-Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is. MCP:
-`get_contact_activity` (optional `kinds`, up to 200 items, each with its app link).
+The **timeline** in the middle of a contact's page lists everything that happened with them, newest first, grouped by
+day (30 at a time; **Load older activity** pages back): messages sent and received (and internal notes), logged
+calls, notes, tasks added and done, appointments booked (with when they are), deals added and won, deal stage and
+pipeline moves, value and owner changes, lost and reopened deals (with who made them; see "Deal history"), payments,
+form submissions and automations they were added to. Chips with counts filter it: All, Notes, Messages, Calls, Tasks,
+Meetings, Forms, Payments, System (deals and automations) and, for admins, **Changes** (the audit log of the contact,
+its notes and tasks, and Meta events sent about them). Each **Form submitted** item opens in place (a button with
+`aria-expanded`) to show every question and answer exactly as submitted (files as download links, a drawn signature
+as its image, "—" for a blank answer), a **Disqualified** pill when it was, and **Open submission**, which goes to
+the submission's own page (`/s/<account>/forms/<form>/submissions/<id>`: the answers, the contact, and where it came
+from). The **Forms** chip shows only submissions. The filter is in the address (`?activity=call`, …; the old
+kind names still work); a search box filters what's loaded. Items link to where they live. Read as the person
+(`contactActivity` and `contactActivityCounts` in `packages/core/src/contact-activity.ts`): each part follows its own
+module and RLS, so someone without, say, Payments sees no payments there. No new tables. MCP: `get_contact_activity`
+(optional `kinds`, up to 200 items, `before` for older ones, `has_more`, and the counts per kind; form items carry
+`form_id`, `disqualified` and their `answers`).
+
+## Lifecycle stage
+
+Every contact has a **lifecycle stage**, set automatically from payments and deals. There's no field to edit: it
+changes on its own when someone pays, a deal opens or is won, or a year passes. The highest that applies wins:
+
+| Stage | When |
+| --- | --- |
+| **Customer** | a successful payment (an order with an amount, a payment on an invoice, a paid invoice) or a won deal in the last 12 months |
+| **Past customer** | paid or won a deal before, but nothing in the last 12 months |
+| **Prospect** | has an open deal |
+| **Lead** | everything else |
+
+Fully refunded orders, ₹0 orders, pending or failed payments and void invoices don't count; a partly refunded order
+still does.
+
+- **Contact page**: a pill next to the name. Hover or focus it for why ("Customer: paid ₹2,499 on 3 Dec 2026",
+  "Prospect: open deal “Braces” (₹5,000) since …"). The amount and the deal's name show only for people with the
+  Payments (payments, invoices) or Opportunities (deals) module; everyone who can see the contact sees the stage and date.
+- **Contacts list**: the **Lifecycle stage** filter (any of the ticked stages, saved in smart lists too) and the
+  **Lifecycle stage** column (Columns). The stage counts every payment and deal, even ones the person can't open.
+- **Find with AI** understands "customers", "past customers", "prospects".
+- Database (migration 1251): `app.contact_stage(sub_account_id, contact_id)` (the list's filter and column; null
+  unless the person can see the contact, the same check as the contacts policy) and `app.contact_lifecycle(contact_id)`
+  (the pill: stage, basis, date, and the amount / currency / label only with the module). Both run
+  `app.lifecycle_of`, which isn't granted to anyone. Worked out when read, so nothing goes stale and there's no tick.
+- Code: `packages/core/src/contact-lifecycle.ts` (stages, labels, `lifecycleReason`, browser-safe), `contactStages` and
+  `contactLifecycle` in `contacts.ts`.
+- MCP: `search_contacts` returns `lifecycleStage` for each contact and takes `stages`; `get_contact` returns
+  `lifecycle` (stage and why); smart lists' `filter` takes `stages`.
 
 ## Lifecycle stage
 
@@ -289,7 +375,8 @@ automations do.
 
 ## Do not disturb
 
-Do not disturb is set per channel (**Email**, **WhatsApp**) on a contact's page. While a channel is ticked nothing is
+Do not disturb is set per channel (**Email**, **WhatsApp**) on a contact's page (About → Messaging preferences, a
+switch per channel that saves at once). While a channel is on nothing is
 sent to that contact on it: your own messages from Conversations, automation steps, broadcasts, booking and webinar
 reminders and form confirmations. The inbox shows why and doesn't let you send; a message that was already queued
 before it was turned on is marked failed with "Not sent: Do not disturb is on for …". WhatsApp covers both the API and
@@ -312,7 +399,7 @@ WhatsApp (QR).
 
 ## Payments and access
 
-A contact's page shows what they bought and what they can open, next to Deals and Appointments:
+A contact's page shows what they bought and what they can open in its right column, under Deals and Appointments:
 
 - **Payments** (people who can see Payments): their latest 10 orders (product, date, coupon, refunds, status) and
   their subscriptions and instalment plans (paid so far, next charge or end date, free trial, status), with the total
