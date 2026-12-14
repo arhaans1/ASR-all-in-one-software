@@ -389,6 +389,21 @@ describe("Text shadow and rotate", () => {
   });
 });
 
+describe("Skew", () => {
+  it("slants with a transform kept in --asr-tf, which animations add to theirs, and resets it for animated parts inside", () => {
+    let root = updateNodeProps(layout(), "h", { style: { skewX: -8 }, animation: { entrance: "fade-up", loop: "pulse" } });
+    root = updateNodeProps(root, "h", { style: { skewY: 3 } }, { device: "mobile" });
+    const css = treeCss(root);
+    expect(css).toMatch(/\.n-h\{[^}]*--asr-tf:skew\(-8deg,0deg\);transform:var\(--asr-tf\)/);
+    expect(css).toMatch(/@media \(max-width:767px\)\{[^@]*\.n-h\{[^}]*--asr-tf:skew\(-8deg,3deg\)/);
+    expect(css).toContain("@keyframes asr-in-fade-up{from{opacity:0;transform:translateY(40px) var(--asr-tf,)}}");
+    expect(css).toContain("@keyframes asr-loop-pulse{50%{transform:scale(1.05) var(--asr-tf,)}}");
+    expect(css).toContain(".asr-anim{--asr-tf:initial}");
+    expect(treeCss(updateNodeProps(layout(), "h", { animation: { loop: "bounce" } }))).toContain("0%,100%{transform:var(--asr-tf,none)}");
+    expect(() => parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: updateNodeProps(layout(), "h", { style: { skewX: 60 } }) })).toThrow();
+  });
+});
+
 describe("Custom CSS", () => {
   const base = { ...emptyPage(), sections: undefined, version: 2 as const, root: layout() };
   it("keeps a page's CSS and refuses CSS that loads files or leaves its <style>", () => {

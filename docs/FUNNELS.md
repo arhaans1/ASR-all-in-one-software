@@ -1318,9 +1318,12 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   Background image, fonts in the Theme panel. The builder saves it while it can be used, else says why and keeps the
   last CSS that could. Unlike the page's head and body code it needs no verified domain, because it can't run or load
   anything. Not in the classic section editor.
-- **Text shadow and rotate:** `style.textShadow` (`soft`, `strong`, or `glow` in the brand colour) on text, and
-  `style.rotate` (−180 to 180 degrees) on any part but sections and blocks, both per device (Style → Typography, Spacing
-  and size). Rotation uses the CSS `rotate` property, so entrance animations, which move with `transform`, keep it.
+- **Text shadow, rotate and slant:** `style.textShadow` (`soft`, `strong`, or `glow` in the brand colour) on text, and
+  `style.rotate` (−180 to 180 degrees) and `style.skewX` / `style.skewY` (slant, −45 to 45 degrees) on any part but
+  sections and blocks, all per device (Style → Typography, Spacing and size). Rotation uses the CSS `rotate` property, so
+  entrance animations, which move with `transform`, keep it. Slant is a transform kept in `--asr-tf`, which every
+  animation's keyframes add after their own move (`keepSkew` in `animation.ts`), so a loop never straightens the part;
+  animated parts reset it (`.asr-anim{--asr-tf:initial}`) so they don't take a slanted parent's.
 
 ### The builder (editor)
 

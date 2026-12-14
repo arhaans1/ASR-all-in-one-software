@@ -88,6 +88,13 @@ function styleDecls(rules: Rules, s: NodeStyle | undefined, sel: { outer: string
   add(rules, sel.outer, "opacity", num(s.opacity, 0, 1)?.toString());
   // The rotate property, not transform, so entrance animations (which move with transform) don't undo it.
   add(rules, sel.outer, "rotate", num(s.rotate, -180, 180) !== null ? `${num(s.rotate, -180, 180)}deg` : null);
+  // Skew has no property of its own: it's a transform, kept in --asr-tf so animations add it to theirs (animation.ts).
+  const sx = num(s.skewX, -45, 45);
+  const sy = num(s.skewY, -45, 45);
+  if (sx !== null || sy !== null) {
+    add(rules, sel.outer, "--asr-tf", `skew(${sx ?? 0}deg,${sy ?? 0}deg)`);
+    add(rules, sel.outer, "transform", "var(--asr-tf)");
+  }
 }
 
 const ALIGN: Record<string, string> = { top: "flex-start", center: "center", bottom: "flex-end", stretch: "stretch" };
@@ -270,7 +277,7 @@ export const TREE_BASE_CSS =
   ".asr-has-bgv{position:relative;isolation:isolate}.asr-bgv{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;border-radius:inherit}" +
   ".asr-bgv video{width:100%;height:100%;object-fit:cover;display:block}.asr-bgv::after{content:\"\";position:absolute;inset:0}" +
   "@media (prefers-reduced-motion:reduce){.asr-bgv video{display:none}}" +
-  ".asr-hid{display:none!important}" +
+  ".asr-anim{--asr-tf:initial}.asr-hid{display:none!important}" +
   TABS_CSS +
   ACCORDION_CSS +
   "}";

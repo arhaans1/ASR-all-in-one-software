@@ -10,10 +10,13 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | --- | --- | --- |
 | Headline, sub-headline, paragraph, bullet list | heading, paragraph, list (native) | Same |
 | Button (with sub-text) | button (native, `sublabel`) | Same; actions and hover effects below |
-| Image, video | picture, video_embed (native) | Same |
+| Image | picture (native) | Same |
+| Video (YouTube, Vimeo, MP4) | video_embed (native) | Same |
+| Video options: autoplay (muted), loop, hide controls, cover image, sticky player while scrolling | `url` and `aspect` only | Gap (next PR) |
 | Image slider (arrows, dots, autoplay, link per slide) | Slider block | Same as a block |
 | Divider, spacer | Divider block, spacer (native) | Same |
-| Icon, social icons | icon (native), Social block | Same |
+| Social icons | Social block | Same |
+| Icon (Font Awesome's library, searchable) | icon (native), 16 icons | Gap: a larger searchable icon set |
 | Countdown (date, evergreen, minute timer) | Countdown block | Same |
 | Progress bar | Progress block | Same |
 | Navigation menu (dropdowns, wrap) | Header block, and the website's menu (W3) | Same |
@@ -34,7 +37,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Custom class, CSS selector / anchor | `className`, `anchor`, `attrs` | Same |
 | Page custom CSS (page settings) | `customCss` (Theme panel → Custom CSS; loads no files) | Built |
 | Text shadow, rotate | `style.textShadow` (soft, strong, glow), `style.rotate` (degrees, per device) | Built |
-| Skew | none | Not planned: rarely used, and Custom CSS covers it |
+| Skew | `style.skewX`, `style.skewY` (degrees, per device; animations keep it) | Built |
 | Entrance animations on any element, section, row or column (fade, slide, bounce, flip, rotate, zoom, light speed; duration, delay, easing, scale) | `animation.entrance` | Built (this audit's first PR) |
 | Loop animations (glow, rocking, bounce) | `animation.loop` | Built (this audit's first PR) |
 | Button hover animations (grow, shrink, pulse, float, buzz, sweep, outline, shadow, glow…; duration, colour) | `hover` on buttons | Built |
