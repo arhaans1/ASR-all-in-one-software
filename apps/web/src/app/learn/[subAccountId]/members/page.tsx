@@ -82,9 +82,9 @@ export default async function Members({ params, searchParams }: { params: Promis
                   className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold whitespace-nowrap transition-colors ${active ? "text-white shadow-sm" : "bg-white text-black/70 ring-1 ring-black/10 hover:bg-black/[0.03]"}`}
                   style={active ? { backgroundColor: color } : undefined}
                 >
-                  {c.f === "online" ? <span className={`size-2 rounded-full ${active ? "bg-white" : "bg-emerald-500"}`} aria-hidden="true" /> : null}
+                  {c.f === "online" ? <span className={`size-2 rounded-full ${active ? "bg-current" : "bg-emerald-500"}`} aria-hidden="true" /> : null}
                   {c.label}
-                  <span className={`tabular-nums ${active ? "text-white/80" : "text-black/45"}`}>{NUM.format(c.n)}</span>
+                  <span className={`tabular-nums ${active ? "opacity-75" : "text-black/45"}`}>{NUM.format(c.n)}</span>
                 </Link>
               );
             })}

@@ -194,6 +194,9 @@ test("Members tab: chips and counts, cards, search, sort, filters, profile and C
   const dark = await signIn(browser, s, 1440, "dark");
   await dark.member.goto(`/learn/${s.subAccountId}/members`);
   await expect(dark.member.locator("[data-portal-theme]").first()).toHaveAttribute("data-portal-theme", "dark");
+  await dark.member.waitForLoadState("networkidle");
+  await expect(dark.member.locator("li[data-member]")).toHaveCount(10);
+  await expect(dark.member.locator('[aria-busy="true"]')).toHaveCount(0);
   await dark.member.screenshot({ path: `${SHOTS}/1440-members-dark.png` });
   await dark.ctx.close();
 
@@ -207,14 +210,17 @@ test("Members tab: chips and counts, cards, search, sort, filters, profile and C
   expect(await m.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   // The @handle sits on the name's line; Chat is a round 44px icon button.
   const card = m.locator(`li[data-member="${s.people.Priya}"]`);
-  const name = (await card.getByRole("link", { name: "Priya N" }).boundingBox())!;
+  const name = (await card.getByRole("link", { name: "Priya N", exact: true }).boundingBox())!;
   const handle = (await card.getByText(/^@priya-n-/).boundingBox())!;
   expect(Math.abs(handle.y - name.y)).toBeLessThan(6);
   const round = (await card.locator("[data-chat-button]").boundingBox())!;
   expect(Math.round(round.width)).toBeGreaterThanOrEqual(44);
   expect(Math.round(round.height)).toBeGreaterThanOrEqual(44);
   await m.screenshot({ path: `${SHOTS}/390-members.png`, fullPage: true });
+  // The search box keeps its room next to the sort button.
+  expect((await m.getByRole("searchbox", { name: "Search members" }).boundingBox())!.width).toBeGreaterThan(250);
   await m.goto(`/learn/${s.subAccountId}/members/${s.people.Ishita}`);
+  await expect(m.locator("[data-member-profile]")).toBeVisible();
   await m.screenshot({ path: `${SHOTS}/390-profile.png`, fullPage: true });
   await m.goto(`/learn/${s.subAccountId}/members?f=online&q=zzz`);
   await expect(m.locator('[data-empty-state="members-empty"]')).toBeVisible();
