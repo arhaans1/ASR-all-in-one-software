@@ -63,6 +63,28 @@ describe("speedUpHtml", () => {
     expect(speedUpHtml(`<body><img src="/h.jpg"><img src="${src}"></body>`)).not.toContain("srcset");
   });
 
+  it("offers /api/thumb copies of R2 images too (r2.dev or a custom domain), in <img> and in styles", () => {
+    const storage = "https://p.supabase.co/storage/v1/object/public/";
+    for (const r2 of ["https://pub-abc123.r2.dev", "https://files.example.com/"]) {
+      const base = r2.replace(/\/+$/, "");
+      const hero = `${base}/acc/media/hero%20shot.jpg`;
+      const enc = encodeURIComponent(hero);
+      const out = speedUpHtml(`<body><img src="${hero}" width="400"><img src="${base}/acc/media/anim.gif"><img src="https://other.r2.dev/acc/a.jpg"></body>`, { storage, r2 });
+      expect(out).toContain(`srcset="/api/thumb?w=320&amp;src=${enc} 320w, /api/thumb?w=640&amp;src=${enc} 640w, /api/thumb?w=960&amp;src=${enc} 960w"`);
+      expect(out).toContain('sizes="(max-width: 400px) 100vw, 400px"');
+      // The hero is preloaded with the same copies; GIFs and other hosts keep their file.
+      expect(out).toContain(`<link rel="preload" as="image" imagesrcset="/api/thumb?w=320&amp;src=${enc} 320w`);
+      expect(out.match(/ srcset=/g)).toHaveLength(1);
+      expect(out).toContain(`<img loading="lazy" decoding="async" src="${base}/acc/media/anim.gif">`);
+      expect(out).toContain('<img loading="lazy" decoding="async" src="https://other.r2.dev/acc/a.jpg">');
+      // A background image in the page's styles gets resized copies with image-set().
+      const css = speedUpHtml(`<head><style>.hero{background-image:url('${hero}')}</style></head><body></body>`, { storage, r2 });
+      expect(css).toContain(`image-set(url("/api/thumb?w=960&src=${enc}") 1x,url("/api/thumb?w=1920&src=${enc}") 2x)`);
+    }
+    // Without R2 set up, R2 addresses are left alone.
+    expect(speedUpHtml(`<body><img src="https://pub-abc123.r2.dev/acc/a.jpg"></body>`, { storage })).not.toContain("srcset");
+  });
+
   it("changes nothing on a page without fonts or images", () => {
     const html = "<!doctype html><html><head><title>x</title></head><body><h1>Hello</h1></body></html>";
     expect(speedUpHtml(html)).toBe(html);
