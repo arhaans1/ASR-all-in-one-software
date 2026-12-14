@@ -105,9 +105,10 @@ Quizzes are graded on the server and students never see the right answers, only 
 
 ### Assignments
 
-In a lesson, click **Add assignment** and write **What should students do?** (up to 2,000 characters). Students write their answer under the lesson in the portal and press **Hand in** (text only, up to 10,000 characters).
+In a lesson, click **Add assignment** and write **What should students do?** (up to 2,000 characters). Students write their answer under the lesson in the portal and press **Hand in** (up to 10,000 characters).
 
 - **Must be approved to complete the lesson**: students can't use "Mark as complete" until you approve their answer.
+- **Students can attach files**: students can add up to 3 files with their answer (PDF, Word, Excel, PowerPoint or photos, 10 MB each), or hand in files without writing anything. Photos are saved as smaller WebP images. Only your team (with Courses) and the student can open the files: click a file's name on the **Assignments** tab to download it. When a student hands in again they can keep, remove or add files; removed files are deleted.
 - Review answers on the **Assignments** tab (waiting answers first): **Approve**, or **Ask for changes** with feedback the student sees, then **Save review**. Students can hand in again only after you ask for changes. Approved answers are locked.
 - Students get a notification in the portal's bell when you review their answer.
 

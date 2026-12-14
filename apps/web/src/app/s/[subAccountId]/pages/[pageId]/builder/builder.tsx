@@ -65,6 +65,9 @@ function ago(at: number | null, now: number): string {
   return new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+/** The open side panel, kept across the remount after `asr:page-changed` reloads the page (in this tab only). */
+const railAfterReload = new Map<string, { rail: RailTab; open: boolean }>();
+
 export function PageBuilder({
   subAccountId,
   pageId,
@@ -129,8 +132,10 @@ export function PageBuilder({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [device, setDevice] = useState<Device>("desktop");
   const [zoom, setZoom] = useState<"fit" | number>("fit");
-  const [rail, setRail] = useState<RailTab>("add");
-  const [railOpen, setRailOpen] = useState(true);
+  // After a change made elsewhere reloads the builder (it remounts), the same panel stays open, e.g. the AI chat.
+  const [rail, setRail] = useState<RailTab>(() => railAfterReload.get(pageId)?.rail ?? "add");
+  const [railOpen, setRailOpen] = useState(() => railAfterReload.get(pageId)?.open ?? true);
+  useEffect(() => void railAfterReload.delete(pageId), [pageId]);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("content");
   const [save, setSave] = useState<SaveState>("saved");
@@ -234,12 +239,14 @@ export function PageBuilder({
   useEffect(() => {
     const onChanged = (e: Event) => {
       if ((e as CustomEvent<{ pageId?: string }>).detail?.pageId !== pageId) return;
-      if (save === "saved") router.refresh();
-      else conflict.current = true;
+      if (save === "saved") {
+        railAfterReload.set(pageId, { rail, open: railOpen });
+        router.refresh();
+      } else conflict.current = true;
     };
     window.addEventListener("asr:page-changed", onChanged);
     return () => window.removeEventListener("asr:page-changed", onChanged);
-  }, [pageId, save, router]);
+  }, [pageId, save, router, rail, railOpen]);
 
   const apply = useCallback(
     (next: Tree) => {
@@ -328,11 +335,16 @@ export function PageBuilder({
     },
     [change, select],
   );
-  const addTab = useCallback(
+  /** Adds a tab to Tabs, or an item to an Accordion, at the end, and selects it. */
+  const addPanel = useCallback(
     (groupId: string) => {
-      const n = findNode(latest.current.root, groupId)?.children?.length ?? 0;
-      const tab = createNode({ type: "tab", props: { label: `Tab ${n + 1}`, style: { padding: [20, 0, 0, 0] } }, children: [] });
-      if (change((r) => insertNode(r, { parentId: groupId, node: tab }).root, null, groupId)) select(tab.id);
+      const group = findNode(latest.current.root, groupId);
+      const n = group?.children?.length ?? 0;
+      const panel =
+        group?.type === "accordion"
+          ? createNode({ type: "accordion_item", props: { title: `Item ${n + 1}` }, children: [] })
+          : createNode({ type: "tab", props: { label: `Tab ${n + 1}`, style: { padding: [20, 0, 0, 0] } }, children: [] });
+      if (change((r) => insertNode(r, { parentId: groupId, node: panel }).root, null, groupId)) select(panel.id);
     },
     [change, select],
   );
@@ -941,7 +953,7 @@ export function PageBuilder({
                 onHidden={(d, hidden) => change((r) => setNodeHidden(r, selected.id, d, hidden), null, selected.id)}
                 onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
                 saved={saveFor(selected)}
-                onAddTab={selected.type === "tab_group" ? () => addTab(selected.id) : undefined}
+                onAddPanel={selected.type === "tab_group" || selected.type === "accordion" ? () => addPanel(selected.id) : undefined}
                 blockContent={
                   isBlockType(selected.type) ? (
                     <SectionSettings

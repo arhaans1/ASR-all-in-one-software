@@ -1,5 +1,5 @@
 {
-  "id": "70b9750d-a3f2-4bf5-b07b-9fc0b285488d",
+  "id": "38c2a114-3176-488c-947f-cbf287cd7ede",
   "prevId": "df73851c-4663-4885-bc62-3d03aff8a370",
   "version": "7",
   "dialect": "postgresql",
@@ -8073,127 +8073,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.booking_menus": {
-      "name": "booking_menus",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "calendar_ids": {
-          "name": "calendar_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'active'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "booking_menus_sub_account_idx": {
-          "name": "booking_menus_sub_account_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "booking_menus_sub_account_fk": {
-          "name": "booking_menus_sub_account_fk",
-          "tableFrom": "booking_menus",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "booking_menus_name_check": {
-          "name": "booking_menus_name_check",
-          "value": "char_length(btrim(\"booking_menus\".\"name\")) between 1 and 120"
-        },
-        "booking_menus_description_check": {
-          "name": "booking_menus_description_check",
-          "value": "\"booking_menus\".\"description\" is null or char_length(\"booking_menus\".\"description\") <= 2000"
-        },
-        "booking_menus_calendars_check": {
-          "name": "booking_menus_calendars_check",
-          "value": "cardinality(\"booking_menus\".\"calendar_ids\") <= 20"
-        },
-        "booking_menus_status_check": {
-          "name": "booking_menus_status_check",
-          "value": "\"booking_menus\".\"status\" in ('active', 'inactive')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.calendar_connections": {
       "name": "calendar_connections",
       "schema": "",
@@ -15787,6 +15666,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "files": {
+          "name": "files",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -15932,7 +15818,11 @@
         },
         "assignment_submissions_answer_check": {
           "name": "assignment_submissions_answer_check",
-          "value": "char_length(\"assignment_submissions\".\"answer\") between 1 and 10000"
+          "value": "char_length(\"assignment_submissions\".\"answer\") <= 10000"
+        },
+        "assignment_submissions_files_check": {
+          "name": "assignment_submissions_files_check",
+          "value": "jsonb_typeof(\"assignment_submissions\".\"files\") = 'array' and jsonb_array_length(\"assignment_submissions\".\"files\") <= 3"
         },
         "assignment_submissions_feedback_check": {
           "name": "assignment_submissions_feedback_check",

@@ -22,6 +22,7 @@ import {
 import { cleanRichText } from "../src/page-tree/rich-text";
 import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
 import { treeCss } from "../src/page-tree/style";
+import { ANIMATION_SCRIPT, treeHasAnimation } from "../src/page-tree/animation";
 import type { PageNode } from "../src/page-tree/types";
 
 /** docs/FUNNELS.md "Page builder" (content v2). */
@@ -251,6 +252,74 @@ describe("Tabs (tab_group > tab)", () => {
     expect(css).toContain(".asr-tabs>.asr-tab-r:nth-of-type(2):checked~.asr-tab:nth-of-type(3){display:flex}");
     expect(css).toContain(".asr-tabs>.asr-tab-r:nth-of-type(8):checked~.asr-tabs-bar>.asr-tab-l:nth-of-type(8)");
     expect(css).toContain(".n-tg>.asr-tabs-bar{justify-content:center}");
+  });
+});
+
+describe("Accordion (accordion > accordion_item)", () => {
+  const base = { ...emptyPage(), sections: undefined };
+  const item = (id: string, children: PageNode[] = [], props: Record<string, unknown> = {}): PageNode => ({ id, type: "accordion_item", props: { title: id, ...props }, children });
+  const acc = (items: PageNode[]): PageNode[] => [{ id: "sec", type: "section", props: {}, children: [{ id: "ac", type: "accordion", props: { variant: "lines", exclusive: true }, children: items }] }];
+
+  it("holds items only, which hold rows, elements and blocks but no group", () => {
+    const parsed = parsePageContent({ ...base, version: 2, root: acc([item("i1", [{ id: "h", type: "heading", props: { text: "Hi" } }], { open: true }), item("i2")]) });
+    expect(findNode(parsed.root!, "i1")!.props).toEqual({ title: "i1", open: true });
+    expect(() => parsePageContent({ ...base, version: 2, root: acc([{ id: "h", type: "heading", props: {} } as PageNode]) })).toThrow(/can't go in a accordion/);
+    expect(() => parsePageContent({ ...base, version: 2, root: [{ id: "s", type: "section", props: {}, children: [item("i1")] }] })).toThrow(/can't go in a section/);
+    expect(() => parsePageContent({ ...base, version: 2, root: acc([item("i1", [{ id: "tg", type: "tab_group", props: {}, children: [] }])]) })).toThrow(/can't go in a accordion_item/);
+    expect(() => parsePageContent({ ...base, version: 2, root: acc([item("i1", [{ id: "a2", type: "accordion", props: {}, children: [] }])]) })).toThrow(/can't go in a accordion_item/);
+    expect(() => parsePageContent({ ...base, version: 2, root: acc([item("i1", [], { title: "x".repeat(161) })]) })).toThrow();
+  });
+
+  it("keeps at most 20 items, and wraps an element put straight in it in a new item", () => {
+    const many = acc(Array.from({ length: 21 }, (_, i) => item(`i${i}`)));
+    expect(() => parsePageContent({ ...base, version: 2, root: many })).toThrow(/at most 20 items/);
+    expect(readPageContent({ ...base, version: 2, root: many }).content.root![0]!.children![0]!.children).toHaveLength(20);
+    const full = acc(Array.from({ length: 20 }, (_, i) => item(`i${i}`)));
+    expect(() => insertNode(full, { parentId: "ac", node: createNode({ type: "accordion_item" }) })).toThrow(/at most 20 items/);
+    const { root } = insertNode(acc([item("i1")]), { parentId: "ac", node: createNode({ id: "b", type: "button", props: { label: "Go" } }) });
+    expect(findNode(root, "ac")!.children![1]).toMatchObject({ type: "accordion_item", props: { title: "New item" }, children: [{ id: "b" }] });
+    const top = insertNode([], { parentId: null, node: item("lone") }).root;
+    expect(findNode(top, "lone")).toBeTruthy();
+    expect(() => withTree(emptyPage(), top)).not.toThrow();
+  });
+
+  it("styles items without script", () => {
+    const css = treeCss(acc([item("i1")]));
+    expect(css).toContain("div.asr-acc-i:not([data-open])>.asr-acc-b{display:none}");
+    expect(css).toContain(".asr-acc-s::-webkit-details-marker{display:none}");
+  });
+});
+
+describe("Animations", () => {
+  const base = { ...emptyPage(), sections: undefined };
+  it("keeps a valid entrance and loop, and refuses unknown ones", () => {
+    const root = updateNodeProps(layout(), "h", { animation: { entrance: "fade-up", duration: 1.2, delay: 0.3, easing: "ease-in", loop: "pulse" } });
+    expect(findNode(parsePageContent({ ...base, version: 2, root }).root!, "h")!.props.animation).toEqual({ entrance: "fade-up", duration: 1.2, delay: 0.3, easing: "ease-in", loop: "pulse" });
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "h", { animation: { entrance: "explode" } }) })).toThrow();
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "h", { animation: { entrance: "fade-in", duration: 9 } }) })).toThrow();
+    expect(treeHasAnimation(root)).toBe(true);
+    expect(treeHasAnimation(layout())).toBe(false);
+  });
+
+  it("writes the animation, only the keyframes the page uses, and a loop that starts after the entrance", () => {
+    let root = updateNodeProps(layout(), "h", { animation: { entrance: "fade-up", delay: 0.2, loop: "glow" } });
+    root = updateNodeProps(root, "sec", { animation: { entrance: "zoom-in", scale: 0.8, duration: 0.5 } });
+    const css = treeCss(root);
+    expect(css).toContain(".n-h{animation:asr-in-fade-up 0.8s ease-out 0.2s backwards,asr-loop-glow 2s ease-in-out 1s infinite}");
+    expect(css).toContain(".n-sec{animation:asr-in-zoom-in 0.5s ease-out 0s backwards;--asr-zoom:0.8}");
+    expect(css).toContain("@keyframes asr-in-fade-up{");
+    expect(css).toContain("@keyframes asr-loop-glow{");
+    expect(css).not.toContain("asr-in-fade-in");
+    expect(css).toContain("@media (prefers-reduced-motion:reduce){.asr-anim{animation:none!important}}");
+    expect(css).not.toContain("overflow-x:clip");
+    expect(treeCss(updateNodeProps(layout(), "b", { animation: { entrance: "slide-left" } }))).toContain("body{overflow-x:clip}");
+    expect(treeCss(layout())).not.toContain("@keyframes");
+  });
+
+  it("holds animated parts until they're on screen, and never hides them without the script", () => {
+    expect(ANIMATION_SCRIPT).toContain("IntersectionObserver");
+    expect(ANIMATION_SCRIPT).toContain(".asr-anim:not(.asr-on){animation-play-state:paused!important}");
+    expect(treeCss(updateNodeProps(layout(), "h", { animation: { entrance: "fade-in" } }))).not.toContain("paused");
   });
 });
 

@@ -2,6 +2,7 @@
 
 import { mapLinks, safeHref, safeImageUrl, type ButtonEvents } from "@asr/core/page-links";
 import { trackClick } from "./track-click";
+import { ANIMATION_SCRIPT, treeHasAnimation } from "@asr/core/page-tree/animation";
 import type { PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, nodeClass, sectionFromNode } from "@asr/core/page-tree/walk";
 import { TreeRenderContext, type TreeRender } from "./tree-context";
@@ -1215,6 +1216,8 @@ export function PageRenderer({
     >
       {fontLinks ? <PageFontLinks hrefs={fonts.hrefs} /> : null}
       {css ? <style dangerouslySetInnerHTML={{ __html: css }} /> : null}
+      {/* Animated parts wait until they're on screen (docs/FUNNELS.md "Animations"); before the parts, so none flashes. */}
+      {frame === undefined && !editorTree && root && treeHasAnimation(root) ? <script dangerouslySetInnerHTML={{ __html: ANIMATION_SCRIPT }} /> : null}
       {items.map((item, i) => {
         const s = item.section;
         const editing = frame !== undefined || editorTree !== undefined;

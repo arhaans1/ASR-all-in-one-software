@@ -123,6 +123,33 @@ describe("MCP page tree tools", () => {
     await expect(call("insert_node", { page_id: pageId, parent_id: first, element: "tabs" })).rejects.toThrow(/can't go in a tab/);
   });
 
+  it("adds an Accordion whose items hold any element", async () => {
+    const call = setup(owner);
+    const section = await call("insert_node", { page_id: pageId, element: "section" });
+    const column = (section.inside as { id: string; type: string }[]).find((x) => x.type === "column")!.id;
+    const acc = await call("insert_node", { page_id: pageId, parent_id: column, element: "accordion" });
+    const items = (acc.inside as { id: string; type: string }[]).filter((x) => x.type === "accordion_item");
+    expect(items).toHaveLength(3);
+    await call("update_node", { page_id: pageId, node_id: items[1]!.id, props: { title: "How do I book?", open: true } });
+    await call("insert_node", { page_id: pageId, parent_id: items[1]!.id, element: "button", props: { label: "Book" } });
+    const tree = (await call("get_page_tree", { page_id: pageId, node_id: acc.nodeId as string })).root as unknown as { props: { exclusive?: boolean }; children: { props: { title?: string; open?: boolean }; children: { type: string }[] }[] }[];
+    expect(tree[0]!.props.exclusive).toBe(true);
+    expect(tree[0]!.children[1]!.props).toMatchObject({ title: "How do I book?", open: true });
+    expect(tree[0]!.children[1]!.children.map((c) => c.type)).toEqual(["paragraph", "button"]);
+  });
+
+  it("animates a part: an entrance and a loop, changed key by key and removed", async () => {
+    const call = setup(owner);
+    const added = await call("insert_node", { page_id: pageId, element: "headline", props: { animation: { entrance: "fade-up", delay: 0.5 } } });
+    const id = added.nodeId as string;
+    await call("update_node", { page_id: pageId, node_id: id, props: { animation: { loop: "glow", delay: null } } });
+    const read = async () => ((await call("get_page_tree", { page_id: pageId, node_id: id })).root as unknown as { props: { animation?: unknown } }[])[0]!.props.animation;
+    expect(await read()).toEqual({ entrance: "fade-up", loop: "glow" });
+    await expect(call("update_node", { page_id: pageId, node_id: id, props: { animation: { entrance: "explode" } } })).rejects.toThrow(/can't be saved/);
+    await call("update_node", { page_id: pageId, node_id: id, props: { animation: null } });
+    expect(await read()).toBeUndefined();
+  });
+
   it("saves a part as a template and inserts copies of it", async () => {
     const call = setup(owner);
     const section = await call("insert_node", { page_id: pageId, element: "section" });

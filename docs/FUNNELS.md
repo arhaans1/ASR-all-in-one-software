@@ -1222,12 +1222,15 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
 - **Content v2** = `{ version: 2, theme, seo, root: Node[], popup?, popups?, headCode?, bodyCode?, sections }`.
   `Node = { id, type, props, children?, responsive?: { tablet?, mobile? }, hidden?: { desktop?, tablet?, mobile? }, globalId?, name? }`.
   Hierarchy: the root holds sections and blocks; a section holds rows, tab groups, elements and blocks; a row holds
-  columns; a column holds elements, blocks, tab groups and rows (one level of inner rows); a tab group holds tabs; a tab
-  holds rows, elements and blocks (no tab group inside a tab). At most 1,500 nodes, 8 deep, 200 blocks, 8 tabs a group.
+  columns; a column holds elements, blocks, tab groups, accordions and rows (one level of inner rows); a tab group holds
+  tabs and an accordion its items; a tab or item holds rows, elements and blocks (no tab group or accordion straight inside
+  one). At most 1,500 nodes, 8 deep, 200 blocks, 8 tabs a group, 20 items an accordion.
 - **Node types:** layout `section` (boxed or full width, content width, background preset `tone`, sticky), `row`
   (columns stack on phones by default, or on tablets too, or never; reversed when stacked), `column` (`width` in % of
   the row; unset ones share what's left), `tab_group` (the **Tabs** element, library key `tabs`: `variant` `underline` or
-  `pills`, `align` of the tab names `left`, `center`, `right` or `stretch`) and `tab` (one panel, named by `label`); native
+  `pills`, `align` of the tab names `left`, `center`, `right` or `stretch`) and `tab` (one panel, named by `label`),
+  `accordion` (library key `accordion`: `variant` `boxed` or `lines`, `exclusive` keeps one item open at a time) and
+  `accordion_item` (`title`, `open` when the page loads); native
   elements `heading` (h1–h6, plain text, optional link), `paragraph`
   (rich text: an allowlist of tags, cleaned when saved and again when drawn), `button` (link, `#popup`,
   `#popup:<form id>`, variants, sizes, an icon, a second line, a Meta event on click), `picture`, `video_embed`,
@@ -1235,8 +1238,8 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   `checkout`…) with exactly its v1 props (plus `tone` and `events`).
 - **Style and per-device props:** every native node has `style` (colours incl. `"brand"`, background image, gradient
   and overlay, font, size, weight, line height, spacing, alignment, padding and margin `[t, r, b, l]`, border, radius,
-  shadow, width, max width, min height, gap, opacity) and the Advanced props `anchor`, `className` and `attrs` (data-*
-  and aria-* only). `responsive.tablet` / `responsive.mobile` hold only what differs on that device (tablet applies to
+  shadow, width, max width, min height, gap, opacity), the Advanced props `anchor`, `className` and `attrs` (data-*
+  and aria-* only), and `animation` (below). `responsive.tablet` / `responsive.mobile` hold only what differs on that device (tablet applies to
   phones too); objects such as `style` merge key by key. Breakpoints: tablet ≤ 1023 px, phone ≤ 767 px.
 - **Upgrade:** a v1 page opens as a tree of its sections, one block each (`readContentV2`), and looks exactly as before
   (top-level blocks draw through the same code as v1 sections). It's stored as v2 on its next save from the builder.
@@ -1262,6 +1265,21 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   in place and selects that tab; selecting anything in a panel (on the canvas or in Layers) opens its tab; the Tabs'
   Content tab sets the look and **Add tab**. Dropping an element on the tab bar puts it before or after the Tabs; MCP
   `insert_node` with an element straight into a `tab_group` gives it a new tab.
+- **Accordions need no script either:** on live pages each item is a `<details>` with its title as the `<summary>`, so
+  the browser opens and closes it (an `exclusive` accordion gives its items one `name`, so opening one closes the
+  others). The editor draws them as divs with the title edited in place; selecting an item, or anything in it, opens it.
+  The Accordion's Content tab sets the look, "Opening one item closes the others" and **Add item**; an item's sets its
+  title and "Open when the page loads". Older pages' FAQ block (text answers) is unchanged.
+- **Animations:** every native part (sections, rows and columns too) can have `animation`: an `entrance` (fade in, up,
+  down, from the left or right; slide; bounce in, up, down, from the left or right; flip, flip in X or Y; rotate in; zoom
+  in, with the size it starts at as `scale`; light speed from the left or right) with `duration` (0.1–3 s, default 0.8),
+  `delay` (0–5 s) and `easing`, and a `loop` (pulse, glow, rocking, bounce, float) that starts once the entrance has
+  played. They're CSS keyframes in the tree's style sheet (only the ones the page uses). On a page with animations a
+  tiny inline script (`ANIMATION_SCRIPT`, before the parts) holds each animated part at its first frame until a little
+  of it is on screen, then lets it play once; without script, or for visitors whose device asks for less motion, nothing
+  waits (and with reduced motion nothing moves). Parts coming in from the side don't widen the page. In the builder
+  they're under Advanced → Animation and play on the canvas. See docs/BUILDER-GHL-PARITY.md for what's left to match
+  GoHighLevel's builder.
 
 ### The builder (editor)
 
@@ -1284,7 +1302,7 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   cards and boxes, text, headings, secondary text, lines, button gradient and button text, card and button corners), each
   "Default" until set and cleared again with Clear) and AI (rewrite a ready-made section, write a new one, with the
   account's AI connection; the canvas's "Ask AI" also fires a `asr:page-ai` window event with the page and node ids for
-  the AI chat).
+  the AI chat, which changes the page through Build with AI; docs/AI-BUILDER.md "In the page editor").
 - **Canvas:** the page drawn by `PageRenderer` inside an iframe (the app's styles mirrored into it), with node ids on
   every part. Hover outlines and tags (sections green, rows and columns blue, elements purple), and on the selected part
   a toolbar above it: drag to move, select the part around it, duplicate, ask AI, delete (a grey strip above the page,

@@ -110,7 +110,7 @@ gets its own discussion group; its students join it), and `modules`:
   { "title": "Start here", "lessons": [{ "title": "Welcome", "video_url": "https://youtu.be/…", "thumbnail_url": "https://…/welcome.png", "body": "…", "images": ["https://…/roadmap.png"] }] },
   { "title": "The method", "drip_days": 7, "lessons": [{ "title": "Step 1", "attachments": [{ "name": "Workbook", "url": "https://…/workbook.pdf" }],
     "quiz": { "questions": [{ "prompt": "…", "options": ["A", "B"], "correct": [1] }], "pass_percent": 70, "required": true },
-    "assignment": { "prompt": "Write your plan for week 1", "required": false } }] }
+    "assignment": { "prompt": "Write your plan for week 1", "required": false, "files": true } }] }
 ] }
 ```
 
@@ -119,7 +119,7 @@ and nothing is deleted, so the same build can run again. A new course's empty "M
 module. `drip_days` opens a module that many days after enrolling; `drip_on: "YYYY-MM-DD"` opens it on a date
 instead. `lessons_in_order: true` opens each lesson once the ones before it are complete. `unlock_emails: false` stops the "A new module is open" emails to members when a module opens by drip (on by default; docs/COURSES.md "When a module opens"). `video_completion` (`manual`, `auto`, `required`) sets how lessons with a video are completed (docs/COURSES.md "Completing with the video"). `unlock_level: 2`–`9` lets members open the course themselves, free, at that community level (null turns it off). `complete_at_percent: 50`–`100` completes a video lesson once members have watched that share of it, skipped parts not counted (null turns it off; docs/COURSES.md "Watch time"). Lesson text is plain text (line breaks kept);
 `images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
-adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it. `free_preview: true` lets
+adds a task the team reviews (docs/COURSES.md "Assignments"; `files: true` lets students attach up to 3 files); null removes it. `free_preview: true` lets
 signed-in contacts without the course watch that lesson (docs/COURSES.md "Free preview"). `thumbnail_url` is the lesson's optional
 thumbnail in the portal's lesson list (docs/COURSES.md "Lesson thumbnails"; for a YouTube video,
 `https://img.youtube.com/vi/<id>/hqdefault.jpg` is the video's own image); `""` removes it. A module's `thumbnail_url` is
@@ -135,7 +135,7 @@ the module and lesson ids.
 
 | Tool | What it does |
 |---|---|
-| `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
+| `list_assignment_submissions` | `course_id` (optionally `status`: submitted, approved, changes): answers with the lesson, student, answer, attached files (name, size, type; downloaded in the app) and feedback, waiting ones first, and the Assignments tab link. Needs Courses. |
 | `review_assignment` | `submission_id`, `decision` (`approved` completes the lesson; `changes` needs `feedback`, which the student sees). Needs "Edit courses". |
 
 ### Progress and quiz results
@@ -1240,8 +1240,8 @@ block).
 | `list_element_types` | The element library (`key`, name, category), every node type's props as JSON schema, the shared `style` and `advanced` props, which node goes inside which, and the devices. With `type`, just that element or node type (a section type gives its block props). Read-only. |
 | `get_page_tree` | The page's tree (`root`), or one node with `node_id`, or a short `outline` (id, type, label, depth, hidden devices). Says whether the page was upgraded from sections, and where it lives (`place`: its funnel, with the step showing it and the funnel's pages in step order, or its website with its pages; null for neither). Read-only. |
 | `set_page_look` | One section page's look, like the builder's Theme panel: `primary_color`, `style`, `font`, `heading_font`, `body_font` and the theme tokens of `set_funnel_look` (`background`, `surface`, `text_color`, `heading_color`, `muted_color`, `border_color`, `accent_2`, `button_text`, `radius`, `button_radius`; null clears one, `clear_tokens` all). Omitted fields are kept; changes the draft. With only `page_id` it reads the look. |
-| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), or a global section made from the builder's own parts (`global_id`, a linked copy), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column; one straight in a `tab_group` (the Tabs element, `element: "tabs"`) gets a new tab (at most 8). Returns `nodeId`, the new ids `inside` it and the outline. |
-| `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). `detach: true` makes a copy of a global section (a node with a `globalId`, shown in `get_page_tree`'s outline) the page's own, like Detach in the builder. |
+| `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), or a global section made from the builder's own parts (`global_id`, a linked copy), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column; one straight in a `tab_group` (the Tabs element, `element: "tabs"`) or an `accordion` (`element: "accordion"`; items have `title` and `open`) gets a new tab or item (at most 8 tabs, 20 items). Returns `nodeId`, the new ids `inside` it and the outline. |
+| `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. An `animation` prop (`entrance`, `duration`, `delay`, `easing`, `scale`, `loop`; docs/FUNNELS.md "Animations") animates any native part. Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). `detach: true` makes a copy of a global section (a node with a `globalId`, shown in `get_page_tree`'s outline) the page's own, like Detach in the builder. |
 | `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
 | `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. |
 | `remove_node` | Removes a node and everything inside it. |

@@ -1,6 +1,16 @@
 "use server";
 
 import {
+  ASSIGNMENT_FILE_MAX_BYTES,
+  ASSIGNMENT_MAX_FILES,
+  assignmentFilePath,
+  assignmentFileStore,
+  assignmentUploadKind,
+  findAssignmentFile,
+  finishAssignmentUpload,
+  ownAssignmentPath,
+  removeAssignmentFiles,
+  studentLesson,
   addMemberComment,
   addStudentLessonComment,
   blockMember,
@@ -44,7 +54,7 @@ import {
   toggleLike,
   votePoll,
   UserFacingError, studentSaveNotifyUnlocks } from "@asr/core";
-import type { QuizResult } from "@asr/core";
+import type { AssignmentFile, QuizResult } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -209,16 +219,90 @@ export async function submitQuizAction(
   }
 }
 
-/** Hands in the signed-in student's answer to the lesson's assignment (again only after the team asked for changes). */
-export async function submitAssignmentAction(subAccountId: string, courseId: string, lessonId: string, answer: string): Promise<{ ok: true } | { error: string }> {
+/** The student's own read of the lesson's assignment, when it takes files (signed session). */
+async function assignmentWithFiles(subAccountId: string, contactId: string, lessonId: string) {
+  const lesson = await withService(getDatabase(), (tx) => studentLesson(tx, subAccountId, contactId, lessonId));
+  const assignment = lesson?.assignment;
+  if (!assignment) throw new UserFacingError("This assignment isn't available.");
+  if (!assignment.files) throw new UserFacingError("This assignment takes a written answer only.");
+  if (assignment.submission && assignment.submission.status !== "changes") throw new UserFacingError("Your answer can be changed once the team asks for changes.");
+  return assignment;
+}
+
+/**
+ * One-time upload addresses for files the student attaches to an assignment answer (portal students have no Supabase
+ * session, and requests on Vercel stop at 4.5 MB): only for the signed-in student, when the lesson takes files, up to
+ * 3 files of up to 10 MB, in their own folder. The files are checked when the answer is handed in.
+ */
+export async function startAssignmentUploadAction(
+  subAccountId: string,
+  lessonId: string,
+  chosen: { name: string; size: number }[],
+): Promise<{ uploads: { path: string; url: string; contentType: string }[] } | { error: string }> {
   const contactId = await currentStudent(subAccountId);
   if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   try {
-    const status = await withService(getDatabase(), (tx) => submitAssignment(tx, subAccountId, contactId, lessonId, answer));
-    if (!status) return { error: "This assignment isn't available." };
+    if (!Array.isArray(chosen) || chosen.length === 0) return { uploads: [] };
+    if (chosen.length > ASSIGNMENT_MAX_FILES) return { error: "Attach up to 3 files." };
+    await assignmentWithFiles(subAccountId, contactId, lessonId);
+    const store = assignmentFileStore();
+    const uploads = [];
+    for (const file of chosen) {
+      const name = String(file?.name ?? "");
+      const kind = assignmentUploadKind(name);
+      if (!kind) return { error: `"${name}" can't be attached. Attach a PDF, Word, Excel or PowerPoint file, or a photo.` };
+      if (!(Number(file.size) > 0)) return { error: `"${name}" is empty.` };
+      if (Number(file.size) > ASSIGNMENT_FILE_MAX_BYTES) return { error: `"${name}" is over 10 MB. Files can be up to 10 MB each.` };
+      const path = assignmentFilePath(subAccountId, contactId, kind.ext);
+      uploads.push({ path, url: await store.uploadUrl(path), contentType: kind.contentType });
+    }
+    return { uploads };
+  } catch (error) {
+    if (error instanceof UserFacingError) return { error: error.message };
+    console.error("assignment upload start failed", error);
+    return { error: "Couldn't start the upload. Please try again." };
+  }
+}
+
+/**
+ * Hands in the signed-in student's answer to the lesson's assignment (again only after the team asked for changes),
+ * with files when the lesson takes them: earlier files they kept (`keep`, paths of their current answer) and files
+ * they just uploaded (`uploaded`, from startAssignmentUploadAction), each read back and checked by its bytes. New
+ * files are removed again if the hand-in is refused, and files the answer dropped once it's saved.
+ */
+export async function submitAssignmentAction(
+  subAccountId: string,
+  courseId: string,
+  lessonId: string,
+  input: { answer: string; keep?: string[]; uploaded?: { path: string; name: string }[] },
+): Promise<{ ok: true } | { error: string }> {
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
+  const keep = Array.isArray(input?.keep) ? input.keep.map(String) : [];
+  const uploaded = (Array.isArray(input?.uploaded) ? input.uploaded : []).map((u) => ({ path: String(u?.path ?? ""), name: String(u?.name ?? "") }));
+  const store = assignmentFileStore();
+  const fresh = uploaded.map((u) => u.path).filter((path) => ownAssignmentPath(path, subAccountId, contactId));
+  const stored: string[] = [];
+  try {
+    let files: AssignmentFile[] = [];
+    if (keep.length || uploaded.length) {
+      const assignment = await assignmentWithFiles(subAccountId, contactId, lessonId);
+      const kept = keep.map((path) => findAssignmentFile(assignment.submission?.files, path)).filter((f): f is AssignmentFile => !!f);
+      if (kept.length + uploaded.length > ASSIGNMENT_MAX_FILES) throw new UserFacingError("Attach up to 3 files.");
+      files = kept;
+      for (const u of uploaded) {
+        const file = await finishAssignmentUpload(store, subAccountId, contactId, u.path, u.name);
+        stored.push(file.path);
+        files.push(file);
+      }
+    }
+    const result = await withService(getDatabase(), (tx) => submitAssignment(tx, subAccountId, contactId, lessonId, String(input?.answer ?? ""), files));
+    if (!result) throw new UserFacingError("This assignment isn't available.");
+    await removeAssignmentFiles(result.removed, store);
     revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
     return { ok: true };
   } catch (error) {
+    await removeAssignmentFiles([...new Set([...fresh, ...stored])], store);
     if (error instanceof UserFacingError) return { error: error.message };
     const issue = (error as { issues?: { message: string }[] }).issues?.[0];
     if (issue) return { error: issue.message };

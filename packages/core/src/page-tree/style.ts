@@ -3,6 +3,7 @@
 // addressed by a class, `n-<id>`, so published HTML carries no editor attributes. Values come from the schema's strict
 // patterns (colours, numbers, https links), and are checked again here, so nothing else can reach the CSS. No zod.
 
+import { animationKeyframes, animationRule, nodeAnimation, type Entrance, type Loop } from "./animation";
 import { DEVICES, MAX_TABS, MOBILE_MAX, TABLET_MAX, type Device, type NodeStyle, type PageNode } from "./types";
 import { isBlockType, nodeClass, resolveProps } from "./walk";
 
@@ -202,6 +203,23 @@ const TABS_CSS = (() => {
   return out;
 })();
 
+/**
+ * Accordions: live pages use <details> (the browser opens and closes them; items of one group share a `name` when only
+ * one may be open). The editor draws divs and marks the open ones with data-open.
+ */
+const ACCORDION_CSS =
+  ".asr-acc{display:flex;flex-direction:column;min-width:0}" +
+  ".asr-acc-s{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;cursor:pointer;font-weight:600;list-style:none}" +
+  ".asr-acc-s::-webkit-details-marker{display:none}" +
+  ".asr-acc-s::after{content:\"\";flex:none;width:8px;height:8px;margin:0 4px 4px 0;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .15s;opacity:.6}" +
+  "details.asr-acc-i[open]>.asr-acc-s::after,div.asr-acc-i[data-open]>.asr-acc-s::after{transform:rotate(-135deg);margin:4px 4px 0 0}" +
+  ".asr-acc-b{display:flex;flex-direction:column;gap:16px;padding-bottom:16px;min-width:0}" +
+  "div.asr-acc-i:not([data-open])>.asr-acc-b{display:none}" +
+  ".asr-acc-lines>.asr-acc-i{border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}" +
+  ".asr-acc-lines>.asr-acc-i:first-child{border-top:1px solid color-mix(in srgb,currentColor 15%,transparent)}" +
+  ".asr-acc-boxed{gap:12px}" +
+  ".asr-acc-boxed>.asr-acc-i{padding:0 20px;border:1px solid color-mix(in srgb,currentColor 12%,transparent);border-radius:var(--card-r,14px);background-color:color-mix(in srgb,currentColor 3%,transparent)}";
+
 const css = (sel: string, decls: Decls) => `${sel}{${Object.entries(decls).map(([k, v]) => `${k}:${v}`).join(";")}}`;
 
 export { nodeClass };
@@ -232,8 +250,9 @@ export const TREE_BASE_CSS =
   ".asr-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}.asr-list li{display:flex;gap:10px;align-items:flex-start}.asr-mk{flex:none;margin-top:.2em;color:var(--p-text)}" +
   ".asr-ico{display:inline-flex;color:var(--p-text)}" +
   ".asr-pic{margin:0}.asr-pic img{display:block;max-width:100%;height:auto}.asr-pic figcaption{margin-top:8px;font-size:14px;opacity:.7}" +
-  ".asr-col>.asr-blk>section,.asr-sec-in>.asr-blk>section,.asr-tab>.asr-blk>section{padding-top:0;padding-bottom:0}.asr-col>.asr-blk .max-w-6xl,.asr-tab>.asr-blk .max-w-6xl{max-width:none;padding-inline:0}" +
+  ".asr-col>.asr-blk>section,.asr-sec-in>.asr-blk>section,.asr-tab>.asr-blk>section,.asr-acc-b>.asr-blk>section{padding-top:0;padding-bottom:0}.asr-col>.asr-blk .max-w-6xl,.asr-tab>.asr-blk .max-w-6xl,.asr-acc-b>.asr-blk .max-w-6xl{max-width:none;padding-inline:0}" +
   TABS_CSS +
+  ACCORDION_CSS +
   "}";
 
 /**
@@ -242,6 +261,8 @@ export const TREE_BASE_CSS =
 export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean } = {}): string {
   const out: Record<Device, string[]> = { desktop: [], tablet: [], mobile: [] };
   const hide: Record<Device, string[]> = { desktop: [], tablet: [], mobile: [] };
+  const anim: string[] = [];
+  const used = { entrances: new Set<Entrance>(), loops: new Set<Loop>() };
   const visit = (nodes: readonly PageNode[], parent: PageNode | null) => {
     for (const node of nodes) {
       const cls = `.${nodeClass(node.id)}`;
@@ -263,6 +284,12 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
         prev = rules;
         if (node.hidden?.[device]) hide[device].push(cls);
       }
+      const a = isBlockType(node.type) ? null : nodeAnimation(node);
+      if (a) {
+        anim.push(animationRule(cls, a));
+        if (a.entrance) used.entrances.add(a.entrance);
+        if (a.loop) used.loops.add(a.loop);
+      }
       if (node.children?.length) visit(node.children, node);
     }
   };
@@ -271,6 +298,12 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
   for (const device of DEVICES) {
     const body = out[device].join("");
     if (body) sheet += MEDIA[device] ? `${MEDIA[device]}{${body}}` : body;
+  }
+  // Animations (docs/FUNNELS.md "Animations"), the same on every device. Parts that come in from the side mustn't
+  // widen the page while they do.
+  if (anim.length) {
+    sheet += anim.join("") + animationKeyframes(used);
+    if ([...used.entrances].some((e) => /left|right/.test(e))) sheet += "body{overflow-x:clip}";
   }
   for (const device of DEVICES) {
     if (!hide[device].length) continue;

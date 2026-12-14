@@ -1,8 +1,9 @@
 "use client";
 
 import { ICONS } from "@asr/core/page-schema";
+import { EASINGS, ENTRANCE_LABELS, ENTRANCES, LOOP_LABELS, LOOPS, type Entrance, type Loop } from "@asr/core/page-tree/animation";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
-import { DEVICES, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
+import { DEVICES, MAX_ACCORDION_ITEMS, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, resolveProps } from "@asr/core/page-tree/walk";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, EyeOff } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -36,7 +37,7 @@ export function Inspector({
   onRename,
   saved,
   blockContent,
-  onAddTab,
+  onAddPanel,
 }: {
   node: PageNode;
   path: PageNode[];
@@ -54,8 +55,8 @@ export function Inspector({
   saved: SaveFor;
   /** A block's (ready-made section's) settings: the section settings form. */
   blockContent: ReactNode;
-  /** Tabs: adds a tab at the end (and selects it). */
-  onAddTab?: () => void;
+  /** Tabs and Accordion: adds a tab or item at the end (and selects it). */
+  onAddPanel?: () => void;
 }) {
   const block = isBlockType(node.type);
   return (
@@ -82,7 +83,7 @@ export function Inspector({
           block ? (
             <div className="p-3">{blockContent}</div>
           ) : (
-            <ContentFields node={node} onProps={onProps} onAddTab={onAddTab} />
+            <ContentFields node={node} onProps={onProps} onAddPanel={onAddPanel} />
           )
         ) : tab === "style" ? (
           <StyleFields node={node} device={device} swatches={swatches} onProps={onProps} onClearOverride={onClearOverride} />
@@ -94,7 +95,7 @@ export function Inspector({
   );
 }
 
-function ContentFields({ node, onProps, onAddTab }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onAddTab?: () => void }) {
+function ContentFields({ node, onProps, onAddPanel }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onAddPanel?: () => void }) {
   const p = node.props;
   const set = (k: string) => (v: unknown) => onProps({ [k]: v === "" ? null : v }, { key: k });
   const id = (k: string) => `f-${node.id}-${k}`;
@@ -154,8 +155,8 @@ function ContentFields({ node, onProps, onAddTab }: { node: PageNode; onProps: (
           <p className="text-xs text-muted">
             {node.children?.length ?? 0} of {MAX_TABS} tabs. Click a tab&apos;s name on the page to open it and edit the name; drop any element into its panel.
           </p>
-          {onAddTab && (node.children?.length ?? 0) < MAX_TABS ? (
-            <button type="button" onClick={onAddTab} className="w-full rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
+          {onAddPanel && (node.children?.length ?? 0) < MAX_TABS ? (
+            <button type="button" onClick={onAddPanel} className="w-full rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
               Add tab
             </button>
           ) : null}
@@ -167,6 +168,32 @@ function ContentFields({ node, onProps, onAddTab }: { node: PageNode; onProps: (
           <Field label="Name" htmlFor={id("label")}>
             <TextInput id={id("label")} value={str(p.label)} onChange={set("label")} placeholder="Tab" />
           </Field>
+        </Group>
+      );
+    case "accordion":
+      return (
+        <Group title="Accordion">
+          <Field label="Look" htmlFor={id("variant")}>
+            <SelectInput id={id("variant")} value={p.variant as "boxed" | undefined} onChange={set("variant")} options={[["boxed", "Each item in a box"], ["lines", "Lines between items"]]} empty="Each item in a box (default)" />
+          </Field>
+          <Toggle id={id("excl")} label="Opening one item closes the others" checked={p.exclusive === true} onChange={(v) => set("exclusive")(v || null)} />
+          <p className="text-xs text-muted">
+            {node.children?.length ?? 0} of {MAX_ACCORDION_ITEMS} items. Click an item on the page to open it and edit its title; drop any element into it.
+          </p>
+          {onAddPanel && (node.children?.length ?? 0) < MAX_ACCORDION_ITEMS ? (
+            <button type="button" onClick={onAddPanel} className="w-full rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
+              Add item
+            </button>
+          ) : null}
+        </Group>
+      );
+    case "accordion_item":
+      return (
+        <Group title="Item">
+          <Field label="Title" htmlFor={id("title")}>
+            <TextInput id={id("title")} value={str(p.title)} onChange={set("title")} placeholder="Title" />
+          </Field>
+          <Toggle id={id("open")} label="Open when the page loads" checked={p.open === true} onChange={(v) => set("open")(v || null)} />
         </Group>
       );
     case "heading":
@@ -300,6 +327,8 @@ const STYLE_FOR: Record<string, { text: boolean; box: boolean; layout: boolean }
   column: { text: true, box: true, layout: true },
   tab_group: { text: true, box: true, layout: false },
   tab: { text: true, box: true, layout: true },
+  accordion: { text: true, box: true, layout: false },
+  accordion_item: { text: true, box: true, layout: false },
   heading: { text: true, box: true, layout: false },
   paragraph: { text: true, box: true, layout: false },
   button: { text: true, box: true, layout: false },
@@ -493,6 +522,7 @@ function AdvancedFields({ node, onProps, onHidden, onRename, saved }: { node: Pa
           })}
         </div>
       </Group>
+      {block ? null : <AnimationFields node={node} onProps={onProps} />}
       <Group title="Name in Layers">
         <TextInput value={node.name ?? ""} onChange={onRename} placeholder={nodeLabel({ type: node.type })} />
       </Group>
@@ -525,5 +555,49 @@ function AdvancedFields({ node, onProps, onHidden, onRename, saved }: { node: Pa
       )}
       <SaveForLater node={node} saved={saved} />
     </div>
+  );
+}
+
+const EASING_LABELS: Record<(typeof EASINGS)[number], string> = { linear: "Linear", "ease-in": "Ease in", "ease-out": "Ease out", "ease-in-out": "Ease in and out" };
+
+/** Entrance and loop animations (docs/FUNNELS.md "Animations"). */
+function AnimationFields({ node, onProps }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void }) {
+  const a = (node.props.animation && typeof node.props.animation === "object" ? node.props.animation : {}) as Record<string, unknown>;
+  // Props merge key by key (null removes one); with neither an entrance nor a loop left the animation goes.
+  const set = (key: string) => (v: unknown) => {
+    const next = { ...a, [key]: v ?? undefined };
+    onProps({ animation: next.entrance || next.loop ? { [key]: v ?? null } : null }, { key: "animation" });
+  };
+  const id = (k: string) => `an-${node.id}-${k}`;
+  const entrance = typeof a.entrance === "string" ? (a.entrance as Entrance) : undefined;
+  return (
+    <Group title="Animation">
+      <Field label="Entrance" htmlFor={id("in")} hint="Plays once when it scrolls into view.">
+        <SelectInput id={id("in")} value={entrance} onChange={set("entrance")} options={ENTRANCES.map((e) => [e, ENTRANCE_LABELS[e]] as const)} empty="None" />
+      </Field>
+      {entrance ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Duration" htmlFor={id("dur")}>
+              <NumberInput id={id("dur")} value={typeof a.duration === "number" ? a.duration : undefined} onChange={set("duration")} min={0.1} max={3} step={0.1} unit="s" placeholder="0.8" />
+            </Field>
+            <Field label="Delay" htmlFor={id("delay")}>
+              <NumberInput id={id("delay")} value={typeof a.delay === "number" ? a.delay : undefined} onChange={set("delay")} min={0} max={5} step={0.1} unit="s" placeholder="0" />
+            </Field>
+          </div>
+          <Field label="Easing" htmlFor={id("ease")}>
+            <SelectInput id={id("ease")} value={a.easing as (typeof EASINGS)[number] | undefined} onChange={set("easing")} options={EASINGS.map((e) => [e, EASING_LABELS[e]] as const)} empty="Ease out (default)" />
+          </Field>
+          {entrance === "zoom-in" ? (
+            <Field label="Starts at size" htmlFor={id("scale")}>
+              <NumberInput id={id("scale")} value={typeof a.scale === "number" ? a.scale : undefined} onChange={set("scale")} min={0.5} max={2} step={0.1} unit="×" placeholder="0.6" />
+            </Field>
+          ) : null}
+        </>
+      ) : null}
+      <Field label="Loop" htmlFor={id("loop")} hint="Repeats while it's on the page.">
+        <SelectInput id={id("loop")} value={a.loop as Loop | undefined} onChange={set("loop")} options={LOOPS.map((l) => [l, LOOP_LABELS[l]] as const)} empty="None" />
+      </Field>
+    </Group>
   );
 }
