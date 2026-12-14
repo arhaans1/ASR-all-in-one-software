@@ -19,6 +19,7 @@ import {
   withTree,
   wrapInSection,
 } from "../src/page-tree/ops";
+import { nodeLook, pasteNodeLook } from "../src/page-tree/ops";
 import { cleanInlineRichText, cleanRichText } from "../src/page-tree/rich-text";
 import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
 import { treeCss } from "../src/page-tree/style";
@@ -207,6 +208,37 @@ describe("ops", () => {
       expect(() => withTree(emptyPage(), root), item.key).not.toThrow();
     }
     expect(createNode({ type: "row", children: [{ type: "column" }] }).children![0]!.id).toMatch(/^[a-z0-9]{10}$/);
+  });
+});
+
+describe("Copy style / Paste style", () => {
+  const tree = (): PageNode[] => [
+    {
+      id: "c",
+      type: "column",
+      props: {},
+      children: [
+        { id: "a", type: "heading", props: { text: "A", level: 2, style: { color: "#ef4444", fontSize: 40 } }, responsive: { mobile: { style: { fontSize: 28 } } } },
+        { id: "b", type: "paragraph", props: { html: "<p>B</p>", style: { padding: [8, 8, 8, 8] }, anchor: "intro" }, responsive: { tablet: { style: { margin: [0, 0, 0, 0] }, hidden: true } } },
+      ],
+    },
+  ];
+  it("takes the look on every device and keeps the content and other settings", () => {
+    const root = tree();
+    const look = nodeLook(findNode(root, "a")!);
+    expect(look).toEqual({ style: { color: "#ef4444", fontSize: 40 }, mobile: { fontSize: 28 } });
+    const next = pasteNodeLook(root, "b", look);
+    const b = findNode(next, "b")!;
+    expect(b.props).toEqual({ html: "<p>B</p>", anchor: "intro", style: { color: "#ef4444", fontSize: 40 } });
+    expect(b.responsive).toEqual({ tablet: { hidden: true }, mobile: { style: { fontSize: 28 } } });
+    expect(findNode(root, "b")!.props.style).toEqual({ padding: [8, 8, 8, 8] });
+  });
+  it("a part without a look clears the style; values that aren't valid are dropped", () => {
+    const cleared = findNode(pasteNodeLook(tree(), "a", {}), "a")!;
+    expect(cleared.props.style).toBeUndefined();
+    expect(cleared.responsive).toBeUndefined();
+    const next = pasteNodeLook(tree(), "b", { style: { color: "red; background:url(x)", fontSize: 30, nope: 1 } as Record<string, unknown> });
+    expect(findNode(next, "b")!.props.style).toEqual({ fontSize: 30 });
   });
 });
 

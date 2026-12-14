@@ -1036,7 +1036,9 @@ test("page builder: a paragraph and a formatted headline are edited in place on 
   await eventually(async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "pg")?.props as { html?: string }).html === "<p>Start today <strong>now</strong></p>", "the paragraph edited on the canvas saved");
 
   // A formatted headline: a double click edits it in place, keeping its word colour.
-  await canvas.locator(".n-hd").dblclick();
+  // Near its right edge: the selected paragraph's toolbar sits over the headline's left side.
+  const hb = (await canvas.locator(".n-hd").boundingBox())!;
+  await canvas.locator(".n-hd").dblclick({ position: { x: hb.width - 12, y: hb.height / 2 } });
   const head = canvas.getByLabel("Headline text");
   await expect(head).toBeFocused();
   await expect(head.locator("span")).toHaveCSS("color", "rgb(239, 68, 68)");
@@ -1087,6 +1089,85 @@ test("page builder: a plain headline gets a word colour on the canvas; the curso
     const p = find((await storedRoot(pageId)).root!, (n) => n.id === "hd")?.props as { html?: string; text?: string };
     return p.html === '<span style="color:#ef4444">Go</span> Get paid clients now' && p.text === "Go Get paid clients now";
   }, "the headline coloured on the canvas saved with its plain words");
+});
+
+test("page builder: the right-click menu copies one part's style to others; Enter and the toolbar's Edit text edit in place", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderMenu");
+  const pageId = await newPage(page, subAccountId, "Menu page", "menu-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Menu page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [
+          {
+            id: "r1",
+            type: "row",
+            props: {},
+            children: [
+              {
+                id: "c1",
+                type: "column",
+                props: {},
+                children: [
+                  { id: "hd", type: "heading", props: { text: "Get paid clients", level: 2, style: { color: "#ef4444", fontSize: 48 } }, responsive: { mobile: { style: { fontSize: 30 } } } },
+                  { id: "pg", type: "paragraph", props: { html: "<p>First words</p>", anchor: "first" } },
+                  { id: "pg2", type: "paragraph", props: { html: "<p>Second words</p>" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  const menu = canvas.getByRole("menu", { name: "Part actions" });
+
+  // Nothing copied yet: Paste style is off. Escape closes the menu.
+  await canvas.locator(".n-hd").click({ button: "right" });
+  await expect(menu.getByRole("menuitem", { name: "Paste style" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "Edit text" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+
+  // Copy the headline's style; paste it on a paragraph from the menu, and on another with Ctrl+Alt+V.
+  await canvas.locator(".n-hd").click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Copy style" }).click();
+  await expect(menu).toHaveCount(0);
+  await canvas.locator(".n-pg").click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Paste style" }).click();
+  await expect(canvas.locator(".n-pg")).toHaveCSS("color", "rgb(239, 68, 68)");
+  await canvas.locator(".n-pg2").click();
+  await page.keyboard.press("Control+Alt+V");
+  await expect(canvas.locator(".n-pg2")).toHaveCSS("font-size", "48px");
+  await eventually(async () => {
+    const root = (await storedRoot(pageId)).root!;
+    const pg = find(root, (n) => n.id === "pg")!;
+    const pg2 = find(root, (n) => n.id === "pg2")!;
+    return (
+      JSON.stringify(pg.props.style) === JSON.stringify({ color: "#ef4444", fontSize: 48 }) &&
+      pg.props.anchor === "first" &&
+      (pg.responsive?.mobile?.style as { fontSize?: number } | undefined)?.fontSize === 30 &&
+      (pg2.props.style as { fontSize?: number } | undefined)?.fontSize === 48
+    );
+  }, "the copied style saved on both paragraphs, their own settings kept");
+
+  // Enter edits the selected paragraph in place; the toolbar's Edit text edits the headline.
+  await page.keyboard.press("Enter");
+  await expect(canvas.getByLabel("Paragraph text")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(canvas.getByLabel("Paragraph text")).toHaveCount(0);
+  await canvas.locator(".n-hd").click({ button: "right" });
+  await page.keyboard.press("Escape");
+  await canvas.getByRole("toolbar", { name: /tools$/ }).getByRole("button", { name: "Edit text" }).click();
+  await expect(canvas.getByLabel("Headline text")).toBeFocused();
 });
 
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
