@@ -14,6 +14,8 @@ import { cn } from "./ui/cn";
 /** localStorage keys: collapsed sections per person and client account, and the "Hide empty fields" switch. */
 export const collapsedKey = (userId: string, subAccountId: string) => `asr:contact-sections:${userId}:${subAccountId}`;
 export const hideEmptyKey = (userId: string) => `asr:contact-hide-empty:${userId}`;
+/** On the contact page: which groups someone opened or closed (the rest follow the default). */
+const openKey = (userId: string, subAccountId: string) => `asr:contact-groups:${userId}:${subAccountId}`;
 
 function readStore<T>(key: string, fallback: T): T {
   try {
@@ -44,6 +46,9 @@ export function ContactFieldSections({
   subAccountId,
   action,
   defaultHideEmpty = false,
+  search: searchProp,
+  hideEmpty: hideEmptyProp,
+  firstFilledOpen = false,
 }: {
   sections: FieldSection[];
   values: Record<string, unknown>;
@@ -54,14 +59,23 @@ export function ContactFieldSections({
   action: (state: ActionState, form: FormData) => Promise<ActionState>;
   /** Before the saved choice loads (and in tests). */
   defaultHideEmpty?: boolean;
+  /** Set by the contact page's About column, which has its own search box and "Hide empty" (no toolbar here then). */
+  search?: string;
+  hideEmpty?: boolean;
+  /** The contact page: only the first group with a value starts open (each person's own choice is remembered). */
+  firstFilledOpen?: boolean;
 }) {
-  const [search, setSearch] = useState("");
-  const [hideEmpty, setHideEmpty] = useState(defaultHideEmpty);
-  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const controlled = searchProp !== undefined;
+  const [ownSearch, setSearch] = useState("");
+  const [ownHideEmpty, setHideEmpty] = useState(defaultHideEmpty);
+  const search = searchProp ?? ownSearch;
+  const hideEmpty = hideEmptyProp ?? ownHideEmpty;
+  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   useEffect(() => {
     setHideEmpty(readStore(hideEmptyKey(userId), defaultHideEmpty));
-    setCollapsed(readStore(collapsedKey(userId, subAccountId), []));
-  }, [userId, subAccountId, defaultHideEmpty]);
+    if (firstFilledOpen) setOverrides(readStore(openKey(userId, subAccountId), {}));
+    else setOverrides(Object.fromEntries(readStore<string[]>(collapsedKey(userId, subAccountId), []).map((id) => [id, false])));
+  }, [userId, subAccountId, defaultHideEmpty, firstFilledOpen]);
 
   // Groups without any fields (e.g. Tracking details before tracking is on) aren't shown on contacts.
   const withFields = useMemo(() => sections.filter((s) => s.fields.length > 0), [sections]);
@@ -69,15 +83,20 @@ export function ContactFieldSections({
   if (withFields.length === 0) return null;
 
   const sectionId = (g: CustomFieldGroup | null) => g?.id ?? "ungrouped";
+  const filled = (s: FieldSection) => s.fields.some((f) => (display[f.key] ?? "") !== "");
+  const firstFilled = withFields.find(filled);
+  const isOpen = (id: string) => overrides[id] ?? (!firstFilledOpen || (firstFilled ? sectionId(firstFilled.group) === id : false));
   const toggle = (id: string) => {
-    const next = collapsed.includes(id) ? collapsed.filter((c) => c !== id) : [...collapsed, id];
-    setCollapsed(next);
-    writeStore(collapsedKey(userId, subAccountId), next);
+    const next = { ...overrides, [id]: !isOpen(id) };
+    setOverrides(next);
+    if (firstFilledOpen) writeStore(openKey(userId, subAccountId), next);
+    else writeStore(collapsedKey(userId, subAccountId), Object.keys(next).filter((k) => next[k] === false));
   };
   const searching = search.trim() !== "";
 
   return (
-    <div className="space-y-4" data-testid="contact-field-sections">
+    <div className={controlled ? "space-y-3" : "space-y-4"} data-testid="contact-field-sections">
+      {controlled ? null : (
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" aria-hidden />
@@ -96,24 +115,25 @@ export function ContactFieldSections({
           Hide empty fields
         </label>
       </div>
+      )}
 
-      {shown.length === 0 ? <p className="text-sm text-muted">{searching ? "No fields match your search." : "No filled-in fields."}</p> : null}
+      {shown.length === 0 && !controlled ? <p className="text-sm text-muted">{searching ? "No fields match your search." : "No filled-in fields."}</p> : null}
 
       {shown.map((s) => {
         const id = sectionId(s.group);
         // A search opens every matching section.
-        const open = searching || !collapsed.includes(id);
+        const open = searching || isOpen(id);
         const editable = s.fields.filter((f) => !f.readOnly);
         const locked = s.fields.filter((f) => f.readOnly);
         return (
           <section key={id} data-section={s.group?.name ?? "Ungrouped"}>
-          <Card>
-            <button type="button" onClick={() => toggle(id)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 px-5 py-3.5 text-left">
+          <Card className={controlled ? "rounded-xl shadow-xs" : undefined}>
+            <button type="button" onClick={() => toggle(id)} aria-expanded={open} className={cn("flex w-full items-center justify-between gap-2 text-left", controlled ? "px-4 py-3" : "px-5 py-3.5")}>
               <span className="text-sm font-semibold text-ink">{s.group?.name ?? "Other details"}</span>
               <ChevronDown className={cn("size-4 text-muted transition", open ? "rotate-180" : "")} aria-hidden />
             </button>
-            {open ? (
-              <div className="space-y-4 border-t border-line px-5 pt-4 pb-5">
+            {/* Closed groups stay on the page (hidden), so their values and inputs are still there. */}
+            <div hidden={!open} className={cn("space-y-4 border-t border-line", controlled ? "px-4 pt-3 pb-4" : "px-5 pt-4 pb-5")}>
                 {s.group?.systemKey === "tracking" ? <TrackingTouches fields={locked} display={display} /> : null}
                 {(s.group?.systemKey === "tracking" ? locked.filter((f) => !TOUCH_SET.has(f.key) && !FIRST_SET.has(f.key)) : locked).length ? (
                   <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
@@ -139,8 +159,7 @@ export function ContactFieldSections({
                     </div>
                   </ActionForm>
                 ) : null}
-              </div>
-            ) : null}
+            </div>
           </Card>
           </section>
         );

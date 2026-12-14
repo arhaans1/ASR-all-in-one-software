@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Plus } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { Checkbox, Field, Label, SelectField, Textarea } from "@/components/ui";
 import { bookAppointmentAction } from "./actions";
@@ -22,6 +23,9 @@ export function BookAppointmentButton({
   today,
   tz,
   triggerVariant = "primary",
+  iconOnly,
+  open,
+  onOpenChange,
 }: {
   subAccountId: string;
   calendars: CalendarChoice[];
@@ -34,6 +38,11 @@ export function BookAppointmentButton({
   today: string;
   tz: string;
   triggerVariant?: "primary" | "secondary";
+  /** A "+" named "Book appointment" (the contact page's Appointments card). */
+  iconOnly?: boolean;
+  /** Opened from elsewhere too (the contact page's "Book" quick action). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [cal, setCal] = useState(calendarId ?? calendars[0]?.id ?? "");
   const [repeat, setRepeat] = useState("");
@@ -41,8 +50,13 @@ export function BookAppointmentButton({
   if (!calendars.length) return null;
   return (
     <FormDialog
-      trigger="Book appointment"
-      triggerVariant={triggerVariant}
+      trigger={iconOnly ? <Plus className="size-4" aria-hidden /> : "Book appointment"}
+      triggerLabel={iconOnly ? "Book appointment" : undefined}
+      triggerVariant={iconOnly ? "ghost" : triggerVariant}
+      triggerSize={iconOnly ? "icon" : "md"}
+      plusIcon={!iconOnly}
+      open={open}
+      onOpenChange={onOpenChange}
       title="Book appointment"
       description={`For a contact, at a time you agree with them (${tz}). Booking hours and notice don't apply here, but it can't clash with another booking.`}
       action={bookAppointmentAction.bind(null, subAccountId)}

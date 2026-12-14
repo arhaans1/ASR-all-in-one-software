@@ -44,7 +44,8 @@ test("deleting a deal or a contact asks first in the app's dialog; Cancel keeps 
 
   // Delete contact: the confirm dialog opens; Cancel keeps the contact.
   await page.goto(`/s/${subAccountId}/contacts/${c!.id}`);
-  await page.getByRole("button", { name: "Delete contact" }).click();
+  await page.getByRole("button", { name: "More actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Delete contact" }).click();
   const confirmContact = page.getByRole("dialog", { name: "Delete this contact?" });
   await expect(confirmContact).toBeVisible();
   await confirmContact.getByRole("button", { name: "Cancel" }).click();
@@ -53,7 +54,8 @@ test("deleting a deal or a contact asks first in the app's dialog; Cancel keeps 
   expect(await db`select id from contacts where id = ${c!.id}`).toHaveLength(1);
 
   // Confirmed: back to the list and the contact is gone.
-  await page.getByRole("button", { name: "Delete contact" }).click();
+  await page.getByRole("button", { name: "More actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Delete contact" }).click();
   await confirmContact.getByRole("button", { name: "Delete contact" }).click();
   await page.waitForURL(/\/contacts(\?|$)/);
   await eventually(async () => (await db`select id from contacts where id = ${c!.id}`).length === 0, "contact deleted");

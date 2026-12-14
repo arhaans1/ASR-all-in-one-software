@@ -44,5 +44,7 @@ test("contacts: same phone in another format is flagged (Add anyway), search fil
   await page.getByRole("button", { name: /Add note|Save note/ }).first().click();
   await expect(page.getByText("Wants a call after 6 pm").first()).toBeVisible();
   await page.reload();
+  // The change log is the timeline's "Changes" filter (admins).
+  await page.getByRole("link", { name: /^Changes/ }).click();
   await expect(page.getByText(/added note/i).first()).toBeVisible();
 });

@@ -367,6 +367,11 @@ export async function listContactOpportunities(tx: UserTx, subAccountId: string,
       status: opportunities.status,
       stageName: pipelineStages.name,
       pipelineName: pipelines.name,
+      pipelineId: opportunities.pipelineId,
+      // Where the deal is in its pipeline (the contact page's stage bar): 1-based, of how many stages.
+      stageNumber: sql<number>`(select count(*)::int from pipeline_stages s where s.pipeline_id = ${opportunities.pipelineId} and (s.position, s.id) <= (${pipelineStages.position}, ${pipelineStages.id}))`,
+      stageCount: sql<number>`(select count(*)::int from pipeline_stages s where s.pipeline_id = ${opportunities.pipelineId})`,
+      createdAt: opportunities.createdAt,
     })
     .from(opportunities)
     .innerJoin(pipelineStages, eq(pipelineStages.id, opportunities.stageId))

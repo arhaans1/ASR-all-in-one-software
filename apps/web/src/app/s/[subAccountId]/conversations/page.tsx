@@ -1,4 +1,4 @@
-import { canManage, canRequestPayment, listPaymentAccounts, canSendEmail, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, getEmailSignature, listChannels, listConversations, listHostCandidates, listShareLinks, listSnippets, shareLinksForContact, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import { canManage, canRequestPayment, listPaymentAccounts, CONVERSATION_CHANNELS, isConversationChannel, oneByOne, getConversation, getConversationAi, getEmailSignature, listConversations, listHostCandidates, listShareLinks, listSnippets, shareLinksForContact, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { Ban, Globe, Mail, MessageCircle, MessageSquareText, MessagesSquare, Search, Settings2, Share2, Star, TextQuote, type LucideIcon } from "lucide-react";
 import { Avatar } from "./avatar";
@@ -7,6 +7,7 @@ import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { sendableChannels } from "@/lib/sendable-channels";
 import { listTime } from "@/lib/zone-time";
 import { ConversationBulkBar } from "./bulk-bar";
 import { BULK_FORM_ID } from "./bulk-form";
@@ -27,19 +28,6 @@ const FILTER_ICON: Record<string, LucideIcon> = { email: Mail, whatsapp: Message
 /** Short chip text so every channel fits on one line (the full name stays the link's accessible name). */
 const FILTER_SHORT: Record<string, string> = { "": "All", email: "Email", whatsapp: "WhatsApp", chat: "Chat", social: "Social" };
 // The 360px list fits all five chips on one line.
-const qrUsable = (ch: { address: string; settings: unknown }) => {
-  const status = (ch.settings as { status?: string } | null)?.status;
-  return status === "connected" || (status === "connecting" && ch.address.startsWith("+"));
-};
-
-/** The "Send as" choices: connected channels, plus email when built-in email is on (it has no channel row). */
-async function sendableChannels(tx: UserTx, subAccountId: string): Promise<string[]> {
-  const all = await listChannels(tx, subAccountId);
-  const kinds: string[] = all.filter((ch) => ch.kind !== "whatsapp_qr" || qrUsable(ch)).map((ch) => ch.kind);
-  const email = await canSendEmail(tx, subAccountId, all);
-  return email ? [...new Set([...kinds, "email"])] : kinds.filter((k) => k !== "email");
-}
-
 export default async function ConversationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ c?: string; f?: string; q?: string; ch?: string }> }) {
   const { subAccountId } = await params;
   const { c, f = "open", q, ch: chParam } = await searchParams;

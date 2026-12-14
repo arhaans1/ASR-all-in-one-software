@@ -26,6 +26,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     getChatWidget: async () => widget,
     findDuplicateGroups: async () => [{ reason: "phone", key: "9810000001", contacts: [{ id: LIST }, { id: LINK }] }],
     getContact: async (_tx: unknown, _sub: string, id: string) => (id === LIST || id === LINK ? { id } : null),
+    contactActivityCounts: async () => ({ message: 1, call: 0, note: 0, task: 0, appointment: 0, deal: 0, payment: 0, form: 0, automation: 0 }),
     contactActivity: async (_tx: unknown, _sub: string, _id: string, opts: unknown) => (
       calls.push(["activity", opts]), [{ id: "m", kind: "message", at: new Date("2026-12-01T00:00:00Z"), title: "Email received: Hi", detail: "Hello", by: null, href: "/conversations?c=x" }]
     ),
@@ -195,9 +196,15 @@ describe("MCP contact activity", () => {
   beforeEach(() => void (calls.length = 0));
 
   it("returns the timeline with app links, only for contacts in the account", async () => {
-    const out = (await setup()("get_contact_activity")({ contact_id: LIST, kinds: ["message"], limit: 10 })) as { items: { url: string }[]; url: string };
+    const out = (await setup()("get_contact_activity")({ contact_id: LIST, kinds: ["message"], limit: 10 })) as { items: { url: string }[]; url: string; has_more: boolean; counts: Record<string, number> };
     expect(out.items[0]!.url).toBe(`https://crm.example.test/s/${SUB}/conversations?c=x`);
-    expect(calls[0]).toEqual(["activity", { kinds: ["message"], limit: 10 }]);
+    expect(out.has_more).toBe(false);
+    expect(out.counts.message).toBe(1);
+    // One more than asked, to know whether there's more.
+    expect(calls[0]).toEqual(["activity", { kinds: ["message"], limit: 11, before: undefined }]);
+    calls.length = 0;
+    await setup()("get_contact_activity")({ contact_id: LIST, limit: 1, before: "2026-12-01T00:00:00Z" });
+    expect(calls[0]).toEqual(["activity", { kinds: undefined, limit: 2, before: new Date("2026-12-01T00:00:00Z") }]);
     await expect(setup()("get_contact_activity")({ contact_id: CHAT, limit: 10 })).rejects.toThrow(/No contact/);
   });
 });

@@ -352,6 +352,46 @@ export async function updateContact(
   }
 }
 
+/** The standard fields the contact page saves one at a time (docs/CONTACTS.md "Contact page"). */
+export const CONTACT_EDIT_FIELDS = ["firstName", "lastName", "email", "phone", "companyName", "source"] as const;
+export type ContactEditField = (typeof CONTACT_EDIT_FIELDS)[number];
+
+/**
+ * Saves one standard field (the contact page's auto-save). The rest of the contact is checked with it, so a contact
+ * can't be left without a name, email or phone. Returns the value it had before (for Undo) and the saved one.
+ */
+export async function updateContactField(
+  tx: UserTx,
+  subAccountId: string,
+  contactId: string,
+  field: ContactEditField,
+  value: string,
+): Promise<{ previous: string; value: string } | null> {
+  if (!(CONTACT_EDIT_FIELDS as readonly string[]).includes(field)) throw new UserFacingError("That field can't be changed here.");
+  const current = await getContact(tx, subAccountId, contactId);
+  if (!current) return null;
+  const data = contactInput.parse({
+    firstName: current.firstName,
+    lastName: current.lastName,
+    email: current.email,
+    phone: current.phone,
+    companyName: current.companyName,
+    source: current.source,
+    tags: current.tags,
+    [field]: value,
+  });
+  try {
+    await tx
+      .update(contacts)
+      .set({ [field]: data[field] ?? null })
+      .where(and(eq(contacts.subAccountId, subAccountId), eq(contacts.id, contactId)));
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new UserFacingError("A contact with this email already exists.");
+    throw error;
+  }
+  return { previous: current[field] ?? "", value: data[field] ?? "" };
+}
+
 /** Changes only custom fields (a contact page section); standard fields stay as they are. */
 export async function updateContactCustomFields(tx: UserTx, subAccountId: string, contactId: string, custom: CustomFieldChanges) {
   const rows = await tx

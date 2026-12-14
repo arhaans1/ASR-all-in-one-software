@@ -7,6 +7,7 @@ import {
   renameCustomFieldGroup,
   ACTIVITY_KINDS,
   contactActivity,
+  contactActivityCounts,
   dealHistory,
   type ActivityKind,
   finishManualActions,
@@ -384,16 +385,37 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_contact_activity",
-    "A contact's Activity timeline, newest first (like the Activity card on the contact page): messages, calls, notes, tasks, appointments, deals, payments, form submissions and automations, each with a one-line title, a short excerpt, who did it and an app link. Parts whose module the person doesn't have are empty. Optionally only some kinds; up to 200 items (default 50).",
-    { ...subArg, contact_id: z.uuid(), kinds: z.array(z.enum(Object.keys(ACTIVITY_KINDS) as [ActivityKind, ...ActivityKind[]])).max(9).optional(), limit: z.number().int().min(1).max(200).default(50) },
-    async ({ sub_account_id, contact_id, kinds, limit }) => {
+    "A contact's timeline, newest first (the centre of the contact page): messages, calls, notes, tasks, appointments, deals, payments, form submissions and automations, each with a one-line title, a short excerpt, who did it and an app link; notes say whether they're pinned. Also counts per kind (the page's filter chips). Parts whose module the person doesn't have are empty. Optionally only some kinds; up to 200 items (default 50); pass `before` (the last item's `at`) for older items while `has_more` is true.",
+    {
+      ...subArg,
+      contact_id: z.uuid(),
+      kinds: z.array(z.enum(Object.keys(ACTIVITY_KINDS) as [ActivityKind, ...ActivityKind[]])).max(9).optional(),
+      limit: z.number().int().min(1).max(200).default(50),
+      before: z.iso.datetime({ offset: true }).optional().describe("Only items before this time (the `at` of the last item you have)."),
+    },
+    async ({ sub_account_id, contact_id, kinds, limit, before }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         if (!(await getContact(tx, sub, contact_id))) throw new UserFacingError("No contact with that id.");
-        const items = await contactActivity(tx, sub, contact_id, { kinds, limit });
+        const items = await contactActivity(tx, sub, contact_id, { kinds, limit: limit + 1, before: before ? new Date(before) : undefined });
+        const counts = await contactActivityCounts(tx, sub, contact_id);
         return {
-          items: items.map((i) => ({ kind: i.kind, at: i.at, title: i.title, detail: i.detail, by: i.by, startsAt: i.startsAt, url: i.href ? `${ctx.origin}/s/${sub}${i.href}` : null })),
+          items: items.slice(0, limit).map((i) => ({
+            id: i.id,
+            kind: i.kind,
+            at: i.at,
+            title: i.title,
+            detail: i.detail,
+            by: i.by,
+            startsAt: i.startsAt,
+            ...(i.kind === "note" ? { pinned: Boolean(i.pinned) } : {}),
+            ...(i.direction ? { direction: i.direction } : {}),
+            ...(i.channel ? { channel: i.channel } : {}),
+            url: i.href ? `${ctx.origin}/s/${sub}${i.href}` : null,
+          })),
+          has_more: items.length > limit,
+          counts,
           url: contactUrl(sub, contact_id),
         };
       });

@@ -23,9 +23,8 @@ test("broadcasts: an email to a tag, minus an excluded tag and Do not disturb, p
   // Meena asked not to be emailed.
   const [meena] = await db`select id from contacts where sub_account_id = ${subAccountId} and email = ${mail("meena")}`;
   await page.goto(`/s/${subAccountId}/contacts/${meena!.id}`);
-  const dnd = page.locator("form").filter({ has: page.getByRole("checkbox", { name: "WhatsApp" }) });
-  await dnd.getByRole("checkbox", { name: "Email" }).check();
-  await dnd.getByRole("button", { name: "Save" }).click();
+  // About → Messaging preferences: each channel's Do not disturb switch saves when flipped.
+  await page.getByRole("switch", { name: "Do not disturb: Email" }).check();
   await expect.poll(async () => (await db`select dnd_channels from contacts where id = ${meena!.id}`)[0]!.dnd_channels).toEqual(["email"]);
 
   // An account-wide custom value for the message.

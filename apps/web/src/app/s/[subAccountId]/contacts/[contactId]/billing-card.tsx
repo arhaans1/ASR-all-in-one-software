@@ -9,12 +9,10 @@ import { requestBillingDetailsAction } from "./billing-actions";
  * A contact's billing details (from their company), and "Request billing details": a signed form link sent by email or
  * WhatsApp, or copied (docs/PAYMENTS.md "Client billing details").
  */
-export function BillingCard({ subAccountId, billing, link, canSend }: { subAccountId: string; billing: ContactBilling; link: string; canSend: boolean }) {
+export function BillingCard({ subAccountId, billing, link, canSend, bare = false }: { subAccountId: string; billing: ContactBilling; link: string; canSend: boolean; /** Just the content (the contact page's About column has its own section). */ bare?: boolean }) {
   const has = billing.gstin || billing.address;
-  return (
-    <Card>
-      <CardHeader title="Billing details" description="Used on proposals, estimates, contracts and invoices." />
-      <CardBody className="space-y-3 text-sm">
+  const body = (
+    <>
         {has ? (
           <dl className="space-y-1">
             <div>
@@ -51,7 +49,13 @@ export function BillingCard({ subAccountId, billing, link, canSend }: { subAccou
             <CopyLink url={link} note="Or copy the form link (it works for 30 days)." />
           </>
         ) : null}
-      </CardBody>
+    </>
+  );
+  if (bare) return <div className="space-y-3 py-1.5 text-sm">{body}</div>;
+  return (
+    <Card>
+      <CardHeader title="Billing details" description="Used on proposals, estimates, contracts and invoices." />
+      <CardBody className="space-y-3 text-sm">{body}</CardBody>
     </Card>
   );
 }

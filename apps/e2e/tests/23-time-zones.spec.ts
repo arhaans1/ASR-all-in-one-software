@@ -55,7 +55,10 @@ test("times show in the account's time zone: notes, History, form submissions an
   await expect(page.getByText("Prefers mornings").first()).toBeVisible();
   const [note] = await db`select created_at from contact_notes where contact_id = ${contact.id}`;
   await page.reload();
-  await expect(page.getByText(ist(note!.created_at)).first()).toBeVisible();
+  // The timeline groups by day and shows each item's time (in IST); the change log is under "Changes".
+  await expect(page.getByText(ist(note!.created_at, { hour: "numeric", minute: "2-digit" })).first()).toBeVisible();
+  await page.getByRole("link", { name: /^Changes/ }).click();
+  await expect(page).toHaveURL(/activity=changes/);
   const [logged] = await db`select created_at from audit_log where entity_type = 'contact_notes' and sub_account_id = ${subAccountId} order by created_at desc limit 1`;
   await expect(page.getByText(ist(logged!.created_at)).first()).toBeVisible();
 });

@@ -33,12 +33,16 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   await page.goto(`/s/${subAccountId}/contacts/${c!.id}`);
   // The browser tab names the contact.
   await expect(page).toHaveTitle("Anita Desai · ASR All-in-One");
-  await page.getByLabel("Company").fill("Desai Dental");
-  await page.getByLabel("Last name").fill("Desai-Rao");
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText(/saved/i).first()).toBeVisible();
-  const [edited] = await db`select last_name, company_name, email, phone from contacts where id = ${c!.id}`;
-  expect(edited).toMatchObject({ last_name: "Desai-Rao", company_name: "Desai Dental", email, phone: "+919845022334" });
+  // About saves each field as you leave it (Enter here), with an Undo in the toast.
+  await page.getByLabel("Company", { exact: true }).fill("Desai Dental");
+  await page.getByLabel("Company", { exact: true }).press("Enter");
+  await expect(page.getByText("Company saved.")).toBeVisible();
+  await page.getByLabel("Last name", { exact: true }).fill("Desai-Rao");
+  await page.getByLabel("Last name", { exact: true }).press("Enter");
+  await expect(page.getByText("Last name saved.")).toBeVisible();
+  await expect
+    .poll(async () => (await db`select last_name, company_name, email, phone from contacts where id = ${c!.id}`)[0])
+    .toMatchObject({ last_name: "Desai-Rao", company_name: "Desai Dental", email, phone: "+919845022334" });
 
   // A note.
   await page.getByLabel("New note").fill("Wants a quote for implants");
@@ -88,8 +92,9 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   await page.goto(`/s/${subAccountId}/contacts/${c!.id}`);
   await expect(page.getByText("Implants package", { exact: true })).toBeVisible();
 
-  // Delete the contact (confirmed in the app's dialog).
-  await page.getByRole("button", { name: "Delete contact" }).click();
+  // Delete the contact from the ⋯ menu (confirmed in the app's dialog).
+  await page.getByRole("button", { name: "More actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Delete contact" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete contact" }).click();
   await page.waitForURL(/\/contacts(\?|$)/);
   await eventually(async () => (await db`select id from contacts where id = ${c!.id}`).length === 0, "contact deleted");

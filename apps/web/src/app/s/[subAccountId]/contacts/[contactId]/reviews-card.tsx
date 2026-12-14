@@ -2,18 +2,20 @@ import type { ReviewRequestRow } from "@asr/core";
 import { Star } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Card, CardBody, CardHeader, Select } from "@/components/ui";
+import { Select } from "@/components/ui";
+import { LinkedCard } from "./record-shell";
 import { sendReviewRequestAction } from "../../reputation/actions";
 import { zoneTime } from "@/lib/zone-time";
 
 const DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 
 /** A contact's review requests, and "Ask for a review" (Reputation module). */
-export function ReviewsCard({ subAccountId, contactId, reviews, canSend, hasEmail, hasPhone, timeZone }: { subAccountId: string; contactId: string; reviews: ReviewRequestRow[]; canSend: boolean; hasEmail: boolean; hasPhone: boolean; timeZone: string }) {
+export function ReviewsCard({ subAccountId, contactId, userId, reviews, canSend, hasEmail, hasPhone, timeZone }: { subAccountId: string; contactId: string; userId: string; reviews: ReviewRequestRow[]; canSend: boolean; hasEmail: boolean; hasPhone: boolean; timeZone: string }) {
+  const rated = reviews.find((r) => r.rating);
   return (
-    <Card>
-      <CardHeader title="Reviews" description="Ask for a review; they rate you on a private page and are offered your review link." />
-      <CardBody className="space-y-3">
+    <LinkedCard id="reviews" userId={userId} title="Reviews" icon={<Star />} meta={rated ? `${rated.rating}★` : reviews.length ? "Asked" : undefined} defaultOpen={reviews.length > 0}>
+      <div className="space-y-3 px-4 py-3">
+        <p className="text-xs text-muted">They rate you on a private page and are offered your review link.</p>
         {reviews.length ? (
           <ul className="space-y-2 text-sm">
             {reviews.map((r) => (
@@ -45,7 +47,7 @@ export function ReviewsCard({ subAccountId, contactId, reviews, canSend, hasEmai
             <Link href={`/s/${subAccountId}/reputation`} className="text-xs text-brand hover:underline">Settings</Link>
           </ActionForm>
         ) : null}
-      </CardBody>
-    </Card>
+      </div>
+    </LinkedCard>
   );
 }
