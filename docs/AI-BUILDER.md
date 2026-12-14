@@ -63,7 +63,9 @@ chat on the left, a live preview of every step or page on the right, version his
   them from the first version. Other accounts' blocks builds use typed sections (`create_page`, `update_section`).
   Every blocks build gets `set_page_look` (brand colour, light or dark, fonts and theme colours, like the builder's
   Theme panel), which is how a tree build changes a page's look; a change is kept in the version history like any page
-  edit, and a call with only `page_id` just reads the look. HTML builds set their look in the page's own code.
+  edit, and a call with only `page_id` just reads the look. `set_funnel_look` does the same for every page of a funnel at
+  once: each section page's draft before is kept, so Undo puts the pages back (the funnel's forms keep the new look;
+  website (HTML) pages keep their own design). HTML builds set their look in the page's own code.
 - **Publishing**: `publish_funnel`, `publish_website` and `publish_page` take `person_confirmed: true` and are refused unless the request is a
   new message from the person and the assistant's previous message asked about going live. The prompt tells the model to
   say exactly what will go live and ask first.
@@ -154,7 +156,7 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
 - `packages/core/test/ai-build-later-records.test.ts`: the records made after a version, what they're used for, and
   deleting them (in-use ones only after confirming).
 - `packages/core/test/ai-builder.test.ts`, `ai-build-turn.test.ts`: sessions, versions, restore and the agent loop with a
-  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in, and `set_page_look` in blocks builds (a change kept for the version history, a read not).
+  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in, `set_page_look` and `set_funnel_look` in blocks builds (a change kept for the version history, a read not).
 - `apps/e2e/tests/228-build-with-ai.spec.ts`: the whole screen with the account's own OpenAI key, answered by a scripted
   stand-in (`apps/e2e/servers/mocks.ts`, `openAiChat`): a custom page with a form made from its HTML, the preview, a
   re-prompt that edits only the headline (`edit_page_html`, same form), a version per message, usage counted, and
