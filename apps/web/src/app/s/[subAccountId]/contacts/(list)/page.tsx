@@ -6,6 +6,7 @@ import {
   contactColumnOptions,
   contactColumnsCookie,
   contactSortCookie,
+  contactStages,
   contactDisplayName,
   decodeFilter,
   describeFilter,
@@ -110,6 +111,8 @@ export default async function ContactsPage({
   const columnLabel = new Map(columnOptions.map((o) => [o.key, o.label]));
   const shownColumns = new Set(columnKeys);
   const fieldDef = new Map(fields.map((f) => [f.key, f]));
+  // Lifecycle stage is worked out from payments and deals, so it's only loaded when its column is shown.
+  const stages = shownColumns.has("stage") && result.rows.length ? await asUser((tx) => contactStages(tx, subAccountId, result.rows.map((c) => c.id))) : null;
 
   const base = `/s/${subAccountId}/contacts`;
   const here = contactsHref(base, { list: active?.id, filter, listFilter: active?.filter, tag });
@@ -332,7 +335,7 @@ export default async function ContactsPage({
               phone: c.phone,
               tags: c.tags,
               added: formatDate(c.createdAt),
-              cells: contactCells(c, columnKeys, {
+              cells: contactCells({ ...c, stage: stages?.get(c.id) }, columnKeys, {
                 date: (d) => formatDate(d),
                 phone: formatPhone,
                 owner: (id) => personName.get(id) ?? "",

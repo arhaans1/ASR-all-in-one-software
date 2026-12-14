@@ -90,6 +90,7 @@ export * from "./forms-script";
 export * from "./contact-filter";
 export * from "./contact-filter-ai";
 export * from "./contact-columns";
+export * from "./contact-lifecycle";
 export * from "./smart-lists";
 export * from "./tag-manager";
 export * from "./contact-merge";

@@ -5,6 +5,8 @@
  * Browser-safe: no database imports, so the column picker can use it too.
  */
 
+import { LIFECYCLE_LABELS, type LifecycleStage } from "./contact-lifecycle";
+
 export type ContactColumn = { key: string; label: string };
 
 /** Built-in columns, in the order the picker lists them. The name is always shown first and isn't listed. */
@@ -16,6 +18,7 @@ export const CONTACT_COLUMNS: readonly ContactColumn[] = [
   { key: "source", label: "Source" },
   { key: "owner", label: "Owner" },
   { key: "lead_score", label: "Lead score" },
+  { key: "stage", label: "Lifecycle stage" },
   { key: "dnd", label: "Do not disturb" },
   { key: "email_status", label: "Email status" },
   { key: "added", label: "Added" },
@@ -74,6 +77,8 @@ export type ColumnContact = {
   createdAt: Date;
   updatedAt: Date;
   customFields: Record<string, unknown>;
+  /** Lifecycle stage (contact-lifecycle.ts), when the page loaded it for the "stage" column. */
+  stage?: LifecycleStage;
 };
 
 /**
@@ -113,6 +118,9 @@ export function contactCells(
         break;
       case "lead_score":
         cells[key] = String(c.leadScore);
+        break;
+      case "stage":
+        cells[key] = c.stage ? LIFECYCLE_LABELS[c.stage] : "";
         break;
       case "dnd":
         cells[key] = c.dndChannels.map((ch) => DND_LABEL[ch] ?? ch).join(", ");
