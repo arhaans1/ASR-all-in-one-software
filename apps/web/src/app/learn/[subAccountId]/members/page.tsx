@@ -3,6 +3,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { Search } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";
+import { RoleBadge } from "../_ui/role-badge";
 import { PortalShell } from "../_ui/shell";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Members", robots: { index: false } };
 const MONTH = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, month: "short", year: "numeric" });
 
-/** Members tab: everyone in the community, most active first, with their level and bio. */
+/** Members tab: everyone in the community (the team too, with its badge: docs/COMMUNITY.md "Members tab"), most active first, with their level and bio. */
 export default async function Members({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ q?: string }> }) {
   const { subAccountId: sub } = await params;
   const base = await portalBase(sub);
@@ -39,12 +40,13 @@ export default async function Members({ params, searchParams }: { params: Promis
           {dir?.members.map((m) => {
             const link = m.link ? safeHref(m.link) : null;
             return (
-              <li key={m.contact_id} className="flex gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+              <li key={m.contact_id} data-member={m.contact_id} data-team={m.team ? "true" : undefined} className="flex gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
                 <Avatar name={m.name} level={m.level} color={portal.color} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">
-                    {m.name}
-                    {m.me ? <span className="ml-1.5 text-xs font-normal text-black/45">(you)</span> : null}
+                  <p className="flex min-w-0 items-center gap-1.5 font-semibold">
+                    <span className="truncate">{m.name}</span>
+                    {m.team ? <RoleBadge role="team" color={portal.color} teamLabel={words.TeamBadge} /> : null}
+                    {m.me ? <span className="shrink-0 text-xs font-normal text-black/45">(you)</span> : null}
                   </p>
                   <p className="text-xs text-black/50">
                     Level {m.level} · {m.points} {m.points === 1 ? "point" : "points"}

@@ -153,17 +153,25 @@ describe("team portal contacts", () => {
     expect(await pgError(as(u.outsider, (tx) => tx.execute(sql`select app.team_portal_contact(${subId})`)))).toBe("42501");
   });
 
-  it("team contacts stay off the leaderboard, out of announcement emails, and don't start portal-login automations", async () => {
+  it("team contacts stay off the leaderboard, out of announcement emails, and don't start portal-login automations, but are on the Members tab", async () => {
     const admin = (await teamContact(u.admin))!;
     const board = await withService(t.admin, async (tx) =>
       (await tx.execute<{ b: { members: number; me: { points: number } } }>(sql`select app.student_leaderboard(${subId}, ${admin.id}, 'all') as b`))[0]!.b,
     );
     expect(board.members).toBe(0);
     expect(board.me.points).toBe(0);
+    // The Members tab lists the team with its badge (1157, docs/COMMUNITY.md "Members tab"), and its total is the main
+    // community's count (the About card and the team's Community tab).
     const dir = await withService(t.admin, async (tx) =>
-      (await tx.execute<{ d: { total: number; members: unknown[] } }>(sql`select app.student_members(${subId}, ${admin.id}, null, 50) as d`))[0]!.d,
+      (await tx.execute<{ d: { total: number; members: { contact_id: string; team: boolean }[] } }>(sql`select app.student_members(${subId}, ${admin.id}, null, 50) as d`))[0]!.d,
     );
-    expect(dir).toMatchObject({ total: 0, members: [] });
+    expect(dir.members).toContainEqual(expect.objectContaining({ contact_id: admin.id, team: true, me: true }));
+    expect(dir.members.every((m) => m.team)).toBe(true);
+    expect(dir.total).toBe(dir.members.length);
+    const count = await one<{ n: number }>(sql`select app.community_member_count(id) as n from communities where sub_account_id = ${subId} and kind = 'general'`);
+    expect(count!.n).toBe(dir.total);
+    // The students-only list (leaderboard, announcements, level automations, the public About page) has none of them.
+    expect((await one<{ n: number }>(sql`select count(*)::int as n from app.portal_members(${subId})`))!.n).toBe(0);
     const audience = await q(
       sql`select a.contact_id from communities cm, app.community_audience(cm.id) a where cm.sub_account_id = ${subId} and cm.kind = 'general'`,
     );
