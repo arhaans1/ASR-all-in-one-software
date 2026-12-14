@@ -133,6 +133,12 @@ describe("MCP calendar tools", () => {
     expect(calls).toEqual([]);
   });
 
+  it("update_calendar: look_busy_percent sets the share of times the booking page hides (0 to 50)", async () => {
+    const update = setup("owner")("update_calendar");
+    await update({ calendar_id: CAL, look_busy_percent: 30 });
+    expect(calls).toEqual([["update", CAL, expect.objectContaining({ lookBusyPercent: 30, name: expect.any(String) })]]);
+  });
+
   it("a single host by email; someone off the team is refused", async () => {
     const update = setup("admin")("update_calendar");
     await update({ calendar_id: CAL, team: { kind: "single", host: "ravi@example.test" } });

@@ -42,6 +42,8 @@ type Settings = {
   seatsPerSlot: number;
   /** Most bookings a day on the booking page (null = no limit). */
   maxPerDay: number | null;
+  /** "Look busy": the share of each day's open times (0 to 50 %) the booking page hides. */
+  lookBusyPercent: number;
   /** Lengths to choose from: other lengths visitors can pick, as typed ("60, 90"; empty = only the one). */
   durationOptions: string;
   /** The person on the booking page: name and https photo. */
@@ -287,6 +289,25 @@ export function CalendarSettings({
                     : "Leave empty to take as many bookings a day as your hours allow."}
                 </p>
               </div>
+              {s.seatsPerSlot > 1 ? null : (
+                <div>
+                  <Label htmlFor="lookBusyPercent" hint="0 = off, up to 50 %">Look busy</Label>
+                  <Input
+                    id="lookBusyPercent"
+                    type="number"
+                    min={0}
+                    max={50}
+                    step={5}
+                    value={s.lookBusyPercent}
+                    onChange={(e) => set("lookBusyPercent", e.target.value === "" ? 0 : Number(e.target.value))}
+                  />
+                  <p className="mt-1 text-xs text-muted">
+                    {s.lookBusyPercent > 0
+                      ? `The booking page hides about ${s.lookBusyPercent} % of each day's open times, always the same ones, so your calendar looks in demand. Hidden times stay free; you can still book them yourself.`
+                      : "Hide a share of each day's open times so your calendar looks in demand."}
+                  </p>
+                </div>
+              )}
               <div>
                 <Label htmlFor="tz">Time zone</Label>
                 <Select id="tz" value={s.timezone} onChange={(e) => set("timezone", e.target.value)}>

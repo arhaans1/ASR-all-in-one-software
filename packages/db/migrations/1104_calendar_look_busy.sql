@@ -1,0 +1,2 @@
+ALTER TABLE "calendars" ADD COLUMN "look_busy_percent" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "calendars" ADD CONSTRAINT "calendars_look_busy_check" CHECK ("calendars"."look_busy_percent" between 0 and 50);
