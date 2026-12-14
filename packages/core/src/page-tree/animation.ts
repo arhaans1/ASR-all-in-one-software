@@ -96,11 +96,17 @@ export function animationRule(sel: string, a: NonNullable<ReturnType<typeof node
   return `${sel}{animation:${parts.join(",")}${zoom}}`;
 }
 
+/**
+ * A skewed part (style.skewX / skewY) keeps its skew in `--asr-tf` (style.ts), so every transform in the keyframes
+ * adds it after its own move instead of replacing it: a loop never straightens the part, an entrance ends skewed.
+ */
+const keepSkew = (frames: string) => frames.replace(/transform:([^;}]+)/g, (_, v: string) => (v.trim() === "none" ? "transform:var(--asr-tf,none)" : `transform:${v} var(--asr-tf,)`));
+
 /** The keyframes the page uses, and no motion for visitors who asked their device for less. */
 export function animationKeyframes(used: { entrances: Set<Entrance>; loops: Set<Loop> }): string {
   let out = "";
-  for (const e of used.entrances) out += `@keyframes asr-in-${e}{${ENTRANCE_FRAMES[e]}}`;
-  for (const l of used.loops) out += `@keyframes asr-loop-${l}{${LOOP_FRAMES[l]}}`;
+  for (const e of used.entrances) out += `@keyframes asr-in-${e}{${keepSkew(ENTRANCE_FRAMES[e])}}`;
+  for (const l of used.loops) out += `@keyframes asr-loop-${l}{${keepSkew(LOOP_FRAMES[l])}}`;
   return out ? `${out}@media (prefers-reduced-motion:reduce){.${ANIMATED_CLASS}{animation:none!important}}` : "";
 }
 

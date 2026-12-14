@@ -726,7 +726,7 @@ test("page builder: the page's custom CSS shows on the canvas and the live page,
   await live.close();
 });
 
-test("page builder: a text shadow and a rotation show on the canvas and the live page", async ({ page, browser }) => {
+test("page builder: a text shadow, a rotation and a slant show on the canvas and the live page", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderShadow");
   const pageId = await newPage(page, subAccountId, "Shadow page", "shadow-page", []);
   await db`update pages set content = ${db.json({
@@ -742,17 +742,21 @@ test("page builder: a text shadow and a rotation show on the canvas and the live
   await page.getByRole("tab", { name: "style" }).click();
   await page.locator('[id^="s-"][id$="-textShadow"]').selectOption("strong");
   await page.locator('[id^="s-"][id$="-rotate"]').fill("-3");
+  await page.locator('[id^="s-"][id$="-skewX"]').fill("-10");
   await eventually(async () => {
-    const s = find((await storedRoot(pageId)).root!, (n) => n.id === "h1")?.props.style as { textShadow?: string; rotate?: number } | undefined;
-    return s?.textShadow === "strong" && s.rotate === -3;
-  }, "the text shadow and rotation saved");
+    const s = find((await storedRoot(pageId)).root!, (n) => n.id === "h1")?.props.style as { textShadow?: string; rotate?: number; skewX?: number } | undefined;
+    return s?.textShadow === "strong" && s.rotate === -3 && s.skewX === -10;
+  }, "the text shadow, rotation and slant saved");
   await expect(canvas.locator(".n-h1")).toHaveCSS("rotate", "-3deg");
+  await expect(canvas.locator(".n-h1")).not.toHaveCSS("transform", "none");
   await expect(canvas.locator(".n-h1 .asr-h")).not.toHaveCSS("text-shadow", "none");
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
   const live = await browser.newPage();
   await live.goto(`/p/${subAccountId}/shadow-page`);
   await expect(live.locator(".n-h1")).toHaveCSS("rotate", "-3deg");
+  // skew(-10deg, 0): matrix(1, 0, tan(-10deg), 1, 0, 0).
+  await expect(live.locator(".n-h1")).toHaveCSS("transform", /^matrix\(1, 0, -0\.176/);
   await expect(live.locator(".n-h1 .asr-h")).not.toHaveCSS("text-shadow", "none");
   await live.close();
 });

@@ -83,6 +83,9 @@ export type NodeStyle = {
   opacity?: number;
   /** Degrees, clockwise (the CSS rotate property). */
   rotate?: number;
+  /** Slant in degrees (CSS skew), kept by animations through --asr-tf. */
+  skewX?: number;
+  skewY?: number;
 };
 
 /** The Advanced tab's props (any native node). */

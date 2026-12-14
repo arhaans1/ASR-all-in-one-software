@@ -56,6 +56,8 @@ export const nodeStyleSchema = z
     gap: px(0, 400),
     opacity: px(0, 1),
     rotate: px(-180, 180).describe("Degrees, clockwise"),
+    skewX: px(-45, 45).describe("Slant sideways, degrees"),
+    skewY: px(-45, 45).describe("Slant up or down, degrees"),
   })
   .partial()
   .describe("Look: colours, type, spacing, border, background. Each can differ per device (responsive)");
