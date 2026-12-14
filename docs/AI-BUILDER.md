@@ -108,7 +108,9 @@ with `editor: "builder"`, so the page tree tools (`update_node`, `insert_node`, 
 `PAGE_BUILDER` setting. "Ask AI" on a block (the window event `asr:page-ai`) picks that block: the next message carries it
 as the selection with its `node_id`, and the AI changes only that block unless asked for more. When a tool changed the
 page, the chat fires `asr:page-changed`, and the builder shows the new draft (or asks first when it has unsaved changes).
-The same versions and "Undo this change" are in Build with AI ("Open in Build with AI"). Nothing goes live until the
+After a message that changed the page, "Undo this change" (after a confirm) puts it back to the version before that
+message (`restoreBuildVersionAction`; the current draft stays in the page's history). The same versions are in Build
+with AI ("Open in Build with AI"). Nothing goes live until the
 page is published.
 
 ## MCP
@@ -135,7 +137,8 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
   live only after the person confirms, and the live funnel (the opt-in form leads to the thank-you step, which greets
   the visitor by name).
 - `apps/e2e/tests/236-page-builder-ai-chat.spec.ts`: "Ask AI" on a headline in the drag-and-drop builder, a message in
-  the AI panel's chat changes that block (`update_node` on its node id), and the builder shows it without a reload.
+  the AI panel's chat changes that block (`update_node` on its node id), the builder shows it without a reload, and
+  "Undo this change" puts it back.
 - `apps/e2e/tests/234-build-with-ai-booking-funnel.spec.ts`: a call funnel whose booking step is a custom HTML page with
   its own booking form (`callFunnelScript`); live, booking a time goes on to the funnel's next step.
 - `apps/e2e/tests/235-build-with-ai-website.spec.ts`: a website from the chat (`websiteScript`): the website with its pages

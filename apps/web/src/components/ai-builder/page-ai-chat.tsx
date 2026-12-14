@@ -1,21 +1,23 @@
 "use client";
 
-import { Loader2, Send, Sparkles, Square, X } from "lucide-react";
+import { Loader2, Send, Sparkles, Square, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button, cn, Textarea } from "@/components/ui";
-import { pageChatAction } from "@/app/s/[subAccountId]/build/actions";
+import { pageChatAction, restoreBuildVersionAction } from "@/app/s/[subAccountId]/build/actions";
 import { streamBuildTurn } from "@/lib/ai-builder/stream";
 
-type Line = { key: string; role: "user" | "assistant" | "tool" | "error"; text: string };
+/** `undo`: the version to go back to (the one before that message's changes); `undone` once it was. */
+type Line = { key: string; role: "user" | "assistant" | "tool" | "error" | "undo"; text: string; undo?: number; undone?: boolean };
 
 /**
  * The page builder's AI chat (docs/AI-BUILDER.md "In the page editor"): shown in the builder's AI panel (its
  * `#builder-ai-slot`, docs/HANDOVER-W1-BUILDER.md). Messages go to this page's Build with AI chat (the same sessions,
  * versions and tools, with the account's own AI key); "Ask AI" on a block sends that block with the next message.
- * After a change it fires `asr:page-changed`, so the builder shows the new draft.
+ * After a change it fires `asr:page-changed`, so the builder shows the new draft; "Undo this change" puts the page back
+ * to the version before that message (the build's own versions, as in Build with AI).
  */
 export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pageId: string }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -46,7 +48,19 @@ export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pag
     return () => window.removeEventListener("asr:page-ai", onAsk);
   }, [pageId]);
 
-  const add = (role: Line["role"], value: string) => setLines((l) => [...l, { key: `${Date.now()}-${l.length}`, role, text: value }]);
+  const add = (role: Line["role"], value: string, undo?: number) => setLines((l) => [...l, { key: `${Date.now()}-${l.length}`, role, text: value, undo }]);
+  const changed = () => window.dispatchEvent(new CustomEvent("asr:page-changed", { detail: { pageId } }));
+
+  const undo = async (line: Line) => {
+    if (!sessionId || line.undo === undefined || busy) return;
+    if (!window.confirm("Put this page back to how it was before this change? The current draft stays in the page's history.")) return;
+    setBusy(true);
+    const res = await restoreBuildVersionAction(subAccountId, sessionId, line.undo);
+    setBusy(false);
+    if (!res.ok) return void toast.error(res.error);
+    setLines((l) => l.map((x) => (x.key === line.key ? { ...x, undone: true } : x)));
+    changed();
+  };
 
   const send = async () => {
     const message = text.trim();
@@ -56,7 +70,8 @@ export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pag
     setText("");
     setNodeId(null);
     add("user", message);
-    let changed = false;
+    let touched = false;
+    const versions: number[] = [];
     const controller = new AbortController();
     abort.current = controller;
     try {
@@ -82,8 +97,9 @@ export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pag
             } else if (ev.type === "tool_end") {
               add(ev.ok ? "tool" : "error", String(ev.summary ?? ""));
               const meta = ev.meta as { pageId?: string } | undefined;
-              if (ev.ok && meta?.pageId === pageId) changed = true;
-            } else if (ev.type === "done") stop = String(ev.stop ?? "done");
+              if (ev.ok && meta?.pageId === pageId) touched = true;
+            } else if (ev.type === "version" && typeof ev.version === "number") versions.push(ev.version);
+            else if (ev.type === "done") stop = String(ev.stop ?? "done");
             else if (ev.type === "error") add("error", String(ev.message ?? "Something went wrong."));
           },
           controller.signal,
@@ -100,7 +116,10 @@ export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pag
       setBusy(false);
       setLive("");
       abort.current = null;
-      if (changed) window.dispatchEvent(new CustomEvent("asr:page-changed", { detail: { pageId } }));
+      if (touched) {
+        if (versions.length) add("undo", "", Math.min(...versions) - 1);
+        changed();
+      }
     }
   };
 
@@ -119,14 +138,31 @@ export function PageAiChat({ subAccountId, pageId }: { subAccountId: string; pag
       <p className="text-xs text-muted">Changes this page with your account&apos;s AI key. Nothing goes live until you publish.</p>
       {lines.length || live ? (
         <ol className="max-h-72 space-y-1.5 overflow-y-auto text-sm">
-          {lines.map((l) => (
-            <li
-              key={l.key}
-              className={cn("rounded-md px-2 py-1", l.role === "user" && "bg-brand/10", l.role === "tool" && "text-xs text-muted", l.role === "error" && "text-xs text-red-700 dark:text-red-300")}
-            >
-              {l.text}
-            </li>
-          ))}
+          {lines.map((l) =>
+            l.role === "undo" ? (
+              <li key={l.key}>
+                {l.undone ? (
+                  <span className="px-2 text-xs text-muted">Undone.</span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void undo(l)}
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-50"
+                  >
+                    <Undo2 className="size-3" /> Undo this change
+                  </button>
+                )}
+              </li>
+            ) : (
+              <li
+                key={l.key}
+                className={cn("rounded-md px-2 py-1", l.role === "user" && "bg-brand/10", l.role === "tool" && "text-xs text-muted", l.role === "error" && "text-xs text-red-700 dark:text-red-300")}
+              >
+                {l.text}
+              </li>
+            ),
+          )}
           {live ? <li className="px-2 py-1 text-muted">{live}</li> : null}
         </ol>
       ) : null}
