@@ -4,7 +4,7 @@
 
 import { canContain, isTreeContent, parsePageContent, readPageContent, type PageContent } from "../page-schema";
 import { catalogItem, type NodeTemplate } from "./catalog";
-import { MAX_TABS, MAX_TREE_NODES, type Device, type NodeProps, type PageNode } from "./types";
+import { MAX_TREE_NODES, PANEL_GROUPS, type Device, type NodeProps, type PageNode } from "./types";
 import { countNodes, findNode, isBlockType, isLayoutType, locateNode, mergeProps, nodeFromSection, walkTree } from "./walk";
 
 export { findNode, locateNode, resolveProps, walkTree, blocksOf, sectionsOf, nodeFromSection, sectionFromNode, isBlockType, isNativeType, isLayoutType } from "./walk";
@@ -67,8 +67,8 @@ export function sectionAround(node: PageNode): PageNode {
   const column: PageNode = { id: newNodeId(), type: "column", props: {}, children: [] };
   const row: PageNode = { id: newNodeId(), type: "row", props: {}, children: [column] };
   if (node.type === "row") return { id: newNodeId(), type: "section", props: { style: { padding: [48, 0, 48, 0] } }, children: [node] };
-  if (node.type === "tab") {
-    column.children = [{ id: newNodeId(), type: "tab_group", props: {}, children: [node] }];
+  if (node.type === "tab" || node.type === "accordion_item") {
+    column.children = [{ id: newNodeId(), type: node.type === "tab" ? "tab_group" : "accordion", props: {}, children: [node] }];
     return { id: newNodeId(), type: "section", props: { style: { padding: [48, 0, 48, 0] } }, children: [row] };
   }
   if (node.type === "column") {
@@ -88,9 +88,10 @@ function childrenOf(root: PageNode[], parentId: string | null): { list: PageNode
   return { list: parent.children, parentType: parent.type };
 }
 
-/** A tab group holds at most MAX_TABS tabs. */
+/** A group (Tabs, Accordion) holds at most so many panels. */
 function assertRoom(parentType: string | null, list: PageNode[]) {
-  if (parentType === "tab_group" && list.length >= MAX_TABS) throw new TreeOpError(`A Tabs element can have at most ${MAX_TABS} tabs.`);
+  const group = parentType ? PANEL_GROUPS[parentType] : undefined;
+  if (group && list.length >= group.max) throw new TreeOpError(`${group.label}.`);
 }
 
 function assertIdsFree(root: PageNode[], node: PageNode) {
@@ -114,6 +115,7 @@ export function insertNode(root: PageNode[], input: { parentId: string | null; i
     if (parentType === null && input.wrap !== false) node = sectionAround(node);
     else if (parentType === "row" && node.type !== "column" && input.wrap !== false && canContain("column", node.type)) node = { id: newNodeId(), type: "column", props: {}, children: [node] };
     else if (parentType === "tab_group" && input.wrap !== false && canContain("tab", node.type)) node = { id: newNodeId(), type: "tab", props: { label: "New tab" }, children: [node] };
+    else if (parentType === "accordion" && input.wrap !== false && canContain("accordion_item", node.type)) node = { id: newNodeId(), type: "accordion_item", props: { title: "New item" }, children: [node] };
     else throw new TreeOpError(`A ${node.type} can't go ${parentType ? `in a ${parentType}` : "at the top of the page"}.`);
   }
   assertRoom(parentType, list);

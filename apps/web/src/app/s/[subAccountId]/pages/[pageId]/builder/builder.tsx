@@ -328,11 +328,16 @@ export function PageBuilder({
     },
     [change, select],
   );
-  const addTab = useCallback(
+  /** Adds a tab to Tabs, or an item to an Accordion, at the end, and selects it. */
+  const addPanel = useCallback(
     (groupId: string) => {
-      const n = findNode(latest.current.root, groupId)?.children?.length ?? 0;
-      const tab = createNode({ type: "tab", props: { label: `Tab ${n + 1}`, style: { padding: [20, 0, 0, 0] } }, children: [] });
-      if (change((r) => insertNode(r, { parentId: groupId, node: tab }).root, null, groupId)) select(tab.id);
+      const group = findNode(latest.current.root, groupId);
+      const n = group?.children?.length ?? 0;
+      const panel =
+        group?.type === "accordion"
+          ? createNode({ type: "accordion_item", props: { title: `Item ${n + 1}` }, children: [] })
+          : createNode({ type: "tab", props: { label: `Tab ${n + 1}`, style: { padding: [20, 0, 0, 0] } }, children: [] });
+      if (change((r) => insertNode(r, { parentId: groupId, node: panel }).root, null, groupId)) select(panel.id);
     },
     [change, select],
   );
@@ -941,7 +946,7 @@ export function PageBuilder({
                 onHidden={(d, hidden) => change((r) => setNodeHidden(r, selected.id, d, hidden), null, selected.id)}
                 onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
                 saved={saveFor(selected)}
-                onAddTab={selected.type === "tab_group" ? () => addTab(selected.id) : undefined}
+                onAddPanel={selected.type === "tab_group" || selected.type === "accordion" ? () => addPanel(selected.id) : undefined}
                 blockContent={
                   isBlockType(selected.type) ? (
                     <SectionSettings

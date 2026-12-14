@@ -107,6 +107,23 @@ export const tabProps = z
   })
   .partial();
 
+export const accordionProps = z
+  .object({
+    ...common,
+    /** "boxed": each item in its own card; "lines": items between thin lines. */
+    variant: z.enum(["boxed", "lines"]),
+    exclusive: z.boolean().describe("Opening one item closes the others"),
+  })
+  .partial();
+
+export const accordionItemProps = z
+  .object({
+    ...common,
+    title: z.string().trim().max(160).describe("The item's title (a question, a step…), always shown"),
+    open: z.boolean().describe("Open when the page loads"),
+  })
+  .partial();
+
 export const headingProps = z
   .object({
     ...common,
@@ -185,6 +202,8 @@ export const NATIVE_PROPS: Record<LayoutType | ElementType, z.ZodType<Record<str
   column: columnProps,
   tab_group: tabGroupProps,
   tab: tabProps,
+  accordion: accordionProps,
+  accordion_item: accordionItemProps,
   heading: headingProps,
   paragraph: paragraphProps,
   button: buttonProps,

@@ -8,10 +8,10 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Rea
 import { createPortal } from "react-dom";
 import { accepts, isWithin, type DragItem, type DropTarget } from "./tree-edit";
 
-/** Outline and tag colours: sections green, rows, columns and tabs blue, elements purple. */
+/** Outline and tag colours: sections green, rows, columns, tabs and accordions blue, elements purple. */
 export function kindColor(type: string): string {
   if (type === "section") return "#16a34a";
-  if (type === "row" || type === "column" || type === "tab_group" || type === "tab") return "#2563eb";
+  if (type === "row" || type === "column" || type === "tab_group" || type === "tab" || type === "accordion" || type === "accordion_item") return "#2563eb";
   return "#7c3aed";
 }
 
@@ -206,17 +206,24 @@ export function Canvas({
     else html.removeAttribute("data-builder-dragging");
   }, [dragging, mount]);
 
-  // The selected part is in view: the tabs around it show its panel.
+  // The selected part is in view: the tabs around it show its panel, the accordion items around it open (closing the
+  // others of an accordion that keeps one open).
   useEffect(() => {
     const doc = mount?.ownerDocument;
     if (!doc || !selectedId) return;
     let el: Element | null = doc.querySelector(`[data-node-id="${CSS.escape(selectedId)}"]`);
     while (el) {
-      const tab = el.closest<HTMLElement>("[data-node-type=tab]");
-      if (!tab) break;
-      const radio = doc.querySelector<HTMLInputElement>(`[data-tab-radio="${CSS.escape(tab.dataset.nodeId ?? "")}"]`);
-      if (radio) radio.checked = true;
-      el = tab.parentElement;
+      const panel = el.closest<HTMLElement>("[data-node-type=tab],[data-node-type=accordion_item]");
+      if (!panel) break;
+      if (panel.dataset.nodeType === "tab") {
+        const radio = doc.querySelector<HTMLInputElement>(`[data-tab-radio="${CSS.escape(panel.dataset.nodeId ?? "")}"]`);
+        if (radio) radio.checked = true;
+      } else {
+        panel.setAttribute("data-open", "");
+        const group = panel.dataset.accGroup;
+        if (group) for (const other of Array.from(panel.parentElement?.children ?? [])) if (other !== panel && (other as HTMLElement).dataset.accGroup === group) other.removeAttribute("data-open");
+      }
+      el = panel.parentElement;
     }
   }, [selectedId, mount, root]);
 

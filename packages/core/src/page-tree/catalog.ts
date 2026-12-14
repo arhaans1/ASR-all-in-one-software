@@ -56,6 +56,22 @@ const NATIVE_ITEMS: CatalogItem[] = [
       })),
     }),
   },
+  {
+    key: "accordion",
+    label: "Accordion",
+    category: "layout",
+    icon: "list-collapse",
+    description: "Titles that open to show any elements: questions and answers, steps, details",
+    template: () => ({
+      type: "accordion",
+      props: { variant: "boxed", exclusive: true },
+      children: ["First question", "Second question", "Third question"].map((title, i) => ({
+        type: "accordion_item",
+        props: i === 0 ? { title, open: true } : { title },
+        children: [{ type: "paragraph", props: { html: "<p>The answer. Drop any element here: images, buttons, videos…</p>" } }],
+      })),
+    }),
+  },
   { key: "spacer", label: "Spacer", category: "layout", icon: "move-vertical", description: "Empty space", template: () => ({ type: "spacer", props: { height: 40 } }) },
   { key: "headline", label: "Headline", category: "basic", icon: "heading-1", description: "A big heading", template: () => ({ type: "heading", props: { text: "Your headline", level: 2, style: { fontSize: 40, fontWeight: 800, lineHeight: 1.1 } } }) },
   { key: "subheadline", label: "Sub-headline", category: "basic", icon: "heading-2", description: "A smaller heading", template: () => ({ type: "heading", props: { text: "A sub-headline that says a little more", level: 3, style: { fontSize: 22, fontWeight: 500, lineHeight: 1.35 } } }) },
@@ -110,6 +126,8 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
   column: "Column",
   tab_group: "Tabs",
   tab: "Tab",
+  accordion: "Accordion",
+  accordion_item: "Item",
   heading: "Headline",
   paragraph: "Paragraph",
   button: "Button",
@@ -122,4 +140,9 @@ export const NODE_TYPE_LABELS: Record<string, string> = {
 };
 
 export const nodeLabel = (node: Pick<PageNode, "type" | "name"> & { props?: PageNode["props"] }) =>
-  node.name || (node.type === "tab" && typeof node.props?.label === "string" && node.props.label ? `Tab: ${node.props.label}` : NODE_TYPE_LABELS[node.type] || node.type);
+  node.name ||
+  (node.type === "tab" && typeof node.props?.label === "string" && node.props.label
+    ? `Tab: ${node.props.label}`
+    : node.type === "accordion_item" && typeof node.props?.title === "string" && node.props.title
+      ? `Item: ${node.props.title.slice(0, 40)}`
+      : NODE_TYPE_LABELS[node.type] || node.type);

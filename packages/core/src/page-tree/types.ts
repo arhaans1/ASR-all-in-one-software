@@ -11,8 +11,11 @@ export const DEVICE_WIDTH: Record<Device, number> = { desktop: 1280, tablet: 820
 export const TABLET_MAX = 1023;
 export const MOBILE_MAX = 767;
 
-/** Layout containers. A tab group (the Tabs element) holds tabs (at most MAX_TABS); a tab is one panel. */
-export const LAYOUT_TYPES = ["section", "row", "column", "tab_group", "tab"] as const;
+/**
+ * Layout containers. A tab group (the Tabs element) holds tabs (at most MAX_TABS); a tab is one panel. An accordion
+ * holds items (at most MAX_ACCORDION_ITEMS); an item is a title and a panel that opens under it.
+ */
+export const LAYOUT_TYPES = ["section", "row", "column", "tab_group", "tab", "accordion", "accordion_item"] as const;
 export type LayoutType = (typeof LAYOUT_TYPES)[number];
 
 /** Native elements (GHL's Headline, Paragraph, Button, Image…), placed in columns or straight in a section. */
@@ -106,5 +109,12 @@ export const MAX_TREE_NODES = 1500;
 export const MAX_TREE_DEPTH = 8;
 /** The most tabs one Tabs element can hold. */
 export const MAX_TABS = 8;
+/** The most items one Accordion can hold. */
+export const MAX_ACCORDION_ITEMS = 20;
+/** Groups (Tabs, Accordion) and the one kind of panel each holds, with the most it can hold. */
+export const PANEL_GROUPS: Record<string, { panel: string; max: number; label: string }> = {
+  tab_group: { panel: "tab", max: MAX_TABS, label: `A Tabs element can have at most ${MAX_TABS} tabs` },
+  accordion: { panel: "accordion_item", max: MAX_ACCORDION_ITEMS, label: `An Accordion can have at most ${MAX_ACCORDION_ITEMS} items` },
+};
 /** The most blocks (v1 sections) a v2 page can hold. */
 export const MAX_TREE_BLOCKS = 200;
