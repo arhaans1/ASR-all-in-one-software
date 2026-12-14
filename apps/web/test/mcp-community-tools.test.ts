@@ -29,6 +29,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     setMemberStatus: async (_tx: unknown, _sub: string, id: string, status: string) => void calls.push(["memberStatus", id, status]),
     getPost: async (_tx: unknown, _sub: string, id: string) => (id === "p" ? { id: "p", communityId: COM, channelId: CH, title: null, body: "Hello", imageUrl: null, pinned: false, createdAt: new Date() } : null),
     listComments: async () => [{ id: "k1", body: "Nice", createdAt: new Date(), authorIsTeam: false, authorName: "Asha" }],
+    postFollowerCount: async () => 3,
     addTeamComment: async (_tx: unknown, _scope: unknown, post: string, body: string) => (calls.push(["comment", post, body]), "k2"),
     sendReplyNotice: async (_tx: unknown, id: string, origin: string) => void calls.push(["notice", id, origin]),
     deleteComment: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteComment", id]),
@@ -155,7 +156,7 @@ describe("MCP community tools", () => {
   });
 
   it("reads a post with comments, comments as the team (with the reply email) and deletes a comment", async () => {
-    expect(await setup()("get_community_post")({ post_id: "p" })).toMatchObject({ comments: [{ id: "k1" }], url: `https://crm.example.test/s/${SUB}/learning/community/${COM}/p/p` });
+    expect(await setup()("get_community_post")({ post_id: "p" })).toMatchObject({ post: { followers: 3 }, comments: [{ id: "k1" }], url: `https://crm.example.test/s/${SUB}/learning/community/${COM}/p/p` });
     await expect(setup()("get_community_post")({ post_id: "gone" })).rejects.toThrow(/No post/);
     expect(await setup()("comment_on_community_post")({ post_id: "p", text: "Welcome!" })).toEqual({ id: "k2" });
     await setup()("delete_community_comment")({ comment_id: "k1" });

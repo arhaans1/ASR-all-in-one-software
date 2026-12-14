@@ -197,7 +197,7 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `remove_member` | `contact_id`, `block` (default false). Removes them from every course and community in the account whatever the source, no refund; `block` keeps purchases, automations and join requests from giving access back (docs/COURSES.md "Remove a member"). Destructive. |
 | `unblock_member` | `contact_id`. Unblocks; nothing is given back by itself. |
 | `list_blocked_members` | Who is blocked (name, email, when, by whom). Read-only. |
-| `get_community_post` | A post with its comments. |
+| `get_community_post` | A post with its comments (replies, likes, edits) and how many members follow it. |
 | `comment_on_community_post` | Comments as the team, or with `reply_to_comment_id` replies under a comment; the post's author (or the comment's, for a reply) gets the usual reply email if they want it. |
 | `delete_community_comment` | Deletes a comment (moderators, or your own). |
 | `decide_join_request` | `request_id`, `decision` (`approve` makes them a member; `decline`). Admins and moderators. Approving a request to the main community (from the About page) also emails them a sign-in link. |

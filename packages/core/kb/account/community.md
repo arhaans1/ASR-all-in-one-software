@@ -179,6 +179,8 @@ Members reply right under a comment: click **Reply** under it, write and click *
 
 Under a post, members click **Follow** to get a notification when someone comments, and **Unfollow** to stop. Commenting on a post follows it automatically. The bell shows one line per post, such as "Asha I and 2 others commented on …". Members always hear about comments on their own posts.
 
+On a post's page in **Courses & Community**, your team sees how many members follow it, how many likes each comment has, and **Edited** where a member changed their post or comment.
+
 ### Roles: owners, admins and moderators
 
 Moderating also works right inside the member portal, for three roles:

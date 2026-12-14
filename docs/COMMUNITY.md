@@ -255,6 +255,9 @@ member chose Unfollow there. Their own posts need no button: comments there alre
 - Writes come only from the portal's `app.community_follow_post` (`app_service`, after the signed session; checks
   `community_is_member`); the team reads follows under RLS (the Community module). `app.community_post` returns
   `following`.
+- The team's post page shows how many members follow it (`postFollowerCount`: the author, members who chose Follow,
+  and members who commented and didn't choose Unfollow), next to the likes, with **Edited** and each comment's likes
+  under the comments. MCP `get_community_post` returns the same (`followers`, comments' `likeCount`, `editedAt`).
 
 ## Roles and moderation
 
