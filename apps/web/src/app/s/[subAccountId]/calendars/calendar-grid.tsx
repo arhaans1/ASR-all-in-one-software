@@ -2,13 +2,14 @@
 
 import type { AppointmentSearchRow } from "@asr/core";
 import { CALENDAR_VIEWS, colorAt, gridDays, gridOpenMinute, hourLabel, minutesInZone, shiftDate, withParams, type CalendarViewParams } from "@asr/core/appointment-view";
-import { ymdInZone } from "@asr/core/availability";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { addDays, ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
+import { Ban, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ButtonLink, cn, Select } from "@/components/ui";
 import { AppointmentSheet } from "./appointment-sheet";
+import { BlockDetails, blockLabel, BlockTimeButton, type BlockRow } from "./block-time";
 
 const HOUR_PX = 48;
 /** Room above midnight so the "12 AM" label isn't cut off under the day headers. */
@@ -52,6 +53,8 @@ export function CalendarGrid({
   calendars,
   users,
   truncated,
+  blocks = [],
+  manager = false,
 }: {
   subAccountId: string;
   tz: string;
@@ -61,9 +64,14 @@ export function CalendarGrid({
   calendars: { id: string; name: string }[];
   users: { userId: string; name: string }[];
   truncated: boolean;
+  /** Blocked-off time in the range shown (docs/CALENDARS.md "Blocking off time"). */
+  blocks?: BlockRow[];
+  /** Manages the account: blocks any calendar or anyone's time, and removes any block. */
+  manager?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string | null>(null);
+  const [openBlock, setOpenBlock] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [gridHeight, setGridHeight] = useState<number | null>(null);
   const base = `/s/${subAccountId}/calendars`;
@@ -96,6 +104,27 @@ export function CalendarGrid({
     }
     return m;
   }, [rows, tz]);
+
+  // Blocked time, clipped to each day it covers; the filters apply (a calendar's blocks follow the calendar filter, a
+  // person's the person filter).
+  const shownBlocks = blocks.filter((b) => (b.calendarId ? !params.calendarIds.length || params.calendarIds.includes(b.calendarId) : !params.user || params.user === b.userId));
+  const blocksByDay = useMemo(() => {
+    const m = new Map<string, { b: BlockRow; start: number; end: number }[]>();
+    for (const b of shownBlocks) {
+      for (const d of days) {
+        const dayStart = zonedTimeToUtc(d, "00:00", tz).getTime();
+        const dayEnd = zonedTimeToUtc(addDays(d, 1), "00:00", tz).getTime();
+        const s0 = Math.max(b.startsAt.getTime(), dayStart);
+        const e0 = Math.min(b.endsAt.getTime(), dayEnd);
+        if (e0 <= s0) continue;
+        m.set(d, [...(m.get(d) ?? []), { b, start: Math.round((s0 - dayStart) / 60_000), end: Math.round((e0 - dayStart) / 60_000) }]);
+      }
+    }
+    return m;
+    // days changes with view / date; blocks with the data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocks, params.calendarIds.join(","), params.user, view, date, tz]);
+  const openBlockRow = blocks.find((b) => b.id === openBlock) ?? null;
 
   // The week / day grid fills the rest of the window and scrolls inside itself (day headers stay on top), so the page
   // doesn't scroll as well: one scrollbar. Measured from the page's top, so it doesn't matter where the page is scrolled.
@@ -167,6 +196,7 @@ export function CalendarGrid({
           <h2 className="ml-2 text-sm font-semibold text-ink">{title}</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <BlockTimeButton subAccountId={subAccountId} today={today} tz={tz} viewerId={viewerId} manager={manager} calendars={calendars} people={users} />
           <Select aria-label="Assigned to" value={params.user} onChange={(e) => router.push(link({ user: e.target.value }))} className="h-8 w-auto py-0 text-xs">
             <option value="">Everyone</option>
             {users.map((u) => (
@@ -240,6 +270,12 @@ export function CalendarGrid({
                     {Number(d.slice(8))}
                   </Link>
                   <div className="space-y-0.5">
+                    {(blocksByDay.get(d) ?? []).slice(0, 2).map(({ b }) => (
+                      <button key={b.id} type="button" onClick={() => setOpenBlock(b.id)} className="flex w-full items-center gap-1 truncate rounded bg-surface-muted px-1 py-0.5 text-left text-xs text-muted hover:text-ink">
+                        <Ban className="size-3 shrink-0" aria-hidden />
+                        <span className="truncate">{blockLabel(b)}</span>
+                      </button>
+                    ))}
                     {list.slice(0, 3).map(({ a }) => (
                       <button
                         key={a.id}
@@ -293,6 +329,21 @@ export function CalendarGrid({
                     {Array.from({ length: 24 }, (_, h) => (
                       <div key={h} className="absolute inset-x-0 border-t border-line/70" style={{ top: h * HOUR_PX }} />
                     ))}
+                    {(blocksByDay.get(d) ?? []).map(({ b, start, end }) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setOpenBlock(b.id)}
+                        title={`${blockLabel(b)} · ${fmtTime(b.startsAt)} – ${fmtTime(b.endsAt)}`}
+                        className="absolute inset-x-0 overflow-hidden border-y border-line-strong/40 px-1.5 py-0.5 text-left text-[11px] text-muted hover:text-ink"
+                        style={{ top: (start / 60) * HOUR_PX, height: Math.max(((end - start) / 60) * HOUR_PX, 14), background: "repeating-linear-gradient(135deg, var(--color-surface-muted, #f3f4f6) 0 6px, transparent 6px 12px)" }}
+                      >
+                        <span className="inline-flex max-w-full items-center gap-1 truncate rounded bg-surface/80 px-1">
+                          <Ban className="size-3 shrink-0" aria-hidden />
+                          <span className="truncate">{blockLabel(b)}</span>
+                        </span>
+                      </button>
+                    ))}
                     {d === today ? <div className="absolute inset-x-0 z-10 border-t-2 border-danger" style={{ top: (nowMin / 60) * HOUR_PX }} aria-hidden /> : null}
                     {layoutDay(byDay.get(d) ?? []).map((p) => {
                       const c = colorOf(p.a);
@@ -326,6 +377,7 @@ export function CalendarGrid({
       <p className="text-xs text-muted">
         Times are in {tz}. {truncated ? "Showing the first 2,000 appointments in this range; filter by calendar or person to see the rest." : ""}
       </p>
+      <BlockDetails block={openBlockRow} subAccountId={subAccountId} tz={tz} canRemove={!!openBlockRow && (manager || openBlockRow.userId === viewerId)} onClose={() => setOpenBlock(null)} />
       <AppointmentSheet appt={selectedRow} subAccountId={subAccountId} tz={tz} viewerId={viewerId} onClose={() => setSelected(null)} />
     </div>
   );

@@ -6,6 +6,13 @@ vi.mock("server-only", () => ({}));
 const calls: unknown[][] = [];
 const CAL = "11111111-1111-4111-8111-111111111111";
 const MENU = "44444444-1111-4111-8111-111111111111";
+const BLOCK = "55555555-1111-4111-8111-111111111111";
+const ME = "66666666-1111-4111-8111-111111111111";
+const block = (userId: string | null, calendarId: string | null) => ({
+  id: BLOCK, calendarId, calendarName: calendarId ? "Strategy call" : null, userId, userName: userId ? "Priya" : null, title: "Lunch",
+  startsAt: new Date("2031-01-06T07:30:00Z"), endsAt: new Date("2031-01-06T08:30:00Z"),
+});
+let blocks: ReturnType<typeof block>[] = [];
 const row = () => ({
   id: CAL, name: "Strategy call", status: "active", description: null, durationMinutes: 30, slotIntervalMinutes: 30, bufferMinutes: 0, minNoticeMinutes: 120,
   maxDaysAhead: 60, timezone: "Asia/Kolkata", weeklyHours: { mon: [{ start: "10:00", end: "18:00" }] }, blockedDates: [], dateHours: {}, bookingQuestions: [],
@@ -39,6 +46,16 @@ vi.mock("@asr/core", async (importOriginal) => {
       calls.push(["menu", scope, input, id]);
       return id ?? MENU;
     },
+    listCalendarBlocks: async (_tx: unknown, _s: string, from: Date, to: Date) => {
+      calls.push(["list-blocks", from.toISOString(), to.toISOString()]);
+      return blocks;
+    },
+    addCalendarBlock: async (_tx: unknown, scope: unknown, input: Record<string, unknown>) => {
+      calls.push(["block", scope, input]);
+      blocks = [block((input.userId as string) ?? null, (input.calendarId as string) ?? null)];
+      return BLOCK;
+    },
+    deleteCalendarBlock: async (_tx: unknown, _s: string, id: string) => id === BLOCK,
     deleteBookingMenu: async (_tx: unknown, _s: string, id: string) => {
       calls.push(["delete-menu", id]);
       return id === MENU;
@@ -53,7 +70,7 @@ function setup(level: string, modules = ["calendars"]) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
   const ctx = {
-    userId: "u",
+    userId: ME,
     origin: "https://crm.example.test",
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
@@ -67,6 +84,7 @@ describe("MCP calendar tools", () => {
   beforeEach(() => {
     calls.length = 0;
     cals = [row()];
+    blocks = [];
   });
 
   it("creates a calendar with settings, a round-robin team by email and messages, and returns its links", async () => {
@@ -144,5 +162,21 @@ describe("MCP calendar tools", () => {
     expect(saved).toMatchObject({ id: MENU, description: "Pick one", embed_code: expect.stringContaining(`/book/menu/${MENU}?embed=1`) });
     expect(await setup("admin")("delete_booking_menu")({ sub_account_id: SUB, menu_id: MENU })).toEqual({ deleted: true });
     await expect(setup("admin")("delete_booking_menu")({ sub_account_id: SUB, menu_id: CAL })).rejects.toThrow("No booking menu");
+  });
+
+  it("blocked time: lists a range, blocks you by default or a calendar, and removes by id", async () => {
+    const out = (await setup("user")("block_off_time")({ sub_account_id: SUB, title: "Lunch", starts_at: "2031-01-06T13:00:00+05:30", ends_at: "2031-01-06T14:00:00+05:30" })) as Record<string, unknown>;
+    expect(calls[0]).toEqual(["block", { agencyId: "a", subAccountId: SUB }, { calendarId: null, userId: ME, title: "Lunch", startsAt: "2031-01-06T13:00:00+05:30", endsAt: "2031-01-06T14:00:00+05:30" }]);
+    expect(out).toEqual({ id: BLOCK, calendar_id: null, calendar: null, user_id: ME, person: "Priya", title: "Lunch", starts_at: "2031-01-06T07:30:00.000Z", ends_at: "2031-01-06T08:30:00.000Z" });
+    await setup("admin")("block_off_time")({ sub_account_id: SUB, calendar_id: CAL, starts_at: "2031-01-06T09:00:00Z", ends_at: "2031-01-06T10:00:00Z" });
+    expect(calls.at(-2)).toMatchObject(["block", expect.anything(), { calendarId: CAL, userId: null }]);
+    await expect(setup("admin")("block_off_time")({ sub_account_id: SUB, calendar_id: CAL, user_id: ME, starts_at: "2031-01-06T09:00:00Z", ends_at: "2031-01-06T10:00:00Z" })).rejects.toThrow("not both");
+    const listed = (await setup("user")("list_blocked_times")({ sub_account_id: SUB, from: "2031-01-01T00:00:00Z", to: "2031-02-01T00:00:00Z" })) as { blocks: unknown[] };
+    expect(listed.blocks).toHaveLength(1);
+    expect(calls.at(-1)).toEqual(["list-blocks", "2031-01-01T00:00:00.000Z", "2031-02-01T00:00:00.000Z"]);
+    await expect(setup("user")("list_blocked_times")({ sub_account_id: SUB, from: "2031-01-01T00:00:00Z", to: "2031-06-01T00:00:00Z" })).rejects.toThrow("92 days");
+    await expect(setup("user", [])("list_blocked_times")({ sub_account_id: SUB })).rejects.toThrow();
+    expect(await setup("user")("delete_blocked_time")({ sub_account_id: SUB, block_id: BLOCK })).toEqual({ deleted: true });
+    await expect(setup("user")("delete_blocked_time")({ sub_account_id: SUB, block_id: MENU })).rejects.toThrow("No blocked time");
   });
 });

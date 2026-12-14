@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { decryptSecret, encryptSecret } from "./ai";
 import type { Busy } from "./availability";
+import { timeBlocks } from "./calendar-blocks";
 import { composioProxy } from "./composio";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { syncZoomMeeting } from "./zoom";
@@ -350,21 +351,28 @@ async function hostConnections(tx: UserTx, calendarId: string): Promise<{ member
 
 /**
  * Busy times that block the whole calendar: its own connected calendar, plus (one-person
- * calendar) the host's own connected calendar. Never throws.
+ * calendar) the host's own connected calendar, plus time blocked off for the calendar or its
+ * one-person host (docs/CALENDARS.md "Blocking off time"). Never throws.
  */
 export async function externalBusy(tx: UserTx, calendarId: string, from: Date, to: Date, f: typeof fetch = fetch): Promise<Busy[]> {
   const conns: Conn[] = [];
   const own = await calendarConnection(tx, calendarId);
   if (own) conns.push(own);
   for (const r of await hostConnections(tx, calendarId)) if (!r.memberId) conns.push(r.conn);
-  return (await Promise.all(conns.map((c) => busyIn(tx, c, from, to, f)))).flat();
+  const [lists, blocks] = await Promise.all([Promise.all(conns.map((c) => busyIn(tx, c, from, to, f))), timeBlocks(tx, calendarId, from, to)]);
+  return [...lists.flat(), ...blocks.whole];
 }
 
-/** Round robin: each member's busy times in their own connected calendar, by member id. Never throws. */
+/**
+ * Round robin and collective: each member's busy times in their own connected calendar and the
+ * time they blocked off, by member id. Never throws.
+ */
 export async function memberExternalBusy(tx: UserTx, calendarId: string, from: Date, to: Date, f: typeof fetch = fetch): Promise<Map<string, Busy[]>> {
   const rows = (await hostConnections(tx, calendarId)).filter((r) => r.memberId);
-  const lists = await Promise.all(rows.map((r) => busyIn(tx, r.conn, from, to, f)));
-  return new Map(rows.map((r, i) => [r.memberId!, lists[i]!]));
+  const [lists, blocks] = await Promise.all([Promise.all(rows.map((r) => busyIn(tx, r.conn, from, to, f))), timeBlocks(tx, calendarId, from, to)]);
+  const out = new Map(rows.map((r, i) => [r.memberId!, lists[i]!]));
+  for (const [id, list] of blocks.byMember) out.set(id, [...(out.get(id) ?? []), ...list]);
+  return out;
 }
 
 type SyncAppt = {

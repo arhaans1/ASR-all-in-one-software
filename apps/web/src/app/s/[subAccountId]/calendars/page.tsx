@@ -4,6 +4,7 @@ import {
   gridBounds,
   LIST_PAGE_SIZE,
   listBookingMenus,
+  listCalendarBlocks,
   listCalendars,
   listHostCandidates,
   listRangeBounds,
@@ -53,7 +54,7 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
     if (tab === "calendar") {
       const { from, to } = gridBounds(gridParams.view, gridParams.date, tz);
       const grid = await searchAppointments(tx, subAccountId, { from, to, calendarIds: gridParams.calendarIds, user: gridParams.user, statuses: gridParams.statuses, sort: "start", dir: "asc", limit: GRID_LIMIT });
-      return { cals, tab, users, grid, list: null };
+      return { cals, tab, users, grid, list: null, blocks: await listCalendarBlocks(tx, subAccountId, from, to) };
     }
     const list = await searchAppointments(tx, subAccountId, {
       ...listRangeBounds(listParams, tz),
@@ -120,7 +121,18 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
       </nav>
 
       {tab === "calendar" && data.grid ? (
-        <CalendarGrid subAccountId={subAccountId} tz={tz} viewerId={ctx.userId} rows={data.grid.rows} truncated={data.grid.total > data.grid.rows.length} params={gridParams} calendars={calendarOptions} users={data.users} />
+        <CalendarGrid
+          subAccountId={subAccountId}
+          tz={tz}
+          viewerId={ctx.userId}
+          rows={data.grid.rows}
+          truncated={data.grid.total > data.grid.rows.length}
+          params={gridParams}
+          calendars={calendarOptions}
+          users={data.users}
+          blocks={"blocks" in data ? data.blocks : []}
+          manager={manager}
+        />
       ) : null}
 
       {tab === "list" && data.list ? (
