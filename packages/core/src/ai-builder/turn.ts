@@ -15,6 +15,7 @@ import {
   lastBuildTurn,
   listBuildCheckpoints,
   listBuildMessages,
+  getBuildSession,
   mustBuildSession,
   readPageDrafts,
   updateBuildSession,
@@ -204,7 +205,7 @@ export async function buildSubjectForPage(tx: UserTx, subAccountId: string, page
 /** The pages of this build so far: the target funnel's steps, then the pages its versions hold. */
 export async function buildPages(tx: UserTx, session: BuildSession) {
   const sub = session.subAccountId;
-  const out: { id: string; title: string; slug: string; step?: string; kind: "html" | "sections" }[] = [];
+  const out: { id: string; title: string; slug: string; step?: string; kind: "html" | "sections"; tree: boolean }[] = [];
   const seen = new Set<string>();
   const ids: { id: string; step?: string }[] = [];
   if (session.targetKind === "funnel" && session.targetId) {
@@ -223,7 +224,17 @@ export async function buildPages(tx: UserTx, session: BuildSession) {
   const drafts = await readPageDrafts(tx, sub, ids.map((x) => x.id));
   for (const x of ids) {
     const d = drafts.get(x.id);
-    if (d) out.push({ id: x.id, title: d.title, slug: d.slug, step: x.step, kind: d.content.html !== undefined ? "html" : "sections" });
+    if (d) out.push({ id: x.id, title: d.title, slug: d.slug, step: x.step, kind: d.content.html !== undefined ? "html" : "sections", tree: Array.isArray(d.content.root) });
   }
   return out;
+}
+
+/**
+ * Whether a build is about page builder (drag-and-drop) pages: then it gets the page tree tools even on an account
+ * without the PAGE_BUILDER setting, so a page that already is a tree is edited as one (update_node on a selected block).
+ */
+export async function buildUsesPageTree(tx: UserTx, subAccountId: string, sessionId: string): Promise<boolean> {
+  const session = await getBuildSession(tx, subAccountId, sessionId);
+  if (!session || session.mode !== "blocks") return false;
+  return (await buildPages(tx, session)).some((p) => p.tree);
 }

@@ -26,7 +26,7 @@ test("Build with AI: Select picks a block on a builder page and the AI changes o
   await page.waitForURL(/pages\/[0-9a-f-]{36}/);
   const pageId = /pages\/([0-9a-f-]{36})/.exec(page.url())![1]!;
   const heading: Node = { id: "t1", type: "heading", props: { text: "Welcome in", level: 2 } };
-  const intro: Node = { id: "t2", type: "text", props: { text: "We teach calm, clear skincare." } };
+  const intro: Node = { id: "t2", type: "paragraph", props: { html: "<p>We teach calm, clear skincare.</p>" } };
   const root: Node[] = [{ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [heading, intro] }] }] }];
   await db`update pages set content = content || ${db.json({ version: 2, root, sections: [] } as never)}::jsonb where id = ${pageId}`;
 
@@ -40,9 +40,10 @@ test("Build with AI: Select picks a block on a builder page and the AI changes o
   // Select, then click the headline in the preview: the chip shows it.
   const preview = page.frameLocator('iframe[title="Preview: Welcome page"]');
   await expect(preview.getByRole("heading", { name: "Welcome in" })).toBeVisible();
-  await page.getByRole("button", { name: "Select" }).click();
+  await page.getByRole("button", { name: "Select", exact: true }).click();
   await preview.getByRole("heading", { name: "Welcome in" }).click();
-  await expect(page.getByText('h2 "Welcome in"')).toBeVisible();
+  await expect(preview.getByText("We teach calm, clear skincare.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Chat" }).getByText('div "Welcome in"')).toBeVisible();
 
   await page.getByLabel("Message", { exact: true }).fill("Make this heading friendlier.");
   await page.getByRole("button", { name: "Send" }).click();
@@ -52,7 +53,7 @@ test("Build with AI: Select picks a block on a builder page and the AI changes o
   await eventually(async () => {
     const [row] = await db<{ content: { root?: Node[] } }[]>`select content from pages where id = ${pageId}`;
     const col = row!.content.root?.[0]?.children?.[0]?.children?.[0]?.children ?? [];
-    return col[0]?.props.text === "Come on in, friend" && col[1]?.props.text === "We teach calm, clear skincare.";
+    return col[0]?.props.text === "Come on in, friend" && col[1]?.props.html === "<p>We teach calm, clear skincare.</p>";
   }, "the AI changed only the headline");
   await expect(preview.getByRole("heading", { name: "Come on in, friend" })).toBeVisible({ timeout: 20_000 });
   // The message carried the block's node id.
