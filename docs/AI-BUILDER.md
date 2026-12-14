@@ -156,7 +156,7 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
 - `packages/core/test/ai-build-later-records.test.ts`: the records made after a version, what they're used for, and
   deleting them (in-use ones only after confirming).
 - `packages/core/test/ai-builder.test.ts`, `ai-build-turn.test.ts`: sessions, versions, restore and the agent loop with a
-  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in, `set_page_look` and `set_funnel_look` in blocks builds (a change kept for the version history, a read not).
+  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in, `set_page_look` and `set_funnel_look` in blocks builds (a change kept for the version history, a read not), and the cards' words for the page-tree tools ("Changed the headline", "Added a FAQ").
 - `apps/e2e/tests/228-build-with-ai.spec.ts`: the whole screen with the account's own OpenAI key, answered by a scripted
   stand-in (`apps/e2e/servers/mocks.ts`, `openAiChat`): a custom page with a form made from its HTML, the preview, a
   re-prompt that edits only the headline (`edit_page_html`, same form), a version per message, usage counted, and

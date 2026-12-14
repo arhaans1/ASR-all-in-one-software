@@ -12,6 +12,32 @@ const looks: [string, Record<string, unknown>][] = [];
 const FUNNEL = "44444444-2222-4333-8444-555555555555";
 const SECTION_PAGE = "55555555-2222-4333-8444-555555555555";
 const SECTION_DRAFT = { version: 2, root: [], theme: { primaryColor: "#333333" } };
+// A tree page: one section with a headline and a named button.
+const TREE = [
+  {
+    id: "s1",
+    type: "section",
+    props: {},
+    children: [
+      {
+        id: "r1",
+        type: "row",
+        props: {},
+        children: [
+          {
+            id: "c1",
+            type: "column",
+            props: {},
+            children: [
+              { id: "h1", type: "heading", props: { text: "Hi" } },
+              { id: "b1", type: "button", name: "Join button", props: { text: "Join" } },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+];
 let html = "<!doctype html><html><body><h1>Old</h1></body></html>";
 
 vi.mock("@asr/db", async (importOriginal) => {
@@ -41,7 +67,16 @@ vi.mock("@asr/core", async (importOriginal) => {
     createPage: async () => ({ id: NEW_PAGE, slug: "offer" }),
     upgradeBuildPagesToTree: async (_tx: unknown, _sub: string, ids: string[]) => (upgraded.push(ids), ids),
     setPageLook: async (_tx: unknown, _sub: string, id: string, look: Record<string, unknown>) => (looks.push([id, look]), { primaryColor: look.primaryColor ?? "#333333" }),
-    getPageTree: async (_tx: unknown, _sub: string, id: string) => ({ upgraded: false, content: { version: 2, root: [], theme: { primaryColor: "#333333" }, id } }),
+    pagePlace: async () => null,
+    changePageTree: async (_tx: unknown, _sub: string, _id: string, fn: (root: unknown[]) => unknown[] | { root: unknown[] }) => {
+      const result = fn(structuredClone(TREE));
+      return { root: Array.isArray(result) ? result : result.root, result };
+    },
+    getPageTree: async (_tx: unknown, _sub: string, id: string) => ({
+      upgraded: false,
+      contentIssues: [],
+      content: { version: 2, root: structuredClone(TREE), theme: { primaryColor: "#333333" }, id },
+    }),
     saveHtmlPage: async (_tx: unknown, sub: string, id: string, next: string) => (saved.push([sub, id, next]), (html = next), { html: next, forms: [] }),
   };
 });
@@ -162,6 +197,25 @@ describe("Build with AI tools", () => {
     expect(looks).toEqual([[PAGE, expect.objectContaining({ primaryColor: "#22c55e" })]]);
     expect([...b.effects.touchedPageIds]).toEqual([PAGE]);
     expect(b.effects.before.get(PAGE)).toEqual({ html: "<!doctype html><html><body><h1>Old</h1></body></html>" });
+  });
+
+  it("names what the tree tools changed on the chat card", async () => {
+    const b = buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree: true, canPublish: () => false });
+    const run = async (name: string, args: Record<string, unknown>) => {
+      const r = await b.execute({ id: name, name, args: { page_id: PAGE, ...args } });
+      expect(r.isError, r.content).toBeFalsy();
+      return r.summary;
+    };
+    expect(await run("update_node", { node_id: "h1", props: { text: "Hello" } })).toBe("Changed the headline");
+    expect(await run("update_node", { node_id: "b1", props: { text: "Go" } })).toBe('Changed "Join button"');
+    expect(await run("insert_node", { element: "block:faq", index: 1 })).toBe("Added a FAQ");
+    expect(await run("insert_node", { element: "image", parent_id: "c1" })).toBe("Added an image");
+    expect(await run("insert_node", { node: { type: "paragraph", props: { html: "<p>More</p>" } }, parent_id: "c1" })).toBe("Added a paragraph");
+    expect(await run("move_node", { node_id: "b1", parent_id: "c1", index: 0 })).toBe("Moved a block");
+    expect(await run("duplicate_node", { node_id: "h1" })).toBe("Copied a block");
+    expect(await run("remove_node", { node_id: "b1" })).toBe("Removed a block");
+    expect(await run("get_page_tree", { outline: true })).toBe("Read the page");
+    expect(await run("get_page_tree", { node_id: "h1" })).toBe("Read part of the page");
   });
 
   it("changes a funnel's look in blocks builds, keeping each section page's draft before", async () => {
