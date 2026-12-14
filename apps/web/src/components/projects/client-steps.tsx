@@ -3,7 +3,7 @@
 import { videoEmbed } from "@asr/core/course-video";
 import { FileVideo } from "@/components/video/file-video";
 import type { StepGuide } from "@asr/core/project-guides";
-import { Check, ChevronDown, ExternalLink, Loader2, MapPin, RotateCcw } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, Loader2, Lock, MapPin, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -17,6 +17,8 @@ export type ClientStep = {
   done: boolean;
   isApproval: boolean;
   isOnboarding: boolean;
+  /** The task it waits for, while that isn't done (docs/ONBOARDING-REVAMP.md "Task timing and order"). */
+  waitingFor?: string | null;
   guide: StepGuide;
   /** Resolved links for the guide's actions and embed. */
   actions: { label: string; url: string; primary?: boolean }[];
@@ -96,9 +98,15 @@ export function ClientSteps({ steps, done, onSet }: { steps: ClientStep[]; done:
                       </a>
                     )
                   ))}
-                  <Button size="sm" className="ml-auto" disabled={pending} onClick={() => set(s.id, true)}>
-                    {pending ? <Loader2 className="animate-spin" /> : <Check />} {s.guide.doneLabel}
-                  </Button>
+                  {s.waitingFor ? (
+                    <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted" data-testid="step-waiting">
+                      <Lock className="size-3.5" /> Opens once “{s.waitingFor}” is done
+                    </span>
+                  ) : (
+                    <Button size="sm" className="ml-auto" disabled={pending} onClick={() => set(s.id, true)}>
+                      {pending ? <Loader2 className="animate-spin" /> : <Check />} {s.guide.doneLabel}
+                    </Button>
+                  )}
                 </div>
               </div>
             ) : null}

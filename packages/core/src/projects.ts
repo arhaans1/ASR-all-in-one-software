@@ -12,9 +12,15 @@ import { FINISHED_PROJECT_STATUSES, isProjectStatus, normalizeFunnelKey, PROJECT
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
+/** A task waiting for another (app.project_task_order) and similar checks: the database's own sentence. */
+function orderRefusal(error: unknown): UserFacingError | null {
+  const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+  if (cause?.code !== "22023" || !cause.message) return null;
+  return new UserFacingError(`${cause.message.charAt(0).toUpperCase()}${cause.message.slice(1)}.`);
+}
 const denied = (error: unknown): never => {
   if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to change this project.");
-  throw error;
+  throw orderRefusal(error) ?? error;
 };
 const link = z.string().trim().max(1000).refine((v) => v === "" || safeHref(v)?.startsWith("https://"), "Use a full https:// link");
 const orNull = (v: string) => (v === "" ? null : v);
@@ -302,7 +308,12 @@ export async function applyProjectTemplate(tx: UserTx, scope: Omit<Scope, "userI
   if (!ft) throw new UserFacingError("That isn't one of the agency's funnel types.");
   // The account's onboarding checklist first (the agency's steps, or the built-in ones), unless kept from before.
   const onboarding = opts.skipOnboarding ? null : onboardingPhase(await accountOnboardingSteps(tx, scope.subAccountId));
-  const template: { name: string; dueAfter?: string; dueDays?: number; tasks: { name: string; owner: string; isOnboarding?: boolean; isApproval?: boolean; taskKey?: string }[] }[] = onboarding ? [onboarding, ...ft.template] : ft.template;
+  const template: {
+    name: string;
+    dueAfter?: string;
+    dueDays?: number;
+    tasks: { name: string; owner: string; isOnboarding?: boolean; isApproval?: boolean; taskKey?: string; startDays?: number; durationDays?: number; dependsOn?: string }[];
+  }[] = onboarding ? [onboarding, ...ft.template] : ft.template;
   if (replace) await tx.delete(projectPhases).where(and(eq(projectPhases.subAccountId, scope.subAccountId), eq(projectPhases.projectId, projectId))).catch(denied);
   const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(projectPhases).where(eq(projectPhases.projectId, projectId))) as [{ n: number }];
   const phases = await tx
@@ -323,9 +334,29 @@ export async function applyProjectTemplate(tx: UserTx, scope: Omit<Scope, "userI
       isOnboarding: Boolean(t.isOnboarding),
       isApproval: Boolean(t.isApproval),
       taskKey: t.taskKey ?? null,
+      startDays: t.startDays ?? null,
+      durationDays: t.durationDays ?? null,
     }));
   });
-  if (tasks.length) await tx.insert(projectTasks).values(tasks).catch(denied);
+  if (tasks.length) {
+    const added = await tx.insert(projectTasks).values(tasks).returning({ id: projectTasks.id, phaseId: projectTasks.phaseId, position: projectTasks.position }).catch(denied);
+    // "Depends on" (docs/ONBOARDING-REVAMP.md "Task timing and order"): the template names an earlier task of the
+    // funnel type's own phases; each project task points at that task's copy (app.project_task_order checks it).
+    const idOf = (phaseIndex: number, position: number) => {
+      const phase = phases.find((x) => x.position === n + phaseIndex)!;
+      return added.find((a) => a.phaseId === phase.id && a.position === position)?.id ?? null;
+    };
+    const byName = new Map<string, string>();
+    for (const [i, p] of template.entries()) {
+      if (onboarding && i === 0) continue;
+      for (const [position, t] of p.tasks.entries()) {
+        const id = idOf(i, position);
+        const dep = t.dependsOn?.trim();
+        if (id && dep && byName.has(dep)) await tx.update(projectTasks).set({ dependsOn: byName.get(dep)! }).where(eq(projectTasks.id, id)).catch(denied);
+        if (id && !byName.has(t.name.trim())) byName.set(t.name.trim(), id);
+      }
+    }
+  }
   await tx.update(projects).set({ funnelType: ft.key }).where(eq(projects.id, projectId)).catch(denied);
 }
 
@@ -449,7 +480,7 @@ export async function setClientTaskDone(tx: UserTx, taskId: string, done: boolea
     const code = (error as { cause?: { code?: string } }).cause?.code;
     if (code === "42501") throw new UserFacingError("Our team ticks this one off.");
     if (code === "P0002") throw new UserFacingError("Task not found.");
-    throw error;
+    throw orderRefusal(error) ?? error;
   }
 }
 

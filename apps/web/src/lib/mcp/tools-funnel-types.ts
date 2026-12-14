@@ -2,6 +2,7 @@ import "server-only";
 import {
   addBuiltinFunnelType,
   archiveAgencyFunnelType,
+  cleanTemplateTask,
   createAgencyFunnelType,
   FUNNEL_KIND_KEYS,
   funnelTypeTaskCount,
@@ -36,7 +37,7 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
   const summary = (t: AgencyFunnelType) => ({ key: t.key, name: t.name, projectName: t.projectName, builderType: t.builderType, taskCount: funnelTypeTaskCount(t), archived: t.archived });
   const full = (t: AgencyFunnelType) => ({
     ...summary(t),
-    phases: t.template.map((p) => ({ name: p.name, due_after: p.dueAfter ?? null, due_days: p.dueDays ?? null, tasks: p.tasks.map((x) => ({ name: x.name, owner: x.owner, is_approval: Boolean(x.isApproval), task_key: x.taskKey ?? null })) })),
+    phases: t.template.map((p) => ({ name: p.name, due_after: p.dueAfter ?? null, due_days: p.dueDays ?? null, tasks: p.tasks.map((x) => ({ name: x.name, owner: x.owner, is_approval: Boolean(x.isApproval), task_key: x.taskKey ?? null, start_days: x.startDays ?? null, duration_days: x.durationDays ?? null, depends_on: x.dependsOn ?? null })) })),
   });
   const settingsUrl = (agencyId: string) => `${ctx.origin}/agency/${agencyId}/client-delivery`;
   const builder = z.enum(FUNNEL_KIND_KEYS as [string, ...string[]]);
@@ -59,7 +60,8 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "get_agency_funnel_type",
     "One of an agency's funnel types with its task template: the phases and tasks a launched project gets after the shared Client Onboarding phase. " +
-      "A phase is due due_days after onboarding is complete (due_after onboarding) or after the client's approval task (approval).",
+      "A phase is due due_days after onboarding is complete (due_after onboarding) or after the client's approval task (approval). " +
+      "A task may start start_days business days after onboarding is complete and take duration_days (the project's timeline uses them), and wait for an earlier task (depends_on, by name): it can't be ticked until that one is done.",
     { agency_id: z.uuid(), key: z.string().min(2).max(64) },
     async ({ agency_id, key }) => {
       await member(agency_id);
@@ -93,6 +95,9 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
           owner: z.enum(["team", "client"]),
           is_approval: z.boolean().optional(),
           task_key: z.string().max(60).nullable().optional().describe("Keep the key a task already has (some features look tasks up by it)"),
+          start_days: z.number().int().min(0).max(365).nullable().optional().describe("Business days after onboarding is complete when it starts (0 = the first day); places it on the timeline"),
+          duration_days: z.number().int().min(1).max(365).nullable().optional().describe("Business days it takes"),
+          depends_on: z.string().max(300).nullable().optional().describe("The name of an earlier task (one no other task shares) that must be done before this one can be ticked"),
         }),
       )
       .max(100),
@@ -116,7 +121,7 @@ export function funnelTypeTools(tool: ToolFn, ctx: McpCtx) {
         name: p.name,
         ...(p.due_after ? { dueAfter: p.due_after } : {}),
         ...(p.due_days !== null && p.due_days !== undefined ? { dueDays: p.due_days } : {}),
-        tasks: p.tasks.map((x) => ({ name: x.name, owner: x.owner, ...(x.is_approval ? { isApproval: true } : {}), ...(x.task_key ? { taskKey: x.task_key } : {}) })),
+        tasks: p.tasks.map((x) => cleanTemplateTask({ name: x.name, owner: x.owner, isApproval: x.is_approval, taskKey: x.task_key ?? undefined, startDays: x.start_days, durationDays: x.duration_days, dependsOn: x.depends_on })),
       }));
       const t = await ctx.as((tx) => updateAgencyFunnelType(tx, agency_id, key, { name, projectName: project_name, builderType: builder_type, template }));
       return full(t);

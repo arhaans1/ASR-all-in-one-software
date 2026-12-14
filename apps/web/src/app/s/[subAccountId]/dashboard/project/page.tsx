@@ -1,5 +1,5 @@
 import { buildJourney, funnelTypeChoices, guideFor, listAgencyFunnelTypes, listAgencyTeam, onboardingSettings, PROJECT_STATUSES, stepLink, summarizeProject, type ProjectTask } from "@asr/core";
-import { formatProjectDate } from "@asr/core/project-progress";
+import { formatProjectDate, waitingFor } from "@asr/core/project-progress";
 import { ArrowLeft, CalendarRange, Columns3, Eye, EyeOff, ListChecks, Sparkles } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -113,6 +113,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
       done: t.done,
       isApproval: t.isApproval,
       isOnboarding: t.isOnboarding,
+      waitingFor: waitingFor(t, project.phases.flatMap((p) => p.tasks))?.name ?? null,
       guide,
       actions: (guide.actions ?? []).flatMap((a) => {
         const url = a.url ?? (a.source ? stepLink(a.source, links) : null);

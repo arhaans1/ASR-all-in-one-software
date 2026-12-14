@@ -140,6 +140,31 @@ The agency's **onboarding explainer** plays over the app the first time a client
   (`user_preferences.prefs.onboardingVideoSeen[<account id>]`, their own row) and opens the onboarding form. The
   Onboarding tab's **Watch the welcome video again** replays it.
 
+### Task timing and order
+
+Each task in a funnel type's task template can carry (all optional):
+- **Start day**: how many days after work starts the task starts (`startDays`, 0 to 365; the editor shows it 1-based,
+  "Day 1" = 0).
+- **Days it takes** (`durationDays`, 1 to 365).
+- **Waits for** (`dependsOn`): the name of an earlier task in the template, whose name no other task has. The editor
+  offers only earlier tasks and keeps the link when the prerequisite is renamed.
+
+Checked twice: `funnelTemplateInput` (zod) and `app.funnel_type_check` (migration 1212) refuse a task that waits for a
+later or missing task, or for a name two tasks share, and days out of range.
+
+Launching a project copies the days into `project_tasks.start_days` / `duration_days` and links `depends_on` to the
+new project's task of that name (the Client Onboarding phase never waits). The database keeps the order
+(`app.project_task_order()`, a trigger on `project_tasks`): a task can only wait for another task of the same project,
+never in a loop, and can't be ticked done while the task it waits for isn't ("Finish "X" first: this task waits for
+it."). Unticking the prerequisite later leaves the rest alone. Deleting it frees the task that waited for it.
+
+In the app: the board shows "Day N · M days" and a lock badge **After "X"** with the tick turned off until X is done;
+the client's steps show "Opens once "X" is done". The timeline places phases with timed tasks from the day work
+starts (onboarding completed, or the first non-onboarding phase) in business days.
+
+MCP: `get_agency_funnel_type` returns `start_days`, `duration_days` and `depends_on` for every task, and
+`update_agency_funnel_type` takes them (same rules); `edit_project_board`'s `setDone` returns the same refusal.
+
 ## 3. Intake wizard (Onboarding tab)
 
 - Horizontal stepper, one section at a time, Next / Back, step chips clickable, progress bar. Order: Your details,
@@ -395,8 +420,8 @@ Built (PR 6, migrations 0506, 0507): funnel types and task templates.
 - MCP: `list_agency_funnel_types`, `get_agency_funnel_type`, `create_agency_funnel_type`, `update_agency_funnel_type`,
   `archive_agency_funnel_type`, `reorder_agency_funnel_types`, `add_builtin_agency_funnel_type`; `create_client_account`, `set_funnel_type` and
   `launch_project` take any of the agency's keys.
-- Not yet (follow-up): per-task start offset and duration, default assignee role and "depends on". Phases carry the due
-  offset for now.
+- Per-task start day, length and "waits for" are built (W4, migrations 1211, 1212): see "Task timing and order" under
+  §2. Not yet: a default assignee role per task.
 
 Built (PR 7, migrations 0508, 0509): onboarding steps and Meta access.
 - `agency_delivery.onboarding_steps` (null = the built-in seven steps, `BUILTIN_ONBOARDING_STEPS` in

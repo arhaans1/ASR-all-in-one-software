@@ -59,6 +59,11 @@ export interface TemplateTask {
   isOnboarding?: boolean;
   isApproval?: boolean;
   taskKey?: string;
+  /** Business days after work starts (onboarding complete) when it starts, and how many it takes. */
+  startDays?: number;
+  durationDays?: number;
+  /** The name of an earlier task of the template it waits for. */
+  dependsOn?: string;
 }
 
 export interface TemplatePhase {
@@ -278,8 +283,26 @@ export type FunnelTypePhase = {
   name: string;
   dueAfter?: DueAnchor;
   dueDays?: number;
-  tasks: { name: string; owner: TaskOwner; isApproval?: boolean; taskKey?: string }[];
+  tasks: FunnelTypeTask[];
 };
+
+/**
+ * A task of a funnel type's template. Timing and order (docs/ONBOARDING-REVAMP.md "Task timing and order"): it starts
+ * `startDays` business days after work starts (onboarding complete) and takes `durationDays`; `dependsOn` names an
+ * earlier task of the template (one no other task shares) that must be done before it can be ticked.
+ */
+export type FunnelTypeTask = { name: string; owner: TaskOwner; isApproval?: boolean; taskKey?: string; startDays?: number; durationDays?: number; dependsOn?: string };
+
+/** A template task as stored: empty optional fields dropped so the JSON stays small and stable. */
+export const cleanTemplateTask = (t: { name: string; owner: TaskOwner; isApproval?: boolean; taskKey?: string; startDays?: number | null; durationDays?: number | null; dependsOn?: string | null }): FunnelTypeTask => ({
+  name: t.name,
+  owner: t.owner,
+  ...(t.isApproval ? { isApproval: true } : {}),
+  ...(t.taskKey ? { taskKey: t.taskKey } : {}),
+  ...(t.startDays !== undefined && t.startDays !== null ? { startDays: t.startDays } : {}),
+  ...(t.durationDays !== undefined && t.durationDays !== null ? { durationDays: t.durationDays } : {}),
+  ...(t.dependsOn?.trim() ? { dependsOn: t.dependsOn.trim() } : {}),
+});
 
 /** A funnel type an agency's accounts can pick: the agency's own, or the built-in list until it customises. */
 export type AgencyFunnelType = {
@@ -303,7 +326,7 @@ const withoutOnboarding = (phases: TemplatePhase[]): FunnelTypePhase[] =>
       name: p.name,
       ...(p.dueAfter ? { dueAfter: p.dueAfter } : {}),
       ...(p.dueDays !== undefined ? { dueDays: p.dueDays } : {}),
-      tasks: p.tasks.map((t) => ({ name: t.name, owner: t.owner, ...(t.isApproval ? { isApproval: true } : {}), ...(t.taskKey ? { taskKey: t.taskKey } : {}) })),
+      tasks: p.tasks.map(cleanTemplateTask),
     }));
 
 /** The built-in list: what an agency uses before it customises, and what "Customise" copies. */
@@ -344,6 +367,9 @@ const taskInput = z.object({
     .string()
     .regex(/^[a-z0-9_]{1,60}$/)
     .optional(),
+  startDays: z.number().int().min(0, "Start days can't be negative").max(365, "A task starts at most 365 days in").nullish(),
+  durationDays: z.number().int().min(1, "A task takes at least 1 day").max(365, "A task takes up to 365 days").nullish(),
+  dependsOn: z.string().trim().max(300).nullish(),
 });
 
 /** A funnel type's template as saved (the database checks it again). */
@@ -356,7 +382,22 @@ export const funnelTemplateInput = z
       tasks: z.array(taskInput).max(100, "Up to 100 tasks in a phase"),
     }),
   )
-  .max(30, "Up to 30 phases");
+  .max(30, "Up to 30 phases")
+  .superRefine((phases, ctx) => {
+    // "Depends on": an earlier task, named once (the database checks it too).
+    const names = phases.flatMap((p) => p.tasks.map((t) => t.name.trim()));
+    let i = 0;
+    for (const p of phases)
+      for (const t of p.tasks) {
+        const dep = t.dependsOn?.trim();
+        if (dep) {
+          const at = names.indexOf(dep);
+          if (at < 0 || at >= i) ctx.addIssue({ code: "custom", message: `"${t.name}" can only wait for a task listed before it` });
+          else if (names.filter((n) => n === dep).length > 1) ctx.addIssue({ code: "custom", message: `Two tasks are called "${dep}": rename one so "${t.name}" knows which to wait for` });
+        }
+        i++;
+      }
+  });
 
 /** Drops empty optional fields so the stored JSON stays small and stable. */
 export function cleanFunnelTemplate(phases: z.output<typeof funnelTemplateInput>): FunnelTypePhase[] {
@@ -364,6 +405,6 @@ export function cleanFunnelTemplate(phases: z.output<typeof funnelTemplateInput>
     name: p.name,
     ...(p.dueAfter ? { dueAfter: p.dueAfter } : {}),
     ...(p.dueDays !== undefined ? { dueDays: p.dueDays } : {}),
-    tasks: p.tasks.map((t) => ({ name: t.name, owner: t.owner, ...(t.isApproval ? { isApproval: true } : {}), ...(t.taskKey ? { taskKey: t.taskKey } : {}) })),
+    tasks: p.tasks.map(cleanTemplateTask),
   }));
 }

@@ -40,7 +40,24 @@ export function FunnelTypeEditor({ agencyId, type, builderTypes }: { agencyId: s
   };
   const update = touch(setPhases);
   const setPhase = (i: number, patch: Partial<FunnelTypePhase>) => update(phases.map((p, n) => (n === i ? { ...p, ...patch } : p)));
-  const setTask = (i: number, j: number, patch: Partial<FunnelTypePhase["tasks"][number]>) => setPhase(i, { tasks: phases[i]!.tasks.map((t, n) => (n === j ? { ...t, ...patch } : t)) });
+  const setTask = (i: number, j: number, patch: Partial<FunnelTypePhase["tasks"][number]>) => {
+    const before = phases[i]!.tasks[j]!.name.trim();
+    const renamed = patch.name !== undefined && patch.name.trim() !== before ? patch.name.trim() : null;
+    // A renamed task stays the one later tasks wait for.
+    update(
+      phases.map((p, n) => ({
+        ...p,
+        tasks: p.tasks.map((t, m) => (n === i && m === j ? { ...t, ...patch } : renamed && t.dependsOn === before ? { ...t, dependsOn: renamed } : t)),
+      })),
+    );
+  };
+  /** Tasks listed before this one (any phase), named once: what it can wait for. */
+  const earlier = (i: number, j: number) => {
+    const all = phases.flatMap((p) => p.tasks.map((t) => t.name.trim()));
+    const at = phases.slice(0, i).reduce((n, p) => n + p.tasks.length, 0) + j;
+    return all.slice(0, at).filter((n, k, list) => n && list.indexOf(n) === k && all.filter((x) => x === n).length === 1);
+  };
+  const days = (v: string, min: number) => (v === "" ? undefined : Math.max(min, Math.min(365, Math.trunc(Number(v)))));
 
   const save = () =>
     start(async () => {
@@ -78,7 +95,10 @@ export function FunnelTypeEditor({ agencyId, type, builderTypes }: { agencyId: s
         </CardBody>
       </Card>
 
-      <p className="text-sm text-muted">Every project starts with the Client Onboarding steps. These phases come after them, in this order.</p>
+      <p className="text-sm text-muted">
+        Every project starts with the Client Onboarding steps. These phases come after them, in this order. A task&apos;s day and length (business days after onboarding is complete) place it on the
+        project&apos;s timeline; a task that waits for another can&apos;t be ticked until that one is done.
+      </p>
       <ol className="space-y-3">
         {phases.map((p, i) => (
           <li key={i} className="rounded-xl border border-line p-3" data-testid={`phase-${i}`}>
@@ -125,6 +145,22 @@ export function FunnelTypeEditor({ agencyId, type, builderTypes }: { agencyId: s
                   <label className="flex items-center gap-1 text-xs text-muted">
                     <input type="checkbox" checked={!!t.isApproval} onChange={(e) => setTask(i, j, { isApproval: e.target.checked || undefined })} /> Client approval
                   </label>
+                  <label className="flex items-center gap-1 text-xs text-muted" title="Business days after onboarding is complete">
+                    Day
+                    <Input aria-label={`Start day for ${t.name}`} type="number" min={1} max={366} value={t.startDays === undefined ? "" : t.startDays + 1} onChange={(e) => setTask(i, j, { startDays: e.target.value === "" ? undefined : days(e.target.value, 1)! - 1 })} className="h-8 w-14" placeholder="–" />
+                  </label>
+                  <label className="flex items-center gap-1 text-xs text-muted">
+                    <Input aria-label={`Days ${t.name} takes`} type="number" min={1} max={365} value={t.durationDays ?? ""} onChange={(e) => setTask(i, j, { durationDays: days(e.target.value, 1) })} className="h-8 w-14" placeholder="–" />
+                    days
+                  </label>
+                  <select aria-label={`${t.name} waits for`} className={`${select} max-w-44`} value={t.dependsOn ?? ""} onChange={(e) => setTask(i, j, { dependsOn: e.target.value || undefined })}>
+                    <option value="">Doesn&apos;t wait</option>
+                    {[...new Set([...earlier(i, j), ...(t.dependsOn ? [t.dependsOn] : [])])].map((n) => (
+                      <option key={n} value={n}>
+                        After “{n.length > 40 ? `${n.slice(0, 40)}…` : n}”
+                      </option>
+                    ))}
+                  </select>
                   <span className="flex items-center gap-1">
                     <Button type="button" variant="ghost" size="sm" aria-label={`Move ${t.name} up`} disabled={j === 0} onClick={() => setPhase(i, { tasks: move(p.tasks, j, -1) })}>
                       <ArrowUp />
