@@ -93,6 +93,9 @@ designs where usage (AI, sending) is billed to the client.
 - `pnpm-workspace.yaml` blocks package versions published in the last 7 days.
 - Vercel builds `main` only (`git.deploymentEnabled` in `vercel.json`); PR branches get no preview deploys. Every push to
   `main` is a production deploy against the daily deploy limit, so batch merges and keep one push to `main` at a time.
+  Build minutes are paid: `scripts/vercel-ignore-build.sh` (vercel.json `ignoreCommand`) skips the production build when
+  everything changed since the last deploy is docs, tests, the e2e app, the worker or CI config. Keep its skip list to
+  files the web app never reads (`packages/core/kb/*.md` help articles are compiled into the app, so they still build).
 
 ## Checks before committing
 ```bash
