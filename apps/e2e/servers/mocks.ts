@@ -391,6 +391,11 @@ export function startMocks(port: number) {
       const next = websiteScript(turnResults);
       if (next) callTool(next, turnResults.length ? "Next page. " : "On it. ");
       else say("Done. Have a look at the preview.");
+    } else if (/Make the home page warmer\./.test(askedText)) {
+      // An edit build started from the website's "Edit with AI": its context lists the site's pages.
+      const home = /"Home" page_id ([0-9a-f-]{36})/.exec(askedText)?.[1] ?? "00000000-0000-4000-8000-000000000000";
+      if (turnResults.length) say("Done. Have a look at the preview.");
+      else callTool({ name: "edit_page_html", args: { page_id: home, edits: [{ find: "Gentle dental care in Pune", replace: "Gentle, unhurried dental care in Pune" }] } });
     } else if (/Publish it\.\s*$/.test(askedText)) say(madeSite ? "This will make the Smile Dental website live: Home and About us. Shall I publish it?" : "This will make the Free masterclass funnel live: Opt-in, Thank you and Replay sales page, and switch on its form. Shall I publish it?");
     else if (/Yes, publish\.\s*$/.test(askedText)) {
       const first = /"id":"([0-9a-f-]{36})"/.exec(results[0] ?? "")?.[1];

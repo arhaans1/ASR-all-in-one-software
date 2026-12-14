@@ -5,7 +5,7 @@ import { CATALOG_CATEGORIES, ELEMENT_CATALOG, nodeLabel, type CatalogItem } from
 import type { Device, PageNode } from "@asr/core/page-tree/types";
 import { isLayoutType } from "@asr/core/page-tree/walk";
 import {
-  AudioLines, BadgeIndianRupee, Building2, CalendarDays, ChartColumn, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Code, Columns2, Columns3, Columns4, Eye, EyeOff, FileText, FolderKanban,
+  AudioLines, BadgeIndianRupee, Building2, CalendarDays, ChartColumn, ChevronDown, ChevronRight, CircleHelp, ClipboardList, Code, Columns2, Columns3, Columns4, Eye, EyeOff, FileText, FolderKanban, ListCollapse,
   GalleryHorizontal, GripVertical, Heading1, Heading2, Image as ImageIcon, Images, Layers, LayoutGrid, LayoutTemplate, ListChecks, ListOrdered, Loader, Lock, MapPin, Megaphone, MessageSquare, Minus, MousePointerClick,
   MoveVertical, Palette, PanelBottom, Pencil, PanelTop, PanelTopOpen, PanelsLeftBottom, Pilcrow, Plus, Quote, Receipt, RectangleHorizontal, Rows3, Search, Share2, ShoppingCart, Sparkles, Square, Star, Timer, Trash2, Users, Video,
   type LucideIcon,
@@ -24,7 +24,7 @@ const CATALOG_ICONS: Record<string, LucideIcon> = {
   "heading-2": Heading2, pilcrow: Pilcrow, "mouse-pointer-click": MousePointerClick, image: ImageIcon, youtube: Video, "list-checks": ListChecks, star: Star, minus: Minus,
   "clipboard-list": ClipboardList, "calendar-days": CalendarDays, "shopping-cart": ShoppingCart, timer: Timer, quote: Quote, "circle-help": CircleHelp, "badge-indian-rupee": BadgeIndianRupee,
   loader: Loader, code: Code, "panel-top": PanelTop, "layout-grid": LayoutGrid, "chart-column": ChartColumn, "align-left": FileText, "panels-left-bottom": PanelsLeftBottom, megaphone: Megaphone,
-  images: Images, "gallery-horizontal": GalleryHorizontal, "folder-kanban": FolderKanban, receipt: Receipt, "building-2": Building2, "list-ordered": ListOrdered, users: Users, "share-2": Share2,
+  images: Images, "gallery-horizontal": GalleryHorizontal, "folder-kanban": FolderKanban, "list-collapse": ListCollapse, receipt: Receipt, "building-2": Building2, "list-ordered": ListOrdered, users: Users, "share-2": Share2,
   "map-pin": MapPin, "panel-top-open": PanelTopOpen, "panel-bottom": PanelBottom, "audio-lines": AudioLines, lock: Lock,
 };
 export const catalogIcon = (name: string): LucideIcon => CATALOG_ICONS[name] ?? Square;

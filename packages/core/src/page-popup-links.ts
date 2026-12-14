@@ -106,6 +106,12 @@ export function popupCalendarIds(content: WithPopups): string[] {
   return [...new Set(pagePopups(content).flatMap((p) => (p.calendarId ? [p.calendarId] : [])))];
 }
 
+/** What a pop-up shows: a form, a booking calendar ("Book a call"), a product's order form ("Buy now") or a message. */
+export type PopupKind = "form" | "calendar" | "order_form" | "message";
+export function popupKind(p: Pick<PagePopupEntry, "formId" | "calendarId" | "productId">): PopupKind {
+  return p.formId ? "form" : p.calendarId ? "calendar" : p.productId ? "order_form" : "message";
+}
+
 /** The products whose order forms a page's pop-ups show ("Buy now" pop-ups). */
 export function popupProductIds(content: WithPopups): string[] {
   return [...new Set(pagePopups(content).flatMap((p) => (p.productId ? [p.productId] : [])))];

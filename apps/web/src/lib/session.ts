@@ -20,6 +20,7 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { REQUEST_PATH_HEADER } from "./hosts";
 import { safeNext } from "./safe-next";
+import { getClaimsFast } from "./supabase/jwks";
 import { createSupabaseServerClient } from "./supabase/server";
 
 /** The "log in as" session cookie (the session id; the database decides whether it's live). */
@@ -50,7 +51,7 @@ async function needsSecondStep(claims: UserClaims): Promise<boolean> {
 /** Verified claims of the person actually signed in, or a redirect to /login (or to the sign-in code). Cached per request. */
 export const requireRealUser = cache(async (): Promise<UserClaims> => {
   const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getClaims();
+  const { data } = await getClaimsFast(supabase.auth);
   const claims = data?.claims as UserClaims | undefined;
   if (!claims?.sub) redirect("/login");
   if (await needsSecondStep(claims)) {

@@ -2,7 +2,7 @@
 
 import { ICONS } from "@asr/core/page-schema";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
-import { DEVICES, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
+import { DEVICES, MAX_ACCORDION_ITEMS, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isBlockType, resolveProps } from "@asr/core/page-tree/walk";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, EyeOff } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -36,7 +36,7 @@ export function Inspector({
   onRename,
   saved,
   blockContent,
-  onAddTab,
+  onAddPanel,
 }: {
   node: PageNode;
   path: PageNode[];
@@ -54,8 +54,8 @@ export function Inspector({
   saved: SaveFor;
   /** A block's (ready-made section's) settings: the section settings form. */
   blockContent: ReactNode;
-  /** Tabs: adds a tab at the end (and selects it). */
-  onAddTab?: () => void;
+  /** Tabs and Accordion: adds a tab or item at the end (and selects it). */
+  onAddPanel?: () => void;
 }) {
   const block = isBlockType(node.type);
   return (
@@ -82,7 +82,7 @@ export function Inspector({
           block ? (
             <div className="p-3">{blockContent}</div>
           ) : (
-            <ContentFields node={node} onProps={onProps} onAddTab={onAddTab} />
+            <ContentFields node={node} onProps={onProps} onAddPanel={onAddPanel} />
           )
         ) : tab === "style" ? (
           <StyleFields node={node} device={device} swatches={swatches} onProps={onProps} onClearOverride={onClearOverride} />
@@ -94,7 +94,7 @@ export function Inspector({
   );
 }
 
-function ContentFields({ node, onProps, onAddTab }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onAddTab?: () => void }) {
+function ContentFields({ node, onProps, onAddPanel }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onAddPanel?: () => void }) {
   const p = node.props;
   const set = (k: string) => (v: unknown) => onProps({ [k]: v === "" ? null : v }, { key: k });
   const id = (k: string) => `f-${node.id}-${k}`;
@@ -154,8 +154,8 @@ function ContentFields({ node, onProps, onAddTab }: { node: PageNode; onProps: (
           <p className="text-xs text-muted">
             {node.children?.length ?? 0} of {MAX_TABS} tabs. Click a tab&apos;s name on the page to open it and edit the name; drop any element into its panel.
           </p>
-          {onAddTab && (node.children?.length ?? 0) < MAX_TABS ? (
-            <button type="button" onClick={onAddTab} className="w-full rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
+          {onAddPanel && (node.children?.length ?? 0) < MAX_TABS ? (
+            <button type="button" onClick={onAddPanel} className="w-full rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
               Add tab
             </button>
           ) : null}
@@ -167,6 +167,32 @@ function ContentFields({ node, onProps, onAddTab }: { node: PageNode; onProps: (
           <Field label="Name" htmlFor={id("label")}>
             <TextInput id={id("label")} value={str(p.label)} onChange={set("label")} placeholder="Tab" />
           </Field>
+        </Group>
+      );
+    case "accordion":
+      return (
+        <Group title="Accordion">
+          <Field label="Look" htmlFor={id("variant")}>
+            <SelectInput id={id("variant")} value={p.variant as "boxed" | undefined} onChange={set("variant")} options={[["boxed", "Each item in a box"], ["lines", "Lines between items"]]} empty="Each item in a box (default)" />
+          </Field>
+          <Toggle id={id("excl")} label="Opening one item closes the others" checked={p.exclusive === true} onChange={(v) => set("exclusive")(v || null)} />
+          <p className="text-xs text-muted">
+            {node.children?.length ?? 0} of {MAX_ACCORDION_ITEMS} items. Click an item on the page to open it and edit its title; drop any element into it.
+          </p>
+          {onAddPanel && (node.children?.length ?? 0) < MAX_ACCORDION_ITEMS ? (
+            <button type="button" onClick={onAddPanel} className="w-full rounded-md border border-line px-3 py-1.5 text-sm font-medium hover:bg-surface-muted">
+              Add item
+            </button>
+          ) : null}
+        </Group>
+      );
+    case "accordion_item":
+      return (
+        <Group title="Item">
+          <Field label="Title" htmlFor={id("title")}>
+            <TextInput id={id("title")} value={str(p.title)} onChange={set("title")} placeholder="Title" />
+          </Field>
+          <Toggle id={id("open")} label="Open when the page loads" checked={p.open === true} onChange={(v) => set("open")(v || null)} />
         </Group>
       );
     case "heading":
@@ -300,6 +326,8 @@ const STYLE_FOR: Record<string, { text: boolean; box: boolean; layout: boolean }
   column: { text: true, box: true, layout: true },
   tab_group: { text: true, box: true, layout: false },
   tab: { text: true, box: true, layout: true },
+  accordion: { text: true, box: true, layout: false },
+  accordion_item: { text: true, box: true, layout: false },
   heading: { text: true, box: true, layout: false },
   paragraph: { text: true, box: true, layout: false },
   button: { text: true, box: true, layout: false },

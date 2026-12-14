@@ -2,9 +2,10 @@
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ExternalLink, Loader2, Menu, X } from "lucide-react";
-import Link, { useLinkStatus } from "next/link";
+import { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { IntentLink } from "../intent-link";
 import { useNavPending } from "../nav-feedback";
 import { cn } from "../ui/cn";
 import { HELP_CHAT_EVENT } from "../support/help-chat-event";
@@ -55,7 +56,7 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
               }
               return (
                 <li key={item.href}>
-                  <Link
+                  <IntentLink
                     href={item.href}
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
@@ -65,7 +66,7 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
                     <Icon className="size-4 shrink-0" />
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
                     <ItemPending />
-                  </Link>
+                  </IntentLink>
                 </li>
               );
             })}

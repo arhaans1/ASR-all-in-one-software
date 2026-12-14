@@ -254,6 +254,41 @@ describe("Tabs (tab_group > tab)", () => {
   });
 });
 
+describe("Accordion (accordion > accordion_item)", () => {
+  const base = { ...emptyPage(), sections: undefined };
+  const item = (id: string, children: PageNode[] = [], props: Record<string, unknown> = {}): PageNode => ({ id, type: "accordion_item", props: { title: id, ...props }, children });
+  const acc = (items: PageNode[]): PageNode[] => [{ id: "sec", type: "section", props: {}, children: [{ id: "ac", type: "accordion", props: { variant: "lines", exclusive: true }, children: items }] }];
+
+  it("holds items only, which hold rows, elements and blocks but no group", () => {
+    const parsed = parsePageContent({ ...base, version: 2, root: acc([item("i1", [{ id: "h", type: "heading", props: { text: "Hi" } }], { open: true }), item("i2")]) });
+    expect(findNode(parsed.root!, "i1")!.props).toEqual({ title: "i1", open: true });
+    expect(() => parsePageContent({ ...base, version: 2, root: acc([{ id: "h", type: "heading", props: {} } as PageNode]) })).toThrow(/can't go in a accordion/);
+    expect(() => parsePageContent({ ...base, version: 2, root: [{ id: "s", type: "section", props: {}, children: [item("i1")] }] })).toThrow(/can't go in a section/);
+    expect(() => parsePageContent({ ...base, version: 2, root: acc([item("i1", [{ id: "tg", type: "tab_group", props: {}, children: [] }])]) })).toThrow(/can't go in a accordion_item/);
+    expect(() => parsePageContent({ ...base, version: 2, root: acc([item("i1", [{ id: "a2", type: "accordion", props: {}, children: [] }])]) })).toThrow(/can't go in a accordion_item/);
+    expect(() => parsePageContent({ ...base, version: 2, root: acc([item("i1", [], { title: "x".repeat(161) })]) })).toThrow();
+  });
+
+  it("keeps at most 20 items, and wraps an element put straight in it in a new item", () => {
+    const many = acc(Array.from({ length: 21 }, (_, i) => item(`i${i}`)));
+    expect(() => parsePageContent({ ...base, version: 2, root: many })).toThrow(/at most 20 items/);
+    expect(readPageContent({ ...base, version: 2, root: many }).content.root![0]!.children![0]!.children).toHaveLength(20);
+    const full = acc(Array.from({ length: 20 }, (_, i) => item(`i${i}`)));
+    expect(() => insertNode(full, { parentId: "ac", node: createNode({ type: "accordion_item" }) })).toThrow(/at most 20 items/);
+    const { root } = insertNode(acc([item("i1")]), { parentId: "ac", node: createNode({ id: "b", type: "button", props: { label: "Go" } }) });
+    expect(findNode(root, "ac")!.children![1]).toMatchObject({ type: "accordion_item", props: { title: "New item" }, children: [{ id: "b" }] });
+    const top = insertNode([], { parentId: null, node: item("lone") }).root;
+    expect(findNode(top, "lone")).toBeTruthy();
+    expect(() => withTree(emptyPage(), top)).not.toThrow();
+  });
+
+  it("styles items without script", () => {
+    const css = treeCss(acc([item("i1")]));
+    expect(css).toContain("div.asr-acc-i:not([data-open])>.asr-acc-b{display:none}");
+    expect(css).toContain(".asr-acc-s::-webkit-details-marker{display:none}");
+  });
+});
+
 describe("treeCss", () => {
   it("writes desktop rules, then tablet and phone changes, and hiding per device", () => {
     let root = updateNodeProps(layout(), "h", { style: { fontSize: 48, color: "brand" } });

@@ -365,7 +365,9 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     // Again: the same pop-up is updated, not added twice.
     const again = await as((tx) => embedCalendar(tx, scope(), { pageId: page.id, calendarId: cal.calendarId, mode: "popup", heading: "Pick a time" }));
     expect(again).toMatchObject({ added: false, popup: { id: made.popup!.id, heading: "Pick a time" } });
-    expect((await as((tx) => listPagePopups(tx, subAccountId, page.id))).length).toBe(1);
+    expect(await as((tx) => listPagePopups(tx, subAccountId, page.id))).toMatchObject([{ kind: "calendar", opens: true }]);
+    const buttons = await as((tx) => listPageButtons(tx, subAccountId, page.id));
+    expect(buttons.find((b) => b.sectionId === "c1")?.action).toMatchObject({ type: "popup", popupKind: "calendar", onPage: true });
 
     // Checks: a form or a calendar, not both; only the account's own calendars.
     expect(() => pagePopupsSchema.parse([{ id: "pp-abcd", name: "Both", formId: FORM_ID, calendarId: cal.calendarId }])).toThrow(/not more/);
@@ -401,6 +403,11 @@ describe("creating and placing forms, calendars and order forms in a funnel page
     await as((tx) => setPagePopups(tx, subAccountId, page.id, [{ id: made.popup!.id, name: "Buy", formId: null, productId: made.productId }]));
     saved = (await as((tx) => getPage(tx, subAccountId, page.id)))!;
     expect(pagePopups(saved.content)[0]).toMatchObject({ name: "Buy", productId: made.productId });
+    // list_page_popups says what it shows, and that it won't open once the product is archived.
+    expect(await as((tx) => listPagePopups(tx, subAccountId, page.id))).toMatchObject([{ kind: "order_form", opens: true }]);
+    await t.admin.execute(sql`update products set status = 'archived' where id = ${made.productId}`);
+    expect(await as((tx) => listPagePopups(tx, subAccountId, page.id))).toMatchObject([{ kind: "order_form", opens: false, problem: expect.stringMatching(/archived/) }]);
+    await t.admin.execute(sql`update products set status = 'active' where id = ${made.productId}`);
     // Its checkout is rendered by the app on the server: the published page isn't a light one.
     await as((tx) => publishPage(tx, subAccountId, page.id));
     expect(await withAnon(t.admin, (tx) => publishedPageLight(tx, subAccountId, saved.slug))).toBe(false);

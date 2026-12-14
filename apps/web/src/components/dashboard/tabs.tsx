@@ -1,7 +1,7 @@
 "use client";
 
 import { ClipboardList, EyeOff, LayoutDashboard, Lock, Rocket } from "lucide-react";
-import Link from "next/link";
+import { IntentLink } from "@/components/intent-link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/components/ui/cn";
 
@@ -29,7 +29,7 @@ export function DashboardTabs({ base, tabs, badges = {} }: { base: string; tabs:
         const active = t.path ? pathname === href || pathname.startsWith(`${href}/`) : pathname === href;
         const badge = badges[key];
         return (
-          <Link
+          <IntentLink
             key={key}
             href={href}
             aria-current={active ? "page" : undefined}
@@ -50,7 +50,7 @@ export function DashboardTabs({ base, tabs, badges = {} }: { base: string; tabs:
             ) : badge ? (
               <span className="rounded-full bg-brand-soft px-1.5 text-xs font-medium text-brand tabular-nums">{badge}</span>
             ) : null}
-          </Link>
+          </IntentLink>
         );
       })}
     </nav>

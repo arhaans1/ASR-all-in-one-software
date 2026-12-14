@@ -8,14 +8,16 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Rea
 import { createPortal } from "react-dom";
 import { accepts, isWithin, type DragItem, type DropTarget } from "./tree-edit";
 
-/** Outline and tag colours: sections green, rows, columns and tabs blue, elements purple. */
+/** Outline and tag colours: sections green, rows, columns, tabs and accordions blue, elements purple. */
 export function kindColor(type: string): string {
   if (type === "section") return "#16a34a";
-  if (type === "row" || type === "column" || type === "tab_group" || type === "tab") return "#2563eb";
+  if (type === "row" || type === "column" || type === "tab_group" || type === "tab" || type === "accordion" || type === "accordion_item") return "#2563eb";
   return "#7c3aed";
 }
 
 export type Box = { x: number; y: number; w: number; h: number };
+/** Screen pixels above a part that its toolbar needs. */
+const TOOLBAR_ROOM = 36;
 export type DropIndicator = { box: Box; mode: "line-h" | "line-v" | "inside" };
 export type CanvasApi = {
   /** The drop under a point of the parent window, or null when the point isn't over the canvas. */
@@ -112,9 +114,17 @@ export function Canvas({
     mirrorStyles(doc);
     const el = doc.createElement("div");
     el.id = "asr-builder-root";
+    doc.body.style.margin = "0";
+    doc.body.style.background = "#f1f5f9";
     doc.body.appendChild(el);
     setMount(el);
   }, []);
+  // A strip above the page (editor only) so a selected part's toolbar always fits above it instead of covering its
+  // first line (the page's first headline, a Tabs element's names).
+  const topRoom = Math.ceil(TOOLBAR_ROOM / scale);
+  useEffect(() => {
+    if (mount) mount.style.paddingTop = `${topRoom}px`;
+  }, [mount, topRoom]);
   useEffect(() => {
     // srcdoc frames may finish loading before React attaches onLoad.
     if (frameRef.current?.contentDocument?.readyState === "complete") onLoad();
@@ -196,17 +206,24 @@ export function Canvas({
     else html.removeAttribute("data-builder-dragging");
   }, [dragging, mount]);
 
-  // The selected part is in view: the tabs around it show its panel.
+  // The selected part is in view: the tabs around it show its panel, the accordion items around it open (closing the
+  // others of an accordion that keeps one open).
   useEffect(() => {
     const doc = mount?.ownerDocument;
     if (!doc || !selectedId) return;
     let el: Element | null = doc.querySelector(`[data-node-id="${CSS.escape(selectedId)}"]`);
     while (el) {
-      const tab = el.closest<HTMLElement>("[data-node-type=tab]");
-      if (!tab) break;
-      const radio = doc.querySelector<HTMLInputElement>(`[data-tab-radio="${CSS.escape(tab.dataset.nodeId ?? "")}"]`);
-      if (radio) radio.checked = true;
-      el = tab.parentElement;
+      const panel = el.closest<HTMLElement>("[data-node-type=tab],[data-node-type=accordion_item]");
+      if (!panel) break;
+      if (panel.dataset.nodeType === "tab") {
+        const radio = doc.querySelector<HTMLInputElement>(`[data-tab-radio="${CSS.escape(panel.dataset.nodeId ?? "")}"]`);
+        if (radio) radio.checked = true;
+      } else {
+        panel.setAttribute("data-open", "");
+        const group = panel.dataset.accGroup;
+        if (group) for (const other of Array.from(panel.parentElement?.children ?? [])) if (other !== panel && (other as HTMLElement).dataset.accGroup === group) other.removeAttribute("data-open");
+      }
+      el = panel.parentElement;
     }
   }, [selectedId, mount, root]);
 
@@ -326,8 +343,8 @@ function Toolbar({
 }) {
   const color = kindColor(node.type);
   const btn = "inline-flex size-7 items-center justify-center rounded text-white/90 hover:bg-white/20 hover:text-white [&_svg]:size-4";
-  // Above the node, or inside its top edge when there's no room.
-  const top = box.y < 34 * ui ? box.y + 2 : box.y - 32 * ui;
+  // Above the node (the canvas keeps a strip above the page for it), or inside its top edge when there's no room.
+  const top = box.y < (TOOLBAR_ROOM - 2) * ui ? box.y + 2 : box.y - 32 * ui;
   return (
     <div
       data-builder-ui
@@ -413,6 +430,12 @@ export function dropTargetAt(
     const first = root[0];
     const firstEl = first ? elOf(first.id) : null;
     const b = firstEl ? boxOf(firstEl, win) : { x: 0, y: 8, w: doc.documentElement.clientWidth, h: 0 };
+    return { target: { parentId: null, index: 0 }, indicator: { box: { x: b.x, y: b.y, w: b.w, h: 0 }, mode: "line-h" } };
+  }
+  // Above the first part (the editor's strip above the page): the start of the page.
+  const firstEl = !el && root[0] ? elOf(root[0].id) : null;
+  if (firstEl && y < firstEl.getBoundingClientRect().top) {
+    const b = boxOf(firstEl, win);
     return { target: { parentId: null, index: 0 }, indicator: { box: { x: b.x, y: b.y, w: b.w, h: 0 }, mode: "line-h" } };
   }
   // Below the last part, on the website's footer, or an empty page: the end of the page.

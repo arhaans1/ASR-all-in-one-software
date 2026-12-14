@@ -19,7 +19,9 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Website header menu and footer on published section pages (both renderers), the signed-in preview and the builder's canvas; the site footer replaces the plain © line (asked by W3) | #690 | merged |
 | Breadcrumb, page switcher and Pages panel start from the page's funnel (steps in order) or website; MCP `get_page_tree` `place` | #696 | merged |
 | Theme panel: Colours and corners (the page's theme tokens); core `setPageLook`, MCP `set_page_look` | #701 | merged |
-| Native Tabs element (`tab_group` > `tab`; panels hold rows, elements and blocks; CSS-only switching); MCP via `insert_node` | (this PR) | open |
+| Native Tabs element (`tab_group` > `tab`; panels hold rows, elements and blocks; CSS-only switching); MCP via `insert_node` | #711 | merged |
+| Canvas: a strip above the page so the selected part's toolbar never covers its first line | #719 | merged |
+| Native Accordion element (`accordion` > `accordion_item`; items hold rows, elements and blocks; `<details>` on live pages) | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.
@@ -47,10 +49,10 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 
 ### Decisions
 - **Own editor, not Puck.** Puck 0.24 depends on `@puckeditor/cli: "latest"`, which breaks the 7-day version rule, and it pulls in happy-dom. The builder's drag and drop is pointer-based (no library), and the editor, MCP and AI all share the ops in `@asr/core/page-tree/ops`.
-- **Canvas.** An iframe (`srcDoc`) with a React portal; the app's stylesheets are mirrored into it. The desktop canvas is 1280 px (tablet 820, mobile 390), scaled to fit. The overlay (outlines, toolbar, drop marks) lives inside the iframe and is counter-scaled by 1/zoom, and it is ignored and hidden while dragging.
+- **Canvas.** An iframe (`srcDoc`) with a React portal; the app's stylesheets are mirrored into it. The desktop canvas is 1280 px (tablet 820, mobile 390), scaled to fit. The overlay (outlines, toolbar, drop marks) lives inside the iframe and is counter-scaled by 1/zoom, and it is ignored and hidden while dragging. A strip of 36 screen px above the page (padding on the portal's mount, scaled with the zoom) keeps the toolbar above the part; drops in it go to the start of the page.
 - **Per-device styles.** Diffs go in `responsive.tablet` / `responsive.mobile` (tablet ≤ 1023 px, mobile ≤ 767 px). Hiding per device is `hidden`.
 - **For W2 (AI chat).** The builder's AI panel has a `#builder-ai-slot` div. The canvas's "Ask AI" button fires the window event `asr:page-ai` with `{ subAccountId, pageId, nodeId }`. After the chat changes the open page, fire `asr:page-changed` with `{ pageId }` so the builder shows it (it reloads when nothing is unsaved; otherwise the person chooses).
-- **Migration numbers.** No reserved ranges: right before creating a migration, fetch main and take the next unused number and journal slot; if main moves before the merge, renumber to the next free one again. Duplicate numbers already on main (0970–0974) stay as they are.
+- **Migration numbers.** Each session owns a block of migration FILE numbers: **W1 1300–1349** (W2 1350–1399, W3 1400–1449, W4 1200–1249, main 1250–1299, calendar 1005–1008 then 1100–1149, courses 1009 then 1150–1199). Gaps are fine. The journal `idx` and `when` must still be the next values after latest main when the PR merges: rebase on main and regenerate the journal entry right before merging and applying, and re-check production's `list_migrations` before applying. Duplicate numbers already on main (0970–0974) stay as they are.
 
 ### Measured
 - Lighthouse (mobile, on the e2e production build), a v1 page against a builder page with the same content: both score 99, with FCP 1.6–1.7 s, LCP 1.7 s, TBT 0 and CLS 0. Both load the same 35 kB of JS, with no editor code.

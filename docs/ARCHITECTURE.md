@@ -23,7 +23,11 @@ a Suspense fallback up for at least 300 ms before it shows the content, so a loa
 ~360 ms however fast the server was. Without one, a page shows as soon as it arrives, usually in about 100 ms.
 `components/nav-feedback.tsx` gives the instant feedback instead: the clicked item lights up at once, and a centred
 spinner shows over the old page after 150 ms (a cold start). Don't add a `loading.tsx` there, and don't wrap a whole
-page in `<Suspense>`. `apps/e2e/perf/scale.perf.ts` measures public pages, app pages and tab switches while one agency
+page in `<Suspense>`. Menu items and page tabs are `IntentLink`s (`components/intent-link.tsx`): when the pointer rests
+on one for 90 ms (or a finger touches it, or it gets keyboard focus), the whole page, data included, is fetched ahead,
+so the click usually shows it at once; the router keeps it 30 s (`staleTimes.static`). They don't fetch on sight: a
+plain `Link` asks the server about every app link that scrolls into view (about 25 menu items on each page load, one
+server request each) and gets only the layout. `apps/e2e/perf/scale.perf.ts` measures public pages, app pages and tab switches while one agency
 grows to hundreds of client accounts (synthetic data, local).
 
 **Cold starts.** A fresh server instance spends most of its first request compiling and running the server code it
@@ -32,6 +36,12 @@ the core modules it uses, not all ~265 behind the `@asr/core` barrel (keep core 
 no registering into shared state on import); and `@sentry/nextjs` is in `serverExternalPackages`, so Node loads it once
 instead of a bundled copy in each server layer. `apps/e2e/perf/cold-start.ts` times the first and second request on a
 fresh `next start` (Vercel skips Next's preloading of every route, so measure with it off, as that file says).
+
+**Verifying the session without waiting.** The proxy and the pages check the access token with `getClaimsFast`
+(`lib/supabase/jwks.ts`), which is `auth.getClaims()` with Supabase's public signing keys kept per instance: an old copy
+is used while a new one is fetched in the background, and a fresh instance starts from the copy built in at build time
+(`SUPABASE_JWKS_BUILT`, next.config.ts). Plain `getClaims()` waits ~350 ms for the keys on each new instance and every
+10 minutes after. Use `getClaimsFast` for new code that reads the session.
 
 ## Who's who
 
@@ -254,6 +264,12 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   (`patches/postgres@3.4.9.patch`) remembers the answer per query text in each client, so later runs send the types with
   the query and take one. If a column's type changes while the app runs, a query using it can fail once before it asks
   again (migrations are additive, so this should not happen). When upgrading postgres.js, port the patch or drop it.
+- **Generic plans for the access helpers.** PL/pgSQL keeps each query's plan, but by default it re-plans a query with
+  parameters on every call when it guesses a custom plan is better. The permission and access helpers
+  (`app.my_permissions`, `app.sub_account_feature_states`, the `*_uncached` checks and the membership checks) are set to
+  `plan_cache_mode = force_generic_plan` (migration 1008), so they plan once per connection: every page's access check
+  went from about 8 ms to 4.5 ms in production. A `CREATE OR REPLACE` of one of them must repeat that `SET`
+  (`packages/db/test/access-plans.test.ts` fails otherwise).
 - **Each transaction sets its claims and role in one statement**: `withUser`, `withAnon` and `withService` use
   `set_config('role', ..., true)`, which is `SET LOCAL ROLE` (same permission check: only logins granted `app_service` can
   use it; `packages/db/test/role-helpers.test.ts`).
