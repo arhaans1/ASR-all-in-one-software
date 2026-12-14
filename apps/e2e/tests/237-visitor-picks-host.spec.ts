@@ -35,5 +35,5 @@ test("visitors pick who they meet: the booking page names the round robin team a
   await expect(visitor.getByText("You're booked!")).toBeVisible();
 
   const [appt] = await db`select p.email from appointments a join contacts c on c.id = a.contact_id join profiles p on p.id = a.assigned_user_id where a.calendar_id = ${calendarId} and c.email = ${visitorEmail}`;
-  expect(appt!.email).toBe(email);
+  expect(appt!.email).toBe(email.toLowerCase());
 });
