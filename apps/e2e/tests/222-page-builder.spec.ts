@@ -690,3 +690,38 @@ test("page builder: a button shows a hidden part and hides another on click", as
   expect(live.url()).toContain("/p/");
   await live.close();
 });
+
+test("page builder: the page's custom CSS shows on the canvas and the live page, and CSS that loads files isn't saved", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderCss");
+  const pageId = await newPage(page, subAccountId, "Css page", "css-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Css page", description: "" },
+    root: [{ id: "s1", type: "section", props: {}, children: [{ id: "r1", type: "row", props: {}, children: [{ id: "c1", type: "column", props: {}, children: [{ id: "b1", type: "button", props: { label: "Join now", href: "#", variant: "primary" } }] }] }] }],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  await expect(canvas.locator(".n-b1")).toBeVisible();
+  await page.getByRole("button", { name: "Theme", exact: true }).click();
+  const field = page.getByLabel("Custom CSS");
+  const stored = async () => (await db<{ css: string | null }[]>`select content ->> 'customCss' as css from pages where id = ${pageId}`)[0]!.css;
+  await field.fill(".n-b1{opacity:.5}");
+  await eventually(async () => (await stored()) === ".n-b1{opacity:.5}", "the custom CSS saved");
+  await expect(canvas.locator(".n-b1")).toHaveCSS("opacity", "0.5");
+  // CSS that loads a file: the field says why, and the page keeps the last CSS that could be used.
+  await field.fill(".n-b1{opacity:.5;background:url(https://example.com/a.png)}");
+  await expect(page.getByText("Custom CSS can't load files")).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(await stored()).toBe(".n-b1{opacity:.5}");
+  await field.fill(".n-b1{opacity:.5}");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  const live = await browser.newPage();
+  await live.goto(`/p/${subAccountId}/css-page`);
+  await expect(live.getByText("Join now")).toBeVisible();
+  await expect(live.locator(".n-b1")).toHaveCSS("opacity", "0.5");
+  await live.close();
+});

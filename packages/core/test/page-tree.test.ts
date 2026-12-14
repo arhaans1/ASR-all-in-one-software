@@ -24,6 +24,7 @@ import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
 import { treeCss } from "../src/page-tree/style";
 import { ANIMATION_SCRIPT, treeHasAnimation } from "../src/page-tree/animation";
 import { TOGGLE_SCRIPT, treeHasToggle } from "../src/page-tree/toggle";
+import { customCssProblem, safeCustomCss } from "../src/page-tree/custom-css";
 import type { PageNode } from "../src/page-tree/types";
 
 /** docs/FUNNELS.md "Page builder" (content v2). */
@@ -373,6 +374,26 @@ describe("Show and hide on click", () => {
     expect(treeHasToggle(root)).toBe(true);
     expect(treeHasToggle(layout())).toBe(false);
     expect(TOGGLE_SCRIPT).toContain("data-asr-show");
+  });
+});
+
+describe("Custom CSS", () => {
+  const base = { ...emptyPage(), sections: undefined, version: 2 as const, root: layout() };
+  it("keeps a page's CSS and refuses CSS that loads files or leaves its <style>", () => {
+    const css = ".n-h .asr-h{letter-spacing:.1em}\n@media (max-width:767px){.n-b{display:none}}";
+    expect(parsePageContent({ ...base, customCss: css }).customCss).toBe(css);
+    for (const bad of ["body{background:url(https://x.test/a.png)}", "@import 'x.css';", "a{b:c}</style><script>", "a{background:u\\72l(x)}", "@font-face{font-family:x}", "a{background-image:-webkit-image-set(x 1x)}", "x".repeat(20_001)]) {
+      expect(customCssProblem(bad), bad.slice(0, 30)).not.toBeNull();
+      expect(() => parsePageContent({ ...base, customCss: bad })).toThrow();
+      expect(safeCustomCss(bad)).toBe("");
+    }
+    // A page read leniently loses only the CSS that can't be used.
+    const read = readPageContent({ ...base, customCss: "a{b:url(x)}" });
+    expect(read.content.customCss).toBeUndefined();
+    expect(read.content.root).toHaveLength(base.root.length);
+    expect(read.issues.join(" ")).toContain("custom CSS");
+    expect(safeCustomCss(css)).toBe(css);
+    expect(safeCustomCss(42)).toBe("");
   });
 });
 

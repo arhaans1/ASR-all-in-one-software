@@ -1295,6 +1295,14 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   A part to show starts hidden (Advanced → Show on); its hiding gives way (`:not(.asr-shown)`) once a click shows it,
   and a hidden part gets `asr-hid`. One small delegated script (`TOGGLE_SCRIPT`) is on pages that use it. In the builder:
   the button's Content tab → "Show or hide parts on click…", picking parts by their Layers name or text.
+- **Custom CSS:** a page's `customCss` (builder Theme panel → Custom CSS; MCP `set_page_look` `custom_css`), at most
+  20,000 characters, drawn in a `<style>` after the page's own styles on the live page, previews and the builder's canvas
+  (its own frame), so it wins. A part's own class is `.n-<node id>` (shown under Advanced → CSS classes, which also takes
+  classes of your own). It loads nothing and can't leave its `<style>`: no `url()`, `image-set()`, `src()`, `@import`,
+  `@font-face`, `<` or backslashes (`page-tree/custom-css.ts`, checked when saved and again when drawn); images go in
+  Background image, fonts in the Theme panel. The builder saves it while it can be used, else says why and keeps the
+  last CSS that could. Unlike the page's head and body code it needs no verified domain, because it can't run or load
+  anything. Not in the classic section editor.
 
 ### The builder (editor)
 

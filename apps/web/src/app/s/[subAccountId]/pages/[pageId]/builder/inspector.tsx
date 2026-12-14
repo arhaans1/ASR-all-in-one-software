@@ -5,7 +5,7 @@ import { EASINGS, ENTRANCE_LABELS, ENTRANCES, LOOP_LABELS, LOOPS, type Entrance,
 import { HOVER_EFFECTS, HOVER_LABELS, HOVER_USES_COLOR, type HoverEffect } from "@asr/core/page-tree/hover";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
 import { DEVICES, MAX_ACCORDION_ITEMS, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
-import { isBlockType, resolveProps } from "@asr/core/page-tree/walk";
+import { isBlockType, nodeClass, resolveProps } from "@asr/core/page-tree/walk";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, EyeOff } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
@@ -545,7 +545,7 @@ function AdvancedFields({ node, onProps, onHidden, onRename, saved }: { node: Pa
           <Field label="Anchor id" htmlFor={`a-${node.id}-anchor`} hint='Links to "#this-id" scroll here.'>
             <TextInput id={`a-${node.id}-anchor`} value={str(node.props.anchor)} onChange={(v) => onProps({ anchor: v.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60) || null }, { key: "anchor" })} placeholder="e.g. pricing" />
           </Field>
-          <Field label="CSS classes" htmlFor={`a-${node.id}-class`}>
+          <Field label="CSS classes" htmlFor={`a-${node.id}-class`} hint={`Its own class, for the page's Custom CSS (Theme): .${nodeClass(node.id)}`}>
             <TextInput id={`a-${node.id}-class`} value={str(node.props.className)} onChange={(v) => onProps({ className: v.replace(/[^A-Za-z0-9_\- ]/g, "").slice(0, 200) || null }, { key: "className" })} />
           </Field>
           <Field label="Attributes" htmlFor={`a-${node.id}-attrs`} hint="One per line: data-… or aria-… = value">

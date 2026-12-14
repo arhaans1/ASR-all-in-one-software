@@ -4,6 +4,7 @@ import { cleanPopupImage } from "./popup-header";
 import { pagePopupsSchema, type PagePopupEntry } from "./page-popups";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
+import { customCssProblem } from "./page-tree/custom-css";
 import { ICONS } from "./page-tree/icons";
 import { NATIVE_PROPS } from "./page-tree/native";
 import { MAX_TREE_BLOCKS, PANEL_GROUPS, MAX_TREE_DEPTH, MAX_TREE_NODES, type PageNode } from "./page-tree/types";
@@ -559,6 +560,8 @@ export type PageContent = {
   /** Code for this page only (head and end of body), after the site's and the funnel's. Needs funnels.custom_code to change. */
   headCode?: string;
   bodyCode?: string;
+  /** The page's own CSS (builder Theme panel → Custom CSS), drawn after the page's styles. Loads nothing: see customCssSchema. */
+  customCss?: string;
   /**
    * Content v2 (docs/FUNNELS.md "Page builder"): the page tree. When set, it's what's drawn, and `sections` is derived
    * from it on save (every block in page order), so v1 readers keep working.
@@ -570,6 +573,12 @@ export type PageContent = {
 /** Head or body tracking code (site, funnel or page): at most 20,000 characters. */
 export const MAX_TRACKING_CODE = 20_000;
 export const trackingCodeSchema = z.string().max(MAX_TRACKING_CODE, "Keep the code under 20,000 characters");
+
+/** A page's custom CSS (page-tree/custom-css.ts): at most 20,000 characters, loading nothing. */
+export const customCssSchema = z.string().superRefine((v, ctx) => {
+  const problem = customCssProblem(v);
+  if (problem) ctx.addIssue({ code: "custom", message: problem });
+});
 
 /** Website pages: the largest HTML document a page may hold. */
 export const MAX_PAGE_HTML = 400_000;
@@ -593,6 +602,7 @@ export const pageContentSchema = z.object({
   html: pageHtmlSchema.optional(),
   headCode: trackingCodeSchema.optional(),
   bodyCode: trackingCodeSchema.optional(),
+  customCss: customCssSchema.optional(),
 });
 
 export function parsePageContent(value: unknown): PageContent {
@@ -649,6 +659,7 @@ export function readPageContent(value: unknown): { content: PageContent; issues:
     ["html", pageHtmlSchema, "HTML"],
     ["headCode", trackingCodeSchema, "head code"],
     ["bodyCode", trackingCodeSchema, "body code"],
+    ["customCss", customCssSchema, "custom CSS"],
   ] as const) {
     if (raw[key] === undefined) continue;
     const v = pick(schema as z.ZodType<unknown>, raw[key]);
@@ -925,6 +936,7 @@ export function parseTreeContent(value: Record<string, unknown>, mode: TreeMode)
     ["popups", pagePopupsSchema, "pop-ups"],
     ["headCode", trackingCodeSchema, "head code"],
     ["bodyCode", trackingCodeSchema, "body code"],
+    ["customCss", customCssSchema, "custom CSS"],
   ] as const) {
     if (value[key] === undefined) continue;
     const r = (schema as z.ZodType<unknown>).safeParse(value[key]);

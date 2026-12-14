@@ -32,6 +32,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Typography, colours, opacity, margin, padding, border, radius, shadow, per-device values | `style`, `responsive` | Same |
 | Visibility per device | `hidden` | Same |
 | Custom class, CSS selector / anchor | `className`, `anchor`, `attrs` | Same |
+| Page custom CSS (page settings) | `customCss` (Theme panel → Custom CSS; loads no files) | Built |
 | Text shadow, rotate / skew | none | Low value; not planned |
 | Entrance animations on any element, section, row or column (fade, slide, bounce, flip, rotate, zoom, light speed; duration, delay, easing, scale) | `animation.entrance` | Built (this audit's first PR) |
 | Loop animations (glow, rocking, bounce) | `animation.loop` | Built (this audit's first PR) |
