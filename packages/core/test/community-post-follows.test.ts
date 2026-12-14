@@ -16,6 +16,7 @@ import {
   getCourse,
   mergeContacts,
   notificationHref,
+  postFollowerCount,
   replyMemberComment,
   studentNotifications,
   updateCourse,
@@ -77,6 +78,10 @@ describe("following posts", () => {
     expect(notificationHref("", items[0]!)).toBe(`/community/${groupId}/p/${postId}`);
     // The author hears about it as comments on their post, not as a follow.
     expect(await follows(priya, postId)).toEqual([]);
+    // The team sees who follows: the author, Ravi (chose Follow) and Asha (commented).
+    expect(await as((tx) => postFollowerCount(tx, postId))).toBe(3);
+    await server((tx) => followPost(tx, subAccountId, asha, postId, false));
+    expect(await as((tx) => postFollowerCount(tx, postId))).toBe(2);
   });
 
   it("commenting follows the post from then on; unfollowing stops it", async () => {

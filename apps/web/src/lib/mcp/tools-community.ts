@@ -28,6 +28,7 @@ import {
   getCommunity,
   getPost,
   listComments,
+  postFollowerCount,
   listCommunityEvents,
   listJoinRequests,
   listMembers,
@@ -513,7 +514,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_community_post",
-    "One community post with its comments (oldest first: author, team or member, text, time; a reply has parentId, the comment it sits under).",
+    "One community post with its comments (oldest first: author, team or member, text, time, likes, editedAt; a reply has parentId, the comment it sits under) and how many members follow it.",
     { ...subArg, post_id: z.uuid() },
     async ({ sub_account_id, post_id }) => {
       const a = await account(sub_account_id);
@@ -523,7 +524,19 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
         if (!post) throw new UserFacingError("No post with that id (list_community_posts shows them).");
         const comments = await listComments(tx, post_id);
         return {
-          post: { id: post.id, communityId: post.communityId, channelId: post.channelId, title: post.title, body: post.body, imageUrl: post.imageUrl, pinned: post.pinned, createdAt: post.createdAt },
+          post: {
+            id: post.id,
+            communityId: post.communityId,
+            channelId: post.channelId,
+            title: post.title,
+            body: post.body,
+            imageUrl: post.imageUrl,
+            pinned: post.pinned,
+            likeCount: post.likeCount,
+            createdAt: post.createdAt,
+            editedAt: post.editedAt,
+            followers: await postFollowerCount(tx, post_id),
+          },
           comments,
           url: `${adminUrl(sub, post.communityId)}/p/${post.id}`,
         };
