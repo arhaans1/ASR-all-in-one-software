@@ -453,7 +453,7 @@ export const formSubmissions = pgTable(
     ...tenantColumns,
     formId: uuid("form_id").notNull(),
     contactId: uuid("contact_id"),
-    answers: jsonb("answers").$type<{ label: string; value: string }[]>().notNull().default([]),
+    answers: jsonb("answers").$type<{ label: string; value: string; file?: { path: string; name: string; size: number; type: string } }[]>().notNull().default([]),
     /** An answer matched one of the form's disqualify rules. */
     disqualified: boolean("disqualified").notNull().default(false),
     /** Page, referrer and UTM parameters. */

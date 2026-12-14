@@ -33,6 +33,8 @@ import { checkEmailTypo, checkLeadPhone, parseEmail } from "./lead-check";
 import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type ResolveMx } from "./lead-check-server";
 import { safeHref } from "./page-schema";
 import { answerText, signaturePath } from "./form-signature";
+import { isFormFileAnswer, type FormFileAnswer } from "./form-file";
+import { finishFormUploads, storedFormFilePath, verifyFormUploadToken, type FormFileStore } from "./form-files";
 import { cleanPageUrl, cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { deliverMessage } from "./conversations";
@@ -197,6 +199,21 @@ export async function listSubmissions(tx: UserTx, subAccountId: string, formId: 
     .limit(Math.min(limit, 500));
 }
 
+/**
+ * The stored file a response's "File upload" answer lists (RLS: the person's own read of the response), for a
+ * download or a signed link; null when the response doesn't list that path.
+ */
+export async function formSubmissionFile(tx: UserTx, subAccountId: string, formId: string, submissionId: string, path: string): Promise<FormFileAnswer | null> {
+  if (![subAccountId, formId, submissionId].every((id) => /^[0-9a-f-]{36}$/i.test(id))) return null;
+  const [row] = await tx
+    .select({ answers: formSubmissions.answers })
+    .from(formSubmissions)
+    .where(and(eq(formSubmissions.id, submissionId), eq(formSubmissions.subAccountId, subAccountId), eq(formSubmissions.formId, formId)))
+    .limit(1);
+  const file = row?.answers.find((a) => isFormFileAnswer(a.file) && a.file.path === path)?.file;
+  return file && storedFormFilePath(file.path, subAccountId, formId) ? file : null;
+}
+
 // ── Public side ─────────────────────────────────────────────────────────────────────
 
 export type PublicForm = FormRecord & {
@@ -277,7 +294,9 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
   const answerDefs = new Map(form.settings.saveAnswers ? form.customDefs.map((d) => [d.key, d]) : []);
   const fieldIds: { email?: string; phone?: string } = {};
   const leads = form.settings.validateLeads;
-  const answers: { label: string; value: string }[] = [];
+  const answers: FormAnswer[] = [];
+  // "File upload" questions: the uploads their tokens name, checked by their bytes on submit (form-files.ts).
+  const uploads: Record<string, { path: string; name: string }> = {};
   const text = (v: FormValues[string]) => (Array.isArray(v) ? v.join(", ") : (v ?? "")).trim().slice(0, 5000);
 
   for (const f of visibleFields(form.fields, raw, form.settings.layout)) {
@@ -351,6 +370,17 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
         // Checked on the raw value: the 5000-character cut above would break a long drawing.
         if (!signaturePath(typeof value === "string" ? value.trim() : "")) errors[f.id] = "Please sign in the box (draw your signature).";
         break;
+      case "file": {
+        const upload = verifyFormUploadToken(typeof value === "string" ? value.trim() : "", form.subAccountId, form.id, f.id);
+        if (!upload) {
+          errors[f.id] = "Please attach the file again.";
+          break;
+        }
+        uploads[f.id] = upload;
+        // The file itself is filled in on submit, once its bytes are checked.
+        answers.push({ label, value: upload.name.slice(0, 200), file: { path: upload.path, name: upload.name, size: 0, type: "" } });
+        continue;
+      }
       case "checkboxes": {
         const picked = Array.isArray(value) ? value : [str];
         if (picked.some((p) => !f.options.includes(p))) errors[f.id] = "Choose from the options.";
@@ -392,7 +422,7 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
       contact.last_name = rest.join(" ");
     }
   }
-  return { contact, custom: { ...answerValues, ...parsed.set }, answers, fieldIds, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw, form.settings.layout) };
+  return { contact, custom: { ...answerValues, ...parsed.set }, answers, uploads, fieldIds, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw, form.settings.layout) };
 }
 
 export type LeadCheckOptions = { resolveMx?: ResolveMx; mailbox?: MailboxChecker | null };
@@ -441,12 +471,33 @@ export async function saveFormLead(tx: UserTx, formId: string, raw: FormValues, 
  * submit route captured (captureRequestTracking): stored on the submission and, by the write
  * rules in docs/FORMS.md "Tracking", on the contact.
  */
-export async function submitForm(tx: UserTx, formId: string, raw: FormValues, meta: Record<string, string>, leadOpts: LeadCheckOptions = {}, tracking: TrackingValues = {}) {
+export async function submitForm(
+  tx: UserTx,
+  formId: string,
+  raw: FormValues,
+  meta: Record<string, string>,
+  leadOpts: LeadCheckOptions = {},
+  tracking: TrackingValues = {},
+  fileStore: FormFileStore | null = null,
+) {
   const form = await getPublicForm(tx, formId);
   if (!form || form.status !== "active") throw new UserFacingError("This form isn't accepting responses right now.");
   const checked = validateSubmission(form, raw);
   await checkLeads(form, raw, checked, leadOpts);
   const { contact, custom, answers, disqualified } = checked;
+  // "File upload" answers: once everything else passed, each file is read back and checked by its bytes.
+  if (Object.keys(checked.uploads).length) {
+    if (!fileStore) throw new FormValidationError(Object.fromEntries(Object.keys(checked.uploads).map((id) => [id, "Files can't be attached to this form here."])));
+    const { files, errors } = await finishFormUploads(checked.uploads, form.subAccountId, form.id, fileStore);
+    if (Object.keys(errors).length) throw new FormValidationError(errors);
+    for (const a of answers) {
+      const done = a.file ? Object.entries(checked.uploads).find(([, u]) => u.path === a.file!.path) : undefined;
+      if (done) {
+        a.file = files[done[0]]!;
+        a.value = a.file.name.slice(0, 200);
+      }
+    }
+  }
   // Scored surveys: the total and its outcome go on the response; app.submit_form adds the outcome's
   // tags and saves the total in the chosen contact field (from survey_outcome / survey_score below).
   const sc = form.settings.scoring;
@@ -492,6 +543,9 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
 }
 
 export const newFieldId = () => randomUUID().slice(0, 8);
+
+/** One answer on a response; "File upload" answers carry the stored file (the value is its name). */
+export type FormAnswer = { label: string; value: string; file?: FormFileAnswer };
 
 // ── Team notifications (runner, withService) ────────────────────────────────────────────
 

@@ -67,6 +67,7 @@
     "./popup-header": "./src/popup-header.ts",
     "./form-steps": "./src/form-steps.ts",
     "./form-signature": "./src/form-signature.ts",
+    "./form-file": "./src/form-file.ts",
     "./document-math": "./src/document-math.ts",
     "./contact-filter": "./src/contact-filter.ts",
     "./availability": "./src/availability.ts",

@@ -6,7 +6,9 @@ import {
   embedForm,
   embedOrderForm,
   FIELD_KINDS,
+  formFileStore,
   formInputNames,
+  formSubmissionFile,
   listPageButtons,
   listPagePopups,
   pagePopupNumbers,
@@ -35,7 +37,7 @@ import { subArg, type McpCtx, type ToolFn } from "./context";
 const fieldArg = z.object({
   kind: z
     .enum(FIELD_KINDS)
-    .describe("Contact fields: full_name, first_name, last_name, email, phone (WhatsApp), company. Questions: text, textarea, select, radio, checkboxes (need options), date, number, consent. hidden: filled from a link parameter (param), e.g. utm_campaign. custom: a contact custom field (custom_field_key)."),
+    .describe("Contact fields: full_name, first_name, last_name, email, phone (WhatsApp), company. Questions: text, textarea, select, radio, checkboxes (need options), date, number, consent, file (the person attaches one PDF, Word, Excel or PowerPoint file or a photo, up to 10 MB; get_form_file opens it). hidden: filled from a link parameter (param), e.g. utm_campaign. custom: a contact custom field (custom_field_key)."),
   label: z.string().max(300).optional(),
   required: z.boolean().optional(),
   placeholder: z.string().max(200).optional(),
@@ -225,6 +227,21 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       );
       return { href: r.href, action: actionOut(r.action), buttons: r.buttons.map((b) => ({ section_id: b.sectionId, path: b.path, label: b.label })), editor_url: editor(a.scope.subAccountId, page_id) };
     },
+  );
+
+  tool(
+    "get_form_file",
+    'A file a person attached to a form\'s "File upload" question: its name, size and type and a private link to download it that works for 10 minutes. Give the response\'s id and the file\'s path from list_form_submissions (the answer\'s file.path).',
+    { ...subArg, form_id: z.uuid(), submission_id: z.uuid(), path: z.string().min(1).max(300) },
+    async ({ sub_account_id, form_id, submission_id, path }) => {
+      const a = await funnelsAccess(sub_account_id);
+      // Read as the person first (RLS): only a file their own read of the response lists gets a link (server key).
+      const file = await ctx.as((tx) => formSubmissionFile(tx, a.scope.subAccountId, form_id, submission_id, path));
+      if (!file) throw new UserFacingError("That response has no such file.");
+      const link = await formFileStore().signedUrl(file.path, 600, file.name);
+      return { name: file.name, size: file.size, type: file.type, link };
+    },
+    { readOnly: true },
   );
 
   tool(

@@ -204,7 +204,7 @@ function specOf(i: DetectedInput): FormSpecField {
 /** Questions keep their answers on the contact in a custom field keyed by the input name. */
 function withAnswerKeys(fields: FormField[], inputs: DetectedInput[]): FormField[] {
   const keyOf = new Map(inputs.map((i) => [labelName(i.name).slice(0, 40), labelName(i.name).slice(0, 60)]));
-  return fields.map((f) => ((QUESTION_KINDS as readonly string[]).includes(f.kind) && f.kind !== "consent" && f.kind !== "signature" && !f.customFieldKey && keyOf.has(f.id) ? { ...f, customFieldKey: keyOf.get(f.id)! } : f));
+  return fields.map((f) => ((QUESTION_KINDS as readonly string[]).includes(f.kind) && f.kind !== "consent" && f.kind !== "signature" && f.kind !== "file" && !f.customFieldKey && keyOf.has(f.id) ? { ...f, customFieldKey: keyOf.get(f.id)! } : f));
 }
 
 function mapping(fields: FormField[], inputs: DetectedInput[]): FormSyncResult["fields"] {

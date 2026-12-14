@@ -35,6 +35,10 @@ vi.mock("@asr/core", async (importOriginal) => {
     setButtonAction: async (_tx: unknown, _s: string, input: unknown) => (
       calls.push(["button", input]), { href: "#form", action: { type: "scroll", to: "form" }, buttons: [{ sectionId: "btn1", path: "href", label: "Join" }] }
     ),
+    formSubmissionFile: async (_tx: unknown, _s: string, formId: string, submissionId: string, path: string) => (
+      calls.push(["file", formId, submissionId, path]), path.endsWith(".pdf") ? { path, name: "CV.pdf", size: 1200, type: "application/pdf" } : null
+    ),
+    formFileStore: () => ({ signedUrl: async (path: string, seconds: number, name: string) => `https://storage.test/${path}?exp=${seconds}&name=${name}` }),
     embedOrderForm: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["order", input]), { pageId: "p", productId: "pr1", productCreated: true, price: 9, currency: "INR", sectionId: "k1", added: true, checkoutUrl: "/pay/pr1" }),
   };
 });
@@ -94,6 +98,16 @@ describe("MCP embed tools", () => {
     expect(out[0]).toMatchObject({ numbers: { views: 12, visitors: 9, submissions: 3 }, page_numbers: { opens: 0, visitors: 0, conversions: 0 } });
     expect(out[1]).not.toHaveProperty("numbers");
     expect(out[1]).toMatchObject({ page_numbers: { opens: 5, visitors: 4, conversions: 0 } });
+  });
+
+  it("get_form_file signs a 10-minute link only for a file the person's own read of the response lists", async () => {
+    const FORM = "44444444-2222-4333-8444-555555555555";
+    const RESP = "55555555-2222-4333-8444-555555555555";
+    const out = await setup("member")("get_form_file")({ sub_account_id: SUB, form_id: FORM, submission_id: RESP, path: `${SUB}/${FORM}/x.pdf` });
+    expect(calls[0]).toEqual(["file", FORM, RESP, `${SUB}/${FORM}/x.pdf`]);
+    expect(out).toEqual({ name: "CV.pdf", size: 1200, type: "application/pdf", link: `https://storage.test/${SUB}/${FORM}/x.pdf?exp=600&name=CV.pdf` });
+    await expect(setup("member")("get_form_file")({ sub_account_id: SUB, form_id: FORM, submission_id: RESP, path: "elsewhere.webp" })).rejects.toThrow("no such file");
+    await expect(setup("member", ["calendars"])("get_form_file")({ sub_account_id: SUB, form_id: FORM, submission_id: RESP, path: "x.pdf" })).rejects.toThrow();
   });
 
   it("list_page_buttons and set_button_action use snake_case and map the action", async () => {

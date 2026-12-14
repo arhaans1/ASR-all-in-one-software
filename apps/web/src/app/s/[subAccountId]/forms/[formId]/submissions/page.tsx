@@ -1,6 +1,6 @@
-import { answerText, getForm, isSignatureValue, listSubmissions, oneByOne } from "@asr/core";
+import { answerText, formFileSize, getForm, isFormFileAnswer, isSignatureValue, listSubmissions, oneByOne } from "@asr/core";
 import { FormTabs } from "../form-tabs";
-import { ArrowLeft, Download, Inbox } from "lucide-react";
+import { ArrowLeft, Download, Inbox, Paperclip } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
@@ -73,10 +73,26 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
                     {r.disqualified ? <Badge tone="warning" className="ml-2">Disqualified</Badge> : null}
                   </td>
                   {labels.map((l) => {
-                    const v = r.answers.find((a) => a.label === l)?.value ?? "";
+                    const a = r.answers.find((x) => x.label === l);
+                    const v = a?.value ?? "";
+                    const file = isFormFileAnswer(a?.file) ? a.file : null;
                     return (
-                      <td key={l} className={`${table.td} max-w-56 truncate`} title={answerText(v)}>
-                        {isSignatureValue(v) ? <SignatureImage value={v} /> : v}
+                      <td key={l} className={`${table.td} max-w-56 truncate`} title={file ? `${file.name} (${formFileSize(file.size)})` : answerText(v)}>
+                        {file ? (
+                          <a
+                            href={`/s/${subAccountId}/forms/${formId}/submissions/file?submission=${r.id}&path=${encodeURIComponent(file.path)}`}
+                            className="inline-flex max-w-full items-center gap-1 font-medium text-brand hover:underline"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <Paperclip className="size-3.5 shrink-0" />
+                            <span className="truncate">{file.name}</span>
+                          </a>
+                        ) : isSignatureValue(v) ? (
+                          <SignatureImage value={v} />
+                        ) : (
+                          v
+                        )}
                       </td>
                     );
                   })}
