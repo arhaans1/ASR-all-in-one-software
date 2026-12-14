@@ -1,14 +1,16 @@
 import { startZoomConnection, UserFacingError, zoomConfigured, zoomFailureReason } from "@asr/core";
 import { NextResponse } from "next/server";
 import { appUrl } from "@/lib/app-url";
-import { asUser, requireUser } from "@/lib/session";
+import { asUser, requireNotOnboardingHeld, requireUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 /** "Connect Zoom": sends the person to Zoom's approval screen (through Composio's managed app). */
 export async function GET() {
-  if (!zoomConfigured()) return new Response("Not found", { status: 404 });
   const user = await requireUser();
+  // A client held by onboarding locks everywhere they work connects nothing until it's done.
+  await requireNotOnboardingHeld();
+  if (!zoomConfigured()) return new Response("Not found", { status: 404 });
   const origin = await appUrl();
   try {
     const redirect = await asUser((tx) => startZoomConnection(tx, user.sub, `${origin}/api/zoom/callback`));

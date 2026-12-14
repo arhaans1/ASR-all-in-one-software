@@ -16,7 +16,8 @@ import { RememberWorkspace } from "../remember-workspace";
  * `branding` applies an agency's colour and logo (white-label). `sections="home"` is the sidebar for pages outside any
  * one workspace, worded for the person's level (agency, client account or super admin). `support` adds the Help chat
  * (docs/SUPPORT.md "Support chat") for people who can contact ASR support from this workspace; `who` is who answers
- * when they ask for a person. `back` (My profile) is the workspace they came from, first in a home sidebar.
+ * when they ask for a person. `back` (My profile) is the workspace they came from, first in a home sidebar. `lockedHref`:
+ * the account is locked until onboarding is complete, so the user menu's My profile and Help open Onboarding instead.
  */
 export async function AppShell({
   children,
@@ -26,6 +27,7 @@ export async function AppShell({
   branding,
   support,
   back,
+  lockedHref,
 }: {
   children: ReactNode;
   sections: NavSection[] | "home";
@@ -34,6 +36,8 @@ export async function AppShell({
   branding?: Record<string, unknown> | null;
   support?: { agencyId: string; subAccountId: string | null; helpBase: string; who: string } | null;
   back?: { href: string; label: string } | null;
+  /** The account is locked until onboarding is complete: where My profile and Help send the client instead. */
+  lockedHref?: string | null;
 }) {
   // Workspaces, super admin, profile and saved theme: one query in one transaction (cached per request).
   const { user, workspaces, superAdmin, platformOwner, profile, prefs } = await getShellData();
@@ -73,7 +77,7 @@ export async function AppShell({
         bottom={
           <>
             {support ? <SupportChatButton /> : null}
-            <UserMenu name={name} email={user.email ?? ""} superAdmin={superAdmin} home={home} helpHref={helpHref} theme={parseTheme(prefs.theme)} />
+            <UserMenu name={name} email={user.email ?? ""} superAdmin={superAdmin} home={home} helpHref={helpHref} theme={parseTheme(prefs.theme)} lockedHref={lockedHref} />
           </>
         }
       />

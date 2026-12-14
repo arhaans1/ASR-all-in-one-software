@@ -17,16 +17,16 @@ export const ONBOARDING_LOCK_NOTE = "Complete your onboarding first to continue.
 export const onboardingLockHref = (subAccountId: string) => `/s/${subAccountId}/dashboard/onboarding?locked=1`;
 
 /**
- * Whether a locked client may open this path of the account: the Onboarding tab (and its old address) and Help. Paths
- * outside the account's pages (API routes, other places) aren't the page guard's to judge; the database still refuses
- * their data.
+ * Whether a locked client may open this path of the account: the Onboarding tab (and its old address) only; Help waits
+ * too. Paths outside the account's pages (API routes, other places) aren't the page guard's to judge; the database
+ * still refuses their data, and My profile has its own check ({@link onboardingHoldFor}).
  */
 export function onboardingLockAllows(path: string, subAccountId: string): boolean {
   const p = path.split(/[?#]/)[0]!.replace(/\/+$/, "");
   const base = `/s/${subAccountId}`;
   if (p !== base && !p.startsWith(`${base}/`)) return true;
   const rest = p.slice(base.length);
-  return ["/dashboard/onboarding", "/onboarding", "/help"].some((a) => rest === a || rest.startsWith(`${a}/`));
+  return ["/dashboard/onboarding", "/onboarding"].some((a) => rest === a || rest.startsWith(`${a}/`));
 }
 
 export type OnboardingLockState = {
@@ -66,4 +66,25 @@ export async function completeOnboarding(tx: UserTx, subAccountId: string): Prom
   if (ws.intake.status !== "submitted" || !ws.onboardingDone) return { complete: false, unlocked: false };
   const [row] = await guarded(() => tx.execute<{ r: { complete: boolean; unlocked: boolean } }>(sql`select app.complete_onboarding(${subAccountId}::uuid) as r`));
   return row?.r ?? { complete: false, unlocked: false };
+}
+
+/**
+ * Whether this person is held by onboarding locks everywhere they work, and if so the account to send them to: no
+ * agency-wide membership, not platform staff, and every client account they're in is locked until onboarding is
+ * complete. Then My profile (its sections and the calendar, Zoom and Google connections) waits too, so the client has
+ * nothing to do but onboarding (docs/ONBOARDING-REVAMP.md "Onboarding lock"). Someone who also works in an open account
+ * or an agency keeps My profile. Their own rows (RLS).
+ */
+export async function onboardingHoldFor(tx: UserTx, userId: string): Promise<string | null> {
+  const [row] = await tx.execute<{ agency_wide: boolean | null; platform: boolean; accounts: number; locked: number; first: string | null }>(sql`
+    select bool_or(m.sub_account_id is null) as agency_wide,
+      app.is_platform_admin() as platform,
+      (count(s.id))::int as accounts,
+      (count(s.id) filter (where s.onboarding_lock = 'locked' and s.kind = 'client' and s.management = 'managed'))::int as locked,
+      (array_agg(s.id order by s.created_at) filter (where s.onboarding_lock = 'locked' and s.kind = 'client' and s.management = 'managed'))[1]::text as first
+    from public.memberships m
+    left join public.sub_accounts s on s.id = m.sub_account_id and s.deleted_at is null
+    where m.user_id = ${userId} and m.status = 'active'`);
+  if (!row || row.agency_wide || row.platform || row.accounts === 0 || row.locked < row.accounts) return null;
+  return row.first;
 }

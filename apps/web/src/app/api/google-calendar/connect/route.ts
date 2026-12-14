@@ -1,14 +1,16 @@
 import { composioFailureReason, googleDirectFallback, googleViaComposio, startComposioGoogle, UserFacingError } from "@asr/core";
 import { NextResponse } from "next/server";
 import { appUrl } from "@/lib/app-url";
-import { asUser, requireUser } from "@/lib/session";
+import { asUser, requireNotOnboardingHeld, requireUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 /** "Connect Google Calendar" (through Composio's managed Google app): sends the person to Google's approval screen. */
 export async function GET() {
-  if (!googleViaComposio()) return new Response("Not found", { status: 404 });
   const user = await requireUser();
+  // A client held by onboarding locks everywhere they work connects nothing until it's done.
+  await requireNotOnboardingHeld();
+  if (!googleViaComposio()) return new Response("Not found", { status: 404 });
   const origin = await appUrl();
   try {
     const redirect = await asUser((tx) => startComposioGoogle(tx, user.sub, `${origin}/api/google-calendar/callback`));

@@ -1,7 +1,7 @@
 import { authorizeUrl, canManage, getCalendar, oauthApp, signState, type SyncProvider } from "@asr/core";
 import { NextResponse } from "next/server";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule, requireUser } from "@/lib/session";
+import { asUser, requireModule, requireNotOnboardingHeld, requireUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +11,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
   const url = new URL(request.url);
   // Your own calendar (used for every calendar you host).
   if (url.searchParams.get("for") === "me") {
-    if ((provider !== "google" && provider !== "microsoft") || !oauthApp(provider as SyncProvider)) return new Response("Not found", { status: 404 });
     const user = await requireUser();
+    await requireNotOnboardingHeld();
+    if ((provider !== "google" && provider !== "microsoft") || !oauthApp(provider as SyncProvider)) return new Response("Not found", { status: 404 });
     const state = signState({ calendarId: "", subAccountId: "", userId: user.sub, target: "user" });
     return NextResponse.redirect(authorizeUrl(provider as SyncProvider, `${await requestOrigin()}/api/calendar-oauth/${provider}/callback`, state));
   }

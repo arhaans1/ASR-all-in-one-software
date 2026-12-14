@@ -6,7 +6,7 @@ import {
   isModuleKey,
   isPlatformAdmin,
   onboardingLockAllows,
-  onboardingLockHref,
+  onboardingHoldFor, onboardingLockHref,
   loadShellData,
   resolveImpersonation,
   visibleModules,
@@ -113,6 +113,15 @@ export const requireSubAccount = cache(async (subAccountId: string): Promise<Sub
   const user = await requireUser();
   return { ...access, userId: user.sub };
 });
+
+/**
+ * My profile and the person's own connections (calendars, Zoom, Google) while every account they're in is locked until
+ * onboarding is complete (docs/ONBOARDING-REVAMP.md "Onboarding lock"): sent to Onboarding with the note instead.
+ */
+export async function requireNotOnboardingHeld(): Promise<void> {
+  const held = await asUser((tx, user) => onboardingHoldFor(tx, user.sub));
+  if (held) redirect(onboardingLockHref(held));
+}
 
 /** Like requireSubAccount, but also requires a module permission (hidden modules 404). */
 export async function requireModule(subAccountId: string, module: ModuleKey): Promise<SubAccountContext> {
