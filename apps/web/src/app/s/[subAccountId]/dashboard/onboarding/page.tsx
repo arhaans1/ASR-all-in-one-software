@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { accountIntakeForm, getClientIntake, getOnboardingVideoFor, getIntakeOverview, intakeLinkRecipients, listFunnels, listIntakeQuestionFiles, listIntakeUploads, ONBOARDING_LOCK_NOTE, onboardingSettings } from "@asr/core";
 import { ClipboardList, Table2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { IntakeForm } from "@/components/projects/intake-form";
 import { IntakeOverviewView } from "@/components/projects/intake-overview";
+import { LockedToast } from "@/components/projects/locked-toast";
 import { OnboardingLockNote, TeamLockBanner } from "@/components/projects/onboarding-lock";
 import { cn } from "@/components/ui/cn";
 import { isClientView, loadWorkspace, requireWorkspace } from "@/lib/dashboard-tabs";
@@ -92,7 +94,8 @@ export default async function OnboardingTab({ params, searchParams }: { params: 
   return (
     <>
       {teamLock}
-      {lockChecklist ? <OnboardingLockNote note={sp.locked ? ONBOARDING_LOCK_NOTE : null} checklist={lockChecklist} onTick={setStepAction.bind(null, subAccountId)} video={!!lockVideo?.url} /> : null}
+      {lockChecklist && sp.locked ? <LockedToast key={randomUUID()} message={ONBOARDING_LOCK_NOTE} /> : null}
+      {lockChecklist ? <OnboardingLockNote checklist={lockChecklist} onTick={setStepAction.bind(null, subAccountId)} video={!!lockVideo?.url} /> : null}
       {toggle}
       {!client ? <div className="mb-4 rounded-lg border border-brand/20 bg-brand-soft px-4 py-2 text-sm text-brand">You&apos;re seeing the client&apos;s form. Changes you make here save to their answers.</div> : null}
       <IntakeForm

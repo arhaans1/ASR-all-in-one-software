@@ -24,6 +24,9 @@ test("onboarding lock: the client only reaches Onboarding until the team unlocks
   await expect(page).toHaveURL(new RegExp(`/s/${sub}/dashboard$`));
   await page.goto(`/s/${sub}/dashboard/onboarding`);
   await expect(page.getByTestId("team-lock-banner")).toContainText("The app is locked for your client until onboarding is complete");
+  // An address that isn't a page is still a plain 404 for them.
+  await page.goto(`/s/${sub}/dashboard/contacts`);
+  await expect(page.getByText("Page not found")).toBeVisible();
 
   // The client joins with Client onboarding and Contacts.
   const email = `${unique("lockc")}@e2e.test`;
@@ -43,13 +46,18 @@ test("onboarding lock: the client only reaches Onboarding until the team unlocks
   await client.getByRole("button", { name: "Accept invitation" }).click();
   await client.waitForURL(new RegExp(`/s/${sub}`));
 
-  // Any other page of the account sends them to Onboarding with the note.
-  for (const path of ["dashboard", "contacts", "dashboard/project"]) {
+  // Any other page of the account, loaded directly, sends them to Onboarding with the note and a toast: real pages
+  // (modules they have and don't have), the account's home, and addresses that aren't pages at all.
+  const toast = client.locator("[data-sonner-toast]").filter({ hasText: "Complete your onboarding first to continue." });
+  for (const path of ["", "dashboard", "contacts", "dashboard/project", "conversations", "settings", "profile", "dashboard/contacts", "no-such-page/deeper"]) {
     await client.goto(`/s/${sub}/${path}`);
     await client.waitForURL(new RegExp(`/s/${sub}/dashboard/onboarding\\?locked=1$`));
+    await expect(client.getByText("Page not found")).toHaveCount(0);
   }
+  await expect(toast).toBeVisible();
   const note = client.getByTestId("onboarding-lock-note");
   await expect(note).toContainText("Complete your onboarding first to continue.");
+  await expect(client.getByTestId("onboarding-lock-progress")).toHaveText(/^\d+ of \d+ onboarding tasks? done\.$/);
   await expect(client.getByRole("heading", { name: "Your details" }).first()).toBeVisible();
   // The menu: Onboarding first, the rest with a lock, no Dashboard; a locked item opens Onboarding again.
   const menu = client.locator("[data-nav-item]");
@@ -57,11 +65,14 @@ test("onboarding lock: the client only reaches Onboarding until the team unlocks
   await expect(menu.filter({ hasText: /^Dashboard$/ })).toHaveCount(0);
   const contacts = menu.filter({ hasText: "Contacts" });
   await expect(contacts.getByLabel("(locked until onboarding is complete)")).toBeVisible();
+  // Opened plainly the note still says the app is locked (no toast); a locked menu item shows the toast again.
   await client.goto(`/s/${sub}/dashboard/onboarding`);
   await expect(note).toHaveCount(1);
-  await expect(note).not.toContainText("Complete your onboarding first to continue.");
+  await expect(note).toContainText("Complete your onboarding first to continue.");
+  await expect(toast).toHaveCount(0);
   await contacts.click();
   await client.waitForURL(/\?locked=1$/);
+  await expect(toast).toBeVisible();
   await expect(note).toContainText("Complete your onboarding first to continue.");
 
   // The team unlocks it by hand: the whole app opens for the client.
