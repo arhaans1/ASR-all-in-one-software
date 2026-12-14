@@ -1,11 +1,10 @@
 "use server";
 
-import { createDoc, createSheet, getDoc, libraryNativeHref, moveDoc, moveSheet, renameSheet, saveDoc, setDocBinned, setSheetBinned, UserFacingError } from "@asr/core";
+import { createSheet, libraryNativeHref, moveSheet, renameSheet, setSheetBinned, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { docAccess } from "@/lib/docs";
 import { asUser, requireModule } from "@/lib/session";
-import { deleteDocForeverAction } from "./s/[subAccountId]/docs/actions";
 import { deleteSheetForeverAction } from "./s/[subAccountId]/sheets/actions";
 
 /**
@@ -13,6 +12,10 @@ import { deleteSheetForeverAction } from "./s/[subAccountId]/sheets/actions";
  * menu (rename, move, bin, restore, delete forever). Everything runs as the person; docs.* permissions decide, and the
  * database checks the folder belongs to the account.
  */
+
+// Docs' code loads only when a doc is acted on: docs.ts brings the doc converters (marked, sanitize-html, turndown),
+// which would otherwise load with every Library page (docs/ARCHITECTURE.md "Heavy modules stay out of the shell").
+const docsCore = () => import("@asr/core/docs");
 
 type Kind = "doc" | "sheet";
 const kindOf = (k: string): Kind => {
@@ -40,8 +43,9 @@ export async function createNativeAction(sub: string, kind: string, folderId: st
   return runDataAction(async () => {
     const k = kindOf(kind);
     const scope = await access(sub, "edit");
+    const { createDoc } = k === "doc" ? await docsCore() : { createDoc: null };
     const id = await asUser(async (tx) =>
-      k === "doc" ? (await createDoc(tx, scope, { title: "Untitled document", folderId })).id : (await createSheet(tx, scope, { title: "Untitled sheet", folderId })).id,
+      createDoc ? (await createDoc(tx, scope, { title: "Untitled document", folderId })).id : (await createSheet(tx, scope, { title: "Untitled sheet", folderId })).id,
     );
     refresh(sub);
     return { id, url: libraryNativeHref(sub, { kind: k, id }) };
@@ -52,8 +56,13 @@ export async function renameNativeAction(sub: string, kind: string, id: string, 
   return runDataAction(async () => {
     const k = kindOf(kind);
     const scope = await access(sub, "edit");
+    if (k === "sheet") {
+      await asUser((tx) => renameSheet(tx, scope, id, title));
+      refresh(sub);
+      return null;
+    }
+    const { getDoc, saveDoc } = await docsCore();
     await asUser(async (tx) => {
-      if (k === "sheet") return void (await renameSheet(tx, scope, id, title));
       if (!(await getDoc(tx, sub, id))) throw new UserFacingError("That doc doesn't exist.");
       await saveDoc(tx, scope, id, { title });
     });
@@ -67,7 +76,8 @@ export async function moveNativeAction(sub: string, kind: string, id: string, fo
     const k = kindOf(kind);
     const scope = await access(sub, "edit");
     const to = { folderId, libraryFolder: null };
-    await asUser((tx) => (k === "doc" ? moveDoc(tx, scope, id, to) : moveSheet(tx, scope, id, to)));
+    const moveDoc = k === "doc" ? (await docsCore()).moveDoc : null;
+    await asUser((tx) => (moveDoc ? moveDoc(tx, scope, id, to) : moveSheet(tx, scope, id, to)));
     refresh(sub);
     return null;
   }, "moveLibraryNative");
@@ -78,7 +88,8 @@ export async function binNativeAction(sub: string, kind: string, id: string, bin
   return runDataAction(async () => {
     const k = kindOf(kind);
     const scope = await access(sub, "delete");
-    await asUser((tx) => (k === "doc" ? setDocBinned(tx, scope, id, binned) : setSheetBinned(tx, scope, id, binned)));
+    const setDocBinned = k === "doc" ? (await docsCore()).setDocBinned : null;
+    await asUser((tx) => (setDocBinned ? setDocBinned(tx, scope, id, binned) : setSheetBinned(tx, scope, id, binned)));
     refresh(sub);
     return null;
   }, "binLibraryNative");
@@ -87,7 +98,10 @@ export async function binNativeAction(sub: string, kind: string, id: string, bin
 /** Delete forever (binned ones only; a doc's imported file and images go too). */
 export async function deleteNativeForeverAction(sub: string, kind: string, id: string): Promise<DataResult<null>> {
   if (kind !== "doc" && kind !== "sheet") return { error: "Choose a document or a sheet." };
-  const state = kind === "doc" ? await deleteDocForeverAction(sub, id, undefined, new FormData()) : await deleteSheetForeverAction(sub, id, undefined, new FormData());
+  const state =
+    kind === "doc"
+      ? await (await import("./s/[subAccountId]/docs/actions")).deleteDocForeverAction(sub, id, undefined, new FormData())
+      : await deleteSheetForeverAction(sub, id, undefined, new FormData());
   if (state?.error) return { error: state.error };
   refresh(sub);
   return { ok: true, data: null };
