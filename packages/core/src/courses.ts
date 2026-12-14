@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { contactDisplayName } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
-import { ASSIGNMENT_ANSWER_MAX, ASSIGNMENT_FEEDBACK_MAX, assignmentSchema, type AssignmentStatus, type StudentAssignment } from "./course-assignment";
+import { ASSIGNMENT_ANSWER_MAX, ASSIGNMENT_FEEDBACK_MAX, ASSIGNMENT_MAX_FILES, assignmentSchema, type AssignmentFile, type AssignmentStatus, type StudentAssignment } from "./course-assignment";
 import { QUIZ_MAX_OPTIONS, QUIZ_MAX_QUESTIONS, quizSchema, type QuizResult, type StudentQuiz } from "./course-quiz";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { memberPortalUrl, safePortalNext } from "./portal-address";
@@ -697,19 +697,34 @@ export async function submitQuiz(tx: UserTx, subAccountId: string, contactId: st
 }
 
 /**
- * Hands in the student's answer to a lesson's assignment (app.student_submit_assignment); again only after the team
- * asked for changes. Returns the new status, or null when they can't open the lesson or it has no assignment.
+ * Hands in the student's answer to a lesson's assignment (app.student_submit_assignment), with the files the server
+ * already stored for it (assignment-files.ts); again only after the team asked for changes. Returns the new status and
+ * the paths of earlier files the answer no longer has (for the caller to delete), or null when they can't open the
+ * lesson or it has no assignment.
  */
-export async function submitAssignment(tx: UserTx, subAccountId: string, contactId: string, lessonId: string, answer: string): Promise<AssignmentStatus | null> {
+export async function submitAssignment(
+  tx: UserTx,
+  subAccountId: string,
+  contactId: string,
+  lessonId: string,
+  answer: string,
+  files: AssignmentFile[] = [],
+): Promise<{ status: AssignmentStatus; removed: string[] } | null> {
   if (!/^[0-9a-f-]{36}$/i.test(lessonId)) return null;
-  const text = z.string().trim().min(1, "Write your answer first").max(ASSIGNMENT_ANSWER_MAX, "Keep your answer under 10,000 characters").parse(answer);
+  const text = z.string().trim().max(ASSIGNMENT_ANSWER_MAX, "Keep your answer under 10,000 characters").parse(answer);
+  if (!text && files.length === 0) throw new UserFacingError("Write your answer first");
+  if (files.length > ASSIGNMENT_MAX_FILES) throw new UserFacingError("Attach up to 3 files.");
+  const clean = files.map((f) => ({ path: f.path, name: f.name, size: f.size, type: f.type }));
   try {
-    const [row] = await tx.execute<{ s: AssignmentStatus | null }>(sql`select app.student_submit_assignment(${subAccountId}, ${contactId}, ${lessonId}, ${text}) as s`);
-    return row?.s ?? null;
+    const [row] = await tx.execute<{ r: { status: AssignmentStatus; removed: string[] } | null }>(
+      sql`select app.student_submit_assignment(${subAccountId}::uuid, ${contactId}::uuid, ${lessonId}::uuid, ${text}::text, ${JSON.stringify(clean)}::jsonb) as r`,
+    );
+    return row?.r ?? null;
   } catch (error) {
-    const code = (error as { cause?: { code?: string } }).cause?.code;
-    if (code === "55000") throw new UserFacingError("Your answer was already approved.");
-    if (code === "55006") throw new UserFacingError("Your answer is waiting for review. You can change it if the team asks for changes.");
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "55000") throw new UserFacingError("Your answer was already approved.");
+    if (cause?.code === "55006") throw new UserFacingError("Your answer is waiting for review. You can change it if the team asks for changes.");
+    if (cause?.code === "22023" && cause.message && cause.message !== "invalid file") throw new UserFacingError(`${cause.message}.`);
     throw error;
   }
 }
@@ -722,6 +737,7 @@ export type AssignmentSubmissionRow = {
   name: string;
   email: string | null;
   answer: string;
+  files: AssignmentFile[];
   status: AssignmentStatus;
   feedback: string | null;
   submittedAt: Date;
@@ -740,13 +756,14 @@ export async function courseAssignmentSubmissions(tx: UserTx, courseId: string):
     email: string | null;
     phone: string | null;
     answer: string;
+    files: AssignmentFile[] | null;
     status: AssignmentStatus;
     feedback: string | null;
     submitted_at: string;
     reviewed_at: string | null;
   }>(sql`
     select s.id, s.lesson_id, l.title as lesson_title, e.contact_id, c.first_name, c.last_name, c.email, c.phone,
-      s.answer, s.status, s.feedback, s.submitted_at, s.reviewed_at
+      s.answer, s.files, s.status, s.feedback, s.submitted_at, s.reviewed_at
     from public.assignment_submissions s
     join public.course_enrollments e on e.id = s.enrollment_id
     join public.course_lessons l on l.id = s.lesson_id
@@ -762,11 +779,22 @@ export async function courseAssignmentSubmissions(tx: UserTx, courseId: string):
     name: contactDisplayName({ firstName: r.first_name, lastName: r.last_name, email: r.email, phone: r.phone }),
     email: r.email,
     answer: r.answer,
+    files: Array.isArray(r.files) ? r.files : [],
     status: r.status,
     feedback: r.feedback,
     submittedAt: new Date(r.submitted_at),
     reviewedAt: r.reviewed_at ? new Date(r.reviewed_at) : null,
   }));
+}
+
+/** The files on one answer, read by the team through RLS (the courses module); null when they can't see it. */
+export async function assignmentSubmissionFiles(tx: UserTx, subAccountId: string, submissionId: string): Promise<AssignmentFile[] | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(submissionId)) return null;
+  const [row] = await tx
+    .select({ files: assignmentSubmissions.files })
+    .from(assignmentSubmissions)
+    .where(and(eq(assignmentSubmissions.subAccountId, subAccountId), eq(assignmentSubmissions.id, submissionId)));
+  return row ? (Array.isArray(row.files) ? row.files : []) : null;
 }
 
 /**

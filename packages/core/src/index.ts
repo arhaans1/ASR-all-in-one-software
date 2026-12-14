@@ -173,6 +173,7 @@ export * from "./community-invites";
 export * from "./community-roles";
 export * from "./member-chat";
 export * from "./community-images";
+export * from "./assignment-files";
 export * from "./thumbnails";
 export * from "./checkout-handoff";
 export * from "./webinar-schedule";
