@@ -117,5 +117,9 @@ describe("community event reminders", () => {
     const day = eventReminderEmail({ ...base, kind: "1d" });
     expect(day.subject).toBe("Reminder: Live Q&A is coming up");
     expect(day.body).toBe("Hi there,\n\nLive Q&A in VIP circle is on Tuesday, 15 January at 7:00 pm.\n\nWhere: Taj, Mumbai\n\nLets Conceive");
+    // With the portal's address: a link to the event on its calendar, where "Add to calendar" is (no file-format wording).
+    const linked = eventReminderEmail({ ...base, kind: "1h", event_id: "e1" }, "https://learn.example.com");
+    expect(linked.body).toContain("Add it to your calendar, or see it on the community calendar: https://learn.example.com/calendar?e=e1");
+    expect(linked.body).not.toMatch(/\.ics|ics\b/i);
   });
 });

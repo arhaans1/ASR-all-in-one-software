@@ -1,8 +1,9 @@
-import { googleCalendarLink, isEventLink, studentEvents } from "@asr/core";
+import { googleCalendarLink, isEventLink, outlookCalendarLink, studentEvents } from "@asr/core";
 import type { CSSProperties } from "react";
-import { CalendarDays, Download, MapPin, Video } from "lucide-react";
+import { CalendarDays, MapPin, Video } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
+import { AddToCalendar } from "../_ui/add-to-calendar";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 
@@ -86,8 +87,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                             <Video className="size-4" aria-hidden="true" /> {live || soon ? "Join now" : "Meeting link"}
                           </a>
                         ) : null}
-                        <a href={googleCalendarLink(e)} target="_blank" rel="noopener noreferrer" className="rounded-xl border border-black/10 px-3 py-1.5 hover:bg-black/5">Add to Google Calendar</a>
-                        <a href={`${base}/calendar/${e.id}/ics`} className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 px-3 py-1.5 hover:bg-black/5"><Download className="size-4" aria-hidden="true" /> .ics</a>
+                        <AddToCalendar google={googleCalendarLink(e)} outlook={outlookCalendarLink(e)} file={`${base}/calendar/${e.id}/ics`} color={color} />
                       </div>
                     </div>
                   </div>
