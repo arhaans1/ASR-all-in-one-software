@@ -67,6 +67,9 @@ domain; filters: status (live / draft) and type; sort: updated, name, visitors, 
 funnel shown, with the box in the header or **Select all** above the grid) to move them to a folder or **Delete…** them together (`deleteFunnels`, MCP
 `delete_funnels`), as the row's Delete.
 
+**Rename** (row menu and the funnel page's header; `renameFunnel`, MCP `rename_funnel`) changes only the funnel's name,
+unique per client account ignoring case; a linked webinar without its own event title follows.
+
 Deleting a funnel (the row's Delete, the bulk Delete, or **Delete funnel** under Settings; `deleteFunnel` /
 `deleteFunnels`) deletes its step pages too, as GHL does, live ones included: their addresses stop working. The
 confirmation says how many pages go, and **Keep the pages** (MCP `keep_pages`) deletes only the funnel, leaving its

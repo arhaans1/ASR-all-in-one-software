@@ -1220,6 +1220,7 @@ opt-ins, opt-in rate, sales and revenue.
 | `set_page_in_menu` | `website_id`, `page_id`, `in_menu`, optional `parent_item_id` and `label`. |
 | `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
+| `rename_funnel` | `funnel_id`, `name` (admins): renames a funnel, as Rename on the Funnels list and the funnel's page. Unique per client account, ignoring case; a linked webinar without its own event title follows. |
 | `delete_funnels` | `funnel_ids`, `keep_pages`: deletes several funnels at once (admins) with their step pages (`pages_deleted`, `kept_pages`), or only the funnels with `keep_pages`; forms and automations stay. Ask first. |
 | `publish_websites` / `delete_websites` | Publish or delete several websites at once (all or none); `delete_pages` deletes their pages too (funnel steps are kept). Ask first. |
 | `delete_website` | Deletes the site; its pages stay (in no website), or with `delete_pages` are deleted too (funnel steps are kept). Ask first. |

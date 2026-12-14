@@ -72,6 +72,16 @@ test("Funnels list: folders, drag a funnel onto a folder, Live / Drafts views an
   const [left] = await db<{ n: number }[]>`select count(*)::int as n from funnels where sub_account_id = ${subAccountId}`;
   expect(left!.n).toBe(3);
 
+  // Rename from the row menu.
+  await page.getByRole("button", { name: "Masterclass B options" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("dialog").getByLabel("Funnel name").fill("Masterclass B2");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText('Renamed to "Masterclass B2".')).toBeVisible();
+  await expect(table).toContainText("Masterclass B2");
+  const [renamed] = await db<{ name: string }[]>`select name from funnels where id = ${b}`;
+  expect(renamed!.name).toBe("Masterclass B2");
+
   // Tick every funnel shown, untick one, and delete the other two together: their step pages go too.
   const pagesBefore = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId}`;
   const [stepPages] = await db<{ n: number }[]>`select count(distinct s.page_id)::int as n from funnel_steps s join funnels f on f.id = s.funnel_id
