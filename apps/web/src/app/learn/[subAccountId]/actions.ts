@@ -23,6 +23,7 @@ import {
   deleteOwnPost,
   editOwnComment,
   editOwnPost,
+  followPost,
   MAX_COMMUNITY_IMAGE_BYTES,
   removeCommunityImage,
   replyMemberComment,
@@ -431,6 +432,13 @@ export async function memberReplyAction(subAccountId: string, commentId: string,
   }
   revalidatePath(`/learn/${subAccountId}`, "layout");
   return { ok: true, at: Date.now() };
+}
+
+/** A member follows a post (new comments come to their bell) or stops (docs/COMMUNITY.md "Following posts"). */
+export async function followPostAction(subAccountId: string, postId: string, follow: boolean) {
+  const contactId = await member(subAccountId);
+  await withService(getDatabase(), (tx) => followPost(tx, subAccountId, contactId, postId, follow));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
 /** A member edits the title and text of their own post (docs/COMMUNITY.md "Editing your posts and comments"). */

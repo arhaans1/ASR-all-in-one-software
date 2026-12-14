@@ -4,6 +4,7 @@
 
 import { canContain, isTreeContent, parsePageContent, readPageContent, type PageContent } from "../page-schema";
 import { catalogItem, type NodeTemplate } from "./catalog";
+import { nodeStyleSchema } from "./native";
 import { MAX_TREE_NODES, PANEL_GROUPS, type Device, type NodeProps, type PageNode } from "./types";
 import { countNodes, findNode, isBlockType, isLayoutType, locateNode, mergeProps, nodeFromSection, walkTree } from "./walk";
 
@@ -156,6 +157,58 @@ export function updateNodeProps(root: PageNode[], id: string, patch: NodeProps, 
     if (!Object.keys(node.responsive[opts.device]!).length) delete node.responsive[opts.device];
     if (!Object.keys(node.responsive).length) delete node.responsive;
   }
+  return next;
+}
+
+/** A part's look: its style, and each device's style change (the builder's Copy style / Paste style). */
+export type NodeLook = { style?: Record<string, unknown>; tablet?: Record<string, unknown>; mobile?: Record<string, unknown> };
+
+const styleOf = (v: unknown): Record<string, unknown> | undefined =>
+  v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length ? clone(v as Record<string, unknown>) : undefined;
+
+/** A node's look, for Copy style. */
+export function nodeLook(node: PageNode): NodeLook {
+  const look: NodeLook = {};
+  const style = styleOf(node.props.style);
+  if (style) look.style = style;
+  for (const d of ["tablet", "mobile"] as const) {
+    const s = styleOf(node.responsive?.[d]?.style);
+    if (s) look[d] = s;
+  }
+  return look;
+}
+
+/**
+ * Paste style: the node takes another part's look. Its style and each device's style change become the copied ones
+ * (none where the copy has none); its content and other settings stay. Style values that aren't valid are dropped.
+ */
+export function pasteNodeLook(root: PageNode[], id: string, look: NodeLook): PageNode[] {
+  const next = clone(root);
+  const node = findNode(next, id);
+  if (!node) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  const valid = (v: unknown) => {
+    const s = styleOf(v);
+    if (!s) return undefined;
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(s)) if (k in nodeStyleSchema.shape && nodeStyleSchema.safeParse({ [k]: val }).success) out[k] = val;
+    return Object.keys(out).length ? out : undefined;
+  };
+  const style = valid(look.style);
+  if (style) node.props = { ...node.props, style };
+  else {
+    const rest = { ...node.props };
+    delete rest.style;
+    node.props = rest;
+  }
+  for (const d of ["tablet", "mobile"] as const) {
+    const s = valid(look[d]);
+    const over = { ...(node.responsive?.[d] ?? {}) };
+    if (s) over.style = s;
+    else delete over.style;
+    if (Object.keys(over).length) (node.responsive ??= {})[d] = over;
+    else if (node.responsive) delete node.responsive[d];
+  }
+  if (node.responsive && !Object.keys(node.responsive).length) delete node.responsive;
   return next;
 }
 

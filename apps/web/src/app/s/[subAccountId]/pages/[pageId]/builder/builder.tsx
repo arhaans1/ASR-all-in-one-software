@@ -5,7 +5,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { cleanPageTokens, PAGE_TOKEN_COLORS, PAGE_TOKEN_SIZES, type PageTokens } from "@asr/core/page-tokens";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
-import { clearNodeOverride, createFromCatalog, createNode, duplicateNode, findNode, insertNode, globalCopies, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, findNode, insertNode, globalCopies, locateNode, newNodeId, nodeFromSection, removeNode, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { customCssProblem } from "@asr/core/page-tree/custom-css";
@@ -30,7 +30,7 @@ import { GlobalSectionsDialog } from "../global-sections";
 import { PageDetailsDialog, DeletePageDialog } from "../page-dialogs";
 import { SectionSettings } from "../section-settings";
 import { builderPagesAction, createGlobalNodeAction, deleteSavedAction, pageStampAction, renameSavedAction, saveTemplateAction, saveTreeAction, type GlobalNodeItem, type TemplateItem } from "./actions";
-import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
+import { Canvas, type CanvasMenuItem, type CanvasApi, type DropIndicator } from "./canvas";
 import { SiteChromeFrame } from "./site-chrome-frame";
 import { DEVICE_ICONS } from "./fields";
 import { RichTextBox } from "./rich-text-box";
@@ -44,6 +44,16 @@ type Tree = PageContent & { version: 2; root: PageNode[] };
 type DragState = { item: DragItem; x: number; y: number; target: DropTarget | null; indicator: DropIndicator | null; layer: { id: string; where: "before" | "after" | "inside" } | null };
 
 const CLIPBOARD_KEY = "asr-builder-clipboard";
+/** Copy style's clipboard (a part's look, `nodeLook`), shared by the account's pages in this browser. */
+const STYLE_CLIPBOARD_KEY = "asr-builder-style";
+function styleClipboard(): NodeLook | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(STYLE_CLIPBOARD_KEY) ?? "null") as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as NodeLook) : null;
+  } catch {
+    return null;
+  }
+}
 /** Removes links to global sections from a part and everything in it. */
 const clearLinks = (n: PageNode): void => {
   delete n.globalId;
@@ -392,13 +402,53 @@ export function PageBuilder({
     return true;
   }, [insertNear]);
 
+  const copyStyle = useCallback((id: string) => {
+    const n = findNode(latest.current.root, id);
+    if (!n) return false;
+    try {
+      localStorage.setItem(STYLE_CLIPBOARD_KEY, JSON.stringify(nodeLook(n)));
+    } catch {
+      return false;
+    }
+    toast.success(`${nodeLabel(n)}'s style copied. Paste it on another part with Ctrl+Alt+V.`);
+    return true;
+  }, []);
+  const pasteStyle = useCallback(
+    (id: string) => {
+      const look = styleClipboard();
+      if (!look) return false;
+      change((r) => pasteNodeLook(r, id, look), null, id);
+      return true;
+    },
+    [change],
+  );
+  // Edits a paragraph or headline in place on the canvas (`at`: where it was clicked, for the cursor).
+  const editText = useCallback((id: string, at?: { x: number; y: number }) => {
+    const n = findNode(latest.current.root, id);
+    if (!n || !richOnCanvas(n)) return false;
+    // A headline typed into as plain words saves them on blur: before it's swapped for the rich text box.
+    const active = canvas.current?.frameWindow()?.document.activeElement;
+    if (active && "blur" in active && typeof active.blur === "function") active.blur();
+    select(id);
+    setRichEdit({ id, at });
+    return true;
+  }, [select]);
+
   // ---- Keyboard ----------------------------------------------------------------------------------------------------
   const onKey = useCallback(
     (e: KeyboardEvent) => {
       if (isTextTarget(e.target)) return;
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
-      if (mod && k === "z" && !e.shiftKey) step("undo");
+      // Enter on a focused button, link or menu item is that control's own.
+      const onControl = !!(e.target as Element | null)?.closest?.("button, a[href], select, summary, [role=menuitem]");
+      if (mod && e.altKey && e.code === "KeyC" && selectedId) {
+        if (!copyStyle(selectedId)) return;
+      } else if (mod && e.altKey && e.code === "KeyV" && selectedId) {
+        if (!pasteStyle(selectedId)) return;
+      } else if (k === "enter" && !mod && !e.shiftKey && !onControl && selectedId) {
+        if (!editText(selectedId)) return;
+      } else if (mod && k === "z" && !e.shiftKey) step("undo");
       else if (mod && ((k === "z" && e.shiftKey) || k === "y")) step("redo");
       else if (mod && k === "s") void flush();
       else if (mod && k === "d" && selectedId) duplicate(selectedId);
@@ -411,7 +461,7 @@ export function PageBuilder({
       else return;
       e.preventDefault();
     },
-    [step, flush, selectedId, duplicate, copySelected, paste, removeSelected, select],
+    [step, flush, selectedId, duplicate, copySelected, paste, removeSelected, select, copyStyle, pasteStyle, editText],
   );
   useEffect(() => {
     window.addEventListener("keydown", onKey);
@@ -963,13 +1013,26 @@ export function PageBuilder({
             dragging={drag !== null}
             drop={drag?.indicator ?? null}
             onSelect={(id, at) => {
-              const n = id && id === selectedId ? findNode(latest.current.root, id) : null;
-              if (n && richOnCanvas(n)) {
-                // A headline typed into as plain words saves them on blur: before it's swapped for the rich text box.
-                const active = canvas.current?.frameWindow()?.document.activeElement;
-                if (active && "blur" in active && typeof active.blur === "function") active.blur();
-                setRichEdit({ id: n.id, at });
-              } else select(id);
+              // A click (not a right click) on the selected paragraph or headline edits it in place.
+              if (!(at && id && id === selectedId && editText(id, at))) select(id);
+            }}
+            canEditText={richOnCanvas}
+            onEditText={(id) => editText(id)}
+            menuFor={(id) => {
+              const n = findNode(latest.current.root, id);
+              const items: CanvasMenuItem[] = [];
+              if (n && richOnCanvas(n)) items.push({ label: "Edit text", shortcut: "Enter", run: () => editText(id) });
+              items.push(
+                { label: "Copy", shortcut: "Ctrl+C", run: () => copySelected() },
+                { label: "Paste", shortcut: "Ctrl+V", run: () => paste() },
+                { label: "Duplicate", shortcut: "Ctrl+D", run: () => duplicate(id) },
+                { label: "Copy style", shortcut: "Ctrl+Alt+C", run: () => copyStyle(id) },
+                { label: "Paste style", shortcut: "Ctrl+Alt+V", run: () => pasteStyle(id), disabled: !styleClipboard() },
+              );
+              const parent = locateNode(latest.current.root, id)?.parent;
+              if (parent) items.push({ label: "Select the part around it", run: () => select(parent.id) });
+              items.push({ label: "Ask AI", run: () => askAi(id) }, { label: "Delete", shortcut: "Del", run: () => removeSelected(id), danger: true });
+              return items;
             }}
             onStartMove={(id, e) => {
               const n = findNode(latest.current.root, id);

@@ -69,16 +69,25 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   const stepPages = f.steps.filter((s) => s.pageId).length;
   // Forms taking submissions whose automations are off (draft or paused): their submissions go nowhere.
   const liveForms = f.forms.filter((x) => x.status === "active").map((x) => x.id);
-  const idle = liveForms.length ? await asUser((tx) => idleFormAutomations(tx, subAccountId, liveForms)).catch(() => []) : [];
-  const [calendars, products, accountPages] = await lists();
-  // Funnel look: starts from the first section page's theme (only admins can change it).
-  const look = tab === "settings" && admin ? await asUser((tx) => getFunnelLook(tx, subAccountId, f.id)).catch(() => null) : null;
-  // The checkout's payment gateway (the funnel's own product): owners are warned until it's connected.
   const checkoutProduct = f.assets.productId || f.settings.offerProductId;
-  const gateway = admin && checkoutProduct ? await asUser((tx) => funnelGateway(tx, subAccountId, checkoutProduct)).catch(() => null) : null;
+  // The Steps tab's reads start now, next to the reads below, instead of after them.
+  const stepsData = tab === "steps" ? startLoading(loadStepsTab(subAccountId, f.id, admin)) : null;
+  // The page's other reads in one transaction (one round trip each, no new connection per read), next to the lists:
+  // - forms' automations that are off; the funnel look (Settings tab, admins); the checkout's payment gateway (the
+  //   funnel's own product: owners are warned until it's connected); other client accounts of the agency this admin
+  //   manages (Copy to account). They're extras: if one fails the page still shows, without them.
+  const [[idle, look, gateway, copyTargets], [calendars, products, accountPages]] = await Promise.all([
+    asUser((tx) =>
+      oneByOne(
+        () => (liveForms.length ? idleFormAutomations(tx, subAccountId, liveForms) : []),
+        () => (tab === "settings" && admin ? getFunnelLook(tx, subAccountId, f.id) : null),
+        () => (admin && checkoutProduct ? funnelGateway(tx, subAccountId, checkoutProduct) : null),
+        () => (admin ? listFunnelCopyTargets(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }) : []),
+      ),
+    ).catch(() => [[] as Awaited<ReturnType<typeof idleFormAutomations>>, null, null, [] as Awaited<ReturnType<typeof listFunnelCopyTargets>>] as const),
+    lists(),
+  ]);
   const gatewayMissing = gateway !== null && !gateway.connected.includes(gateway.provider);
-  // Other client accounts of the agency this admin manages (Copy to account).
-  const copyTargets = admin ? await asUser((tx) => listFunnelCopyTargets(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId })).catch(() => []) : [];
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}`;
   const webinarType = f.type === "free_webinar" || f.type === "paid_webinar";
@@ -168,8 +177,8 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
         ))}
       </nav>
 
-      {tab === "steps" ? (
-        <StepsTab subAccountId={subAccountId} funnel={f} origin={origin} admin={admin} editorSteps={editorSteps} accountPages={admin ? accountPages : []} />
+      {stepsData ? (
+        <StepsTab data={stepsData()} subAccountId={subAccountId} funnel={f} origin={origin} admin={admin} editorSteps={editorSteps} accountPages={admin ? accountPages : []} />
       ) : null}
 
       {tab === "stats" ? <FunnelStatsTab subAccountId={subAccountId} funnelId={f.id} days={reportDays(q.days)} base={`${base}/funnels/${f.id}`} /> : null}
@@ -542,18 +551,33 @@ async function FunnelStatsTab({ subAccountId, funnelId, days, base }: { subAccou
  * The Steps tab (docs/FUNNELS.md "Steps tab"): the steps down the left with their 30-day numbers, the selected step's
  * panel on the right. Everything the panel shows is loaded here once, so switching steps needs no reload.
  */
-async function StepsTab({ subAccountId, funnel: f, origin, admin, editorSteps, accountPages }: { subAccountId: string; funnel: NonNullable<FunnelDetail>; origin: string; admin: boolean; editorSteps: EditorStep[]; accountPages: { id: string; title: string }[] }) {
-  const [stats, details, others, domains, datasets, site, canCode] = await asUser((tx) =>
-    oneByOne(
-      () => funnelStats(tx, subAccountId, f.id, 30),
-      () => funnelStepDetails(tx, subAccountId, f.id),
-      () => (admin ? listFunnels(tx, subAccountId) : Promise.resolve([])),
-      () => listDomains(tx, subAccountId).catch(() => []),
-      () => listMetaDatasets(tx, subAccountId).catch(() => []),
-      () => getSiteTracking(tx, subAccountId).catch(() => null),
-      () => (admin ? canEditCustomCode(tx, subAccountId) : Promise.resolve(false)),
+/**
+ * The Steps tab's reads, in two transactions side by side (each read waits for the one before it inside a
+ * transaction): the steps' numbers and pages, and the account's funnels, domains and tracking.
+ */
+async function loadStepsTab(subAccountId: string, funnelId: string, admin: boolean) {
+  const [[stats, details], [others, domains, datasets, site, canCode]] = await Promise.all([
+    asUser((tx) =>
+      oneByOne(
+        () => funnelStats(tx, subAccountId, funnelId, 30),
+        () => funnelStepDetails(tx, subAccountId, funnelId),
+      ),
     ),
-  );
+    asUser((tx) =>
+      oneByOne(
+        () => (admin ? listFunnels(tx, subAccountId) : Promise.resolve([])),
+        () => listDomains(tx, subAccountId).catch(() => []),
+        () => listMetaDatasets(tx, subAccountId).catch(() => []),
+        () => getSiteTracking(tx, subAccountId).catch(() => null),
+        () => (admin ? canEditCustomCode(tx, subAccountId) : Promise.resolve(false)),
+      ),
+    ),
+  ]);
+  return { stats, details, others, domains, datasets, site, canCode };
+}
+
+async function StepsTab({ data, subAccountId, funnel: f, origin, admin, editorSteps, accountPages }: { data: ReturnType<typeof loadStepsTab>; subAccountId: string; funnel: NonNullable<FunnelDetail>; origin: string; admin: boolean; editorSteps: EditorStep[]; accountPages: { id: string; title: string }[] }) {
+  const { stats, details, others, domains, datasets, site, canCode } = await data;
   const statBy = new Map(stats.steps.map((s) => [s.stepId, s]));
   const infoBy = new Map(details.map((d) => [d.stepId, d]));
   const domain = domains.find((d) => d.status === "active") ?? null;

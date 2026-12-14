@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "git config --global url.https://github.com/.insteadOf git@github.com: && git config --global --add url.https://github.com/.insteadOf ssh://git@github.com/ && pnpm install --frozen-lockfile",
-  "ignoreCommand": "bash scripts/vercel-ignore-build.sh",
+  "ignoreCommand": "f=\"$(git rev-parse --show-toplevel 2>/dev/null)/scripts/vercel-ignore-build.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; else echo \"Building: ignore script not found\"; exit 1; fi",
   "regions": [
     "sin1"
   ],

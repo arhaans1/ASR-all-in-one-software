@@ -3,7 +3,7 @@
 import { nodeLabel } from "@asr/core/page-tree/catalog";
 import { DEVICE_WIDTH, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isLayoutType, locateNode } from "@asr/core/page-tree/walk";
-import { ArrowUp, Copy, GripVertical, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUp, Copy, GripVertical, Sparkles, Trash2, Type } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { accepts, isWithin, type DragItem, type DropTarget } from "./tree-edit";
@@ -16,6 +16,8 @@ export function kindColor(type: string): string {
 }
 
 export type Box = { x: number; y: number; w: number; h: number };
+/** One line of the canvas's right-click menu. */
+export type CanvasMenuItem = { label: string; shortcut?: string; run: () => void; disabled?: boolean; danger?: boolean };
 /** Screen pixels above a part that its toolbar needs. */
 const TOOLBAR_ROOM = 36;
 export type DropIndicator = { box: Box; mode: "line-h" | "line-v" | "inside" };
@@ -80,6 +82,9 @@ export function Canvas({
   onRemove,
   onAskAi,
   onFrameKey,
+  canEditText,
+  onEditText,
+  menuFor,
 }: {
   apiRef: Ref<CanvasApi>;
   root: PageNode[];
@@ -98,11 +103,18 @@ export function Canvas({
   onRemove: (id: string) => void;
   onAskAi: (id: string) => void;
   onFrameKey: (e: KeyboardEvent) => void;
+  /** Whether a part's text is edited as rich text in place (its toolbar's Edit text). */
+  canEditText: (node: PageNode) => boolean;
+  onEditText: (id: string) => void;
+  /** The right-click menu for a part (it's selected first). */
+  menuFor: (id: string) => CanvasMenuItem[];
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [mount, setMount] = useState<HTMLElement | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
+  // The right-click menu: where (the frame's page coordinates) and for which part.
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [tick, setTick] = useState(0);
   const [avail, setAvail] = useState({ w: 1200, h: 800 });
   const width = DEVICE_WIDTH[device];
@@ -176,6 +188,7 @@ export function Canvas({
     const onLeave = () => setHoverId(null);
     const onClick = (e: MouseEvent) => {
       const t = e.target as Element | null;
+      if (!t?.closest?.("[data-builder-menu]")) setMenu(null);
       if (t?.closest?.("[data-builder-ui]")) return;
       if (t?.closest?.("a, button[type=submit], form")) e.preventDefault();
       // A tab's name (in the tab bar) selects that tab; the label itself shows its panel. The click the label then
@@ -184,6 +197,17 @@ export function Canvas({
       const tabFor = t?.closest?.<HTMLElement>("[data-tab-for]")?.dataset.tabFor;
       handlers.current.onSelect(tabFor ?? nodeOf(e.target)?.dataset.nodeId ?? null, { x: e.clientX, y: e.clientY });
     };
+    const onContextMenu = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.("[data-builder-ui]")) return;
+      const id = nodeOf(e.target)?.dataset.nodeId;
+      if (!id) return;
+      e.preventDefault();
+      handlers.current.onSelect(id);
+      const w = doc.defaultView!;
+      setMenu({ x: e.clientX + w.scrollX, y: e.clientY + w.scrollY, id });
+    };
+    const onScroll = () => setMenu(null);
     const onSubmit = (e: Event) => e.preventDefault();
     const onKey = (e: KeyboardEvent) => handlers.current.onFrameKey(e);
     doc.addEventListener("pointermove", onMove);
@@ -191,14 +215,30 @@ export function Canvas({
     doc.addEventListener("click", onClick, true);
     doc.addEventListener("submit", onSubmit, true);
     doc.addEventListener("keydown", onKey);
+    doc.addEventListener("contextmenu", onContextMenu);
+    doc.addEventListener("scroll", onScroll);
     return () => {
       doc.removeEventListener("pointermove", onMove);
       doc.removeEventListener("pointerleave", onLeave);
       doc.removeEventListener("click", onClick, true);
       doc.removeEventListener("submit", onSubmit, true);
       doc.removeEventListener("keydown", onKey);
+      doc.removeEventListener("contextmenu", onContextMenu);
+      doc.removeEventListener("scroll", onScroll);
     };
   }, [mount]);
+
+  // A press outside the frame closes the menu too.
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("blur", close);
+    };
+  }, [menu]);
 
   useEffect(() => {
     const html = mount?.ownerDocument.documentElement;
@@ -297,10 +337,12 @@ export function Canvas({
                       onDuplicate={() => onDuplicate(selectedNode.node.id)}
                       onRemove={() => onRemove(selectedNode.node.id)}
                       onAskAi={() => onAskAi(selectedNode.node.id)}
+                      onEditText={canEditText(selectedNode.node) ? () => onEditText(selectedNode.node.id) : undefined}
                     />
                   </>
                 ) : null}
                 {drop ? <DropMark indicator={drop} /> : null}
+                {menu && !dragging ? <ContextMenu ui={1 / scale} x={menu.x} y={menu.y} items={menuFor(menu.id)} onClose={() => setMenu(null)} /> : null}
               </div>
             </>,
             mount,
@@ -331,6 +373,7 @@ function Toolbar({
   onDuplicate,
   onRemove,
   onAskAi,
+  onEditText,
 }: {
   ui: number;
   box: Box;
@@ -341,6 +384,7 @@ function Toolbar({
   onDuplicate: () => void;
   onRemove: () => void;
   onAskAi: () => void;
+  onEditText?: () => void;
 }) {
   const color = kindColor(node.type);
   const btn = "inline-flex size-7 items-center justify-center rounded text-white/90 hover:bg-white/20 hover:text-white [&_svg]:size-4";
@@ -373,6 +417,11 @@ function Toolbar({
           <ArrowUp />
         </button>
       ) : null}
+      {onEditText ? (
+        <button type="button" title="Edit text (Enter)" aria-label="Edit text" className={btn} onClick={onEditText}>
+          <Type />
+        </button>
+      ) : null}
       <button type="button" title="Duplicate (Ctrl+D)" aria-label="Duplicate" className={btn} onClick={onDuplicate}>
         <Copy />
       </button>
@@ -382,6 +431,56 @@ function Toolbar({
       <button type="button" title="Delete (Delete key)" aria-label="Delete" className={btn} onClick={onRemove}>
         <Trash2 />
       </button>
+    </div>
+  );
+}
+
+/** The canvas's right-click menu: focused, arrow keys move, Escape closes. */
+function ContextMenu({ ui, x, y, items, onClose }: { ui: number; x: number; y: number; items: CanvasMenuItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  }, []);
+  const move = (dir: 1 | -1) => {
+    const all = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    const at = all.indexOf(ref.current?.ownerDocument.activeElement as HTMLButtonElement);
+    all[(at + dir + all.length) % all.length]?.focus();
+  };
+  return (
+    <div
+      ref={ref}
+      data-builder-ui
+      data-builder-menu
+      role="menu"
+      aria-label="Part actions"
+      style={{ position: "absolute", left: x, top: y, transform: `scale(${ui})`, transformOrigin: "0 0", pointerEvents: "auto" }}
+      className="min-w-52 rounded-md border border-line bg-surface p-1 font-sans text-[13px] leading-5 text-ink shadow-lg"
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") onClose();
+        else if (e.key === "ArrowDown") move(1);
+        else if (e.key === "ArrowUp") move(-1);
+        else return;
+        e.preventDefault();
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {items.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          role="menuitem"
+          disabled={item.disabled}
+          className={`flex w-full items-center justify-between gap-6 rounded px-2 py-1 text-left hover:bg-surface-muted focus:bg-surface-muted focus:outline-none disabled:opacity-40 ${item.danger ? "text-red-600" : ""}`}
+          onClick={() => {
+            onClose();
+            item.run();
+          }}
+        >
+          <span>{item.label}</span>
+          {item.shortcut ? <span className="text-xs text-muted">{item.shortcut}</span> : null}
+        </button>
+      ))}
     </div>
   );
 }
