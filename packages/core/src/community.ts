@@ -1,4 +1,4 @@
-import { communities, communityChannels, communityComments, communityJoinRequests, communityMembers, communityPollVotes, communityPosts, contacts, courses, products, profiles, type UserTx } from "@asr/db";
+import { communities, communityChannels, communityComments, communityJoinRequests, communityMembers, communityPollVotes, communityPostFollows, communityPosts, contacts, courses, products, profiles, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { assertSendingReady } from "./broadcasts";
@@ -234,6 +234,9 @@ export async function listComments(tx: UserTx, postId: string) {
       parentId: communityComments.parentId,
       body: communityComments.body,
       createdAt: communityComments.createdAt,
+      /** Members' likes and when the author last edited it (1152, 1151). */
+      likeCount: communityComments.likeCount,
+      editedAt: communityComments.editedAt,
       authorIsTeam: sql<boolean>`${communityComments.authorUserId} is not null`,
       authorName: sql<string>`case when ${communityComments.authorUserId} is not null then coalesce((select full_name from ${profiles} where id = ${communityComments.authorUserId}), 'Team')
         else coalesce((select nullif(trim(concat_ws(' ', first_name, last_name)), '') from ${contacts} where id = ${communityComments.authorContactId}), 'Member') end`,
@@ -542,6 +545,23 @@ export async function deleteOwn(tx: UserTx, sub: string, contactId: string, kind
 export async function getPost(tx: UserTx, subAccountId: string, postId: string) {
   const [post] = await tx.select().from(communityPosts).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId)));
   return post ?? null;
+}
+
+/**
+ * How many members follow a post (docs/COMMUNITY.md "Following posts"): the author, everyone who chose Follow, and
+ * everyone who commented and didn't choose Unfollow. Team (RLS).
+ */
+export async function postFollowerCount(tx: UserTx, postId: string) {
+  const [row] = await tx.execute<{ n: number }>(sql`
+    select count(*)::int as n from (
+      select author_contact_id as contact_id from ${communityPosts} where id = ${postId} and author_contact_id is not null
+      union
+      select contact_id from ${communityPostFollows} where post_id = ${postId} and following
+      union
+      select c.author_contact_id from ${communityComments} c where c.post_id = ${postId} and c.author_contact_id is not null
+        and not exists (select 1 from ${communityPostFollows} f where f.post_id = c.post_id and f.contact_id = c.author_contact_id)
+    ) x`);
+  return row?.n ?? 0;
 }
 
 // ── Points, levels, members, profiles ──────────────────────────────────────────────────
