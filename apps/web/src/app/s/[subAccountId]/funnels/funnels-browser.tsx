@@ -184,6 +184,8 @@ export function FunnelsBrowser({
   const move = (ids: string[], folderId: string | null) =>
     run(() => moveToFolderAction(subAccountId, "funnel", ids, folderId), (n: number) => `Moved ${n} funnel${n === 1 ? "" : "s"} ${folderId ? `to ${folderName.get(folderId)}` : "out of the folder"}.`, () => setSelected(new Set()));
 
+  const allShown = shown.length > 0 && shown.every((f) => selected.has(f.id));
+  const tickShown = (on: boolean) => setSelected(on ? new Set([...selected, ...shown.map((f) => f.id)]) : new Set([...selected].filter((id) => !shown.some((f) => f.id === id))));
   const toggle = (id: string) =>
     setSelected((s) => {
       const n = new Set(s);
@@ -393,8 +395,8 @@ export function FunnelsBrowser({
                     <th className="w-8 px-3 py-2">
                       <input
                         type="checkbox"
-                        checked={shown.length > 0 && shown.every((f) => selected.has(f.id))}
-                        onChange={(e) => setSelected(e.target.checked ? new Set([...selected, ...shown.map((f) => f.id)]) : new Set([...selected].filter((id) => !shown.some((f) => f.id === id))))}
+                        checked={allShown}
+                        onChange={(e) => tickShown(e.target.checked)}
                         aria-label="Select every funnel shown"
                         className="size-4 accent-brand"
                       />
@@ -454,9 +456,19 @@ export function FunnelsBrowser({
             </table>
           </div>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="funnels-grid">
-            {shown.map((f) => (
-              <li key={f.id} data-funnel-card={f.name} {...dragProps(f)} className={cn("overflow-hidden rounded-xl border border-line bg-surface", dragIds?.includes(f.id) && "opacity-50")}>
+          <div className="space-y-3">
+            {admin ? (
+              <label className="flex w-fit items-center gap-2 text-sm text-muted">
+                <input type="checkbox" checked={allShown} onChange={(e) => tickShown(e.target.checked)} aria-label="Select every funnel shown" className="size-4 accent-brand" />
+                Select all
+              </label>
+            ) : null}
+            <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="funnels-grid">
+              {shown.map((f) => (
+                <li key={f.id} data-funnel-card={f.name} {...dragProps(f)} className={cn("relative overflow-hidden rounded-xl border border-line bg-surface", dragIds?.includes(f.id) && "opacity-50", selected.has(f.id) && "ring-2 ring-brand")}>
+                  {admin ? (
+                    <input type="checkbox" checked={selected.has(f.id)} onChange={() => toggle(f.id)} aria-label={`Select ${f.name}`} className="absolute top-5 left-5 z-10 size-4 accent-brand shadow" />
+                  ) : null}
                 <Link href={`${base}/${f.id}`} draggable={false} className="block p-3 pb-0">
                   <PageThumb subAccountId={subAccountId} pageId={f.firstPageId} html={f.firstIsHtml} title={f.name} />
                 </Link>
@@ -478,9 +490,10 @@ export function FunnelsBrowser({
                     <RowMenu f={f} base={base} subAccountId={subAccountId} admin={admin} folders={folders} copy={copyTargets.length > 0} onMove={(id) => move([f.id], id)} onCopy={() => setCopyFor(f)} onDelete={() => setDeleteFor(f)} run={run} busy={busy} />
                   </div>
                 </div>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </section>
 

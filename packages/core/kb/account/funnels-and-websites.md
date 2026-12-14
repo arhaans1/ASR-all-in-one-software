@@ -161,7 +161,7 @@ The **Funnels** list shows each funnel with its first page, steps, domain, statu
 **Folders** keep funnels tidy (for example one per client offer or launch):
 
 - Click **+** next to **Folders** (or **Add folder**) and type a name.
-- Drag a funnel row onto a folder, or use **Move to folder** (**Out of the folder** takes it out). Tick several funnels (or every funnel shown, with the box at the top of the list) to move them together or **Delete…** them (asks first; only the funnels go, their pages, forms and automations stay); a new folder made while funnels are ticked takes them in.
+- Drag a funnel row onto a folder, or use **Move to folder** (**Out of the folder** takes it out). Tick several funnels, in the list or on the grid's cards (or every funnel shown, with the box at the top of the list or **Select all** above the grid), to move them together or **Delete…** them (asks first; only the funnels go, their pages, forms and automations stay); a new folder made while funnels are ticked takes them in.
 - **All funnels**, **Live**, **Drafts** and **Not in a folder** are always there.
 - A folder's menu renames or deletes it. Deleting a folder keeps its funnels (they go to **Not in a folder**).
 
