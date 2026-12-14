@@ -1,6 +1,6 @@
 import { moderatorQueue, portalWords, studentCommunityRoles, studentPendingPosts, studentPolls, type CommunityFeed, type PortalWords } from "@asr/core";
 import { Heart, MessageCircle, Pin } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { deletePendingAction, likeAction, memberPostAction } from "../actions";
 import { MemberImageField } from "./image-field";

@@ -1,6 +1,6 @@
 import { listForms } from "@asr/core";
 import { ClipboardList } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, formatDate, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";

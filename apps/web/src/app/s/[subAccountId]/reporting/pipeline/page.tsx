@@ -1,5 +1,5 @@
 import { formatMoney, pipelineReport, reportDays, stageConversion } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
 import { PrintReportButton } from "@/components/print-report-button";

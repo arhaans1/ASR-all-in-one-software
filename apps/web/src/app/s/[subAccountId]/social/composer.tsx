@@ -4,7 +4,7 @@ import type { SocialAccountItem, SocialPostItem, SocialSaveAction } from "@asr/c
 import type { MediaItem } from "@asr/core/media-client";
 import { isVideoMime, SOCIAL_LIMITS, SOCIAL_MAX_MEDIA, SOCIAL_PLATFORM_LABELS, socialPostKind, socialPostProblems, type SocialPlatform } from "@asr/core/social-client";
 import { ArrowLeft, ArrowRight, Film, Images, Loader2, Sparkles, Upload, X } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";

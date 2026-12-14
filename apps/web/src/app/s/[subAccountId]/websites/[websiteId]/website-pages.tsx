@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronDown, ChevronRight, Copy, CopyPlus, ExternalLink, Eye, FileText, Folder, FolderPlus, Globe, Home, Loader2, MoreHorizontal, Pencil, Plus, Rocket, Search, Settings2, SquarePen, Trash2, Unlink } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Input, Label, Select, Textarea } from "@/components/ui";

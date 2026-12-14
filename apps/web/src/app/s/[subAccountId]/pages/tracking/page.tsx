@@ -1,6 +1,6 @@
 import { canEditCustomCode, canManage, getSiteTracking, listDomains, listMetaDatasets, listMetaEventLog, metaDatasetLastEvents } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
 import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";

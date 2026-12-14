@@ -1,6 +1,6 @@
 import { canManage, listTags, TAG_USE_LABELS, tagUses, type TagUse } from "@asr/core";
 import { ArrowLeft, Pencil, Plus, Tag, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, Card, EmptyState, Field, PageHeader } from "@/components/ui";

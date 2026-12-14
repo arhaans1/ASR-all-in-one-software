@@ -1,5 +1,5 @@
 import { describeReport, listCustomReports } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { buttonClass } from "@/components/ui/button";
 import { Card, EmptyState, PageHeader, formatDate, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";

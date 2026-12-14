@@ -1,6 +1,6 @@
 import { authEmailStatus, builtinEmailReady, listAgencySendingDomains, sharedEmailDomain } from "@asr/core";
 import { AlertTriangle } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { SendingDomainCard } from "@/components/sending-domain-card";

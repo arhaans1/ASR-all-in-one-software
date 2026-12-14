@@ -1,6 +1,6 @@
 import { getReviewSettings, listReviewRequests, reviewsEmbedCode, reviewStats, reviewsWidgetPath } from "@asr/core";
 import { Star } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { QrButton } from "@/components/qr-code";
 import { StatTile } from "@/components/charts";

@@ -1,7 +1,7 @@
 import { AI_PROVIDER_KEYS, AI_PROVIDERS, canManage, getAiConnection, listApiTokens } from "@asr/core";
 import { KeyRound } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Field, formatDate, PageHeader, SelectField } from "@/components/ui";

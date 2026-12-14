@@ -1,6 +1,6 @@
 import { listAccountPeople, listManualActions, MANUAL_ACTION_VIEWS, manualActionCounts, visibleModules, whatsappLink, type ManualActionView } from "@asr/core";
 import { ArrowLeft, ListTodo, PhoneCall } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireModule } from "@/lib/session";

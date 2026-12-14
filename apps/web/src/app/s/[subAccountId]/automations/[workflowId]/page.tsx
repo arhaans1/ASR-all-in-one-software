@@ -1,6 +1,6 @@
 import { calendarChoices, canManage, listEmailTemplates, workflowEmailChoices, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listBroadcasts, listCustomFields, listCustomObjects, listCustomValues, listLeadForms, listMetaDatasets, listSocialAccounts, listSocialPostChoices, socialLeadsEnabled, listTemplates, listTriggerLinks, pageChoices, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
 import { ArrowLeft, Sparkles } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { WorkflowBuilder } from "./workflow-builder";

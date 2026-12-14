@@ -1,5 +1,5 @@
 import { getJob, isImageKind, isStuckJob, JOB_KIND_LABELS, JOB_LABELS, jobUsage, mediaPublicUrl, NURTURE_PART_LABELS, NURTURE_PARTS, type ImageItem, type JobKind, type JobType } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { usd } from "@/components/ai-spend";
 import { Badge, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";

@@ -1,6 +1,6 @@
 import { getSocialSettings, listSocialAccounts, listSocialFeedItems, listSocialFeeds, SOCIAL_FEED_ACTIONS } from "@asr/core";
 import { Rss } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Badge, Card, CardBody, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { canScheduleSocial } from "../permissions";

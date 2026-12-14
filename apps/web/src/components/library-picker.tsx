@@ -2,7 +2,7 @@
 
 import { childFolders, type LibraryFile, type LibraryFolder, type LibraryPickKind } from "@asr/core/library-client";
 import { Film, Images, Search } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
 import { pickLibraryMediaAction } from "@/app/media-actions";

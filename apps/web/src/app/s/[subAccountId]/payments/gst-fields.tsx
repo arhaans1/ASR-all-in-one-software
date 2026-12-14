@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useState } from "react";
 import { Checkbox, Field, SelectField } from "@/components/ui";
 

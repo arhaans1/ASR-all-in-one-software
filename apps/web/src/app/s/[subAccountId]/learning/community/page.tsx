@@ -1,6 +1,6 @@
 import { canManage, ensureGeneralCommunity, listCommunities, recentCommunityActivity } from "@asr/core";
 import { BookOpen, Globe, Hash, MessageSquare, Users } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardHeader, EmptyState, Field } from "@/components/ui";

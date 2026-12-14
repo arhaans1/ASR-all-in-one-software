@@ -1,5 +1,5 @@
 import { isPlatformOwner, listSupportStaff } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { addStaffAction, removeStaffAction } from "@/app/support/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";

@@ -10,7 +10,7 @@ import {
   selectionFrom,
 } from "@asr/core";
 import { Megaphone, Plus, Target } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Suspense } from "react";
 import { Badge, ButtonLink, cn, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";

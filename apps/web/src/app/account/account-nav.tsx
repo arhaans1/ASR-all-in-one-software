@@ -1,7 +1,8 @@
 "use client";
 
 import { Bell, Bot, CalendarDays, Mail, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
-import Link, { useLinkStatus } from "next/link";
+import { useLinkStatus } from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/components/ui/cn";

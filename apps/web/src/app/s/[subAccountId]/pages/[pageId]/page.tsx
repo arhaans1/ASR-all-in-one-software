@@ -2,7 +2,7 @@ import { calendarChoices, canManage, formChoices, getAccountBrandKit, getDraftSi
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { asUser, requireModule, startLoading } from "@/lib/session";

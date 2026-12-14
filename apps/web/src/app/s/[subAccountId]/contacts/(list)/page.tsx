@@ -29,7 +29,7 @@ import {
 import { formatPhone } from "@asr/core/phone";
 import { cookies } from "next/headers";
 import { Boxes, Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, MoreHorizontal, PhoneCall, Search, SlidersHorizontal, Tags, Upload, Users } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { FormDialog } from "@/components/form-dialog";
 import { LiveSearch } from "@/components/live-search";

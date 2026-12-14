@@ -1,6 +1,6 @@
 import { listMessageBlockedContacts } from "@asr/core";
 import { ArrowLeft, Ban } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ButtonLink, EmptyState, PageHeader, formatDate, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { ContactBlockButton } from "../thread-menu";

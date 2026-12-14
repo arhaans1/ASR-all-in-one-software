@@ -22,7 +22,7 @@ import {
   oneByOne,
 } from "@asr/core";
 import { CreditCard, FileText, TicketPercent } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";

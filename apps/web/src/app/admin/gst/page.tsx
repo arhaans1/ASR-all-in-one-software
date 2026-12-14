@@ -1,5 +1,5 @@
 import { formatMoney, getPlatformTaxProfile, isPlatformOwner, listAllAgencyInvoices, stateName } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AppShell } from "@/components/shell/app-shell";

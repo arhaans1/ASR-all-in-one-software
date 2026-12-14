@@ -1,7 +1,7 @@
 import type { StudentHome } from "@asr/core";
 import { portalWords } from "@asr/core/portal-words";
 import { Bell, BookOpen, Search, CalendarDays, LayoutGrid, MessageCircle, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import type { CSSProperties, ReactNode } from "react";
 import { signOutAction } from "../actions";
 import { TabRow } from "./tab-scroll";

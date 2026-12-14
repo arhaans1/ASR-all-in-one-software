@@ -1,6 +1,6 @@
 import { listSheets } from "@asr/core";
 import { Search, Sheet, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DocsSheetsNav } from "@/components/docs/docs-sheets-nav";

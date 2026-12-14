@@ -1,6 +1,6 @@
 import { KB_AUDIENCE_LABELS, kbLinksUnder, type KbArticle, type KbAudience, type KbSearchResult } from "@asr/core";
 import { Search } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Fragment, type ReactNode } from "react";
 import "../docs/doc-prose.css";
 import { Badge, Card, EmptyState, Input, PageHeader } from "@/components/ui";

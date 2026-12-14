@@ -1,5 +1,5 @@
 import { getSupportThread, listSupportStaff, markSupportRead } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { staffReplyAction, staffUpdateAction } from "@/app/support/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";

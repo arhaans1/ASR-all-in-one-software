@@ -15,7 +15,7 @@ import {
   type DashboardWidget,
 } from "@asr/core";
 import { ArrowRight, LayoutDashboard } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import type { ReactNode } from "react";
 import { StatTile } from "@/components/charts";
 import { ProjectPulse } from "@/components/dashboard/project-pulse";

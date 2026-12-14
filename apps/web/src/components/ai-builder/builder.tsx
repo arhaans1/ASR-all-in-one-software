@@ -22,7 +22,7 @@ import {
   GitCompare,
   AlertTriangle,
 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge, Button, cn, Select } from "@/components/ui";

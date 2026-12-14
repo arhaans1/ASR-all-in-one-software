@@ -10,7 +10,7 @@ import {
   type CustomFieldObject,
 } from "@asr/core";
 import { ArrowLeft, Folder, SlidersHorizontal } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, cn, EmptyState, Field, Label, PageHeader, Select, Textarea } from "@/components/ui";

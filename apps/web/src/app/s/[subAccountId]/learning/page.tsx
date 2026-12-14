@@ -1,6 +1,6 @@
 import { learningOverview, portalShareLinks, portalUrl } from "@asr/core";
 import { CheckCircle2, Circle, Globe } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import type { ReactNode } from "react";
 import { CopyLink } from "@/components/copy-link";
 import { Card, CardHeader } from "@/components/ui";

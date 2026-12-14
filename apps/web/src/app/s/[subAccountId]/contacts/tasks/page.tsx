@@ -1,6 +1,6 @@
 import { listAccountPeople, listTasks, TASK_VIEWS, taskCounts, type TaskView } from "@asr/core";
 import { ArrowLeft, ListTodo, PhoneCall } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { TaskList } from "@/components/contact-tasks";
 import { ButtonLink, Card, CardBody, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";

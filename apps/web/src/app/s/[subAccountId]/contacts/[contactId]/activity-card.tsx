@@ -1,6 +1,6 @@
 import { ACTIVITY_KINDS, type ActivityItem, type ActivityKind } from "@asr/core";
 import { CalendarDays, CircleDollarSign, ClipboardList, FileText, KanbanSquare, ListChecks, MessageSquareText, Phone, StickyNote, Workflow } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { Card, CardBody, CardHeader } from "@/components/ui";
 import { zoneTime } from "@/lib/zone-time";
 

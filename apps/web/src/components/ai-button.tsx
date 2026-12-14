@@ -1,5 +1,5 @@
 import { Sparkles } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { buttonClass } from "@/components/ui";
 
 /** "Build with AI" / "Edit with AI": a link once the AI builder is live, else a disabled "coming soon" button. */

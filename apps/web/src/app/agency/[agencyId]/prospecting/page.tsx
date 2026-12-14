@@ -1,5 +1,5 @@
 import { auditGrade, listProspectAudits } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, EmptyState, Field, PageHeader, formatDate, table } from "@/components/ui";

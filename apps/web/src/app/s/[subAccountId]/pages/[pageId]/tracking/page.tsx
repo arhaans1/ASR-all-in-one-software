@@ -1,6 +1,6 @@
 import { canEditCustomCode, getPage, listDomains } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";

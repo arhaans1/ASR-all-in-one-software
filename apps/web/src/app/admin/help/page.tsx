@@ -1,5 +1,5 @@
 import { KB_AUDIENCES, searchKbArticles, type KbAudience } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HelpCenter } from "@/components/help/help-center";
 import { AppShell } from "@/components/shell/app-shell";

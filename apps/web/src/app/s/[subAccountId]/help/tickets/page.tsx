@@ -1,5 +1,5 @@
 import { listSupportThreads, supportCanOpen } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { NoTickets, TicketList } from "@/components/support/tickets";
 import { PageHeader } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";

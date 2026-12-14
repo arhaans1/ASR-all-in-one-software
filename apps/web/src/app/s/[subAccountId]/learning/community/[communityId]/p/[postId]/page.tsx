@@ -1,6 +1,6 @@
 import { canManage, getPost, listComments } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, Textarea } from "@/components/ui";

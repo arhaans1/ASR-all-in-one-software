@@ -1,5 +1,5 @@
 import { isPlatformOwner, parseRevenueRange, platformRevenueParallel, rangeQuery } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { RevenueRangePicker } from "@/components/revenue-range-picker";

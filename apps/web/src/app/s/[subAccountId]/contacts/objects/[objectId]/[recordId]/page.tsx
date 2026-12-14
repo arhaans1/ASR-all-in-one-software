@@ -1,6 +1,6 @@
 import { formatCustomValue, getObjectRecord, objectFieldDefs, recordContactChoices, recordLinkChoices, visibleModules } from "@asr/core";
 import { ArrowLeft, Boxes, Building, KanbanSquare, Link2, UserPlus } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { CustomFieldInput } from "@/components/custom-field-input";
 import { FormDialog } from "@/components/form-dialog";

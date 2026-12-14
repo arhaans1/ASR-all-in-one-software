@@ -3,7 +3,7 @@
 import type { AppointmentSearchRow } from "@asr/core";
 import { APPOINTMENT_STATUS_LABELS, type AnyAppointmentStatus } from "@asr/core/appointment-view";
 import { ExternalLink, Video } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState, useTransition } from "react";
 import { toast } from "sonner";

@@ -3,7 +3,7 @@ import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Users } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound, redirect } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { portalTx, portalViewer } from "@/lib/learn";

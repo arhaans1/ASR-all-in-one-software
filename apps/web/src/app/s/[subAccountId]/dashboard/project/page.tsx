@@ -1,7 +1,7 @@
 import { buildJourney, funnelTypeChoices, guideFor, listAgencyFunnelTypes, listAgencyTeam, onboardingSettings, PROJECT_STATUSES, stepLink, summarizeProject, type ProjectTask } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { ArrowLeft, CalendarRange, Columns3, Eye, EyeOff, ListChecks, Sparkles } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";

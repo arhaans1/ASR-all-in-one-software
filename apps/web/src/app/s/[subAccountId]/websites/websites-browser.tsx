@@ -1,7 +1,7 @@
 "use client";
 
 import { CopyPlus, ExternalLink, Rocket, Send, Folder, FolderPlus, Globe, MoreHorizontal, Pencil, PenLine, Plus, Search, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";

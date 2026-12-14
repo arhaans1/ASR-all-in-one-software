@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, ArrowUpCircle, Check } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "sonner";

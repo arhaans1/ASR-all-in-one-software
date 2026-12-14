@@ -1,5 +1,5 @@
 import { CONVERSATION_GROUPS, conversationGroup, conversationReport, replyRate, replyTime, reportDays, type ConversationGroup } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { StatTile } from "@/components/charts";
 import { PillTabs } from "@/components/pill-tabs";
 import { PrintReportButton } from "@/components/print-report-button";

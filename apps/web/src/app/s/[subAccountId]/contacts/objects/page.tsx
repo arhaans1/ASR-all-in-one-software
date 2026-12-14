@@ -1,6 +1,6 @@
 import { canManage, listCustomObjects } from "@asr/core";
 import { ArrowLeft, Boxes } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { ButtonLink, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";

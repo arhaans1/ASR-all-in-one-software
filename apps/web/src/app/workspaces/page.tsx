@@ -1,6 +1,6 @@
 import { homeLevel } from "@asr/core";
 import { ArrowUpRight, ShieldCheck } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { redirect } from "next/navigation";
 import { WorkspaceList } from "@/components/home/workspace-list";
 import { AppShell } from "@/components/shell/app-shell";

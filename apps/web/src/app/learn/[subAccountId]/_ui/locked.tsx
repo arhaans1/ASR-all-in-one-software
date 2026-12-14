@@ -1,6 +1,6 @@
 import { priceLabel, type AccessOffer } from "@asr/core";
 import { Lock } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { portalBase } from "@/lib/portal-base";
 
 export const LOCKED_GROUP = "This group is locked. Please purchase the course in order to access this group.";

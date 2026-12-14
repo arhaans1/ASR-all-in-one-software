@@ -1,6 +1,6 @@
 import { getMyProfileDetails, MY_NAME_MAX } from "@asr/core";
 import { ArrowUpRight } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Avatar, Card, CardBody, CardHeader, Field, Input, Label } from "@/components/ui";
 import { asUser, getShellData, requireUser } from "@/lib/session";

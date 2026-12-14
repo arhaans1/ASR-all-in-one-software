@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2, Send, Sparkles, Square, Undo2, X } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";

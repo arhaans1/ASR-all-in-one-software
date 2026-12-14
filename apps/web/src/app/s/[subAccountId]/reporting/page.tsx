@@ -1,5 +1,5 @@
 import { canManage, clientReportParallel, formatMoney, goalFilterOptions, listGoals, reportDays } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { PrintReportButton } from "@/components/print-report-button";
 import { RangeTabs } from "@/components/range-tabs";

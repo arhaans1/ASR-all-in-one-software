@@ -1,6 +1,6 @@
 import { communityFeed, portalWords, studentGroupCourses, studentJoinInfo } from "@asr/core";
 import { Lock, Users } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { Feed } from "../../_ui/feed";
 import { CommunityBanner } from "../../_ui/community-banner";

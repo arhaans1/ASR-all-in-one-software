@@ -1,7 +1,7 @@
 import { documentContactChoices, documentProductChoices, formatMoney, listDocuments, listDocumentTemplates } from "@asr/core";
 import { DOCUMENT_KINDS, KIND_PLURAL, type DocumentKind, isOverdue } from "@asr/core/document-math";
 import { ArrowLeft, FileText, LayoutTemplate, Repeat, Search, Settings } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ButtonLink, EmptyState, Input, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireModule, startLoading } from "@/lib/session";

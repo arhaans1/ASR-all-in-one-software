@@ -1,6 +1,6 @@
 import { reportDays, SOCIAL_PLATFORM_LABELS, socialInsightsOverview } from "@asr/core";
 import { ExternalLink } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";

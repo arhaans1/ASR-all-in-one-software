@@ -2,7 +2,7 @@ import { canManage, formatWatchTime, getWebinarWithAnalytics, listQuestions, lis
 import { cleanSchedule } from "@asr/core/webinar-schedule";
 import { formatClock } from "@asr/core/webinar-interactions";
 import { BarChart3, ExternalLink, MessageCircleQuestion, Users } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";

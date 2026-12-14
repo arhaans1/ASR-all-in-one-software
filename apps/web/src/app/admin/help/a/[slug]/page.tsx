@@ -1,5 +1,5 @@
 import { getKbArticle, BUILT_IN_KB_ID_PREFIX } from "@asr/core";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { HelpArticle } from "@/components/help/help-center";
 import { AppShell } from "@/components/shell/app-shell";

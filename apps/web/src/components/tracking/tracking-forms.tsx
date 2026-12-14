@@ -1,7 +1,7 @@
 import type { MetaDatasetRow, TrackingSettings } from "@asr/core";
 import { AUTO_META_EVENT_KEYS, AUTO_META_EVENTS, autoMetaEventName, autoMetaEventOn, RENAMABLE_AUTO_EVENTS, type AutoMetaSettings } from "@asr/core/meta-event-schema";
 import { Activity, Pencil, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { AutoEventNameField } from "@/components/tracking/meta-event-picker";

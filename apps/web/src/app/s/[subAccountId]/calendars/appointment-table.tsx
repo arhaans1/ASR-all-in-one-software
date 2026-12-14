@@ -3,7 +3,7 @@
 import type { AppointmentSearchRow } from "@asr/core";
 import { APPOINTMENT_STATUS_LABELS, LIST_PAGE_SIZE, withParams, type ListParams, type ListSort } from "@asr/core/appointment-view";
 import { ArrowDown, ArrowUp, Download, ExternalLink, Search } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, ButtonLink, cn, Input, Select, table } from "@/components/ui";

@@ -1,7 +1,7 @@
 "use client";
 
 import { Building2, Check, ChevronsUpDown, CircleHelp, LayoutGrid, LogOut, Search, ShieldCheck, UserRound } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useState } from "react";
 import { Avatar } from "../ui/display";
 import type { ThemeChoice } from "@/lib/theme";

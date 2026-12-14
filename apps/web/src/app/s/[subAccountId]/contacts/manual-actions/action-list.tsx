@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Mail, MessageCircle, MessagesSquare, Phone, SkipForward, Workflow } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, buttonClass, Card, CardBody, Label, Select, Textarea } from "@/components/ui";

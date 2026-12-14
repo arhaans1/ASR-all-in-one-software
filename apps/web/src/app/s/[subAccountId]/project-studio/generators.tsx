@@ -3,7 +3,7 @@
 import type { CamInputs, JobKind } from "@asr/core";
 import type { LibraryPickKind } from "@asr/core/library-client";
 import { Boxes, FileText, Image as ImageIcon, Images, LayoutTemplate, Mail, Megaphone, MonitorPlay, Settings2, Sparkles } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";

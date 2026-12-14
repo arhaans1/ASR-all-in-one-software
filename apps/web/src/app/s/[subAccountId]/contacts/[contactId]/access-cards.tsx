@@ -1,6 +1,6 @@
 import { formatMoney, SUBSCRIPTION_STATUSES, type ContactCommunity, type ContactCourse, type listCommunities, type listCourses, type listOrders, type listSubscriptions, type PaymentFailure } from "@asr/core";
 import { GraduationCap, Users } from "lucide-react";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { RemoveMemberButton, UnblockMemberButton } from "@/components/remove-member-button";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, SelectField } from "@/components/ui";
