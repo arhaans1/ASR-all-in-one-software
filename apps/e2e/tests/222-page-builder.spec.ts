@@ -853,3 +853,42 @@ test("page builder: an icon from the larger set, picked by search, shows on the 
   await expect(live.locator(".n-l1 .asr-i-truck")).toHaveCSS("mask-image", /data:image\/svg\+xml/);
   await live.close();
 });
+
+test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderPhone");
+  const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);
+  const col = (id: string, children: unknown[]) => ({ id: `r-${id}`, type: "row", props: {}, children: [{ id: `c-${id}`, type: "column", props: {}, children }] });
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Phone page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: { backgroundVideo: "https://cdn.example.com/bg.mp4" },
+        children: [
+          col("a", [
+            { id: "h1", type: "heading", props: { text: "A long headline that fills the whole width of a phone screen", level: 1, style: { rotate: -6, skewX: -12, textShadow: "glow" }, animation: { entrance: "fade-up", loop: "rock" } } },
+            { id: "b1", type: "button", props: { label: "Join now", href: "#", fullWidth: true, hover: { effect: "grow" }, style: { rotate: 8 } } },
+            { id: "i1", type: "icon", props: { icon: "gift", size: 120, animation: { entrance: "zoom-in" } } },
+          ]),
+          col("b", [{ id: "v1", type: "video_embed", props: { url: "https://youtu.be/dQw4w9WgXcQ", sticky: true, cover: "https://cdn.example.com/c.jpg" } }]),
+        ],
+      },
+    ],
+    sections: [],
+    customCss: ".n-h1{letter-spacing:.02em}",
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await phone.goto(`/p/${subAccountId}/phone-page`);
+  await expect(phone.getByText("Join now")).toBeVisible();
+  await phone.mouse.wheel(0, 600);
+  await phone.waitForTimeout(1500);
+  const wide = await phone.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, x: (window.scrollTo(400, window.scrollY), window.scrollX) }));
+  expect(wide.x, `scrollWidth ${wide.doc}/${wide.body}`).toBe(0);
+  await phone.close();
+});
