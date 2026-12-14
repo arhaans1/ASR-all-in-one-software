@@ -64,7 +64,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
             </nav>
           </PageTitle>
           {!board?.top.length ? (
-            <EmptyState icon={Trophy} title="No points yet" color={color}>
+            <EmptyState icon={Trophy} title="No points yet in this period" color={color}>
               Post, comment or finish a lesson to get on the board.
             </EmptyState>
           ) : (
