@@ -2,7 +2,7 @@
 
 import { videoEmbed } from "@asr/core/course-video";
 import { POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent } from "@asr/core/page-links";
-import { cleanRichText } from "@asr/core/page-tree/rich-text";
+import { cleanInlineRichText, cleanRichText } from "@asr/core/page-tree/rich-text";
 import { MAX_TABS, type PageNode } from "@asr/core/page-tree/types";
 import { ANIMATED_CLASS, nodeAnimation } from "@asr/core/page-tree/animation";
 import { nodeToggle } from "@asr/core/page-tree/toggle";
@@ -119,6 +119,21 @@ function Heading({ node }: { node: PageNode }) {
   const Tag = `h${level}` as "h2";
   const text = str(node.props.text);
   const link = !editing && node.props.href ? linkProps(str(node.props.href)) : null;
+  // A formatted headline (word colours, highlights, bold…) is drawn from its cleaned html and edited in the Inspector.
+  const html = node.props.html ? cleanInlineRichText(node.props.html) : "";
+  if (html) {
+    return (
+      <div {...attrs}>
+        {link ? (
+          <Tag className={`asr-h asr-h${level}`}>
+            <a {...link} dangerouslySetInnerHTML={{ __html: html }} />
+          </Tag>
+        ) : (
+          <Tag className={`asr-h asr-h${level}`} dangerouslySetInnerHTML={{ __html: html }} />
+        )}
+      </div>
+    );
+  }
   return (
     <div {...attrs}>
       <SectionIdContext.Provider value={node.id}>
