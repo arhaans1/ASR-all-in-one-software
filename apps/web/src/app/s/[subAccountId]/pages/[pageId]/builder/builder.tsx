@@ -9,7 +9,7 @@ import { clearNodeOverride, createFromCatalog, createNode, duplicateNode, findNo
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { DEVICES, type Device, type PageNode } from "@asr/core/page-tree/types";
-import { isBlockType, sectionsOf } from "@asr/core/page-tree/walk";
+import { isBlockType, sectionsOf, walkTree } from "@asr/core/page-tree/walk";
 import { ArrowLeft, Check, ChevronDown, Code2, Copy, ExternalLink, Eye, FlaskConical, Globe, History, Layers, Loader2, MoreHorizontal, PanelLeft, PanelRight, Redo2, Save, Settings2, Sparkles, Trash2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -32,7 +32,7 @@ import { builderPagesAction, createGlobalNodeAction, deleteSavedAction, pageStam
 import { Canvas, type CanvasApi, type DropIndicator } from "./canvas";
 import { SiteChromeFrame } from "./site-chrome-frame";
 import { DEVICE_ICONS } from "./fields";
-import { Inspector, type InspectorTab } from "./inspector";
+import { Inspector, partLabel, type InspectorTab, type PagePart } from "./inspector";
 import { AddPanel, LayersPanel, MediaPanel, PagesPanel, RAIL_TABS, SavedPanel, type RailTab, type SavedItem } from "./left-rail";
 import { accepts, dropItem, isWithin, pasteNode, pathTo, type DragItem, type DropTarget } from "./tree-edit";
 
@@ -676,6 +676,12 @@ export function PageBuilder({
   const canUndo = history.current.past.length > 0;
   const canRedo = history.current.future.length > 0;
   const css = useMemo(() => treeCss(root, { showHidden: true }), [root]);
+  // The page's parts, for a button's "Show or hide parts" (docs/FUNNELS.md "Show and hide on click").
+  const parts = useMemo(() => {
+    const out: PagePart[] = [];
+    walkTree(root, (n, _parent, depth) => void out.push({ id: n.id, label: partLabel(n), depth, hidden: !!(n.hidden?.desktop || n.hidden?.tablet || n.hidden?.mobile) }));
+    return out;
+  }, [root]);
 
   const theme = content.theme;
   const setTheme = (patch: Partial<PageContent["theme"]>, key: string) => changeContent({ ...latest.current, theme: { ...latest.current.theme, ...patch } }, `theme.${key}`);
@@ -954,6 +960,7 @@ export function PageBuilder({
                 onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
                 saved={saveFor(selected)}
                 onAddPanel={selected.type === "tab_group" || selected.type === "accordion" ? () => addPanel(selected.id) : undefined}
+                parts={parts}
                 blockContent={
                   isBlockType(selected.type) ? (
                     <SectionSettings

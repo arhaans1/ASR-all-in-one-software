@@ -32,6 +32,7 @@
     "./page-tree/native": "./src/page-tree/native.ts",
     "./page-tree/animation": "./src/page-tree/animation.ts",
     "./page-tree/hover": "./src/page-tree/hover.ts",
+    "./page-tree/toggle": "./src/page-tree/toggle.ts",
     "./doc-format": "./src/doc-format.ts",
     "./sheet-format": "./src/sheet-format.ts",
     "./sheet-merge": "./src/sheet-merge.ts",

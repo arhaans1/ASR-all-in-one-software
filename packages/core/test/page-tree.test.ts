@@ -23,6 +23,7 @@ import { cleanRichText } from "../src/page-tree/rich-text";
 import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
 import { treeCss } from "../src/page-tree/style";
 import { ANIMATION_SCRIPT, treeHasAnimation } from "../src/page-tree/animation";
+import { TOGGLE_SCRIPT, treeHasToggle } from "../src/page-tree/toggle";
 import type { PageNode } from "../src/page-tree/types";
 
 /** docs/FUNNELS.md "Page builder" (content v2). */
@@ -353,6 +354,25 @@ describe("Background video", () => {
     expect(css).toContain(".n-sec>.asr-bgv::after{background-color:#00000080}");
     expect(css).toContain(".asr-has-bgv{position:relative;isolation:isolate}");
     expect(treeCss(updateNodeProps(layout(), "sec", { style: { overlay: "#00000080" } }))).not.toContain(".asr-bgv::after{background-color");
+  });
+});
+
+describe("Show and hide on click", () => {
+  const base = { ...emptyPage(), sections: undefined };
+  it("keeps the parts a button shows and hides, and lets a shown part's hiding give way", () => {
+    let root = updateNodeProps(layout(), "b", { toggle: { show: ["img"], hide: ["h"] } });
+    root = setNodeHidden(root, "img", "desktop", true);
+    root = setNodeHidden(root, "h", "mobile", true);
+    expect(findNode(parsePageContent({ ...base, version: 2, root }).root!, "b")!.props.toggle).toEqual({ show: ["img"], hide: ["h"] });
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "b", { toggle: { show: ["bad id!"] } }) })).toThrow();
+    const css = treeCss(root);
+    expect(css).toContain("{.n-img:not(.asr-shown){display:none!important}}");
+    expect(css).toContain("{.n-h{display:none!important}}");
+    expect(css).toContain(".asr-hid{display:none!important}");
+    expect(treeCss(root, { showHidden: true })).not.toContain(":not(.asr-shown)");
+    expect(treeHasToggle(root)).toBe(true);
+    expect(treeHasToggle(layout())).toBe(false);
+    expect(TOGGLE_SCRIPT).toContain("data-asr-show");
   });
 });
 
