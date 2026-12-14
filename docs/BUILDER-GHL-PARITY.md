@@ -9,6 +9,7 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | GHL element | Ours | Status |
 | --- | --- | --- |
 | Headline, sub-headline, paragraph, bullet list | heading, paragraph, list (native) | Same |
+| Text editor: colour and highlight single words | paragraph's rich text: Text colour and Highlight (brand colours first) | Built (paragraphs; headlines are one colour) |
 | Button (with sub-text) | button (native, `sublabel`) | Same; actions and hover effects below |
 | Image (link, or open full screen on click) | picture (native; `href`, or `zoom`) | Built (click to enlarge) |
 | Video (YouTube, Vimeo, MP4) | video_embed (native) | Same |

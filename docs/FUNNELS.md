@@ -1258,7 +1258,9 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   `accordion` (library key `accordion`: `variant` `boxed` or `lines`, `exclusive` keeps one item open at a time) and
   `accordion_item` (`title`, `open` when the page loads); native
   elements `heading` (h1–h6, plain text, optional link), `paragraph`
-  (rich text: an allowlist of tags, cleaned when saved and again when drawn), `button` (link, `#popup`,
+  (rich text: an allowlist of tags, cleaned when saved and again when drawn; in the builder bold, italic, underline,
+  strikethrough, word colours (`<span style="color:#hex">`), highlights (`<mark style="background-color:#hex">`, the
+  brand colours first), links and lists; colours an editor reads back as `rgb()` are kept as hex), `button` (link, `#popup`,
   `#popup:<form id>`, variants, sizes, an icon, a second line, a Meta event on click), `picture`, `video_embed`,
   `list`, `icon`, `spacer`; and **blocks**: every v1 section type (`hero`, `features`, `pricing`, `form`, `booking`,
   `checkout`…) with exactly its v1 props (plus `tone` and `events`).

@@ -30,7 +30,8 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Skew (slant) that animations keep (`--asr-tf`) | #745 | merged |
 | Video options: autoplay, loop, controls, cover until play, sticky corner player | #749 | merged |
 | A larger searchable icon set (about 230 Lucide icons as CSS masks) for icons, list markers and buttons; 390 px no-sideways-scroll e2e | #749 | merged |
-| Fixed (parallax) background with image size and position; images that open full screen on click | (this PR) | open |
+| Fixed (parallax) background with image size and position; images that open full screen on click | #756 | merged |
+| Word colours and highlights in paragraphs (rich text) | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.
@@ -65,6 +66,7 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 
 ### Measured
 - Lighthouse (mobile, on the e2e production build), a v1 page against a builder page with the same content: both score 99, with FCP 1.6–1.7 s, LCP 1.7 s, TBT 0 and CLS 0. Both load the same 35 kB of JS, with no editor code.
+- Lighthouse again on 14 Dec (mobile, e2e production build) on a builder page with today's effects (an animated, rotated, slanted, glowing h1, a background video, a sticky video, a large-set icon): performance 96–97, accessibility 100, best practices 96, CLS 0, TBT 20 ms. LCP is the animated h1 (about 2.5 s simulated): an entrance animation on the first headline holds its paint until it plays, as in GHL. Starting the animation before DOMContentLoaded was tried and measured no gain (the page's script is `modulepreload`ed, so DOMContentLoaded comes with the first paint), so it wasn't shipped.
 
 ## Next
 

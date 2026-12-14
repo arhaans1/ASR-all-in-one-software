@@ -527,6 +527,13 @@ describe("cleanRichText", () => {
     expect(cleanRichText('<a href="&#106;avascript:x">a</a>')).toBe("<a>a</a>");
     expect(cleanRichText("<b>x</i></b>")).toBe("<b>x</b>");
   });
+  it("keeps word colours and highlights as hex, also when an editor wrote them as rgb()", () => {
+    expect(cleanRichText('<p>Get <span style="color: rgb(239, 68, 68)">results</span> fast</p>')).toBe('<p>Get <span style="color:#ef4444">results</span> fast</p>');
+    expect(cleanRichText('<mark data-color="#fef08a" style="background-color: #fef08a; color: inherit">key</mark>')).toBe('<mark style="background-color:#fef08a">key</mark>');
+    expect(cleanRichText('<mark style="background-color: rgba(254, 240, 138, 0.5)">x</mark>')).toBe('<mark style="background-color:#fef08a80">x</mark>');
+    expect(cleanRichText('<span style="color: rgb(1,2,3,4,5)">x</span>')).toBe("<span>x</span>");
+    expect(cleanRichText('<span style="color: rgb(0 0 0 / 50%); background-color: url(x)">x</span>')).toBe("<span>x</span>");
+  });
 });
 
 describe("treeStamp", async () => {
