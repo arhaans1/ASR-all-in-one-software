@@ -46,19 +46,22 @@ test("Members tab lists the team with its badge, and every count agrees", async 
   const about = member.getByRole("region", { name: "About this community" });
   await expect(about.locator("dd").first()).toHaveText("2");
 
-  // The Members tab: both, the same total, the owner with the "Coach" badge and the student without one.
+  // The Members tab: both, the same total, the owner with the "Owner" pill, the team's chip in its own word ("Coaches")
+  // and the student without a pill (1159).
   await member.goto(`/learn/${subAccountId}/members`);
   await expect(member.getByRole("heading", { level: 1 })).toContainText("2");
+  await expect(member.locator('[data-chip="all"]')).toContainText("2");
+  await expect(member.locator('[data-chip="team"]')).toHaveText(/Coaches\s*1/);
   const cards = member.locator("li[data-member]");
   await expect(cards).toHaveCount(2);
   const owner = member.locator(`li[data-member="${team!.id}"]`);
   await expect(owner).toHaveAttribute("data-team", "true");
   await expect(owner).toContainText("MembersTeam O");
-  await expect(owner.getByText("Coach", { exact: true })).toBeVisible();
+  await expect(owner.getByText("Owner", { exact: true })).toBeVisible();
   const me = member.locator("li[data-member]").filter({ hasText: "(you)" });
   await expect(me).toContainText("Meera I");
   await expect(me).not.toHaveAttribute("data-team", "true");
-  await expect(me.getByText("Coach", { exact: true })).toHaveCount(0);
+  await expect(me.locator("[data-role]")).toHaveCount(0);
 
   // Searching the tab and the header search find the team too.
   await member.goto(`/learn/${subAccountId}/members?q=membersteam`);

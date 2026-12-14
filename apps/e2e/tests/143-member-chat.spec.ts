@@ -28,7 +28,7 @@ test("member chat: the team turns it on; one member messages another from Member
   await studentSignIn(a, subAccountId, emailA);
   await a.goto(`/learn/${subAccountId}/members`);
   await expect(a.getByText("Ravi S", { exact: true })).toBeVisible();
-  await expect(a.getByRole("link", { name: "Message", exact: true })).toHaveCount(0);
+  await expect(a.getByRole("link", { name: /^Chat with/ })).toHaveCount(0);
   await expect(a.getByRole("link", { name: /^Chats/ })).toHaveCount(0);
 
   // The team turns it on in the main community's settings.
@@ -42,7 +42,7 @@ test("member chat: the team turns it on; one member messages another from Member
 
   // Member A messages member B from the Members page.
   await a.reload();
-  await a.getByRole("listitem").filter({ hasText: "Ravi S" }).getByRole("link", { name: "Message" }).click();
+  await a.getByRole("listitem").filter({ hasText: "Ravi S" }).getByRole("link", { name: "Chat with Ravi S" }).click();
   await a.waitForURL(/\/chats\/[0-9a-f-]{36}/);
   await expect(a.getByRole("heading", { name: "Ravi S" })).toBeVisible();
   await a.getByRole("textbox", { name: "Message" }).fill("Hi Ravi, want to study together this week?");
