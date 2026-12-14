@@ -6,6 +6,8 @@ vi.mock("server-only", () => ({}));
 const SUB = "11111111-2222-4333-8444-555555555555";
 const PAGE = "22222222-2222-4333-8444-555555555555";
 const saved: unknown[][] = [];
+const NEW_PAGE = "33333333-2222-4333-8444-555555555555";
+const upgraded: string[][] = [];
 let html = "<!doctype html><html><body><h1>Old</h1></body></html>";
 
 vi.mock("@asr/db", async (importOriginal) => {
@@ -19,6 +21,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     getSubAccountAccess: async () => ({ level: "agency_admin", modules: ["funnels"], features: {}, agency: { id: "a" }, subAccount: { id: SUB } }),
     getPage: async (_tx: unknown, _sub: string, id: string) => (id === PAGE ? { id, title: "Home", slug: "home", content: { html } } : null),
     readPageDrafts: async (_tx: unknown, _sub: string, ids: string[]) => new Map(ids.map((id) => [id, { title: "Home", slug: "home", content: { html } }])),
+    createPage: async () => ({ id: NEW_PAGE, slug: "offer" }),
+    upgradeBuildPagesToTree: async (_tx: unknown, _sub: string, ids: string[]) => (upgraded.push(ids), ids),
     saveHtmlPage: async (_tx: unknown, sub: string, id: string, next: string) => (saved.push([sub, id, next]), (html = next), { html: next, forms: [] }),
   };
 });
@@ -36,7 +40,23 @@ describe("Build with AI tools", () => {
   it("offers the app's page, funnel, form, calendar and product tools without sub_account_id, and its own HTML tools", () => {
     const { tools } = make();
     const names = tools.map((t) => t.name);
-    for (const n of ["create_website_page", "create_form", "create_calendar", "create_product", "create_funnel_from_template", "add_funnel_step", "set_tracking", "publish_funnel", "get_page_html", "edit_page_html", "create_website", "add_page_to_website", "update_website", "publish_website"]) expect(names).toContain(n);
+    for (const n of [
+      "create_website_page",
+      "create_form",
+      "create_calendar",
+      "create_product",
+      "create_funnel_from_template",
+      "add_funnel_step",
+      "set_tracking",
+      "publish_funnel",
+      "get_page_html",
+      "edit_page_html",
+      "create_website",
+      "add_page_to_website",
+      "update_website",
+      "publish_website",
+    ])
+      expect(names).toContain(n);
     for (const n of ["delete_page", "delete_form", "send_message", "delete_contact", "delete_website", "remove_page_from_website"]) expect(names).not.toContain(n);
     for (const t of tools) {
       expect(t.parameters.type).toBe("object");
@@ -47,7 +67,9 @@ describe("Build with AI tools", () => {
   });
 
   it("registers every tool on its list (a tool missing from the builder's groups would be dropped silently)", () => {
-    const names = buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree: true, canPublish: () => false }).tools.map((t) => t.name);
+    const names = [true, false].flatMap((pageTree) =>
+      buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree, canPublish: () => false }).tools.map((t) => t.name),
+    );
     expect(BUILDER_TOOLS.filter((n) => !names.includes(n))).toEqual([]);
   });
 
@@ -58,9 +80,47 @@ describe("Build with AI tools", () => {
     for (const n of tree) expect(names("blocks", true)).toContain(n);
     for (const n of tree) expect(names("blocks", false)).not.toContain(n);
     for (const n of tree) expect(names("html", true)).not.toContain(n);
+    // Where pages are a tree, edits go through the node tools, not by rewriting a whole page or section.
+    for (const n of ["update_page", "update_section"]) {
+      expect(names("blocks", true)).not.toContain(n);
+      expect(names("blocks", false)).toContain(n);
+    }
     expect(names("blocks", false)).toContain("embed_form");
     expect(names("html", false)).not.toContain("embed_form");
     expect(names("html", false)).toContain("create_form_from_spec");
+  });
+
+  it("stores pages made with sections as a page tree right away where pages are a tree", async () => {
+    const hero = {
+      type: "hero",
+      eyebrow: null,
+      heading: "Hello",
+      subheading: "Hi",
+      ctaLabel: "Go",
+      ctaHref: "#form",
+      secondaryCtaLabel: null,
+      secondaryCtaHref: null,
+      imageUrl: null,
+      align: "center",
+    };
+    const page = { theme: { primaryColor: "#333333", style: "light", font: "sans" }, seo: { title: "Offer", description: "An offer" }, sections: [hero] };
+    const run = (pageTree: boolean) =>
+      buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree, canPublish: () => false }).execute({
+        id: "1",
+        name: "create_page",
+        args: { title: "Offer", page },
+      });
+    upgraded.length = 0;
+    const tree = await run(true);
+    expect(tree.content).not.toMatch(/^(Invalid|Something|Your)/);
+    expect(tree.isError).toBeFalsy();
+    expect(upgraded).toEqual([[NEW_PAGE]]);
+    expect(JSON.parse(tree.content)).toMatchObject({ id: NEW_PAGE, pageTree: expect.stringContaining("get_page_tree") });
+    upgraded.length = 0;
+    const sections = await run(false);
+    expect(sections.isError).toBeFalsy();
+    expect(upgraded).toEqual([]);
+    expect(JSON.parse(sections.content).pageTree).toBeUndefined();
   });
 
   it("publishes only when the request may", async () => {
@@ -74,7 +134,11 @@ describe("Build with AI tools", () => {
 
   it("edits a page in its own account, keeping the draft before for the version history", async () => {
     const b = make();
-    const out = await b.execute({ id: "1", name: "edit_page_html", args: { page_id: PAGE, edits: [{ find: "<h1>Old</h1>", replace: "<h1>New</h1>" }], sub_account_id: "99999999-2222-4333-8444-555555555555" } });
+    const out = await b.execute({
+      id: "1",
+      name: "edit_page_html",
+      args: { page_id: PAGE, edits: [{ find: "<h1>Old</h1>", replace: "<h1>New</h1>" }], sub_account_id: "99999999-2222-4333-8444-555555555555" },
+    });
     expect(out.isError).toBeFalsy();
     expect(out.meta).toEqual({ pageId: PAGE });
     expect(saved).toEqual([[SUB, PAGE, "<!doctype html><html><body><h1>New</h1></body></html>"]]);
