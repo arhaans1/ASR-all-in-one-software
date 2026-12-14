@@ -982,6 +982,75 @@ test("page builder: a headline's word gets a colour; the page keeps its plain wo
   await live.close();
 });
 
+test("page builder: a paragraph and a formatted headline are edited in place on the canvas, with a floating toolbar", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderInPlace");
+  const pageId = await newPage(page, subAccountId, "In place page", "in-place-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "In place page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [
+          {
+            id: "r1",
+            type: "row",
+            props: {},
+            children: [
+              {
+                id: "c1",
+                type: "column",
+                props: {},
+                children: [
+                  { id: "hd", type: "heading", props: { text: "Get paid clients", html: 'Get <span style="color:#ef4444">paid</span> clients', level: 1 } },
+                  { id: "pg", type: "paragraph", props: { html: "<p>Start today</p>" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+
+  // A click selects the paragraph; a second click edits it where it is.
+  await canvas.locator(".n-pg").click();
+  await expect(page.getByLabel("Paragraph text")).toContainText("Start today");
+  await canvas.locator(".n-pg").click();
+  const para = canvas.getByLabel("Paragraph text");
+  await expect(para).toBeFocused();
+  await para.press("End");
+  await para.pressSequentially(" now");
+  for (let i = 0; i < 3; i++) await para.press("Shift+ArrowLeft");
+  await canvas.getByRole("toolbar", { name: "Text formatting" }).getByRole("button", { name: "Bold" }).click();
+  await expect(canvas.locator(".n-pg strong")).toHaveText("now");
+  await para.press("Escape");
+  await expect(canvas.getByLabel("Paragraph text")).toHaveCount(0);
+  await expect(canvas.locator(".n-pg")).toContainText("Start today now");
+  await eventually(async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "pg")?.props as { html?: string }).html === "<p>Start today <strong>now</strong></p>", "the paragraph edited on the canvas saved");
+
+  // A formatted headline: a double click edits it in place, keeping its word colour.
+  await canvas.locator(".n-hd").dblclick();
+  const head = canvas.getByLabel("Headline text");
+  await expect(head).toBeFocused();
+  await expect(head.locator("span")).toHaveCSS("color", "rgb(239, 68, 68)");
+  await head.press("End");
+  await head.pressSequentially(" fast");
+  await canvas.locator(".n-pg").click();
+  await expect(canvas.getByLabel("Headline text")).toHaveCount(0);
+  await expect(canvas.locator(".n-hd h1")).toHaveText("Get paid clients fast");
+  await eventually(async () => {
+    const p = find((await storedRoot(pageId)).root!, (n) => n.id === "hd")?.props as { html?: string; text?: string };
+    return p.html === 'Get <span style="color:#ef4444">paid</span> clients fast' && p.text === "Get paid clients fast";
+  }, "the headline edited on the canvas saved with its plain words");
+});
+
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderPhone");
   const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);
