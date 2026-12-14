@@ -74,8 +74,9 @@ chat on the left, a live preview of every step or page on the right, version his
 `/s/<account>/build/<build>` is the builder (`apps/web/src/components/ai-builder/builder.tsx`), full screen:
 
 - **Chat** (left, 450px): the thread with each tool call as a card (what it did, a link to the record), the assistant's
-  text streamed as it's written, suggestion chips, attachments (images from the Library or uploaded to it; text
-  documents such as a brief go into the message), the AI picker (the account's own keys; "Default AI" is the newest key,
+  text streamed as it's written, suggestion chips, attachments (images from the Library or uploaded to it; documents
+  such as a brief go into the message: text files, or Word documents (.docx, up to 5 MB), whose text the server reads in
+  memory (`docxBriefText`, after the Funnels check) and nothing is kept; at most 20,000 characters), the AI picker (the account's own keys; "Default AI" is the newest key,
   else the agency's), Stop, and per message that changed something "Undo this change" (restores the version before it)
   and "Compare with previous" (the previewed custom page before and after, side by side). A message that runs out of
   time continues by itself. After an error from the AI provider (or Stop) the build keeps the error, also after a

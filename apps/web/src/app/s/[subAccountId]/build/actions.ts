@@ -4,6 +4,7 @@ import {
   AI_PROVIDERS,
   createBuildSession,
   deleteBuildSession,
+  docxBriefText,
   getPage,
   isHtmlPage,
   latestPageSession,
@@ -40,6 +41,20 @@ export async function startBuildAction(
     const session = await asUser((tx) => createBuildSession(tx, scope, { targetKind: input.targetKind, targetId: input.targetId, mode: input.mode, title: input.title?.slice(0, 120) }));
     revalidatePath(`/s/${subAccountId}/build`);
     return { id: session.id };
+  });
+}
+
+/**
+ * The text of a Word document attached to a Build with AI message as a brief (docs/AI-BUILDER.md): read in memory
+ * after the person's own Funnels access check, nothing stored. The text goes into the message.
+ */
+export async function briefTextAction(subAccountId: string, form: FormData): Promise<DataResult<{ name: string; text: string; truncated: boolean }>> {
+  return runDataAction(async () => {
+    await scopeOf(subAccountId);
+    const file = form.get("file");
+    if (!(file instanceof File) || !/\.docx$/i.test(file.name)) throw new UserFacingError("Attach a Word document (.docx).");
+    const { text, truncated } = await docxBriefText(new Uint8Array(await file.arrayBuffer()));
+    return { name: file.name.slice(0, 120), text, truncated };
   });
 }
 
