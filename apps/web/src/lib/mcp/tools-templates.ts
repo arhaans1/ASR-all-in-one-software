@@ -65,7 +65,7 @@ export function templateTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_template",
-    `Save a client account's setup as a template. categories: ${SNAPSHOT_CATEGORIES.map((c) => `${c.key} (${c.label})`).join(", ")}; pages need forms, automations need forms, pipelines and custom fields, funnels need all the others. Needs "Manage templates".`,
+    `Save a client account's setup as a template. categories: ${SNAPSHOT_CATEGORIES.map((c) => `${c.key} (${c.label})`).join(", ")}; pages need forms, automations need forms, pipelines and custom fields, funnels need all the others. The calendars and products those items use (and the products those use: paid bookings, order bumps, upsells) and the account's brand kit come along. Needs "Manage templates".`,
     {
       agency_id: z.uuid(),
       source_sub_account_id: z.uuid(),
@@ -82,7 +82,7 @@ export function templateTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "load_template",
-    "Load a template into an existing client account: everything is added as drafts (pages unpublished, automations off) and nothing already in the account is changed or removed. Ask the user first. Returns what was copied.",
+    "Load a template into an existing client account: everything is added as drafts (pages unpublished, automations off) and nothing already in the account is changed or removed. Copied pages and automations point at the account's own calendars and products: the template's are copied in, or the account's own with the same name (a product also with the same price, currency, billing and provider) is used. The brand kit is copied only if the account has none. Ask the user first. Returns what was copied.",
     { agency_id: z.uuid(), template_id: z.uuid(), sub_account_id: z.uuid() },
     async ({ agency_id, template_id, sub_account_id }) => {
       await template(agency_id, template_id);
@@ -113,7 +113,7 @@ export function templateTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "push_template",
-    "Push a template's current version into client accounts (up to 100): copies nobody changed there are updated, new items are added as drafts, and copies changed in the account, switched-on automations and published funnels are left alone. Nothing is deleted. Ask the user first. One result per account.",
+    "Push a template's current version into client accounts (up to 100): copies nobody changed there are updated, new items are added as drafts, and copies changed in the account, switched-on automations and published funnels are left alone. Calendars and products already in an account are never changed. Nothing is deleted. Ask the user first. One result per account.",
     { agency_id: z.uuid(), template_id: z.uuid(), sub_account_ids: z.array(z.uuid()).min(1).max(100) },
     async ({ agency_id, template_id, sub_account_ids }) => {
       await template(agency_id, template_id);

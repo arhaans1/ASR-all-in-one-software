@@ -4418,6 +4418,20 @@
       "when": 1797231794426,
       "tag": "1156_feed_sort",
       "breakpoints": true
+    },
+    {
+      "idx": 633,
+      "version": "7",
+      "when": 1797233240905,
+      "tag": "1205_template_dependencies",
+      "breakpoints": true
+    },
+    {
+      "idx": 634,
+      "version": "7",
+      "when": 1797233256695,
+      "tag": "1206_template_dependencies_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -353,7 +353,7 @@ export const snapshotCopies = pgTable(
     index("snapshot_copies_snapshot_idx").on(t.snapshotId),
     check(
       "snapshot_copies_kind_check",
-      sql`${t.kind} in ('custom_field_definitions', 'custom_values', 'pipelines', 'pipeline_stages', 'forms', 'pages', 'workflows', 'funnels', 'funnel_steps')`,
+      sql`${t.kind} in ('custom_field_definitions', 'custom_values', 'pipelines', 'pipeline_stages', 'products', 'calendars', 'forms', 'pages', 'workflows', 'funnels', 'funnel_steps')`,
     ),
   ],
 );

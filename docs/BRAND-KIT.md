@@ -17,6 +17,8 @@ Each client account has its own brand kit (GHL's "Brand boards"), in **Settings 
   that already exists: pages and forms keep the colours they have.
 - Access: everyone in the account can read the kit (editors and AI writers need it); people who can change the
   account's settings (`settings.edit`) save it. Row-level security enforces both; saves are audited.
+- Templates (docs/HIERARCHY.md "Templates") copy the source account's kit into accounts that have none: colours, font,
+  tagline and tone of voice, not the business name or the privacy and terms links.
 - MCP: `get_brand_kit` returns the colours, font, tagline, tone of voice and logo with the business name and facts;
   `update_brand_kit` changes it (only the fields given). Old page-only access keys can read it but not change it.
 
@@ -25,4 +27,3 @@ Each client account has its own brand kit (GHL's "Brand boards"), in **Settings 
 - The email designer's colour picker and new emails' brand colour (they still start at the default colour).
 - Public pages that use the agency's colour today (booking pages, webinar pages, checkout) could
   use the kit's main colour; they read the agency's branding through their public database functions.
-- Templates (snapshots) don't copy the kit yet.

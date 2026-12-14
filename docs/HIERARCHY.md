@@ -432,6 +432,25 @@ Agency → **Templates** captures, from one client account:
 Picking an item brings what it depends on: a funnel brings its pages, forms, automations, pipelines,
 fields and values.
 
+**Calendars, products and the brand kit** (1205, 1206) come along too:
+- The calendars and products the captured items use: any of the source account's calendars or products whose id is
+  in a page, form, automation or funnel, plus the products those use (a calendar's paid booking, order bumps, upsells,
+  downsells, payment options). Not every calendar and product in the account (`app.snapshot_add_dependencies`).
+- The source account's brand kit: colours, page font, tagline and tone of voice. The business name and the privacy and
+  terms links are that business's own and stay out.
+- Loading: each calendar and product gets a new id in the account, so every page, form, automation and funnel step
+  that used it points at the account's copy. If the account already has a calendar with the same name, or a product
+  with the same name, price, currency, billing and payment provider, that one is used instead and nothing is added.
+- What a copy points at must be in the account, else it's left empty: a calendar's host only if they work in the
+  account (or the agency), its lead pipeline only if copied; a product's course and community are left empty (not
+  copied), and its client plan and Razorpay plan are never copied. Order bumps, upsells and downsells point at the
+  copied products. A round-robin or collective calendar comes without its team: add people before using it.
+- The brand kit goes only into an account that has none (a new account always); an account's own kit isn't changed.
+- Pushing: calendars and products are added once (or matched); later pushes never change them, since prices and
+  hours are the account's own. Templates saved earlier got their calendars, products and brand kit from their
+  source account when this shipped, so pushing them points untouched copies at the account's own calendars and
+  products.
+
 The template is a frozen copy (`snapshots.contents`, max 5 MB). Deleting one is a soft delete
 (`deleted_at`): it disappears from lists, plans stop loading it, and its name is free again. Loading it into a new account
 (`app.apply_snapshot_internal`):
@@ -440,8 +459,8 @@ The template is a frozen copy (`snapshots.contents`, max 5 MB). Deleting one is 
 - unpublishes pages;
 - sets automations and funnels to draft.
 
-**Never copied:** contacts, conversations, payments, orders, connected accounts, domains, calendars,
-courses, webinars, products, WhatsApp templates.
+**Never copied:** contacts, conversations, payments, orders, connected accounts, domains, courses, webinars,
+WhatsApp templates, calendar teams and blocked times, coupons.
 
 **Loading into an existing account** (Templates → "Load into an account", `app.load_snapshot`, people with
 `snapshots.manage`): the same copy, added next to what the account has. Nothing there is changed or removed:
@@ -491,18 +510,18 @@ GoHighLevel's snapshot share links: one agency hands a template to another agenc
   accounts and pushes like any template. A name the agency already uses gets " (shared)", then a number.
 - Left out of the copy (`app.snapshot_scrub_secrets`): webhook steps' signing secrets, custom webhook header values and
   custom values' values (keys and names stay, values empty for the importer to fill in). The original accounts' and
-  agency's ids are replaced with the nil id; ids of things the template didn't copy (calendars, products, people)
-  stay and point at nothing in the importer's accounts, so re-pick them before switching automations on.
+  agency's ids are replaced with the nil id. The template's calendars, products and brand kit come with it (calendar
+  hosts from the sharing agency are left empty when loaded); ids of things the template didn't copy (courses,
+  webinars, people) stay and point at nothing in the importer's accounts, so re-pick them before switching
+  automations on.
 
 The AI connector covers templates too (docs/MCP-TOOLS.md "Agency templates"): list, create, load, refresh, push, share,
 import from a link and delete, through the same functions.
 
 **v1 gaps:**
-- Copied automations and pages that point at things that aren't copied keep pointing at the template
-  account's items, so re-pick them before switching on. These include calendars, products, courses,
-  WhatsApp message templates and assigned users.
-- Each account has its own brand kit (docs/BRAND-KIT.md), but templates don't copy it yet; public booking, webinar,
-  checkout and portal pages still use the agency's colour.
+- Copied automations and pages that point at things that still aren't copied keep pointing at the template
+  account's items, so re-pick them before switching on: courses, webinars, WhatsApp message templates and assigned
+  users. (Calendars and products are copied or matched, above.)
 
 ## Phase 5: support grants, log in as, audit
 
