@@ -20,6 +20,7 @@ import {
   websiteStats,
   deleteFolder,
   deleteFunnels,
+  renameFunnel,
   deleteWebsite,
   duplicateWebsite,
   FOLDER_KINDS,
@@ -374,6 +375,16 @@ export function siteTools(tool: ToolFn, ctx: McpCtx) {
     if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
     return a;
   }
+
+  tool(
+    "rename_funnel",
+    "Rename a funnel (admins), as Rename on the Funnels list or the funnel's page. The name must be unique in the client account (ignoring case); a linked webinar without its own event title follows. Pages, forms and automations keep their names.",
+    { ...subArg, funnel_id: z.uuid(), name: z.string().trim().min(1).max(80) },
+    async ({ sub_account_id, funnel_id, name }) => {
+      const a = await admin(sub_account_id);
+      return { id: funnel_id, ...(await ctx.as((tx) => renameFunnel(tx, a.scope.subAccountId, funnel_id, name))) };
+    },
+  );
 
   tool(
     "delete_funnels",

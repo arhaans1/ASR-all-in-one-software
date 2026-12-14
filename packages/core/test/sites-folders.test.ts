@@ -15,6 +15,7 @@ import {
   deleteFolder,
   deleteFunnel,
   deleteFunnels,
+  renameFunnel,
   deletePages,
   deleteWebsite,
   duplicateWebsite,
@@ -245,6 +246,19 @@ describe("delete pages", () => {
     const w = (await as((tx) => getWebsite(tx, sub, site)))!;
     expect(w.nav.items.map((i) => i.pageId)).toEqual([b]);
     expect(w.homePageId).toBeNull();
+  });
+});
+
+describe("rename funnel", () => {
+  it("renames, and refuses an empty or taken name (ignoring case) or an unknown funnel", async () => {
+    const f1 = await funnel("Rn one");
+    await funnel("Rn two");
+    expect(await as((tx) => renameFunnel(tx, sub, f1, "  Rn renamed  "))).toEqual({ name: "Rn renamed" });
+    const [row] = await t.admin.execute<{ name: string }>(sql`select name from funnels where id = ${f1}`);
+    expect(row!.name).toBe("Rn renamed");
+    await expect(as((tx) => renameFunnel(tx, sub, f1, "rn TWO"))).rejects.toThrow('Another funnel is already called "rn TWO".');
+    await expect(as((tx) => renameFunnel(tx, sub, f1, "  "))).rejects.toThrow("Name the funnel.");
+    await expect(as((tx) => renameFunnel(tx, sub, randomUUID(), "X"))).rejects.toThrow("No funnel with that id.");
   });
 });
 
