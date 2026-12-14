@@ -4,7 +4,7 @@ import { nodeLabel } from "@asr/core/page-tree/catalog";
 import { DEVICE_WIDTH, type Device, type PageNode } from "@asr/core/page-tree/types";
 import { isLayoutType, locateNode } from "@asr/core/page-tree/walk";
 import { ArrowUp, Copy, GripVertical, Sparkles, Trash2, Type } from "lucide-react";
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { accepts, isWithin, type DragItem, type DropTarget } from "./tree-edit";
 
@@ -207,7 +207,6 @@ export function Canvas({
       const w = doc.defaultView!;
       setMenu({ x: e.clientX + w.scrollX, y: e.clientY + w.scrollY, id });
     };
-    const onScroll = () => setMenu(null);
     const onSubmit = (e: Event) => e.preventDefault();
     const onKey = (e: KeyboardEvent) => handlers.current.onFrameKey(e);
     doc.addEventListener("pointermove", onMove);
@@ -216,7 +215,6 @@ export function Canvas({
     doc.addEventListener("submit", onSubmit, true);
     doc.addEventListener("keydown", onKey);
     doc.addEventListener("contextmenu", onContextMenu);
-    doc.addEventListener("scroll", onScroll);
     return () => {
       doc.removeEventListener("pointermove", onMove);
       doc.removeEventListener("pointerleave", onLeave);
@@ -224,20 +222,15 @@ export function Canvas({
       doc.removeEventListener("submit", onSubmit, true);
       doc.removeEventListener("keydown", onKey);
       doc.removeEventListener("contextmenu", onContextMenu);
-      doc.removeEventListener("scroll", onScroll);
     };
   }, [mount]);
 
-  // A press outside the frame closes the menu too.
+  // A press outside the frame closes the menu too. (Not the window's blur: focusing the menu inside the frame blurs it.)
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
     window.addEventListener("pointerdown", close);
-    window.addEventListener("blur", close);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("blur", close);
-    };
+    return () => window.removeEventListener("pointerdown", close);
   }, [menu]);
 
   useEffect(() => {
@@ -435,12 +428,26 @@ function Toolbar({
   );
 }
 
-/** The canvas's right-click menu: focused, arrow keys move, Escape closes. */
+/**
+ * The canvas's right-click menu: focused, arrow keys move, Escape closes. It's kept inside the frame's visible area
+ * (opening upwards or to the left of the pointer when it doesn't fit), so no item needs scrolling to reach.
+ */
 function ContextMenu({ ui, x, y, items, onClose }: { ui: number; x: number; y: number; items: CanvasMenuItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, []);
+  const [at, setAt] = useState({ x, y });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const win = el?.ownerDocument.defaultView;
+    if (!el || !win) return;
+    const r = el.getBoundingClientRect();
+    const right = win.scrollX + win.innerWidth - 4;
+    const bottom = win.scrollY + win.innerHeight - 4;
+    setAt({
+      x: x + r.width > right ? Math.max(win.scrollX + 4, x - r.width) : x,
+      y: y + r.height > bottom ? Math.max(win.scrollY + 4, y - r.height) : y,
+    });
+    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  }, [x, y]);
   const move = (dir: 1 | -1) => {
     const all = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
     const at = all.indexOf(ref.current?.ownerDocument.activeElement as HTMLButtonElement);
@@ -453,7 +460,7 @@ function ContextMenu({ ui, x, y, items, onClose }: { ui: number; x: number; y: n
       data-builder-menu
       role="menu"
       aria-label="Part actions"
-      style={{ position: "absolute", left: x, top: y, transform: `scale(${ui})`, transformOrigin: "0 0", pointerEvents: "auto" }}
+      style={{ position: "absolute", left: at.x, top: at.y, transform: `scale(${ui})`, transformOrigin: "0 0", pointerEvents: "auto" }}
       className="min-w-52 rounded-md border border-line bg-surface p-1 font-sans text-[13px] leading-5 text-ink shadow-lg"
       onKeyDown={(e) => {
         e.stopPropagation();
