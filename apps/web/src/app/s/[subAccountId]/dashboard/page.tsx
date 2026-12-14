@@ -53,6 +53,8 @@ export default async function DashboardPage({
   const modules = visibleModules(ctx.level, ctx.modules).map(
     (m) => m.key as string,
   );
+  // Opening an account links here directly (lib/account-home.ts), so this says what /s/<id> used to.
+  if (!modules.length) return <EmptyState title="Nothing here yet">Ask your account admin to give you access to a module.</EmptyState>;
   const slots = dashboardSlots(shell.prefs.dashboard, modules);
   const shown = new Set(slots.filter((s) => s.shown).map((s) => s.key));
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
