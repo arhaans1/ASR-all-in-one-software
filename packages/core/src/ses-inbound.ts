@@ -23,6 +23,18 @@ type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 /** The receiving domain (its MX record points at SES), or null when inbound email isn't set up. */
 export const inboundDomain = () => process.env.SES_INBOUND_DOMAIN?.trim().toLowerCase().replace(/^@/, "") || null;
 
+/** The region SES receives email in (AWS_SES_INBOUND_REGION, else the sending region). */
+export const inboundRegion = () => process.env.AWS_SES_INBOUND_REGION?.trim() || sesConfig()?.region || process.env.AWS_SES_REGION?.trim() || "ap-south-1";
+
+/** SES in the receiving region: creates and checks reply.<domain> identities. Null without AWS keys. */
+export function inboundSes(f: typeof fetch = fetch): SesApi | null {
+  const cfg = sesConfig();
+  return cfg ? sesApi({ ...cfg, region: inboundRegion() }, f) : null;
+}
+
+/** Replies at reply.<a sending domain> need SES receiving set up (SES_INBOUND_DOMAIN) and AWS keys. */
+export const replyDomainsAvailable = () => !!inboundDomain() && !!sesConfig();
+
 /** SNS topics allowed to post received email (AWS_SES_INBOUND_TOPIC_ARN, comma-separated). */
 export const inboundTopicArns = () =>
   (process.env.AWS_SES_INBOUND_TOPIC_ARN ?? "")
@@ -55,16 +67,22 @@ export function replyAddress(target: ReplyTarget, domain = inboundDomain()): str
   return `${body}.${sign(body)}@${domain}`;
 }
 
-/** Reads a reply address back; null when it isn't ours or the signature doesn't match. */
-export function parseReplyAddress(address: string, domain = inboundDomain()): ReplyTarget | null {
-  if (!domain) return null;
-  const m = /^([ca])([0-9a-f]{32})\.([0-9a-f]{12})@(.+)$/.exec(address.trim().toLowerCase());
-  if (!m || m[4] !== domain) return null;
+/** Reads a signed reply address on any domain; null when the signature doesn't match. */
+export function parseSignedReplyAddress(address: string): { target: ReplyTarget; domain: string } | null {
+  const m = /^([ca])([0-9a-f]{32})\.([0-9a-f]{12})@([a-z0-9.-]+)$/.exec(address.trim().toLowerCase());
+  if (!m) return null;
   const expected = Buffer.from(sign(`${m[1]}${m[2]}`));
   const given = Buffer.from(m[3]!);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
   const id = toUuid(m[2]!);
-  return m[1] === "c" ? { kind: "contact", contactId: id } : { kind: "account", subAccountId: id };
+  return { target: m[1] === "c" ? { kind: "contact", contactId: id } : { kind: "account", subAccountId: id }, domain: m[4]! };
+}
+
+/** Reads a reply address on this domain back; null when it isn't ours or the signature doesn't match. */
+export function parseReplyAddress(address: string, domain = inboundDomain()): ReplyTarget | null {
+  if (!domain) return null;
+  const parsed = parseSignedReplyAddress(address);
+  return parsed && parsed.domain === domain ? parsed.target : null;
 }
 
 // ── Receiving (SES → SNS → webhook, server side) ────────────────────────────────────────
@@ -137,6 +155,27 @@ export type InboundDeps = {
   domain?: string | null;
 };
 
+/**
+ * The first recipient that is a signed reply address on the platform's receiving domain, or on the reply
+ * subdomain (reply.<domain>) of the account's own sending domain or its agency's (app.reply_domain_allowed).
+ */
+async function replyTargetOf(run: Run, recipients: string[], platformDomain: string): Promise<ReplyTarget | null> {
+  for (const r of recipients) {
+    const parsed = parseSignedReplyAddress(r);
+    if (!parsed) continue;
+    if (parsed.domain === platformDomain) return parsed.target;
+    if (!parsed.domain.startsWith("reply.")) continue;
+    const t = parsed.target;
+    const [ok] = await run((tx) =>
+      tx.execute<{ ok: boolean }>(
+        sql`select app.reply_domain_allowed(${parsed.domain}, ${t.kind === "account" ? t.subAccountId : null}::uuid, ${t.kind === "contact" ? t.contactId : null}::uuid) as ok`,
+      ),
+    );
+    if (ok?.ok) return t;
+  }
+  return null;
+}
+
 const quote = (name: string) => (/^[\w .'-]*$/.test(name) ? `"${name}"` : `"${name.replace(/["\\\r\n]/g, "")}"`);
 
 /** One SNS message from the receiving topic. Never throws for a bad email; logs one line per message. */
@@ -164,7 +203,7 @@ export async function handleSesInbound(run: Run, raw: string, deps: InboundDeps 
   if (problem) return log("rejected", problem);
 
   const domain = deps.domain !== undefined ? deps.domain : inboundDomain();
-  const target = (n.receipt?.recipients ?? []).map((r) => parseReplyAddress(r, domain)).find(Boolean) ?? null;
+  const target = domain ? await replyTargetOf(run, n.receipt?.recipients ?? [], domain) : null;
   if (!target) return log("unknown", "no valid reply address");
 
   let email: Buffer;

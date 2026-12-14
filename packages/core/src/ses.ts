@@ -243,6 +243,21 @@ export function domainDnsRecords(domain: string, dkimTokens: string[], region: s
   return records;
 }
 
+/** The subdomain replies come back to when a sending domain has its own reply address (SES receiving). */
+export const replySubdomain = (domain: string) => `reply.${domain}`;
+
+/**
+ * DNS for replies at reply.<domain>: the MX record that hands its mail to SES receiving, and the DKIM CNAMEs
+ * that verify the reply subdomain as an identity in the receiving region. All required.
+ */
+export function replyDnsRecords(domain: string, dkimTokens: string[], receivingRegion: string): SesDnsRecord[] {
+  const reply = replySubdomain(domain);
+  return [
+    { purpose: "Replies (MX)", type: "MX", name: reply, value: `10 inbound-smtp.${receivingRegion}.amazonaws.com`, required: true },
+    ...dkimTokens.map((t): SesDnsRecord => ({ purpose: "Replies (DKIM)", type: "CNAME", name: `${t}._domainkey.${reply}`, value: `${t}.dkim.amazonses.com`, required: true })),
+  ];
+}
+
 /** Plain-text body as simple HTML (needed for SES open and click tracking). Links become clickable. */
 export function textToHtml(text: string) {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

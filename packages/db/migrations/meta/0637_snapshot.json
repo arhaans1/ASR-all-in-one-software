@@ -1,5 +1,5 @@
 {
-  "id": "77959faa-fa8b-4a07-9c43-f0439d322243",
+  "id": "fc1f61f6-5ee1-45f7-aa42-abc304340525",
   "prevId": "e144298e-a446-48f9-a17f-04e0c9098cc6",
   "version": "7",
   "dialect": "postgresql",
@@ -25806,6 +25806,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reply_status": {
+          "name": "reply_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reply_dkim_tokens": {
+          "name": "reply_dkim_tokens",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "reply_error": {
+          "name": "reply_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reply_checked_at": {
+          "name": "reply_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "is_default": {
           "name": "is_default",
           "type": "boolean",
@@ -25910,6 +25935,10 @@
         "agency_sending_domains_status_check": {
           "name": "agency_sending_domains_status_check",
           "value": "\"agency_sending_domains\".\"status\" in ('pending', 'verified', 'failed')"
+        },
+        "agency_sending_domains_reply_status_check": {
+          "name": "agency_sending_domains_reply_status_check",
+          "value": "\"agency_sending_domains\".\"reply_status\" in ('pending', 'verified', 'failed')"
         },
         "agency_sending_domains_domain_check": {
           "name": "agency_sending_domains_domain_check",
@@ -26297,6 +26326,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reply_status": {
+          "name": "reply_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reply_dkim_tokens": {
+          "name": "reply_dkim_tokens",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "reply_error": {
+          "name": "reply_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reply_checked_at": {
+          "name": "reply_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -26372,6 +26426,10 @@
         "sending_domains_status_check": {
           "name": "sending_domains_status_check",
           "value": "\"sending_domains\".\"status\" in ('pending', 'verified', 'failed')"
+        },
+        "sending_domains_reply_status_check": {
+          "name": "sending_domains_reply_status_check",
+          "value": "\"sending_domains\".\"reply_status\" in ('pending', 'verified', 'failed')"
         },
         "sending_domains_domain_check": {
           "name": "sending_domains_domain_check",
@@ -37257,12 +37315,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "onboarding_video_url": {
-          "name": "onboarding_video_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "updated_by": {
           "name": "updated_by",
           "type": "uuid",
@@ -37328,10 +37380,6 @@
         "agency_delivery_intake_form_check": {
           "name": "agency_delivery_intake_form_check",
           "value": "\"agency_delivery\".\"intake_form\" is null or jsonb_typeof(\"agency_delivery\".\"intake_form\") = 'array'"
-        },
-        "agency_delivery_onboarding_video_url_check": {
-          "name": "agency_delivery_onboarding_video_url_check",
-          "value": "\"agency_delivery\".\"onboarding_video_url\" is null or (\"agency_delivery\".\"onboarding_video_url\" like 'https://%' and length(\"agency_delivery\".\"onboarding_video_url\") <= 2000)"
         }
       },
       "isRLSEnabled": false

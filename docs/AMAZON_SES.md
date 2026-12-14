@@ -164,4 +164,29 @@ Until `SES_INBOUND_DOMAIN` is set, nothing changes: built-in emails use the acco
 
 **Cost:** SES receiving is $0.10 per 1,000 emails, plus $0.09 per 1,000 chunks of 256 KB. SNS HTTPS deliveries and short-lived S3 storage are within free-tier levels at our volume.
 
-**Not yet:** a reply subdomain on each agency's or client's own sending domain (for example `reply.<their domain>`). That needs its own MX record and a verified identity per domain in the receiving region. For now, replies use the platform's receiving domain.
+### Replies on the client's own domain (`reply.<domain>`)
+
+An agency or client account that sends from its own domain can also get replies back on it. In the domain's card
+(Settings → Email sending, or Agency → Email sending) **Receive replies at reply.<domain>** (MCP: `set_email_domain_replies`,
+`set_agency_email_domain_replies`) does this:
+
+1. The app adds the identity `reply.<domain>` to Amazon SES in the receiving region (`AWS_SES_INBOUND_REGION`, else
+   `AWS_SES_REGION`) with Easy DKIM, and shows its records under **Replies**: an MX on `reply.<domain>` with value
+   `10 inbound-smtp.<region>.amazonaws.com`, and 3 DKIM CNAMEs `<token>._domainkey.reply.<domain>`. The domain's own MX
+   records (its normal mailbox) don't change.
+2. "Verify now" and the jobs tick (every 10 minutes while pending, then daily; `app.reply_domains_to_check`) mark it
+   verified once SES reports DKIM success and a DNS lookup shows the MX pointing at SES receiving.
+3. Once verified, built-in emails sent from that domain (or, for an agency domain, from its client accounts using it)
+   carry the signed Reply-To on `reply.<domain>` instead of `SES_INBOUND_DOMAIN` (`app.email_reply_domain`). The
+   address is signed the same way (`c<contact>.<hmac>@reply.<domain>`), so a reply lands in that account's
+   Conversations.
+4. On receipt, a signed address on a `reply.*` domain is accepted only when that domain belongs to the account (or its
+   agency) the address points at (`app.reply_domain_allowed`); anything else is dropped, like an unsigned address.
+
+Turning replies off, or removing the domain, deletes the `reply.<domain>` identity from SES; replies go to the
+platform's receiving domain again. The button only appears when `SES_INBOUND_DOMAIN` is set.
+
+**One-time console step:** SES receipt rules only take mail for the recipients in their condition. For client reply
+domains, edit the active rule's recipient condition so it matches them: either remove the recipient condition (the rule
+then takes mail for every domain verified for receiving in the region, which the app filters as above) or add each
+`reply.<domain>`. Removing it is simplest; the app drops anything that isn't a signed address for the right account.

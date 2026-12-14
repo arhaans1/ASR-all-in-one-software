@@ -3,17 +3,20 @@ import {
   addAgencySendingDomain,
   AUTH_TEST_KINDS,
   authEmailStatus,
-  checkSendingDomain,
   defaultSes,
   getAgencyAccess,
+  inboundSes,
   listAgencySendingDomains,
   normalizeDomain,
   ownProfileEmail,
   removeAgencySendingDomain,
   sendAuthTestEmail,
   setAgencyDefaultSendingDomain,
+  setSendingDomainReplies,
   UserFacingError,
+  verifyAgencySendingDomainNow,
   type AuthEmailDeps,
+  type ReplyCheckDeps,
   type SesApi,
 } from "@asr/core";
 import { z } from "zod";
@@ -27,8 +30,13 @@ import type { McpCtx, ToolFn } from "./context";
  * domains needs white_label.manage (agency owners), as on the page. Only "verify" reads SES and stores the result
  * server side, after the domain was found as the person.
  */
-export function agencyEmailTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => SesApi | null; sendPlatform?: AuthEmailDeps["sendPlatform"] } = {}) {
+export function agencyEmailTools(
+  tool: ToolFn,
+  ctx: McpCtx,
+  deps: { ses?: () => SesApi | null; replySes?: () => SesApi | null; resolveMx?: ReplyCheckDeps["resolveMx"]; sendPlatform?: AuthEmailDeps["sendPlatform"] } = {},
+) {
   const ses = deps.ses ?? defaultSes;
+  const replySes = deps.replySes ?? inboundSes;
 
   async function agency(agencyId: string, manage = false) {
     const access = await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agencyId));
@@ -42,7 +50,7 @@ export function agencyEmailTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => 
       const domains = await listAgencySendingDomains(tx, agencyId);
       const signIn = await authEmailStatus(tx, agencyId, { ses: ses() });
       return {
-        domains: domains.map((d) => ({ id: d.id, domain: d.domain, status: d.status, usedByClientAccounts: d.isDefault, lastError: d.lastError, verifiedAt: d.verifiedAt, records: d.records })),
+        domains: domains.map((d) => ({ id: d.id, domain: d.domain, status: d.status, usedByClientAccounts: d.isDefault, lastError: d.lastError, verifiedAt: d.verifiedAt, records: d.records, replies: d.reply })),
         signInEmails: signIn
           ? {
               on: signIn.hookOn,
@@ -101,16 +109,14 @@ export function agencyEmailTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => 
 
   tool(
     "verify_agency_email_domain",
-    "Check an agency sending domain with Amazon SES now. Returns its status, any problem and the DNS records. DNS changes can take minutes to hours; the app also re-checks automatically. Agency owners.",
+    "Check an agency sending domain with Amazon SES now (and its reply address reply.<domain> when replies are on). Returns its status, any problem, the DNS records and replies. DNS changes can take minutes to hours; the app also re-checks automatically. Agency owners.",
     { agency_id: z.uuid(), ...domainRef },
     async ({ agency_id, domain_id, domain }) => {
       await agency(agency_id, true);
       const d = await findDomain(agency_id, { domain_id, domain });
-      const api = ses();
-      if (!api) throw new UserFacingError("The built-in email service isn't set up yet.");
-      const r = await ctx.service((tx) => checkSendingDomain(tx, d.id, d.domain, api, "agency"));
+      const r = await verifyAgencySendingDomainNow(ctx.as, ctx.service, agency_id, d.id, ses(), replySes(), { resolveMx: deps.resolveMx });
       const o = await overview(agency_id);
-      return { domain: o.domains.find((x) => x.id === d.id), problem: r.error, signInEmails: o.signInEmails };
+      return { domain: o.domains.find((x) => x.id === d.id), problem: r.result.error, replyProblem: r.reply?.error ?? null, signInEmails: o.signInEmails };
     },
   );
 
@@ -127,13 +133,26 @@ export function agencyEmailTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => 
   );
 
   tool(
+    "set_agency_email_domain_replies",
+    "Turn replies at reply.<domain> on or off for an agency sending domain. On: replies to emails its client accounts send from that domain come back to an address on reply.<domain> (not the platform's) and land in that client account's Conversations, once its DNS records are verified. Returns the records to add: an MX on reply.<domain> (Amazon SES receiving) and 3 DKIM CNAMEs; the domain's own email (its MX) doesn't change. Then verify_agency_email_domain, or wait for the automatic checks every 10 minutes. Off: replies go to the platform's reply address again. Idempotent. Agency owners.",
+    { agency_id: z.uuid(), ...domainRef, on: z.boolean() },
+    async ({ agency_id, domain_id, domain, on }) => {
+      await agency(agency_id, true);
+      const d = await findDomain(agency_id, { domain_id, domain });
+      await ctx.as((tx) => setSendingDomainReplies(tx, "agency", d.id, on, replySes()));
+      const o = await overview(agency_id);
+      return { domain: d.domain, replies: o.domains.find((x) => x.id === d.id)?.replies ?? null };
+    },
+  );
+
+  tool(
     "remove_agency_email_domain",
     "Remove an agency sending domain (and its Amazon SES identity). If it was the default, client accounts and sign-in emails use the platform's shared address again. Ask the user first. Agency owners.",
     { agency_id: z.uuid(), ...domainRef },
     async ({ agency_id, domain_id, domain }) => {
       await agency(agency_id, true);
       const d = await findDomain(agency_id, { domain_id, domain });
-      await ctx.as((tx) => removeAgencySendingDomain(tx, agency_id, d.id, ses()));
+      await ctx.as((tx) => removeAgencySendingDomain(tx, agency_id, d.id, ses(), replySes()));
       return { removed: d.domain, ...(await overview(agency_id)) };
     },
     { destructive: true },
