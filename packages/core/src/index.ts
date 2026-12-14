@@ -268,6 +268,7 @@ export * from "./intake-form-builder";
 export * from "./onboarding";
 export * from "./saas";
 export * from "./support";
+export * from "./support-staff";
 export * from "./lead-check";
 export * from "./lead-check-server";
 export * from "./studio";

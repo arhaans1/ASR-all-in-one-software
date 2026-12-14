@@ -11,9 +11,6 @@ import {
   sheetCommentsStamp,
   sheetCommentViews,
   type SheetCommentThreadView,
-  downloadSheetFile,
-  importSheetFile,
-  SHEET_FILE_MAX_BYTES,
   deleteSheetForever,
   duplicateSheet,
   getSheet,
@@ -87,6 +84,9 @@ export async function importSheetAction(sub: string, _: ActionState, form: FormD
   let warnings: string[] = [];
   const result = await runAction(async () => {
     const scope = await access(sub, "edit");
+    // Loaded here, not at the top: it brings the Excel reader (exceljs, ~1 MB), and this file's actions are part of
+    // every page that shows the Library's Import button, which then loaded it on each cold start.
+    const { downloadSheetFile, importSheetFile, SHEET_FILE_MAX_BYTES } = await import("@asr/core/sheet-xlsx");
     const file = form.get("file");
     const link = formText(form, "link");
     let got: { data: Buffer; name: string };

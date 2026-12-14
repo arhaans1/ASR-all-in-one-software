@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { docContentToHtml } from "./docs";
 import { BUILT_IN_KB_FILES } from "./kb-articles.generated";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { isSupportStaff } from "./support-staff";
 
 /**
  * The help center (docs/SUPPORT.md "Help center"): articles for agencies, client accounts and the super admin panel,
@@ -28,11 +29,6 @@ export type KbSearchResult = Pick<KbArticle, "id" | "slug" | "title" | "summary"
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const AREA = /^[a-z_]{1,40}$/;
 export const KB_BODY_MAX = 200_000;
-
-export async function isSupportStaff(tx: UserTx): Promise<boolean> {
-  const rows = await tx.execute<{ ok: boolean }>(sql`select app.is_support_staff() as ok`);
-  return rows[0]?.ok === true;
-}
 
 /** What an article's built-in text is, for telling whether staff changed it since it was synced. */
 export function kbArticleHash(a: Pick<KbArticleInput, "title" | "summary" | "audience" | "area" | "position" | "bodyMd">): string {
