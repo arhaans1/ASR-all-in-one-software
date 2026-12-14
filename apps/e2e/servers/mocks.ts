@@ -412,6 +412,15 @@ export function startMocks(port: number) {
       const target = /Building: page[^(]*\(id ([0-9a-f-]{36})\)/.exec(askedText)?.[1] ?? "00000000-0000-4000-8000-000000000000";
       if (turnResults.length) say("Done. The page is green now.");
       else callTool({ name: "set_page_look", args: { page_id: target, primary_color: "#16a34a" } });
+    } else if (/Build a builder-blocks lead magnet funnel\./.test(askedText)) {
+      // A builder-blocks funnel from a template (spec 239): its opt-in and thank-you pages are section pages.
+      if (turnResults.length) say("Done. The funnel is ready.");
+      else callTool({ name: "create_funnel_from_template", args: { type: "lead_gen", name: "Yoga guide funnel" } });
+    } else if (/Make the whole funnel green\./.test(askedText)) {
+      // The whole funnel's look in one call (spec 239), with each page's draft before kept for Undo.
+      const funnel = /Building: funnel[^(]*\(id ([0-9a-f-]{36})\)/.exec(askedText)?.[1] ?? "00000000-0000-4000-8000-000000000000";
+      if (turnResults.length) say("Done. The whole funnel is green now.");
+      else callTool({ name: "set_funnel_look", args: { funnel_id: funnel, primary_color: "#16a34a" } });
     } else if (/Make this part friendlier\./.test(askedText)) {
       // The HTML editor's AI panel (spec 237): the element picked with Find in code comes with its HTML.
       const pageId = /selected one element in the preview: .*?page_id ([0-9a-f-]{36})/.exec(askedText)?.[1];

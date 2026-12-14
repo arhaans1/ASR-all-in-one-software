@@ -4457,12 +4457,14 @@ describe("round robin lead assignment (docs/CALENDARS.md \"Assigning the lead\")
 
     const [cal] = await t.admin.insert(calendars).values({ ...scope, name: "RR demo", kind: "round_robin", assignLead: "off", leadPipelineId: pipe!.id }).returning();
     await t.admin.insert(calendarMembers).values([{ ...scope, calendarId: cal!.id, userId: rep }, { ...scope, calendarId: cal!.id, userId: other }]);
+    // Each lead's booking gets its own hour: two random picks could land on the same slot (appointments_no_overlap).
+    let slot = 0;
     const lead = async (email: string, assignLead: "off" | "if_unowned") => {
       await t.admin.update(calendars).set({ assignLead }).where(eq(calendars.id, cal!.id));
       const [c] = await t.admin.insert(contacts).values({ ...scope, firstName: "Lead", email }).returning();
       const [deal] = await t.admin.insert(opportunities).values({ ...scope, pipelineId: pipe!.id, stageId: stage!.id, contactId: c!.id, title: "Demo" }).returning();
       const [conv] = await t.admin.insert(conversations).values({ ...scope, contactId: c!.id }).returning();
-      const start = new Date(Date.now() + 86_400_000 + Math.floor(Math.random() * 1000) * 3_600_000);
+      const start = new Date(Date.now() + 86_400_000 + (Math.floor(Math.random() * 500) * 2 + ++slot) * 3_600_000);
       const [appt] = await t.admin
         .insert(appointments)
         .values({ ...scope, calendarId: cal!.id, contactId: c!.id, startsAt: start, endsAt: new Date(start.getTime() + 1_800_000), assignedUserId: rep, status: "booked", source: "booking page" })

@@ -63,6 +63,10 @@ describe("a built page's app address from the edge cache", () => {
     expect(doc).not.toContain('<link rel="icon" href="/site-icon">'); // the app's own icon on its addresses
     expect(doc).not.toContain("_asr_ab");
     expect(res.headers.get("server-timing")).toMatch(/cached copy made/);
+    // One cached copy for every visitor: Next adds s-maxage and stale-while-revalidate (ISR); nothing varies or sets a cookie.
+    expect(res.headers.get("cache-control")).toBeNull();
+    expect(res.headers.get("vary")).toBeNull();
+    expect(res.headers.get("set-cookie")).toBeNull();
     expect(db.tags).toEqual([[`site:${SUB}`]]);
   });
 

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withAnon, withService } from "../src/client";
-import { agencies, domains, pages, subAccounts } from "../src/schema";
+import { agencies, appointments, calendars, domains, pages, subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
@@ -46,6 +46,28 @@ describe("public cache tags", () => {
     expect(await claim()).toEqual(["domain:go.example.com", "domain:lp.example.com", `site:${sub}`]);
     await t.admin.execute(sql`delete from public.domains where id = ${d!.id}`);
     expect(await claim()).toEqual(["domain:go.example.com", `site:${sub}`]);
+  });
+
+  it("a domain's background check and a booking's bookkeeping don't refresh the pages; real changes do (1400)", async () => {
+    const [d] = await t.admin.insert(domains).values({ agencyId: agency, subAccountId: sub, hostname: "check.example.com" }).returning();
+    await claim();
+    await t.admin.execute(sql`update public.domains set status_detail = 'Waiting for DNS', verification = '[{"type":"TXT"}]'::jsonb, checked_at = now() where id = ${d!.id}`);
+    expect(await claim()).toEqual([]);
+    await t.admin.execute(sql`update public.domains set status = 'active' where id = ${d!.id}`);
+    expect(await claim()).toEqual(["domain:check.example.com", `site:${sub}`]);
+    await t.admin.execute(sql`delete from public.domains where id = ${d!.id}`);
+    await claim();
+
+    const [cal] = await t.admin.insert(calendars).values({ agencyId: agency, subAccountId: sub, name: "Calls" }).returning();
+    const starts = new Date(Date.now() + 86_400_000);
+    const [ap] = await t.admin.insert(appointments).values({ agencyId: agency, subAccountId: sub, calendarId: cal!.id, startsAt: starts, endsAt: new Date(starts.getTime() + 1_800_000) }).returning();
+    expect(await claim()).toEqual([`site:${sub}`]);
+    await t.admin.execute(sql`update public.appointments set reminders_sent = reminders_sent, external_checked_at = now(), external_event_id = 'evt_1', meeting_url = 'https://meet.example.com/x', notes = 'Bring slides' where id = ${ap!.id}`);
+    expect(await claim()).toEqual([]);
+    await t.admin.execute(sql`update public.appointments set starts_at = starts_at + interval '1 hour', ends_at = ends_at + interval '1 hour' where id = ${ap!.id}`);
+    expect(await claim()).toEqual([`site:${sub}`]);
+    await t.admin.execute(sql`update public.appointments set status = 'cancelled' where id = ${ap!.id}`);
+    expect(await claim()).toEqual([`site:${sub}`]);
   });
 
   it("each tag is queued once and claimed once", async () => {
