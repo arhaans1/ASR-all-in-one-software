@@ -1505,9 +1505,20 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   visitor and session ids, fbp, UTMs, fbclid and referrer on the submission and the contact).
 - **Refreshing:** cached copies carry the tags `site:<client account>` and `domain:<host>`. Database triggers on pages,
   funnels, forms, domains, tracking, custom values, calendars and the rest queue the tags in `app.public_cache_dirty`.
-  The every-minute tick claims them (`app.public_cache_claim`) and purges them, so a change is live within about a
-  minute. Publishing or unpublishing in the app or through MCP purges the account at once. Booking pages refresh every
-  minute (open times); everything else every hour at the latest.
+  The every-minute tick claims them (`app.public_cache_claim`), purges them (`purgePublicCache`) and warms the
+  account's pages again (`warmAccountPages`, which usually takes the one fresh render), so a change is live within about
+  a minute. Publishing or unpublishing in the app or through MCP purges the account at once, so the person sees their
+  change straight away. A purge empties the cache for its account, so needless ones cost hit rate: bookkeeping
+  updates don't queue anything (migration 1400): a custom domain's background check
+  (`status_detail`, `verification`, `checked_at`) and a booking's reminders, calendar sync, meeting link, notes and
+  tracking; a booking made, moved, reassigned or cancelled still does. Booking pages refresh every minute (open times);
+  everything else every hour at the latest.
+- **Cache headers:** `/cdn/p` and `/cdn/site` are ISR (`force-static`, `revalidate`): Next sends the CDN
+  `s-maxage=<seconds>, stale-while-revalidate=<a year less that>`, and the answers set no cookie and vary on nothing, so
+  one cached copy serves every visitor (`apps/web/test/app-address-cache.test.ts`). Stored image copies (`/cdn/img`) send
+  `public, max-age=31536000, s-maxage=31536000, immutable` (and the same as `CDN-Cache-Control`); a missing copy is a
+  404 cached for ten minutes. Each new deployment starts with an empty edge cache, so frequent deploys lower hit rates
+  however the headers are set; the warm-up below makes up for that on the busiest addresses.
 - **Warming:** after a purge (publishing, or the tick), the server waits two seconds and asks each live address of the
   account once (`app.public_warm_targets`: verified domains and published pages, newest 40), so the first real visitor
   gets a HIT. These requests run no page scripts, so they record no visits. `PUBLIC_CACHE_WARM=off` turns it off.
