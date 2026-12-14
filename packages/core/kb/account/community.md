@@ -157,7 +157,7 @@ Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015, 8015 and 33015 all-time poi
 
 ### Notifications and emails
 
-A bell in the portal shows new notifications from the last 30 days: comments on their post, replies under their comments, replies under their lesson questions, team posts in their spaces, new events, assignment reviews and mentions. When someone comments on a member's post, the author also gets an email; a reply under a member's comment emails the comment's author instead (at most one every 30 minutes, unless they turned reply emails off).
+A bell in the portal shows new notifications from the last 30 days: comments on their post, replies under their comments, new comments on posts they follow, replies under their lesson questions, team posts in their spaces, new events, assignment reviews and mentions. When someone comments on a member's post, the author also gets an email; a reply under a member's comment emails the comment's author instead (at most one every 30 minutes, unless they turned reply emails off).
 
 ## Open the portal as yourself
 
@@ -174,6 +174,10 @@ Members can also like comments: the heart under each comment shows **Like**, the
 ### Replies to comments
 
 Members reply right under a comment: click **Reply** under it, write and click **Reply**. Replies show indented under the comment they answer. Replying to a reply adds to the same thread and starts with `@Name`, so that person is notified too. Your team can reply the same way on a post's page in **Courses & Community** (**Reply** under each comment). Replies count as comments for points. Deleting a comment also deletes the replies under it.
+
+### Following posts
+
+Under a post, members click **Follow** to get a notification when someone comments, and **Unfollow** to stop. Commenting on a post follows it automatically. The bell shows one line per post, such as "Asha I and 2 others commented on …". Members always hear about comments on their own posts.
 
 ### Roles: owners, admins and moderators
 

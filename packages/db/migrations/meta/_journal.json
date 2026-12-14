@@ -4369,6 +4369,13 @@
       "when": 1797223566415,
       "tag": "1153_comment_replies",
       "breakpoints": true
+    },
+    {
+      "idx": 626,
+      "version": "7",
+      "when": 1797223834790,
+      "tag": "1154_post_follows",
+      "breakpoints": true
     }
   ]
 }
