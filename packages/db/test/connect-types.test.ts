@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 /**
  * postgres.js reads the server's array types (one query on pg_catalog.pg_type) before the first query of every new
- * connection. The app closes connections after 20 s unused (packages/db/src/client.ts), so a click after a short pause
+ * connection. The app closes connections after a while unused (packages/db/src/client.ts), so a click after a pause
  * paid that extra round trip again. patches/postgres@3.4.9.patch reads them once per pool (again after 10 minutes).
  * These tests count the lookups and round trips through a small TCP proxy.
  */
