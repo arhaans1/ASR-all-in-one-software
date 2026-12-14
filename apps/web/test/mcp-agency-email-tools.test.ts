@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // agency owners only, idempotent add, Verify through the service step, the test email to the person's own address.
 vi.mock("server-only", () => ({}));
 const calls: unknown[][] = [];
-type Dom = { id: string; domain: string; status: string; isDefault: boolean; lastError: null; verifiedAt: null; records: unknown[] };
+type Dom = { id: string; domain: string; status: string; isDefault: boolean; lastError: null; verifiedAt: null; records: unknown[]; reply?: unknown };
 let domains: Dom[] = [];
 let role: "owner" | "staff" | null = "owner";
 const AG = "44444444-2222-4333-8444-555555555555";
@@ -20,10 +20,15 @@ vi.mock("@asr/core", async (importOriginal) => {
       domains.push({ id: "d1", domain, status: "pending", isDefault: false, lastError: null, verifiedAt: null, records: [{ type: "CNAME" }] });
       return { id: "d1", domain };
     },
-    checkSendingDomain: async (_tx: unknown, id: string, _d: string, _ses: unknown, owner: string) => {
-      calls.push(["check", id, owner]);
+    verifyAgencySendingDomainNow: async (_as: unknown, service: (fn: (tx: unknown) => Promise<unknown>) => Promise<unknown>, agencyId: string, id: string) => {
+      await service(async () => calls.push(["check", agencyId, id]));
       domains = domains.map((d) => (d.id === id ? { ...d, status: "verified" } : d));
-      return { status: "verified", mailFromStatus: "SUCCESS", error: null };
+      return { result: { status: "verified", mailFromStatus: "SUCCESS", error: null }, reply: null, domain: domains.find((d) => d.id === id) };
+    },
+    setSendingDomainReplies: async (_tx: unknown, owner: string, id: string, on: boolean) => {
+      calls.push(["replies", owner, id, on]);
+      domains = domains.map((d) => (d.id === id ? { ...d, reply: on ? { domain: `reply.${d.domain}`, status: "pending", dnsRecords: [{ type: "MX" }] } : null } : d));
+      return { on, replyDomain: on ? "reply.x" : null };
     },
     setAgencyDefaultSendingDomain: async (_tx: unknown, agencyId: string, id: string | null) => {
       calls.push(["default", agencyId, id]);
@@ -67,7 +72,7 @@ describe("MCP agency email tools", () => {
   it("registers the tools", () => {
     const names: string[] = [];
     agencyEmailTools(((n: string) => void names.push(n)) as never, {} as never);
-    expect(names).toEqual(["get_agency_email_settings", "add_agency_email_domain", "verify_agency_email_domain", "set_agency_default_email_domain", "remove_agency_email_domain", "send_test_sign_in_email"]);
+    expect(names).toEqual(["get_agency_email_settings", "add_agency_email_domain", "verify_agency_email_domain", "set_agency_default_email_domain", "set_agency_email_domain_replies", "remove_agency_email_domain", "send_test_sign_in_email"]);
   });
 
   it("adds (once), verifies through the service step, makes it the default and brands sign-in emails, then removes it", async () => {
@@ -78,7 +83,14 @@ describe("MCP agency email tools", () => {
     const v = (await t("verify_agency_email_domain")({ agency_id: AG, domain: "mail.getpaid.in" })) as { domain: { status: string } };
     expect(v.domain.status).toBe("verified");
     expect(calls).toContainEqual(["service"]);
-    expect(calls).toContainEqual(["check", "d1", "agency"]);
+    expect(calls).toContainEqual(["check", AG, "d1"]);
+    // Replies at reply.<domain>: on with its records, then off.
+    expect(await t("set_agency_email_domain_replies")({ agency_id: AG, domain: "mail.getpaid.in", on: true })).toMatchObject({ domain: "mail.getpaid.in", replies: { domain: "reply.mail.getpaid.in", status: "pending" } });
+    expect(await t("set_agency_email_domain_replies")({ agency_id: AG, domain_id: "d1", on: false })).toEqual({ domain: "mail.getpaid.in", replies: null });
+    expect(calls.filter((c) => c[0] === "replies")).toEqual([
+      ["replies", "agency", "d1", true],
+      ["replies", "agency", "d1", false],
+    ]);
     const s = (await t("set_agency_default_email_domain")({ agency_id: AG, domain_id: "d1" })) as { signInEmails: { branded: boolean; from: string } };
     expect(s.signInEmails).toMatchObject({ branded: true, from: '"Get Paid" <noreply@mail.getpaid.in>' });
     await t("set_agency_default_email_domain")({ agency_id: AG });
@@ -97,6 +109,7 @@ describe("MCP agency email tools", () => {
     const { t } = setup();
     role = "staff";
     await expect(t("get_agency_email_settings")({ agency_id: AG })).rejects.toThrow(/agency owner/);
+    await expect(t("set_agency_email_domain_replies")({ agency_id: AG, domain_id: "d1", on: true })).rejects.toThrow(/agency owner/);
     role = null;
     await expect(t("send_test_sign_in_email")({ agency_id: AG, kind: "magiclink" })).rejects.toThrow(/agency owner/);
     expect(calls).toEqual([]);

@@ -1,7 +1,7 @@
 "use server";
 
-import { addAgencySendingDomain, authEmailStatus, checkSendingDomain, defaultSes, listAgencySendingDomains, removeAgencySendingDomain, sendAuthTestEmail, setAgencyDefaultSendingDomain, UserFacingError } from "@asr/core";
-import { getDatabase, withService, type UserTx } from "@asr/db";
+import { addAgencySendingDomain, authEmailStatus, removeAgencySendingDomain, sendAuthTestEmail, setAgencyDefaultSendingDomain, setSendingDomainReplies, UserFacingError, verifyAgencySendingDomainNow } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { appUrl } from "@/lib/app-url";
@@ -27,16 +27,23 @@ export async function addAgencyDomainAction(agencyId: string, _prev: ActionState
 export async function verifyAgencyDomainAction(agencyId: string, domainId: string, _prev: ActionState, _form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await requireDomainManager(agencyId);
-    const domain = (await asUser((tx) => listAgencySendingDomains(tx, agencyId))).find((d) => d.id === domainId);
-    if (!domain) throw new UserFacingError("Domain not found.");
-    const ses = defaultSes();
-    if (!ses) throw new UserFacingError("The built-in email service isn't set up yet.");
-    const r = await withService(getDatabase(), (tx: UserTx) => checkSendingDomain(tx, domain.id, domain.domain, ses, "agency"));
+    const { result: r, reply, domain } = await verifyAgencySendingDomainNow(asUser, (fn) => withService(getDatabase(), fn), agencyId, domainId);
     revalidatePath(path(agencyId));
-    if (r.status === "verified") return { message: `${domain.domain} is verified. Use it for your client accounts below.` };
     if (r.error) throw new UserFacingError(r.error);
+    if (reply?.error && r.status === "verified") throw new UserFacingError(`${domain?.domain ?? "The domain"} is verified. Replies: ${reply.error}`);
+    if (r.status === "verified" && reply?.status === "verified") return { message: `${domain?.domain ?? "The domain"} and its reply address are verified.` };
+    if (r.status === "verified") return { message: `${domain?.domain ?? "The domain"} is verified. Use it for your client accounts below.` };
     return { message: "Not verified yet. DNS changes can take a few minutes to a few hours; we keep checking." };
   }, "verifyAgencySendingDomain");
+}
+
+export async function setAgencyDomainRepliesAction(agencyId: string, domainId: string, on: boolean, _prev: ActionState, _form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireDomainManager(agencyId);
+    const r = await asUser((tx) => setSendingDomainReplies(tx, "agency", domainId, on));
+    revalidatePath(path(agencyId));
+    return { message: r.on ? `Add the reply records below. Once they're verified, replies come back to ${r.replyDomain}.` : "Replies come back to the platform's reply address again." };
+  }, "setAgencySendingDomainReplies");
 }
 
 export async function removeAgencyDomainAction(agencyId: string, domainId: string, _prev: ActionState, _form: FormData): Promise<ActionState> {

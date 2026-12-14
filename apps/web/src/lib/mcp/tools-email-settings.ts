@@ -9,9 +9,12 @@ import {
   removeSendingDomain,
   saveEmailInbound,
   sendTestEmail,
+  setSendingDomainReplies,
   updateEmailSettings,
   UserFacingError,
   verifySendingDomainNow,
+  inboundSes,
+  type ReplyCheckDeps,
   type SesApi,
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
@@ -28,8 +31,9 @@ const ADMIN_ONLY = "Only admins can change email settings.";
  * plan and an admin of the account. Runs as the person (RLS); only "Verify" reads SES and stores the result
  * server side, after the domain was found as the person.
  */
-export function emailSettingsTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => SesApi | null } = {}) {
+export function emailSettingsTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () => SesApi | null; replySes?: () => SesApi | null; resolveMx?: ReplyCheckDeps["resolveMx"] } = {}) {
   const ses = deps.ses ?? defaultSes;
+  const replySes = deps.replySes ?? inboundSes;
 
   async function admin(subAccountId?: string) {
     const a = await ctx.account(subAccountId);
@@ -125,14 +129,29 @@ export function emailSettingsTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () =
 
   tool(
     "verify_email_domain",
-    "Check a client account's sending domain with Amazon SES now. Returns its status (pending / verified / failed), any problem, the DNS records, and the address emails go out from after the check. DNS changes can take minutes to hours; the app also re-checks automatically.",
+    "Check a client account's sending domain with Amazon SES now (and its reply address reply.<domain> when replies are on). Returns its status (pending / verified / failed), any problem, the DNS records, replies (status and records), and the address emails go out from after the check. DNS changes can take minutes to hours; the app also re-checks automatically.",
     { ...subArg, ...domainRef },
     async ({ sub_account_id, domain_id, domain }) => {
       const a = await admin(sub_account_id);
       const sub = a.scope.subAccountId;
       const d = await ctx.as((tx) => findDomain(tx, sub, { domain_id, domain }));
-      const { result, overview, domain: view } = await verifySendingDomainNow(ctx.as, ctx.service, sub, d.id, ses());
+      const { result, overview, domain: view } = await verifySendingDomainNow(ctx.as, ctx.service, sub, d.id, ses(), replySes(), { resolveMx: deps.resolveMx });
       return { ...view, problem: result.error, sendingFrom: overview.sendingFrom, usingOwnDomain: overview.usingOwnDomain };
+    },
+  );
+
+  tool(
+    "set_email_domain_replies",
+    "Turn replies at reply.<domain> on or off for one of a client account's sending domains. On: replies to emails sent from that domain come back to an address on reply.<domain> (not the platform's) and land in the account's Conversations, once its DNS records are verified. Returns the records to add where the domain's DNS is managed: an MX on reply.<domain> (Amazon SES receiving) and 3 DKIM CNAMEs. It doesn't change the domain's own email (its MX). Then verify_email_domain, or wait for the automatic checks every 10 minutes. Off: replies go to the platform's reply address again. Idempotent.",
+    { ...subArg, ...domainRef, on: z.boolean() },
+    async ({ sub_account_id, domain_id, domain, on }) => {
+      const a = await admin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const d = await ctx.as((tx) => findDomain(tx, sub, { domain_id, domain }));
+      await ctx.as((tx) => setSendingDomainReplies(tx, "account", d.id, on, replySes()));
+      const overview = await ctx.as((tx) => emailSendingOverview(tx, sub));
+      const view = overview.domains.find((x) => x.id === d.id);
+      return { domain: d.domain, replies: view?.replies ?? null };
     },
   );
 
@@ -145,7 +164,7 @@ export function emailSettingsTools(tool: ToolFn, ctx: McpCtx, deps: { ses?: () =
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const d = await findDomain(tx, sub, { domain_id, domain });
-        await removeSendingDomain(tx, sub, d.id, ses());
+        await removeSendingDomain(tx, sub, d.id, ses(), replySes());
         const overview = await emailSendingOverview(tx, sub);
         return { removed: d.domain, sendingFrom: overview.sendingFrom };
       });

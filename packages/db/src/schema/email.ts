@@ -32,6 +32,14 @@ export const sendingDomains = pgTable(
     lastError: text("last_error"),
     lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    /**
+     * Replies at reply.<domain> (SES receiving): null = off; pending → verified, or failed. The reply
+     * subdomain is its own SES identity in the receiving region (Easy DKIM tokens below) with an MX record.
+     */
+    replyStatus: text("reply_status"),
+    replyDkimTokens: text("reply_dkim_tokens").array().notNull().default(sql`'{}'::text[]`),
+    replyError: text("reply_error"),
+    replyCheckedAt: timestamp("reply_checked_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -41,6 +49,7 @@ export const sendingDomains = pgTable(
     unique("sending_domains_domain_key").on(t.domain),
     unique("sending_domains_id_sub_account_key").on(t.id, t.subAccountId),
     check("sending_domains_status_check", sql`${t.status} in ('pending', 'verified', 'failed')`),
+    check("sending_domains_reply_status_check", sql`${t.replyStatus} in ('pending', 'verified', 'failed')`),
     check("sending_domains_domain_check", sql`${t.domain} ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$'`),
   ],
 );
@@ -66,6 +75,14 @@ export const agencySendingDomains = pgTable(
     lastError: text("last_error"),
     lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    /**
+     * Replies at reply.<domain> (SES receiving): null = off; pending → verified, or failed. The reply
+     * subdomain is its own SES identity in the receiving region (Easy DKIM tokens below) with an MX record.
+     */
+    replyStatus: text("reply_status"),
+    replyDkimTokens: text("reply_dkim_tokens").array().notNull().default(sql`'{}'::text[]`),
+    replyError: text("reply_error"),
+    replyCheckedAt: timestamp("reply_checked_at", { withTimezone: true }),
     /** The domain client accounts share (one per agency; used only while verified). */
     isDefault: boolean("is_default").notNull().default(false),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
@@ -76,6 +93,7 @@ export const agencySendingDomains = pgTable(
     index("agency_sending_domains_agency_idx").on(t.agencyId),
     uniqueIndex("agency_sending_domains_default_key").on(t.agencyId).where(sql`${t.isDefault}`),
     check("agency_sending_domains_status_check", sql`${t.status} in ('pending', 'verified', 'failed')`),
+    check("agency_sending_domains_reply_status_check", sql`${t.replyStatus} in ('pending', 'verified', 'failed')`),
     check("agency_sending_domains_domain_check", sql`${t.domain} ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$'`),
   ],
 );

@@ -1,6 +1,6 @@
 "use server";
 
-import { addSendingDomain, canManage, removeSendingDomain, saveEmailInbound, saveEmailSettings, sendTestEmail, UserFacingError, verifySendingDomainNow } from "@asr/core";
+import { addSendingDomain, canManage, removeSendingDomain, saveEmailInbound, saveEmailSettings, sendTestEmail, setSendingDomainReplies, UserFacingError, verifySendingDomainNow } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -69,6 +69,15 @@ export async function removeDomainAction(subAccountId: string, domainId: string,
     revalidatePath(path(subAccountId));
     return { message: "Domain removed." };
   }, "removeSendingDomain");
+}
+
+export async function setDomainRepliesAction(subAccountId: string, domainId: string, on: boolean, _prev: ActionState, _form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireAdmin(subAccountId);
+    const r = await asUser((tx) => setSendingDomainReplies(tx, "account", domainId, on));
+    revalidatePath(path(subAccountId));
+    return { message: r.on ? `Add the reply records below. Once they're verified, replies come back to ${r.replyDomain}.` : "Replies come back to the platform's reply address again." };
+  }, "setSendingDomainReplies");
 }
 
 export async function sendTestEmailAction(subAccountId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
