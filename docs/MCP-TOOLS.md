@@ -587,7 +587,7 @@ group.
 
 | Tool | What it does |
 |---|---|
-| `get_contact_activity` | `contact_id`, optional `kinds` (message, call, note, task, appointment, deal, payment, form, automation), `limit` (1-200, default 50) and `before` (an item's `at`, for older items): the contact's timeline, newest first, each item with `id`, `title`, `detail`, `by`, `pinned` (notes) and its app `url`, plus `has_more` and `counts` per kind (the contact page's filter chips). Each kind follows its module and RLS (docs/CONTACTS.md "Activity"). |
+| `get_contact_activity` | `contact_id`, optional `kinds` (message, call, note, task, appointment, deal, payment, form, automation), `limit` (1-200, default 50) and `before` (an item's `at`, for older items): the contact's timeline, newest first, each item with `id`, `title`, `detail`, `by`, `pinned` (notes) and its app `url` (form submissions also `form_id`, `disqualified` and `answers`: every question's `label` and `value` as submitted, drawn signatures as "Signed (drawn signature)", `files` by name), plus `has_more` and `counts` per kind (the contact page's filter chips). Each kind follows its module and RLS (docs/CONTACTS.md "Activity"). |
 
 ## Smart lists, tags, trigger links and the chat widget
 

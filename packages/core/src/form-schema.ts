@@ -207,10 +207,11 @@ export const formSettingsSchema = z.object({
    */
   saveFirstStep: z.boolean().default(false),
   /**
-   * Save each question's answer in its own contact custom field (made automatically, in a group named
-   * after the form or in "Qualifying details"). On for new forms; older forms stay off until switched on.
+   * Each question's answer is saved in its own contact custom field (made automatically, in a group named
+   * after the form or in "Qualifying details"). Always on now; the setting is kept only so older saved
+   * forms still parse, and false is ignored.
    */
-  saveAnswers: z.boolean().default(false),
+  saveAnswers: z.boolean().default(true),
   answersGroup: z.enum(["form", "qualifying"]).default("form"),
   /**
    * The Meta event a submission counts as (T7): the browser Pixel fires it with the submission's
@@ -260,7 +261,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   validateLeads: true,
   verifyPhoneOtp: false,
   saveFirstStep: false,
-  saveAnswers: false,
+  saveAnswers: true,
   answersGroup: "form",
   metaEvent: "Lead",
   layout: "steps",

@@ -49,7 +49,10 @@ export const formSpecSettingsSchema = z
     tags: z.array(z.string().trim().min(1).max(50)).max(20),
     metaEvent: z.string().trim().max(40),
     layout: z.enum(["steps", "one_per_screen"]),
+    /** Ignored: every form saves its answers on the contact. Kept so older callers still validate. */
     saveAnswers: z.boolean(),
+    /** Where the answers show on the contact: a group named after the form, or Qualifying details. */
+    answersGroup: z.enum(["form", "qualifying"]),
     saveFirstStep: z.boolean(),
     validateLeads: z.boolean(),
     /** The next page gets a signed contact link (asr_c) so it can use the person's name (docs/CUSTOM-PAGES.md). */

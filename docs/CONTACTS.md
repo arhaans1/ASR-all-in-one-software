@@ -163,7 +163,9 @@ middle, and everything linked to them on the right.
   (first and last name, email, phone, company), Lead & source (lead score, source, added, last contacted) and
   Messaging preferences (a Do not disturb switch per channel, blocked state with **Unblock contact**, WhatsApp group)
   save each field as you leave it (Enter, or click away; Esc puts it back), with **Undo** in the "saved" toast.
-  Then the custom field groups: only the first group with a value starts open, "Other details" comes last. **Billing
+  Then the custom field groups: only the first group with a value starts open, "Other details" comes last. Form
+  answers show here too: every form saves each question in its own custom field, in a group named after the form or
+  in "Qualifying details" (docs/FORMS.md "Save answers on the contact"). **Billing
   details** starts closed. Which sections are open is remembered per person in this browser.
 - **Centre**: the **Catch-up** strip (Summarise with AI, see below), the **composer** with tabs Note · WhatsApp ·
   Email · Log call · Task · Meeting (WhatsApp and Email need Conversations' Send permission and a connected channel;
@@ -271,11 +273,16 @@ calls, notes, tasks added and done, appointments booked (with when they are), de
 pipeline moves, value and owner changes, lost and reopened deals (with who made them; see "Deal history"), payments,
 form submissions and automations they were added to. Chips with counts filter it: All, Notes, Messages, Calls, Tasks,
 Meetings, Forms, Payments, System (deals and automations) and, for admins, **Changes** (the audit log of the contact,
-its notes and tasks, and Meta events sent about them). The filter is in the address (`?activity=call`, …; the old
+its notes and tasks, and Meta events sent about them). Each **Form submitted** item opens in place (a button with
+`aria-expanded`) to show every question and answer exactly as submitted (files as download links, a drawn signature
+as its image, "—" for a blank answer), a **Disqualified** pill when it was, and **Open submission**, which goes to
+the submission's own page (`/s/<account>/forms/<form>/submissions/<id>`: the answers, the contact, and where it came
+from). The **Forms** chip shows only submissions. The filter is in the address (`?activity=call`, …; the old
 kind names still work); a search box filters what's loaded. Items link to where they live. Read as the person
 (`contactActivity` and `contactActivityCounts` in `packages/core/src/contact-activity.ts`): each part follows its own
 module and RLS, so someone without, say, Payments sees no payments there. No new tables. MCP: `get_contact_activity`
-(optional `kinds`, up to 200 items, `before` for older ones, `has_more`, and the counts per kind).
+(optional `kinds`, up to 200 items, `before` for older ones, `has_more`, and the counts per kind; form items carry
+`form_id`, `disqualified` and their `answers`).
 
 ## Lifecycle stage
 

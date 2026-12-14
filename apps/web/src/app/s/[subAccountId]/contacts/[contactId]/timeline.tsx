@@ -1,12 +1,13 @@
 "use client";
 
-import type { ActivityItem, ActivityKind } from "@asr/core";
-import { CalendarDays, CircleDollarSign, ClipboardList, FileText, KanbanSquare, ListChecks, Loader2, MessageCircle, Phone, Pin, PinOff, Search, StickyNote, Trash2, Workflow, X } from "lucide-react";
-import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import type { ActivityAnswer, ActivityItem, ActivityKind } from "@asr/core";
+import { ArrowUpRight, CalendarDays, ChevronDown, CircleDollarSign, ClipboardList, FileText, KanbanSquare, ListChecks, Loader2, MessageCircle, Phone, Pin, PinOff, Search, StickyNote, Trash2, Workflow, X } from "lucide-react";
+import { useEffect, useId, useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { IntentLink as Link } from "@/components/intent-link";
 import { cn } from "@/components/ui/cn";
+import { SignatureImage } from "@/components/forms/signature-image";
 import { ymdInZone } from "@asr/core/availability";
 import { zoneTime } from "@/lib/zone-time";
 import { deleteCallAction, pinNoteAction } from "./call-actions";
@@ -292,6 +293,8 @@ function Item({ it, subAccountId, contactId, contactName, tz, canDelete }: { it:
       </>
     );
     body = <p className="mt-1 text-sm break-words whitespace-pre-wrap text-ink">{it.body ?? it.detail}</p>;
+  } else if (it.kind === "form" && it.answers) {
+    return <FormItem it={it} subAccountId={subAccountId} time={time} />;
   } else if (it.kind === "call") {
     head = (
       <>
@@ -342,6 +345,90 @@ function Item({ it, subAccountId, contactId, contactName, tz, canDelete }: { it:
       </div>
     </li>
   );
+}
+
+const fileSize = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
+/**
+ * "Filled in <form>": opens in place to every question and answer exactly as the person sent it (files as download
+ * links, a drawn signature as the image), with "Open submission" for the full response.
+ */
+function FormItem({ it, subAccountId, time }: { it: ActivityItem; subAccountId: string; time: string }) {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const answers = it.answers ?? [];
+  const href = it.href ? `/s/${subAccountId}${it.href}` : null;
+  const form = it.title.replace(/^Filled in /, "");
+  return (
+    <li className="flex gap-3 py-3" data-activity-item="form" data-submission={it.id}>
+      <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border border-line bg-surface-muted text-muted">
+        <FileText className="size-4" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            aria-expanded={open}
+            aria-controls={bodyId}
+            className="group -my-1 flex min-h-8 min-w-0 items-start gap-1.5 rounded-md py-1 text-left text-sm"
+          >
+            <span className="min-w-0 break-words">
+              <span className="text-muted">Form submitted:</span> <span className="font-medium text-ink group-hover:underline">{form}</span>
+              {it.disqualified ? <span className="ml-1.5 inline-flex h-5 items-center rounded-full bg-warning/12 px-1.5 align-[1px] text-[11px] font-medium text-warning">Disqualified</span> : null}
+              <span className="text-muted"> · {answers.length} answer{answers.length === 1 ? "" : "s"}</span>
+            </span>
+            <ChevronDown className={cn("mt-0.5 size-4 shrink-0 text-muted transition-transform", open && "rotate-180")} aria-hidden />
+          </button>
+          <span className="shrink-0 pt-px text-xs text-muted tabular-nums">{time}</span>
+        </div>
+        <div id={bodyId} hidden={!open} className="mt-2 rounded-xl border border-line bg-surface-muted/50">
+          {answers.length ? (
+            <dl className="divide-y divide-line">
+              {answers.map((a, i) => (
+                <div key={i} className="grid gap-0.5 px-3 py-2 text-sm sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-3">
+                  <dt className="break-words text-muted">{a.label || "Untitled question"}</dt>
+                  <dd className="min-w-0 break-words whitespace-pre-wrap text-ink">
+                    <Answer a={a} subAccountId={subAccountId} formId={it.formId} submissionId={it.id} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="px-3 py-2 text-sm text-muted">No answers were sent.</p>
+          )}
+          {href ? (
+            <div className="border-t border-line px-3 py-2">
+              <Link href={href} className="inline-flex min-h-8 items-center gap-1 text-sm font-medium text-brand hover:underline">
+                Open submission <ArrowUpRight className="size-3.5" aria-hidden />
+              </Link>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function Answer({ a, subAccountId, formId, submissionId }: { a: ActivityAnswer; subAccountId: string; formId?: string; submissionId: string }) {
+  if (a.files?.length && formId)
+    return (
+      <span className="flex flex-col gap-0.5">
+        {a.files.map((f) => (
+          <a
+            key={f.path}
+            href={`/s/${subAccountId}/forms/${formId}/submissions/file?submission=${submissionId}&path=${encodeURIComponent(f.path)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex max-w-full items-center gap-1 font-medium text-brand hover:underline"
+          >
+            <span className="truncate">{f.name}</span> <span className="shrink-0 font-normal text-muted">({fileSize(f.size)})</span>
+          </a>
+        ))}
+      </span>
+    );
+  if (a.signature) return <SignatureImage value={a.value} />;
+  return a.value.trim() ? <>{a.value}</> : <span className="text-subtle">—</span>;
 }
 
 function PinButton({ subAccountId, contactId, noteId, pinned }: { subAccountId: string; contactId: string; noteId: string; pinned: boolean }) {

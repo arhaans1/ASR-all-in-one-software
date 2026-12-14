@@ -385,7 +385,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_contact_activity",
-    "A contact's timeline, newest first (the centre of the contact page): messages, calls, notes, tasks, appointments, deals, payments, form submissions and automations, each with a one-line title, a short excerpt, who did it and an app link; notes say whether they're pinned. Also counts per kind (the page's filter chips). Parts whose module the person doesn't have are empty. Optionally only some kinds; up to 200 items (default 50); pass `before` (the last item's `at`) for older items while `has_more` is true.",
+    "A contact's timeline, newest first (the centre of the contact page): messages, calls, notes, tasks, appointments, deals, payments, form submissions and automations, each with a one-line title, a short excerpt, who did it and an app link; notes say whether they're pinned; form submissions carry every question and answer as submitted (`answers`: label, value, file names; a drawn signature reads Signed (drawn signature)), `disqualified` and `form_id` (the submission's id is the item's `id`). Also counts per kind (the page's filter chips). Parts whose module the person doesn't have are empty. Optionally only some kinds; up to 200 items (default 50); pass `before` (the last item's `at`) for older items while `has_more` is true.",
     {
       ...subArg,
       contact_id: z.uuid(),
@@ -411,6 +411,17 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
             startsAt: i.startsAt,
             ...(i.kind === "note" ? { pinned: Boolean(i.pinned) } : {}),
             ...(i.direction ? { direction: i.direction } : {}),
+            ...(i.kind === "form" && i.answers
+              ? {
+                  form_id: i.formId,
+                  disqualified: Boolean(i.disqualified),
+                  answers: i.answers.map((a) => ({
+                    label: a.label,
+                    value: a.signature ? "Signed (drawn signature)" : a.value,
+                    ...(a.files ? { files: a.files.map((f) => f.name) } : {}),
+                  })),
+                }
+              : {}),
             ...(i.channel ? { channel: i.channel } : {}),
             url: i.href ? `${ctx.origin}/s/${sub}${i.href}` : null,
           })),

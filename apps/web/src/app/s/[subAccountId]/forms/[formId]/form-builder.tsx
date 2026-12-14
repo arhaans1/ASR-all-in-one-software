@@ -153,7 +153,7 @@ export function FormBuilder({
           <Card>
             <CardHeader
               title="Fields"
-              description="Contact fields fill the contact record; questions are saved with the submission."
+              description="Contact fields fill the contact record; every question is saved with the submission and in its own field on the contact."
               actions={
                 <DropdownMenu trigger={<Button size="sm" variant="secondary"><Plus /> Add field</Button>}>
                   <DropdownLabel>Contact</DropdownLabel>
@@ -313,24 +313,16 @@ export function FormBuilder({
           <Card>
             <CardHeader title="Contact fields" description="Where the answers to your questions are kept on the contact." />
             <CardBody className="space-y-3">
-              <label className="flex items-start gap-2 text-sm text-ink">
-                <input type="checkbox" className="mt-0.5" checked={settings.saveAnswers} onChange={(e) => setS({ ...settings, saveAnswers: e.target.checked })} />
-                <span>
-                  Save answers on the contact
-                  <span className="block text-muted">
-                    Each question (short and long answers, choices, dates, numbers) gets its own contact field, made when you save. Renaming a question keeps its field. Consent and hidden fields aren&apos;t saved this way.
-                  </span>
-                </span>
-              </label>
-              {settings.saveAnswers ? (
-                <div>
-                  <Label htmlFor="answersGroup">Show them on the contact under</Label>
-                  <Select id="answersGroup" value={settings.answersGroup} onChange={(e) => setS({ ...settings, answersGroup: e.target.value === "qualifying" ? "qualifying" : "form" })}>
-                    <option value="form">A group named after this form</option>
-                    <option value="qualifying">Qualifying details</option>
-                  </Select>
-                </div>
-              ) : null}
+              <p className="text-sm text-muted">
+                Every question (short and long answers, choices, dates, numbers) gets its own contact field, made when you save, so the answers show on the contact&apos;s page. Renaming a question keeps its field. Consent and hidden fields aren&apos;t saved this way.
+              </p>
+              <div>
+                <Label htmlFor="answersGroup">Show them on the contact under</Label>
+                <Select id="answersGroup" value={settings.answersGroup} onChange={(e) => setS({ ...settings, answersGroup: e.target.value === "qualifying" ? "qualifying" : "form" })}>
+                  <option value="form">A group named after this form</option>
+                  <option value="qualifying">Qualifying details</option>
+                </Select>
+              </div>
             </CardBody>
           </Card>
 

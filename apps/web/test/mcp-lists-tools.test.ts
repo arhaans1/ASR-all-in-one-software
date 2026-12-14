@@ -28,7 +28,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     getContact: async (_tx: unknown, _sub: string, id: string) => (id === LIST || id === LINK ? { id } : null),
     contactActivityCounts: async () => ({ message: 1, call: 0, note: 0, task: 0, appointment: 0, deal: 0, payment: 0, form: 0, automation: 0 }),
     contactActivity: async (_tx: unknown, _sub: string, _id: string, opts: unknown) => (
-      calls.push(["activity", opts]), [{ id: "m", kind: "message", at: new Date("2026-12-01T00:00:00Z"), title: "Email received: Hi", detail: "Hello", by: null, href: "/conversations?c=x" }]
+      calls.push(["activity", opts]), [{ id: "m", kind: "message", at: new Date("2026-12-01T00:00:00Z"), title: "Email received: Hi", detail: "Hello", by: null, href: "/conversations?c=x" },
+        { id: "s1", kind: "form", at: new Date("2026-11-30T00:00:00Z"), title: "Filled in Quiz", detail: null, by: null, href: "/forms/f9/submissions/s1", formId: "f9", disqualified: false,
+          answers: [{ label: "Budget?", value: "Under 50k" }, { label: "Sign here", value: "sig:v1:M0 0", signature: true }, { label: "CV", value: "cv.pdf", files: [{ name: "cv.pdf", path: "a/b/cv.pdf", size: 10 }] }] }]
     ),
     listCustomFields: async () => [{ id: "f1", key: "budget", label: "Budget", type: "number", options: [] }],
     listCustomFieldGroups: async () => [{ id: "g1", object: "contact", name: "Money", position: 0, kind: "custom", systemKey: null }],
@@ -200,6 +202,8 @@ describe("MCP contact activity", () => {
     expect(out.items[0]!.url).toBe(`https://crm.example.test/s/${SUB}/conversations?c=x`);
     expect(out.has_more).toBe(false);
     expect(out.counts.message).toBe(1);
+    // Form submissions carry every answer as submitted (signatures named, files by name).
+    expect(out.items[1]).toMatchObject({ kind: "form", form_id: "f9", disqualified: false, answers: [{ label: "Budget?", value: "Under 50k" }, { label: "Sign here", value: "Signed (drawn signature)" }, { label: "CV", value: "cv.pdf", files: ["cv.pdf"] }] });
     // One more than asked, to know whether there's more.
     expect(calls[0]).toEqual(["activity", { kinds: ["message"], limit: 11, before: undefined }]);
     calls.length = 0;

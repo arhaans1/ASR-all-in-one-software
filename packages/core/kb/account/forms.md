@@ -80,7 +80,7 @@ It goes out within a minute of each response. It isn't sent to disqualified peop
 
 ### Contact fields (save answers on the contact)
 
-**Save answers on the contact** (on for new forms) saves each question's answer in its own contact custom field, so you can filter contacts and use the answers in automations. Choose where they show on the contact: **A group named after this form** or **Qualifying details**. Fields are created for you the first time you save. Signatures, consent and headings aren't saved this way. Rename a question and save the form, and its contact field takes the new label too (unless another form also saves into that field, or another contact field already has that name).
+Every form saves each question's answer in its own contact custom field, so the answers show on the contact's page (left column, or the **Details** tab on a phone), you can filter contacts by them and use them in automations. Under **Contact fields**, choose where they show on the contact: **A group named after this form** or **Qualifying details**. Fields are created for you the first time you save. Signatures, consent and headings aren't saved this way. Rename a question and save the form, and its contact field takes the new label too (unless another form also saves into that field, or another contact field already has that name).
 
 ### Lead quality
 

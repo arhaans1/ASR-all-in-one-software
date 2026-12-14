@@ -292,14 +292,14 @@ describe("forms: save answers on the contact", () => {
       [keyOf("age")!]: 34,
     });
 
-    // Switched off: answers aren't saved on the contact (the mapping is kept for later).
+    // An old "off" setting is ignored: every form saves its answers on the contact.
     await as(builder, (tx) => saveForm(tx, subAccountId, formId, { name: "Free consultation", fields: again, settings: { ...settings, saveAnswers: false } }));
     await visitor((tx) => submitForm(tx, formId, { name: "Ravi", email: "ravi@example.com", goal: "Braces" }, {}));
     const ravi = await as(owner, async (tx) => {
       const [row] = await tx.execute<{ id: string }>(sql`select id from public.contacts where email = 'ravi@example.com'`);
       return getContact(tx, subAccountId, row!.id);
     });
-    expect(ravi!.customFields).toEqual({});
+    expect(ravi!.customFields).toEqual({ [keyOf("goal")!]: "Braces" });
   });
 
   it("can save into Qualifying details; two forms asking the same question share the field", async () => {

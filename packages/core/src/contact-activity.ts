@@ -19,6 +19,8 @@ import {
 import { and, count, desc, eq, inArray, isNotNull, lt, ne, sql, type SQL } from "drizzle-orm";
 import { CALL_OUTCOMES, callDuration, type CallOutcome } from "./contact-calls";
 import { dealHistory } from "./deal-history";
+import { formAnswerFiles } from "./form-file";
+import { isSignatureValue } from "./form-signature";
 
 /**
  * The contact's Activity timeline (docs/CONTACTS.md "Activity"; GoHighLevel's contact Activity tab): messages, calls,
@@ -61,7 +63,14 @@ export type ActivityItem = {
   pinned?: boolean;
   /** Calls: who logged it (they, or an admin, can delete it). */
   loggedBy?: string | null;
+  /** Form submissions: every question and answer as submitted, in order (files by name), and whether it was disqualified. */
+  formId?: string;
+  answers?: ActivityAnswer[];
+  disqualified?: boolean;
 };
+
+/** One answer of a form submission, as the visitor sent it. A drawn signature keeps its encoded value (`signature`). */
+export type ActivityAnswer = { label: string; value: string; files?: { name: string; path: string; size: number }[]; signature?: boolean };
 
 const CHANNEL: Record<string, string> = { email: "Email", whatsapp: "WhatsApp", whatsapp_qr: "WhatsApp", chat: "Website chat", facebook: "Messenger", instagram: "Instagram" };
 const person = sql<string | null>`coalesce(nullif(btrim(${profiles.fullName}), ''), ${profiles.email})`;
@@ -190,13 +199,33 @@ export async function contactActivity(
   }
   if (want("form")) {
     const rows = await tx
-      .select({ id: formSubmissions.id, at: formSubmissions.createdAt, form: forms.name, formId: forms.id })
+      .select({ id: formSubmissions.id, at: formSubmissions.createdAt, form: forms.name, formId: forms.id, answers: formSubmissions.answers, disqualified: formSubmissions.disqualified })
       .from(formSubmissions)
       .innerJoin(forms, eq(forms.id, formSubmissions.formId))
       .where(and(mine(formSubmissions), eq(formSubmissions.contactId, contactId), older(formSubmissions.createdAt)))
       .orderBy(desc(formSubmissions.createdAt))
       .limit(limit);
-    for (const f of rows) items.push({ id: f.id, kind: "form", at: f.at, title: `Filled in ${f.form}`, detail: null, by: null, href: `/forms/${f.formId}` });
+    for (const f of rows)
+      items.push({
+        id: f.id,
+        kind: "form",
+        at: f.at,
+        title: `Filled in ${f.form}`,
+        detail: null,
+        by: null,
+        href: `/forms/${f.formId}/submissions/${f.id}`,
+        formId: f.formId,
+        answers: f.answers.map((a) => {
+          const files = formAnswerFiles(a);
+          return {
+            label: a.label,
+            value: a.value,
+            ...(files.length ? { files: files.map((x) => ({ name: x.name, path: x.path, size: x.size })) } : {}),
+            ...(isSignatureValue(a.value) ? { signature: true } : {}),
+          };
+        }),
+        disqualified: f.disqualified,
+      });
   }
   if (want("automation")) {
     const rows = await tx

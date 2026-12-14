@@ -42,7 +42,6 @@ import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ActivityFeed } from "@/components/activity-feed";
-import { ContactFieldSections } from "@/components/contact-field-sections";
 import { IntentLink as Link } from "@/components/intent-link";
 import { OwnerPicker } from "@/components/permissions/owner-picker";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
@@ -54,7 +53,7 @@ import { zoneTime } from "@/lib/zone-time";
 import { openConversationAction, turnOffWhatsAppGroupAction } from "../../conversations/actions";
 import { createOpportunityAction } from "../../opportunities/actions";
 import { deleteContactAction, updateContactCustomFieldsAction } from "../actions";
-import { AboutColumn, AboutRow, AboutSection, DndSwitches, InlineField, LeadScoreField } from "./about-column";
+import { AboutColumn, AboutFieldSections, AboutRow, AboutSection, DndSwitches, InlineField, LeadScoreField } from "./about-column";
 import { AccessCard, PaymentsCard } from "./access-cards";
 import { AiSummaryCard } from "./ai-summary-card";
 import { BillingCard } from "./billing-card";
@@ -236,76 +235,70 @@ export default async function ContactPage({
 
   const about = (
     <AboutColumn userId={ctx.userId}>
-      {({ search, hideEmpty }) => (
-        <>
-          <AboutSection id="info" userId={ctx.userId} title="Contact info">
-            <InlineField subAccountId={subAccountId} contactId={contactId} field="firstName" label="First name" value={c.firstName ?? ""} disabled={!canEdit} />
-            <InlineField subAccountId={subAccountId} contactId={contactId} field="lastName" label="Last name" value={c.lastName ?? ""} disabled={!canEdit} />
-            <InlineField
-              subAccountId={subAccountId}
-              contactId={contactId}
-              field="email"
-              label="Email"
-              type="email"
-              value={c.email ?? ""}
-              disabled={!canEdit}
-              after={c.email ? <CopyButton text={c.email} label="Copy email" /> : null}
-            />
-            <InlineField
-              subAccountId={subAccountId}
-              contactId={contactId}
-              field="phone"
-              label="Phone"
-              type="tel"
-              value={c.phone ?? ""}
-              disabled={!canEdit}
-              after={c.phone ? <CopyButton text={c.phone} label="Copy phone" /> : null}
-            />
-            <InlineField subAccountId={subAccountId} contactId={contactId} field="companyName" label="Company" value={c.companyName ?? ""} disabled={!canEdit} />
-          </AboutSection>
-          <AboutSection id="lead" userId={ctx.userId} title="Lead & source">
-            <LeadScoreField subAccountId={subAccountId} contactId={contactId} score={c.leadScore} disabled={!canEdit} />
-            <InlineField subAccountId={subAccountId} contactId={contactId} field="source" label="Source" value={c.source ?? ""} disabled={!canEdit} />
-            <AboutRow label="Added" value={formatDate(c.createdAt)} text={formatDate(c.createdAt)} />
-            <AboutRow label="Last contacted" value={lastContacted ?? "Never"} text={lastContacted} />
-          </AboutSection>
-          <AboutSection id="messaging" userId={ctx.userId} title="Messaging preferences">
-            <DndSwitches subAccountId={subAccountId} contactId={contactId} channels={c.dndChannels} disabled={!canEdit} />
-            {c.messagesBlockedAt ? (
-              <AboutRow label="Messages" text="Blocked">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-danger">Blocked</span>
-                  {has.conversations && canSend && !isTeamMember ? <UnblockButton subAccountId={subAccountId} contactId={contactId} name={name} /> : null}
-                </span>
-              </AboutRow>
-            ) : null}
-            {c.waGroupJid ? (
-              <AboutRow
-                label="WhatsApp group"
-                text="WhatsApp group"
-                value={c.waGroupChannelId ? "On" : "Off · turn it on again under Conversations → Channels → Groups."}
-              />
-            ) : null}
-            <p className="pt-1 pb-2 text-xs leading-relaxed text-muted">Nothing is sent on a Do not disturb channel. A STOP reply turns it on by itself; START turns it off.</p>
-          </AboutSection>
-          <ContactFieldSections
-            sections={fieldSections(fields, groups)}
-            values={values}
-            display={display}
-            userId={ctx.userId}
-            subAccountId={subAccountId}
-            action={updateContactCustomFieldsAction.bind(null, subAccountId, contactId)}
-            search={search}
-            hideEmpty={hideEmpty}
-            firstFilledOpen
+      <AboutSection id="info" userId={ctx.userId} title="Contact info">
+        <InlineField subAccountId={subAccountId} contactId={contactId} field="firstName" label="First name" value={c.firstName ?? ""} disabled={!canEdit} />
+        <InlineField subAccountId={subAccountId} contactId={contactId} field="lastName" label="Last name" value={c.lastName ?? ""} disabled={!canEdit} />
+        <InlineField
+          subAccountId={subAccountId}
+          contactId={contactId}
+          field="email"
+          label="Email"
+          type="email"
+          value={c.email ?? ""}
+          disabled={!canEdit}
+          after={c.email ? <CopyButton text={c.email} label="Copy email" /> : null}
+        />
+        <InlineField
+          subAccountId={subAccountId}
+          contactId={contactId}
+          field="phone"
+          label="Phone"
+          type="tel"
+          value={c.phone ?? ""}
+          disabled={!canEdit}
+          after={c.phone ? <CopyButton text={c.phone} label="Copy phone" /> : null}
+        />
+        <InlineField subAccountId={subAccountId} contactId={contactId} field="companyName" label="Company" value={c.companyName ?? ""} disabled={!canEdit} />
+      </AboutSection>
+      <AboutSection id="lead" userId={ctx.userId} title="Lead & source">
+        <LeadScoreField subAccountId={subAccountId} contactId={contactId} score={c.leadScore} disabled={!canEdit} />
+        <InlineField subAccountId={subAccountId} contactId={contactId} field="source" label="Source" value={c.source ?? ""} disabled={!canEdit} />
+        <AboutRow label="Added" value={formatDate(c.createdAt)} text={formatDate(c.createdAt)} />
+        <AboutRow label="Last contacted" value={lastContacted ?? "Never"} text={lastContacted} />
+      </AboutSection>
+      <AboutSection id="messaging" userId={ctx.userId} title="Messaging preferences">
+        <DndSwitches subAccountId={subAccountId} contactId={contactId} channels={c.dndChannels} disabled={!canEdit} />
+        {c.messagesBlockedAt ? (
+          <AboutRow label="Messages" text="Blocked">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-danger">Blocked</span>
+              {has.conversations && canSend && !isTeamMember ? <UnblockButton subAccountId={subAccountId} contactId={contactId} name={name} /> : null}
+            </span>
+          </AboutRow>
+        ) : null}
+        {c.waGroupJid ? (
+          <AboutRow
+            label="WhatsApp group"
+            text="WhatsApp group"
+            value={c.waGroupChannelId ? "On" : "Off · turn it on again under Conversations → Channels → Groups."}
           />
-          {billing ? (
-            <AboutSection id="billing" userId={ctx.userId} title="Billing details" defaultOpen={false}>
-              <BillingCard subAccountId={subAccountId} billing={billing} link={billingLink} canSend={canEdit} bare />
-            </AboutSection>
-          ) : null}
-        </>
-      )}
+        ) : null}
+        <p className="pt-1 pb-2 text-xs leading-relaxed text-muted">Nothing is sent on a Do not disturb channel. A STOP reply turns it on by itself; START turns it off.</p>
+      </AboutSection>
+      <AboutFieldSections
+        sections={fieldSections(fields, groups)}
+        values={values}
+        display={display}
+        userId={ctx.userId}
+        subAccountId={subAccountId}
+        action={updateContactCustomFieldsAction.bind(null, subAccountId, contactId)}
+        firstFilledOpen
+      />
+      {billing ? (
+        <AboutSection id="billing" userId={ctx.userId} title="Billing details" defaultOpen={false}>
+          <BillingCard subAccountId={subAccountId} billing={billing} link={billingLink} canSend={canEdit} bare />
+        </AboutSection>
+      ) : null}
     </AboutColumn>
   );
 

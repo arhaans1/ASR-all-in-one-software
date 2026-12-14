@@ -2,11 +2,11 @@
 
 import { Check, ChevronDown, Loader2, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { ContactEditField } from "@asr/core";
 import { cn } from "@/components/ui/cn";
-import { hideEmptyKey } from "@/components/contact-field-sections";
+import { ContactFieldSections, hideEmptyKey } from "@/components/contact-field-sections";
 import { setContactDndAction, setLeadScoreAction } from "../actions";
 import { readStore, writeStore } from "./record-events";
 import { saveContactFieldAction } from "./record-actions";
@@ -20,9 +20,9 @@ const sectionsKey = (userId: string) => `asr:contact-about:${userId}`;
 
 /**
  * The About column (docs/CONTACTS.md "Contact page"): one search box and "Hide empty" for every section, and the
- * "Auto-saved" mark that follows each change. The custom-field groups below read the same search (`children` gets it).
+ * "Auto-saved" mark that follows each change. The custom-field groups below read the same search (AboutFieldSections).
  */
-export function AboutColumn({ userId, children }: { userId: string; children: (state: { search: string; hideEmpty: boolean }) => ReactNode }) {
+export function AboutColumn({ userId, children }: { userId: string; children: ReactNode }) {
   const [search, setSearch] = useState("");
   const [hideEmpty, setHideEmpty] = useState(false);
   const [saving, setSaving] = useState<Saving>("idle");
@@ -77,9 +77,15 @@ export function AboutColumn({ userId, children }: { userId: string; children: (s
           </span>
         </div>
       </div>
-      {children({ search, hideEmpty })}
+      {children}
     </AboutContext.Provider>
   );
+}
+
+/** The custom-field groups, filtered by the About column's search box and "Hide empty". */
+export function AboutFieldSections(props: Omit<ComponentProps<typeof ContactFieldSections>, "search" | "hideEmpty">) {
+  const { search, hideEmpty } = useAbout();
+  return <ContactFieldSections {...props} search={search} hideEmpty={hideEmpty} />;
 }
 
 /** A small on/off switch (a checkbox underneath, so labels and keyboards work). */
@@ -191,7 +197,13 @@ export function InlineField({
   const router = useRouter();
   const { search, hideEmpty, track } = useAbout();
   const [draft, setDraft] = useState(value);
-  const [saved, setSaved] = useState(value);
+  const [saved, setSavedState] = useState(value);
+  // The toast's Undo runs later, so it reads what's saved now from here (not the value when the toast was made).
+  const savedRef = useRef(value);
+  const setSaved = (v: string) => {
+    savedRef.current = v;
+    setSavedState(v);
+  };
   const [error, setError] = useState<string | null>(null);
   const id = useId();
   useEffect(() => {
@@ -199,7 +211,7 @@ export function InlineField({
     setSaved(value);
   }, [value]);
   const save = async (next: string, undo = false) => {
-    if (next.trim() === saved.trim()) return setDraft(saved);
+    if (next.trim() === savedRef.current.trim()) return setDraft(savedRef.current);
     const res = await track(saveContactFieldAction(subAccountId, contactId, field, next));
     if (!res.ok) {
       setError(res.error);
