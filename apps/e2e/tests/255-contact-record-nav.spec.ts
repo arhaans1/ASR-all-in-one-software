@@ -7,7 +7,7 @@ import { db, newWorkspace } from "./helpers";
 // shortcuts open the composer's tabs, "/" searches fields, "?" lists them. Custom-field groups save themselves, with
 // Undo, and have no Save button.
 test("contact record: list position, previous / next, shortcuts and custom fields that save themselves", async ({ page }) => {
-  const { agencyId, subAccountId } = await newWorkspace(page, "Record nav");
+  const { agencyId, subAccountId } = await newWorkspace(page, "RecordNav");
   const ids = { agency_id: agencyId, sub_account_id: subAccountId };
   const add = async (first: string, minutesAgo: number, tags: string[]) => {
     const [row] = await db<{ id: string }[]>`insert into contacts ${db({ ...ids, first_name: first, last_name: "Nav", email: `${first.toLowerCase()}.nav@e2e.test`, tags })}
