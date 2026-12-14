@@ -5,7 +5,7 @@ import { POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent } from "@asr/core/
 import { cleanRichText } from "@asr/core/page-tree/rich-text";
 import { MAX_TABS, type PageNode } from "@asr/core/page-tree/types";
 import { ANIMATED_CLASS, nodeAnimation } from "@asr/core/page-tree/animation";
-import { isBlockType, nodeClass } from "@asr/core/page-tree/walk";
+import { bgVideo, isBlockType, nodeClass } from "@asr/core/page-tree/walk";
 import { ArrowRight, Award, Calendar, Check, Clock, Heart, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap, type LucideIcon } from "lucide-react";
 import { useContext, type CSSProperties, type ReactNode } from "react";
 import { FileVideo } from "@/components/video/file-video";
@@ -41,7 +41,7 @@ function useNodeAttrs(node: PageNode, base: string): Record<string, unknown> {
   const anchor = str(p.anchor);
   return {
     ...attrs,
-    className: cn(base, nodeClass(node.id), nodeAnimation(node) && ANIMATED_CLASS, typeof p.className === "string" && /^[A-Za-z0-9_\- ]*$/.test(p.className) ? p.className : null),
+    className: cn(base, nodeClass(node.id), nodeAnimation(node) && ANIMATED_CLASS, bgVideo(p.backgroundVideo) && "asr-has-bgv", typeof p.className === "string" && /^[A-Za-z0-9_\- ]*$/.test(p.className) ? p.className : null),
     ...(anchor && /^[A-Za-z][A-Za-z0-9_-]*$/.test(anchor) ? { id: anchor } : {}),
     ...(ctx?.editor ? { "data-node-id": node.id, "data-node-type": node.type } : {}),
   };
@@ -71,12 +71,25 @@ function linkProps(href: string, newTab?: boolean) {
   return { href: safe, ...((newTab ?? safe.startsWith("http")) ? { target: "_blank", rel: "noopener noreferrer" } : {}) };
 }
 
+const attr = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+/**
+ * A section's, row's or column's background video (docs/FUNNELS.md "Background video"): muted, looped and inline, so
+ * browsers play it on their own. Written as HTML so `muted` is in the markup (autoplay needs it there).
+ */
+function BgVideo({ node }: { node: PageNode }) {
+  const src = bgVideo(node.props.backgroundVideo);
+  if (!src) return null;
+  return <div className="asr-bgv" aria-hidden="true" dangerouslySetInnerHTML={{ __html: `<video src="${attr(src)}" autoplay muted loop playsinline preload="metadata"></video>` }} />;
+}
+
 function SectionNode({ node }: { node: PageNode }) {
   const ctx = useContext(TreeRenderContext)!;
   const attrs = useNodeAttrs(node, "asr-sec");
   const sticky = node.props.sticky === true && !ctx.editor;
   const body = (
     <section {...attrs}>
+      <BgVideo node={node} />
       <div className="asr-sec-in">
         <Children nodes={node.children} empty="Empty section: add a row or an element" />
       </div>
@@ -371,12 +384,14 @@ export function TreeNode({ node }: { node: PageNode }) {
     case "row":
       return (
         <div {...useNodeAttrs(node, "asr-row")}>
+          <BgVideo node={node} />
           <Children nodes={node.children} empty="Empty row: add a column" />
         </div>
       );
     case "column":
       return (
         <div {...useNodeAttrs(node, "asr-col")}>
+          <BgVideo node={node} />
           <Children nodes={node.children} empty="Drop elements here" />
         </div>
       );

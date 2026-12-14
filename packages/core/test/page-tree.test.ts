@@ -341,6 +341,21 @@ describe("Button hover effects", () => {
   });
 });
 
+describe("Background video", () => {
+  const base = { ...emptyPage(), sections: undefined };
+  it("takes an https .mp4 or .webm link on sections, rows and columns, and puts the overlay over it", () => {
+    const root = updateNodeProps(layout(), "sec", { backgroundVideo: "https://cdn.example.com/loop.mp4?v=2", style: { overlay: "#00000080", backgroundImage: "https://cdn.example.com/poster.jpg" } });
+    expect(findNode(parsePageContent({ ...base, version: 2, root }).root!, "sec")!.props.backgroundVideo).toBe("https://cdn.example.com/loop.mp4?v=2");
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "row", { backgroundVideo: "http://example.com/a.mp4" }) })).toThrow();
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "c1", { backgroundVideo: "https://example.com/a.mov" }) })).toThrow();
+    expect(() => parsePageContent({ ...base, version: 2, root: updateNodeProps(layout(), "c1", { backgroundVideo: "https://example.com/a.webm" }) })).not.toThrow();
+    const css = treeCss(root);
+    expect(css).toContain(".n-sec>.asr-bgv::after{background-color:#00000080}");
+    expect(css).toContain(".asr-has-bgv{position:relative;isolation:isolate}");
+    expect(treeCss(updateNodeProps(layout(), "sec", { style: { overlay: "#00000080" } }))).not.toContain(".asr-bgv::after{background-color");
+  });
+});
+
 describe("treeCss", () => {
   it("writes desktop rules, then tablet and phone changes, and hiding per device", () => {
     let root = updateNodeProps(layout(), "h", { style: { fontSize: 48, color: "brand" } });
