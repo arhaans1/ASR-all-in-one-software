@@ -29,6 +29,28 @@ member. Admin lists count members without the team and show the team apart (`lis
 `communityTeamCount`). The portal's count (`app.community_member_count`) is everyone who can open the space, team
 included. A course's students are synced into its group's members (source `course`), so both sides count them.
 
+## Members tab
+
+The portal's Members tab lists the team too, like Skool (1157): everyone who can open the main community, students and
+the team's own portal access (`community_members` / `course_enrollments` source `team`, or a contact linked to someone
+on the team, `contacts.team_user_id`), the team with the **Team** badge (`RoleBadge`, in the portal's own word for the
+team: Branding → "What you call your team", `portalWords().TeamBadge`). Sorted as before: most all-time points first,
+then by name. `app.portal_people(sub)` is that one list, with a `team` flag; the tab (`app.student_members`: `total` and
+`members[].team`), its search, the header search's people (`app.student_search`, `members[].team`) and the main
+community's count (`app.community_member_count`: the About card's members and `student_space`) all read it, so the Members
+tab's total and the About card always agree. The team's Community tab shows the same people split ("3 members · 2 team").
+
+Students only, on purpose (`app.portal_members`, which leaves out source `team`, unchanged):
+
+- the leaderboard and its "how many at each level" (`app.student_leaderboard`), so the team never ranks;
+- announcement emails (`app.community_audience`);
+- "Reached a community level" automations (`app.run_level_reached_triggers`);
+- the public About page's member count (`app.portal_about`, which also leaves out contacts linked to the team): what a
+  signed-out visitor sees is customers, not staff;
+- analytics, the Members table and Progress (docs/COURSES.md "Team in the portal").
+
+Tests: `packages/db/test/team-portal.test.ts`, e2e `apps/e2e/tests/248-portal-members-team.spec.ts`.
+
 ## Banner
 
 Every space can have a cover image (`communities.cover_image_url`, an https link; a course's group starts with the course's
@@ -99,10 +121,10 @@ Signing in lands on the **Community** tab. The tabs are (`apps/web/src/app/learn
 | Groups | `/learn/<sub>/groups[/<id>]` | Every group down the side (chips on phones); open groups show their feed, locked ones the lock message and Pay buttons. |
 | Learning | `/learn/<sub>/learning` | Every course as a thumbnail: open ones with progress, locked ones with a lock and the lowest price. A locked course (`/c/<id>`) shows its card, the lock message and Pay buttons. |
 | Calendar | `/learn/<sub>/calendar` | Upcoming live events from the community and every group the member can open, by day on the account's clock: Join (highlighted 15 minutes before and while live) and **Add to calendar** ("Add to calendar" below). |
-| Members | `/learn/<sub>/members` | Everyone in the main community, most active first: name, level, points, bio and link; search by name. With member chat on, a **Message** button by each name. |
+| Members | `/learn/<sub>/members` | Everyone in the main community, the team too with its **Team** badge ("Members tab" above), most active first: name, level, points, bio and link; search by name. With member chat on, a **Message** button by each name. |
 | Chats | `/learn/<sub>/chats[/<contact>]` | Only with member chat on (below): your conversations with other members, newest first, with a count of unread ones on the tab. |
 | Leaderboard | `/learn/<sub>/leaderboard?p=7d\|30d\|all` | Your level and progress, the top 20 for the period, and how many members are at each level. |
-| Profile | `/learn/<sub>/account` | Your level, bio, link and email settings; subscriptions and payment plans (cancel, change plan). |
+| My profile | `/learn/<sub>/account` (the account menu, not a tab) | Your level, bio, link and email settings; subscriptions and payment plans (cancel, change plan). |
 
 Posts open at `/learn/<sub>/community/<communityId>/p/<postId>`; the older `/community/<id>` links
 redirect to the Community tab or the group. The shared pieces are in `_ui/` (`PortalShell`, `Feed`,
@@ -374,9 +396,9 @@ lesson takes its points away (`app.community_points(sub, since)`):
 | A finished lesson | 1 |
 
 The team's own posts and comments don't score. Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015,
-8015 and 33015 all-time points (`app.community_level`, `LEVEL_POINTS` in core). The leaderboard and
-Members only list current members (`app.portal_members`: anyone with access to a published course or
-group).
+8015 and 33015 all-time points (`app.community_level`, `LEVEL_POINTS` in core). The leaderboard only lists
+current members (`app.portal_members`: anyone with access to a published course or group, never the team's own access);
+the Members tab lists the team too ("Members tab").
 
 ## Profiles and emails
 

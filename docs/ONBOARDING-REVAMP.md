@@ -117,8 +117,9 @@ A managed client account can be **locked until onboarding is complete** (`sub_ac
   Each redirect also shows the note as a toast. The sidebar shows Onboarding first and every other item with a lock
   (the Dashboard not at all, no upgrade prompts); the Dashboard's tab bar shows Onboarding only. The Onboarding tab's
   banner always says the app is locked, counts the checklist as "N of M onboarding tasks done" (not the form's
-  sections) and lists the agency's link and custom steps to tick, above the form. In the account switcher the client's
-  own people show their role in their own account (Admin or Team member, as on the Team page).
+  sections) and lists the agency's link and custom steps to tick, above the form. In the account switcher (top left) the
+  client's own people in an account the agency manages show "Client" under its name, locked or not (not Admin or Team
+  member, which read as the agency's roles); in a self-managed account they keep Admin or Team member.
 - **My profile and connections.** Someone whose every account is locked (no agency-wide membership, not platform
   staff, no open account: `onboardingHoldFor`) is sent to Onboarding with the note from My profile (`/account` and all
   its sections) and from the connect addresses of their own calendar, Zoom and Google (`requireNotOnboardingHeld`), so

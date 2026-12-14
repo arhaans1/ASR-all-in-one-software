@@ -4523,6 +4523,13 @@
       "when": 1797247205595,
       "tag": "1217_onboarding_video_poster_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 648,
+      "version": "7",
+      "when": 1797252628536,
+      "tag": "1157_portal_people",
+      "breakpoints": true
     }
   ]
 }

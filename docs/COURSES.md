@@ -201,8 +201,9 @@ complete is saved, as them.
 - Not members: team access never starts automations (`contact_created` for a new team contact, the **Team** tag, course
   and community access, course opened, lessons and modules completed, quizzes, portal sign-in), isn't counted on the
   Students and Members tabs, course and community counts or Progress, and stays off the leaderboard and announcement
-  emails and out of the portal's member directory unless they also have access of their own (`app.portal_members`,
-  `app.has_member_access`).
+  emails unless they also have access of their own (`app.portal_members`, `app.has_member_access`). The portal's
+  Members tab does list them, with the **Team** badge, and its total matches the About card (docs/COMMUNITY.md
+  "Members tab").
 - A contact made only for the team (source `team`, still linked) doesn't count against the plan's contact limit
   (`app.agency_usage`) and isn't sent broadcasts (`app.start_broadcast`). It shows in Contacts with the **Team** tag. A
   contact that was already there and was linked by email keeps counting and receiving as before.
@@ -862,7 +863,8 @@ members, courses and lessons, 2–100 characters, case ignored, up to 10 of each
 
 - Only what the member could open anyway (`app.student_search(sub, contact, q)`, `app_service` after the signed
   student session): posts and comments in communities they're in (`app.community_is_member`), members of the portal
-  (`app.portal_members`, matched on the name the portal shows: first name and last initial, never the rest), published
+  (`app.portal_people`, the Members tab's list, team included and marked "Team"; matched on the name the portal shows:
+  first name and last initial, never the rest), published
   courses (marked "Not in your courses yet" without access; drafts never), and lessons of the courses they have
   (`app.course_visible`, so the team's drafts only for the team's own identity).
 - `%` and `_` are searched as plain text. Results link to the post (comments too), the Members tab filtered by the
