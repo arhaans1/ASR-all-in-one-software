@@ -66,9 +66,11 @@ export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
     if (!isSafeKey(key)) throw new Error("Unsafe storage key");
     return `${cfg.endpoint}/${bucketOf(kind)}/${encodeKey(key)}`;
   };
-  const send = async (url: string, init: RequestInit & { timeout?: number }) => {
+  // Sent as a URL with the bytes, not as the signed Request: Next.js's fetch rebuilds a Request from its body stream,
+  // which goes out chunked with no Content-Length, and R2 refuses a PUT without one (411 Length Required).
+  const send = async (url: string, init: Omit<RequestInit, "body"> & { body?: Uint8Array<ArrayBuffer>; timeout?: number }) => {
     const signed = await aws.sign(url, { method: init.method, headers: init.headers, body: init.body });
-    return f(signed, { signal: AbortSignal.timeout(init.timeout ?? 30_000) });
+    return f(signed.url, { method: signed.method, headers: signed.headers, body: init.body, signal: AbortSignal.timeout(init.timeout ?? 30_000) });
   };
   const presign = async (url: string, method: "GET" | "PUT", seconds: number, headers?: Record<string, string>) => {
     const u = new URL(url);
