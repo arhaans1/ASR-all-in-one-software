@@ -22,13 +22,17 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   await expect(chat.getByText("Done. Have a look at the preview.")).toBeVisible({ timeout: 60_000 });
 
   // The page, its form (made from the HTML's inputs) and the build's first version.
-  const [built] = await db<{ id: string; content: { html: string }; published_at: Date | null }[]>`select id, content, published_at from pages where sub_account_id = ${subAccountId} and slug = 'sunrise-yoga'`;
+  const [built] = await db<
+    { id: string; content: { html: string }; published_at: Date | null }[]
+  >`select id, content, published_at from pages where sub_account_id = ${subAccountId} and slug = 'sunrise-yoga'`;
   expect(built, "the build made the page").toBeTruthy();
   expect(built!.published_at).toBeNull();
   const forms = await db<{ id: string; name: string; fields: { key?: string; kind: string }[] }[]>`select id, name, fields from forms where sub_account_id = ${subAccountId}`;
   expect(forms.map((f) => f.name)).toEqual(["Yoga trial"]);
   expect(built!.content.html).toContain(`data-asr-form="${forms[0]!.id}"`);
-  const [session] = await db<{ target_kind: string; target_id: string; version: number; status: string }[]>`select target_kind, target_id, version, status from ai_build_sessions where id = ${sessionId}`;
+  const [session] = await db<
+    { target_kind: string; target_id: string; version: number; status: string }[]
+  >`select target_kind, target_id, version, status from ai_build_sessions where id = ${sessionId}`;
   expect(session).toMatchObject({ target_kind: "page", target_id: built!.id, version: 1, status: "idle" });
 
   // The preview shows the draft.
@@ -66,7 +70,10 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   await expect.poll(async () => (await db<{ version: number }[]>`select version from ai_build_sessions where id = ${sessionId}`)[0]!.version).toBe(2);
   // The AI got the selected element with the message.
   const asked = (await ours()).map((r) => r.body.messages as { role: string; content: unknown }[]);
-  const lastAsk = asked.at(-1)!.filter((m) => m.role === "user").at(-1)!;
+  const lastAsk = asked
+    .at(-1)!
+    .filter((m) => m.role === "user")
+    .at(-1)!;
   expect(String(lastAsk.content)).toContain("[The person selected one element in the preview");
   expect(String(lastAsk.content)).toContain("<h1>Morning yoga in Bandra</h1>");
   await expect(chat.getByText('h1 "Morning yoga in Bandra"')).toHaveCount(1);
@@ -90,4 +97,21 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   await expect(page.getByText(/^Restored /)).toBeVisible();
   await expect.poll(html).toContain("Morning yoga in Bandra");
   await expect(preview.getByRole("heading", { name: "Morning yoga in Bandra" })).toBeVisible({ timeout: 30_000 });
+
+  // Undo the first message (before the build): what the build made is listed to keep or delete. The form someone
+  // already filled in starts unticked with its submissions; deleting the rest removes only the page.
+  const [ws] = await db<{ agency_id: string }[]>`select agency_id from sub_accounts where id = ${subAccountId}`;
+  await db`insert into form_submissions (agency_id, sub_account_id, form_id, answers) values (${ws!.agency_id}, ${subAccountId}, ${forms[0]!.id}, '[]')`;
+  page.once("dialog", (d) => d.accept());
+  await chat.getByRole("button", { name: "Undo this change" }).first().click();
+  const made = page.getByRole("dialog", { name: "Made by this build" });
+  await expect(made.getByRole("checkbox", { name: 'Page "Sunrise Yoga"' })).toBeChecked();
+  await expect(made.getByRole("checkbox", { name: /Form "Yoga trial"/ })).not.toBeChecked();
+  await expect(made.getByText("1 submission")).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await made.getByRole("button", { name: "Delete selected (1)" }).click();
+  await expect(page.getByText('Deleted Page "Sunrise Yoga".')).toBeVisible();
+  await expect(made).toBeHidden();
+  expect(await db`select id from pages where id = ${built!.id}`).toHaveLength(0);
+  expect(await db`select id from forms where id = ${forms[0]!.id}`).toHaveLength(1);
 });
