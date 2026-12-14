@@ -131,11 +131,13 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "delete_funnel",
-    "Delete a funnel (admins). Its pages, forms, automations, pipeline and webinar stay, so delete or reuse those separately (get_funnel lists them first). " +
-      "With delete_parts true (the funnel must be unpublished first: publish_funnel with published false), its automations, forms and pages are deleted too and " +
+    "Delete a funnel (admins) and its step pages, as the app's Delete funnel: live pages too, so their addresses stop working " +
+      "(a page that is also a step of another funnel is kept). keep_pages true deletes only the funnel; its pages stay in All pages. " +
+      "Its forms, automations, pipeline and webinar stay (get_funnel lists them first). " +
+      "With delete_parts true (the funnel must be unpublished first: publish_funnel with published false), its automations and forms are deleted too and " +
       "its own product (Paid VSL) is archived; the pipeline, webinar, orders and contacts stay. Only when the user clearly asks.",
-    { ...subArg, funnel_id: z.uuid(), delete_parts: z.boolean().default(false) },
-    async ({ sub_account_id, funnel_id, delete_parts }) => {
+    { ...subArg, funnel_id: z.uuid(), keep_pages: z.boolean().default(false), delete_parts: z.boolean().default(false) },
+    async ({ sub_account_id, funnel_id, keep_pages, delete_parts }) => {
       const a = await account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can delete funnels.");
       const sub = a.scope.subAccountId;
@@ -146,12 +148,13 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
           const r = await deleteFunnelWithParts(tx, sub, funnel_id, { parts: true });
           return { ok: true, deleted: { id: funnel_id, name: f.name }, removed: r.removed };
         }
-        await deleteFunnel(tx, sub, funnel_id);
+        const r = await deleteFunnel(tx, sub, funnel_id, { keepPages: keep_pages });
         return {
           ok: true,
           deleted: { id: funnel_id, name: f.name },
+          pages_deleted: r.pagesDeleted,
           kept: {
-            pages: f.steps.filter((s) => s.pageId).map((s) => ({ id: s.pageId, name: s.name, slug: s.slug })),
+            pages: keep_pages ? f.steps.filter((s) => s.pageId).map((s) => ({ id: s.pageId, name: s.name, slug: s.slug })) : r.keptPages.map((title) => ({ name: title })),
             forms: f.forms.map((x) => ({ id: x.id, name: x.name })),
             workflows: f.workflows.map((x) => ({ id: x.id, name: x.name })),
           },

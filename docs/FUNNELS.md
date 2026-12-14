@@ -65,7 +65,13 @@ on them (forms, webinar sign-ups and bookings; each visitor once) and sales by t
 refunds), in one query, read as the person (RLS). Search matches the name, a step page's name or address, or the
 domain; filters: status (live / draft) and type; sort: updated, name, visitors, sales. Admins tick funnels in the list or the grid (or every
 funnel shown, with the box in the header or **Select all** above the grid) to move them to a folder or **Delete…** them together (`deleteFunnels`, MCP
-`delete_funnels`): only the funnels go, as the row's Delete; their pages, forms and automations stay.
+`delete_funnels`), as the row's Delete.
+
+Deleting a funnel (the row's Delete, the bulk Delete, or **Delete funnel** under Settings; `deleteFunnel` /
+`deleteFunnels`) deletes its step pages too, as GHL does, live ones included: their addresses stop working. The
+confirmation says how many pages go, and **Keep the pages** (MCP `keep_pages`) deletes only the funnel, leaving its
+pages in All pages. A page that is also a step of another funnel is always kept (named in the toast). Forms,
+automations, the pipeline and the webinar stay.
 
 **Folders** (`asset_folders`, `packages/core/src/folders.ts`, migrations 0950–0951) organise the Funnels list
 (`kind` funnel → `funnels.folder_id`), the Websites list (website → `websites.folder_id`) and the pages inside one
@@ -275,7 +281,8 @@ email broadcast (`startBroadcast`) are refused, an automation can't be turned on
 still has some. What counts: `[EDIT]`, the exact `[bracket]` strings the funnel templates ship with, and a few
 hand-written ones (`[Insert …]`, `[Your name]`, `[TBD]`…). Other brackets (`[FREE]` in a subject, `[1]`, markdown
 links) are left alone. `unpublishFunnel` reverses that; people already
-registered keep their room link. Deleting a funnel deletes only the funnel record.
+registered keep their room link. Deleting a funnel deletes it and its step pages (unless **Keep the pages**); its
+forms, automations, pipeline and webinar stay.
 
 ## Stats
 

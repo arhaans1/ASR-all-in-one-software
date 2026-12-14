@@ -57,6 +57,33 @@ const ago = (iso: string) => {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 };
 
+type PagesResult = { pagesDeleted: number; keptPages: string[] };
+
+/** The delete dialogs' warning: a funnel's step pages go with it (GHL), live ones too. */
+function deleteFunnelsText(pages: number, funnels: number) {
+  const one = funnels === 1;
+  const lead = pages ? `${one ? "Its" : "Their"} ${pages} page${pages === 1 ? " is" : "s are"} deleted too, live ones included: their addresses stop working. ` : "";
+  return `${lead}${one ? "Its forms, automations, pipeline and webinar stay." : "Their forms, automations, pipelines and webinars stay."}`;
+}
+
+function pagesDeletedText(r: PagesResult) {
+  const gone = r.pagesDeleted ? ` ${r.pagesDeleted} page${r.pagesDeleted === 1 ? "" : "s"} deleted.` : "";
+  const kept = r.keptPages.length ? ` Kept ${r.keptPages.length === 1 ? "a page" : `${r.keptPages.length} pages`} another funnel uses: ${r.keptPages.join(", ")}.` : "";
+  return gone + kept;
+}
+
+function KeepPagesBox({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="flex items-start gap-2 text-sm">
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-4 accent-brand" />
+      <span>
+        Keep the pages
+        <span className="block text-xs text-muted">Only the funnel goes; its pages stay in All pages with their addresses.</span>
+      </span>
+    </label>
+  );
+}
+
 function useRun() {
   const [busy, start] = useTransition();
   const router = useRouter();
@@ -104,6 +131,7 @@ export function FunnelsBrowser({
   const [copyFor, setCopyFor] = useState<BrowserFunnel | null>(null);
   const [deleteFor, setDeleteFor] = useState<BrowserFunnel | null>(null);
   const [bulkDelete, setBulkDelete] = useState(false);
+  const [keepPages, setKeepPages] = useState(false);
   const { busy, run } = useRun();
 
   // The view, search and layout survive a reload (in the address) without a server round trip.
@@ -543,25 +571,15 @@ export function FunnelsBrowser({
         </form>
       </Dialog>
 
-      <Dialog open={!!deleteFor} onOpenChange={(o) => !o && setDeleteFor(null)} title={`Delete "${deleteFor?.name ?? ""}"?`} description="Only the funnel itself is deleted. Its pages, forms, automations, pipeline and webinar stay, so nothing a contact relies on breaks.">
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setDeleteFor(null)}>
-            Cancel
-          </Button>
-          <Button variant="danger" disabled={busy} onClick={() => run(() => deleteFunnelRowAction(subAccountId, deleteFor!.id), "Funnel deleted.", () => setDeleteFor(null))}>
-            Delete funnel
-          </Button>
-        </div>
-      </Dialog>
-
       <Dialog
-        open={bulkDelete}
-        onOpenChange={setBulkDelete}
-        title={`Delete ${selected.size} funnel${selected.size === 1 ? "" : "s"}?`}
-        description="Only the funnels themselves are deleted. Their pages, forms, automations, pipelines and webinars stay, so nothing a contact relies on breaks."
+        open={!!deleteFor}
+        onOpenChange={(o) => !o && (setDeleteFor(null), setKeepPages(false))}
+        title={`Delete "${deleteFor?.name ?? ""}"?`}
+        description={deleteFunnelsText(deleteFor ? deleteFor.pages.length : 0, 1)}
       >
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setBulkDelete(false)}>
+        <KeepPagesBox on={keepPages} onChange={setKeepPages} />
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => (setDeleteFor(null), setKeepPages(false))}>
             Cancel
           </Button>
           <Button
@@ -569,13 +587,40 @@ export function FunnelsBrowser({
             disabled={busy}
             onClick={() =>
               run(
-                () => deleteFunnelsAction(subAccountId, [...selected]),
-                (n: number) => `${n} funnel${n === 1 ? "" : "s"} deleted. Their pages are kept.`,
-                () => (setBulkDelete(false), setSelected(new Set())),
+                () => deleteFunnelRowAction(subAccountId, deleteFor!.id, keepPages),
+                (r: PagesResult) => `Funnel deleted.${pagesDeletedText(r)}`,
+                () => (setDeleteFor(null), setKeepPages(false)),
               )
             }
           >
-            Delete funnels
+            {keepPages || !deleteFor?.pages.length ? "Delete funnel" : "Delete funnel and pages"}
+          </Button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={bulkDelete}
+        onOpenChange={(o) => (setBulkDelete(o), setKeepPages(false))}
+        title={`Delete ${selected.size} funnel${selected.size === 1 ? "" : "s"}?`}
+        description={deleteFunnelsText(funnels.filter((f) => selected.has(f.id)).reduce((n, f) => n + f.pages.length, 0), selected.size)}
+      >
+        <KeepPagesBox on={keepPages} onChange={setKeepPages} />
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => (setBulkDelete(false), setKeepPages(false))}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={() =>
+              run(
+                () => deleteFunnelsAction(subAccountId, [...selected], keepPages),
+                (r: PagesResult & { funnels: number }) => `${r.funnels} funnel${r.funnels === 1 ? "" : "s"} deleted.${pagesDeletedText(r)}`,
+                () => (setBulkDelete(false), setSelected(new Set()), setKeepPages(false)),
+              )
+            }
+          >
+            {keepPages ? "Delete funnels" : "Delete funnels and pages"}
           </Button>
         </div>
       </Dialog>

@@ -72,20 +72,26 @@ test("Funnels list: folders, drag a funnel onto a folder, Live / Drafts views an
   const [left] = await db<{ n: number }[]>`select count(*)::int as n from funnels where sub_account_id = ${subAccountId}`;
   expect(left!.n).toBe(3);
 
-  // Tick every funnel shown, untick one, and delete the other two together: their pages stay.
+  // Tick every funnel shown, untick one, and delete the other two together: their step pages go too.
   const pagesBefore = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId}`;
+  const [stepPages] = await db<{ n: number }[]>`select count(distinct s.page_id)::int as n from funnel_steps s join funnels f on f.id = s.funnel_id
+    where f.sub_account_id = ${subAccountId} and f.id <> ${a} and s.page_id is not null`;
+  expect(stepPages!.n).toBeGreaterThan(0);
   await table.getByRole("checkbox", { name: "Select every funnel shown" }).check();
   await expect(page.getByText("3 selected")).toBeVisible();
   await table.getByRole("checkbox", { name: "Select Masterclass A" }).uncheck();
   await page.getByRole("button", { name: "Delete…" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Delete 2 funnels?");
-  await page.getByRole("dialog").getByRole("button", { name: "Delete funnels" }).click();
-  await expect(page.getByText("2 funnels deleted. Their pages are kept.")).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Delete 2 funnels?");
+  await expect(dialog).toContainText(`Their ${stepPages!.n} pages are deleted too, live ones included`);
+  await expect(dialog.getByRole("checkbox", { name: /Keep the pages/ })).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Delete funnels and pages" }).click();
+  await expect(page.getByText(`2 funnels deleted. ${stepPages!.n} pages deleted.`)).toBeVisible();
   await expect(table.getByRole("row")).toHaveCount(2);
   const rest = await db<{ id: string }[]>`select id from funnels where sub_account_id = ${subAccountId}`;
   expect(rest.map((r) => r.id)).toEqual([a]);
   const pagesAfter = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId}`;
-  expect(pagesAfter[0]!.n).toBe(pagesBefore[0]!.n);
+  expect(pagesAfter[0]!.n).toBe(pagesBefore[0]!.n - stepPages!.n);
 
   // Grid view: cards can be ticked too (one by one or all shown), for the same bulk bar.
   await page.getByRole("button", { name: "Grid view" }).click();
@@ -97,4 +103,15 @@ test("Funnels list: folders, drag a funnel onto a folder, Live / Drafts views an
   await page.getByRole("checkbox", { name: "Select every funnel shown" }).check();
   await expect(page.getByText("1 selected")).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete…" })).toBeVisible();
+
+  // "Keep the pages": only the funnel goes, its pages stay in All pages.
+  const [aPages] = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId}`;
+  await page.getByRole("button", { name: "Delete…" }).click();
+  await dialog.getByRole("checkbox", { name: /Keep the pages/ }).check();
+  await dialog.getByRole("button", { name: "Delete funnels" }).click();
+  await expect(page.getByText("1 funnel deleted.")).toBeVisible();
+  const [none] = await db<{ n: number }[]>`select count(*)::int as n from funnels where sub_account_id = ${subAccountId}`;
+  expect(none!.n).toBe(0);
+  const [aAfter] = await db<{ n: number }[]>`select count(*)::int as n from pages where sub_account_id = ${subAccountId}`;
+  expect(aAfter!.n).toBe(aPages!.n);
 });

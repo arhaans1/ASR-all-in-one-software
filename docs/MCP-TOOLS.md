@@ -767,7 +767,7 @@ The rest of what the page and funnel editors do. Needs the Funnels module; delet
 | `set_page_popup` | A section page's pop-up form (buttons linking to `#popup`): `form_id`, or `new_form: true` to create the usual opt-in form (name, email, phone) like "Add a pop-up form" in the editor; the header (`heading`, `image_url`, `kicker`, `price`, `offer`, `subheading`; null clears one, left out keeps it) and `auto_open` / `auto_delay_seconds` / `auto_scroll_percent` / `auto_repeat`. `form_id: null` removes the pop-up. Not for HTML pages (they use `data-asr-popup`). |
 | `delete_page` | `page_id`: deletes it for good. When it was a funnel step, `note` says which step is left without a page (attach another with `add_funnel_step` or remove the step). |
 | `set_page_code` | `page_id`, `head_code` and/or `body_code` (only what's passed changes, `""` removes it): the page's own code after the site's and funnel's. Needs "Custom JS/CSS on pages". Live after `publish_page`. |
-| `delete_funnel` | `funnel_id` (admins): deletes the funnel record. Its pages, forms, automations, pipeline and webinar stay; `kept` lists the pages, forms and automations so they can be deleted or reused. |
+| `delete_funnel` | `funnel_id`, `keep_pages` (admins): deletes the funnel and its step pages, live ones too (`pages_deleted`; a page that is also a step of another funnel is kept). With `keep_pages` only the funnel goes. Its forms, automations, pipeline and webinar stay; `kept` lists the pages kept, forms and automations so they can be deleted or reused. `delete_parts` also deletes its forms and automations (unpublished funnels). |
 | `set_form_status` | `form_id`, `status` `active` or `paused`: a paused form stays on its pages but takes no new submissions. |
 | `duplicate_form` | `form_id`: a copy with the same fields, settings and actions, "<name> (copy)". Returns its id, editor link and public link. |
 | `delete_form` | `form_id`: deletes the form and its submissions for good (contacts it created stay). Pages showing it show nothing there. |
@@ -1216,7 +1216,7 @@ opt-ins, opt-in rate, sales and revenue.
 | `set_page_in_menu` | `website_id`, `page_id`, `in_menu`, optional `parent_item_id` and `label`. |
 | `set_page_folder` | `page_id`, `folder_id` (a page folder of its website; null = top level). |
 | `publish_website` | Menu, footer and look go live on every page of the site, and its pages with unpublished changes are published (`pages: false` skips them). `unpublish: true` takes the menu and footer off. Ask first. |
-| `delete_funnels` | Deletes several funnels at once (admins); their pages, forms and automations stay. Ask first. |
+| `delete_funnels` | `funnel_ids`, `keep_pages`: deletes several funnels at once (admins) with their step pages (`pages_deleted`, `kept_pages`), or only the funnels with `keep_pages`; forms and automations stay. Ask first. |
 | `publish_websites` / `delete_websites` | Publish or delete several websites at once (all or none); `delete_pages` deletes their pages too (funnel steps are kept). Ask first. |
 | `delete_website` | Deletes the site; its pages stay (in no website), or with `delete_pages` are deleted too (funnel steps are kept). Ask first. |
 | `duplicate_website` | A draft copy: "<name> (copy)" (or `name`) with a draft copy of each page ("<address>-copy"), its page folders, and its menu, footer and look pointing at the copies. No domain, not published; up to 100 pages. Returns `id`, `name`, `pages`, `url`. |
