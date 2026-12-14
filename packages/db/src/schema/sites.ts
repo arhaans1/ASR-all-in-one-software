@@ -231,6 +231,33 @@ export const pageVisits = pgTable(
 );
 
 /**
+ * Pop-up numbers (docs/FUNNELS.md "Pop-up numbers"): one row per page, pop-up, visitor and day (the account's time
+ * zone), with how many times the pop-up opened for them that day and whether they sent its form or booked in it.
+ * Written only by app.record_popup_event from the page's tracker; rows older than 100 days are removed by the jobs tick.
+ */
+export const pagePopupVisits = pgTable(
+  "page_popup_visits",
+  {
+    ...tenantColumns,
+    pageId: uuid("page_id").notNull(),
+    popupId: text("popup_id").notNull(),
+    visitorId: uuid("visitor_id").notNull(),
+    day: date("day").notNull(),
+    opens: integer("opens").notNull().default(1),
+    converted: boolean("converted").notNull().default(false),
+    firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "page_popup_visits_pkey", columns: [t.pageId, t.popupId, t.day, t.visitorId] }),
+    foreignKey({ name: "page_popup_visits_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "page_popup_visits_page_fk", columns: [t.pageId, t.subAccountId], foreignColumns: [pages.id, pages.subAccountId] }).onDelete("cascade"),
+    index("page_popup_visits_day_idx").on(t.day),
+    check("page_popup_visits_popup_check", sql`${t.popupId} ~ '^(main|pp-[a-z0-9]{4,20})$'`),
+    check("page_popup_visits_opens_check", sql`${t.opens} > 0`),
+  ],
+);
+
+/**
  * Web addresses a page used to have. Renaming a page's slug records the old one here (a trigger on
  * pages), and visitors to the old address get a 308 to the page's current address
  * (app.page_slug_redirect). A live page that takes an old address wins over the redirect.

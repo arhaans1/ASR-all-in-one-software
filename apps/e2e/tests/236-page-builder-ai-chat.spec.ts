@@ -3,10 +3,10 @@ import { db, eventually, newWorkspace } from "./helpers";
 
 // docs/AI-BUILDER.md "In the page editor": "Ask AI" on a block in the drag-and-drop builder opens the AI panel's chat
 // with that block picked; the message goes to the page's Build with AI chat (servers/mocks.ts: update_node on the
-// block's node_id), and the builder shows the changed draft without a reload.
+// block's node_id), the builder shows the changed draft without a reload, and "Undo this change" puts it back.
 type Node = { id: string; type: string; props: Record<string, unknown>; children?: Node[] };
 
-test("page builder: Ask AI on a block changes it from the AI panel's chat", async ({ page }) => {
+test("page builder: Ask AI on a block changes it from the AI panel's chat, and Undo puts it back", async ({ page }) => {
   test.setTimeout(180_000);
   const { subAccountId } = await newWorkspace(page, "BuilderAiChat");
 
@@ -58,4 +58,14 @@ test("page builder: Ask AI on a block changes it from the AI panel's chat", asyn
   await expect(page.getByRole("link", { name: "Open in Build with AI" })).toHaveAttribute("href", `/s/${subAccountId}/build/${session!.id}`);
   // Nothing went live.
   expect((await db<{ published_at: Date | null }[]>`select published_at from pages where id = ${pageId}`)[0]!.published_at).toBeNull();
+
+  // "Undo this change" (after a confirm) puts the page back to before that message, and the builder shows it.
+  page.once("dialog", (d) => void d.accept());
+  await chat.getByRole("button", { name: "Undo this change" }).click();
+  await expect(chat.getByText("Undone.")).toBeVisible();
+  await eventually(async () => {
+    const [row] = await db<{ content: { root?: Node[] } }[]>`select content from pages where id = ${pageId}`;
+    return row!.content.root?.[0]?.children?.[0]?.children?.[0]?.children?.[0]?.props.text === "Welcome in";
+  }, "the headline is back");
+  await expect(canvas.getByRole("heading", { name: "Welcome in" })).toBeVisible({ timeout: 20_000 });
 });

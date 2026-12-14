@@ -9,7 +9,7 @@ import { getForm, saveForm } from "./forms";
 import { firstNextStep } from "./funnel-next-step";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { addFormToFunnel, syncFunnelFormRedirects } from "./funnels";
-import { MAIN_POPUP_ID, newPopupId, pagePopups, popupHref, withPagePopups, type PagePopupEntry, type PagePopupInput } from "./page-popups";
+import { MAIN_POPUP_ID, newPopupId, popupIdSchema, pagePopups, popupHref, withPagePopups, type PagePopupEntry, type PagePopupInput } from "./page-popups";
 import { popupIdFromHref, popupKind, type PopupKind } from "./page-popup-links";
 import { blankSection, isHtmlPage, type PageContent, type StoredSection } from "./page-schema";
 import { getPage, savePageContent } from "./pages";
@@ -501,6 +501,47 @@ export async function popupFormNumbers(tx: UserTx, subAccountId: string, formIds
         where x.sub_account_id = ${subAccountId} and x.form_id = ids.form_id and x.created_at >= (select since from w)) as submissions
     from ids`);
   return Object.fromEntries(rows.map((r) => [r.form_id, { views: Number(r.views ?? 0), visitors: Number(r.visitors ?? 0), submissions: Number(r.submissions ?? 0) }]));
+}
+
+/**
+ * How one pop-up did on this page over the last `days` days (docs/FUNNELS.md "Pop-up numbers"), from the page's
+ * tracker: times it opened, people it opened for, and people who sent its form or booked in it (order form and
+ * message pop-ups: none; a sale shows under Payments).
+ */
+export type PagePopupNumbers = { opens: number; visitors: number; conversions: number };
+
+/**
+ * Each pop-up's numbers on a page, by pop-up id (only pop-ups that opened at least once). Read as the signed-in person
+ * (RLS: without the Funnels module there are none).
+ */
+export async function pagePopupNumbers(tx: UserTx, subAccountId: string, pageId: string, days = 30): Promise<Record<string, PagePopupNumbers>> {
+  if (!UUID_RE.test(pageId)) return {};
+  const span = Math.min(365, Math.max(1, Math.round(days)));
+  const tz = sql`coalesce((select nullif(timezone, '') from public.sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
+  const rows = await tx.execute<{ popup_id: string; opens: unknown; visitors: unknown; conversions: unknown }>(sql`
+    select x.popup_id, coalesce(sum(x.opens), 0) as opens, count(distinct x.visitor_id) as visitors,
+      count(distinct x.visitor_id) filter (where x.converted) as conversions
+    from public.page_popup_visits x
+    where x.sub_account_id = ${subAccountId} and x.page_id = ${pageId}
+      and x.day >= ((now() at time zone ${tz})::date - (${span}::int - 1))
+    group by x.popup_id`);
+  return Object.fromEntries(rows.map((r) => [r.popup_id, { opens: Number(r.opens ?? 0), visitors: Number(r.visitors ?? 0), conversions: Number(r.conversions ?? 0) }]));
+}
+
+export const POPUP_EVENTS = ["open", "convert"] as const;
+export type PopupBeaconEvent = (typeof POPUP_EVENTS)[number];
+type ServiceRunner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+
+/** One event from a published page's tracker (withService, after the signed page token was checked). */
+export async function recordPopupEvent(run: ServiceRunner, pageId: string, popupId: string, visitorId: string, event: PopupBeaconEvent): Promise<void> {
+  if (!UUID_RE.test(pageId) || !UUID_RE.test(visitorId) || !popupIdSchema.safeParse(popupId).success || !POPUP_EVENTS.includes(event)) return;
+  await run((tx) => tx.execute(sql`select app.record_popup_event(${pageId}::uuid, ${popupId}, ${visitorId.toLowerCase()}::uuid, ${event})`));
+}
+
+/** Removes pop-up numbers older than 100 days, a batch at a time (the jobs tick, withService). */
+export async function prunePopupVisits(run: ServiceRunner, limit = 5000): Promise<number> {
+  const [r] = await run((tx) => tx.execute<{ n: number }>(sql`select app.page_popup_visits_prune(${limit}::int) as n`));
+  return Number(r?.n ?? 0);
 }
 
 /**

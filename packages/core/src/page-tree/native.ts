@@ -16,6 +16,13 @@ const px = (min: number, max: number) => z.number().finite().min(min).max(max);
 const box = (min: number, max: number) => z.tuple([px(min, max), px(min, max), px(min, max), px(min, max)]).describe("px: top, right, bottom, left");
 const httpsUrl = z.string().trim().max(2000).regex(/^(https:\/\/[^\s"'<>`]+)?$/, "Use an https:// link");
 const cssSize = z.string().trim().regex(/^(auto|\d{1,4}(\.\d+)?(px|%|vw|vh|rem|em))$/, 'Use a size like "100%", "320px" or "auto"');
+/** A background video: an https link to an .mp4 or .webm file (docs/FUNNELS.md "Background video"). */
+const videoUrl = z
+  .string()
+  .trim()
+  .max(2000)
+  .regex(/^(https:\/\/[^\s"'<>`]+\.(mp4|webm)(\?[^\s"'<>`]*)?)?$/i, "Use an https:// link to an .mp4 or .webm file")
+  .describe("Background video: https link to an .mp4 or .webm file (muted, looped); the background image shows while it loads");
 export const hrefValue = z.string().trim().max(2000).describe('Link: https://…, "#anchor", "#popup", "/path", "tel:…", "mailto:…" or ""');
 
 export const nodeStyleSchema = z
@@ -78,6 +85,7 @@ const common = { style: nodeStyleSchema, ...advanced, animation: animationSchema
 export const sectionProps = z
   .object({
     ...common,
+    backgroundVideo: videoUrl,
     /** "boxed": content up to contentWidth in the middle; "full": edge to edge. */
     layout: z.enum(["boxed", "full"]),
     contentWidth: px(320, 2400).describe("Width of the content when boxed (px), default 1152"),
@@ -89,6 +97,7 @@ export const sectionProps = z
 export const rowProps = z
   .object({
     ...common,
+    backgroundVideo: videoUrl,
     /** Where the columns go under each other: on phones (default), on tablets and phones, or never. */
     stackOn: z.enum(["mobile", "tablet", "never"]),
     verticalAlign: z.enum(["top", "center", "bottom", "stretch"]),
@@ -99,6 +108,7 @@ export const rowProps = z
 export const columnProps = z
   .object({
     ...common,
+    backgroundVideo: videoUrl,
     width: px(5, 100).describe("Share of the row (%); unset columns share what's left equally"),
     verticalAlign: z.enum(["top", "center", "bottom"]),
   })
@@ -169,6 +179,13 @@ export const buttonProps = z
       .object({ effect: z.enum(HOVER_EFFECTS), duration: px(0.1, 3).describe("Seconds, default 0.3"), color: colorValue.describe("For fade, sweep, ring and glow; default the brand colour") })
       .partial()
       .describe('Hover effect on computers (docs/FUNNELS.md "Animations"); "none" turns off the default lift'),
+    toggle: z
+      .object({
+        show: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(30).describe("Ids of parts to show (hide them first under Show on)"),
+        hide: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(30).describe("Ids of parts to hide"),
+      })
+      .partial()
+      .describe('On click, hide and show these parts instead of following the link (docs/FUNNELS.md "Show and hide on click")'),
     /** "Track click as Meta event": the event name, or { name, value, currency }. */
     metaEvent: z.unknown().transform((v) => cleanButtonEvents({ click: v })?.click),
   })

@@ -3,10 +3,11 @@
 // addressed by a class, `n-<id>`, so published HTML carries no editor attributes. Values come from the schema's strict
 // patterns (colours, numbers, https links), and are checked again here, so nothing else can reach the CSS. No zod.
 
+import { toggleTargets } from "./toggle";
 import { HOVER_MEDIA, hoverRule, nodeHover } from "./hover";
 import { animationKeyframes, animationRule, nodeAnimation, type Entrance, type Loop } from "./animation";
 import { DEVICES, MAX_TABS, MOBILE_MAX, TABLET_MAX, type Device, type NodeStyle, type PageNode } from "./types";
-import { isBlockType, nodeClass, resolveProps } from "./walk";
+import { bgVideo, isBlockType, nodeClass, resolveProps } from "./walk";
 
 const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
 const color = (v: unknown): string | null => (typeof v !== "string" ? null : v === "brand" ? "var(--p)" : v === "transparent" ? "transparent" : HEX.test(v) ? v : null);
@@ -87,6 +88,10 @@ function nodeRules(node: PageNode, device: Device, parent: { node: PageNode; pro
   const rules: Rules = {};
   const p = resolveProps(node, device) as Record<string, unknown> & { style?: NodeStyle };
   const self = { outer: "", inner: "", text: "" };
+  // A background video's overlay goes over the video (docs/FUNNELS.md "Background video").
+  if ((node.type === "section" || node.type === "row" || node.type === "column") && bgVideo(node.props.backgroundVideo)) {
+    add(rules, ">.asr-bgv::after", "background-color", color(p.style?.overlay) ?? null);
+  }
   switch (node.type) {
     case "section": {
       styleDecls(rules, p.style, self);
@@ -252,6 +257,11 @@ export const TREE_BASE_CSS =
   ".asr-ico{display:inline-flex;color:var(--p-text)}" +
   ".asr-pic{margin:0}.asr-pic img{display:block;max-width:100%;height:auto}.asr-pic figcaption{margin-top:8px;font-size:14px;opacity:.7}" +
   ".asr-col>.asr-blk>section,.asr-sec-in>.asr-blk>section,.asr-tab>.asr-blk>section,.asr-acc-b>.asr-blk>section{padding-top:0;padding-bottom:0}.asr-col>.asr-blk .max-w-6xl,.asr-tab>.asr-blk .max-w-6xl,.asr-acc-b>.asr-blk .max-w-6xl{max-width:none;padding-inline:0}" +
+  // Background video: behind the part's content, over its background colour and image (which shows while it loads).
+  ".asr-has-bgv{position:relative;isolation:isolate}.asr-bgv{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;border-radius:inherit}" +
+  ".asr-bgv video{width:100%;height:100%;object-fit:cover;display:block}.asr-bgv::after{content:\"\";position:absolute;inset:0}" +
+  "@media (prefers-reduced-motion:reduce){.asr-bgv video{display:none}}" +
+  ".asr-hid{display:none!important}" +
   TABS_CSS +
   ACCORDION_CSS +
   "}";
@@ -262,6 +272,7 @@ export const TREE_BASE_CSS =
 export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean } = {}): string {
   const out: Record<Device, string[]> = { desktop: [], tablet: [], mobile: [] };
   const hide: Record<Device, string[]> = { desktop: [], tablet: [], mobile: [] };
+  const shown = toggleTargets(root);
   const anim: string[] = [];
   const hover = { base: [] as string[], on: [] as string[], keyframes: new Set<string>() };
   const used = { entrances: new Set<Entrance>(), loops: new Set<Loop>() };
@@ -284,7 +295,8 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
           if (Object.keys(reset).length) out[device].push(css(`${cls}${suffix}`, reset));
         }
         prev = rules;
-        if (node.hidden?.[device]) hide[device].push(cls);
+        // A part a button shows stays hidden only until it's shown (docs/FUNNELS.md "Show and hide on click").
+        if (node.hidden?.[device]) hide[device].push(shown.has(node.id) && !opts.showHidden ? `${cls}:not(.asr-shown)` : cls);
       }
       const h = nodeHover(node);
       if (h) {

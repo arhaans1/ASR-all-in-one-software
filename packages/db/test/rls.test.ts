@@ -5839,6 +5839,39 @@ describe("page views (docs/FUNNELS.md \"Stats\")", () => {
   });
 });
 
+describe("pop-up numbers (docs/FUNNELS.md \"Pop-up numbers\")", () => {
+  it("only the server counts them; the account's Funnels users read them; a cascade is audited", async () => {
+    const { pages, pagePopupVisits } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const live = { sections: [], popups: [{ id: "pp-rls00001", name: "Exit", formId: null, message: { heading: "Wait" } }] };
+    const [p] = await t.admin.insert(pages).values({ ...base, title: "Pop-up page", slug: "popup-rls", content: live, publishedContent: live, publishedAt: new Date() }).returning();
+    const visitor = "00000000-0000-4000-8000-000000000003";
+    const record = (popup: string, e: string) => sql`select app.record_popup_event(${p!.id}::uuid, ${popup}, ${visitor}::uuid, ${e})`;
+    await withService(t.admin, (tx) => tx.execute(record("pp-rls00001", "open")));
+    await withService(t.admin, (tx) => tx.execute(record("pp-rls00001", "convert")));
+    await withService(t.admin, (tx) => tx.execute(record("pp-other001", "open"))); // not on the page
+    const rows = await t.admin.select().from(pagePopupVisits).where(eq(pagePopupVisits.pageId, p!.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ popupId: "pp-rls00001", opens: 1, converted: true });
+
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(pagePopupVisits))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(pagePopupVisits))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(pagePopupVisits))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(pagePopupVisits)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(pagePopupVisits).values({ ...base, pageId: p!.id, popupId: "pp-rls00001", visitorId: visitor, day: "2026-01-01" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(pagePopupVisits).set({ opens: 99 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(pagePopupVisits)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(record("pp-rls00001", "open"))))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(record("pp-rls00001", "open"))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.page_popup_visits_prune(10)`)))).toBe("42501");
+
+    await as(ids.ownerA, (tx) => tx.delete(pages).where(eq(pages.id, p!.id)));
+    expect(await t.admin.select().from(pagePopupVisits).where(eq(pagePopupVisits.pageId, p!.id))).toEqual([]);
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "page_popup_visits"), eq(auditLog.subAccountId, ids.subA1)));
+    expect(audits.map((a) => a.action)).toEqual(["delete"]);
+  });
+});
+
 describe("form views (docs/FORMS.md \"Analytics\")", () => {
   it("only the server records them; the account's Funnels users read them; a cascade is audited", async () => {
     const { forms, formVisits } = await import("../src/schema");
