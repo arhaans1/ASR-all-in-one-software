@@ -4,9 +4,9 @@ import { Loader2, Upload } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useRef, useTransition } from "react";
 import { toast } from "sonner";
-import { uploadMediaImageAction } from "@/app/media-actions";
 import { MediaPicker } from "@/components/media-picker";
 import { Button, Input, Label } from "@/components/ui";
+import { uploadImageForField } from "@/lib/upload-image";
 
 /**
  * The email designer's image address with Upload (saved to the Library's "Emails" folder with the person's own
@@ -19,12 +19,9 @@ export function EmailImageField({ value, onChange }: { value: string; onChange: 
 
   const upload = (file: File) =>
     start(async () => {
-      const form = new FormData();
-      form.set("file", file);
-      form.set("folder", "emails");
-      const res = await uploadMediaImageAction(subAccountId!, form);
+      const res = await uploadImageForField(subAccountId!, file, "emails");
       if (!res.ok) return void toast.error(res.error);
-      onChange(res.data.url);
+      onChange(res.url);
       toast.success("Image uploaded to the Library (Emails).");
     });
 
@@ -54,7 +51,7 @@ export function EmailImageField({ value, onChange }: { value: string; onChange: 
           </>
         ) : null}
       </div>
-      <p className="mt-1 text-xs text-muted">PNG, JPEG, WebP or GIF up to 10 MB. About 1200 px wide and under 1 MB loads fast in every inbox.</p>
+      <p className="mt-1 text-xs text-muted">PNG, JPEG, WebP or GIF; big photos are made smaller as they upload (GIFs up to 4 MB). About 1200 px wide and under 1 MB loads fast in every inbox.</p>
     </div>
   );
 }
