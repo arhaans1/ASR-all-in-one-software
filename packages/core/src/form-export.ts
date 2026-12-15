@@ -5,6 +5,7 @@
  */
 import { formSubmissions, type UserTx } from "@asr/db";
 import { and, desc, eq } from "drizzle-orm";
+import { submissionConditions, type SubmissionFilter } from "./form-submission-list";
 import { answerText } from "./form-signature";
 import { TRACKING_FIELDS } from "./tracking-fields";
 
@@ -20,7 +21,8 @@ export type ExportedSubmission = {
   tracking: Record<string, string>;
 };
 
-export async function exportSubmissions(tx: UserTx, subAccountId: string, formId: string): Promise<ExportedSubmission[]> {
+/** With a filter (the Submissions page's search, dates, Disqualified), only the responses it shows. */
+export async function exportSubmissions(tx: UserTx, subAccountId: string, formId: string, filter?: SubmissionFilter, timeZone?: string | null): Promise<ExportedSubmission[]> {
   if (!/^[0-9a-f-]{36}$/i.test(formId)) return [];
   return tx
     .select({
@@ -32,7 +34,7 @@ export async function exportSubmissions(tx: UserTx, subAccountId: string, formId
       tracking: formSubmissions.tracking,
     })
     .from(formSubmissions)
-    .where(and(eq(formSubmissions.subAccountId, subAccountId), eq(formSubmissions.formId, formId)))
+    .where(filter ? submissionConditions(subAccountId, formId, filter, timeZone) : and(eq(formSubmissions.subAccountId, subAccountId), eq(formSubmissions.formId, formId)))
     .orderBy(desc(formSubmissions.createdAt))
     .limit(SUBMISSIONS_EXPORT_LIMIT);
 }

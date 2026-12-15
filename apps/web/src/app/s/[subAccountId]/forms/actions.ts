@@ -1,6 +1,6 @@
 "use server";
 
-import { buildFormWithAi, canManage, createForm, getAccountBrandKit, deleteForm, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
+import { buildFormWithAi, canManage, createForm, getAccountBrandKit, deleteForm, deleteSubmissions, duplicateForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -85,5 +85,16 @@ export async function buildFormWithAiAction(subAccountId: string, input: { descr
     const out = await buildFormWithAi(asUser, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input);
     revalidatePath(base(subAccountId));
     return out;
+  });
+}
+
+/** docs/FORMS.md "Find and delete submissions": deletes chosen responses (admins only; RLS decides). Contacts stay. */
+export async function deleteSubmissionsAction(subAccountId: string, formId: string, ids: string[]): Promise<DataResult<{ deleted: number }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only the account's admins can delete responses.");
+    const deleted = await asUser((tx) => deleteSubmissions(tx, subAccountId, formId, Array.isArray(ids) ? ids.map(String) : []));
+    revalidatePath(`${base(subAccountId)}/${formId}/submissions`);
+    return { deleted };
   });
 }

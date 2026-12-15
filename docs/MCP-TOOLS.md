@@ -1421,3 +1421,13 @@ and embeds (which take the parameters of the page they are on). `packages/core/s
 | Tool | What it does |
 |---|---|
 | `get_form_prefill_link` | `link`: the form's link with the contact's merge tags (`{{contact.first_name}}`, `{{contact.email}}`, `{{contact.<custom field key>}}`) for every field the contact has a value for, to paste in an email, WhatsApp message, broadcast or automation. `fields`: each question's `param` (the link parameter that fills it; null for consent, signature, file, hidden and text blocks) and `merge_tag`. With `values` (`{param: value}`, arrays for multiple choice), also `filled_link` (those values, URL-encoded), `filled` (what the form takes) and `ignored` (values that don't fit a field: a choice it doesn't have, a date not YYYY-MM-DD, an unknown parameter). Read-only. |
+
+## Find and delete form submissions
+
+The form Submissions page's search and delete (docs/FORMS.md "Find and delete submissions";
+`packages/core/src/form-submission-list.ts`). Read and deleted as the person (RLS).
+
+| Tool | What it does |
+|---|---|
+| `find_form_submissions` | A form's responses, newest first: `q` (any answer, any case; 5+ digits also match phone numbers however they were written), `from` / `to` (`YYYY-MM-DD`, inclusive, in the account's time zone), `disqualified`, `limit` (1 to 200, default 50) and `offset`. Returns `total` and `responses` with `id`, `created_at`, `contact_id`, `disqualified` and `answers`. Read-only. |
+| `delete_form_submissions` | Deletes responses of one form by `submission_ids` (up to 500) for good. Admins only ("Only the account's admins can delete responses."). Contacts stay; ids of other forms are left alone. Returns `deleted`. Ask the user first. |

@@ -132,6 +132,18 @@ A paused form stays on its pages but shows "This form isn't accepting responses 
 
 Open a form's **Submissions** to see each response with **When**, the **Contact** (opens the contact), **Source**, **Tracking** (UTMs and click ids) and whether it was **Disqualified**. **Export CSV** downloads every submission (up to 10,000), one column per question plus the page, tracking and a link to the contact. Times are in the account's time zone.
 
+### Find and delete submissions
+
+Submissions shows 50 responses a page, newest first; use **Newer** and **Older** to move between pages. Above the list:
+
+- **Search answers** finds words in any answer, such as a name, email or reply. Type at least 5 digits to find a phone number however it was written.
+- **From** and **To** keep the responses sent on those days (in the account's time zone).
+- **Disqualified only** keeps the disqualified ones.
+
+Click **Apply**, or **Clear** to see everything again. **Export these** then downloads only what you found. Click a response's time to open it.
+
+Admins can delete responses, for example spam or tests: tick them (the box at the top ticks the whole page), click **Delete** and confirm. A response's own page has **Delete** too. The answers and attached files are deleted for good; the contact stays, with what was saved on it.
+
 How submissions match contacts:
 
 - Same email (any letter case) updates that contact.
@@ -168,6 +180,8 @@ A form's **Analytics** page shows, for the last 7, 30 or 90 days: **Views** (peo
 - `update_form`: changes fields or settings (including the theme and pop-up header).
 - `add_form_to_funnel`: adds an existing form to a funnel and its automations.
 - `list_form_submissions`: recent submissions.
+- `find_form_submissions`: search responses by words, dates or Disqualified, page by page.
+- `delete_form_submissions`: deletes chosen responses (admins only).
 - `get_form_stats`: the Analytics numbers.
 - `get_form_prefill_link`: the link with the contact's merge tags, each question's link parameter, and a link with values you give.
 - `set_form_status`: turns a form on (active) or pauses it.

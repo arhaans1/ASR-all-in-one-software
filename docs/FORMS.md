@@ -360,6 +360,28 @@ Agency settings → **Email checking on forms**:
 - The provider endpoints (`api.zerobounce.net/v2/validate`, `api.neverbounce.com/v4/single/check`)
   follow the providers' public docs. They haven't been tried against a live account.
 
+## Find and delete submissions
+
+The Submissions page (GoHighLevel's submissions search, date filter and delete; `packages/core/src/form-submission-list.ts`)
+shows 50 responses a page, newest first, with **Newer** / **Older** and "1–50 of 230". Above the table:
+
+- **Search answers**: words in any answer or attached file name (any case; `%` and `_` count as typed). Five or more
+  digits also find phone numbers however they were written ("98450 12345" finds "+919845012345").
+- **From** / **To**: days in the client account's time zone, both included (turned round if the wrong way).
+- **Disqualified only**.
+
+The filter lives in the page's address (`?q=&from=&to=&dq=1&page=`), so it can be shared or bookmarked, and **Export
+these** downloads only the matching responses (`exportSubmissions` with the filter). Each row's time opens that
+response.
+
+**Deleting** is for the account's admins (`canManage`; the `form_submissions_delete` RLS policy,
+`app.can_manage_sub_account`): tick responses (or the header's box for the whole page), **Delete**, confirm. A
+response's own page has **Delete** too. The answers go for good (logged by the `audit` trigger); attached files go with
+the jobs tick's clean-up of files no response lists; the contacts they created stay with what was saved on them, and
+automations they started aren't undone. Anyone else who tries is told "Only the account's admins can delete
+responses." MCP: `find_form_submissions` and `delete_form_submissions` (docs/MCP-TOOLS.md "Find and delete form
+submissions").
+
 ## Export submissions
 
 The form's Submissions page has **Export CSV** (GHL's submissions export): every submission (newest first, up to
@@ -367,7 +389,7 @@ The form's Submissions page has **Export CSV** (GHL's submissions export): every
 questions were asked (one added later goes after the earlier ones); then Disqualified, the page it was sent from,
 the visitor's tracking (UTM, click ids and the rest, only the columns some submission has) and a link to the
 contact. Times are in the account's time zone; signatures read "Signed (drawn signature)"; cells that look like
-formulas are made safe. It's read as the signed-in person (`exportSubmissions`, RLS), so it needs the Funnels
+formulas are made safe. With the page's search, dates or Disqualified on, only the matching responses. It's read as the signed-in person (`exportSubmissions`, RLS), so it needs the Funnels
 module like the page.
 
 ## Matching submissions to contacts

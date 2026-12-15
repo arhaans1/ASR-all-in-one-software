@@ -79,6 +79,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 An AI form builder is done too: **Build with AI** on Forms turns a sentence into a checked form that uses the account's own contact custom fields, on the client's own AI key (docs/FORMS.md "Build with AI").
 Form analytics are done too: views, starts, submissions, conversion and step-by-step drop-off for the last 7, 30 or 90 days (docs/FORMS.md "Analytics").
 Filling a form in from its link (query-string prefill) is done too: `?first_name=…&email=…`, custom fields and questions by their key, also in pop-ups and embeds, with a ready link of merge tags for messages (docs/FORMS.md "Fill in from the link").
+Submissions can be searched (answers, phone digits), filtered by date and Disqualified, paged and deleted (admins; one or many), and the CSV export follows the filter (docs/FORMS.md "Find and delete submissions").
 
 ## Conversations
 
