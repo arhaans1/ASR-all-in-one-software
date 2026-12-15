@@ -51,6 +51,8 @@ import {
   portalShareLinks,
   portalSlug,
   portalUrl,
+  directoryFilter,
+  teamMember,
   teamMemberDirectory,
   setPortalSlug,
   UserFacingError,
@@ -453,10 +455,10 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_portal_members",
-    "The member portal's Members tab as members see it (docs/COMMUNITY.md \"Members tab\"): everyone who can open the main community, the team included. counts: members (the About card's number), team (owners, admins, moderators and the team) and online (a portal page in the last 5 minutes). Each person: name as members see it, @handle, role (owner, admin, moderator, team or null), bio, link, location, joined_at, last_active, online, level and points. filter all / team / online, search by name, @handle or place, sort recent (last active, the default) / newest / name, and pages (limit up to 100, offset). Use get_contact with contact_id for their full details.",
+    "The member portal's Members tab as members see it (docs/COMMUNITY.md \"Members tab\"): everyone who can open the main community, the team included. counts: members (the About card's number), admins (owners, admins, moderators and the team: the \"Admins\" chip; team is the same number) and online (a portal page in the last 5 minutes). Each person: full name, @handle, role (owner, admin, moderator, team or null), bio, link, location, avatar_url (their photo, or null), joined_at, last_active, online, level and points. filter all / admins / online (team works as admins), search by name, @handle or place, sort recent (last active, the default) / newest / name, and pages (limit up to 100, offset). get_portal_member shows one person's profile page; get_contact their CRM details.",
     {
       ...subArg,
-      filter: z.enum(["all", "team", "online"]).default("all"),
+      filter: z.enum(["all", "admins", "team", "online"]).default("all"),
       query: z.string().max(60).optional(),
       sort: z.enum(["recent", "newest", "name"]).default("recent"),
       limit: z.number().int().min(1).max(100).default(30),
@@ -466,10 +468,27 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
-        const dir = await teamMemberDirectory(tx, sub, { q: query, filter, sort, limit, offset });
-        const { community: _community, ...rest } = dir ?? { counts: { members: 0, team: 0, online: 0 }, total: 0, members: [], community: null };
+        const dir = await teamMemberDirectory(tx, sub, { q: query, filter: directoryFilter(filter), sort, limit, offset });
+        const { community: _community, ...rest } = dir ?? { counts: { members: 0, admins: 0, team: 0, online: 0 }, total: 0, members: [], community: null };
         const members = rest.members.map(({ me: _me, ...m }) => m);
         return { ...rest, members, has_more: offset + members.length < rest.total, portalUrl: `${await portalUrl(tx, sub, ctx.origin)}/members` };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_portal_member",
+    "One person's profile page in the member portal (docs/COMMUNITY.md \"Members tab\"), by contact_id from list_portal_members: their card (full name, @handle, role, photo, bio, link, location, joined_at, last_active, online, level, points), the main community and groups they're in, their courses, their 10 latest posts (with community, likes and comments) and post_count, comment_count and likes_received. Members see only the groups and courses they share with the person; the team sees all. Null when they aren't on the Members tab.",
+    { ...subArg, contact_id: z.uuid() },
+    async ({ sub_account_id, contact_id }) => {
+      const a = await account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const m = await teamMember(tx, sub, contact_id);
+        if (!m) return { member: null };
+        const { me: _me, ...member } = m;
+        return { member, portalUrl: `${await portalUrl(tx, sub, ctx.origin)}/members/${contact_id}` };
       });
     },
     { readOnly: true },

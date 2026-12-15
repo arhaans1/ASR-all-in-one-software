@@ -12,8 +12,8 @@ import { loadSharp } from "./lazy-modules";
 export const MAX_COMMUNITY_IMAGE_BYTES = 5 * 1024 * 1024;
 const ACCEPTED = new Set(["jpeg", "png", "webp", "gif", "heif", "avif"]);
 
-/** Checks the upload is a real image of at most 5 MB and returns a compressed WebP. */
-export async function compressCommunityImage(input: Buffer): Promise<{ data: Buffer; width: number; height: number }> {
+/** Checks the upload is a real image (JPG, PNG, WebP, GIF, HEIF or AVIF) of at most 5 MB. */
+async function checkImage(input: Buffer) {
   if (input.length === 0) throw new UserFacingError("Choose an image.");
   if (input.length > MAX_COMMUNITY_IMAGE_BYTES) throw new UserFacingError("Images can be up to 5 MB.");
   let format: string | undefined;
@@ -24,6 +24,12 @@ export async function compressCommunityImage(input: Buffer): Promise<{ data: Buf
     throw new UserFacingError("That file isn't an image we can read. Use a JPG, PNG, WebP or GIF.");
   }
   if (!format || !ACCEPTED.has(format)) throw new UserFacingError("That file isn't an image we can read. Use a JPG, PNG, WebP or GIF.");
+  return sharp;
+}
+
+/** Checks the upload is a real image of at most 5 MB and returns a compressed WebP. */
+export async function compressCommunityImage(input: Buffer): Promise<{ data: Buffer; width: number; height: number }> {
+  const sharp = await checkImage(input);
   try {
     const { data, info } = await sharp(input, { limitInputPixels: 50_000_000, failOn: "error" })
       .rotate() // honour the camera's orientation before the metadata is dropped
@@ -35,6 +41,23 @@ export async function compressCommunityImage(input: Buffer): Promise<{ data: Buf
     throw new UserFacingError("That image couldn't be processed. Try another one.");
   }
 }
+
+/** A profile photo (docs/COMMUNITY.md "Members tab"): the same checks, cropped to a 400 px square WebP. */
+export async function compressAvatarImage(input: Buffer): Promise<Buffer> {
+  const sharp = await checkImage(input);
+  try {
+    return await sharp(input, { limitInputPixels: 50_000_000, failOn: "error" })
+      .rotate()
+      .resize({ width: 400, height: 400, fit: "cover", position: "attention" })
+      .webp({ quality: 82 })
+      .toBuffer();
+  } catch {
+    throw new UserFacingError("That image couldn't be processed. Try another one.");
+  }
+}
+
+/** Where a member's profile photo is stored (their own community folder, so the same clean-up rules apply). */
+export const avatarImagePath = (subAccountId: string, contactId: string) => `${subAccountId}/community/${contactId}/avatar-${randomUUID()}.webp`;
 
 /** Where a member's image is stored in the media bucket. */
 export const communityImagePath = (subAccountId: string, contactId: string) => `${subAccountId}/community/${contactId}/${randomUUID()}.webp`;
@@ -51,12 +74,16 @@ export function communityImagePathFromUrl(url: string | null | undefined, subAcc
 export type CommunityImageStore = { put(path: string, data: Buffer): Promise<string>; remove(path: string): Promise<void> };
 
 /** Storage with the server key, used only for portal members' community images (see the top of this file). */
-export function communityImageStore(env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch): CommunityImageStore {
+export function communityImageStore(
+  env: Record<string, string | undefined> = process.env,
+  f: typeof fetch = fetch,
+  unavailable = "Image uploads aren't set up yet. Post without an image for now.",
+): CommunityImageStore {
   const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
   const key = env.SUPABASE_SECRET_KEY ?? "";
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
   const headers = () => {
-    if (!base || !key) throw new UserFacingError("Image uploads aren't set up yet. Post without an image for now.");
+    if (!base || !key) throw new UserFacingError(unavailable);
     return { apikey: key, authorization: `Bearer ${key}` };
   };
   return {

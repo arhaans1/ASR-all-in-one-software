@@ -1,15 +1,16 @@
 import { MEMBER_PAGE_SIZE, directoryFilter, directorySort, portalWords, studentMemberDirectory, type DirectoryFilter } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
-import { MessageCircle, Search, Users, Wifi } from "lucide-react";
+import { Search, Users, Wifi } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { CommunityAboutCard } from "../_ui/community-about-card";
-import { MemberAvatar, MemberMeta, RolePill } from "../_ui/member-card";
+import { MemberActions } from "../_ui/member-actions";
+import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../_ui/member-card";
 import { ScrollRow } from "../_ui/scroll-row";
 import { PortalShell } from "../_ui/shell";
 import { EmptyState } from "../_ui/ui";
 import { MemberSort } from "./sort";
 import { portalTx } from "@/lib/learn";
-import { portalBase } from "@/lib/portal-base";
+import { portalAddress, portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Members", robots: { index: false } };
@@ -19,9 +20,9 @@ const NUM = new Intl.NumberFormat("en-IN");
 type Search = { q?: string; f?: string; sort?: string; page?: string };
 
 /**
- * Members tab (docs/COMMUNITY.md "Members tab"), like Skool and GoKollab: chips for everyone, the team and who's online,
- * search and sort, a card per person (role, @handle, bio, when they were last active, joined date, location, Chat), their
- * profile a tap away, and the community's About card on the right on wide screens.
+ * Members tab (docs/COMMUNITY.md "Members tab"), like Skool and GoKollab: chips for everyone, the admins and who's online,
+ * search and sort, a grid of cards (photo, full name, role, @handle, bio, when they were last active, joined date,
+ * location, Chat and View profile), and the community's About card on the right on wide screens.
  */
 export default async function Members({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<Search> }) {
   const { subAccountId: sub } = await params;
@@ -35,11 +36,12 @@ export default async function Members({ params, searchParams }: { params: Promis
   const dir = await portalTx((tx) =>
     studentMemberDirectory(tx, sub, portal.contactId, { q, filter, sort, limit: MEMBER_PAGE_SIZE, offset: (page - 1) * MEMBER_PAGE_SIZE }),
   );
-  // Member chat is on: each card gets a Chat button (not your own).
+  // Member chat is on: Chat opens a conversation; off, the button says so (not on your own card).
   const chatOn = portal.home.unread_chats != null;
   const words = portalWords(portal.home.branding);
-  const teamWord = portal.home.branding?.teamAlias?.trim() || "Team";
-  const counts = dir?.counts ?? { members: 0, team: 0, online: 0 };
+  const admins = adminWords(portal.home.branding, words.TeamBadge);
+  const counts = dir?.counts ?? { members: 0, admins: 0, team: 0, online: 0 };
+  const address = await portalAddress(sub);
   const total = dir?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / MEMBER_PAGE_SIZE));
   const color = portal.color;
@@ -56,15 +58,15 @@ export default async function Members({ params, searchParams }: { params: Promis
   };
   const chips: { f: DirectoryFilter; label: string; n: number }[] = [
     { f: "all", label: words.Members, n: counts.members },
-    { f: "team", label: teamWord, n: counts.team },
+    { f: "admins", label: admins.Admins, n: counts.admins ?? counts.team },
     { f: "online", label: "Online", n: counts.online },
   ];
   const general = portal.space.general?.access ? dir?.community : null;
   const pill = "inline-flex h-11 items-center rounded-xl bg-white px-4 font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]";
 
   return (
-    <PortalShell sub={sub} tab="members" home={portal.home}>
-      <div className="mx-auto grid max-w-5xl gap-4 px-4 pt-4 pb-6 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+    <PortalShell sub={sub} tab="members" home={portal.home} wide="xl">
+      <div className="mx-auto grid max-w-7xl gap-4 px-4 pt-4 pb-6 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-3">
           <h1 className="sr-only">
             {words.Members} ({counts.members})
@@ -115,8 +117,8 @@ export default async function Members({ params, searchParams }: { params: Promis
                   ? `No one matches “${q}”`
                   : filter === "online"
                     ? "No one is online right now"
-                    : filter === "team"
-                      ? `No ${teamWord.toLowerCase()} here yet`
+                    : filter === "admins"
+                      ? `No ${admins.Admins.toLowerCase()} here yet`
                       : `No ${words.members} yet`
               }
               color={color}
@@ -131,41 +133,35 @@ export default async function Members({ params, searchParams }: { params: Promis
               {q ? "Check the spelling, or search for part of a name, @handle or place." : filter === "online" ? "People show here while they have the portal open." : null}
             </EmptyState>
           ) : (
-            <ul className="space-y-2.5" aria-label={words.Members}>
+            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label={words.Members}>
               {dir.members.map((m) => (
                 <li
                   key={m.contact_id}
                   data-member={m.contact_id}
                   data-team={m.team ? "true" : undefined}
-                  className="relative flex gap-3 rounded-xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] transition-shadow hover:ring-black/15"
+                  className="relative flex min-w-0 flex-col rounded-xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] transition-shadow hover:ring-black/15"
                 >
-                  <MemberAvatar m={m} color={color} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex min-w-0 items-start gap-2">
-                      <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <div className="flex min-w-0 gap-3">
+                    <MemberAvatar m={m} color={color} />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
                         {/* The name opens their profile; the whole card is its tap target. */}
-                        <Link href={`${base}/members/${m.contact_id}`} className="max-w-full truncate text-[15px] leading-5 font-bold after:absolute after:inset-0 after:rounded-xl hover:underline">
+                        <Link href={`${base}/members/${m.contact_id}`} data-member-name className="max-w-full truncate text-[15px] leading-5 font-bold after:absolute after:inset-0 after:rounded-xl hover:underline">
                           {m.name}
                         </Link>
-                        <RolePill role={m.role} color={color} teamLabel={words.TeamBadge} />
+                        <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
                         {m.me ? <span className="shrink-0 text-xs text-black/45">(you)</span> : null}
-                        <span className="min-w-0 truncate text-[13px] leading-5 text-black/50 max-sm:flex-1 sm:w-full">@{m.handle}</span>
                       </p>
-                      {chatOn && !m.me ? (
-                        <Link
-                          href={`${base}/chats/${m.contact_id}`}
-                          aria-label={`Chat with ${m.name}`}
-                          data-chat-button
-                          className="relative z-10 -my-1.5 inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-black/[0.05] text-sm font-semibold text-black/75 ring-1 ring-black/15 hover:bg-black/[0.09] sm:my-0 sm:h-9 sm:w-auto sm:rounded-lg sm:px-3"
-                        >
-                          <MessageCircle className="size-[18px] sm:size-4" aria-hidden="true" />
-                          <span className="max-sm:sr-only">Chat</span>
-                        </Link>
-                      ) : null}
+                      <p className="truncate text-[13px] leading-5 text-black/50">@{m.handle}</p>
                     </div>
-                    {m.bio ? <p className="mt-1.5 line-clamp-2 text-sm whitespace-pre-line text-black/75">{m.bio}</p> : null}
-                    <MemberMeta m={m} />
                   </div>
+                  {m.bio ? (
+                    <p data-bio className="mt-2 truncate text-sm text-black/75" title={m.bio}>
+                      {m.bio}
+                    </p>
+                  ) : null}
+                  <MemberMeta m={m} stacked />
+                  <MemberActions base={base} id={m.contact_id} name={m.name} me={m.me} chatOn={chatOn} />
                 </li>
               ))}
             </ul>
@@ -198,10 +194,12 @@ export default async function Members({ params, searchParams }: { params: Promis
                 community={general}
                 color={color}
                 heading="h2"
+                title={portal.home.business_name}
+                address={address}
                 stats={[
                   { n: counts.members, label: counts.members === 1 ? words.Member : words.Members, testId: "about-members" },
                   { n: counts.online, label: "Online", testId: "about-online" },
-                  { n: counts.team, label: teamWord, testId: "about-team" },
+                  { n: counts.admins ?? counts.team, label: (counts.admins ?? counts.team) === 1 ? admins.Admin : admins.Admins, testId: "about-admins" },
                 ]}
               />
             </div>
