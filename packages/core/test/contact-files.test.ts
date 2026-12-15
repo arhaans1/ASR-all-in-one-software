@@ -45,7 +45,10 @@ describe("contact files: types and names", () => {
     expect(contactFileOpensInline("image/heic")).toBe(false);
     expect(contactFileOpensInline("application/pdf")).toBe(true);
     expect(contactFileOpensInline("application/zip")).toBe(false);
-    expect(formatFileSize(300)).toBe("1 KB");
+    expect(formatFileSize(22)).toBe("22 B");
+    expect(formatFileSize(300)).toBe("300 B");
+    expect(formatFileSize(1024)).toBe("1 KB");
+    expect(formatFileSize(5_000)).toBe("5 KB");
     expect(formatFileSize(2_500_000)).toBe("2.4 MB");
   });
 
