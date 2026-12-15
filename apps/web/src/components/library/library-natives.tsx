@@ -11,7 +11,7 @@ import { SheetImport } from "@/components/sheets/sheet-import";
 import { binNativeAction, createNativeAction, deleteNativeForeverAction, moveNativeAction, renameNativeAction } from "@/app/library-native-actions";
 import { Button, Input, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { ContextMenu, Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator, useContextMenu } from "@/components/ui/overlay";
 
 /** What the person may do with docs and sheets here (the database's docs.* rules decide for real). */
 export type NativeAccess = { view: boolean; edit: boolean; delete: boolean };
@@ -23,17 +23,23 @@ const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", 
 const dateLabel = (iso: string) => DATE.format(new Date(iso));
 export const nativeLabel = (n: Pick<LibraryNative, "kind">) => (n.kind === "doc" ? "Doc" : "Sheet");
 
-/** "New file" next to "New folder": a blank Document or Sheet in the open folder, opened in its editor, or an imported one. */
-export function NewFileMenu({ subAccountId, folderId, disabled }: { subAccountId: string; folderId: string | null; disabled?: boolean }) {
+/** Makes a blank Document or Sheet in the folder and opens it in its editor (New file, and the Library's right-click menu). */
+export function useNewNative(subAccountId: string, folderId: string | null) {
   const router = useRouter();
   const [busy, start] = useTransition();
-  const [importing, setImporting] = useState<"doc" | "sheet" | null>(null);
   const create = (kind: "doc" | "sheet") =>
     start(async () => {
       const res = await createNativeAction(subAccountId, kind, folderId);
       if (failed(res)) return void toast.error(res.error);
       router.push(res.data.url);
     });
+  return { busy, create };
+}
+
+/** "New file" next to "New folder": a blank Document or Sheet in the open folder, opened in its editor, or an imported one. */
+export function NewFileMenu({ subAccountId, folderId, disabled }: { subAccountId: string; folderId: string | null; disabled?: boolean }) {
+  const { busy, create } = useNewNative(subAccountId, folderId);
+  const [importing, setImporting] = useState<"doc" | "sheet" | null>(null);
   return (
     <>
     <DropdownMenu
@@ -112,15 +118,7 @@ export function NativeItem({
       () => toast.error("Couldn't copy the link."),
     );
 
-  const menu = (
-    <DropdownMenu
-      trigger={
-        <button type="button" className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Actions for ${item.title}`}>
-          <MoreVertical className="size-4" />
-        </button>
-      }
-    >
-      {binned ? (
+  const items = binned ? (
         can.delete ? (
           <>
             <DropdownItem onSelect={() => run(() => binNativeAction(subAccountId, item.kind, item.id, false), `${nativeLabel(item)} restored`)}>
@@ -179,9 +177,20 @@ export function NativeItem({
             </DropdownItem>
           ) : null}
         </>
-      )}
+      );
+  const menu = (
+    <DropdownMenu
+      trigger={
+        <button type="button" className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Actions for ${item.title}`}>
+          <MoreVertical className="size-4" />
+        </button>
+      }
+    >
+      {items}
     </DropdownMenu>
   );
+  // Right-click (or the Menu key) on the card: the same menu, at the pointer.
+  const context = useContextMenu();
 
   const meta = `${nativeLabel(item)} · ${binned ? "deleted" : "edited"} ${dateLabel(binned ? item.archivedAt! : item.updatedAt)}`;
   const rename = (e: FormEvent) => {
@@ -191,7 +200,10 @@ export function NativeItem({
   };
 
   return (
-    <li data-testid="library-native" className={cn(layout === "grid" ? "overflow-hidden rounded-xl border border-line bg-surface hover:border-line-strong" : "flex items-center gap-3 bg-surface px-3 py-2")}>
+    <li data-testid="library-native" onContextMenu={context.onContextMenu} className={cn(layout === "grid" ? "overflow-hidden rounded-xl border border-line bg-surface hover:border-line-strong" : "flex items-center gap-3 bg-surface px-3 py-2")}>
+      <ContextMenu at={context.at} onClose={context.close} label={`Actions for ${item.title}`}>
+        {items}
+      </ContextMenu>
       {layout === "grid" ? (
         <>
           <Link href={href} className="block w-full" aria-label={`Open ${item.title}`}>

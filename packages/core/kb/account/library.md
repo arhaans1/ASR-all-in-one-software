@@ -148,6 +148,11 @@ send on WhatsApp or email. Anyone with the link can open the file without signin
 file has one short link, so copying it again gives the same link. It keeps working until the file is deleted; then it
 shows "This file is no longer available". Restoring the file brings the link back. Visits aren't tracked.
 
+You can also right-click, like in Google Drive. Right-click a file, doc, sheet or folder to open its menu where you
+clicked. Right-click an empty part of the file area for **New folder**, **Upload files**, **New doc** and **New sheet**,
+which go into the folder you have open. Use the arrow keys and Enter to pick, and press Escape or click elsewhere to
+close the menu. In a text box, right-click still shows your browser's own menu (copy and paste).
+
 The page header's **Generate images** button (if you have Project Studio) opens [Project Studio](/help/project-studio).
 
 ## Google Drive

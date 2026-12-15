@@ -24,6 +24,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   FileText,
   FileVideo,
   Folder,
@@ -61,10 +62,10 @@ import {
 import { Button, EmptyState, Input, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { useEdgeFade } from "@/components/ui/edge-fade";
-import { Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
+import { ContextMenu, Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator, useContextMenu, type MenuPoint } from "@/components/ui/overlay";
 import { putFile, uploadToLibrary, VIDEO_TYPES } from "@/lib/media-upload";
 import { thumbUrl } from "@/lib/thumb";
-import { NativeItem, NewFileMenu, type NativeAccess } from "./library-natives";
+import { NativeItem, NewFileMenu, useNewNative, type NativeAccess } from "./library-natives";
 
 export type { LibraryView };
 
@@ -348,6 +349,11 @@ export function LibraryBrowser({
   const subfolders = currentId ? childFolders(folders, currentId) : [];
   const canUpload = view.kind === "folder" || view.kind === "unfiled";
   const moveOptions = useMemo(() => folderOptions(folders), [folders]);
+  // Right-click on empty space in the file area: New folder, Upload files, New doc, New sheet, in the open folder.
+  const space = useContextMenu();
+  const [newFolder, setNewFolder] = useState(false);
+  const native = useNewNative(subAccountId, currentId);
+  const canNewFile = canUpload && !!docs?.edit;
 
   const run = <T,>(fn: () => Promise<Result<T>>, done?: string) =>
     start(async () => {
@@ -517,6 +523,8 @@ export function LibraryBrowser({
                 title="New folder"
                 label="Folder name"
                 submit="Create"
+                open={newFolder}
+                onOpenChange={setNewFolder}
                 trigger={
                   <Button type="button" variant="secondary" size="sm" disabled={busy}>
                     <FolderPlus /> New folder
@@ -578,6 +586,7 @@ export function LibraryBrowser({
               }}
               onDragLeave={() => setDragging(false)}
               onDrop={onDrop}
+              onContextMenu={(e) => (view.kind === "folder" || canUpload) && space.onContextMenu(e)}
               className={cn("min-h-64 rounded-xl border-2 border-dashed p-3 transition-colors", dragging ? "border-brand bg-brand-soft/40" : "border-transparent")}
             >
               {loadError && loading ? (
@@ -598,14 +607,7 @@ export function LibraryBrowser({
                       <h3 className="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Folders</h3>
                       <ul className={cn(layout === "grid" ? "grid gap-2 sm:grid-cols-2 lg:grid-cols-4" : "divide-y divide-line rounded-xl border border-line")}>
                         {subfolders.map((f) => (
-                          <li key={f.id} className={cn("group flex items-center gap-2 bg-surface px-3 py-2.5", layout === "grid" && "rounded-xl border border-line hover:border-line-strong", f.hidden && "opacity-60")}>
-                            <Folder className="size-5 shrink-0 fill-brand-soft text-brand" aria-hidden />
-                            <ViewLink nav={nav} to={{ kind: "folder", id: f.id }} className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
-                              {f.name}
-                            </ViewLink>
-                            {f.systemKey ? <Lock className="size-3.5 shrink-0 text-subtle" aria-label="A fixed folder from the agency" /> : null}
-                            <FolderMenu subAccountId={subAccountId} item={f} folders={folders} agency={agency} run={run} onDone={() => router.refresh()} />
-                          </li>
+                          <FolderItem key={f.id} layout={layout} nav={nav} subAccountId={subAccountId} item={f} folders={folders} agency={agency} run={run} onDone={() => router.refresh()} />
                         ))}
                       </ul>
                     </section>
@@ -655,6 +657,29 @@ export function LibraryBrowser({
         </section>
       </div>
 
+      <ContextMenu at={space.at} onClose={space.close} label="Add to this folder">
+        {view.kind === "folder" ? (
+          <DropdownItem disabled={busy} onSelect={() => setNewFolder(true)}>
+            <FolderPlus /> New folder
+          </DropdownItem>
+        ) : null}
+        {canUpload ? (
+          <DropdownItem disabled={busy} onSelect={() => input.current?.click()}>
+            <Upload /> Upload files
+          </DropdownItem>
+        ) : null}
+        {canNewFile ? (
+          <>
+            <DropdownSeparator />
+            <DropdownItem disabled={busy || native.busy} onSelect={() => native.create("doc")}>
+              <FileText /> New doc
+            </DropdownItem>
+            <DropdownItem disabled={busy || native.busy} onSelect={() => native.create("sheet")}>
+              <FileSpreadsheet /> New sheet
+            </DropdownItem>
+          </>
+        ) : null}
+      </ContextMenu>
       <PreviewDialog subAccountId={subAccountId} item={preview} onClose={() => setPreview(null)} />
     </div>
   );
@@ -780,21 +805,37 @@ function folderOptions(folders: LibraryFolder[]) {
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
 }
 
-function FolderMenu({ subAccountId, item, folders, agency, run, onDone }: { subAccountId: string; item: LibraryFolder; folders: LibraryFolder[]; agency: boolean; run: <T>(fn: () => Promise<Result<T>>, done?: string) => void; onDone: () => void }) {
+type FolderProps = { subAccountId: string; item: LibraryFolder; folders: LibraryFolder[]; agency: boolean; run: <T>(fn: () => Promise<Result<T>>, done?: string) => void; onDone: () => void };
+
+/** A subfolder of the open folder; right-click (or the Menu key) opens its menu at the pointer. */
+function FolderItem({ layout, nav, ...props }: FolderProps & { layout: "grid" | "list"; nav: Nav }) {
+  const { item } = props;
+  const context = useContextMenu();
+  // A fixed folder has no menu for the client's team: the browser's own menu (open in a new tab) stays.
+  const hasMenu = !item.systemKey || props.agency;
+  return (
+    <li
+      onContextMenu={(e) => (hasMenu ? context.onContextMenu(e) : e.stopPropagation())}
+      className={cn("group flex items-center gap-2 bg-surface px-3 py-2.5", layout === "grid" && "rounded-xl border border-line hover:border-line-strong", item.hidden && "opacity-60")}
+    >
+      <Folder className="size-5 shrink-0 fill-brand-soft text-brand" aria-hidden />
+      <ViewLink nav={nav} to={{ kind: "folder", id: item.id }} className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+        {item.name}
+      </ViewLink>
+      {item.systemKey ? <Lock className="size-3.5 shrink-0 text-subtle" aria-label="A fixed folder from the agency" /> : null}
+      {hasMenu ? <FolderMenu {...props} at={context.at} onCloseAt={context.close} /> : null}
+    </li>
+  );
+}
+
+function FolderMenu({ subAccountId, item, folders, agency, run, onDone, at, onCloseAt }: FolderProps & { at: MenuPoint | null; onCloseAt: () => void }) {
   const [dialog, setDialog] = useState<"rename" | "move" | null>(null);
   const [parent, setParent] = useState(item.parentId ?? "");
   const fixed = !!item.systemKey;
   const canRename = !fixed || agency;
   if (!canRename && !agency) return null;
-  return (
+  const items = (
     <>
-      <DropdownMenu
-        trigger={
-          <button type="button" className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Actions for folder ${item.name}`}>
-            <MoreVertical className="size-4" />
-          </button>
-        }
-      >
         {canRename ? (
           <DropdownItem onSelect={() => setDialog("rename")}>
             <Pencil /> Rename
@@ -823,7 +864,22 @@ function FolderMenu({ subAccountId, item, folders, agency, run, onDone }: { subA
             </DropdownItem>
           </>
         ) : null}
+    </>
+  );
+  return (
+    <>
+      <DropdownMenu
+        trigger={
+          <button type="button" className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Actions for folder ${item.name}`}>
+            <MoreVertical className="size-4" />
+          </button>
+        }
+      >
+        {items}
       </DropdownMenu>
+      <ContextMenu at={at} onClose={onCloseAt} label={`Actions for folder ${item.name}`}>
+        {items}
+      </ContextMenu>
       <NameDialog open={dialog === "rename"} onOpenChange={(o) => setDialog(o ? "rename" : null)} title="Rename folder" label="Folder name" submit="Save" initial={item.name} onSave={(name) => updateFolderAction(subAccountId, item.id, { name })} onDone={onDone} />
       <Dialog open={dialog === "move"} onOpenChange={(o) => setDialog(o ? "move" : null)} title={`Move “${item.name}”`}>
         <form
@@ -905,14 +961,8 @@ function FileItem({
     const r = await res;
     if (failed(r)) toast.error(r.error);
   };
-  const menu = (
-    <DropdownMenu
-      trigger={
-        <button type="button" className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Actions for ${item.name}`}>
-          <MoreVertical className="size-4" />
-        </button>
-      }
-    >
+  const items = (
+    <>
       <DropdownItem onSelect={onPreview}>
         <Eye /> Preview
       </DropdownItem>
@@ -947,10 +997,26 @@ function FileItem({
           </DropdownItem>
         </>
       )}
+    </>
+  );
+  const menu = (
+    <DropdownMenu
+      trigger={
+        <button type="button" className="rounded-md p-1 text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Actions for ${item.name}`}>
+          <MoreVertical className="size-4" />
+        </button>
+      }
+    >
+      {items}
     </DropdownMenu>
   );
+  // Right-click (or the Menu key) on the card: the same menu, at the pointer.
+  const context = useContextMenu();
   return (
-    <li className={cn(layout === "grid" ? "overflow-hidden rounded-xl border border-line bg-surface hover:border-line-strong" : "flex items-center gap-3 bg-surface px-3 py-2")}>
+    <li onContextMenu={context.onContextMenu} className={cn(layout === "grid" ? "overflow-hidden rounded-xl border border-line bg-surface hover:border-line-strong" : "flex items-center gap-3 bg-surface px-3 py-2")}>
+      <ContextMenu at={context.at} onClose={context.close} label={`Actions for ${item.name}`}>
+        {items}
+      </ContextMenu>
       {layout === "grid" ? (
         <>
           <button type="button" onClick={onPreview} className="block w-full" aria-label={`Preview ${item.name}`}>

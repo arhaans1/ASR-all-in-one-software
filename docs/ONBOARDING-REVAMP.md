@@ -285,6 +285,21 @@ address the person is using, so an agency's own app domain gives links on that d
 - No tracking: nothing is counted or stored about visits. Responses are `private, no-store`, `no-referrer` and
   `noindex`.
 
+### Right-click menu
+
+Like Google Drive, a right-click in the file area opens the Library's own menu instead of the browser's:
+
+- On empty space: **New folder** (inside a folder), **Upload files** (in a folder or Unfiled) and, for people who can
+  edit docs, **New doc** and **New sheet**. They're the same actions as the New folder, Upload and New file buttons and
+  make the item in the folder that's open. In Archived and in search results, empty space keeps the browser's menu.
+- On a file, doc, sheet or folder card: that item's own ⋮ menu (Preview, Download, Copy link, Rename, Move, Delete, or
+  what the item has), opened at the pointer. A fixed folder that has no menu for the person keeps the browser's menu.
+- `useContextMenu` and `ContextMenu` in `apps/web/src/components/ui/overlay.tsx`: the same Radix menu items as the ⋮
+  menus, opened at a point. It flips and shifts to stay in the window, works with the arrow keys and Enter, and Escape
+  or a click outside closes it; focus goes back where it was. The Menu key or Shift+F10 opens it at the focused item.
+  Text fields (inputs, text areas, editable text) keep the browser's menu, also inside an item's dialogs. Colours are
+  the theme's tokens, so it follows light and dark.
+
 ### Auto-filing
 
 Each template folder can list the file categories it collects (`files`), and one tab can be the funnels' home
