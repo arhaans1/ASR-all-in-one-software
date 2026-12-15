@@ -8,3 +8,4 @@ export * from "./brief";
 export * from "./later-records";
 export * from "./node-path";
 export * from "./tree-pages";
+export * from "./page-images";
