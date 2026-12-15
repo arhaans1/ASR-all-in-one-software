@@ -33,8 +33,8 @@ export async function PortalShell({
   tab: PortalTab;
   home: StudentHome;
   children: ReactNode;
-  /** true: a course's wider pages; "xl": the Members tab's card grid. */
-  wide?: boolean | "xl";
+  /** A course's and the Members tab's wider pages. */
+  wide?: boolean;
 }) {
   const base = await portalBase(sub);
   const color = brandColor(home);
@@ -48,7 +48,7 @@ export async function PortalShell({
     ...(home.unread_chats != null ? [{ key: "chats" as const, label: "Chats", href: `${base}/chats`, icon: MessageCircle, badge: home.unread_chats }] : []),
     { key: "leaderboard", label: "Leaderboard", href: `${base}/leaderboard`, icon: Trophy },
   ];
-  const width = wide === "xl" ? "max-w-7xl" : wide ? "max-w-6xl" : "max-w-5xl";
+  const width = wide ? "max-w-6xl" : "max-w-5xl";
   const sides = "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(0.25rem,env(safe-area-inset-right))] sm:pl-6 sm:pr-4";
   // Their full name in the account menu; the team's own from their app login (1160).
   const name = (home.student?.name ?? home.student?.first_name)?.trim() ?? "";

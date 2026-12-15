@@ -3,7 +3,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { Search, Users, Wifi } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { CommunityAboutCard } from "../_ui/community-about-card";
-import { MemberActions } from "../_ui/member-actions";
+import { MemberRowAction } from "../_ui/member-actions";
 import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../_ui/member-card";
 import { ScrollRow } from "../_ui/scroll-row";
 import { PortalShell } from "../_ui/shell";
@@ -20,9 +20,10 @@ const NUM = new Intl.NumberFormat("en-IN");
 type Search = { q?: string; f?: string; sort?: string; page?: string };
 
 /**
- * Members tab (docs/COMMUNITY.md "Members tab"), like Skool and GoKollab: chips for everyone, the admins and who's online,
- * search and sort, a grid of cards (photo, full name, role, @handle, bio, when they were last active, joined date,
- * location, Chat and View profile), and the community's About card on the right on wide screens.
+ * Members tab (docs/COMMUNITY.md "Members tab"), like Skool's: chips for everyone, the admins and who's online, search and
+ * sort, one column of member rows in a white box (photo with level, full name, role, @handle, headline and bio, then
+ * last active, joined date and location, Chat at the top right; the photo and name open the profile), and the
+ * community's About card on the right on wide screens.
  */
 export default async function Members({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<Search> }) {
   const { subAccountId: sub } = await params;
@@ -66,8 +67,9 @@ export default async function Members({ params, searchParams }: { params: Promis
   const pill = "inline-flex h-11 items-center rounded-xl bg-white px-4 font-semibold ring-1 ring-black/10 hover:bg-black/[0.03]";
 
   return (
-    <PortalShell sub={sub} tab="members" home={portal.home} wide="xl">
-      <div className="mx-auto grid max-w-7xl gap-4 px-4 pt-4 pb-6 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+    <PortalShell sub={sub} tab="members" home={portal.home} wide>
+      {/* Like Skool: one column of member rows (about 60% of the page) with the About card on the right. */}
+      <div data-members-page className="mx-auto grid max-w-[1100px] gap-4 px-4 pt-4 pb-6 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-3">
           <h1 className="sr-only">
             {words.Members} ({counts.members})
@@ -134,40 +136,50 @@ export default async function Members({ params, searchParams }: { params: Promis
               {q ? "Check the spelling, or search for part of a name, @handle or place." : filter === "online" ? "People show here while they have the portal open." : null}
             </EmptyState>
           ) : (
-            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label={words.Members}>
+            <ul
+              data-members-list
+              className="divide-y divide-black/[0.07] rounded-xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]"
+              aria-label={words.Members}
+            >
               {dir.members.map((m) => (
                 <li
                   key={m.contact_id}
                   data-member={m.contact_id}
                   data-team={m.team ? "true" : undefined}
-                  className="relative flex min-w-0 flex-col rounded-xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] transition-shadow hover:ring-black/15"
+                  className="relative flex min-w-0 gap-3 p-4 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-black/[0.015] sm:gap-4 sm:px-5"
                 >
-                  <div className="flex min-w-0 gap-3">
+                  {/* The photo and the name open their profile; the name's link covers the whole row. */}
+                  <Link href={`${base}/members/${m.contact_id}`} aria-label={`View ${m.name}'s profile`} data-view-profile className="relative z-10 h-fit shrink-0 rounded-full">
                     <MemberAvatar m={m} color={color} />
-                    <div className="min-w-0 flex-1">
-                      <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        {/* The name opens their profile; the whole card is its tap target. */}
-                        <Link href={`${base}/members/${m.contact_id}`} data-member-name className="max-w-full truncate text-[15px] leading-5 font-bold after:absolute after:inset-0 after:rounded-xl hover:underline">
-                          {m.name}
-                        </Link>
-                        <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
-                        {m.me ? <span className="shrink-0 text-xs text-black/45">(you)</span> : null}
-                      </p>
-                      <p className="truncate text-[13px] leading-5 text-black/50">@{m.handle}</p>
+                  </Link>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <Link href={`${base}/members/${m.contact_id}`} data-member-name className="max-w-full truncate text-[15px] leading-5 font-bold after:absolute after:inset-0 hover:underline">
+                            {m.name}
+                          </Link>
+                          <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
+                          {m.me ? <span className="shrink-0 text-xs text-black/45">(you)</span> : null}
+                        </p>
+                        <p className="truncate text-[13px] leading-5 text-black/50">@{m.handle}</p>
+                      </div>
+                      <span className="relative z-10">
+                        <MemberRowAction base={base} id={m.contact_id} name={m.name} me={m.me} chatOn={chatOn} settingsHref={settingsHref} />
+                      </span>
                     </div>
+                    {m.headline ? (
+                      <p data-headline className="mt-1.5 truncate text-sm font-medium text-black/80" title={m.headline}>
+                        {m.headline}
+                      </p>
+                    ) : null}
+                    {m.bio ? (
+                      <p data-bio className={`${m.headline ? "mt-0.5" : "mt-1.5"} line-clamp-2 text-sm text-black/70 sm:line-clamp-1`} title={m.bio}>
+                        {m.bio}
+                      </p>
+                    ) : null}
+                    <MemberMeta m={m} stacked />
                   </div>
-                  {m.headline ? (
-                    <p data-headline className="mt-2 truncate text-sm font-medium text-black/80" title={m.headline}>
-                      {m.headline}
-                    </p>
-                  ) : null}
-                  {m.bio ? (
-                    <p data-bio className={`${m.headline ? "mt-0.5" : "mt-2"} truncate text-sm text-black/65`} title={m.bio}>
-                      {m.bio}
-                    </p>
-                  ) : null}
-                  <MemberMeta m={m} stacked />
-                  <MemberActions base={base} id={m.contact_id} name={m.name} me={m.me} chatOn={chatOn} settingsHref={settingsHref} />
                 </li>
               ))}
             </ul>

@@ -41,8 +41,9 @@ tab's count and the About card always agree. The team's Community tab shows the 
 
 ### The directory (1158, 1159, 1161, 1162)
 
-Laid out like Skool and GoKollab (`apps/web/src/app/learn/[subAccountId]/members/page.tsx`), on the portal's widest
-layout (`PortalShell wide="xl"`, `max-w-7xl`):
+Laid out like Skool's (`apps/web/src/app/learn/[subAccountId]/members/page.tsx`, `PortalShell wide`): one column of
+member rows, about 60% of the page (`max-w-[1100px]`), with the About card (360px) on its right; on phones the rows
+fill the screen, one under another:
 
 - **Chips** above the list: **Members N** (everyone), **Admins N** (owners, admins, moderators and the team's portal
   access; the team's own word from Branding when the account set one) and **Online N** (a portal page in the last 5
@@ -50,18 +51,18 @@ layout (`PortalShell wide="xl"`, `max-w-7xl`):
   hint). `?f=admins|online` (`?f=team` from older links still works).
 - **Search** (name, @handle, headline or location; `?q=`) and **Sort**: Recently active (default), Newest (joined) or A–Z (`?sort=`).
   30 a page with Previous / Next (`?page=`).
-- **A grid of cards** (one column on phones, two from `sm`, three from `xl`; white, 12px radius, 16px padding, on the
-  portal's grey): 44px avatar (their **photo**, else initials) with a green dot when online and their level (members
+- **A list of rows** in one white box (12px radius) with hairline dividers between rows, never a grid. Each row: 44px
+  avatar (their **photo**, else initials) with a green dot when online and their level (members
   only: the team earns no points); the **full name** in bold ("Google Reviewer") with a role pill (**Owner**, **Admin**,
   **Moderator** outlined; the team is **Admin** unless the account named its team) and "(you)"; the grey **@handle**;
-  their **headline** and bio, each on **one line**; then **Online now** or **Active 2h ago**, **Joined 14 Dec 2026** and their **location**. At the
-  bottom, always visible: **Chat** and **View profile** (**Edit profile** instead of Chat on your own card). The buttons
-  share the row but never cut their label short: each is at least as wide as its label, and the row wraps onto two lines
-  when a card is too narrow for both. With member chat off, Chat still shows and says "Chat isn't turned on in this
+  their **headline** and bio (one line each; the bio takes two on phones); then stacked rows with icons: **Online now**
+  or **Active 2h ago**, **Joined 14 Dec 2026** and their **location** (only when they gave one). **Chat** sits at the top
+  right of the row (**Edit profile** on your own), at its own width, so its label is never cut short
+  (`MemberRowAction`). The photo and the name open their profile (the name's link covers the whole row). With member chat off, Chat still shows and says "Chat isn't turned on in this
   community yet" when tapped (`ChatButton`, `_ui/member-actions.tsx`). For the team (their own portal profile, or
   Preview as member) the note adds **Turn on member chat**, a link to Courses & Community → Settings → Member chat
   (`/s/<sub>/learning/settings#member-chat`; on the account's own portal domain, at the app's address), and stays open
-  while hovered; members only see the note (`chatSettingsHref`, `lib/learn.ts`). The whole card opens their profile.
+  while hovered; members only see the note (`chatSettingsHref`, `lib/learn.ts`).
 - **Profile page** `/learn/<sub>/members/<contact>` (`members/[contactId]/page.tsx`): 96px photo, full name and role,
   @handle, **Chat** (filled, or **Edit profile** on your own), their **headline**, last active, joined and location; a row
   of numbers (level and points for members, posts, comments, likes received); an **About** section with their bio and
