@@ -373,7 +373,11 @@ export const coupons = pgTable(
     /** Empty: every product of the account. */
     productIds: uuid("product_ids").array().notNull().default(sql`'{}'::uuid[]`),
     maxRedemptions: integer("max_redemptions"),
+    /** Works from this moment (the start of a day in the account's time zone); null: straight away. */
+    startsAt: timestamp("starts_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
+    /** One paid order per buyer (by email) with this code. */
+    oncePerCustomer: boolean("once_per_customer").notNull().default(false),
     status: text("status").notNull().default("active"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
