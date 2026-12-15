@@ -170,8 +170,8 @@ export function landingPath(ws: Workspaces, superAdmin: boolean): string | null 
   const level = homeLevel(ws, superAdmin);
   if (level === "platform") return "/admin";
   if (level === "agency") {
-    const own = ws.agencies.filter((a) => a.role !== "support");
-    return own.length === 1 ? `/agency/${own[0]!.id}` : null;
+    const one = soleAgency(ws, superAdmin);
+    return one ? `/agency/${one.id}` : null;
   }
   // Straight to the Dashboard, not /s/<id> (which only redirects there): one server round trip fewer at sign-in.
   if (level === "account" && ws.subAccounts.length === 1) return `/s/${ws.subAccounts[0]!.id}/dashboard`;
@@ -179,8 +179,19 @@ export function landingPath(ws: Workspaces, superAdmin: boolean): string | null 
 }
 
 /**
+ * Their one agency, when they work in exactly one and aren't platform staff (docs/HIERARCHY.md "Where people land"):
+ * they land on its dashboard, /workspaces sends them there, and the sidebar and user menu show no "Workspaces" link.
+ */
+export function soleAgency(ws: Workspaces, superAdmin: boolean): { id: string; name: string } | null {
+  if (homeLevel(ws, superAdmin) !== "agency") return null;
+  const own = ws.agencies.filter((a) => a.role !== "support");
+  return own.length === 1 ? { id: own[0]!.id, name: own[0]!.name } : null;
+}
+
+/**
  * The "all workspaces" link in the switcher, user menu and home sidebar, worded for their level. None for someone
- * with a single client account (they never see a chooser) or nothing at all.
+ * with a single client account (they never see a chooser) or nothing at all. The sidebar and user menu also leave it
+ * out for someone in a single agency (`soleAgency`); the switcher keeps it.
  */
 export function homeLink(ws: Workspaces, superAdmin: boolean): { href: string; label: string } | null {
   const level = homeLevel(ws, superAdmin);

@@ -69,7 +69,7 @@ export default async function MyProfilePage() {
           <CardBody className="space-y-3 text-sm text-muted">
             <p><b className="text-ink">My profile</b> is just for you: your details, email signature, calendar, notifications, sign-in and AI apps. It follows you into every account you work in.</p>
             <p><b className="text-ink">Settings</b> inside an account is for the whole business: its email sending domain, mailbox, WhatsApp, payments and team.</p>
-            <p>To change the email you sign in with, ask your account owner or support.</p>
+            <p>To change the email you sign in with, go to <b className="text-ink">Sign-in &amp; security</b>.</p>
             {settingsHref ? (
               <Link href={settingsHref} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
                 Open business settings <ArrowUpRight className="size-4" />

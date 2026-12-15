@@ -1,4 +1,4 @@
-import { brandTones, homeLevel, homeLink, resolveBranding, switcherPrefs } from "@asr/core";
+import { brandTones, homeLevel, homeLink, resolveBranding, soleAgency, switcherPrefs } from "@asr/core";
 import { parseTheme } from "@/lib/theme";
 import type { ReactNode } from "react";
 import { getShellData } from "@/lib/session";
@@ -50,6 +50,9 @@ export async function AppShell({
   const name = profile?.fullName ?? "";
   const level = homeLevel(workspaces, superAdmin);
   const home = homeLink(workspaces, superAdmin);
+  // One agency and not platform staff: no "Workspaces" in the sidebar or user menu (the switcher keeps its link).
+  const sole = soleAgency(workspaces, superAdmin);
+  const navHome = sole ? null : home;
   // Super admins keep one title on every page outside a workspace (super admin, support, My profile, workspaces).
   const title = sections === "home" && superAdmin ? { ...current, subtitle: "Super admin" } : current;
   // An agency or client account's frame: remembered so My profile can lead back to it.
@@ -65,7 +68,7 @@ export async function AppShell({
       <NavFeedback>
       <ThemeSync saved={parseTheme(prefs.theme)} />
       <Sidebar
-        sections={sections === "home" ? homeSections(level, home, { owner: platformOwner, back }) : sections}
+        sections={sections === "home" ? homeSections(level, navHome, { owner: platformOwner, back, agency: sole }) : sections}
         top={
           <AccountSwitcher
             data={{
@@ -84,7 +87,7 @@ export async function AppShell({
         bottom={
           <>
             {support ? <SupportChatButton /> : null}
-            <UserMenu name={name} email={user.email ?? ""} superAdmin={superAdmin} home={home} helpHref={helpHref} theme={parseTheme(prefs.theme)} lockedHref={lockedHref} />
+            <UserMenu name={name} email={user.email ?? ""} superAdmin={superAdmin} home={navHome} helpHref={helpHref} theme={parseTheme(prefs.theme)} lockedHref={lockedHref} />
           </>
         }
       />

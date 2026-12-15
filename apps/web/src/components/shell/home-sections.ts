@@ -5,16 +5,19 @@ import type { NavItem, NavSection } from "./icons";
  * Sidebar for pages outside any one workspace (workspaces, your account, super admin), worded for the person's level
  * (docs/HIERARCHY.md "Where people land"): people who only work in client accounts never see agency wording.
  * Super admins get every super admin page here (revenue and GST invoices for the platform owner only). `back` is the
- * workspace they came from (My profile), first in the list.
+ * workspace they came from (My profile), first in the list. `agency`: their one agency (`soleAgency`), shown instead of
+ * the Workspaces link.
  */
 export function homeSections(
   level: HomeLevel,
   link: { href: string; label: string } | null,
-  o: { owner?: boolean; back?: { href: string; label: string } | null } = {},
+  o: { owner?: boolean; back?: { href: string; label: string } | null; agency?: { id: string; name: string } | null } = {},
 ): NavSection[] {
   const items: NavItem[] = [];
   if (o.back) items.push({ href: o.back.href, label: o.back.label, icon: "dashboard", exact: true });
-  if (link) items.push({ href: link.href, label: level === "account" ? "Your accounts" : "Workspaces", icon: "workspaces", exact: true });
+  // Someone in a single agency has no chooser: their agency's dashboard instead (unless `back` already leads there).
+  if (o.agency && o.back?.href !== `/agency/${o.agency.id}`) items.push({ href: `/agency/${o.agency.id}`, label: `Back to ${o.agency.name}`, icon: "dashboard", exact: true });
+  else if (link) items.push({ href: link.href, label: level === "account" ? "Your accounts" : "Workspaces", icon: "workspaces", exact: true });
   else if (level === "account" && !o.back) items.push({ href: "/", label: "Back to your account", icon: "dashboard", exact: true });
   const sections: NavSection[] = items.length ? [{ items }] : [];
   if (level === "platform") {
