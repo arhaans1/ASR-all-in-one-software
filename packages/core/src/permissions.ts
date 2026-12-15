@@ -1,4 +1,4 @@
-import { contactAssignees, contacts, membershipOverrides, memberships, profiles, rolePermissions, roles, type UserTx } from "@asr/db";
+import { agencyRoleEdits, contactAssignees, contacts, membershipOverrides, memberships, profiles, rolePermissions, roles, type UserTx } from "@asr/db";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { UserFacingError } from "./errors";
@@ -35,8 +35,34 @@ export type RoleSummary = {
   dataScope: DataScope | null;
   pushDefault: boolean;
   members: number;
+  /** The keys the role has here: for a system role, this agency's own version when it edited it. */
   permissions: string[];
+  /** A system role this agency edited (docs/HIERARCHY.md "Editing system roles"); Reset to default goes back. */
+  edited: boolean;
+  /** For an edited system role: the built-in keys, what Reset to default restores. */
+  defaultPermissions: string[] | null;
+  /** For an edited system role: built-in keys added by an update since the edit, not in this agency's version yet. */
+  newDefaults: string[];
 };
+
+type RoleEdit = { roleId: string; permissions: string[]; basePermissions: string[] };
+
+/** Built-in keys an edited role doesn't have and the agency hasn't seen yet (added to the system role later). */
+export const newDefaultKeys = (defaults: readonly string[], edit: { permissions: readonly string[]; basePermissions: readonly string[] }) =>
+  defaults.filter((k) => !edit.permissions.includes(k) && !edit.basePermissions.includes(k)).sort();
+
+/** A role's keys in this agency: an agency's version of a system role replaces the built-in keys. */
+function withEdits<R extends { id: string; isSystem: boolean }>(r: R, builtIn: string[], edits: RoleEdit[]) {
+  const edit = r.isSystem ? edits.find((e) => e.roleId === r.id) : undefined;
+  if (!edit) return { permissions: builtIn, edited: false, defaultPermissions: null, newDefaults: [] };
+  return { permissions: [...edit.permissions].sort(), edited: true, defaultPermissions: builtIn, newDefaults: newDefaultKeys(builtIn, edit) };
+}
+
+const agencyEdits = (tx: UserTx, agencyId: string): Promise<RoleEdit[]> =>
+  tx
+    .select({ roleId: agencyRoleEdits.roleId, permissions: agencyRoleEdits.permissions, basePermissions: agencyRoleEdits.basePermissions })
+    .from(agencyRoleEdits)
+    .where(eq(agencyRoleEdits.agencyId, agencyId));
 
 const roleColumns = {
   id: roles.id,
@@ -60,15 +86,18 @@ export async function listRoles(tx: UserTx, agencyId: string): Promise<RoleSumma
     .where(and(or(isNull(roles.agencyId), eq(roles.agencyId, agencyId)), isNull(roles.subAccountId), sql`${roles.level} <> 'platform'`))
     .orderBy(sql`${roles.isSystem} desc`, sql`${roles.rank} desc`, asc(roles.name));
   if (rows.length === 0) return [];
-  const perms = await tx.select().from(rolePermissions).where(inArray(rolePermissions.roleId, rows.map((r) => r.id)));
-  const counts = await tx
-    .select({ roleId: memberships.roleId, n: sql<number>`count(*)::int` })
-    .from(memberships)
-    .where(and(eq(memberships.agencyId, agencyId), inArray(memberships.roleId, rows.map((r) => r.id))))
-    .groupBy(memberships.roleId);
+  const [perms, edits, counts] = await Promise.all([
+    tx.select().from(rolePermissions).where(inArray(rolePermissions.roleId, rows.map((r) => r.id))),
+    agencyEdits(tx, agencyId),
+    tx
+      .select({ roleId: memberships.roleId, n: sql<number>`count(*)::int` })
+      .from(memberships)
+      .where(and(eq(memberships.agencyId, agencyId), inArray(memberships.roleId, rows.map((r) => r.id))))
+      .groupBy(memberships.roleId),
+  ]);
   return rows.map(({ subAccountId: _s, pushedFrom: _p, ...r }) => ({
     ...r,
-    permissions: perms.filter((p) => p.roleId === r.id).map((p) => p.permissionKey),
+    ...withEdits(r, perms.filter((p) => p.roleId === r.id).map((p) => p.permissionKey).sort(), edits),
     members: counts.find((c) => c.roleId === r.id)?.n ?? 0,
   }));
 }
@@ -93,19 +122,22 @@ export async function listSubAccountRoles(tx: UserTx, agencyId: string, subAccou
     .orderBy(sql`${roles.isSystem} desc`, sql`${roles.subAccountId} is null desc`, sql`${roles.rank} desc`, asc(roles.name));
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const perms = await tx.select().from(rolePermissions).where(inArray(rolePermissions.roleId, ids));
-  const counts = await tx
-    .select({ roleId: memberships.roleId, n: sql<number>`count(*)::int` })
-    .from(memberships)
-    .where(and(eq(memberships.subAccountId, subAccountId), inArray(memberships.roleId, ids)))
-    .groupBy(memberships.roleId);
+  const [perms, edits, counts] = await Promise.all([
+    tx.select().from(rolePermissions).where(inArray(rolePermissions.roleId, ids)),
+    agencyEdits(tx, agencyId),
+    tx
+      .select({ roleId: memberships.roleId, n: sql<number>`count(*)::int` })
+      .from(memberships)
+      .where(and(eq(memberships.subAccountId, subAccountId), inArray(memberships.roleId, ids)))
+      .groupBy(memberships.roleId),
+  ]);
   const copied = new Set(rows.filter((r) => r.subAccountId && r.pushedFrom).map((r) => r.pushedFrom));
   return rows
     .filter((r) => !copied.has(r.id))
     .map(({ subAccountId: sub, ...r }) => ({
       ...r,
       place: r.isSystem ? ("system" as const) : sub ? ("account" as const) : ("agency" as const),
-      permissions: perms.filter((p) => p.roleId === r.id).map((p) => p.permissionKey),
+      ...withEdits(r, perms.filter((p) => p.roleId === r.id).map((p) => p.permissionKey).sort(), edits),
       members: counts.find((c) => c.roleId === r.id)?.n ?? 0,
     }));
 }
@@ -127,6 +159,32 @@ export const saveRole = (tx: UserTx, roleId: string, input: z.input<typeof roleI
   const keys = sql`array[${sql.join(d.permissions.length ? d.permissions.map((k) => sql`${k}`) : [sql`null`], sql`, `)}]::text[]`;
   return guarded(async () => (await tx.execute<{ n: number }>(sql`select app.save_role(${roleId}::uuid, ${d.name}, ${d.dataScope}, array_remove(${keys}, null)) as n`))[0]!.n);
 };
+
+export const systemRoleInput = z.object({ permissions: z.array(z.string().max(80)).max(500), dismissNew: z.boolean().default(false) });
+/**
+ * Save this agency's version of a system role (the whole set of keys); everyone in the agency holding it gets it
+ * straight away. Keys you add must be ones you hold; the Agency owner role always keeps AGENCY_OWNER_LOCKED_KEYS.
+ * `dismissNew`: built-in keys added by an update stop showing as new without being added. Returns how many hold it.
+ */
+export const saveSystemRole = (tx: UserTx, agencyId: string, roleId: string, input: z.input<typeof systemRoleInput>) => {
+  const d = systemRoleInput.parse(input);
+  return guarded(
+    async () =>
+      (await tx.execute<{ n: number }>(sql`select app.save_system_role(${agencyId}::uuid, ${roleId}::uuid, array(select jsonb_array_elements_text(${JSON.stringify(d.permissions)}::jsonb)), ${d.dismissNew}) as n`))[0]!.n,
+  );
+};
+
+/** The system roles the signed-in person can edit for this agency (team.manage and rank, or the platform owner). */
+export async function editableSystemRoleIds(tx: UserTx, agencyId: string): Promise<string[]> {
+  const rows = await tx.execute<{ id: string }>(
+    sql`select r.id from public.roles r where r.is_system and r.level in ('agency', 'sub_account') and app.system_role_editable(${agencyId}::uuid, r.id)`,
+  );
+  return rows.map((r) => r.id);
+}
+
+/** Reset to default: the agency goes back to the built-in keys of a system role (and gets later updates to them). */
+export const resetSystemRole = (tx: UserTx, agencyId: string, roleId: string) =>
+  guarded(async () => (await tx.execute<{ n: number }>(sql`select app.reset_system_role(${agencyId}::uuid, ${roleId}::uuid) as n`))[0]!.n);
 
 /** Agency: copy one of its client roles into every client account (and new ones from now on), or stop adding it to new ones. */
 export const setRoleDefault = (tx: UserTx, roleId: string, on: boolean, overwrite = false) =>
@@ -293,13 +351,18 @@ export async function removeContactAssignee(tx: UserTx, contactId: string, userI
 
 /** Keys the user holds through their agency-wide role (what they can put into roles: you can only give what you have). */
 export async function myAgencyWideKeys(tx: UserTx, agencyId: string, userId: string): Promise<string[]> {
-  const rows = await tx
-    .select({ key: rolePermissions.permissionKey })
-    .from(memberships)
-    .innerJoin(rolePermissions, eq(rolePermissions.roleId, memberships.roleId))
-    .where(and(eq(memberships.agencyId, agencyId), eq(memberships.userId, userId), isNull(memberships.subAccountId), eq(memberships.status, "active")));
+  const rows = await tx.execute<{ key: string }>(sql`
+    select distinct k.key from memberships m cross join lateral (${roleKeysOf(sql`m.role_id`, sql`m.agency_id`)}) k
+    where m.agency_id = ${agencyId}::uuid and m.user_id = ${userId}::uuid and m.sub_account_id is null and m.status = 'active'`);
   return rows.map((r) => r.key);
 }
+
+/** SQL for a role's keys in an agency (one column, `key`): the agency's version of a system role when it has one. */
+export const roleKeysOf = (roleId: ReturnType<typeof sql>, agencyId: ReturnType<typeof sql>) => sql`
+  select rp.permission_key as key from role_permissions rp where rp.role_id = ${roleId}
+    and not exists (select 1 from agency_role_edits e where e.agency_id = ${agencyId} and e.role_id = ${roleId})
+  union
+  select unnest(e.permissions) from agency_role_edits e where e.agency_id = ${agencyId} and e.role_id = ${roleId}`;
 
 /** People who can open a client account (its own team and agency-wide staff), for owner/assignee pickers. */
 export async function listAccountPeople(tx: UserTx, agencyId: string, subAccountId: string) {

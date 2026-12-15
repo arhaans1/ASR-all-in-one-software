@@ -10,6 +10,7 @@ import {
   pages,
   agencies,
   agencyMembers,
+  agencyRoleEdits,
   auditLog,
   contacts,
   opportunities,
@@ -7580,5 +7581,160 @@ describe("agency alert emails (1214, 1215)", () => {
     expect(await read(ids.ownerA)).toEqual([{ emails: ["ops@agency-a.example", "lead@agency-a.example"] }]);
     await as(ids.ownerA, (tx) => tx.delete(agencyAlertSettings).where(eq(agencyAlertSettings.agencyId, ids.agencyA)));
     expect(await read(ids.ownerA)).toEqual([]);
+  });
+});
+
+describe("editing system roles per agency (docs/HIERARCHY.md \"Editing system roles\")", () => {
+  // Its own agency, so the edits don't reach the other tests' accounts.
+  const R = {} as Record<"owner" | "admin" | "staff" | "client" | "agency" | "sub" | "subAdmin" | "agencyOwner" | "agencyAdmin" | "agencyStaff", string>;
+  const roleIdOf = async (key: string) => (await t.admin.execute<{ id: string }>(sql`select id from roles where key = ${key}`))[0]!.id;
+  const save = (userId: string, roleId: string, keys: string[], dismiss = false) =>
+    as(userId, async (tx) => (await tx.execute<{ n: number }>(sql`select app.save_system_role(${R.agency}::uuid, ${roleId}::uuid, array(select jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb)), ${dismiss}) as n`))[0]!.n);
+  const reset = (userId: string, roleId: string) => as(userId, (tx) => tx.execute(sql`select app.reset_system_role(${R.agency}::uuid, ${roleId}::uuid)`));
+  const can = async (userId: string, sub: string, key: string) => as(userId, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.can(${sub}::uuid, ${key}) as ok`))[0]!.ok);
+  const defaults = async (roleId: string) => (await t.admin.execute<{ k: string }>(sql`select permission_key as k from role_permissions where role_id = ${roleId}::uuid order by 1`)).map((r) => r.k);
+  const edit = async (roleId: string) =>
+    (await t.admin.execute<{ permissions: string[]; base_permissions: string[] }>(sql`select permissions, base_permissions from agency_role_edits where agency_id = ${R.agency}::uuid and role_id = ${roleId}::uuid`))[0];
+
+  beforeAll(async () => {
+    R.owner = await t.createUser("sysroles-owner@example.com");
+    R.admin = await t.createUser("sysroles-admin@example.com");
+    R.staff = await t.createUser("sysroles-staff@example.com");
+    R.client = await t.createUser("sysroles-client@example.com");
+    R.agency = await as(R.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('System Roles Agency', 'system-roles-agency') as id`))[0]!.id);
+    R.sub = await as(R.owner, async (tx) => (await tx.insert(subAccounts).values({ agencyId: R.agency, name: "Roles Client" }).returning({ id: subAccounts.id }))[0]!.id);
+    await t.admin.insert(agencyMembers).values([
+      { agencyId: R.agency, userId: R.admin, role: "staff" },
+      { agencyId: R.agency, userId: R.staff, role: "staff" },
+    ]);
+    await t.admin.insert(subAccountMembers).values({ subAccountId: R.sub, agencyId: R.agency, userId: R.client, role: "admin" });
+    R.subAdmin = await roleIdOf("sub_admin");
+    R.agencyOwner = await roleIdOf("agency_owner");
+    R.agencyAdmin = await roleIdOf("agency_admin");
+    R.agencyStaff = await roleIdOf("agency_staff");
+    // The legacy agency_members role is owner or staff (= Agency admin); Agency staff is set on the membership.
+    await t.admin.execute(sql`update memberships set role_id = ${R.agencyStaff}::uuid where agency_id = ${R.agency}::uuid and user_id = ${R.staff}::uuid and sub_account_id is null`);
+  });
+
+  it("an edit applies in that agency only, and Reset to default brings the built-in keys back", async () => {
+    expect(await can(R.client, R.sub, "contacts.delete")).toBe(true);
+    const keys = (await defaults(R.subAdmin)).filter((k) => k !== "contacts.delete");
+    expect(await save(R.owner, R.subAdmin, keys)).toBe(1); // one person holds it here
+    expect(await can(R.client, R.sub, "contacts.delete")).toBe(false);
+    expect(await can(R.client, R.sub, "contacts.view")).toBe(true);
+    const mine = await as(R.client, async (tx) => (await tx.execute<{ k: string }>(sql`select k from app.my_permissions(${R.sub}::uuid) k`)).map((r) => r.k));
+    expect(mine).toContain("contacts.view");
+    expect(mine).not.toContain("contacts.delete");
+    // Another agency's Account admin keeps the built-in role.
+    expect(await can(ids.clientAdmin, ids.subA1, "contacts.delete")).toBe(true);
+
+    await reset(R.owner, R.subAdmin);
+    expect(await edit(R.subAdmin)).toBeUndefined();
+    expect(await can(R.client, R.sub, "contacts.delete")).toBe(true);
+  });
+
+  it("saving the built-in set again goes back to the default", async () => {
+    const all = await defaults(R.subAdmin);
+    await save(R.owner, R.subAdmin, all.filter((k) => k !== "contacts.delete"));
+    expect(await edit(R.subAdmin)).toBeDefined();
+    await save(R.owner, R.subAdmin, all);
+    expect(await edit(R.subAdmin)).toBeUndefined();
+  });
+
+  it("only people who manage the team, for roles not above their own, with keys they hold", async () => {
+    const staffKeys = await defaults(R.agencyStaff);
+    // Agency staff can't manage the team.
+    expect(await pgError(save(R.staff, R.agencyStaff, staffKeys.slice(1)))).toBe("42501");
+    expect(await pgError(reset(R.staff, R.agencyStaff))).toBe("42501");
+    // Another agency's owner can't touch this agency's roles.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.save_system_role(${R.agency}::uuid, ${R.agencyStaff}::uuid, array(select jsonb_array_elements_text(${JSON.stringify(staffKeys)}::jsonb)))`)))).toBe("42501");
+    // An agency admin can change Agency staff, but not the Agency owner role (it ranks above them)...
+    expect(await save(R.admin, R.agencyStaff, staffKeys.filter((k) => k !== "contacts.delete"))).toBe(1);
+    expect(await pgError(save(R.admin, R.agencyOwner, await defaults(R.agencyOwner)))).toBe("42501");
+    // ...and can't add a key they don't hold themselves.
+    expect(await pgError(save(R.admin, R.agencyStaff, [...staffKeys, "billing.manage"]))).toBe("42501");
+    // Super-admin-only keys only once the platform owner switched them on for the agency.
+    expect(await pgError(save(R.owner, R.agencyStaff, [...staffKeys, "users.impersonate"]))).toBe("42501");
+    // Keys must fit the role: no agency keys in a client account role, no unknown keys.
+    expect(await pgError(save(R.owner, R.subAdmin, ["contacts.view", "team.manage"]))).toBe("22023");
+    expect(await pgError(save(R.owner, R.subAdmin, ["contacts.view", "nope.nothing"]))).toBe("22023");
+    // Platform roles aren't editable here.
+    expect(await pgError(save(R.owner, await roleIdOf("platform_admin"), []))).toBe("42501");
+    await reset(R.owner, R.agencyStaff);
+  });
+
+  it("the Agency owner role can't lose what it needs to manage roles and the team", async () => {
+    const ownerKeys = await defaults(R.agencyOwner);
+    expect(await pgError(save(R.owner, R.agencyOwner, ownerKeys.filter((k) => k !== "team.manage")))).toBe("22023");
+    expect(await pgError(save(R.owner, R.agencyOwner, ownerKeys.filter((k) => k !== "sub_accounts.view")))).toBe("22023");
+    // Other keys can go; the owner can still manage roles afterwards.
+    expect(await save(R.owner, R.agencyOwner, ownerKeys.filter((k) => k !== "contacts.delete"))).toBe(1);
+    expect(await can(R.owner, R.sub, "contacts.delete")).toBe(false);
+    await reset(R.owner, R.agencyOwner);
+    expect(await can(R.owner, R.sub, "contacts.delete")).toBe(true);
+  });
+
+  it("taking team management from Agency admin stops admins editing roles", async () => {
+    const adminKeys = await defaults(R.agencyAdmin);
+    await save(R.owner, R.agencyAdmin, adminKeys.filter((k) => k !== "team.manage"));
+    expect(await pgError(save(R.admin, R.agencyStaff, await defaults(R.agencyStaff)))).toBe("42501");
+    await reset(R.owner, R.agencyAdmin);
+    expect(await save(R.admin, R.agencyStaff, await defaults(R.agencyStaff))).toBe(1);
+  });
+
+  it("keys added to a built-in role later reach unedited agencies, and show as new in edited ones", async () => {
+    const key = "reporting.export";
+    // Before the "update": the built-in Account admin role doesn't have the key yet.
+    await t.admin.execute(sql`delete from role_permissions where role_id = ${R.subAdmin}::uuid and permission_key = ${key}`);
+    try {
+      const before = await defaults(R.subAdmin);
+      await save(R.owner, R.subAdmin, before.filter((k) => k !== "contacts.delete"));
+      // The update adds it.
+      await t.admin.execute(sql`insert into role_permissions (role_id, permission_key) values (${R.subAdmin}::uuid, ${key})`);
+      expect(await can(ids.clientAdmin, ids.subA1, key)).toBe(true); // unedited agency: straight away
+      expect(await can(R.client, R.sub, key)).toBe(false); // edited: not until they add it
+      const e = (await edit(R.subAdmin))!;
+      const fresh = (await defaults(R.subAdmin)).filter((k) => !e.base_permissions.includes(k) && !e.permissions.includes(k));
+      expect(fresh).toEqual([key]);
+
+      // An unrelated save keeps it new; dismissing marks it seen without adding it.
+      await save(R.owner, R.subAdmin, e.permissions.filter((k) => k !== "contacts.edit"));
+      expect((await edit(R.subAdmin))!.base_permissions).not.toContain(key);
+      await save(R.owner, R.subAdmin, (await edit(R.subAdmin))!.permissions, true);
+      expect((await edit(R.subAdmin))!.base_permissions).toContain(key);
+      expect(await can(R.client, R.sub, key)).toBe(false);
+
+      // Adding it gives it straight away.
+      await save(R.owner, R.subAdmin, [...(await edit(R.subAdmin))!.permissions, key]);
+      expect(await can(R.client, R.sub, key)).toBe(true);
+    } finally {
+      await t.admin.execute(sql`insert into role_permissions (role_id, permission_key) values (${R.subAdmin}::uuid, ${key}) on conflict do nothing`);
+      await reset(R.owner, R.subAdmin);
+    }
+  });
+
+  it("cloning an edited system role copies this agency's version", async () => {
+    const keys = (await defaults(R.subAdmin)).filter((k) => k !== "contacts.delete");
+    await save(R.owner, R.subAdmin, keys);
+    const custom = await as(R.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_role(${R.agency}::uuid, 'Admin minus delete', ${R.subAdmin}::uuid) as id`))[0]!.id);
+    expect(await defaults(custom)).toEqual(keys);
+    const own = await as(R.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_sub_account_role(${R.sub}::uuid, 'Desk', ${R.subAdmin}::uuid, null) as id`))[0]!.id);
+    expect(await defaults(own)).not.toContain("contacts.delete");
+    await reset(R.owner, R.subAdmin);
+  });
+
+  it("people in the agency and its client accounts can read its edits; no one else, and no direct writes", async () => {
+    await save(R.owner, R.subAdmin, (await defaults(R.subAdmin)).filter((k) => k !== "contacts.delete"));
+    const read = (userId: string) => as(userId, (tx) => tx.select().from(agencyRoleEdits).where(eq(agencyRoleEdits.agencyId, R.agency)));
+    expect(await read(R.staff)).toHaveLength(1);
+    expect(await read(R.client)).toHaveLength(1);
+    expect(await read(ids.ownerA)).toHaveLength(0);
+    expect(await withAnon(t.admin, (tx) => tx.execute(sql`select 1 from agency_role_edits`)).catch(() => [])).toHaveLength(0);
+    expect(await pgError(as(R.owner, (tx) => tx.execute(sql`insert into agency_role_edits (agency_id, role_id, permissions, base_permissions) values (${R.agency}::uuid, ${R.agencyStaff}::uuid, '{}', '{}')`)))).toBe("42501");
+    expect(await pgError(as(R.owner, (tx) => tx.execute(sql`update agency_role_edits set permissions = '{}' where agency_id = ${R.agency}::uuid`)))).toBe("42501");
+    expect(await pgError(as(R.owner, (tx) => tx.execute(sql`delete from agency_role_edits where agency_id = ${R.agency}::uuid`)))).toBe("42501");
+    // The helpers stay private.
+    expect(await pgError(as(R.owner, (tx) => tx.execute(sql`select app.role_keys(${R.subAdmin}::uuid, ${R.agency}::uuid)`)))).toBe("42501");
+    await reset(R.owner, R.subAdmin);
   });
 });

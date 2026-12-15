@@ -49,6 +49,7 @@ import {
   removeMetaAdAccount,
   removeMetaConnection,
   renameRole,
+  resetSystemRole,
   renewInvitation,
   resumeEmailSending,
   revokeInvitation,
@@ -56,6 +57,7 @@ import {
   saveAgencyBillingProfile,
   saveAgencySupportSettings,
   saveMailboxChecker,
+  saveSystemRole,
   sendPlatformEmail,
   setAgencyAiModel,
   setAgencyAppDomain,
@@ -520,17 +522,30 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
     return { role, roles };
   };
   const custom = (role: { isSystem: boolean }) => {
-    if (role.isSystem) throw new UserFacingError("System roles can't be changed. Clone one with create_agency_role.");
+    if (role.isSystem) throw new UserFacingError("That's a system role: change its permissions with update_agency_role (for your agency only) or clone it with create_agency_role.");
   };
 
   tool(
     "list_agency_roles",
-    "The agency's roles: built-in (system) and its own custom roles, at agency level (agency staff) or client-account level, each with its permission keys, how many people hold it, and (client roles) whether it's copied into every client account (pushDefault).",
+    "The agency's roles: built-in (system) and its own custom roles, at agency level (agency staff) or client-account level, each with its permission keys (for a system role the agency changed, its own version), how many people hold it, and (client roles) whether it's copied into every client account (pushDefault). A changed system role has edited true, defaultPermissions (what reset_agency_role restores) and newDefaults (built-in keys an update added since the change that this agency's version doesn't have; add them or dismiss them with update_agency_role).",
     { agency_id: z.uuid() },
     async ({ agency_id }) => {
       await member(agency_id);
       const roles = await ctx.as((tx) => listRoles(tx, agency_id));
-      return { roles: roles.map((r) => ({ id: r.id, name: r.name, level: r.level, system: r.isSystem, dataScope: r.dataScope, pushDefault: r.pushDefault, members: r.members, permissions: r.permissions })), url: page(agency_id, "roles") };
+      return {
+        roles: roles.map((r) => ({
+          id: r.id,
+          name: r.name,
+          level: r.level,
+          system: r.isSystem,
+          dataScope: r.dataScope,
+          pushDefault: r.pushDefault,
+          members: r.members,
+          permissions: r.permissions,
+          ...(r.isSystem ? { edited: r.edited, ...(r.edited ? { defaultPermissions: r.defaultPermissions, newDefaults: r.newDefaults } : {}) } : {}),
+        })),
+        url: page(agency_id, "roles"),
+      };
     },
     { readOnly: true },
   );
@@ -547,11 +562,22 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_agency_role",
-    "Rename one of the agency's custom roles and / or set its full list of permission keys (keys it gains are switched on, keys left out off; you can only give keys you hold). Applies at once to everyone holding it. People who manage the team.",
-    { agency_id: z.uuid(), role_id: z.uuid(), name: z.string().min(1).max(60).optional(), permissions: z.array(z.string().min(1).max(80)).max(500).optional() },
-    async ({ agency_id, role_id, name, permissions }) => {
+    "Set a role's full list of permission keys (keys it gains are switched on, keys left out off; you can only give keys you hold) and / or rename it (custom roles only). Applies at once to everyone holding it. For a system role (Agency owner, Account admin, …) this saves the agency's own version of it, for this agency only; reset_agency_role goes back to the built-in keys, and the Agency owner role always keeps sub_accounts.view and team.manage. dismiss_new true (system roles) marks the newDefaults list_agency_roles shows as seen without adding them. People who manage the team, for roles at or below their own.",
+    {
+      agency_id: z.uuid(),
+      role_id: z.uuid(),
+      name: z.string().min(1).max(60).optional(),
+      permissions: z.array(z.string().min(1).max(80)).max(500).optional(),
+      dismiss_new: z.boolean().optional(),
+    },
+    async ({ agency_id, role_id, name, permissions, dismiss_new }) => {
       const { role } = await agencyRole(agency_id, role_id);
-      custom(role);
+      if (role.isSystem) {
+        if (name !== undefined && name !== role.name) throw new UserFacingError("System roles keep their name. Clone one with create_agency_role to name your own.");
+        if (permissions || dismiss_new) await ctx.as((tx) => saveSystemRole(tx, agency_id, role_id, { permissions: permissions ?? role.permissions, dismissNew: dismiss_new ?? false }));
+        const now = (await agencyRole(agency_id, role_id)).role;
+        return { id: now.id, name: now.name, edited: now.edited, permissions: now.permissions, newDefaults: now.newDefaults };
+      }
       await ctx.as(async (tx) => {
         if (name !== undefined && name !== role.name) await renameRole(tx, role_id, name);
         if (permissions) {
@@ -562,6 +588,19 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
       });
       const now = (await agencyRole(agency_id, role_id)).role;
       return { id: now.id, name: now.name, permissions: now.permissions };
+    },
+  );
+
+  tool(
+    "reset_agency_role",
+    "Reset to default: a system role the agency changed goes back to its built-in permission keys for this agency (and gets later updates to them again). Applies at once to everyone holding it. People who manage the team. Ask the user first.",
+    { agency_id: z.uuid(), role_id: z.uuid() },
+    async ({ agency_id, role_id }) => {
+      const { role } = await agencyRole(agency_id, role_id);
+      if (!role.isSystem) throw new UserFacingError("Only system roles have a default. Change a custom role with update_agency_role.");
+      await ctx.as((tx) => resetSystemRole(tx, agency_id, role_id));
+      const now = (await agencyRole(agency_id, role_id)).role;
+      return { id: now.id, name: now.name, edited: now.edited, permissions: now.permissions };
     },
   );
 

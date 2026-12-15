@@ -1098,9 +1098,10 @@ is done there too.
 | `cancel_agency_plan` | Agency owners cancel the ASR plan; it stays until the end of the paid period. |
 | `set_app_domain` / `check_app_domain` / `remove_app_domain` | Agency owners run the app on their own domain: set it (returns the DNS records), check it with the host, or remove it. |
 | `get_mailbox_checker` / `set_mailbox_checker` | The paid mailbox checker for form leads: provider, whether a key is saved, on or off. |
-| `list_agency_roles` | System and custom roles at agency and client-account level, with keys, holders and `pushDefault`. |
+| `list_agency_roles` | System and custom roles at agency and client-account level, with keys, holders and `pushDefault`; a system role the agency changed has `edited`, `defaultPermissions` and `newDefaults`. |
 | `create_agency_role` | A custom role cloned from another. |
-| `update_agency_role` | Renames a custom role and / or sets its full permission list. |
+| `update_agency_role` | Renames a custom role and / or sets its full permission list. On a system role it saves the agency's own version (`dismiss_new` marks new built-in keys as seen). |
+| `reset_agency_role` | Reset to default: a changed system role goes back to its built-in keys for the agency. |
 | `delete_agency_role` | Deletes a custom role; holders move to `replacement_role_id` (same level). |
 | `set_agency_role_default` | Copies a custom client-account role into every client account (or stops adding it to new ones). |
 | `list_agency_staff_access` / `set_staff_access` | Where each agency team member works: an agency-wide role or assigned client accounts with a role each. |

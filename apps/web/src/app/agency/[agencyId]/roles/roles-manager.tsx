@@ -1,16 +1,32 @@
 "use client";
 
-import { PERMISSIONS } from "@asr/core/permissions-catalog";
-import { Copy, Eye, Loader2, Lock, Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { AGENCY_OWNER_LOCKED_KEYS, PERMISSIONS } from "@asr/core/permissions-catalog";
+import { Copy, Eye, Loader2, Lock, Pencil, Plus, RotateCcw, Send, Sparkles, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { createRoleAction, deleteRoleAction, renameRoleAction, setRoleDefaultAction, setRolePermissionAction, setSuperadminKeyAction } from "@/app/permission-actions";
+import { createRoleAction, deleteRoleAction, renameRoleAction, resetSystemRoleAction, saveSystemRoleAction, setRoleDefaultAction, setRolePermissionAction, setSuperadminKeyAction } from "@/app/permission-actions";
 import { PermissionMatrix } from "@/components/permissions/permission-matrix";
 import { Badge, Button, Card, Checkbox, Input, Label, Select } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 
-type Role = { id: string; key: string | null; name: string; level: string; isSystem: boolean; rank: number; members: number; permissions: string[]; pushDefault: boolean };
+type Role = {
+  id: string;
+  key: string | null;
+  name: string;
+  level: string;
+  isSystem: boolean;
+  rank: number;
+  members: number;
+  permissions: string[];
+  pushDefault: boolean;
+  /** A system role this agency changed; Reset to default goes back to the built-in version. */
+  edited: boolean;
+  /** Built-in keys added by an update since the agency's edit, not in its version yet. */
+  newDefaults: string[];
+};
+
+const KEY_LABEL = new Map(PERMISSIONS.map((p) => [p.key, p.label]));
 
 const LEVEL_LABEL: Record<string, string> = { agency: "Agency roles (staff)", sub_account: "Client account roles" };
 
@@ -18,6 +34,7 @@ export function RolesManager({
   agencyId,
   roles,
   canEdit,
+  editableSystem,
   platformOwner,
   superadmin,
   actorHolds,
@@ -25,6 +42,8 @@ export function RolesManager({
   agencyId: string;
   roles: Role[];
   canEdit: boolean;
+  /** System roles this person can change for the agency (team.manage, at or below their own rank). */
+  editableSystem: string[];
   platformOwner: boolean;
   superadmin: { key: string; enabled: boolean }[];
   actorHolds: string[] | null;
@@ -37,6 +56,25 @@ export function RolesManager({
   const current = editing ? (roles.find((r) => r.id === editing.id) ?? editing) : null;
   const [granted, setGranted] = useState<Set<string>>(new Set());
   const [name, setName] = useState("");
+
+  const editableIds = new Set(editableSystem);
+  const canChange = (r: Role) => (r.isSystem ? editableIds.has(r.id) : canEdit);
+  const keep = current?.key === "agency_owner" ? new Set<string>(AGENCY_OWNER_LOCKED_KEYS) : undefined;
+
+  /** A system role saves its whole key set (the agency's own version); a custom role one key at a time. */
+  const saveSystem = (role: Role, next: Set<string>, prev: Set<string>, dismissNew = false, done?: string) => {
+    setGranted(next);
+    start(async () => {
+      const res = await saveSystemRoleAction(agencyId, role.id, [...next], dismissNew);
+      if (!res.ok) {
+        setGranted(prev);
+        toast.error(res.error);
+      } else {
+        if (done) toast.success(done);
+        router.refresh();
+      }
+    });
+  };
 
   const openRole = (r: Role) => {
     setEditing(r);
@@ -66,14 +104,16 @@ export function RolesManager({
                   <div className="min-w-0">
                     <p className="flex items-center gap-2 font-medium text-ink">
                       {r.name} {r.isSystem ? <Badge>System</Badge> : <Badge tone="brand">Custom</Badge>}
+                      {r.edited ? <Badge tone="warning">Edited</Badge> : null}
+                      {r.newDefaults.length ? <Badge tone="brand">{r.newDefaults.length} new</Badge> : null}
                       {r.pushDefault ? <Badge tone="success">In every client account</Badge> : null}
                     </p>
                     <p className="text-xs text-muted">
                       {r.permissions.length} permissions · {r.members} {r.members === 1 ? "person" : "people"}
                     </p>
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => openRole(r)}>
-                    {r.isSystem || !canEdit ? <Eye /> : <Pencil />} {r.isSystem || !canEdit ? "View" : "Edit"}
+                  <Button size="sm" variant="secondary" onClick={() => openRole(r)} aria-label={`${canChange(r) ? "Edit" : "View"} ${r.name}`}>
+                    {canChange(r) ? <Pencil /> : <Eye />} {canChange(r) ? "Edit" : "View"}
                   </Button>
                 </li>
               ))}
@@ -124,7 +164,14 @@ export function RolesManager({
 
       <CreateRole open={creating} onOpenChange={setCreating} agencyId={agencyId} roles={roles} onCreated={(id) => router.refresh()} />
 
-      <Sheet wide open={current !== null} onOpenChange={(o) => !o && setEditing(null)} title={current ? current.name : ""} description={current?.isSystem ? "System roles can't be changed. Clone one to make your own." : "Changes apply to everyone with this role straight away."}>
+      <Sheet wide open={current !== null} onOpenChange={(o) => !o && setEditing(null)} title={current ? current.name : ""} description={
+          current?.isSystem
+            ? canChange(current)
+              ? "A built-in role. Your changes apply to everyone with it in your agency straight away; Reset to default brings back the built-in permissions."
+              : "A built-in role. Only someone who can manage roles (at this level or above) can change it for your agency."
+            : "Changes apply to everyone with this role straight away."
+        }
+      >
         {current ? (
           <div className="space-y-5">
             {!current.isSystem && canEdit ? (
@@ -146,19 +193,39 @@ export function RolesManager({
                 </Button>
               </div>
             ) : null}
+            {current.isSystem && canChange(current) ? (
+              <SystemRoleBar
+                role={current}
+                busy={busy}
+                onAddNew={() => saveSystem(current, new Set([...granted, ...current.newDefaults]), new Set(granted), false, "Added the new permissions.")}
+                onKeepOff={() => saveSystem(current, new Set(granted), new Set(granted), true, "Kept them off.")}
+                onReset={() =>
+                  start(async () => {
+                    const res = await resetSystemRoleAction(agencyId, current.id);
+                    if (!res.ok) return void toast.error(res.error);
+                    toast.success("Back to the built-in permissions.");
+                    setEditing(null);
+                    router.refresh();
+                  })
+                }
+              />
+            ) : null}
             <PermissionMatrix
               levels={current.level === "agency" ? ["agency", "sub_account"] : ["sub_account"]}
               enabledSuperadmin={enabled}
               actorHolds={actorHolds ? new Set(actorHolds) : null}
-              disabled={current.isSystem || !canEdit || busy}
+              disabled={!canChange(current) || busy}
               mode={{
                 kind: "role",
                 granted,
+                keep,
+                fresh: current.newDefaults.length ? new Set(current.newDefaults) : undefined,
                 onToggle: (key, on) => {
                   const prev = new Set(granted);
                   const next = new Set(granted);
                   if (on) next.add(key);
                   else next.delete(key);
+                  if (current.isSystem) return saveSystem(current, next, prev);
                   setGranted(next);
                   start(async () => {
                     const res = await setRolePermissionAction(agencyId, current.id, key, on);
@@ -185,6 +252,68 @@ export function RolesManager({
           </div>
         ) : null}
       </Sheet>
+    </div>
+  );
+}
+
+/** An editable system role: "Edited" and Reset to default, and the built-in permissions an update added since the edit. */
+function SystemRoleBar({ role, busy, onAddNew, onKeepOff, onReset }: { role: Role; busy: boolean; onAddNew: () => void; onKeepOff: () => void; onReset: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div className="space-y-3">
+      {role.newDefaults.length ? (
+        <div className="rounded-lg border border-brand/30 bg-brand-soft p-3" data-testid="role-new-defaults">
+          <p className="flex items-center gap-2 text-sm font-medium text-ink">
+            <Sparkles className="size-4 text-brand" /> New in an update: the built-in {role.name} role now also has
+          </p>
+          <ul className="mt-1.5 list-disc pl-6 text-sm text-ink">
+            {role.newDefaults.map((k) => (
+              <li key={k}>{KEY_LABEL.get(k) ?? k}</li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-xs text-muted">You changed this role, so these weren't added to your version. They're marked “New” below.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy} onClick={onAddNew}>
+              Add them
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={onKeepOff}>
+              Keep them off
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3">
+        <p className="text-sm text-ink">
+          {role.edited ? (
+            <>
+              <Badge tone="warning">Edited</Badge> <span className="text-muted">Your agency's version of this built-in role.</span>
+            </>
+          ) : (
+            <span className="text-muted">Using the built-in permissions. Updates to them reach this role automatically.</span>
+          )}
+        </p>
+        {role.edited ? (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setConfirm(true)}>
+            <RotateCcw /> Reset to default
+          </Button>
+        ) : null}
+      </div>
+      <Dialog open={confirm} onOpenChange={setConfirm} title={`Reset “${role.name}” to default?`} description={`Everyone with this role in your agency gets the built-in permissions back${role.members ? ` (${role.members} ${role.members === 1 ? "person" : "people"})` : ""}. Your changes to it are dropped.`}>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setConfirm(false)} disabled={busy}>
+            Cancel
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setConfirm(false);
+              onReset();
+            }}
+          >
+            <RotateCcw /> Reset to default
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }

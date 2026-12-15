@@ -137,6 +137,30 @@ export const agencySuperadminKeys = pgTable(
   (t) => [primaryKey({ columns: [t.agencyId, t.permissionKey] })],
 );
 
+/**
+ * An agency's own version of a system role (docs/HIERARCHY.md "Editing system roles"). With a row here, the role's keys
+ * in this agency are `permissions` instead of the built-in `role_permissions`; deleting the row is "Reset to default".
+ * `basePermissions`: the built-in keys the agency has seen, so keys added to the built-in role by a later update show
+ * as new until they're added or dismissed. Written only through app.save_system_role / app.reset_system_role.
+ */
+export const agencyRoleEdits = pgTable(
+  "agency_role_edits",
+  {
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "cascade" }),
+    permissions: text("permissions").array().notNull(),
+    basePermissions: text("base_permissions").array().notNull(),
+    updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.agencyId, t.roleId] }), index("agency_role_edits_role_idx").on(t.roleId)],
+);
+
 /** Teams inside a client account, for the "team" data scope. */
 export const teams = pgTable(
   "teams",

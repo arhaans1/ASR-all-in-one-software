@@ -1,10 +1,11 @@
-import { agencyMembers, invitations, profiles, rolePermissions, roles, subAccountMembers, type UserTx } from "@asr/db";
+import { agencyMembers, invitations, profiles, roles, subAccountMembers, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { MODULE_KEYS } from "./modules";
 import { assertWithinLimit } from "./plans";
+import { roleKeysOf } from "./permissions";
 
 export const INVITE_VALID_DAYS = 7;
 
@@ -95,7 +96,7 @@ export async function inviteToSubAccount(
     role = r.key === "sub_admin" || r.key === "sub_owner" ? "admin" : "user";
     // No modules given (e.g. from MCP): exactly the role's.
     if (input.modules === undefined) {
-      const keys = await tx.select({ key: rolePermissions.permissionKey }).from(rolePermissions).where(eq(rolePermissions.roleId, r.id));
+      const keys = await tx.execute<{ key: string }>(roleKeysOf(sql`${r.id}::uuid`, sql`${scope.agencyId}::uuid`));
       data.modules = roleModules(keys.map((k) => k.key)) as typeof data.modules;
     }
   }
