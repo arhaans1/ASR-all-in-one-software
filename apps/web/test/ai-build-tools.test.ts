@@ -78,8 +78,19 @@ vi.mock("@asr/core", async (importOriginal) => {
       content: { version: 2, root: structuredClone(TREE), theme: { primaryColor: "#333333" }, id },
     }),
     saveHtmlPage: async (_tx: unknown, sub: string, id: string, next: string) => (saved.push([sub, id, next]), (html = next), { html: next, forms: [] }),
+    // generate_image: the Library, the AI limit, the account's key and the image itself, replaced.
+    canAddMedia: async () => true,
+    assertWithinMeter: async () => {},
+    pageImageCredential: async () => ({ provider: "openai", model: "gpt-image-2.6", apiKey: "sk-test" }),
+    makePageImage: async (_c: unknown, input: { prompt: string }) => (images.push(input.prompt), { data: Buffer.from(input.prompt), width: 1600, height: 900 }),
+    recordAiUsage: async () => {},
+    findMediaByPath: async () => null,
+    registerMediaUpload: async () => `m${images.length}`,
+    fileStore: () => ({ put: async () => {}, remove: async () => {}, publicUrl: (path: string) => `https://files.example.test/${path}` }),
+    storeStorage: () => "supabase",
   };
 });
+const images: string[] = [];
 
 const { BUILDER_TOOLS, buildTools, startingGroups } = await import("../src/lib/ai-builder/tools");
 
@@ -281,6 +292,24 @@ describe("Build with AI tools", () => {
     expect([...b.effects.touchedPageIds]).toEqual([SECTION_PAGE]);
     expect(b.effects.before.get(SECTION_PAGE)).toEqual(SECTION_DRAFT);
     expect(green.meta).toEqual({ pageId: SECTION_PAGE, funnelId: FUNNEL });
+  });
+
+  it("makes a few new images per turn, then asks the model to use what it has", async () => {
+    images.length = 0;
+    const turn = make();
+    expect(turn.tools.map((t) => t.name)).toContain("generate_image");
+    for (let i = 1; i <= 4; i++) {
+      const made = await turn.execute({ id: String(i), name: "generate_image", args: { prompt: `A calm studio with plants, picture ${i}`, name: `Hero ${i}` } });
+      expect(made.isError).toBeFalsy();
+      expect(made.summary).toBe(`Made an image "Hero ${i}"`);
+      expect(JSON.parse(made.content)).toMatchObject({ id: `m${i}`, width: 1600, url: expect.stringContaining("https://files.example.test/") });
+    }
+    const fifth = await turn.execute({ id: "5", name: "generate_image", args: { prompt: "A calm studio with plants, picture 5" } });
+    expect(fifth.isError).toBe(true);
+    expect(fifth.content).toMatch(/4 new images this turn/);
+    expect(images).toHaveLength(4);
+    // The next turn starts again.
+    expect((await make().execute({ id: "6", name: "generate_image", args: { prompt: "A calm studio with plants, picture 6" } })).isError).toBeFalsy();
   });
 
   it("publishes only when the request may", async () => {

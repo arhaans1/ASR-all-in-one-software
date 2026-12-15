@@ -485,6 +485,18 @@ account's Library and returns their public URLs for pages, emails, lessons, cour
 - The type comes from the file's bytes, not its name. Files are named by their content, so the same file added
   again returns the same library item (`existing: true`).
 
+`generate_image` makes a new picture with AI and saves it to the Library as a WebP (docs/AI-BUILDER.md "Images"):
+
+- `prompt` (10 to 2000 characters: subject, setting, style, light, colours), `shape` (`wide` 1600 × 900 for heroes and
+  banners, the default; `landscape` 1600 × 1200; `square` 1200 × 1200; `portrait` 1200 × 1600; `tall` 900 × 1600),
+  optional `name` (default: the start of the prompt), `folder_path` (made if missing) and `funnel_id`.
+- Uses the client account's own AI connection: its OpenAI key, else its xAI (Grok) key (its own, or the agency's
+  where included; Claude and OpenRouter keys can't make images, and the tool says so). Billed to whoever owns the key
+  and counted as one AI request on the plan. Takes up to a minute.
+- Pictures never contain text, logos, or real or recognisable people, so they're for scenes and moods, never the
+  business owner, a customer or a testimonial.
+- Returns `id`, `url`, `width`, `height`, `provider` and `model`. Needs permission to add files to the Library.
+
 The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the top tab, e.g.
 `05 Strategy and Copy/Landing page copy` (names compare case-insensitively):
 

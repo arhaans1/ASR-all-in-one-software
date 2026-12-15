@@ -97,6 +97,8 @@ export const BUILDER_TOOLS = [
   "list_meta_datasets",
   "pick_library_media",
   "upload_media",
+  // New pictures made with the account's own OpenAI / xAI key (docs/AI-BUILDER.md "Images"), a few per turn.
+  "generate_image",
   "get_custom_page_guide",
   "get_calendar_slots",
   "get_booking_form_snippet",
@@ -200,6 +202,9 @@ export function startingGroups(hints: { text: string; calls: { name: string; arg
 
 const LOAD_TOOLS = "load_tools";
 const asGroups = (v: unknown): ToolGroup[] => (Array.isArray(v) ? v.filter((g): g is ToolGroup => typeof g === "string" && g in TOOL_GROUPS) : []);
+
+/** generate_image calls a turn may make: each is a paid image from the account's own key and can take a minute. */
+export const IMAGES_PER_TURN = 4;
 
 /** Page tree tools: only in blocks builds on accounts with the page builder. */
 const TREE_TOOLS = new Set(["list_element_types", "get_page_tree", "insert_node", "update_node", "move_node", "duplicate_node", "remove_node"]);
@@ -367,6 +372,7 @@ export function buildTools(opts: {
     for (const id of fresh) effects.before.set(id, drafts.get(id)?.content ?? null);
   };
   let madeInCall: string[] = [];
+  let imagesMade = 0;
   const created = (pageId: string, name: string) => {
     madeInCall.push(pageId);
     if (!effects.before.has(pageId)) effects.before.set(pageId, null);
@@ -388,6 +394,12 @@ export function buildTools(opts: {
     }
     const t = registered.get(call.name);
     if (!t) return { content: `There is no tool named ${call.name}.`, isError: true };
+    if (call.name === "generate_image" && ++imagesMade > IMAGES_PER_TURN) {
+      return {
+        content: `That's ${IMAGES_PER_TURN} new images this turn, the most per turn (each one is paid from the account's AI key). Use the ones made, or pictures from the Library, and tell the person they can ask for more.`,
+        isError: true,
+      };
+    }
     // A tool of a group not loaded yet still runs (the model knew its name); its group is on offer from the next step.
     const group = GROUP_OF.get(call.name);
     if (group) loaded.add(group);
@@ -591,6 +603,8 @@ function summarize(name: string, args: Record<string, unknown>, r: Record<string
       return "Updated the website";
     case "publish_website":
       return "Published the website";
+    case "generate_image":
+      return `Made an image${q(args.name || args.prompt)}`;
     case "get_page_html":
       return args.search ? `Looked for${q(args.search)}` : "Read the page";
     case "get_page_tree":
