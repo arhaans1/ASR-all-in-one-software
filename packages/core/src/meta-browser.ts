@@ -157,6 +157,25 @@ export async function knownVisitorForAppointment(run: Runner, appointmentId: str
   return row?.a ? knownVisitor(run, row.a.contact_id, row.a.sub_account_id) : null;
 }
 
+/** knownVisitor for a webinar registration the visitor just made (the registration page's reply), by its browser event id. */
+export async function knownVisitorForRegistration(run: Runner, webinarId: string, eventId: unknown): Promise<{ am: BrowserMatching; ak: string } | null> {
+  if (!UUID.test(webinarId) || typeof eventId !== "string" || !eventId) return null;
+  const [row] = await run((tx) => tx.execute<{ a: { contact_id: string; sub_account_id: string } | null }>(sql`select app.meta_registration_contact(${webinarId}::uuid, ${eventId}) as a`));
+  return row?.a ? knownVisitor(run, row.a.contact_id, row.a.sub_account_id) : null;
+}
+
+/**
+ * The webinar registration page's Pixel (docs/WEBINARS.md "Meta Pixel on the registration page"): the dataset that gets
+ * the automatic CompleteRegistration and that event's name, so the page fires the same event with the same id. Null when
+ * the webinar sends no Meta events.
+ */
+export async function webinarMetaPixel(run: Runner, webinarId: string): Promise<{ pixelId: string; event: string } | null> {
+  if (!UUID.test(webinarId)) return null;
+  const [row] = await run((tx) => tx.execute<{ p: { pixel_id: string; event: string } | null }>(sql`select app.webinar_meta_pixel(${webinarId}::uuid) as p`));
+  const p = row?.p;
+  return p && /^[0-9]{5,20}$/.test(p.pixel_id) && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(p.event) ? { pixelId: p.pixel_id, event: p.event } : null;
+}
+
 /** knownVisitor for a website page's form: only when the page sends Meta events (it has a dataset, so a Pixel). */
 export async function knownVisitorForPage(run: Runner, pageId: string, contactId: string | null): Promise<{ am: BrowserMatching; ak: string } | null> {
   if (!contactId || !UUID.test(pageId)) return null;

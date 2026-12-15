@@ -203,6 +203,20 @@ export function startingGroups(hints: { text: string; calls: { name: string; arg
 const LOAD_TOOLS = "load_tools";
 const asGroups = (v: unknown): ToolGroup[] => (Array.isArray(v) ? v.filter((g): g is ToolGroup => typeof g === "string" && g in TOOL_GROUPS) : []);
 
+type EditKind = "tree" | "html" | "sections";
+/** How pages of this build change what they show (the hint after a repeated call). */
+const HOW_TO_CHANGE: Record<EditKind, string> = {
+  tree: "To change what a page shows (text, a picture, a button), read its blocks with get_page_tree (outline: true) and change the block with update_node (its node id and the props to change, e.g. imageUrl on a hero, split or image block).",
+  html: "To change what a page shows, change its HTML with edit_page_html (find / replace).",
+  sections: "To change what a section page shows, change the section with update_section (e.g. imageUrl on a hero, split or image section).",
+};
+/** What generate_image's result tells the model to do with the picture: making it doesn't put it on a page. */
+const PUT_IMAGE_ON_PAGE: Record<EditKind, string> = {
+  tree: 'The picture is in the Library, not on the page yet. Put it on the page: update_node with props { imageUrl: url } on the hero, split or image block (node ids from get_page_tree outline: true), or insert_node a "picture" element with props { src: url, alt }. Then check with get_page_tree.',
+  html: 'The picture is in the Library, not on the page yet. Put it on the page with edit_page_html: an <img src="url" alt="…"> or a CSS background-image: url(url).',
+  sections: "The picture is in the Library, not on the page yet. Put it on the page with update_section: imageUrl = url on the hero, split or image section.",
+};
+
 /** generate_image calls a turn may make: each is a paid image from the account's own key and can take a minute. */
 export const IMAGES_PER_TURN = 4;
 
@@ -373,6 +387,9 @@ export function buildTools(opts: {
   };
   let madeInCall: string[] = [];
   let imagesMade = 0;
+  let lastCall = "";
+  let repeats = 0;
+  const editKind: EditKind = tree ? "tree" : opts.mode === "html" ? "html" : "sections";
   const created = (pageId: string, name: string) => {
     madeInCall.push(pageId);
     if (!effects.before.has(pageId)) effects.before.set(pageId, null);
@@ -394,6 +411,18 @@ export function buildTools(opts: {
     }
     const t = registered.get(call.name);
     if (!t) return { content: `There is no tool named ${call.name}.`, isError: true };
+    // The same call with the same arguments a third time in a row changes nothing: say so and point at the tool that
+    // does what the model meant, instead of letting it loop until the step limit and then report a change it never made.
+    const signature = `${call.name} ${JSON.stringify(call.args)}`;
+    repeats = signature === lastCall ? repeats + 1 : 0;
+    lastCall = signature;
+    if (repeats >= 2) {
+      return {
+        content: `You've made this exact call (${call.name}, same arguments) ${repeats + 1} times in a row; it changes nothing more, so it wasn't run again. Don't repeat it. ${HOW_TO_CHANGE[editKind]} If you can't do what was asked, tell the person plainly instead of saying it's done.`,
+        isError: true,
+        summary: "Skipped a repeated step",
+      };
+    }
     if (call.name === "generate_image" && ++imagesMade > IMAGES_PER_TURN) {
       return {
         content: `That's ${IMAGES_PER_TURN} new images this turn, the most per turn (each one is paid from the account's AI key). Use the ones made, or pictures from the Library, and tell the person they can ask for more.`,
@@ -513,7 +542,11 @@ export function buildTools(opts: {
       let upgraded: string[] = [];
       if (tree && madeInCall.length) upgraded = await ctx.as((tx) => upgradeBuildPagesToTree(tx, sub, madeInCall));
       let content = JSON.stringify(
-        upgraded.length ? { ...(result ?? {}), pageTree: "Stored as a page tree: read it with get_page_tree (outline: true) and change blocks with update_node." } : (result ?? { ok: true }),
+        upgraded.length
+          ? { ...(result ?? {}), pageTree: "Stored as a page tree: read it with get_page_tree (outline: true) and change blocks with update_node." }
+          : call.name === "generate_image"
+            ? { ...(result ?? {}), next: PUT_IMAGE_ON_PAGE[editKind] }
+            : (result ?? { ok: true }),
       );
       if (content.length > MAX_TOOL_JSON) content = `${content.slice(0, MAX_TOOL_JSON)}… [cut: the reply was too long]`;
       return { content, summary: summarize(call.name, args, r), meta };

@@ -312,6 +312,37 @@ describe("Build with AI tools", () => {
     expect((await make().execute({ id: "6", name: "generate_image", args: { prompt: "A calm studio with plants, picture 6" } })).isError).toBeFalsy();
   });
 
+  it("tells the model how to put a new image on the page, for each kind of page", async () => {
+    images.length = 0;
+    const next = async (opts: { mode: "html" | "blocks"; pageTree?: boolean }) =>
+      JSON.parse(
+        (
+          await buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, canPublish: () => false, ...opts }).execute({
+            id: "1",
+            name: "generate_image",
+            args: { prompt: "A calm yoga room at sunrise with plants" },
+          })
+        ).content,
+      ).next as string;
+    expect(await next({ mode: "blocks", pageTree: true })).toMatch(/not on the page yet.*update_node with props \{ imageUrl: url \}/);
+    expect(await next({ mode: "html" })).toMatch(/edit_page_html: an <img src="url"/);
+    expect(await next({ mode: "blocks", pageTree: false })).toMatch(/update_section: imageUrl = url/);
+  });
+
+  it("refuses the same call a third time in a row and points at the tool that changes the page", async () => {
+    const turn = buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree: true, canPublish: () => false });
+    const call = { id: "1", name: "get_page_tree", args: { page_id: PAGE, outline: true } };
+    expect((await turn.execute(call)).isError).toBeFalsy();
+    expect((await turn.execute(call)).isError).toBeFalsy();
+    const third = await turn.execute(call);
+    expect(third.isError).toBe(true);
+    expect(third.summary).toBe("Skipped a repeated step");
+    expect(third.content).toMatch(/3 times in a row.*update_node.*tell the person plainly/);
+    // A different call in between starts the count again.
+    expect((await turn.execute({ ...call, args: { page_id: PAGE } })).isError).toBeFalsy();
+    expect((await turn.execute(call)).isError).toBeFalsy();
+  });
+
   it("publishes only when the request may", async () => {
     const refused = await make(false).execute({ id: "1", name: "publish_page", args: { page_id: PAGE, person_confirmed: true } });
     expect(refused.isError).toBe(true);

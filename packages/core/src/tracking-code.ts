@@ -153,10 +153,16 @@ const KNOWN_VISITOR_READ =
   `(function(){try{var o=JSON.parse(localStorage.getItem('${KNOWN_VISITOR_KEY}')||'null'),r={};if(!o||!o.am||Date.now()-o.at>${KNOWN_VISITOR_DAYS * 86_400_000})return {};` +
   "for(var k in o.am)if(/^(em|ph|fn|ln|ct|st|zp|country|external_id)$/.test(k)&&/^[0-9a-f]{64}$/.test(o.am[k]))r[k]=o.am[k];return r}catch(e){return {}}})()";
 
+/** One event id per Pixel event (E), and the queue the page tracker relays to the server (Q: [name, id, time]). */
+const PIXEL_IDS =
+  "var E=function(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}},Q=window.asrPixelEvents=window.asrPixelEvents||[];";
+
 /** The Meta Pixel base code for a dataset, with a PageView (and ViewContent / extra events when asked). Only digits get through as the id. */
 export function pixelSnippet(pixelId: string, options: { viewContent?: boolean; events?: BrowserPixelEvent[] } = {}): string {
   if (!/^[0-9]{5,20}$/.test(pixelId)) return "";
-  const extra = [options.viewContent ? "fbq('track','ViewContent');" : "", ...(options.events ?? []).map(pixelEventCall)].join("");
+  // PageView and ViewContent get an event id each; the page tracker sends the same ones to the Conversions API
+  // (asrPixelEvents, relayed once the Pixel has set _fbp), so Meta counts each once with the server's details.
+  const extra = [options.viewContent ? "var vc=E();Q.push(['ViewContent',vc,Date.now()]);fbq('track','ViewContent',{},{eventID:vc});" : "", ...(options.events ?? []).map(pixelEventCall)].join("");
   const known = safeMatching(options.events ?? []);
   const init = Object.keys(known).length ? `Object.assign(${KNOWN_VISITOR_READ},${JSON.stringify(known)})` : KNOWN_VISITOR_READ;
   return [
@@ -167,7 +173,7 @@ export function pixelSnippet(pixelId: string, options: { viewContent?: boolean; 
     "t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');",
     // Advanced matching for a visitor who sent a form on this site (asrTracking.identify kept the hashes in this
     // browser): the same person and external_id as the server's events. Read here, so edge-cached pages stay the same.
-    `(window.asrPixels=window.asrPixels||[]).push('${pixelId}');fbq('init','${pixelId}',${init});fbq('track','PageView');${extra}`,
+    `(window.asrPixels=window.asrPixels||[]).push('${pixelId}');fbq('init','${pixelId}',${init});${PIXEL_IDS}var pv=E();Q.push(['PageView',pv,Date.now()]);fbq('track','PageView',{},{eventID:pv});${extra}`,
     "</script>",
     `<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=${pixelId}&amp;ev=PageView&amp;noscript=1"/></noscript>`,
     "<!-- End Meta Pixel -->",

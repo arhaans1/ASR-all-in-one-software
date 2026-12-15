@@ -49,8 +49,9 @@ export function Inspector({
   onTab: (t: InspectorTab) => void;
   swatches: string[];
   onSelect: (id: string) => void;
-  /** Changes props; `device` for a change on one screen size only; `key` merges typing into one undo step. */
-  onProps: (patch: Props, opts: { device?: Device; key: string }) => void;
+  /** Changes props; `device` for a change on one screen size only; `key` merges typing into one undo step; `group` for a Style
+   * tab setting kept outside `style` (a block's background preset, a background video), which goes to every selected part that has it. */
+  onProps: (patch: Props, opts: { device?: Device; key: string; group?: boolean }) => void;
   onClearOverride: (key: string) => void;
   onHidden: (device: Device, hidden: boolean) => void;
   onRename: (name: string) => void;
@@ -377,14 +378,14 @@ function StyleFields({
   node: PageNode;
   device: Device;
   swatches: string[];
-  onProps: (patch: Props, opts: { device?: Device; key: string }) => void;
+  onProps: (patch: Props, opts: { device?: Device; key: string; group?: boolean }) => void;
   onClearOverride: (key: string) => void;
 }) {
   if (isBlockType(node.type)) {
     return (
       <Group title="Background">
         <Field label="Background preset" htmlFor={`f-${node.id}-tone`}>
-          <SelectInput id={`f-${node.id}-tone`} value={node.props.tone as "soft" | undefined} onChange={(v) => onProps({ tone: v }, { key: "tone" })} options={[["soft", "Soft brand tint"], ["brand", "Brand colour"], ["dark", "Dark"], ["light", "Light"]]} empty="None" />
+          <SelectInput id={`f-${node.id}-tone`} value={node.props.tone as "soft" | undefined} onChange={(v) => onProps({ tone: v }, { key: "tone", group: true })} options={[["soft", "Soft brand tint"], ["brand", "Brand colour"], ["dark", "Dark"], ["light", "Light"]]} empty="None" />
         </Field>
         <p className="text-xs text-muted">Ready-made sections take their look from the page theme. Hide them per device under Advanced.</p>
       </Group>
@@ -449,8 +450,8 @@ function StyleFields({
               {node.type === "section" || node.type === "row" || node.type === "column" ? (
                 <Field label="Background video" htmlFor={`s-${node.id}-bgVideo`} hint="An .mp4 or .webm link: plays muted and looped, on every device. The image shows while it loads.">
                   <div className="flex items-center gap-1">
-                    <TextInput id={`s-${node.id}-bgVideo`} value={str(node.props.backgroundVideo)} onChange={(v) => onProps({ backgroundVideo: /^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(v.trim()) ? v.trim() : v.trim() ? undefined : null }, { key: "backgroundVideo" })} placeholder="https://….mp4" />
-                    <MediaPicker kind="video" onPick={(url) => /^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(url) && onProps({ backgroundVideo: url }, { key: "backgroundVideo" })} />
+                    <TextInput id={`s-${node.id}-bgVideo`} value={str(node.props.backgroundVideo)} onChange={(v) => onProps({ backgroundVideo: /^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(v.trim()) ? v.trim() : v.trim() ? undefined : null }, { key: "backgroundVideo", group: true })} placeholder="https://….mp4" />
+                    <MediaPicker kind="video" onPick={(url) => /^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(url) && onProps({ backgroundVideo: url }, { key: "backgroundVideo", group: true })} />
                   </div>
                 </Field>
               ) : null}
