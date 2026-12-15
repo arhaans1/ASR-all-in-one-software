@@ -22,6 +22,8 @@ type Settings = {
   durationMinutes: number;
   slotIntervalMinutes: number;
   bufferMinutes: number;
+  /** The gap before each appointment (the page passes the gap after when none is set). */
+  bufferBeforeMinutes: number;
   minNoticeMinutes: number;
   maxDaysAhead: number;
   timezone: string;
@@ -106,7 +108,7 @@ export function CalendarSettings({
   };
   const newQuestionId = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
   const dateLabel = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
-  const num = (k: "durationMinutes" | "slotIntervalMinutes" | "bufferMinutes" | "minNoticeMinutes" | "maxDaysAhead" | "seatsPerSlot", label: string, hint?: string) => (
+  const num = (k: "durationMinutes" | "slotIntervalMinutes" | "bufferMinutes" | "bufferBeforeMinutes" | "minNoticeMinutes" | "maxDaysAhead" | "seatsPerSlot", label: string, hint?: string) => (
     <div>
       <Label htmlFor={k} hint={hint}>{label}</Label>
       <Input id={k} type="number" min={0} value={s[k]} onChange={(e) => set(k, Number(e.target.value))} />
@@ -252,7 +254,8 @@ export function CalendarSettings({
             <CardBody className="grid gap-4 sm:grid-cols-2">
               {num("durationMinutes", "Appointment length", "minutes")}
               {num("slotIntervalMinutes", "Start times every", "minutes")}
-              {num("bufferMinutes", "Gap between appointments", "minutes")}
+              {num("bufferBeforeMinutes", "Gap before each appointment", "minutes kept free")}
+              {num("bufferMinutes", "Gap after each appointment", "minutes kept free")}
               {num("minNoticeMinutes", "Minimum notice", "minutes")}
               {num("maxDaysAhead", "Bookable up to", "days ahead")}
               <div>

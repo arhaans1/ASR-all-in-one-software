@@ -72,6 +72,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     durationMinutes: cal.durationMinutes,
     slotIntervalMinutes: cal.slotIntervalMinutes,
     bufferMinutes: cal.bufferMinutes,
+    bufferBeforeMinutes: cal.bufferBeforeMinutes ?? cal.bufferMinutes,
     minNoticeMinutes: cal.minNoticeMinutes,
     maxDaysAhead: cal.maxDaysAhead,
     timezone: cal.timezone,

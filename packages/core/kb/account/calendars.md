@@ -52,7 +52,8 @@ On that date these hours replace the weekly hours. Up to 4 ranges per date and 2
 |---|---|---|
 | **Appointment length** | How long each booking is | 5 to 480 minutes |
 | **Start times every** | How often a start time is offered (for example every 15 minutes) | 5 to 480 minutes |
-| **Gap between appointments** | Buffer kept free between bookings | 0 to 240 minutes |
+| **Gap before each appointment** | Time kept free before each booking, for example to prepare. Times are only offered when this gap is free too | 0 to 240 minutes |
+| **Gap after each appointment** | Time kept free after each booking, for example to write notes | 0 to 240 minutes |
 | **Minimum notice** | How soon before a time someone can book it | 0 to 43,200 minutes (30 days) |
 | **Bookable up to** | How far ahead people can book | 1 to 365 days ahead |
 | **People per time** | 1 = one booking per time. More than 1 makes a group or class | 1 to 500 |

@@ -4593,6 +4593,20 @@
       "when": 1797305158721,
       "tag": "1405_meta_event_log_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 658,
+      "version": "7",
+      "when": 1797309461398,
+      "tag": "1406_calendar_buffer_before",
+      "breakpoints": true
+    },
+    {
+      "idx": 659,
+      "version": "7",
+      "when": 1797309470322,
+      "tag": "1407_calendar_buffer_before_fns",
+      "breakpoints": true
     }
   ]
 }
