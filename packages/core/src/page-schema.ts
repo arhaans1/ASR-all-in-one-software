@@ -181,11 +181,12 @@ export const countdownSection = z.object({
   expiredText: z.string().describe("Shown once the time has passed"),
   ctaLabel: z.string().nullable(),
   ctaHref: href,
+  // nullish, not optional: OpenAI and xAI structured outputs refuse a field that is only optional ("Write it with AI").
   onExpire: z
     .enum(["text", "hide", "redirect"])
-    .optional()
+    .nullish()
     .describe('When the time is up: "text" shows expiredText (the default), "hide" removes the whole section, "redirect" sends the visitor to expireHref'),
-  expireHref: z.string().optional().describe('With onExpire "redirect": a page path like "/offer-closed" or a full https:// URL'),
+  expireHref: z.string().nullish().describe('With onExpire "redirect": a page path like "/offer-closed" or a full https:// URL'),
 });
 
 /** A grid of pictures (results, the clinic, events), each with a description and an optional caption. */
