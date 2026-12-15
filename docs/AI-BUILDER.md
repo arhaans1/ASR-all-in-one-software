@@ -60,7 +60,11 @@ chat on the left, a live preview of every step or page on the right, version his
   WebP like an upload (the person's Library check first, the row added as them), counted as an AI request, and its
   URL goes in the page. Every prompt carries the rules: no text, logos, or real or recognisable people, and the
   prompt tells the model never to use one as the owner, a customer or a testimonial. At most 4 per turn
-  (`IMAGES_PER_TURN`): each is paid and can take a minute.
+  (`IMAGES_PER_TURN`): each is paid and can take a minute. Its result says how to put the picture on this kind of page
+  (`update_node` imageUrl on a tree page, `edit_page_html` on an HTML page, `update_section` on a section page), since
+  making it doesn't place it.
+- **Repeated calls**: the same tool with the same arguments a third time in a row isn't run; the model is told which tool
+  changes what a page shows and to say plainly if it can't, instead of looping and reporting a change it never made.
   `get_page_html` (the outline and HTML of a custom page, or each place a text occurs) and `edit_page_html` (exact
   find / replace edits, all or none) let a re-prompt change only what it should; outside AIs use the same two. Before a
   tool first changes a page, its draft is kept as the version's `before`; pages, forms, calendars, products and funnels
@@ -173,7 +177,7 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
 - `packages/core/test/ai-build-later-records.test.ts`: the records made after a version, what they're used for, and
   deleting them (in-use ones only after confirming).
 - `packages/core/test/ai-builder.test.ts`, `ai-build-turn.test.ts`: sessions, versions, restore and the agent loop with a
-  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in, tool groups (`load_tools`, the groups a message starts with), `set_page_look` and `set_funnel_look` in blocks builds (a change kept for the version history, a read not), the cards' words for the page-tree tools ("Changed the headline", "Added a FAQ"), and new images (at most 4 per turn).
+  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in, tool groups (`load_tools`, the groups a message starts with), `set_page_look` and `set_funnel_look` in blocks builds (a change kept for the version history, a read not), the cards' words for the page-tree tools ("Changed the headline", "Added a FAQ"), new images (at most 4 per turn, and how to place them), and a call repeated a third time refused.
 - `packages/core/test/ai-build-page-images.test.ts`: a page image's prompt rules, size per shape and provider, WebP output, and the provider's reason on failure; `apps/web/test/mcp-generate-image.test.ts`: `generate_image`'s order (Library check, AI limit and key before the paid call), usage counted, the file removed if the library row is refused.
 - `apps/e2e/tests/228-build-with-ai.spec.ts`: the whole screen with the account's own OpenAI key, answered by a scripted
   stand-in (`apps/e2e/servers/mocks.ts`, `openAiChat`): a custom page with a form made from its HTML, the preview, a
