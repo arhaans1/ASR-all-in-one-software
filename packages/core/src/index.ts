@@ -334,4 +334,5 @@ export * from "./prospecting";
 export * from "./kb";
 export * from "./kb-retrieval";
 export * from "./support-tickets";
+export * from "./super-admins";
 export * from "./support-chat";

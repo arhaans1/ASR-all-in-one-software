@@ -7,6 +7,7 @@ import { z } from "zod";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { requireRealUser, requireUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { appUrl } from "@/lib/app-url";
 
 /**
  * Two-step sign-in for the person signed in, with their own Supabase session (Supabase Auth keeps the
@@ -86,6 +87,33 @@ export async function changePasswordAction(_: ActionState, form: FormData): Prom
     if (error?.code === "reauthentication_needed" || /reauthenticat/i.test(error?.message ?? "")) throw new UserFacingError("For safety, sign out and use \"Forgot password\" on the sign-in page to set a new one.");
     if (error) throw new UserFacingError("Couldn't change your password. Try again in a minute.");
     return { message: "Password saved. Use it next time you sign in." };
+  });
+  if (needsCode) redirect(`/auth/mfa?next=${encodeURIComponent("/account/security")}`);
+  return result;
+}
+
+/**
+ * Changes the signed-in person's own sign-in email. Supabase emails a confirmation link to the new address (and,
+ * with secure email change, to the current one too); nothing changes until it's confirmed. Once it is, the
+ * sync_profile_email trigger copies it to their profile. Nobody else can change someone's email.
+ */
+export async function changeEmailAction(_: ActionState, form: FormData): Promise<ActionState> {
+  let needsCode = false;
+  const result = await runAction(async () => {
+    await notViewingAs();
+    const user = await requireRealUser();
+    const email = z.email("Enter a valid email address.").max(320).parse(formText(form, "email").trim().toLowerCase());
+    if (email === user.email?.toLowerCase()) throw new UserFacingError("That's already your sign-in email.");
+    const supabase = await createSupabaseServerClient();
+    const { error } = await supabase.auth.updateUser({ email }, { emailRedirectTo: `${await appUrl()}/auth/confirm?next=${encodeURIComponent("/account/security")}` });
+    if (error && (error.code === "insufficient_aal" || /aal2/i.test(error.message))) {
+      needsCode = true;
+      return;
+    }
+    if (error?.code === "email_exists" || /already (been )?registered|already exists/i.test(error?.message ?? "")) throw new UserFacingError("Another account already uses that email.");
+    if (error?.code === "over_email_send_rate_limit" || error?.status === 429) throw new UserFacingError("Too many emails just now. Try again in a few minutes.");
+    if (error) throw new UserFacingError("Couldn't start the email change. Try again in a minute.");
+    return { message: `Check ${email} (and your current inbox) for a confirmation link. Your sign-in email changes once you confirm.` };
   });
   if (needsCode) redirect(`/auth/mfa?next=${encodeURIComponent("/account/security")}`);
   return result;

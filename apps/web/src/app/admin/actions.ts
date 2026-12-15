@@ -1,6 +1,6 @@
 "use server";
 
-import { adminCreateAgency, archiveAgency, INVITE_VALID_DAYS, restoreAgency, updateAgency, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setPlatformAgency } from "@asr/core";
+import { acceptSuperAdminInvite, addSuperAdmin, cancelSuperAdminInvite, removeSuperAdmin, renewSuperAdminInvite, superAdminInviteEmail, adminCreateAgency, archiveAgency, INVITE_VALID_DAYS, restoreAgency, updateAgency, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, setPlatformAgency } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -135,4 +135,65 @@ export async function setPlatformAgencyAction(agencyId: string, on: boolean, _: 
     await asUser((tx) => setPlatformAgency(tx, agencyId, on));
     revalidatePath(`/admin/agencies/${agencyId}`);
   });
+}
+
+function inviterName(me: { email?: string; user_metadata?: { full_name?: unknown } }): string | null {
+  const name = me.user_metadata?.full_name;
+  return typeof name === "string" && name.trim() ? name.trim() : (me.email ?? null);
+}
+
+/** Email a super admin invite link through platform email; the link is also returned so it can be copied. */
+async function emailSuperAdminInvite(email: string, token: string, invitedBy: string | null): Promise<{ link: string; sent: boolean }> {
+  const link = `${await appUrl()}/admin/join/${token}`;
+  const sent = await sendPlatformEmail(superAdminInviteEmail({ to: email, link, invitedBy })).catch((error) => {
+    console.error("super admin invite email failed", error);
+    return null;
+  });
+  return { link, sent: Boolean(sent) };
+}
+
+/** Super admins: add someone by email. With no team account yet, they get an invite link by email. */
+export async function addSuperAdminAction(_: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const me = await requireUser();
+    const result = await asUser((tx) => addSuperAdmin(tx, formText(form, "email")));
+    revalidatePath("/admin/super-admins");
+    if (result.status === "added") return { message: "Added. They're a super admin now." };
+    const { link, sent } = await emailSuperAdminInvite(result.email, result.token, inviterName(me));
+    return { link, message: sent ? `They don't have an account yet, so the invitation was emailed to ${result.email}. The link is also here:` : `They don't have an account yet. Send them this link:` };
+  }, "superAdminAdd");
+}
+
+/** Super admins: a new link for an open invite (the old one stops working), emailed again. */
+export async function resendSuperAdminInviteAction(inviteId: string, _: ActionState, __: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const me = await requireUser();
+    const { email, token } = await asUser((tx) => renewSuperAdminInvite(tx, inviteId));
+    revalidatePath("/admin/super-admins");
+    const { link, sent } = await emailSuperAdminInvite(email, token, inviterName(me));
+    return { link, message: sent ? `Sent again to ${email}. The new link is also here:` : `Send them this new link:` };
+  }, "superAdminResend");
+}
+
+export async function cancelSuperAdminInviteAction(inviteId: string, _: ActionState, __: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await asUser((tx) => cancelSuperAdminInvite(tx, inviteId));
+    revalidatePath("/admin/super-admins");
+  }, "superAdminCancel");
+}
+
+export async function removeSuperAdminAction(userId: string, _: ActionState, __: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await asUser((tx) => removeSuperAdmin(tx, userId));
+    revalidatePath("/admin/super-admins");
+  }, "superAdminRemove");
+}
+
+/** The invited person accepts a super admin invite (signed in with the invited email). */
+export async function acceptSuperAdminInviteAction(token: string, _: ActionState, __: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await asUser((tx) => acceptSuperAdminInvite(tx, token));
+  }, "superAdminAccept");
+  if (result?.ok) redirect("/admin");
+  return result;
 }

@@ -1,5 +1,13 @@
 import "server-only";
 import {
+  addSuperAdmin,
+  cancelSuperAdminInvite,
+  listSuperAdminInvites,
+  listSuperAdmins,
+  removeSuperAdmin,
+  renewSuperAdminInvite,
+  sendPlatformEmail,
+  superAdminInviteEmail,
   findSupportThreadId,
   getChatView,
   getSupportThread,
@@ -298,6 +306,65 @@ export function supportTools(tool: ToolFn, ctx: McpCtx) {
       }
       if (!email) throw new UserFacingError("Give email (to add) or remove_user_id.");
       return { added: await ctx.as((tx) => setSupportStaff(tx, email, role ?? "support")), role: role ?? "support" };
+    },
+    { destructive: true },
+  );
+
+  /** Email a super admin invite link (platform email); the link comes back too, so it can be passed on by hand. */
+  async function sendSuperAdminInvite(email: string, token: string) {
+    const link = `${ctx.origin}/admin/join/${token}`;
+    const emailed = Boolean(await sendPlatformEmail(superAdminInviteEmail({ to: email, link, invitedBy: null })).catch(() => null));
+    return { email, link, emailed };
+  }
+
+  tool(
+    "list_super_admins",
+    "Super admins only: the platform's super admins (they manage every agency, the support team, plans and settings) and open invitations to become one.",
+    {},
+    async () => ctx.as(async (tx) => ({ superAdmins: await listSuperAdmins(tx), invitations: await listSuperAdminInvites(tx) })),
+    { readOnly: true },
+  );
+
+  tool(
+    "add_super_admin",
+    "Super admins only: make someone a super admin by email. With a team account already, they're added at once; otherwise they're emailed an invitation link (7 days) to create an account with that email and accept. Super admins can change everything on the platform: ask the user first.",
+    { email: z.email() },
+    async ({ email }) => {
+      const result = await ctx.as((tx) => addSuperAdmin(tx, email));
+      if (result.status === "added") return { status: "added", userId: result.userId };
+      return { status: "invited", inviteId: result.inviteId, ...(await sendSuperAdminInvite(result.email, result.token)) };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "resend_super_admin_invite",
+    "Super admins only: email a super admin invitation again with a new link (the old link stops working).",
+    { invite_id: z.uuid() },
+    async ({ invite_id }) => {
+      const { email, token } = await ctx.as((tx) => renewSuperAdminInvite(tx, invite_id));
+      return { inviteId: invite_id, ...(await sendSuperAdminInvite(email, token)) };
+    },
+  );
+
+  tool(
+    "cancel_super_admin_invite",
+    "Super admins only: cancel an open super admin invitation (its link stops working).",
+    { invite_id: z.uuid() },
+    async ({ invite_id }) => {
+      await ctx.as((tx) => cancelSuperAdminInvite(tx, invite_id));
+      return { cancelled: invite_id };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "remove_super_admin",
+    "Super admins only: remove someone as super admin (user_id from list_super_admins). The platform always keeps at least one. Their agency memberships stay. Ask the user first.",
+    { user_id: z.uuid() },
+    async ({ user_id }) => {
+      await ctx.as((tx) => removeSuperAdmin(tx, user_id));
+      return { removed: user_id };
     },
     { destructive: true },
   );
