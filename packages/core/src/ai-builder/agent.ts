@@ -76,7 +76,8 @@ export async function runBuildLoop(opts: {
   client: AiChatClient;
   system: string;
   history: AiChatMessage[];
-  tools: AiChatTool[];
+  /** The tools on offer, or a function read before every model call (a build loads tool groups as it goes). */
+  tools: AiChatTool[] | (() => AiChatTool[]);
   execute: (call: AiChatToolCall) => Promise<ToolOutcome>;
   save: (messages: { role: BuildMessageRole; content: StoredBuildContent; inputTokens?: number; outputTokens?: number }[]) => Promise<void>;
   emit: (event: BuildEvent) => void;
@@ -95,7 +96,7 @@ export async function runBuildLoop(opts: {
   for (;;) {
     if (opts.signal?.aborted) throw new UserFacingError("Stopped.");
     if (opts.deadline && Date.now() > opts.deadline) return { stop: "time", inputTokens, outputTokens, toolCalls, modelCalls };
-    const result = await client.chat({ system, messages: history, tools, onText: (delta) => emit({ type: "text", delta }), signal: opts.signal });
+    const result = await client.chat({ system, messages: history, tools: typeof tools === "function" ? tools() : tools, onText: (delta) => emit({ type: "text", delta }), signal: opts.signal });
     modelCalls++;
     inputTokens += result.inputTokens;
     outputTokens += result.outputTokens;

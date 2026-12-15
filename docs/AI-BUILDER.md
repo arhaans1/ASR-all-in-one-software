@@ -44,6 +44,15 @@ chat on the left, a live preview of every step or page on the right, version his
   and one from Claude Code or ChatGPT make the same records the same way. They run as the signed-in person with their
   verified claims (row-level security, "log in as" included) and only in the build's own client account
   (`sub_account_id` is filled in; the model can't choose another). Arguments are checked with the tools' own schemas.
+- **Tool groups on demand** (`TOOL_GROUPS`, `startingGroups`): every model call sends every offered tool's definition,
+  and all of them come to about 40k tokens, paid on each step from the account's own key. So a build starts with the
+  core tools (pages, the page tree, looks, funnels and steps, media, publishing) plus only the groups it needs: forms,
+  calendars, products, tracking and websites are on offer when one of the build's messages mentions them ("sign-up
+  form", "book a call", "₹499", "pixel", "website"), the build used one of their tools before, or the build is about a
+  website. Otherwise the model loads a group with `load_tools` (its description lists the groups and their tools); a
+  tool of a group not loaded yet still runs if the model calls it by name. Groups only grow through a build, so the
+  providers' prompt cache keeps working from one turn to the next. The agent loop reads the tools before every model
+  call (`runBuildLoop`'s `tools` can be a function).
   `get_page_html` (the outline and HTML of a custom page, or each place a text occurs) and `edit_page_html` (exact
   find / replace edits, all or none) let a re-prompt change only what it should; outside AIs use the same two. Before a
   tool first changes a page, its draft is kept as the version's `before`; pages, forms, calendars, products and funnels
@@ -156,7 +165,7 @@ tools themselves are the ordinary MCP tools, so any AI can do the same build fro
 - `packages/core/test/ai-build-later-records.test.ts`: the records made after a version, what they're used for, and
   deleting them (in-use ones only after confirming).
 - `packages/core/test/ai-builder.test.ts`, `ai-build-turn.test.ts`: sessions, versions, restore and the agent loop with a
-  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in, `set_page_look` and `set_funnel_look` in blocks builds (a change kept for the version history, a read not), and the cards' words for the page-tree tools ("Changed the headline", "Added a FAQ").
+  stand-in AI; `apps/web/test/ai-build-tools.test.ts`: the tool list and the account filled in, tool groups (`load_tools`, the groups a message starts with), `set_page_look` and `set_funnel_look` in blocks builds (a change kept for the version history, a read not), and the cards' words for the page-tree tools ("Changed the headline", "Added a FAQ").
 - `apps/e2e/tests/228-build-with-ai.spec.ts`: the whole screen with the account's own OpenAI key, answered by a scripted
   stand-in (`apps/e2e/servers/mocks.ts`, `openAiChat`): a custom page with a form made from its HTML, the preview, a
   re-prompt that edits only the headline (`edit_page_html`, same form), a version per message, usage counted, and

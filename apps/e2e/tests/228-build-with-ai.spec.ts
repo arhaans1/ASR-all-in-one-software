@@ -48,6 +48,10 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   const names = tools.map((t) => t.name);
   expect(names).toEqual(expect.arrayContaining(["create_website_page", "get_page_html", "edit_page_html", "get_custom_page_guide"]));
   expect(names.filter((n) => /^(delete|send)_/.test(n))).toEqual([]);
+  // Tool groups the message didn't ask for wait for load_tools (the message asked for a form, so the form tools are in).
+  expect(names).toEqual(expect.arrayContaining(["create_form", "load_tools"]));
+  expect(names).not.toContain("create_calendar");
+  expect(names).not.toContain("create_product");
   expect(tools.find((t) => t.name === "create_website_page")!.parameters.properties).not.toHaveProperty("sub_account_id");
 
   // Select: click the headline in the preview; it goes with the next message, which changes only it (edit_page_html);
