@@ -18,6 +18,8 @@ const THEMES: { key: PortalThemeChoice; label: string; icon: typeof Sun }[] = [
  * it's installed), Theme and Sign out, so the header stays one row on a phone. Sign out's form sits outside the menu:
  * choosing an item closes (unmounts) the menu, and a form removed mid-click is never submitted.
  */
+
+const wrapEmail = "truncate sm:overflow-visible sm:break-all sm:whitespace-normal";
 export function AccountMenu({
   sub,
   base,
@@ -78,12 +80,13 @@ export function AccountMenu({
                 {initial}
               </span>
               <span className="min-w-0">
-                {/* The email wraps rather than being cut off (and says itself in full on hover). */}
-                <span className={`block font-semibold ${name ? "truncate" : "break-all"}`} title={name || email || undefined}>
+                {/* The email: one line with "…" on phones, the full address on hover (and under My profile); on wider screens it
+                    wraps rather than being cut off. */}
+                <span className={`block font-semibold ${name ? "truncate" : wrapEmail}`} title={name || email || undefined}>
                   {name || email}
                 </span>
                 {name && email ? (
-                  <span data-account-email className="block text-[13px] leading-snug break-all text-black/50" title={email}>
+                  <span data-account-email className={`block text-[13px] leading-snug text-black/50 ${wrapEmail}`} title={email}>
                     {email}
                   </span>
                 ) : null}

@@ -43,6 +43,7 @@ import {
   processSubscriptionCancel,
   saveStudentAvatar,
   saveStudentLocation,
+  saveStudentAbout,
   saveStudentProfile,
   sendChatNotice,
   sendReplyNotice,
@@ -487,9 +488,14 @@ export async function saveProfileAction(subAccountId: string, _: ActionState, fo
   const contactId = await member(subAccountId);
   return runAction(async () => {
     await withService(getDatabase(), async (tx) => {
+      // Headline and links first (1162): a link that isn't a web address stops the save with its own message.
+      const about = await saveStudentAbout(tx, subAccountId, contactId, {
+        headline: String(form.get("headline") ?? ""),
+        links: form.getAll("links").map(String),
+      });
       await saveStudentProfile(tx, subAccountId, contactId, {
         bio: String(form.get("bio") ?? ""),
-        link: String(form.get("link") ?? ""),
+        link: about.links[0] ?? "",
         notifyReplies: form.get("notifyReplies") === "on",
         notifyAnnouncements: form.get("notifyAnnouncements") === "on",
       });

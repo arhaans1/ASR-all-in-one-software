@@ -1,4 +1,4 @@
-import { appOrigin, creditNoteLink, formatMoney, invoiceLink, levelFor, portalWords, priceLabel, retryToken, studentDocuments, studentOrders, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
+import { appOrigin, creditNoteLink, formatMoney, invoiceLink, levelFor, portalWords, priceLabel, PROFILE_LINKS_MAX, retryToken, studentDocuments, studentOrders, studentProfile, studentSubscriptions, type StudentDocument } from "@asr/core";
 import { KIND_LABEL } from "@asr/core/document-math";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -9,6 +9,7 @@ import { PortalShell } from "../_ui/shell";
 import { CancelSubscriptionButton } from "./cancel-button";
 import { ChangePlan } from "./change-plan";
 import { saveAvatarAction, saveProfileAction } from "../actions";
+import { LinksField } from "./links-field";
 import { PhotoForm } from "./photo-form";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
@@ -77,6 +78,10 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
           <ActionForm action={saveProfileAction.bind(null, subAccountId)} className="mt-4 space-y-4 rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
             <h2 className="text-[15px] font-semibold">Profile</h2>
             <label className="block text-sm font-medium">
+              Headline
+              <input name="headline" type="text" maxLength={80} defaultValue={profile.headline ?? ""} placeholder="What you do, in one line" className="mt-1.5 w-full rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-base font-normal outline-none focus:border-black/30" />
+            </label>
+            <label className="block text-sm font-medium">
               About you
               <textarea name="bio" rows={3} maxLength={500} defaultValue={profile.bio ?? ""} placeholder={`A line or two other ${portalWords(home.branding).members} will see`} className="mt-1.5 w-full rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-base font-normal outline-none focus:border-black/30" />
             </label>
@@ -84,10 +89,7 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
               Location
               <input name="location" type="text" maxLength={80} autoComplete="address-level2" defaultValue={profile.location ?? ""} placeholder="City, country" className="mt-1.5 w-full rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-base font-normal outline-none focus:border-black/30" />
             </label>
-            <label className="block text-sm font-medium">
-              Website or social link
-              <input name="link" type="text" inputMode="url" maxLength={300} defaultValue={profile.link ?? ""} placeholder="instagram.com/yourname" className="mt-1.5 w-full rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-base font-normal outline-none focus:border-black/30" />
-            </label>
+            <LinksField initial={profile.links ?? (profile.link ? [profile.link] : [])} max={PROFILE_LINKS_MAX} color={color} />
             <fieldset>
               <legend className="mb-1 text-sm font-medium">Email me when</legend>
               <label className="flex min-h-11 items-center gap-3 text-[15px]">
@@ -100,7 +102,7 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                 <input type="checkbox" name="notifyUnlocks" defaultChecked={profile.notify_unlocks ?? true} className="size-5 shrink-0 rounded" style={{ accentColor: color }} /> a new module of my course opens
               </label>
             </fieldset>
-            <p className="text-xs text-black/50">Other {portalWords(home.branding).members} see your name and photo on the Members tab, your level, and what you write here. Never your email.</p>
+            <p className="text-xs text-black/50">Other {portalWords(home.branding).members} see your name and photo on the Members tab, your level, and your headline, bio, location and links. Never your email.</p>
             <SubmitButton>Save</SubmitButton>
           </ActionForm>
         ) : null}

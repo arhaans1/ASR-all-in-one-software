@@ -139,7 +139,7 @@ Members sign in to your portal at `/learn/<account>` (the **Where members sign i
 - **Chats** (when member chat is on).
 - **Leaderboard**: their level and the top 20 for the last 7 days, 30 days or all time.
 
-At the top right of every portal page, the member's picture (or initials) opens their menu: **My profile** (bio, link and email settings, subscriptions and documents), **Install app**, **Theme** (Light, Dark or Match device, remembered on that device) and **Sign out**. The header and tabs stay at the top while they scroll, and the whole portal is sized for phones.
+At the top right of every portal page, the member's picture (or initials) opens their menu: **My profile** (photo, headline, bio, location, links and email settings, subscriptions and documents), **Install app**, **Theme** (Light, Dark or Match device, remembered on that device) and **Sign out**. The header and tabs stay at the top while they scroll, and the whole portal is sized for phones.
 
 Members can install the portal as an app on their phone or computer: **Install app** in that menu (or in **My account**) uses your business's name and app icon (**Branding**) and opens straight on your community and courses, on your portal domain too. On iPhone and iPad it shows the Share → **Add to Home Screen** steps.
 
@@ -153,11 +153,11 @@ Above the posts, **Sort** chooses the order: **New** (newest first), **Active** 
 
 Above the cards, chips show **Members** (everyone, the same number as the About card), **Admins** (your owners, admins, moderators and team, or your own word for the team if you set one under Branding) and **Online** (anyone with the portal open in the last few minutes). Tap one to filter; on phones they scroll sideways. **Search members** finds a name, @handle or place, and **Sort** chooses **Recently active** (the default), **Newest** or **A–Z**. 30 people show at a time, with **Next** and **Previous**.
 
-People show as cards, two or three to a row on a computer and one under another on phones. Each card has their photo (or initials) with a green dot when they're online and their level, their full name with a role pill (**Owner**, **Admin** or **Moderator**), their @handle, a one-line bio, then **Online now** or **Active 2h ago**, the date they joined and their location. Every card has **Chat** and **View profile** (**Edit profile** on your own). With member chat off, **Chat** says it isn't turned on yet; turn on **Let members message each other** in the main community's Settings to open conversations. On wide screens the About card sits on the right with your portal's name (the same as at the top of the page), its address, and Members, Online and Admins.
+People show as cards, two or three to a row on a computer and one under another on phones. Each card has their photo (or initials) with a green dot when they're online and their level, their full name with a role pill (**Owner**, **Admin** or **Moderator**), their @handle, their headline and a one-line bio, then **Online now** or **Active 2h ago**, the date they joined and their location. Every card has **Chat** and **View profile** (**Edit profile** on your own). With member chat off, **Chat** says it isn't turned on yet. When you (or anyone on your team) tap it in the portal, the note has a **Turn on member chat** link that opens Courses & Community → Settings → Member chat, where you tick **Let members message each other**; members just see the note. On wide screens the About card sits on the right with your portal's name (the same as at the top of the page), its address, and Members, Online and Admins.
 
-Tapping a card opens that person's profile: photo, full name and role, **Chat**, bio, last active, joined date, location and link, their level, points, posts, comments and likes, their recent posts, and the groups and courses they're in. Members only see the groups and courses they share with that person, and posts in communities they can open.
+Tapping a card opens that person's profile: photo, full name and role, **Chat**, their headline, last active, joined date and location, their level, points, posts, comments and likes, an **About** section with their bio and links (only when they've filled them in), their recent posts, and the groups and courses they're in. Members only see the groups and courses they share with that person, and posts in communities they can open.
 
-Members add a **Photo** (JPG, PNG or WebP up to 5 MB, cropped to a square), **Location**, bio and link under **My profile**.
+Members add a **Photo** (JPG, PNG or WebP up to 5 MB, cropped to a square), **Headline** (one line), **Location**, bio and up to 5 **Links** under **My profile**. Only what they fill in shows on their profile.
 
 ### Points and levels
 

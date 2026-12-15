@@ -9,7 +9,7 @@ import { ScrollRow } from "../_ui/scroll-row";
 import { PortalShell } from "../_ui/shell";
 import { EmptyState } from "../_ui/ui";
 import { MemberSort } from "./sort";
-import { portalTx } from "@/lib/learn";
+import { chatSettingsHref, portalTx } from "@/lib/learn";
 import { portalAddress, portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +38,7 @@ export default async function Members({ params, searchParams }: { params: Promis
   );
   // Member chat is on: Chat opens a conversation; off, the button says so (not on your own card).
   const chatOn = portal.home.unread_chats != null;
+  const settingsHref = chatOn ? null : await chatSettingsHref(sub, portal, base);
   const words = portalWords(portal.home.branding);
   const admins = adminWords(portal.home.branding, words.TeamBadge);
   const counts = dir?.counts ?? { members: 0, admins: 0, team: 0, online: 0 };
@@ -155,13 +156,18 @@ export default async function Members({ params, searchParams }: { params: Promis
                       <p className="truncate text-[13px] leading-5 text-black/50">@{m.handle}</p>
                     </div>
                   </div>
+                  {m.headline ? (
+                    <p data-headline className="mt-2 truncate text-sm font-medium text-black/80" title={m.headline}>
+                      {m.headline}
+                    </p>
+                  ) : null}
                   {m.bio ? (
-                    <p data-bio className="mt-2 truncate text-sm text-black/75" title={m.bio}>
+                    <p data-bio className={`${m.headline ? "mt-0.5" : "mt-2"} truncate text-sm text-black/65`} title={m.bio}>
                       {m.bio}
                     </p>
                   ) : null}
                   <MemberMeta m={m} stacked />
-                  <MemberActions base={base} id={m.contact_id} name={m.name} me={m.me} chatOn={chatOn} />
+                  <MemberActions base={base} id={m.contact_id} name={m.name} me={m.me} chatOn={chatOn} settingsHref={settingsHref} />
                 </li>
               ))}
             </ul>

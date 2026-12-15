@@ -5,8 +5,9 @@ import { db, newWorkspace, studentSignIn, unique } from "./helpers";
 // The portal's Members tab as a directory, like Skool and GoKollab (docs/COMMUNITY.md "Members tab"): chips for Members,
 // Admins and Online whose counts match the About card (titled like the header), search, sort, a grid of cards (photo,
 // full name, role pill, @handle, one-line bio, Online now / Active 2h ago, Joined, location, Chat and View profile), the
-// profile page (Chat, numbers, recent posts, shared groups and courses), Chat when member chat is off, My profile's
-// photo, empty states, and dark mode. Screenshots at 1440 and 390 go to test-results/portal-shots/members.
+// profile page (Chat, headline, an About section with bio and links only when filled, numbers, recent posts, shared
+// groups and courses), buttons that never cut their labels short, Chat when member chat is off (with a link to the
+// setting for the team), My profile's photo, headline and links, the account menu's email, empty states, and dark mode. Screenshots at 1440 and 390 go to test-results/portal-shots/members.
 const SHOTS = `${process.env.PORTAL_SHOTS ?? "test-results/portal-shots"}/members`;
 const IMG = "https://img.e2e.test";
 
@@ -65,6 +66,8 @@ async function seed(page: import("@playwright/test").Page, context: import("@pla
              values (${t.agency_id}, ${subAccountId}, ${k!.id}, ${bio}, ${location}, ${mins === null ? null : db`now() - make_interval(mins => ${mins})`})`;
     people[first] = k!.id;
   }
+  // Sana has a headline and links (1162).
+  await db`update member_profiles set headline = 'Glaze chemistry and studio notes', links = ${db.json(["https://instagram.com/sanaglazes", "https://sanaclay.example.com/notes/"])} where contact_id = ${people.Sana!}`;
   // Priya has a photo (1161).
   await db`update member_profiles set avatar_url = ${`${IMG}/Priya-400-400-30.svg`} where contact_id = ${people.Priya!}`;
   // Sana moderates; points give levels.
@@ -132,6 +135,7 @@ test("Members tab: chips and counts, card grid, search, sort, filters, profile a
   const sana = member.locator(`li[data-member="${s.people.Sana}"]`);
   await expect(sana.locator('[data-role="moderator"]')).toHaveText("Moderator");
   await expect(sana).toContainText(/@sana-sheikh-[0-9a-f]{4}/);
+  await expect(sana.locator("[data-headline]")).toHaveText("Glaze chemistry and studio notes");
   await expect(sana.locator("[data-bio]")).toContainText("Glaze nerd");
   expect((await sana.locator("[data-bio]").boundingBox())!.height).toBeLessThan(26);
   await expect(sana.locator('[data-meta="active"]')).toHaveText("Active 8h ago");
@@ -151,6 +155,17 @@ test("Members tab: chips and counts, card grid, search, sort, filters, profile a
   await expect(me).toContainText("(you)");
   await expect(me.locator("[data-chat-button]")).toHaveCount(0);
   await expect(me.locator("[data-edit-profile]")).toBeVisible();
+  // Every card's buttons show their whole label (no "View profil…"), on wide and narrower desktops.
+  const cutShort = () =>
+    member.locator("li[data-member] [data-chat-button], li[data-member] [data-view-profile], li[data-member] [data-edit-profile]").evaluateAll((els) =>
+      els.filter((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > el.closest("li")!.getBoundingClientRect().right).map((el) => el.textContent),
+    );
+  for (const width of [1440, 1280, 1100, 1024]) {
+    await member.setViewportSize({ width, height: 1000 });
+    expect(await cutShort(), `at ${width}px`).toEqual([]);
+  }
+  await member.setViewportSize({ width: 1440, height: 1000 });
+  await expect(me.locator("[data-view-profile]")).toHaveText("View profile");
   // The buttons are real buttons: at least 36px tall.
   const chat = (await sana.locator("[data-chat-button]").boundingBox())!;
   expect(chat.height).toBeGreaterThanOrEqual(36);
@@ -194,7 +209,13 @@ test("Members tab: chips and counts, card grid, search, sort, filters, profile a
   const profile = member.locator(`[data-member-profile="${s.people.Sana}"]`);
   await expect(profile.getByRole("heading", { level: 1 })).toContainText("Sana Sheikh");
   await expect(profile.locator('[data-role="moderator"]')).toBeVisible();
-  await expect(profile.locator("[data-bio]")).toContainText("I keep a notebook of every firing");
+  await expect(profile.locator("[data-headline]")).toHaveText("Glaze chemistry and studio notes");
+  const aboutSana = member.getByTestId("member-about");
+  await expect(aboutSana.locator("[data-bio]")).toContainText("I keep a notebook of every firing");
+  await expect(aboutSana.locator("[data-member-link]")).toHaveCount(2);
+  await expect(aboutSana.locator("[data-member-link]").first()).toHaveAttribute("href", "https://instagram.com/sanaglazes");
+  await expect(aboutSana.locator("[data-member-link]").first()).toHaveAttribute("target", "_blank");
+  await expect(aboutSana.locator("[data-member-link]").nth(1)).toHaveText("sanaclay.example.com/notes");
   await expect(profile).toContainText("Chennai, Tamil Nadu");
   await expect(profile.locator('[data-meta="joined"]')).toContainText("Joined");
   await expect(profile.getByRole("link", { name: "Chat with Sana Sheikh" })).toHaveAttribute("href", new RegExp(`/chats/${s.people.Sana}$`));
@@ -202,6 +223,11 @@ test("Members tab: chips and counts, card grid, search, sort, filters, profile a
   await expect(member.getByTestId("member-communities").getByRole("link")).not.toHaveCount(0);
   await expect(member.locator('[data-empty-state="member-posts"]')).toContainText("Sana hasn't posted");
   await member.screenshot({ path: `${SHOTS}/1440-profile.png`, fullPage: true });
+  // Nothing filled in: no About section and no headline.
+  await member.goto(`/learn/${s.subAccountId}/members/${s.people.Vikram}`);
+  await expect(member.locator("[data-member-profile]")).toBeVisible();
+  await expect(member.getByTestId("member-about")).toHaveCount(0);
+  await expect(member.locator("[data-headline]")).toHaveCount(0);
   // Someone who posted: their recent posts and likes received, each opening the post.
   await member.goto(`/learn/${s.subAccountId}/members/${s.people.Ishita}`);
   await expect(member.locator("[data-member-post]")).toHaveCount(1);
@@ -228,6 +254,25 @@ test("Members tab: chips and counts, card grid, search, sort, filters, profile a
   await expect(member.getByText("Saved.")).toBeVisible();
   await member.goto(`/learn/${s.subAccountId}/members?q=nashik`);
   await expect(cards).toHaveCount(1);
+  // Headline and links: a link that isn't a web address is refused; up to 5, the empty ones ignored.
+  await member.goto(`/learn/${s.subAccountId}/account`);
+  await member.getByLabel("Headline").fill("Beginner potter, Nashik");
+  await member.getByLabel("Link 1").fill("not a link");
+  await member.getByRole("button", { name: "Save", exact: true }).first().click();
+  await expect(member.getByText(/"not a link" isn't a web address/)).toBeVisible();
+  await member.getByLabel("Link 1").fill("instagram.com/riyamakes");
+  await member.locator("[data-add-link]").click();
+  await member.getByLabel("Link 2").fill("https://riya.example.com");
+  await member.locator("[data-add-link]").click();
+  await member.getByRole("button", { name: "Save", exact: true }).first().click();
+  await expect(member.getByText("Saved.")).toBeVisible();
+  await member.goto(`/learn/${s.subAccountId}/members/${s.riya}`);
+  await expect(member.locator("[data-headline]")).toHaveText("Beginner potter, Nashik");
+  await expect(member.getByTestId("member-about").locator("[data-member-link]")).toHaveText(["instagram.com/riyamakes", "riya.example.com"]);
+  await expect(member.getByTestId("member-about").locator("[data-member-link]").first()).toHaveAttribute("href", "https://instagram.com/riyamakes");
+  await member.screenshot({ path: `${SHOTS}/1440-own-profile.png`, fullPage: true });
+  await member.goto(`/learn/${s.subAccountId}/account`);
+  await expect(member.getByLabel("Link 2")).toHaveValue("https://riya.example.com");
   // The account menu shows the whole email (it wraps rather than being cut off).
   await member.getByRole("button", { name: "Account menu" }).click();
   const email = member.locator("[data-account-email]");
@@ -244,8 +289,30 @@ test("Members tab: chips and counts, card grid, search, sort, filters, profile a
   await expect(offChat).toBeVisible();
   await offChat.click();
   await expect(off.member.getByRole("status").filter({ hasText: "Chat isn't turned on in this community yet." })).toBeVisible();
+  // Members just see the note; no link to the team's settings.
+  await expect(off.member.locator("[data-chat-off-note]")).toHaveAttribute("data-chat-off-note", "member");
+  await expect(off.member.locator("[data-chat-settings]")).toHaveCount(0);
   await off.member.screenshot({ path: `${SHOTS}/1440-chat-off.png` });
   await off.ctx.close();
+  // The owner, in the portal as themselves: the note links straight to the setting that turns chat on.
+  await page.goto(`/s/${s.subAccountId}/community`);
+  const [own] = await Promise.all([context.waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
+  await own.waitForURL(new RegExp(`/learn/${s.subAccountId}/?$`));
+  await own.setViewportSize({ width: 1440, height: 1000 });
+  await own.goto(`/learn/${s.subAccountId}/members/${s.people.Sana}`);
+  await own.locator('[data-member-profile] [data-chat-button="off"]').click();
+  const turnOn = own.locator("[data-chat-settings]");
+  await expect(own.locator("[data-chat-off-note]")).toHaveAttribute("data-chat-off-note", "admin");
+  await expect(turnOn).toHaveText("Turn on member chat");
+  await expect(turnOn).toHaveAttribute("href", `/s/${s.subAccountId}/learning/settings#member-chat`);
+  await own.screenshot({ path: `${SHOTS}/1440-chat-off-admin.png` });
+  // Hovering the note keeps it open long enough to click.
+  await turnOn.hover();
+  await own.waitForTimeout(8500);
+  await turnOn.click();
+  await own.waitForURL(new RegExp(`/s/${s.subAccountId}/learning/settings#member-chat$`));
+  await expect(own.locator("#member-chat").getByLabel(/Let members message each other/)).not.toBeChecked();
+  await own.close();
   await db`update communities set member_chat = true where sub_account_id = ${s.subAccountId} and kind = 'general'`;
 
   // ── Dark mode: the buttons stay clearly buttons ──
@@ -284,6 +351,14 @@ test("Members tab: chips and counts, card grid, search, sort, filters, profile a
   await expect(m.locator("[data-member-profile]")).toBeVisible();
   expect(await m.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await m.screenshot({ path: `${SHOTS}/390-profile.png`, fullPage: true });
+  // The account menu's email stays on one line with "…" on a phone (the full address on hover).
+  await m.getByRole("button", { name: "Account menu" }).click();
+  const phoneEmail = m.locator("[data-account-email]");
+  await expect(phoneEmail).toHaveText(s.email);
+  await expect(phoneEmail).toHaveAttribute("title", s.email);
+  expect(await phoneEmail.evaluate((el) => [getComputedStyle(el).textOverflow, getComputedStyle(el).whiteSpace])).toEqual(["ellipsis", "nowrap"]);
+  expect((await phoneEmail.boundingBox())!.height).toBeLessThan(24);
+  await m.keyboard.press("Escape");
   await m.goto(`/learn/${s.subAccountId}/members?f=online&q=zzz`);
   await expect(m.locator('[data-empty-state="members-empty"]')).toBeVisible();
   await phone.ctx.close();

@@ -4,6 +4,7 @@ import { getDatabase, withService, withServiceRolledBack, type UserTx } from "@a
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/edge-routes";
+import { appUrl } from "@/lib/app-url";
 import { appUserId } from "@/lib/team-portal";
 
 /**
@@ -59,3 +60,15 @@ export async function portalViewer(subAccountId: string): Promise<{ contactId: s
 export async function portalTx<T>(fn: (tx: UserTx) => Promise<T>): Promise<T> {
   return (await cookies()).has(LEARN_PREVIEW_COOKIE) ? withServiceRolledBack(getDatabase(), fn) : withService(getDatabase(), fn);
 }
+
+/**
+ * Where someone on the team turns member chat on (docs/COMMUNITY.md "Member chat"): Courses & Community → Settings →
+ * "Let members message each other". Only for the team's own portal profile, or a team member's preview; null for
+ * members. On the account's own portal domain the link goes to the app's address (APP_URL).
+ */
+export const chatSettingsHref = cache(async (subAccountId: string, viewer: { contactId: string; preview: boolean }, base: string): Promise<string | null> => {
+  const team = viewer.preview || Boolean(await withService(getDatabase(), (tx) => studentTeamUser(tx, subAccountId, viewer.contactId)).catch(() => null));
+  if (!team) return null;
+  const path = `/s/${subAccountId}/learning/settings#member-chat`;
+  return base === "" ? `${await appUrl()}${path}` : path;
+});
