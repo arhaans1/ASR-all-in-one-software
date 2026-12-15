@@ -339,6 +339,11 @@ export const domains = pgTable(
     faviconUrl: text("favicon_url"),
     /** site: published pages (the default); portal: the member portal at the domain's root (docs/COURSES.md "Portal domain"). */
     purpose: text("purpose").notNull().default("site"),
+    /**
+     * A portal domain's portal (docs/MULTI-PORTAL.md); null for site domains. Filled with the account's first portal
+     * when left out (the portal_default trigger); the foreign key to portals is in SQL (1413).
+     */
+    portalId: uuid("portal_id"),
     ...timestamps,
   },
   (t) => [
@@ -346,6 +351,9 @@ export const domains = pgTable(
     check("domains_purpose_check", sql`${t.purpose} in ('site', 'portal')`),
     // At most one portal domain per client account.
     uniqueIndex("domains_one_portal_idx").on(t.subAccountId).where(sql`${t.purpose} = 'portal'`),
+    // At most one domain per portal.
+    uniqueIndex("domains_portal_idx").on(t.portalId).where(sql`${t.purpose} = 'portal'`),
+    check("domains_portal_check", sql`(${t.purpose} = 'portal') = (${t.portalId} is not null)`),
     check("domains_robots_txt_check", sql`${t.robotsTxt} is null or length(${t.robotsTxt}) <= 10000`),
     check("domains_favicon_url_check", sql`${t.faviconUrl} is null or (length(${t.faviconUrl}) <= 1000 and ${t.faviconUrl} ~ '^https://[^[:space:]/?#][^[:space:]]*$')`),
     foreignKey({

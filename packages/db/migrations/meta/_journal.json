@@ -4670,6 +4670,20 @@
       "when": 1797326848860,
       "tag": "1412_library_short_links_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 669,
+      "version": "7",
+      "when": 1797335456101,
+      "tag": "1413_portals",
+      "breakpoints": true
+    },
+    {
+      "idx": 670,
+      "version": "7",
+      "when": 1797335504959,
+      "tag": "1414_portals_fns",
+      "breakpoints": true
     }
   ]
 }
