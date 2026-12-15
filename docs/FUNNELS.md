@@ -1434,8 +1434,14 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   saying how many are selected, with Duplicate all, Hide on (the device being edited), Paste style and Delete all.
   Delete, Ctrl+D and Ctrl+Alt+V, the toolbar's Duplicate and Delete, and the right-click menu on a selected part act on
   all of them, as one undo step (`removeNodes`, `duplicateNodes`; a part inside another selected one goes with it).
-  The copies become the selection. A plain click selects one part again; Esc keeps only the last one clicked. Move up /
-  down, Edit text and Copy are for one part. Over MCP, `remove_node` and `duplicate_node` take `node_ids`.
+  The copies become the selection. **Style** tab changes (and a device's Reset) go to every selected part, in one undo
+  step; Content and Advanced stay the shown part's own, as the bar says. The canvas toolbar reads "N parts" (Move N
+  parts, Duplicate N parts, Delete N parts; no Edit text or Ask AI), and dragging its Move, or any selected row in
+  Layers, moves them all together in page order (`moveNodes`; an element dropped at the top of the page or in a row
+  gets a section or column, as one dropped alone does); they stay selected. A plain click selects one part again. Esc
+  first keeps only the last one clicked, then (as with one part) selects the part around it, then nothing. Move up /
+  down, Edit text and Copy are for one part. Over MCP, `remove_node`, `duplicate_node` and `move_node` take
+  `node_ids`.
 - **Pop-ups on builder pages:** `content.popups` is W4's list (`pagePopupsSchema` in `page-popups.ts`; "Pop-ups"
   above), typed as such on the tree (`PageTreeFields.popups`). The builder's Pop-ups panel writes it with
   `applyPagePopups`, so the main pop-up ("#popup") stays in the older `popup` field and `pagePopups(content)` reads both

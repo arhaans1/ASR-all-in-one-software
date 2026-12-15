@@ -2,14 +2,17 @@
 // over @asr/core's tree ops, so they can be tested without a browser.
 
 import { catalogItem } from "@asr/core/page-tree/catalog";
-import { canContain, createFromCatalog, createNode, findNode, insertNode, locateNode, removeNode } from "@asr/core/page-tree/ops";
+import { canContain, createFromCatalog, createNode, findNode, insertNode, locateNode, moveNodes, removeNode, topmostIds } from "@asr/core/page-tree/ops";
 import type { PageNode } from "@asr/core/page-tree/types";
 
-/** What is being dragged: a new element from the library, a saved section, or a node already on the page. */
+/**
+ * What is being dragged: a new element from the library, a saved section, or a node already on the page (`ids`: the
+ * whole selection when several parts are selected; `id` is the one grabbed).
+ */
 export type DragItem =
   | { kind: "new"; key: string; type: string; label: string }
   | { kind: "node"; node: PageNode; label: string }
-  | { kind: "move"; id: string; type: string; label: string };
+  | { kind: "move"; id: string; type: string; label: string; ids?: string[] };
 
 /** Where a drop lands: under `parentId` (null: the top of the page) at `index` among its children. */
 export type DropTarget = { parentId: string | null; index: number };
@@ -60,6 +63,7 @@ export function dropItem(root: PageNode[], item: DragItem, target: DropTarget): 
     const node = createNode(item.node, { freshIds: true });
     return insertNode(root, { parentId: target.parentId, index: target.index, node });
   }
+  if (item.kind === "move" && item.ids && item.ids.length > 1) return dropGroup(root, item.ids, item.id, target);
   const found = locateNode(root, item.id);
   if (!found) return null;
   if (target.parentId !== null && isWithin(root, target.parentId, item.id)) return null;
@@ -69,6 +73,20 @@ export function dropItem(root: PageNode[], item: DragItem, target: DropTarget): 
   if (sameParent && index === found.index) return null;
   const without = removeNode(root, item.id);
   return insertNode(without, { parentId: target.parentId, index, node: found.node });
+}
+
+/**
+ * Drops several selected parts together at the target, in page order (an element at the top of the page or in a row
+ * gets a section or column, as one dropped alone does). The target's index counts them where they are now.
+ */
+function dropGroup(root: PageNode[], ids: string[], grabbed: string, target: DropTarget): { root: PageNode[]; id: string } | null {
+  const top = topmostIds(root, ids);
+  if (!top.length) return null;
+  if (target.parentId !== null && top.some((id) => isWithin(root, target.parentId!, id))) return null;
+  const list = target.parentId === null ? root : (findNode(root, target.parentId)?.children ?? []);
+  const before = list.slice(0, target.index).filter((n) => top.includes(n.id)).length;
+  const next = moveNodes(root, top, { parentId: target.parentId, index: target.index - before }, { wrap: true });
+  return { root: next, id: grabbed };
 }
 
 /**
