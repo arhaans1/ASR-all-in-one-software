@@ -491,7 +491,8 @@ so Meta counts it once. The site's or funnel's "Lead on form submit" switch turn
   `metaEvent` (`app.meta_form_event`, found by the submission's event id), `null` meaning no Pixel event.
   `public-form.tsx` and forms.js fire the reply's event, so the two stay one event with one id.
 - Funnel templates' assessment (CAM) and application (call booking) forms are `application` forms
-  (SubmitApplication); migration 1403 moved existing ones still on Lead.
+  (SubmitApplication). Migration 1403 moved existing forms still on Lead that are one of those, a scored
+  survey, or named "assessment", "survey" or "application".
 ## Pop-up header
 
 When a button opens a form in a pop-up, a header can sit above it, in the order of our GHL sales page pop-up: the

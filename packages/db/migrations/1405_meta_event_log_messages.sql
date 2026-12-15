@@ -202,12 +202,17 @@ REVOKE ALL ON FUNCTION app.meta_form_event_name(uuid), app.meta_form_event(uuid,
 GRANT EXECUTE ON FUNCTION app.meta_form_event(uuid, text) TO app_service;
 --> statement-breakpoint
 
--- Funnel templates' assessments and applications send SubmitApplication (not a second Lead after the opt-in).
+-- Assessments, applications and surveys send SubmitApplication (not a second Lead after the opt-in): funnel templates'
+-- assessment and application forms, scored surveys, and forms named so. Only forms still on Lead.
 UPDATE public.forms f
 SET settings = f.settings || '{"metaEvent": "SubmitApplication", "purpose": "application"}'::jsonb
 WHERE coalesce(nullif(trim(f.settings ->> 'metaEvent'), ''), 'Lead') = 'Lead'
-  AND EXISTS (
-    SELECT 1 FROM public.funnels fu
-    WHERE fu.sub_account_id = f.sub_account_id
-      AND (fu.assets -> 'forms' ->> 'assessment' = f.id::text OR fu.assets -> 'forms' ->> 'application' = f.id::text)
+  AND (
+    f.settings -> 'scoring' ->> 'enabled' = 'true'
+    OR f.name ~* '(assessment|survey|application)'
+    OR EXISTS (
+      SELECT 1 FROM public.funnels fu
+      WHERE fu.sub_account_id = f.sub_account_id
+        AND (fu.assets -> 'forms' ->> 'assessment' = f.id::text OR fu.assets -> 'forms' ->> 'application' = f.id::text)
+    )
   );

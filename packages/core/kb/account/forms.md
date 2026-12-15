@@ -109,7 +109,7 @@ The event a submission sends to Meta (default Lead): the Pixel in the browser an
 
 **Form type** sets the usual event for you: **Opt-in** sends Lead, **Application, assessment or survey** sends SubmitApplication, **Registration** sends CompleteRegistration and **Contact or enquiry** sends Contact. **Other** leaves the event as you set it. You can still pick another event after choosing a type.
 
-In a funnel, only a person's first opt-in sends Lead. If the same person fills in another Lead form in that funnel (or the same form again) within 24 hours, no second Lead is sent, so Meta counts each person once. An assessment after the opt-in sends SubmitApplication instead. The assessment and application forms that funnel templates make are already set to SubmitApplication.
+In a funnel, only a person's first opt-in sends Lead. If the same person fills in another Lead form in that funnel (or the same form again) within 24 hours, no second Lead is sent, so Meta counts each person once. An assessment after the opt-in sends SubmitApplication instead. The assessment and application forms that funnel templates make, scored surveys, and forms named assessment, survey or application are already set to SubmitApplication.
 
 ## Share a form
 
