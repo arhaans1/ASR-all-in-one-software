@@ -1,6 +1,10 @@
 import { pages, pageVersions, profiles, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { UserFacingError } from "./errors";
+import { getPage } from "./pages";
+import { diffPages, type PageDiff } from "./page-tree/diff";
+
+export type { PageDiff, DiffPart, ChangedPart } from "./page-tree/diff";
 
 /**
  * Page version history (docs/FUNNELS.md "Version history", GHL's page revisions). Versions are written by the
@@ -76,4 +80,31 @@ export async function restorePageVersion(tx: UserTx, subAccountId: string, pageI
     await tx.execute(sql`select set_config('app.page_version_force', '', true)`);
   }
   return { restored: v.id, savedAt: v.savedAt, kind: v.kind as PageVersionKind };
+}
+
+/** One side of a comparison: a saved version, the page's current draft or its live (published) copy. */
+export type ComparedSide = { ref: string; kind: PageVersionKind | "draft" | "live"; title: string; at: Date | null };
+
+async function versionSide(tx: UserTx, subAccountId: string, pageId: string, ref: string, page: NonNullable<Awaited<ReturnType<typeof getPage>>>) {
+  if (ref === "draft") return { side: { ref, kind: "draft" as const, title: page.title, at: page.updatedAt }, content: page.content as unknown };
+  if (ref === "live") {
+    if (!page.publishedContent) throw new UserFacingError("The page isn't live: there's no published copy to compare.");
+    return { side: { ref, kind: "live" as const, title: page.title, at: page.publishedAt ?? null }, content: page.publishedContent as unknown };
+  }
+  const v = await getPageVersion(tx, subAccountId, ref);
+  if (!v || v.pageId !== pageId) throw new UserFacingError("That version no longer exists.");
+  const kind = v.kind as PageVersionKind;
+  return { side: { ref: v.id, kind, title: v.title, at: kind === "publish" ? v.createdAt : v.savedAt }, content: v.content as unknown };
+}
+
+/**
+ * What changed between two versions of a page (docs/FUNNELS.md "Version history"): `from` and `to` are version ids,
+ * "draft" (the page now) or "live" (its published copy). Read as the person (RLS), like the history itself.
+ */
+export async function comparePageVersions(tx: UserTx, subAccountId: string, pageId: string, from: string, to: string): Promise<{ from: ComparedSide; to: ComparedSide; diff: PageDiff }> {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (!page) throw new UserFacingError("That page no longer exists.");
+  const a = await versionSide(tx, subAccountId, pageId, from, page);
+  const b = await versionSide(tx, subAccountId, pageId, to, page);
+  return { from: a.side, to: b.side, diff: diffPages(a.content, b.content, { before: a.side.title, after: b.side.title }) };
 }

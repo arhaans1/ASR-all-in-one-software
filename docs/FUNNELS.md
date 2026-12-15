@@ -1154,6 +1154,22 @@ In the editor: **More → Version history** lists them newest first (when, kind,
 it's published. The page's own tracking code is left as it is (it's edited separately and needs the custom code
 permission). MCP: `list_page_versions`, `get_page_version` (with the content) and `restore_page_version`.
 
+**What changed** compares two versions (`comparePageVersions` in page-versions.ts, `diffPages` in
+`page-tree/diff.ts`). Each version has **What changed** (from the version before it to it) and **Compare with the draft**,
+and a From / To picker above the list compares any two, the live page or the current draft too (the history's address
+takes `?from=&to=`: version ids, `draft` or `live`). It lists:
+
+- **Page**: the page's own settings that changed: title, look (each theme setting), SEO, custom CSS, pop-ups, tracking code.
+- **Added** and **Removed**: parts, with their words (only the outermost: a section added with everything in it is one line).
+- **Moved**: to another section, row or column, or to another place among the same neighbours (only the parts that
+  actually moved, not the ones that shifted along).
+- **Changed**: which settings (`style.color`, `mobile: style.fontSize`, `hidden on tablet`, `name`, a block's `heading`…)
+  and its words before and after.
+
+Parts are matched by id, which every version of a page keeps; older section pages are read as a tree first, as the builder
+opens them. Website (HTML) pages are compared as a whole (whether the HTML changed, and its size). MCP:
+`compare_page_versions`.
+
 ## A/B tests
 
 Any published page (built from sections, or HTML) can split its visitors between itself (A) and another
