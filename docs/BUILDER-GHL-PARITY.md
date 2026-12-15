@@ -66,5 +66,6 @@ where it is. "Block" means one of our ready-made sections, which can also go ins
 | Breadcrumb of the selected element | same | Same |
 | Global sections, saved sections | Make global, templates | Same |
 | Undo / redo, zoom, device preview | same | Same |
-| Right-click menu on the canvas; copy and paste an element's style; move up / down | Right-click menu on the canvas and in Layers (edit text, copy, paste, duplicate, copy style, paste style, move up, move down, parent, AI, delete); Ctrl+Alt+C / V (MCP `copy_node_style`); Alt+↑ / ↓ | Built |
+| Right-click menu on the canvas; copy and paste an element's style; move up / down | Right-click menu on the canvas and in Layers (edit text, copy, paste, duplicate, copy style, paste style, move up, move down, parent, AI, delete); Ctrl+Alt+C / V (MCP `copy_node_style`); Alt+↑ / ↓, also for several selected parts | Built |
+| Keyboard: move between elements | ↑ / ↓ select the element before or after, ← the one around it, → the first inside; Shift+↑ / ↓ select more | Built |
 | Select several elements | Shift / Ctrl / Cmd + click on the canvas or in Layers; Style changes, drag to move, delete, duplicate, paste style and hide act on all (MCP `node_ids`) | Built |

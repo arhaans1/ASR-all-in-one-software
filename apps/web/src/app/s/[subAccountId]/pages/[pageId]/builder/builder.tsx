@@ -5,7 +5,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { cleanPageTokens, PAGE_TOKEN_COLORS, PAGE_TOKEN_SIZES, type PageTokens } from "@asr/core/page-tokens";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
-import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, duplicateNodes, findNode, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, removeNodes, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, duplicateNodes, findNode, nudgeNodes, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, removeNodes, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { customCssProblem } from "@asr/core/page-tree/custom-css";
@@ -41,6 +41,14 @@ import { accepts, dropItem, isWithin, pasteNode, pathTo, type DragItem, type Dro
 
 type SaveState = "saved" | "dirty" | "saving" | "error" | "conflict";
 type Tree = PageContent & { version: 2; root: PageNode[] };
+/** Whether Alt+↑ / ↓ can move any of several selected parts. */
+const canNudge = (root: PageNode[], ids: string[], dir: -1 | 1) => {
+  try {
+    return nudgeNodes(root, ids, dir) !== null;
+  } catch {
+    return false;
+  }
+};
 type DragState = { item: DragItem; x: number; y: number; target: DropTarget | null; indicator: DropIndicator | null; layer: { id: string; where: "before" | "after" | "inside" } | null };
 
 const CLIPBOARD_KEY = "asr-builder-clipboard";
@@ -480,9 +488,17 @@ export function PageBuilder({
     },
     [change, groupFor],
   );
-  // Moves a part one place up or down among its neighbours (Alt+↑ / Alt+↓, the right-click menu).
+  // Moves a part one place up or down among its neighbours (Alt+↑ / Alt+↓, the right-click menu); with several
+  // selected, each of them (selected neighbours as a block).
   const moveBy = useCallback(
     (id: string, dir: -1 | 1) => {
+      const group = groupFor(id);
+      if (group.length > 1) {
+        if (!canNudge(latest.current.root, group, dir)) return false;
+        if (!change((r) => nudgeNodes(r, group, dir) ?? r, null, group)) return false;
+        requestAnimationFrame(() => canvas.current?.scrollTo(id));
+        return true;
+      }
       const found = locateNode(latest.current.root, id);
       if (!found) return false;
       const index = found.index + dir;
@@ -491,7 +507,28 @@ export function PageBuilder({
       requestAnimationFrame(() => canvas.current?.scrollTo(id));
       return true;
     },
-    [change],
+    [change, groupFor],
+  );
+  /**
+   * The arrow keys (docs/FUNNELS.md "Page builder"): ↑ / ↓ select the part before or after the selected one, ← the part
+   * around it, → the first part inside it; Shift+↑ / ↓ add the next part to the selection.
+   */
+  const selectNext = useCallback(
+    (key: string, extend: boolean) => {
+      if (!selectedId) return false;
+      const found = locateNode(latest.current.root, selectedId);
+      if (!found) return false;
+      const to = key === "arrowleft" ? found.parent?.id : key === "arrowright" ? found.node.children?.[0]?.id : found.siblings[found.index + (key === "arrowup" ? -1 : 1)]?.id;
+      if (!to) return false;
+      if (extend) {
+        setRichEdit(null);
+        setAlsoIds([...alsoIds, selectedId].filter((x) => x !== to));
+        setSelectedId(to);
+      } else select(to);
+      canvas.current?.scrollTo(to);
+      return true;
+    },
+    [selectedId, alsoIds, select],
   );
   // Edits a paragraph or headline in place on the canvas (`at`: where it was clicked, for the cursor).
   const editText = useCallback((id: string, at?: { x: number; y: number }) => {
@@ -517,8 +554,12 @@ export function PageBuilder({
         if (!copyStyle(selectedId)) return;
       } else if (mod && e.altKey && e.code === "KeyV" && selectedId) {
         if (!pasteStyle(selectedId)) return;
-      } else if (e.altKey && !mod && (k === "arrowup" || k === "arrowdown") && selectedId && !alsoIds.length) {
+      } else if (e.altKey && !mod && (k === "arrowup" || k === "arrowdown") && selectedId) {
         if (!moveBy(selectedId, k === "arrowup" ? -1 : 1)) return;
+      } else if (!mod && !e.altKey && (k === "arrowup" || k === "arrowdown" || (!e.shiftKey && (k === "arrowleft" || k === "arrowright"))) && selectedId) {
+        // Not where the arrows are the control's own (radios, tabs, menus, sliders).
+        if ((e.target as Element | null)?.closest?.("[role=radio], [role=tab], [role=menuitem], [role=slider], [role=option], [role=listbox]")) return;
+        if (!selectNext(k, e.shiftKey)) return;
       } else if (k === "enter" && !mod && !e.shiftKey && !onControl && selectedId) {
         if (!editText(selectedId)) return;
       } else if (mod && k === "z" && !e.shiftKey) step("undo");
@@ -535,7 +576,7 @@ export function PageBuilder({
       else return;
       e.preventDefault();
     },
-    [step, flush, selectedId, alsoIds, duplicate, copySelected, paste, removeSelected, select, copyStyle, pasteStyle, editText, moveBy],
+    [step, flush, selectedId, alsoIds, duplicate, copySelected, paste, removeSelected, select, copyStyle, pasteStyle, editText, moveBy, selectNext],
   );
   useEffect(() => {
     window.addEventListener("keydown", onKey);
@@ -858,6 +899,8 @@ export function PageBuilder({
         { label: `Duplicate ${count}`, shortcut: "Ctrl+D", run: () => duplicate(id) },
         { label: `Paste style onto ${count}`, shortcut: "Ctrl+Alt+V", run: () => pasteStyle(id), disabled: !styleClipboard() },
         { label: `Hide ${count} on ${DEVICE_LABELS[device].toLowerCase()}`, run: () => hideParts(group, true) },
+        { label: `Move ${count} up`, shortcut: "Alt+↑", run: () => moveBy(id, -1), disabled: !canNudge(latest.current.root, group, -1) },
+        { label: `Move ${count} down`, shortcut: "Alt+↓", run: () => moveBy(id, 1), disabled: !canNudge(latest.current.root, group, 1) },
         { label: "Select only this part", run: () => select(id) },
         { label: `Delete ${count}`, shortcut: "Del", run: () => removeSelected(id), danger: true },
       ];
@@ -1240,6 +1283,8 @@ export function PageBuilder({
                   <li>Ctrl/Cmd+Z undo, Shift+Z redo</li>
                   <li>Ctrl/Cmd+D duplicate, Delete removes</li>
                   <li>Ctrl/Cmd+C / V copy and paste, also between pages</li>
+                  <li>↑ / ↓ select the part before or after, ← the part around it, → the first part inside; Shift+↑ / ↓ select more</li>
+                  <li>Alt+↑ / ↓ move the selected parts</li>
                   <li>Esc selects the part around it (with several selected: keeps only one)</li>
                   <li>Shift+click selects several parts</li>
                 </ul>
