@@ -38,7 +38,7 @@ export const cam: FunnelTemplate = {
   },
   forms: [
     { key: "optin", name: "Course opt-in", fields: POPUP_FORM_FIELDS, submitLabel: "Continue to payment", successMessage: "Thanks! Taking you to the payment page…", tags: [TAG.lead], redirectSetting: "offerLink", redirectStep: "welcome" },
-    { key: "assessment", name: "Personal assessment", fields: ASSESSMENT_FIELDS, submitLabel: "See my result and book my call", successMessage: "Thanks! Pick a time for your call.", tags: [], redirectStep: "booking" },
+    { key: "assessment", name: "Personal assessment", fields: ASSESSMENT_FIELDS, submitLabel: "See my result and book my call", successMessage: "Thanks! Pick a time for your call.", tags: [], redirectStep: "booking", purpose: "application" },
   ],
   steps: [
     {

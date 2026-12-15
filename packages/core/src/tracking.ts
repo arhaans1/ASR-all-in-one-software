@@ -137,8 +137,10 @@ const cleanUrl = (v: unknown, max = 1000): string | undefined => {
   if (typeof v !== "string") return undefined;
   const u = toUrl(v.trim());
   if (!u || (u.protocol !== "https:" && u.protocol !== "http:")) return undefined;
+  // Only touched when there's something to remove: deleting rewrites the whole query (%20 becomes +), and the address
+  // is kept exactly as the visitor arrived otherwise.
   if (u.searchParams.has("asr_parent")) u.searchParams.delete("embed");
-  for (const k of INTERNAL_PARAMS) u.searchParams.delete(k);
+  for (const k of INTERNAL_PARAMS) if (u.searchParams.has(k)) u.searchParams.delete(k);
   if (/(^#|&)asr_trk=/.test(u.hash)) u.hash = "";
   return u.toString().slice(0, max);
 };
@@ -156,10 +158,20 @@ const sameTouch = (a: Touch | undefined, b: Touch | undefined) => JSON.stringify
  * without one leaves the latest touch alone. First touch, landing page and first referrer are
  * written once. Returns the same object when nothing changed.
  */
+const CLICK_ID_KEYS: readonly TouchKey[] = ["fbclid", "gclid", "msclkid"];
+/** True when `touch` has only click ids (and the device), and each is the one `latest` already has. */
+function sameClickOnly(latest: Touch | undefined, touch: Touch): boolean {
+  if (!latest) return false;
+  const keys = (Object.keys(touch) as TouchKey[]).filter((k) => touch[k] && k !== "device");
+  return keys.length > 0 && keys.every((k) => CLICK_ID_KEYS.includes(k) && latest[k] === touch[k]);
+}
+
 export function mergeTracking(prev: TrackingState | null, visit: { touch: Touch | null; url?: string; referrer?: string | null; host?: string }): TrackingState {
   const state: TrackingState = { ...(prev ?? {}) };
   let changed = false;
-  if (visit.touch) {
+  // A visit that carries only the click id the latest touch already has (a reload, a bookmark of the ad's page, a link
+  // that dropped the UTMs) is the same ad click: the latest touch keeps its campaign, ad set and ad.
+  if (visit.touch && !sameClickOnly(state.l, visit.touch)) {
     if (!sameTouch(state.l, visit.touch)) {
       state.l = { ...visit.touch };
       changed = true;
@@ -574,7 +586,7 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     // In a pop-up or embed the page that counts is the one around the frame (its address came with #asr_trk); anywhere
     // else this page, without forms.js's internal parameters.
     "var P=null;try{var h=/[#&]asr_trk=([A-Za-z0-9_-]+)/.exec(location.hash||'');if(h){var po=rd(h[1]);put(po);if(po&&typeof po.event_source_url==='string'&&/^https?:/.test(po.event_source_url))P=po.event_source_url}}catch(x){}" +
-    "function here(){try{var u=new URL(location.href),q=u.searchParams;if(q.has('asr_parent'))q.delete('embed');['asr_trk','asr_style','asr_parent','asr_popup'].forEach(function(k){q.delete(k)});if(/(^#|&)asr_trk=/.test(u.hash))u.hash='';return u.href}catch(x){return String(location.href)}}" +
+    "function here(){try{var u=new URL(location.href),q=u.searchParams;if(q.has('asr_parent'))q.delete('embed');['asr_trk','asr_style','asr_parent','asr_popup'].forEach(function(k){if(q.has(k))q.delete(k)});if(/(^#|&)asr_trk=/.test(u.hash))u.hash='';return u.href}catch(x){return String(location.href)}}" +
     "function id(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}}" +
     "var N=/^[A-Za-z][A-Za-z0-9_]{0,39}$/;" +
     // A visitor who sent a form here in the last 90 days (identify below).

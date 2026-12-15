@@ -68,7 +68,7 @@ function callFunnel(v: Variant): FunnelTemplate {
         { key: "lost", name: "Lost" },
       ],
     },
-    forms: [{ key: "application", name: "Application", fields: APPLICATION_FIELDS, submitLabel: "Continue to booking", successMessage: "Thanks! Pick a time on the next page.", tags: [t.applied], redirectStep: "booking", disqualifyStep: "not_a_fit", saveFirstStep: true }],
+    forms: [{ key: "application", name: "Application", fields: APPLICATION_FIELDS, submitLabel: "Continue to booking", successMessage: "Thanks! Pick a time on the next page.", tags: [t.applied], redirectStep: "booking", disqualifyStep: "not_a_fit", saveFirstStep: true, purpose: "application" }],
     steps: [
       { key: "sales", name: short ? "VSL page" : "Sales page", kind: "page", slugSuffix: "", page: () => ({ title: short ? "VSL page" : "Sales page", popupForm: "application", popup: { heading: "Apply for a call", subheading: "Takes 2 minutes." }, sections: salesSections(v) }) },
       {

@@ -1392,6 +1392,75 @@ test("page builder: with several parts selected, Style changes, the toolbar and 
   await expect.poll(async () => (await order()).length).toBe(6);
 });
 
+test("page builder: arrow keys select the next part, Shift+arrows select more, Alt+arrows move the selection", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderKeys");
+  const pageId = await newPage(page, subAccountId, "Keys page", "keys-page", []);
+  const el = (id: string, type: string, props: Record<string, unknown>) => ({ id, type, props });
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Keys page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [
+          {
+            id: "r1",
+            type: "row",
+            props: {},
+            children: [{ id: "c1", type: "column", props: {}, children: [el("hd", "heading", { text: "Headline", level: 2 }), el("pa", "paragraph", { html: "<p>Paragraph A</p>" }), el("pb", "paragraph", { html: "<p>Paragraph B</p>" }), el("bt", "button", { label: "Go", href: "" })] }],
+          },
+        ],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  const order = () => canvas.locator(".n-c1 [data-node-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-node-id")));
+  const stored = async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "c1")!.children ?? []).map((n) => n.id).join(",");
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  const selected = () => page.locator('[data-layer-id][aria-selected="true"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-layer-id")));
+
+  // ↑ / ↓ go to the neighbours, ← to the part around, → to the first part inside.
+  await canvas.locator(".n-pa").click();
+  await expect.poll(selected).toEqual(["pa"]);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(selected).toEqual(["pb"]);
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(selected).toEqual(["pa"]);
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(selected).toEqual(["c1"]);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(selected).toEqual(["hd"]);
+
+  // Shift+↓ selects more; Alt+↑ / ↓ move them together.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(page.locator("[data-multi-select]")).toContainText("2 parts selected");
+  await expect.poll(async () => (await selected()).sort()).toEqual(["pa", "pb"]);
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect.poll(order).toEqual(["pa", "pb", "hd", "bt"]);
+  // Already first: nothing moves.
+  await page.keyboard.press("Alt+ArrowUp");
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(order).toEqual(["hd", "bt", "pa", "pb"]);
+  await expect(page.locator("[data-multi-select]")).toContainText("2 parts selected");
+  await eventually(async () => (await stored()) === "hd,bt,pa,pb", "the moves saved");
+  // The right-click menu says so too: they're last, so they can't go down.
+  await canvas.locator(".n-pb").click({ button: "right" });
+  const menu = canvas.getByRole("menu", { name: "Part actions" });
+  await expect(menu.getByRole("menuitem", { name: "Move 2 parts down" })).toBeDisabled();
+  await menu.getByRole("menuitem", { name: "Move 2 parts up" }).click();
+  await expect.poll(order).toEqual(["hd", "pa", "pb", "bt"]);
+  // One undo per move.
+  await page.keyboard.press("Control+z");
+  await expect.poll(order).toEqual(["hd", "bt", "pa", "pb"]);
+});
+
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderPhone");
   const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);

@@ -3,6 +3,9 @@
 import {
   CONTACT_FIELD_KINDS,
   FIELD_KIND_LABELS,
+  FORM_PURPOSE_EVENTS,
+  FORM_PURPOSE_LABELS,
+  FORM_PURPOSES,
   JUMP_KINDS,
   JUMP_TO_END,
   newField,
@@ -356,10 +359,29 @@ export function FormBuilder({
 
           <Card>
             <CardHeader title="Meta event" description="The event a submission sends to Meta: the Pixel in the browser and the Conversions API from the server, with the same event id." />
-            <CardBody>
-              <MetaEventPicker id="metaEvent" label="Browser and server event" value={settings.metaEvent} onChange={(metaEvent) => setS({ ...settings, metaEvent })} />
-              <p className="mt-1 text-xs text-muted">
-                Usually Lead; any standard event (SubmitApplication, Contact, CompleteRegistration…) or a custom name. Sent when the page&apos;s funnel (or the site) has a Meta dataset and &ldquo;Lead on form submit&rdquo; is on.
+            <CardBody className="space-y-3">
+              <div>
+                <Label htmlFor="formPurpose">Form type</Label>
+                <Select
+                  id="formPurpose"
+                  className="w-full sm:w-80"
+                  value={settings.purpose}
+                  onChange={(e) => {
+                    const purpose = e.target.value as FormSettings["purpose"];
+                    setS({ ...settings, purpose, metaEvent: FORM_PURPOSE_EVENTS[purpose] ?? settings.metaEvent });
+                  }}
+                >
+                  {FORM_PURPOSES.map((p) => (
+                    <option key={p} value={p}>
+                      {FORM_PURPOSE_LABELS[p]}
+                    </option>
+                  ))}
+                </Select>
+                <p className="mt-1 text-xs text-muted">Sets the usual event for this kind of form; you can still pick another below.</p>
+              </div>
+              <MetaEventPicker key={settings.purpose} id="metaEvent" label="Browser and server event" value={settings.metaEvent} onChange={(metaEvent) => setS({ ...settings, metaEvent })} />
+              <p className="text-xs text-muted">
+                Opt-in forms send Lead, an assessment or application SubmitApplication, registrations CompleteRegistration, enquiries Contact; or pick any standard event or a custom name. In a funnel only the person&apos;s first opt-in in 24 hours sends Lead, so a second Lead form after it doesn&apos;t count them twice. Sent when the page&apos;s funnel (or the site) has a Meta dataset and &ldquo;Lead on form submit&rdquo; is on.
               </p>
             </CardBody>
           </Card>

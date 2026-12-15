@@ -122,19 +122,18 @@ export async function litePageDocument(input: {
 }
 
 /**
- * The Meta Pixel and head / body code run only on the client's own verified domain (docs/FUNNELS.md "Tracking"). A
+ * The Meta Pixel loads on every published page with a dataset, head / body code only on the client's own verified domain
+ * (docs/FUNNELS.md "Tracking"). A
  * thank-you page reached after a payment also fires the browser Purchase / Subscribe / StartTrial with the server
  * event's id, so Meta counts it once. As in PublishedPageBody.
  */
 async function loadTracking(subAccountId: string, pageId: string, content: { headCode?: string; bodyCode?: string }, thankYou: string | null, clientDomain: boolean) {
-  const none: { head: string; body: string; lead: boolean; names?: Record<string, string> } = { head: "", body: "", lead: true };
-  if (!clientDomain) return none;
   const [t, paid] = await Promise.all([
     withAnon(getDatabase(), (tx) => publishedPageTracking(tx, pageId)).catch(() => null),
     thankYou ? thankYouPixelEvent((fn) => withService(getDatabase(), fn), thankYou, subAccountId).catch(() => null) : null,
   ]);
   const events: BrowserPixelEvent[] = paid ? [paid] : [];
-  return { ...buildTrackingParts(t, content, events), lead: t?.lead !== false, names: t?.names };
+  return { ...buildTrackingParts(t, content, events, { pixelOnly: !clientDomain }), lead: t?.lead !== false, names: t?.names };
 }
 
 const mergeChars = (a: string, b: string) => [...new Set([...a, ...b])].sort((x, y) => x.codePointAt(0)! - y.codePointAt(0)!).join("");

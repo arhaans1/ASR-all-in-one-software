@@ -2,7 +2,7 @@
 
 import type { CustomFieldDef } from "@asr/core";
 import { visibleFieldSections, type CustomFieldGroup, type FieldSection } from "@asr/core/custom-field-sections";
-import { firstKey, shortPage, siteOf, TOUCH_KEYS, touchSummary, type TouchSummary } from "@asr/core/tracking-fields";
+import { firstKey, shortPage, siteOf, TOUCH_KEYS, touchSummary, type TouchKey, type TouchSummary } from "@asr/core/tracking-fields";
 import { ChevronDown, ExternalLink, Lock, Search } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -342,7 +342,10 @@ function TrackingDetails({
 }) {
   const first = touchSummary(values, "first");
   const latest = touchSummary(values, "latest");
-  const rest = fields.filter((f) => !TOUCH_SET.has(f.key) && !FIRST_SET.has(f.key));
+  // Each value is shown once: what the touch cards already show (source, medium, campaign, ad, pages, referrer) isn't
+  // repeated in the technical details, and empty fields are left out there.
+  const inCards = cardKeys(first, latest, values);
+  const rest = fields.filter((f) => !TOUCH_SET.has(f.key) && !FIRST_SET.has(f.key) && !inCards.has(f.key) && (display[f.key] ?? "") !== "");
   const rawId = useId();
   return (
     <div className="space-y-3" data-testid="tracking-details">
@@ -368,7 +371,7 @@ function TrackingDetails({
         <p className="flex items-center gap-1.5 text-xs text-muted">
           <Lock className="size-3" aria-hidden /> Filled in by tracking; read-only.
         </p>
-        <TrackingTouches fields={fields} display={display} />
+        <TrackingTouches fields={fields} display={display} skip={inCards} />
         {rest.length ? <ReadOnlyList fields={rest} display={display} /> : null}
       </div>
     </div>
@@ -409,35 +412,61 @@ function PageLink({ url, label }: { url: string; label: string }) {
   );
 }
 
+/** The fields the First touch and Latest touch cards show (as `touchSummary` reads them), so they aren't listed twice. */
+function cardKeys(first: TouchSummary | null, latest: TouchSummary | null, values: Record<string, unknown>): Set<string> {
+  const keys = new Set<string>();
+  const filled = (k: string) => typeof values[k] === "string" && (values[k] as string).trim() !== "";
+  for (const [touch, key] of [
+    [first, firstKey],
+    [latest, (k: TouchKey) => k],
+  ] as const) {
+    if (!touch) continue;
+    for (const k of ["utm_source", "utm_medium", "utm_campaign"] as const) keys.add(key(k));
+    keys.add(filled(key("utm_ad")) ? key("utm_ad") : key("utm_adset"));
+  }
+  if (first?.page) keys.add("landing_page_url");
+  if (first?.referrer) keys.add("initial_referrer");
+  if (latest?.page) keys.add("event_source_url");
+  return keys;
+}
+
 /**
- * The raw first and latest touch side by side (UTMs, ad ids, click ids), only the rows with a value.
+ * The other raw touch values (UTM content and term, ids, click ids, placement, device), first and latest touch side by
+ * side when there's room, else stacked as label / value rows (a phone, or the narrow About column). A row the cards
+ * already show on both sides is left out.
  */
-function TrackingTouches({ fields, display }: { fields: CustomFieldDef[]; display: Record<string, string> }) {
+function TrackingTouches({ fields, display, skip }: { fields: CustomFieldDef[]; display: Record<string, string>; skip: Set<string> }) {
   const byKey = new Map(fields.map((f) => [f.key, f]));
-  const rows = TOUCH_KEYS.filter((k) => (byKey.has(k) || byKey.has(firstKey(k))) && (display[k] || display[firstKey(k)]));
+  const shown = (k: string) => (skip.has(k) ? "" : (display[k] ?? ""));
+  const rows = TOUCH_KEYS.filter((k) => (byKey.has(k) || byKey.has(firstKey(k))) && (shown(k) || shown(firstKey(k))));
   if (!rows.length) return null;
   return (
-    <table className="w-full text-sm" data-testid="tracking-touches">
-      <thead>
-        <tr className="text-left text-xs text-muted">
-          <th className="py-1 pr-3 font-medium">
-            <span className="inline-flex items-center gap-1.5">
-              <Lock className="size-3" aria-label="Read-only" /> Touch
-            </span>
-          </th>
-          <th className="py-1 pr-3 font-medium">First touch</th>
-          <th className="py-1 font-medium">Latest touch</th>
-        </tr>
-      </thead>
-      <tbody>
+    <div className="@container" data-testid="tracking-touches">
+      <div role="table" aria-label="UTMs and click ids" className="text-sm">
+        <div role="row" className="hidden gap-x-3 pb-1 text-xs text-muted @md:grid @md:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]">
+          <span role="columnheader" className="font-medium">Touch</span>
+          <span role="columnheader" className="font-medium">First touch</span>
+          <span role="columnheader" className="font-medium">Latest touch</span>
+        </div>
         {rows.map((k) => (
-          <tr key={k} className="border-t border-line align-top" data-field={k}>
-            <td className="py-1.5 pr-3 text-muted">{byKey.get(k)?.label ?? k}</td>
-            <td className="py-1.5 pr-3 break-all text-ink">{display[firstKey(k)] || "—"}</td>
-            <td className="py-1.5 break-all text-ink">{display[k] || "—"}</td>
-          </tr>
+          <div key={k} role="row" data-field={k} className="grid gap-x-3 gap-y-0.5 border-t border-line py-1.5 @md:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]">
+            <span role="rowheader" className="text-muted @max-md:text-xs @max-md:font-medium">{byKey.get(k)?.label ?? k}</span>
+            <TouchValue which="First touch" value={display[firstKey(k)] || "—"} />
+            <TouchValue which="Latest touch" value={display[k] || "—"} />
+          </div>
         ))}
-      </tbody>
-    </table>
+      </div>
+    </div>
+  );
+}
+
+function TouchValue({ which, value }: { which: string; value: string }) {
+  return (
+    <span role="cell" className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 @md:block">
+      <span className="text-muted @md:sr-only">{which}</span>
+      <span className="min-w-0 text-ink [overflow-wrap:anywhere]" data-value>
+        {value}
+      </span>
+    </span>
   );
 }

@@ -19,7 +19,7 @@ import {
   withTree,
   wrapInSection,
 } from "../src/page-tree/ops";
-import { duplicateNodes, moveNodes, nodeLook, pasteNodeLook, removeNodes, topmostIds } from "../src/page-tree/ops";
+import { duplicateNodes, moveNodes, nudgeNodes, nodeLook, pasteNodeLook, removeNodes, topmostIds } from "../src/page-tree/ops";
 import { cleanInlineRichText, cleanRichText } from "../src/page-tree/rich-text";
 import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
 import { treeCss } from "../src/page-tree/style";
@@ -268,6 +268,18 @@ describe("Several parts selected", () => {
     expect(findNode(r, "h")).toBeTruthy();
     expect(r[0]!.children![0]!.children!.map((n) => n.id)).toEqual(["p"]);
     expect(() => moveNodes(tree(), ["nope"], { parentId: "c" })).toThrow(/None of those parts/);
+  });
+
+  it("nudges several parts one place, selected neighbours as a block", () => {
+    const ids = (r: PageNode[] | null) => r![0]!.children![0]!.children!.map((n) => n.id);
+    expect(ids(nudgeNodes(tree(), ["p", "b"], -1))).toEqual(["p", "b", "h"]);
+    expect(ids(nudgeNodes(tree(), ["h", "p"], 1))).toEqual(["b", "h", "p"]);
+    // The first stays where it is; the other still moves.
+    expect(ids(nudgeNodes(tree(), ["h", "b"], -1))).toEqual(["h", "b", "p"]);
+    // Nothing can move: null.
+    expect(nudgeNodes(tree(), ["h", "p", "b"], -1)).toBeNull();
+    expect(nudgeNodes(tree(), ["s"], 1)).toBeNull();
+    expect(() => nudgeNodes(tree(), ["nope"], 1)).toThrow(/None of those parts/);
   });
 });
 

@@ -7,7 +7,7 @@ import { linkOnClientDomain } from "@asr/core/domain-links";
 import { countryFromTimeZone } from "@asr/core/phone";
 import { CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Download, Loader2, MapPin, Users, Video } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
+import { autoEventName, browserTracking, firePixelEvent, identifyVisitor } from "../../lib/tracker-client";
 import { PhoneInput } from "../forms/phone-input";
 import { cn } from "../ui/cn";
 import { TimeZonePicker, zoneLabel } from "./time-zone-picker";
@@ -282,8 +282,10 @@ export function BookingWidget({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ startsAt: slot.toISOString(), ...(calendar.durationMinutes !== base.durationMinutes ? { durationMinutes: calendar.durationMinutes } : {}), ...(chosenHost ? { hostId: chosenHost.id } : {}), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string };
+      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string; am?: unknown; ak?: unknown };
       if (res.ok) onBooked?.();
+      // Advanced matching: the Pixel's Schedule (and later events) carry the same person as the server's (docs/FUNNELS.md "Meta events").
+      if (res.ok) identifyVisitor(body.am, body.ak);
       // A paid calendar: never show "You're booked!" before they've paid.
       if (res.ok && typeof body.checkoutUrl === "string") {
         if (!/^https?:\/\//.test(body.checkoutUrl)) {
