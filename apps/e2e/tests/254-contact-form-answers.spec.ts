@@ -105,7 +105,7 @@ test("contact record: form answers in About and in the timeline, with the submis
   const phoneGroup = page.locator('[data-zone="about"] [data-section="Qualifying details"]');
   await openSection(phoneGroup);
   await expect(phoneGroup.getByLabel("What's your biggest challenge?")).toHaveValue("Getting leads\nthat actually pay");
-  await page.getByRole("tab", { name: "Activity" }).click();
+  await page.getByRole("radiogroup", { name: "Contact sections" }).getByText("Activity", { exact: true }).click();
   const phoneItem = page.locator('[data-activity-item="form"]');
   await phoneItem.getByRole("button", { name: /Form submitted/ }).click();
   await expect(phoneItem.getByRole("link", { name: "Open submission" })).toBeVisible();

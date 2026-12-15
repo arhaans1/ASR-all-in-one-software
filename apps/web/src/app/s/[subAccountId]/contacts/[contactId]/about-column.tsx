@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, useTrans
 import { toast } from "sonner";
 import type { ContactEditField } from "@asr/core";
 import { cn } from "@/components/ui/cn";
-import { ContactFieldSections, hideEmptyKey } from "@/components/contact-field-sections";
+import { ContactFieldSections, hideEmptyKey, openFieldGroup } from "@/components/contact-field-sections";
 import { setContactDndAction, setLeadScoreAction } from "../actions";
 import { readStore, writeStore } from "./record-events";
 import { saveContactFieldAction } from "./record-actions";
@@ -348,5 +348,18 @@ export function DndSwitches({ subAccountId, contactId, channels, disabled }: { s
         );
       })}
     </>
+  );
+}
+
+/** "View all UTMs" under Lead & source: opens Tracking details with its technical details, and scrolls to it. */
+export function ViewTrackingLink() {
+  const { search } = useAbout();
+  return (
+    <p data-row hidden={!matches(search, "tracking", "utm")} className="pt-1 pb-2 text-xs text-muted">
+      Tracking details are read-only.{" "}
+      <button type="button" onClick={() => openFieldGroup("tracking", true)} className="font-medium text-brand hover:underline">
+        View all UTMs
+      </button>
+    </p>
   );
 }

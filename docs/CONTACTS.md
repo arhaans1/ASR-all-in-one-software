@@ -168,7 +168,12 @@ middle, and everything linked to them on the right.
   **Portal blocked**, **Unsubscribed** and **WhatsApp group** (with **Turn off**). The owner picker sits on the right.
   Quick actions: **Message** (opens their conversation), **Call** (the composer's Log call, with a tel: link),
   **Email**, **WhatsApp**, **Book**, **Note** and **Task**, then **⋯** with Block / Unblock messages, Merge duplicates,
-  Export as CSV, Copy link and **Delete contact** (last, in red, confirmed).
+  Export as CSV, Copy link and **Delete contact** (last, in red, confirmed). **Email** and **WhatsApp** are always
+  there; when they can't be used they're faded (`aria-disabled`, so they still take focus) and the tooltip, also shown
+  as a toast on a click, says why, first match wins: no Conversations → Send permission, messages blocked, no channel
+  connected ("No WhatsApp number is connected. Connect one under Conversations → Channels."), no email or phone on the
+  contact, or Do not disturb on that channel (`sendBlocker` in `send-blockers.ts`). A teammate's own portal contact can
+  be messaged like anyone else; only blocking is hidden for them.
 - **At a glance** strip: lifetime value (paid orders less refunds), open deals (count and value), the next appointment,
   open tasks (overdue in red), average course progress and payments (amber with the number of failed charges). A cell
   whose module the person doesn't have isn't shown.
@@ -183,6 +188,15 @@ middle, and everything linked to them on the right.
   answers show here too: every form saves each question in its own custom field, in a group named after the form or
   in "Qualifying details" (docs/FORMS.md "Save answers on the contact"). **Billing
   details** starts closed. Which sections are open is remembered per person in this browser.
+- **Tracking details** (the system group of tracking fields, read-only) always starts closed. Lead & source shows one
+  line each for **First touch** and **Latest touch** ("google / cpc / Diwali sale") with **View all UTMs**, which opens
+  the group with its technical details and scrolls to it. Inside, two cards: **First touch** (source, campaign, ad, landing page, referrer, and
+  the date of the first tracked form, booking, order, subscription or webinar sign-up, else the day the contact was
+  added) and **Latest touch** (the same with the last page, dated by the newest of those). The source is
+  `utm_source / utm_medium`, else the ad network of a click id (fbclid → "Facebook / Instagram ad", gclid, msclkid),
+  else the referrer's site, else "Direct" (`touchSummary` in `packages/core/src/tracking-fields.ts`, dates from
+  `contactTouchDates`). Raw values (click ids, visitor and session ids, user agent, IP address, fbc / fbp) sit behind
+  **Show technical details**; searching fields opens them. MCP `get_contact` returns the same as `touches`.
 - **Centre**: the **Catch-up** strip (Summarise with AI, see below), the **composer** with tabs Note · WhatsApp ·
   Email · Log call · Task · Meeting (WhatsApp and Email need Conversations' Send permission and a connected channel;
   Meeting needs Calendars → Book), and the **timeline** (see "Activity"): filter chips with counts, the pinned notes
@@ -195,8 +209,13 @@ middle, and everything linked to them on the right.
   Proposals & invoices, Linked records).
 - **Phones and tablets** (narrower than 1024 px): tabs **Activity / Details / Overview** (`?tab=activity|details|
   overview`) instead of columns, the glance strip as a 2×3 grid, and a bar fixed to the bottom with **Message**,
-  **Call**, **WhatsApp**, **Note** and **More** (a sheet with email, booking, task, call log, block and delete). It
-  keeps clear of the phone's home indicator, and every target is at least 40 px.
+  **Call**, **WhatsApp**, **Note** and **More** (a sheet with **Send an email**, booking, task, call log, block and
+  delete; a faded WhatsApp or email says why, as in the header). It keeps clear of the phone's home indicator, and
+  every target is at least 40 px. The tabs are a radio group (`role="radiogroup"`, arrow keys move between them) and
+  CSS shows the chosen part (`group-has-[#contact-tab-…:checked]`), so a tap switches at once, even before the page's
+  JavaScript has loaded; React then remembers the tab and puts it in the address. The tab row and bottom bar are
+  solid (no backdrop blur, which made scrolling and taps slow on phones), and taps have no 300 ms delay
+  (`touch-manipulation`).
 - **Loading**: the header, About and the timeline come from the first loads; the glance strip and the right column
   stream in after (`Suspense`), so they never hold the page up.
 - Permissions are the same as before: each part is read as the person (RLS), and the buttons follow their
@@ -205,7 +224,7 @@ middle, and everything linked to them on the right.
 Code: `apps/web/src/app/s/[subAccountId]/contacts/[contactId]/` (`page.tsx`, `record-header.tsx`, `about-column.tsx`,
 `composer.tsx`, `timeline.tsx`, `linked-cards.tsx`, `record-shell.tsx`, `record-nav.tsx`), `../list-context.ts` and
 `(list)/remember-list.tsx`, `AutoSaveFields` in `components/contact-field-sections.tsx`, `updateContactField`, `contactIdsPage` and
-`contactActivityCounts` in `packages/core`.
+`contactActivityCounts` and `contactTouchDates` in `packages/core`.
 
 ## Summarise with AI
 
