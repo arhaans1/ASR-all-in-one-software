@@ -6,13 +6,13 @@ import { db, eventually, newWorkspace } from "./helpers";
 test("page builder: Calendar, Order form and Countdown elements, made in place and live", async ({ page, browser }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "BuilderNative");
   // Razorpay (the e2e stub) connected, so the order form can sell.
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
   const connect = page.getByRole("dialog");
   await connect.getByLabel("Key id").fill("rzp_test_e2e123");
   await connect.getByLabel("Key secret").fill("e2e_test_secret");
   await connect.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByRole("button", { name: "Replace keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage Razorpay" })).toBeVisible();
 
   const [p] = await db<{ id: string }[]>`insert into pages (agency_id, sub_account_id, title, slug, content) values (${agencyId}, ${subAccountId}, 'Native', 'builder-native', ${db.json({
     theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },

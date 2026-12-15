@@ -55,6 +55,7 @@ export async function connectAccountAction(subAccountId: string, provider: Provi
             : { provider, mode, publicKey: formText(form, "publicKey"), secret };
     await asUser((tx) => connectPaymentAccount(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input));
     revalidatePath(path(subAccountId));
+    revalidatePath(`${path(subAccountId)}/gateways`);
     return { message: `${PAYMENT_PROVIDERS[provider] ?? provider} connected.` };
   });
 }
@@ -64,6 +65,7 @@ export async function disconnectAccountAction(subAccountId: string, provider: Pr
     await requireModule(subAccountId, "payments");
     await asUser((tx) => disconnectPaymentAccount(tx, subAccountId, provider));
     revalidatePath(path(subAccountId));
+    revalidatePath(`${path(subAccountId)}/gateways`);
   });
 }
 

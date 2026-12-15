@@ -130,7 +130,7 @@ How each one runs (`packages/core/src/payment-gateways.ts`, reached through `cre
    paid check, refund, key check and webhook parsing, with every host in one constant per mode. Dispatch to it from the
    five functions in `payment-providers.ts`; nothing else in the app talks to a gateway.
 3. Its input in `paymentAccountInput` (field checks, `mode` if its sandbox is on other hosts, which webhook secret it
-   uses), its card in the Payments page (`GATEWAY_SETUP`) and the Connect action, and the MCP tool's `NEEDS_KEY_ID`.
+   uses), its card on Payments → Connect Gateway (`GATEWAY_SETUP` in `payments/gateway-setup.ts`, a mark in `gateway-logo.tsx`) and the Connect action, and the MCP tool's `NEEDS_KEY_ID`.
 4. A migration adding it to `payment_accounts_provider_check` and `products_provider_check` (and the Drizzle checks).
 5. Tests with mocked fetch, and a mock host in `apps/e2e/servers/mocks.ts` + `fetch-preload.mjs`.
 
@@ -508,11 +508,21 @@ have their own rule: docs/HIERARCHY.md "SaaS mode" and "Agency billing" above.)
 
 ## Tabs
 
-The Payments page (`/s/<id>/payments`) has three tabs (`payments-tabs.tsx`, the shared `LinkTabs`):
+The Payments page (`/s/<id>/payments`) has four tabs (`payments-tabs.tsx`, the shared `LinkTabs`):
 
-- **Products** (`/payments`): the gateway cards, products, coupons, and subscriptions and instalments.
+- **Products** (`/payments`): products, coupons, and subscriptions and instalments. With no gateway connected (admins),
+  a one-line banner (`data-no-gateway`) links to Connect Gateway; a product whose gateway isn't connected links to its card.
 - **Transactions** (`/payments/transactions`): below.
 - **Analytics** (`/payments/revenue`, the address kept): the revenue report below.
+- **Connect Gateway** (`/payments/gateways`): a responsive card grid (1 column on phones, 2 from `sm`, 3 from `xl`), one
+  card per `PROVIDER_KEYS` gateway (`gateways/page.tsx`, texts in `gateway-setup.ts`, marks in `gateway-logo.tsx`):
+  logo, methods and region, a Connected / Not connected pill, Test mode / Live, and **Connect** (the keys dialog) or
+  **Manage** (`gateway-manage.tsx`: webhook URL and events, Replace keys, Disconnect with a confirm). Admins only; others
+  see a note. Each card has the anchor `#gateway-<provider>`.
+
+Old addresses keep working: `/payments?tab=gateways` (also `transactions`, `analytics`) redirects to the tab's own
+address, and `/payments#gateways` (the old gateway section, `gateways-hash-redirect.tsx`) opens Connect Gateway.
+The MCP tools (`connect_payment_gateway`, `get_payment_gateway_status`, `disconnect_payment_gateway`) are unchanged.
 
 **Proposals & invoices** stays a button in the header; GST invoice and credit note pages stay at
 `/payments/invoices/<id>` and `/payments/credit-notes/<id>`.

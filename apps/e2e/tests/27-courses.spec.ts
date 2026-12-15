@@ -105,14 +105,14 @@ test("courses: build a course with a required quiz, give a student access; they 
 
 test("memberships: a course sold as a product; the buyer pays, is enrolled and signs in to it", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Member");
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Key id").fill("rzp_test_e2e123");
   await dialog.getByLabel("Key secret").fill("e2e_test_secret");
   await dialog.getByLabel("Webhook secret").fill("e2e_webhook_secret");
   await dialog.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByRole("button", { name: "Replace keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage Razorpay" })).toBeVisible();
 
   // A published course with one lesson.
   await page.goto(`/s/${subAccountId}/courses`);

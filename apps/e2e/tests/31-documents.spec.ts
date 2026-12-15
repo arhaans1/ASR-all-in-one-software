@@ -19,14 +19,14 @@ test("documents: a proposal is accepted, the contract signed, and its invoice pa
   await page.getByLabel("HSN/SAC").fill("998314");
   await page.getByRole("button", { name: "Save" }).last().click();
   await expect(page.getByText(/saved/i).first()).toBeVisible();
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
   const rzp = page.getByRole("dialog");
   await rzp.getByLabel("Key id").fill("rzp_test_e2e123");
   await rzp.getByLabel("Key secret").fill("e2e_test_secret");
   await rzp.getByLabel("Webhook secret").fill("e2e_webhook_secret");
   await rzp.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByRole("button", { name: "Replace keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage Razorpay" })).toBeVisible();
 
   // The client.
   const email = `${unique("client")}@gmail.com`;

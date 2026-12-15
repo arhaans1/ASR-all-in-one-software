@@ -22,14 +22,15 @@ async function payOnRazorpay(buyer: Page, amount: string) {
 test("Upsell and downsell: after paying, the upsell; no thanks shows the downsell; yes opens a filled-in checkout; then the thank-you page", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Offers");
 
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Key id").fill("rzp_test_e2e789");
   await dialog.getByLabel("Key secret").fill("e2e_test_secret");
   await dialog.getByLabel("Webhook secret").fill("e2e_webhook_secret");
   await dialog.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByRole("button", { name: "Replace keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage Razorpay" })).toBeVisible();
+  await page.goto(`/s/${subAccountId}/payments`);
 
   for (const [name, price] of [["Glow course", "2000"], ["VIP recordings", "999"], ["Replay", "299"]] as const) {
     await page.getByRole("button", { name: "New product" }).first().click();
