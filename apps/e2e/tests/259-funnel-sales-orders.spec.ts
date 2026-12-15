@@ -12,6 +12,15 @@ test("funnel sales: orders with buyer, upsell and the ad they came from", async 
   await page.waitForURL(/funnels\/[0-9a-f-]{36}/);
   const funnelId = page.url().match(/funnels\/([0-9a-f-]{36})/)![1]!;
 
+  // With no orders yet, Export CSV is still there and gives just the header row.
+  await page.goto(`/s/${subAccountId}/funnels/${funnelId}?tab=sales&days=30`);
+  await expect(page.locator("[data-funnel-orders]")).toContainText("No orders in the last 30 days");
+  const exportLink = page.locator("[data-funnel-orders]").getByRole("link", { name: "Export CSV" });
+  await expect(exportLink).toHaveAttribute("href", `/s/${subAccountId}/funnels/${funnelId}/sales/export?days=30`);
+  const empty = await (await page.request.get(`/s/${subAccountId}/funnels/${funnelId}/sales/export?days=30`)).text();
+  expect(empty.trim().split("\n")).toHaveLength(1);
+  expect(empty).toContain("Paid at,Buyer,Email");
+
   // The funnel sells a product; a buyer from a Meta ad pays, then takes an upsell. Another product's order isn't the funnel's.
   const [course] = await db<{ id: string }[]>`insert into products (agency_id, sub_account_id, name, amount) values (${agencyId}, ${subAccountId}, 'Guide course', 69900) returning id`;
   const [other] = await db<{ id: string }[]>`insert into products (agency_id, sub_account_id, name, amount) values (${agencyId}, ${subAccountId}, 'Other thing', 9900) returning id`;
@@ -41,9 +50,10 @@ test("funnel sales: orders with buyer, upsell and the ad they came from", async 
   await expect(card.getByText("Upsell", { exact: true })).toBeVisible();
   await expect(row.getByRole("link", { name: "Kavya Raman" })).toHaveAttribute("href", `/s/${subAccountId}/contacts/${contact!.id}`);
 
-  const csv = await page.request.get(`/s/${subAccountId}/funnels/${funnelId}/sales/export?days=7`);
-  expect(csv.status()).toBe(200);
-  const text = await csv.text();
+  const [download] = await Promise.all([page.waitForEvent("download"), card.getByRole("link", { name: "Export CSV" }).click()]);
+  expect(download.suggestedFilename()).toBe("funnel-sales-7d.csv");
+  const { readFile } = await import("node:fs/promises");
+  const text = await readFile((await download.path())!, "utf8");
   expect(text).toContain("Paid at,Buyer,Email");
   expect(text).toContain("Diwali leads");
   expect(text).not.toContain("Other thing");
