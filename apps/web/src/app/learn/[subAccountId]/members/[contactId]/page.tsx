@@ -1,22 +1,28 @@
 import { portalWords, safeHref, studentMember } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
-import { ChevronLeft, Link2, MessageCircle, Pencil, Trophy } from "lucide-react";
+import { BookOpen, ChevronLeft, Heart, LayoutGrid, Link2, MessageSquare, MessagesSquare, Pencil } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requirePortal } from "../../_ui/load";
-import { MemberAvatar, MemberMeta, RolePill } from "../../_ui/member-card";
+import { ChatButton } from "../../_ui/member-actions";
+import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../../_ui/member-card";
 import { PortalShell } from "../../_ui/shell";
 import { card } from "../../_ui/ui";
 import { portalTx } from "@/lib/learn";
-import { portalBase } from "@/lib/portal-base";
+import { portalBase, portalHome } from "@/lib/portal-base";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Member", robots: { index: false } };
 
+const NUM = new Intl.NumberFormat("en-IN");
+const DAY = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", year: "numeric" });
+
 /**
- * A member's profile (docs/COMMUNITY.md "Members tab"): large avatar, name and role, @handle, bio, when they were last
- * active, joined date, location, their link, level, and Message (or Edit profile on your own).
+ * A member's profile (docs/COMMUNITY.md "Members tab"), like Skool's: photo, full name and role, @handle, Chat (or Edit
+ * profile on your own), bio, when they were last active, joined date, location and link, their numbers, recent posts,
+ * and the groups and courses you're both in.
  */
-export default async function MemberProfile({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
+export default async function MemberProfilePage({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
   const { subAccountId: sub, contactId: id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const base = await portalBase(sub);
@@ -24,62 +30,197 @@ export default async function MemberProfile({ params }: { params: Promise<{ subA
   const m = await portalTx((tx) => studentMember(tx, sub, portal.contactId, id));
   if (!m) notFound();
   const words = portalWords(portal.home.branding);
+  const admins = adminWords(portal.home.branding, words.TeamBadge);
   const chatOn = portal.home.unread_chats != null;
   const link = m.link ? safeHref(m.link) : null;
   const color = portal.color;
   const staff = m.team || m.role === "owner" || m.role === "admin";
+  const communities = m.communities ?? [];
+  const courses = m.courses ?? [];
+  const posts = m.posts ?? [];
+  const stats = [
+    ...(staff ? [] : [{ key: "level", n: m.level, label: "Level" }, { key: "points", n: m.points, label: m.points === 1 ? "Point" : "Points" }]),
+    { key: "posts", n: m.post_count ?? 0, label: m.post_count === 1 ? "Post" : "Posts" },
+    { key: "comments", n: m.comment_count ?? 0, label: m.comment_count === 1 ? "Comment" : "Comments" },
+    { key: "likes", n: m.likes_received ?? 0, label: m.likes_received === 1 ? "Like" : "Likes" },
+  ];
+  const first = m.name.split(" ")[0] || m.name;
+
   return (
-    <PortalShell sub={sub} tab="members" home={portal.home}>
-      <div className="mx-auto max-w-2xl space-y-3 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
+    <PortalShell sub={sub} tab="members" home={portal.home} wide>
+      <div className="mx-auto max-w-6xl px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
         <Link href={`${base}/members`} className="-ml-2 inline-flex h-11 items-center gap-1 rounded-xl px-2 text-sm font-medium text-black/60 hover:text-black">
           <ChevronLeft className="size-4" aria-hidden="true" /> {words.Members}
         </Link>
-        <article data-member-profile={m.contact_id} className={`${card} overflow-hidden`}>
-          <div className="h-20 sm:h-24" style={{ background: `linear-gradient(135deg, ${color}, ${color}88)` }} aria-hidden="true" />
-          <div className="px-5 pb-5 sm:px-6 sm:pb-6">
-            <div className="-mt-10 flex items-end justify-between gap-3">
-              <span className="rounded-full bg-white p-1">
-                <MemberAvatar m={m} color={color} size="lg" />
-              </span>
-              {m.me ? (
-                <Link href={`${base}/account`} className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold ring-1 ring-black/15 hover:bg-black/[0.03]">
-                  <Pencil className="size-4" aria-hidden="true" /> Edit profile
-                </Link>
-              ) : chatOn ? (
-                <Link href={`${base}/chats/${m.contact_id}`} className="inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold text-white shadow-sm hover:opacity-90" style={{ backgroundColor: color }}>
-                  <MessageCircle className="size-4" aria-hidden="true" /> Message
-                </Link>
-              ) : null}
-            </div>
-            <h1 className="mt-3 flex flex-wrap items-center gap-2 text-xl leading-tight font-bold sm:text-2xl">
-              {m.name}
-              <RolePill role={m.role} color={color} teamLabel={words.TeamBadge} />
-              {m.me ? <span className="text-sm font-normal text-black/45">(you)</span> : null}
-            </h1>
-            <p className="mt-0.5 text-sm text-black/50">@{m.handle}</p>
-            {m.bio ? <p className="mt-3 text-[15px] leading-relaxed whitespace-pre-line text-black/80">{m.bio}</p> : null}
-            <MemberMeta m={m} stacked />
-            {link || !staff ? (
-              <ul className="mt-1.5 flex flex-col gap-1.5 text-[13px] text-black/60">
+        <div className="mt-1 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-6">
+          <div className="min-w-0 space-y-4">
+            <article data-member-profile={m.contact_id} className={`${card} overflow-hidden`}>
+              <div className="h-24 sm:h-28" style={{ background: `linear-gradient(135deg, ${color}, ${color}88)` }} aria-hidden="true" />
+              <div className="px-5 pb-5 sm:px-6 sm:pb-6">
+                <div className="-mt-12 flex flex-wrap items-end justify-between gap-3">
+                  <span className="rounded-full bg-white p-1">
+                    <MemberAvatar m={m} color={color} size="xl" />
+                  </span>
+                  <div className="flex w-full gap-2 sm:w-auto sm:min-w-[200px]">
+                    {m.me ? (
+                      <Link href={`${base}/account`} data-edit-profile className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold ring-1 ring-black/15 hover:bg-black/[0.03]">
+                        <Pencil className="size-4" aria-hidden="true" /> Edit profile
+                      </Link>
+                    ) : (
+                      <ChatButton href={`${base}/chats/${m.contact_id}`} name={m.name} on={chatOn} filled color={color} />
+                    )}
+                  </div>
+                </div>
+                <h1 className="mt-3 flex flex-wrap items-center gap-2 text-xl leading-tight font-bold sm:text-2xl">
+                  {m.name}
+                  <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
+                  {m.me ? <span className="text-sm font-normal text-black/45">(you)</span> : null}
+                </h1>
+                <p className="mt-0.5 text-sm text-black/50">@{m.handle}</p>
+                {m.bio ? (
+                  <p data-bio className="mt-3 text-[15px] leading-relaxed whitespace-pre-line text-black/80">
+                    {m.bio}
+                  </p>
+                ) : m.me ? (
+                  <p className="mt-3 text-sm text-black/50">
+                    Add a photo, bio and location on{" "}
+                    <Link href={`${base}/account`} className="font-semibold underline" style={{ color }}>
+                      My profile
+                    </Link>
+                    .
+                  </p>
+                ) : null}
+                <MemberMeta m={m} stacked />
                 {link ? (
-                  <li className="flex min-w-0 items-center gap-2">
+                  <p className="mt-1.5 flex min-w-0 items-center gap-2 text-[13px] text-black/60">
                     <Link2 className="size-4 shrink-0 text-black/45" aria-hidden="true" />
                     <a href={link} target="_blank" rel="noopener noreferrer nofollow ugc" className="truncate font-medium hover:underline" style={{ color }}>
                       {link.replace(/^https?:\/\//, "").replace(/\/$/, "")}
                     </a>
-                  </li>
+                  </p>
                 ) : null}
-                {!staff ? (
-                  <li className="flex items-center gap-2">
-                    <Trophy className="size-4 shrink-0 text-black/45" aria-hidden="true" />
-                    Level {m.level} · {m.points} {m.points === 1 ? "point" : "points"}
-                  </li>
-                ) : null}
-              </ul>
-            ) : null}
+                <dl className="mt-4 grid divide-x divide-black/5 rounded-xl bg-black/[0.03] py-2.5 text-center" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
+                  {stats.map((s) => (
+                    <div key={s.key} data-stat={s.key}>
+                      <dt className="sr-only">{s.label}</dt>
+                      <dd className="text-base font-bold tabular-nums">{NUM.format(s.n)}</dd>
+                      <dd className="text-[11px] text-black/50">{s.label}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </article>
+
+            <section aria-labelledby="recent-posts" className={`${card} p-4 sm:p-5`}>
+              <h2 id="recent-posts" className="text-[15px] font-semibold">
+                Recent posts
+              </h2>
+              {posts.length ? (
+                <ul className="mt-2 divide-y divide-black/[0.06]">
+                  {posts.map((p) => (
+                    <li key={p.id} data-member-post={p.id}>
+                      <Link href={`${base}/community/${p.community_id}/p/${p.id}`} className="-mx-2 block rounded-lg px-2 py-3 hover:bg-black/[0.03]">
+                        <p className="text-xs text-black/50">
+                          {p.community_name ? `${p.community_name} · ` : ""}
+                          {DAY.format(new Date(p.created_at))}
+                        </p>
+                        {p.title ? <p className="mt-0.5 truncate font-semibold">{p.title}</p> : null}
+                        <p className={`line-clamp-2 text-sm text-black/70 ${p.title ? "" : "mt-0.5"}`}>{p.body}</p>
+                        <p className="mt-1.5 flex gap-4 text-xs text-black/50">
+                          <span className="inline-flex items-center gap-1">
+                            <Heart className="size-3.5" aria-hidden="true" /> {NUM.format(p.like_count)}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <MessageSquare className="size-3.5" aria-hidden="true" /> {NUM.format(p.comment_count)}
+                          </span>
+                        </p>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p data-empty-state="member-posts" className="mt-2 text-sm text-black/50">
+                  {m.me ? "You haven't posted yet." : `${first} hasn't posted where you can see yet.`}
+                </p>
+              )}
+            </section>
           </div>
-        </article>
+
+          <aside className="space-y-4">
+            <ProfileList
+              title="Communities"
+              testId="member-communities"
+              icon={MessagesSquare}
+              empty={m.me ? "You're not in any groups yet." : "No groups you're both in."}
+              items={communities.map((c) => ({
+                id: c.id,
+                label: c.name,
+                href: c.kind === "general" ? portalHome(base) : `${base}/groups/${c.id}`,
+                image: c.icon_url,
+                icon: c.kind === "general" ? MessagesSquare : LayoutGrid,
+              }))}
+              color={color}
+            />
+            <ProfileList
+              title="Courses"
+              testId="member-courses"
+              icon={BookOpen}
+              empty={m.me ? "You're not in any courses yet." : "No courses you're both in."}
+              items={courses.map((c) => ({ id: c.id, label: c.title, href: `${base}/c/${c.id}`, image: c.cover_image_url, icon: BookOpen }))}
+              color={color}
+            />
+            {m.me ? null : <p className="px-1 text-xs text-black/45">Shows the groups and courses you&apos;re both in, and posts where you can read them.</p>}
+          </aside>
+        </div>
       </div>
     </PortalShell>
+  );
+}
+
+/** A short list on the right of a profile (Communities, Courses). */
+function ProfileList({
+  title,
+  testId,
+  icon: Icon,
+  items,
+  empty,
+  color,
+}: {
+  title: string;
+  testId: string;
+  icon: typeof BookOpen;
+  items: { id: string; label: string; href: string; image: string | null; icon: typeof BookOpen }[];
+  empty: string;
+  color: string;
+}) {
+  return (
+    <section data-testid={testId} aria-label={title} className={`${card} p-4`}>
+      <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+        <Icon className="size-4 text-black/45" aria-hidden="true" />
+        {title}
+        <span className="text-sm font-normal text-black/45 tabular-nums">{items.length}</span>
+      </h2>
+      {items.length ? (
+        <ul className="mt-2 space-y-0.5">
+          {items.map((it) => (
+            <li key={it.id}>
+              <Link href={it.href} className="-mx-2 flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 text-sm font-medium hover:bg-black/[0.03]">
+                {it.image?.startsWith("https://") ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={it.image} alt="" loading="lazy" decoding="async" className="size-8 shrink-0 rounded-lg bg-black/[0.04] object-cover" />
+                ) : (
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${color}1a`, color }}>
+                    <it.icon className="size-4" aria-hidden="true" />
+                  </span>
+                )}
+                <span className="min-w-0 truncate">{it.label}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-2 text-sm text-black/50">{empty}</p>
+      )}
+    </section>
   );
 }

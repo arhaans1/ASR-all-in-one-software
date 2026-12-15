@@ -15,8 +15,10 @@ import {
   addMemberComment,
   addStudentLessonComment,
   blockMember,
+  avatarImagePath,
   communityImagePath,
   communityImageStore,
+  compressAvatarImage,
   compressCommunityImage,
   deleteOwn,
   deleteOwnPendingPost,
@@ -39,6 +41,7 @@ import {
   portalJoin,
   processPlanChange,
   processSubscriptionCancel,
+  saveStudentAvatar,
   saveStudentLocation,
   saveStudentProfile,
   sendChatNotice,
@@ -496,6 +499,35 @@ export async function saveProfileAction(subAccountId: string, _: ActionState, fo
     revalidatePath(`/learn/${subAccountId}`, "layout");
     return { message: "Saved." };
   }, "saveMemberProfile");
+}
+
+/**
+ * The member's profile photo (docs/COMMUNITY.md "Members tab"): checked (images only, up to 5 MB), cropped to a 400 px
+ * WebP square and stored by the server, since portal members have no Supabase session (CLAUDE.md exception). The photo
+ * it replaces is removed; so is the new one if saving it is refused. "remove" takes the photo off.
+ */
+export async function saveAvatarAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const contactId = await member(subAccountId);
+  const store = communityImageStore(process.env, fetch, "Photo uploads aren't set up yet.");
+  const remove = form.get("remove") === "1";
+  const file = form.get("photo");
+  if (!remove && !(file instanceof File && file.size > 0)) return { error: "Choose a photo." };
+  if (file instanceof File && file.size > MAX_COMMUNITY_IMAGE_BYTES) return { error: "Photos can be up to 5 MB." };
+  let url: string | null = null;
+  try {
+    if (!remove && file instanceof File) {
+      const data = await compressAvatarImage(Buffer.from(await file.arrayBuffer()));
+      url = await store.put(avatarImagePath(subAccountId, contactId), data);
+    }
+    const previous = await withService(getDatabase(), (tx) => saveStudentAvatar(tx, subAccountId, contactId, url));
+    if (previous && previous !== url) await removeCommunityImage(previous, subAccountId, store);
+  } catch (error) {
+    if (url) await removeCommunityImage(url, subAccountId, store);
+    if (!(error instanceof UserFacingError)) console.error("avatar upload failed", error);
+    return { error: error instanceof UserFacingError ? error.message : "Couldn't save your photo. Please try again." };
+  }
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+  return { ok: true, at: Date.now(), message: remove ? "Photo removed." : "Photo saved." };
 }
 
 export async function likeAction(subAccountId: string, communityId: string, postId: string): Promise<void> {

@@ -39,37 +39,56 @@ team: Branding → "What you call your team", `portalWords().TeamBadge`). `app.p
 community's count (`app.community_member_count`: the About card's members and `student_space`) all read it, so the Members
 tab's count and the About card always agree. The team's Community tab shows the same people split ("3 members · 2 team").
 
-### The directory (1158, 1159)
+### The directory (1158, 1159, 1161)
 
-Laid out like Skool and GoKollab (`apps/web/src/app/learn/[subAccountId]/members/page.tsx`):
+Laid out like Skool and GoKollab (`apps/web/src/app/learn/[subAccountId]/members/page.tsx`), on the portal's widest
+layout (`PortalShell wide="xl"`, `max-w-7xl`):
 
-- **Chips** above the list: **Members N** (everyone), **Team N** (the team's own word from Branding; owners, admins,
-  moderators and the team's portal access) and **Online N** (a portal page in the last 5 minutes); the active chip is
-  filled in the brand colour. On phones they scroll sideways (`ScrollRow`, with its swipe hint). `?f=team|online`.
+- **Chips** above the list: **Members N** (everyone), **Admins N** (owners, admins, moderators and the team's portal
+  access; the team's own word from Branding when the account set one) and **Online N** (a portal page in the last 5
+  minutes); the active chip is filled in the brand colour. On phones they scroll sideways (`ScrollRow`, with its swipe
+  hint). `?f=admins|online` (`?f=team` from older links still works).
 - **Search** (name, @handle or location; `?q=`) and **Sort**: Recently active (default), Newest (joined) or A–Z (`?sort=`).
   30 a page with Previous / Next (`?page=`).
-- **A card per person** (white, 12px radius, 16px padding, on the portal's grey): 44px avatar with a green dot when online
-  and their level (members only: the team earns no points); the name in bold with a role pill (**Owner**, **Admin**,
-  **Moderator** outlined, or the team's word) and "(you)"; the grey **@handle** (under the name on wider screens, beside it
-  on phones); the bio, 2 lines; then **Online now** or **Active 2h ago**, **Joined 14 Dec 2026** and their **location**
-  (one wrapping row on phones, a row each on wider screens). With member chat on, a light **Chat** button on the right
-  (a round chat icon on phones), never on your own card. The whole card opens their profile.
-- **Profile page** `/learn/<sub>/members/<contact>`: large avatar, name and role, @handle, bio, last active, joined,
-  location, their link, level and points (members), and **Message** (or **Edit profile** on your own).
+- **A grid of cards** (one column on phones, two from `sm`, three from `xl`; white, 12px radius, 16px padding, on the
+  portal's grey): 44px avatar (their **photo**, else initials) with a green dot when online and their level (members
+  only: the team earns no points); the **full name** in bold ("Google Reviewer") with a role pill (**Owner**, **Admin**,
+  **Moderator** outlined; the team is **Admin** unless the account named its team) and "(you)"; the grey **@handle**;
+  the bio on **one line**; then **Online now** or **Active 2h ago**, **Joined 14 Dec 2026** and their **location**. At the
+  bottom, always visible: **Chat** and **View profile** (**Edit profile** instead of Chat on your own card). With member
+  chat off, Chat still shows and says "Chat isn't turned on in this community yet" when tapped (`ChatButton`,
+  `_ui/member-actions.tsx`). The whole card opens their profile.
+- **Profile page** `/learn/<sub>/members/<contact>` (`members/[contactId]/page.tsx`): 96px photo, full name and role,
+  @handle, **Chat** (filled, or **Edit profile** on your own), bio, last active, joined, location and link; a row of
+  numbers (level and points for members, posts, comments, likes received); **Recent posts** (the 10 latest, each opening
+  the post); and on the right **Communities** (the main community and groups) and **Courses**. A member sees only the
+  groups and courses they're in too, and posts in communities they can open; their own page shows all of theirs.
 - **About card** on the right on wide screens (`CommunityAboutCard`, shared with the Community tab): the main community's
-  cover, name and description with **Members / Online / Team**, the same numbers as the chips.
+  cover, the **business name the header shows** with the portal's address under it (like Skool's "skool.com/…"), the
+  description, and **Members / Online / Admins**, the same numbers as the chips.
 - Empty states: "No members yet", "No one is online right now", "No one matches "…"" with **Clear search**.
+- **Photos**: My profile → **Photo** → Upload / Change / Remove. Members have no Supabase session, so the server checks
+  the signed session, then the file (images only, up to 5 MB), crops it to a 400px WebP square (`compressAvatarImage`)
+  and keeps it in the public `media` bucket under `<account>/community/<contact>/avatar-<id>.webp` with the server key
+  (the same exception as community images, CLAUDE.md); `app.student_save_avatar` only takes an address in that person's
+  own folder, and returns the photo it replaced, which the server removes (as it removes the new file if saving fails).
+
+Names: the Members tab and profile pages show `app.member_full_name` (the team's name from their app login, a member's
+first and last name). Posts, comments, the leaderboard and chats keep the short `app.member_display_name` ("Google R").
 
 Data: `app.member_directory` (internal) over `app.portal_directory(sub)`: each person's role (`app.community_role` in the
-main community, else `team` for the team), name as members see it, @handle (the name in lower case with dashes and 4
-characters of the contact id), points, bio, link, `member_profiles.location`, joined (first active enrollment or
-community membership) and last active (the newer of `member_profiles.last_active_at` and `portal_visits.last_at`).
+main community, else `team` for the team), full name, @handle (the full name in lower case with dashes and 4 characters
+of the contact id), points, bio, link, `member_profiles.location`, `member_profiles.avatar_url`, joined (first active
+enrollment or community membership) and last active (the newer of `member_profiles.last_active_at` and
+`portal_visits.last_at`). Counts: `members`, `admins` (and `team`, the same number, for older callers), `online`.
 `app.student_portal_visit` stamps `last_active_at` on every portal page (at most once a minute), the team included;
-`portal_visits` stays members-only. The portal calls `app.student_member_directory` and `app.student_member` (profile
-page) with `app_service` after the signed session (`studentMemberDirectory`, `studentMember`); members set their
-location on My profile (`app.student_save_location`, `saveStudentLocation`; up to 80 characters). The team reads the same
-list with `app.team_member_directory` (Courses or Community; MCP `list_portal_members`: counts, filter, search, sort,
-pages, each person's role, handle, location, joined, last active and online).
+`portal_visits` stays members-only. The portal calls `app.student_member_directory` and `app.student_member` (the card
+plus `app.member_profile_details`: shared communities and courses, recent posts, post / comment / like counts) with
+`app_service` after the signed session (`studentMemberDirectory`, `studentMember`); members set their location on My
+profile (`app.student_save_location`, `saveStudentLocation`; up to 80 characters) and their photo
+(`app.student_save_avatar`, `saveAvatarAction`). The team reads the same list with `app.team_member_directory` and one
+profile with `app.team_member` (Courses or Community; MCP `list_portal_members` and `get_portal_member`, which shows every
+group, course and post of theirs).
 
 Students only, on purpose (`app.portal_members`, which leaves out source `team`, unchanged):
 

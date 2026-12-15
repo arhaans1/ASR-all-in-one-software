@@ -27,8 +27,11 @@ test("member chat: the team turns it on; one member messages another from Member
   const a = await browser.newPage();
   await studentSignIn(a, subAccountId, emailA);
   await a.goto(`/learn/${subAccountId}/members`);
-  await expect(a.getByText("Ravi S", { exact: true })).toBeVisible();
+  await expect(a.locator("li[data-member]").filter({ hasText: "Ravi Sharma" })).toBeVisible();
+  // The Chat button still shows on each card, and says chat is off when tapped (no conversation link).
   await expect(a.getByRole("link", { name: /^Chat with/ })).toHaveCount(0);
+  await a.getByRole("button", { name: /^Chat with Ravi S/ }).click();
+  await expect(a.getByRole("status").filter({ hasText: "Chat isn't turned on in this community yet." })).toBeVisible();
   await expect(a.getByRole("link", { name: /^Chats/ })).toHaveCount(0);
 
   // The team turns it on in the main community's settings.

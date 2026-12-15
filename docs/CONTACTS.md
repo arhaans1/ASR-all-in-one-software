@@ -160,7 +160,9 @@ middle, and everything linked to them on the right.
   email), **/** search fields, **G** then **L** back to the list, **Esc** leaves the composer or a field (dialogs close
   on Esc themselves), **?** lists the shortcuts (also the keyboard button in the top bar).
 - **Header**: avatar, name, the automatic **lifecycle stage** pill (see "Lifecycle stage"; its tooltip says why), the
-  lead score, a line with job title, company, city and the account's time zone (only what's known), email and phone
+  lead score, a line with job title, company and city (only what the contact gave: a city or town custom field, typed in,
+  imported or saved from a form answer; never a guess from an IP address, the browser or the account's time zone, and
+  nothing about the person viewing; `contactHeaderLocation` in `header-location.ts`), email and phone
   with copy buttons, when they were last contacted (newest message or call), source and the day they were added, tags
   (**+ Tag** adds one, × removes it), and status chips: **Messages blocked**, **DND: Email / WhatsApp**,
   **Portal blocked**, **Unsubscribed** and **WhatsApp group** (with **Turn off**). The owner picker sits on the right.
