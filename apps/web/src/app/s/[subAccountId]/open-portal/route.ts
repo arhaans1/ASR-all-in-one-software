@@ -1,4 +1,4 @@
-import { openTeamPortalHome, SESSION_TTL, signStudentToken, UserFacingError } from "@asr/core";
+import { getMemberPortal, openTeamPortalHome, portalSlug, SESSION_TTL, signStudentToken, UserFacingError } from "@asr/core";
 import { NextResponse } from "next/server";
 import { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
 import { asUser } from "@/lib/session";
@@ -17,19 +17,28 @@ const text = (body: string, status: number) => new NextResponse(body, { status, 
  */
 async function signIn(request: Request, subAccountId: string, respond: (home: URL) => NextResponse): Promise<NextResponse> {
   if (!ID.test(subAccountId)) return text("Not found", 404);
+  // ?portal=<id>: one of the account's other portals (docs/MULTI-PORTAL.md); without it, the first.
+  const asked = new URL(request.url).searchParams.get("portal");
+  const portalId = asked && ID.test(asked) ? asked.toLowerCase() : subAccountId;
   let contactId: string;
   let slug: string | null;
   try {
-    ({ contactId, slug } = await asUser((tx) => openTeamPortalHome(tx, subAccountId)));
+    ({ contactId, slug } = await asUser(async (tx) => {
+      const own = await openTeamPortalHome(tx, subAccountId);
+      if (portalId === subAccountId) return own;
+      const portal = await getMemberPortal(tx, subAccountId, portalId);
+      if (!portal || portal.status !== "active") throw new UserFacingError("That community wasn't found.");
+      return { contactId: own.contactId, slug: await portalSlug(tx, portalId) };
+    }));
   } catch (error) {
     if (error instanceof UserFacingError) return text(error.message, 403);
     throw error;
   }
   // The portal at its address name when it has one (docs/COURSES.md "Portal address"); signed in at both addresses.
-  const home = new URL(`/learn/${slug ?? subAccountId}`, request.url);
+  const home = new URL(`/learn/${slug ?? portalId}`, request.url);
   const res = respond(home);
-  const token = signStudentToken(subAccountId, contactId, SESSION_TTL);
-  for (const path of new Set([`/learn/${subAccountId}`, home.pathname])) {
+  const token = signStudentToken(portalId, contactId, SESSION_TTL);
+  for (const path of new Set([`/learn/${portalId}`, home.pathname])) {
     res.cookies.set(LEARN_COOKIE, token, { httpOnly: true, secure: home.protocol === "https:", sameSite: "lax", path, maxAge: SESSION_TTL / 1000 });
     // Their own portal, not a preview of someone else's.
     res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path });

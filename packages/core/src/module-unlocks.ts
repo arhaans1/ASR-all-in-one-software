@@ -2,7 +2,7 @@ import { type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { deliverMessage } from "./conversations";
 import type { TransportFactory } from "./messaging-providers";
-import { memberPortalUrl } from "./portal-address";
+import { memberPortalUrl, portalOf } from "./portal-address";
 
 // Drip unlock notices (docs/COURSES.md "When a module opens"): when a module opens for a member by drip, the bell
 // shows it (app.student_notifications, kind 'unlock') and the jobs tick emails the member once from the client's own
@@ -45,7 +45,7 @@ export async function runModuleUnlockEmails(run: Runner, deps: { transport?: Tra
   let sent = 0;
   for (const u of due) {
     await run(async (tx) => {
-      const portal = await memberPortalUrl(tx, u.sub_account_id, process.env.APP_URL ?? "");
+      const portal = await memberPortalUrl(tx, (await portalOf(tx, { courseId: u.course_id })) ?? u.sub_account_id, process.env.APP_URL ?? "");
       const { subject, body } = moduleUnlockEmail(u, /^https?:\/\//.test(portal) ? `${portal}/c/${u.course_id}` : null);
       const [mark] = await tx.execute<{ ok: boolean }>(sql`select app.module_unlock_mark(${u.enrollment_id}, ${u.module_id}) as ok`);
       if (!mark?.ok) return;

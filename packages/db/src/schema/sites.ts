@@ -349,8 +349,6 @@ export const domains = pgTable(
   (t) => [
     unique("domains_id_sub_account_key").on(t.id, t.subAccountId),
     check("domains_purpose_check", sql`${t.purpose} in ('site', 'portal')`),
-    // At most one portal domain per client account.
-    uniqueIndex("domains_one_portal_idx").on(t.subAccountId).where(sql`${t.purpose} = 'portal'`),
     // At most one domain per portal.
     uniqueIndex("domains_portal_idx").on(t.portalId).where(sql`${t.purpose} = 'portal'`),
     check("domains_portal_check", sql`(${t.purpose} = 'portal') = (${t.portalId} is not null)`),

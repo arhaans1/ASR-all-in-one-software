@@ -41,7 +41,10 @@ afterAll(async () => {
 describe("student sign-in with Google", () => {
   it("signs the state (portal + return address) and refuses tampered, expired or odd states", () => {
     const s = signStudentGoogleState(subAccountId, "https://learn.smile.in");
-    expect(verifyStudentGoogleState(s)).toEqual({ subAccountId, returnOrigin: "https://learn.smile.in", next: null });
+    expect(verifyStudentGoogleState(s)).toEqual({ subAccountId, portalId: subAccountId, returnOrigin: "https://learn.smile.in", next: null });
+    // Another portal of the account (docs/MULTI-PORTAL.md): the state carries it, and a bad one is refused.
+    const vip = "7f6c1a2e-3b4d-4c5e-8f90-a1b2c3d4e5f6";
+    expect(verifyStudentGoogleState(signStudentGoogleState(subAccountId, "https://vip.smile.in", Date.now(), null, vip))).toMatchObject({ subAccountId, portalId: vip });
     const [body, sig] = s.split(".");
     const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body!, "base64url").toString()), o: "https://evil.example" })).toString("base64url");
     expect(verifyStudentGoogleState(`${forged}.${sig}`)).toBeNull();
@@ -52,7 +55,7 @@ describe("student sign-in with Google", () => {
     const url = new URL(studentGoogleAuthUrl(subAccountId, "https://learn.smile.in", "https://crm.example.test"));
     expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ client_id: "client-123.apps.googleusercontent.com", redirect_uri: "https://crm.example.test/api/learn-oauth/google/callback", scope: "openid email", response_type: "code" });
-    expect(verifyStudentGoogleState(url.searchParams.get("state"))).toEqual({ subAccountId, returnOrigin: "https://learn.smile.in", next: null });
+    expect(verifyStudentGoogleState(url.searchParams.get("state"))).toEqual({ subAccountId, portalId: subAccountId, returnOrigin: "https://learn.smile.in", next: null });
     // A share link opened signed out rides along (docs/COURSES.md "Share links"); anything outside the portal is dropped.
     const shared = new URL(studentGoogleAuthUrl(subAccountId, "https://learn.smile.in", "https://crm.example.test", "/c/abc?l=1"));
     expect(verifyStudentGoogleState(shared.searchParams.get("state"))?.next).toBe("/c/abc?l=1");

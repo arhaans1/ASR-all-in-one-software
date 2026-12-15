@@ -1,12 +1,11 @@
 import { communityFeed, feedView, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound, redirect } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { portalTx, portalViewer } from "@/lib/learn";
+import { portalTx, portalViewer, portalService } from "@/lib/learn";
 import { teamPortalLogin } from "@/lib/team-portal";
 import { Feed } from "./_ui/feed";
 import { CommunityBanner } from "./_ui/community-banner";
@@ -18,7 +17,7 @@ import { OnboardingChecklist } from "./_ui/onboarding";
 import { AboutPage } from "./_ui/about";
 import { EmptyState } from "./_ui/ui";
 import { requestLinkAction } from "./actions";
-import { portalAddress, portalBase, portalHome } from "@/lib/portal-base";
+import { portalAddress, portalBase, portalHome, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 // The layout's "%s · business" template doesn't reach a page in its own segment (Next.js), so the home page sets its
@@ -42,6 +41,7 @@ const GOOGLE_MESSAGES: Record<string, string> = {
 export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; signedout?: string; next?: string; sort?: string; page?: string }> }) {
   const { subAccountId } = await params;
   const base = await portalBase(subAccountId);
+  const portalId = await portalIdOf(subAccountId);
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
   const viewer = await portalViewer(subAccountId);
   const portal = viewer ? await portalFor(subAccountId, viewer.contactId, viewer.preview) : null;
@@ -57,10 +57,10 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
     // they just signed out of the portal, when it's a button. Not on the account's portal domain: the app's login and
     // its /s/… pages live on the app's own address (docs/COURSES.md "Portal domain").
     const team = base ? await teamPortalLogin(subAccountId) : null;
-    if (team && !sp.signedout) redirect(`/s/${subAccountId}/open-portal`);
+    if (team && !sp.signedout) redirect(`/s/${subAccountId}/open-portal${portalId === subAccountId ? "" : `?portal=${portalId}`}`);
     const color = brandColor({ branding: { primaryColor: brand.primaryColor ?? undefined } });
     // Branding → About page on (docs/COURSES.md "About page"): what's inside and joining, beside signing in.
-    const about = await withService(getDatabase(), async (tx) => {
+    const about = await portalService(async (tx) => {
       const a = await portalAbout(tx, subAccountId);
       if (a) await recordAboutVisit(tx, subAccountId);
       return a;
@@ -91,11 +91,11 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             </p>
           ) : null}
           {team ? (
-            <a href={`/s/${subAccountId}/open-portal`} data-testid="team-portal-continue" className="mt-5 flex h-11 w-full items-center justify-center rounded-xl text-[15px] font-medium text-white" style={{ backgroundColor: color }}>
+            <a href={`/s/${subAccountId}/open-portal${portalId === subAccountId ? "" : `?portal=${portalId}`}`} data-testid="team-portal-continue" className="mt-5 flex h-11 w-full items-center justify-center rounded-xl text-[15px] font-medium text-white" style={{ backgroundColor: color }}>
               Continue as {team.email ?? "team member"}
             </a>
           ) : null}
-          <a href={`/learn/${subAccountId}/google${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="mt-5 flex h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#dadce0] bg-white text-[15px] font-medium text-[#3c4043] hover:bg-[#f8f9fa]">
+          <a href={`${base}/google${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="mt-5 flex h-11 w-full items-center justify-center gap-3 rounded-xl border border-[#dadce0] bg-white text-[15px] font-medium text-[#3c4043] hover:bg-[#f8f9fa]">
             <svg viewBox="0 0 48 48" className="size-[18px]" aria-hidden="true">
               <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
               <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />

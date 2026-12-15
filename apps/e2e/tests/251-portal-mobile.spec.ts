@@ -48,7 +48,7 @@ async function seed(page: Page) {
   const t = { agency_id: ids!.agency_id, sub_account_id: subAccountId };
   await db`update communities set description = 'A friendly place for potters learning together: share your pots, ask questions, join live sessions.', cover_image_url = ${`${IMG}/Cover-1600-900-200.svg`} where id = ${ids!.general}`;
   await db`insert into portal_settings ${db({ ...t, welcome_message: "Welcome back, {first_name}! New here? Say hello in Introductions.", welcome_banner_url: `${IMG}/Welcome-1680-600-280.svg`, about_page: true, about_text: "Learn wheel-throwing from scratch with weekly live sessions." })}
-           on conflict (sub_account_id) do update set welcome_message = excluded.welcome_message, welcome_banner_url = excluded.welcome_banner_url, about_page = true, about_text = excluded.about_text`;
+           on conflict (portal_id) do update set welcome_message = excluded.welcome_message, welcome_banner_url = excluded.welcome_banner_url, about_page = true, about_text = excluded.about_text`;
 
   // Modules and lessons, two done.
   const lessons: string[] = [];

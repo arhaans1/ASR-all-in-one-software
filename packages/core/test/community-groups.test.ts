@@ -73,7 +73,7 @@ describe("community groups and courses", () => {
     expect((await as((tx) => getCourse(tx, subAccountId, courseId)))!.group).toMatchObject({ id: group.id, name: "Conceive Naturally" });
     // The group is live but its course is still a draft, so members added to it can't sign in yet: the team is told.
     expect((await as((tx) => portalTarget(tx, subAccountId, { communityId: group.id })))!.problem).toMatch(/group of the course "Conceive Naturally", which is a draft/);
-    expect(await as((tx) => portalTarget(tx, subAccountId, { communityId: general.id }))).toEqual({ name: "Community", problem: null });
+    expect(await as((tx) => portalTarget(tx, subAccountId, { communityId: general.id }))).toEqual({ name: "Community", problem: null, portalId: subAccountId });
 
     // Renaming the course renames its group (unless the team renamed the group themselves).
     await publish(courseId, "Conceive Naturally 2.0");

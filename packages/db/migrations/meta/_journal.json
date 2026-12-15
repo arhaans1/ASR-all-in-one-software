@@ -4698,6 +4698,20 @@
       "when": 1797337868542,
       "tag": "1416_team_and_super_admins_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 673,
+      "version": "7",
+      "when": 1797340571025,
+      "tag": "1417_portal_scoped",
+      "breakpoints": true
+    },
+    {
+      "idx": 674,
+      "version": "7",
+      "when": 1797340589861,
+      "tag": "1418_portal_scoped_fns",
+      "breakpoints": true
     }
   ]
 }
