@@ -19,7 +19,7 @@ import {
   withTree,
   wrapInSection,
 } from "../src/page-tree/ops";
-import { duplicateNodes, nodeLook, pasteNodeLook, removeNodes, topmostIds } from "../src/page-tree/ops";
+import { duplicateNodes, moveNodes, nodeLook, pasteNodeLook, removeNodes, topmostIds } from "../src/page-tree/ops";
 import { cleanInlineRichText, cleanRichText } from "../src/page-tree/rich-text";
 import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
 import { treeCss } from "../src/page-tree/style";
@@ -250,6 +250,24 @@ describe("Several parts selected", () => {
     const kids = root[0]!.children![0]!.children!.map((n) => n.id);
     expect(kids).toEqual(["h", ids.h, "p", "b", ids.b]);
     expect(new Set(kids).size).toBe(5);
+  });
+
+  it("moves several parts together, in page order", () => {
+    // To the front of their column (index counted without them).
+    let r = moveNodes(tree(), ["b", "p"], { parentId: "c", index: 0 });
+    expect(r[0]!.children![0]!.children!.map((n) => n.id)).toEqual(["p", "b", "h"]);
+    // To the end, the default.
+    r = moveNodes(tree(), ["h", "p"], { parentId: "c" });
+    expect(r[0]!.children![0]!.children!.map((n) => n.id)).toEqual(["b", "h", "p"]);
+    // A part inside another moved one goes with it; the parts can't go inside themselves.
+    expect(() => moveNodes(tree(), ["s", "h"], { parentId: "c" })).toThrow(/inside itself/);
+    // At the top of the page: refused, unless wrapped like a builder drop.
+    expect(() => moveNodes(tree(), ["h", "b"], { parentId: null })).toThrow(/can't go at the top/);
+    r = moveNodes(tree(), ["h", "b"], { parentId: null, index: 1 }, { wrap: true });
+    expect(r.map((n) => n.type)).toEqual(["section", "section", "section"]);
+    expect(findNode(r, "h")).toBeTruthy();
+    expect(r[0]!.children![0]!.children!.map((n) => n.id)).toEqual(["p"]);
+    expect(() => moveNodes(tree(), ["nope"], { parentId: "c" })).toThrow(/None of those parts/);
   });
 });
 

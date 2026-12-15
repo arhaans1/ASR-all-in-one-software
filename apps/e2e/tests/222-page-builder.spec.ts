@@ -1325,6 +1325,73 @@ test("page builder: Shift+click selects several parts; delete, duplicate and und
   await eventually(async () => (await stored()).split(",").length === 5, "the copies saved");
 });
 
+test("page builder: with several parts selected, Style changes, the toolbar and dragging act on all of them", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderMultiStyle");
+  const pageId = await newPage(page, subAccountId, "Multi style", "multi-style", []);
+  const el = (id: string, type: string, props: Record<string, unknown>) => ({ id, type, props });
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Multi style", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [
+          {
+            id: "r1",
+            type: "row",
+            props: {},
+            children: [
+              {
+                id: "c1",
+                type: "column",
+                props: {},
+                children: [el("hd", "heading", { text: "Headline", level: 2 }), el("pa", "paragraph", { html: "<p>Paragraph A</p>" }), el("pb", "paragraph", { html: "<p>Paragraph B</p>" }), el("bt", "button", { label: "Go", href: "" })],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  const order = () => canvas.locator(".n-c1 [data-node-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-node-id")));
+  const stored = async (id: string) => find((await storedRoot(pageId)).root!, (n) => n.id === id)!;
+
+  // Headline + paragraph A: Align = Centre in Style goes to both.
+  await canvas.locator(".n-hd").click();
+  await canvas.locator(".n-pa").click({ modifiers: ["Shift"] });
+  await expect(page.locator("[data-multi-select]")).toContainText("Style changes apply to all 2");
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.getByRole("radiogroup", { name: "Align" }).getByRole("radio", { name: "Centre" }).click();
+  await expect(canvas.locator(".n-hd")).toHaveCSS("text-align", "center");
+  await expect(canvas.locator(".n-pa")).toHaveCSS("text-align", "center");
+  await expect(canvas.locator(".n-pb")).not.toHaveCSS("text-align", "center");
+  const align = async (id: string) => ((await stored(id)).props.style as Record<string, unknown> | undefined)?.textAlign;
+  await eventually(async () => (await align("hd")) === "center" && (await align("pa")) === "center" && (await align("pb")) === undefined, "both centred");
+  // One undo takes it off both.
+  await page.keyboard.press("Control+z");
+  await expect(canvas.locator(".n-hd")).not.toHaveCSS("text-align", "center");
+  await expect(canvas.locator(".n-pa")).not.toHaveCSS("text-align", "center");
+
+  // The canvas toolbar speaks for the selection, and its Move drags both, in their order, below the button.
+  const toolbar = canvas.getByRole("toolbar", { name: "2 parts tools" });
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Delete 2 parts" })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Ask AI" })).toHaveCount(0);
+  await dragTo(page, toolbar.getByRole("button", { name: "Move 2 parts" }), canvas.locator(".n-bt"), "bottom");
+  await expect.poll(order).toEqual(["pb", "bt", "hd", "pa"]);
+  await expect(page.locator("[data-multi-select]")).toContainText("2 parts selected");
+  await eventually(async () => ((await stored("c1")).children ?? []).map((n) => n.id).join() === "pb,bt,hd,pa", "the move saved");
+  // Toolbar Duplicate copies both.
+  await canvas.getByRole("toolbar", { name: "2 parts tools" }).getByRole("button", { name: "Duplicate 2 parts" }).click();
+  await expect.poll(async () => (await order()).length).toBe(6);
+});
+
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderPhone");
   const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);
