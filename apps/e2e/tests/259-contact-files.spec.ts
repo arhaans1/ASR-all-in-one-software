@@ -28,7 +28,7 @@ test("contact page: Files card uploads, opens, downloads and removes files", asy
   const row = list.locator('li[data-file="Signed contract.pdf"]');
   await expect(row).toContainText("1 KB");
   const rows = await db<{ id: string; name: string; size_bytes: number; mime_type: string; path: string; uploaded_by: string | null }[]>`
-    select id, name, size_bytes, mime_type, path, uploaded_by from contact_files where contact_id = ${c!.id} order by name`;
+    select id, name, size_bytes, mime_type, path, uploaded_by from contact_files where contact_id = ${c!.id} order by lower(name)`;
   expect(rows.map((r) => [r.name, r.size_bytes, r.mime_type])).toEqual([
     ["leads.csv", csv.length, "text/csv"],
     ["Signed contract.pdf", pdf.length, "application/pdf"],
@@ -39,7 +39,7 @@ test("contact page: Files card uploads, opens, downloads and removes files", asy
   // The name opens a PDF in a new tab; Download downloads it. Both go through the app's route, which redirects to a
   // short-lived signed link.
   const pdfId = rows[1]!.id;
-  await expect(row.getByRole("link", { name: "Signed contract.pdf" })).toHaveAttribute("href", `/s/${subAccountId}/contacts/${c!.id}/files/${pdfId}`);
+  await expect(row.getByRole("link", { name: "Signed contract.pdf", exact: true })).toHaveAttribute("href", `/s/${subAccountId}/contacts/${c!.id}/files/${pdfId}`);
   await expect(row.getByRole("link", { name: "Download Signed contract.pdf" })).toHaveAttribute("href", `/s/${subAccountId}/contacts/${c!.id}/files/${pdfId}?download=1`);
   const res = await page.request.get(`/s/${subAccountId}/contacts/${c!.id}/files/${pdfId}`, { maxRedirects: 0 });
   expect(res.status()).toBe(302);
