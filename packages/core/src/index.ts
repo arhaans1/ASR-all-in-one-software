@@ -92,6 +92,7 @@ export * from "./contact-filter-ai";
 export * from "./contact-columns";
 export * from "./contact-lifecycle";
 export * from "./contact-touches";
+export * from "./contact-automations";
 export * from "./smart-lists";
 export * from "./tag-manager";
 export * from "./contact-merge";

@@ -25,6 +25,7 @@ import {
   objectRecordChoices,
   contactBilling,
   billingDetailsLink,
+  contactAutomations,
   contactDocuments,
   canRemoveMembers,
   contactCourses,
@@ -57,6 +58,7 @@ import { deleteContactAction, updateContactCustomFieldsAction } from "../actions
 import { AboutColumn, AboutFieldSections, AboutRow, AboutSection, DndSwitches, InlineField, LeadScoreField, ViewTrackingLink } from "./about-column";
 import { AccessCard, PaymentsCard } from "./access-cards";
 import { AiSummaryCard } from "./ai-summary-card";
+import { AutomationsCard } from "./automations-card";
 import { BillingCard } from "./billing-card";
 import { contactHeaderLocation } from "./header-location";
 import { Composer } from "./composer";
@@ -82,7 +84,7 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
   return { title: c ? contactDisplayName(c) : "Contact" };
 }
 
-type Has = { deals: boolean; calendars: boolean; reviews: boolean; payments: boolean; courses: boolean; community: boolean; conversations: boolean };
+type Has = { deals: boolean; calendars: boolean; reviews: boolean; payments: boolean; courses: boolean; community: boolean; conversations: boolean; automations: boolean };
 
 /**
  * The contact record (docs/CONTACTS.md "Contact page"): a header with who they are and what to do next, then About
@@ -136,6 +138,7 @@ export default async function ContactPage({
     courses: visible.has("courses"),
     community: visible.has("community"),
     conversations: visible.has("conversations"),
+    automations: visible.has("automations"),
   };
   const canEdit = can("contacts.edit");
   const canBook = has.calendars && can("calendars.book");
@@ -166,6 +169,7 @@ export default async function ContactPage({
         () => contactObjectRecords(tx, subAccountId, contactId),
         () => (canEdit ? objectRecordChoices(tx, subAccountId, contactId) : Promise.resolve([])),
         () => (has.deals && can("opportunities.create") ? listPipelinesWithStages(tx, subAccountId) : Promise.resolve([])),
+        () => (has.automations ? contactAutomations(tx, subAccountId, contactId) : Promise.resolve(null)),
       ),
     ),
   );
@@ -387,6 +391,8 @@ export default async function ContactPage({
         canBook={canBook}
         canManagePayments={can("payments.manage")}
         canSendReview={can("reputation.send")}
+        canAddAutomation={can("automations.edit")}
+        canStopAutomation={isAdmin}
         contact={{ email: c.email, phone: c.phone, companyId: c.companyId, companyName: c.companyName, portalBlockedAt: c.portalBlockedAt }}
         tasks={taskItems}
         people={personOpts}
@@ -475,6 +481,7 @@ type CardsLoad = () => Promise<
     Awaited<ReturnType<typeof contactObjectRecords>>,
     Awaited<ReturnType<typeof objectRecordChoices>>,
     Awaited<ReturnType<typeof listPipelinesWithStages>>,
+    Awaited<ReturnType<typeof contactAutomations>> | null,
   ]
 >;
 type TaskItem = { status: string; dueAt: string | null };
@@ -515,6 +522,8 @@ async function LinkedColumn({
   canBook,
   canManagePayments,
   canSendReview,
+  canAddAutomation,
+  canStopAutomation,
   contact,
   tasks,
   people,
@@ -530,11 +539,13 @@ async function LinkedColumn({
   canBook: boolean;
   canManagePayments: boolean;
   canSendReview: boolean;
+  canAddAutomation: boolean;
+  canStopAutomation: boolean;
   contact: { email: string | null; phone: string | null; companyId: string | null; companyName: string | null; portalBlockedAt: Date | null };
   tasks: Parameters<typeof TasksCard>[0]["tasks"];
   people: { value: string; label: string }[];
 }) {
-  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, failures, courseAccess, communityAccess, courseChoices, communityChoices, canRemove, records, recordChoices, pipelines] =
+  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, failures, courseAccess, communityAccess, courseChoices, communityChoices, canRemove, records, recordChoices, pipelines, automations] =
     await load();
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   return (
@@ -562,6 +573,18 @@ async function LinkedColumn({
         />
       ) : null}
       <TasksCard subAccountId={subAccountId} contactId={contactId} userId={userId} tasks={tasks} people={people} tz={tz} />
+      {automations ? (
+        <AutomationsCard
+          subAccountId={subAccountId}
+          contactId={contactId}
+          userId={userId}
+          runs={automations.runs}
+          choices={automations.choices}
+          canAdd={canAddAutomation}
+          canStop={canStopAutomation}
+          timeZone={tz}
+        />
+      ) : null}
       {has.courses || has.community ? (
         <AccessCard
           subAccountId={subAccountId}

@@ -891,6 +891,7 @@ Like **Contacts → Import** and **Opportunities → Import**: the AI app maps t
 | `delete_contact_call` | Deletes a logged call (who logged it, or an admin). |
 | `update_custom_field` | Renames a custom field (by `field_key`) or changes its choices or placeholder (admins); only what's passed changes; key and type stay. The app's own fields are refused. |
 | `delete_custom_field` | Deletes a custom field and its values on every contact (or deal) (admins). |
+| `list_contact_automations` | `contact_id`: the automations the contact is in (the contact page's Automations card): running runs first with `next` (`label`, `at`) and `step` of `total`, then the last 10 that finished, failed or were stopped (with `error`); each run's `id` is the `enrollment_id` for `stop_workflow_run`. Also `choices`: switched-on automations they aren't in now, for `add_contacts_to_automation`. Needs the Automations module. |
 | `add_contacts_to_automation` | Starts an automation that is on for up to 5,000 contacts ("Add to automation"); ones already in it are skipped. Returns `added` and `skipped`. |
 | `assign_manual_action` | Gives an open manual action to a teammate (`user_id`), `"me"`, or anyone (`null`). |
 
