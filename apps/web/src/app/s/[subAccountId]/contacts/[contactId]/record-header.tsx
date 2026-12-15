@@ -58,7 +58,7 @@ export function RecordHeader({
                 <Star className="size-3 text-warning" aria-hidden /> {leadScore}
               </span>
             </div>
-            {subline ? <p className="mt-0.5 truncate text-sm text-muted">{subline}</p> : null}
+            {subline ? <p className="mt-0.5 truncate text-sm text-muted" data-testid="record-subline">{subline}</p> : null}
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
               {email ? (
                 <span className="inline-flex min-w-0 items-center gap-1.5">
