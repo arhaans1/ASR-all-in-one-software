@@ -104,6 +104,24 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
   await files.setInputFiles({ name: "banner.png", mimeType: "image/png", buffer: png(120, 60) });
   await expect(page.getByRole("button", { name: "Preview banner.png" })).toBeVisible();
   await loaded(page.getByRole("button", { name: "Preview banner.png" }).locator("img"));
+  // The image preview opens at once and shows the image without waiting for the server: hold every server action back
+  // (the signed download link) and the full image still shows; the download link comes in behind it.
+  let releaseActions = () => {};
+  const actionsHeld = new Promise<void>((r) => (releaseActions = r));
+  await page.route("**/*", async (route) => {
+    if (route.request().method() === "POST" && route.request().headers()["next-action"]) await actionsHeld;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Preview banner.png" }).click();
+  const imagePreview = page.getByRole("dialog", { name: "banner.png" });
+  await expect(imagePreview).toBeVisible({ timeout: 1_000 });
+  await loaded(imagePreview.getByRole("img", { name: "banner.png" }));
+  await expect(imagePreview.getByTestId("preview-placeholder")).toHaveCount(0);
+  await expect(imagePreview.getByRole("link", { name: "Download" })).toHaveCount(0);
+  releaseActions();
+  await expect(imagePreview.getByRole("link", { name: "Download" })).toBeVisible();
+  await page.unroute("**/*");
+  await page.keyboard.press("Escape");
   const [banner] = await db`select folder, folder_id, bucket, width from media_assets where sub_account_id = ${subAccountId} and name = 'banner.png'`;
   expect(banner).toMatchObject({ folder: "brand", folder_id: logos!.id, bucket: "media", width: 120 });
 
@@ -220,6 +238,13 @@ test("Library: tabs switch without a page request, back and forward work, and lo
   const [ads] = await db`select id from media_folders where sub_account_id = ${subAccountId} and system_key = 'ads'`;
   const [assets] = await db`select id from media_folders where sub_account_id = ${subAccountId} and system_key = 'client_assets'`;
   const [owner] = await db`select user_id from agency_members where agency_id = ${agencyId} limit 1`;
+  const [logos] = await db`select id from media_folders where sub_account_id = ${subAccountId} and system_key = 'client_assets/logos'`;
+  // Which folders' files the browser asks for (first pages only; "Load more" is a `before=` page of the open folder).
+  const folderLoads: string[] = [];
+  page.on("request", (r) => {
+    const url = new URL(r.url());
+    if (url.pathname === `/api/library/${subAccountId}/files` && !url.searchParams.has("before")) folderLoads.push(url.searchParams.get("f") ?? "");
+  });
   await db`insert into media_assets (agency_id, sub_account_id, folder, folder_id, bucket, name, path, mime, size_bytes, created_by, created_at)
     select ${agencyId}, ${subAccountId}, 'other', ${ads!.id}, 'library', 'Ad brief ' || g || '.pdf', ${subAccountId} || '/docs/' || gen_random_uuid() || '.pdf', 'application/pdf', 1000, ${owner!.user_id},
       now() - (g || ' seconds')::interval
@@ -260,6 +285,9 @@ test("Library: tabs switch without a page request, back and forward work, and lo
   await page.goForward();
   await expect(tabs.getByRole("link", { name: "02 Client Assets" })).toHaveAttribute("aria-current", "page");
   expect(pageRequests).toEqual([]);
+  // Only the folders that were opened were read: the other tabs don't load in the background.
+  await page.waitForTimeout(1_500);
+  expect([...new Set(folderLoads)].sort()).toEqual([assets!.id, logos!.id].sort());
 
   // The address still opens the folder directly (a new tab, a reload).
   await page.reload();
