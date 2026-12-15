@@ -21,10 +21,25 @@ describe("touchSummary", () => {
       medium: "cpc",
       campaign: "cam-webinar-oct",
       ad: "Video 3",
+      adset: null,
+      adName: "Video 3",
+      campaignId: null,
+      adsetId: null,
+      adId: null,
+      placement: null,
       page: "https://crm.asrmediapro.com/p/bpa-ads?utm_source=fb",
       referrer: "https://www.instagram.com/",
     });
     expect(touchLine(t!)).toBe("fb / cpc / cam-webinar-oct");
+  });
+
+  it("keeps Meta's ad set, ad, the three ids and the placement apart (campaign id falls back to utm_id)", () => {
+    const t = touchSummary(
+      { utm_source: "facebook", utm_campaign: "Diwali", utm_adset: "Chennai 25-45", utm_ad: "Video 1", utm_id: "1202", utm_adset_id: "1203", utm_ad_id: "1204", placement: "Facebook_Mobile_Feed" },
+      "latest",
+    );
+    expect(t).toMatchObject({ ad: "Video 1", adset: "Chennai 25-45", adName: "Video 1", campaignId: "1202", adsetId: "1203", adId: "1204", placement: "Facebook_Mobile_Feed" });
+    expect(touchSummary({ first_utm_ad_id: "1204" }, "first")).toMatchObject({ adId: "1204", ad: null });
   });
 
   it("names the ad network of a click id, else the referrer's site, else Direct", () => {

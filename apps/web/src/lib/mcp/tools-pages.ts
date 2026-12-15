@@ -9,6 +9,7 @@ import {
   restorePageVersion,
   addPopupForm,
   duplicateFunnel,
+  funnelSales,
   funnelStats,
   optInRate,
   reportDays,
@@ -702,6 +703,28 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           optInRate: x.uniques ? Math.round(optInRate(x) * 1000) / 1000 : null,
           revenue: Object.fromEntries(Object.entries(x.revenue).map(([c, v]) => [c, Math.round(v) / 100])),
         })),
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "list_funnel_sales",
+    "A funnel's orders over 7, 30 or 90 days, newest first (the funnel's Sales tab): orders for its products, orders by people who opened its pages before paying, and the upsells / downsells after them. Each has the buyer, product, amount and refund (rupees), the step it counts for, and the source, campaign and ad the buyer came from. totals covers every order in the range (net = after refunds, per currency); more is true when there are more orders than limit. Needs the Payments module.",
+    { ...subArg, funnel_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30), limit: z.number().int().min(1).max(500).default(100) },
+    async ({ sub_account_id, funnel_id, days, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      requireModuleAccess(a, "payments");
+      if (!(await ctx.as((tx) => getFunnel(tx, a.scope.subAccountId, funnel_id)))) throw new UserFacingError("No funnel with that id.");
+      const s = await ctx.as((tx) => funnelSales(tx, a.scope.subAccountId, funnel_id, reportDays(days), limit));
+      const rupees = (v: number) => Math.round(v) / 100;
+      return {
+        days: s.days,
+        url: `${funnelUrl(a.scope.subAccountId, funnel_id)}?tab=sales&days=${s.days}`,
+        totals: { ...s.totals, net: Object.fromEntries(Object.entries(s.totals.net).map(([c, v]) => [c, rupees(v)])) },
+        more: s.more,
+        orders: s.orders.map((o) => ({ ...o, amount: rupees(o.amount), refunded: rupees(o.refunded) })),
       };
     },
     { readOnly: true },
