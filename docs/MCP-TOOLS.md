@@ -351,6 +351,7 @@ Read-only; needs the Funnels module (the same as a funnel's Stats tab, docs/FUNN
 | Tool | What it does |
 |---|---|
 | `get_funnel_stats` | `funnel_id`, `days` 7, 30 (default) or 90. Each step in order with `views`, `uniques`, `optIns` and `optInRate` (null for steps that aren't pages), `sales` and `revenue` (rupees per currency, after refunds; for checkout steps, paid orders of the funnel's product), and the Stats tab's `url`. |
+| `list_funnel_sales` | `funnel_id`, `days` 7, 30 (default) or 90, `limit` (default 100, up to 500). The funnel's orders, newest first (docs/FUNNELS.md "Sales"): `orderId`, `paidAt`, `status`, `productName`, `offerStep` (upsell / downsell), `amount` and `refunded` (rupees), `currency`, the buyer (`contactId`, `buyerName`, `buyerEmail`), `via` (`product`, `page` or `offer`), `stepName`, and `source`, `campaign`, `ad` from the order's tracking. `totals` (`orders`, `refunds`, `net` per currency after refunds) covers every order in the range; `more` when there are more than `limit`. Needs Payments. |
 | `get_form_stats` | `form_id`, `days` 7, 30 (default) or 90. People who saw the form (`visitors`, and `views`), `starts`, `submissions`, `conversion` (submissions out of people who saw it), `byDay`, and for multi-step forms `steps` (people who reached each step, with its title); the Analytics page's `url` (docs/FORMS.md "Analytics"). |
 
 ## Meta tracking
