@@ -30,6 +30,11 @@ vi.mock("@asr/core", async (importOriginal) => {
     getFunnel: async (_tx: unknown, _s: string, id: string) => (id === FUNNEL ? { id, settings: funnel } : null),
     saveSiteTracking: async (_tx: unknown, _scope: unknown, input: typeof site) => (calls.push(["site", input]), (site = input)),
     saveFunnelTracking: async (_tx: unknown, _s: string, id: string, input: typeof funnel) => (calls.push(["funnel", id, input]), (funnel = input)),
+    trackingCoverage: async (_tx: unknown, _s: string, days: number) => {
+      const zero = { leads: 0, fromMeta: 0, campaign: 0, adset: 0, ad: 0, campaignId: 0, adsetId: 0, adId: 0, placement: 0, fbc: 0, fbp: 0, email: 0, phone: 0 };
+      calls.push(["coverage", days]);
+      return { timeZone: "Asia/Kolkata", totals: { ...zero, leads: 2 }, days: [{ day: "2026-12-15", ...zero, leads: 2 }] };
+    },
   };
 });
 
@@ -99,5 +104,14 @@ describe("MCP tracking tools", () => {
     await expect(setup("user")("set_tracking")({ head_code: "" })).rejects.toThrow("Only admins can change tracking.");
     await expect(setup("user")("save_meta_dataset")({ pixel_id: "12345" })).rejects.toThrow("Only admins can change tracking.");
     await expect(setup("admin", ["contacts"])("get_tracking")({})).rejects.toThrow("isn't turned on for you");
+  });
+
+  it("get_tracking_coverage needs Contacts and answers per day and in total", async () => {
+    const out = (await setup("user", ["contacts"])("get_tracking_coverage")({ days: 7 })) as { time_zone: string; totals: Record<string, number>; days: unknown[] };
+    expect(out.time_zone).toBeTruthy();
+    expect(Object.keys(out.totals).sort()).toEqual(["ad", "ad_id", "adset", "adset_id", "campaign", "campaign_id", "email", "fbc", "fbp", "from_meta", "leads", "phone", "placement"]);
+    expect(out.days).toEqual([expect.objectContaining({ day: "2026-12-15", leads: 2, from_meta: 0 })]);
+    expect(calls).toContainEqual(["coverage", 7]);
+    await expect(setup("admin", ["funnels"])("get_tracking_coverage")({})).rejects.toThrow("isn't turned on for you");
   });
 });

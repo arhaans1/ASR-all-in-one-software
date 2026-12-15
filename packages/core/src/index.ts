@@ -245,6 +245,7 @@ export * from "./paid-vsl-admin";
 export * from "./tracking";
 export * from "./conversion-tracking";
 export * from "./tracking-fields";
+export * from "./tracking-coverage";
 export * from "./oauth";
 export * from "./team-workspace";
 export * from "./funnel-settings";

@@ -363,6 +363,7 @@ admin-only. Head / body code also needs the custom-code permission and runs only
 | `save_meta_dataset` | `pixel_id` (from Events Manager), optional `name`, `conversions_api_token`, `test_event_code` (null clears), `enabled`. The same pixel is updated (`created: false`). |
 | `send_meta_test_event` | `dataset_id`: a test PageView with the token and test event code (Events Manager → Test events). Returns `ok`, `events_received` or Meta's error. |
 | `get_tracking` | The site's dataset, head / body code and automatic events; with `funnel_id`, the funnel's too (`uses_site_dataset` when it has none). |
+| `get_tracking_coverage` | `days` (1–90, default 14): per day (the account's time zone, newest first) and in total, the contacts added, `from_meta`, and how many carry `campaign`, `adset`, `ad`, `campaign_id`, `adset_id`, `ad_id`, `placement`, `fbc`, `fbp`, `email`, `phone` (docs/FORMS.md "Tracking"). Needs Contacts. |
 | `set_tracking` | Site-wide, or one funnel with `funnel_id`: `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |
 
 The Conversions API token is write-only: it's stored encrypted (like the app's form) and never appears in a reply,

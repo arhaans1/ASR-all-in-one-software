@@ -1,5 +1,5 @@
 import "server-only";
-import { getFunnel, getSiteTracking, listMetaDatasets, saveFunnelTracking, saveMetaDataset, saveSiteTracking, sendMetaTestEvent, setMetaDatasetEnabled, UserFacingError, type TrackingSettings } from "@asr/core";
+import { getFunnel, getSiteTracking, listMetaDatasets, saveFunnelTracking, saveMetaDataset, saveSiteTracking, sendMetaTestEvent, setMetaDatasetEnabled, trackingCoverage, UserFacingError, type TrackingCoverageCounts, type TrackingSettings } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -102,6 +102,36 @@ export function trackingTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, funnel_id }) => {
       const a = await access(sub_account_id, false);
       return ctx.as((tx) => trackingOut(tx, a.scope.subAccountId, funnel_id));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_tracking_coverage",
+    "How well leads are tracked, per day (the client account's time zone, newest first) and in total: contacts added, how many came from Meta (Facebook / Instagram), and how many carry the campaign, ad set and ad (names and ids), placement, fbc, fbp, an email and a phone. Use it to check tracking before and while ads run.",
+    { ...subArg, days: z.number().int().min(1).max(90).default(14).describe("How many days back, today included") },
+    async ({ sub_account_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "contacts");
+      return ctx.as(async (tx) => {
+        const c = await trackingCoverage(tx, a.scope.subAccountId, days);
+        const out = (d: TrackingCoverageCounts) => ({
+          leads: d.leads,
+          from_meta: d.fromMeta,
+          campaign: d.campaign,
+          adset: d.adset,
+          ad: d.ad,
+          campaign_id: d.campaignId,
+          adset_id: d.adsetId,
+          ad_id: d.adId,
+          placement: d.placement,
+          fbc: d.fbc,
+          fbp: d.fbp,
+          email: d.email,
+          phone: d.phone,
+        });
+        return { time_zone: c.timeZone, totals: out(c.totals), days: c.days.map((d) => ({ day: d.day, ...out(d) })) };
+      });
     },
     { readOnly: true },
   );

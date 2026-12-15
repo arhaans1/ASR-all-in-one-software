@@ -407,6 +407,13 @@ the form builder shows a locked row "Tracking fields are captured automatically"
     `utm_source=facebook&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}&utm_id={{campaign.id}}&utm_campaign_id={{campaign.id}}&utm_adset={{adset.name}}&utm_adset_id={{adset.id}}&utm_ad={{ad.name}}&utm_ad_id={{ad.id}}&placement={{placement}}&site_source_name={{site_source_name}}`.
   - Meta: `fbc`, `fbp`. Visit: `landing_page_url`, `event_source_url`, `initial_referrer`,
     `visitor_id`, `first_visitor_id`, `session_id`, `user_agent`, `ip_address`, `event_id`.
+- **Visits in the touch cookie** (`mergeTracking`): a visit with only the click id the latest touch already has (a
+  reload, a bookmark of the ad's page, a link that lost its UTMs) keeps the latest touch, with its campaign, ad set and
+  ad; a new click id replaces it. Addresses are stored exactly as they arrived, query included (`landing_page_url` is
+  the first page with all its parameters, up to 1000 characters); only forms.js's own parameters are removed.
+- **Tracking coverage** (MCP `get_tracking_coverage`, `trackingCoverage`): per day in the account's time zone (up to 90
+  days) and in total, the contacts added, how many came from Meta, and how many carry the campaign, ad set and ad (names
+  and ids), placement, `fbc`, `fbp`, an email and a phone. Needs Contacts; read as the person (RLS).
 - **Write rules** (`app.apply_contact_tracking`):
   - A touch is atomic. When a submission carries any touch key, the contact's whole latest touch is
     replaced, so a Google visit never keeps the term or fbclid of an earlier Facebook ad.

@@ -150,6 +150,26 @@ describe("mergeTracking: atomic latest touch, write-once first touch", () => {
     expect(mergeTracking(s1, { touch: { ...ad1 }, url: "https://x.in/c", host: "x.in" })).toBe(s1);
   });
 
+  it("a visit with only the same click id keeps the latest touch's UTMs; a new click id replaces it", () => {
+    const ad = { utm_source: "facebook", utm_campaign: "Diwali", utm_adset: "Chennai 25-45", utm_ad: "Video 1", fbclid: "Click1" };
+    const s1 = mergeTracking(null, { touch: ad, url: "https://x.in/a", host: "x.in" });
+    expect(mergeTracking(s1, { touch: { fbclid: "Click1" }, url: "https://x.in/a", host: "x.in" })).toBe(s1);
+    expect(mergeTracking(s1, { touch: { fbclid: "Click1", device: "mobile" }, url: "https://x.in/a", host: "x.in" })).toBe(s1);
+    expect(mergeTracking(s1, { touch: { fbclid: "Click2" }, url: "https://x.in/a", host: "x.in" }).l).toEqual({ fbclid: "Click2" });
+    expect(mergeTracking(s1, { touch: { fbclid: "Click1", utm_source: "ig" }, url: "https://x.in/a", host: "x.in" }).l).toEqual({ fbclid: "Click1", utm_source: "ig" });
+    expect(mergeTracking(s1, { touch: { gclid: "G1" }, url: "https://x.in/a", host: "x.in" }).l).toEqual({ gclid: "G1" });
+  });
+
+  it("keeps the landing page's whole query (the full Meta template)", () => {
+    const url =
+      "https://x.in/optin?utm_source=facebook&utm_medium=paid_social&utm_campaign=Diwali%20Sale%202026&utm_content=Video%201%20-%20Hook%20A&utm_term=Chennai%2025-45" +
+      "&utm_id=120210000000000001&utm_campaign_id=120210000000000001&utm_adset=Chennai%2025-45&utm_adset_id=120210000000000002&utm_ad=Video%201%20-%20Hook%20A" +
+      "&utm_ad_id=120210000000000003&placement=Facebook_Mobile_Feed&site_source_name=fb&fbclid=IwAR0abcdefghijklmnopqrstuvwxyz0123456789";
+    const s = mergeTracking(null, { touch: parseTouch(url), url, host: "x.in" });
+    expect(s.lp).toBe(url);
+    expect(decodeState(encodeState(s))?.lp).toBe(url);
+  });
+
   it("our own pages aren't a referrer; a first direct visit lets a later ad set the first touch", () => {
     const s1 = mergeTracking(null, { touch: null, url: "https://x.in/", referrer: "https://x.in/other", host: "x.in" });
     expect(s1).toEqual({ lp: "https://x.in/", ir: "direct" });
