@@ -82,14 +82,29 @@ type Nav = { base: string; go: (v: LibraryView | null) => void; prefetch: (v: Li
  * ahead.
  */
 function ViewLink({ nav, to, ...rest }: { nav: Nav; to: LibraryView | null } & Omit<ComponentProps<typeof Link>, "href" | "prefetch">) {
+  // Only once the pointer (or focus) rests on the link: sweeping across the tabs doesn't fire a load for each one, which
+  // would hold up the folder that's actually opened (they share the server's few database connections).
+  const timer = useRef<number | null>(null);
+  const cancel = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  const soon = () => {
+    cancel();
+    timer.current = window.setTimeout(() => nav.prefetch(to), PREFETCH_AFTER_MS);
+  };
+  useEffect(() => cancel, []);
   return (
     <Link
       {...rest}
       href={libraryHref(nav.base, to)}
       prefetch={false}
-      onMouseEnter={() => nav.prefetch(to)}
-      onFocus={() => nav.prefetch(to)}
+      onMouseEnter={soon}
+      onMouseLeave={cancel}
+      onFocus={soon}
+      onBlur={cancel}
       onClick={(e) => {
+        cancel();
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         nav.go(to);
@@ -97,6 +112,9 @@ function ViewLink({ nav, to, ...rest }: { nav: Nav; to: LibraryView | null } & O
     />
   );
 }
+
+/** How long the pointer rests on a folder link before its files load ahead. */
+const PREFETCH_AFTER_MS = 120;
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
@@ -200,16 +218,21 @@ export function LibraryBrowser({
   }, [store]);
 
   const fetchPage = useCallback(
-    async (v: LibraryView, before?: string | null): Promise<FilesPage> => {
+    async (v: LibraryView, before?: string | null, signal?: AbortSignal): Promise<FilesPage> => {
       const q = new URLSearchParams(v.kind === "archived" ? { archived: "1" } : { f: v.kind === "folder" ? v.id : "unfiled" });
       if (before) q.set("before", before);
-      const res = await fetch(`/api/library/${subAccountId}/files?${q}`, { headers: { accept: "application/json" } });
+      const res = await fetch(`/api/library/${subAccountId}/files?${q}`, { headers: { accept: "application/json" }, signal });
       const body = (await res.json().catch(() => null)) as (FilesPage & { error?: string }) | null;
       if (!res.ok || !body?.files) throw new Error(body?.error ?? "The files didn't load. Check your connection and try again.");
       return body;
     },
     [subAccountId],
   );
+  // Loads ahead (hover) that are still on their way, by view: opening another view cancels them, so only the opened
+  // folder's files are read.
+  const ahead = useRef(new Map<string, AbortController>());
+  // The view the person opened last: its load reports errors, even when it started as a load ahead.
+  const opened = useRef<string | null>(null);
   /** Loads a view's first page into the cache (once; does nothing if it's there or on its way). */
   const load = useCallback(
     async (v: LibraryView, quiet = false) => {
@@ -218,56 +241,51 @@ export function LibraryBrowser({
       const key = libraryViewKey(v);
       if (pages.has(key) || inflight.current.has(`${gen}:${key}`)) return;
       inflight.current.add(`${gen}:${key}`);
+      const controller = quiet ? new AbortController() : null;
+      if (controller) ahead.current.set(key, controller);
       try {
-        const page = await fetchPage(v);
+        const page = await fetchPage(v, null, controller?.signal);
         setStore((s) => (s.gen === gen ? { gen, pages: new Map(s.pages).set(key, page) } : s));
       } catch (error) {
-        if (!quiet) setLoadError((error as Error).message);
+        if (!controller?.signal.aborted && (!quiet || opened.current === key)) setLoadError((error as Error).message);
       } finally {
         inflight.current.delete(`${gen}:${key}`);
+        if (controller && ahead.current.get(key) === controller) ahead.current.delete(key);
       }
     },
     [fetchPage],
   );
+  /** Cancels the loads ahead of every view but `key`. */
+  const cancelAhead = useCallback((key: string) => {
+    for (const [k, c] of ahead.current) {
+      if (k === key) continue;
+      c.abort();
+      ahead.current.delete(k);
+    }
+  }, []);
   const resolve = useCallback((v: LibraryView | null) => v ?? libraryView({}, allFolders, { agency, responsesTabId }), [allFolders, agency, responsesTabId]);
   const nav: Nav = useMemo(
     () => ({
       base,
       prefetch: (v) => void load(resolve(v), true),
       go: (v) => {
+        const to = resolve(v);
+        opened.current = libraryViewKey(to);
+        cancelAhead(opened.current);
         setLoadError(null);
         window.history.pushState(null, "", libraryHref(base, v));
-        void load(resolve(v));
+        void load(to);
       },
     }),
-    [base, load, resolve],
+    [base, load, resolve, cancelAhead],
   );
-  // The open view isn't loaded (back / forward to it, or a switch whose prefetch hadn't finished): load it.
+  // The open view isn't loaded (back / forward to it, or a switch whose load ahead hadn't finished): load it. Only the
+  // open view: other folders load when they're opened (or the pointer rests on their link), never all at once.
   useEffect(() => {
+    opened.current = viewKey;
+    cancelAhead(viewKey);
     void load(view);
-  }, [view, store.gen, load]);
-  // Once the page is idle, load the top tabs ahead so switching between them is instant (once per page load: after a
-  // change, tabs load again on hover or click).
-  const tabsAhead = childFolders(allFolders, null)
-    .filter((f) => agency || !f.hidden)
-    .slice(0, 8)
-    .map((f) => f.id)
-    .join(",");
-  useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      for (const id of tabsAhead ? tabsAhead.split(",") : []) {
-        if (cancelled) return;
-        await load({ kind: "folder", id }, true);
-      }
-    };
-    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 300));
-    const handle = idle(() => void run());
-    return () => {
-      cancelled = true;
-      (window.cancelIdleCallback ?? window.clearTimeout)(handle);
-    };
-  }, [tabsAhead, load]);
+  }, [view, viewKey, store.gen, load, cancelAhead]);
 
   // Typing searches after a pause; the address keeps the search (back returns to the folder).
   useEffect(() => {
@@ -988,26 +1006,37 @@ function FileItem({
   );
 }
 
-/** Images and videos inline; PDFs in a frame (signed link); Office files offer Download. */
+/**
+ * Images and videos inline; PDFs in a frame (signed link); Office files offer Download. Opens at once, with nothing to
+ * wait for: an image shows its grid thumbnail (already loaded) straight away and swaps to the full image once that has
+ * loaded; the PDF's and the download's signed links come in behind it.
+ */
 function PreviewDialog({ subAccountId, item, onClose }: { subAccountId: string; item: LibraryFile | null; onClose: () => void }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  // Signed links, kept with the file they're for (a link that comes back after the dialog moved on is ignored).
+  const [links, setLinks] = useState<{ id: string; open?: string; download?: string }>({ id: "" });
+  const [fullFor, setFullFor] = useState<string | null>(null);
   useEffect(() => {
-    setUrl(null);
-    setDownloadUrl(null);
     if (!item) return;
     let live = true;
+    const add = (part: { open?: string; download?: string }) => live && setLinks((l) => (l.id === item.id ? { ...l, ...part } : { id: item.id, ...part }));
     void (async () => {
-      const open = item.url && !item.mime.startsWith("application/") ? { ok: true as const, data: { url: item.url } } : item.mime === "application/pdf" ? await fileLinkAction(subAccountId, item.id, false) : null;
+      // The PDF's frame first (it's what's on screen), then the download link.
+      if (item.mime === "application/pdf") {
+        const open = await fileLinkAction(subAccountId, item.id, false);
+        if (!failed(open)) add({ open: open.data.url });
+      }
       const dl = await fileLinkAction(subAccountId, item.id, true);
-      if (!live) return;
-      if (open && !failed(open)) setUrl(open.data.url);
-      if (!failed(dl)) setDownloadUrl(dl.data.url);
+      if (!failed(dl)) add({ download: dl.data.url });
     })();
     return () => {
       live = false;
     };
   }, [item, subAccountId]);
+  const mine = item && links.id === item.id ? links : null;
+  // Public images and videos have their address already; a PDF needs its signed link.
+  const url = item ? (item.url && !item.mime.startsWith("application/") ? item.url : (mine?.open ?? null)) : null;
+  const downloadUrl = mine?.download ?? null;
+  const full = !!item && fullFor === item.id;
   return (
     <Dialog open={!!item} onOpenChange={(o) => !o && onClose()} title={item?.name ?? ""} description={item ? `${kindLabel(item.mime)} · ${sizeLabel(item.sizeBytes)}${item.width && item.height ? ` · ${item.width}×${item.height}` : ""}` : undefined} extraWide>
       {item ? (
@@ -1016,15 +1045,31 @@ function PreviewDialog({ subAccountId, item, onClose }: { subAccountId: string; 
             {item.mime.startsWith("video/") && url ? (
               <video src={url} controls className="max-h-[70vh] w-full" aria-label={item.name} />
             ) : item.mime.startsWith("image/") && url ? (
-              // eslint-disable-next-line @next/next/no-img-element -- public library files
-              <img src={url} alt={item.name} className="max-h-[70vh] object-contain" />
+              <div className="grid max-h-[70vh] place-items-center">
+                {/* The grid's thumbnail (in the browser's cache) at the full image's size, until the full image is in. */}
+                {!full ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- public library files
+                  <img src={thumbUrl(url)} alt="" aria-hidden data-testid="preview-placeholder" width={item.width ?? undefined} height={item.height ?? undefined} className="col-start-1 row-start-1 h-auto max-h-[70vh] max-w-full object-contain" />
+                ) : null}
+                {/* eslint-disable-next-line @next/next/no-img-element -- public library files */}
+                <img
+                  key={item.id}
+                  src={url}
+                  alt={item.name}
+                  decoding="async"
+                  width={item.width ?? undefined}
+                  height={item.height ?? undefined}
+                  onLoad={() => setFullFor(item.id)}
+                  className={cn("col-start-1 row-start-1 h-auto max-h-[70vh] max-w-full object-contain", !full && "opacity-0")}
+                />
+              </div>
             ) : item.mime === "application/pdf" && url ? (
               <iframe src={url} title={item.name} className="h-[70vh] w-full bg-white" />
             ) : (
               <p className="p-8 text-center text-sm text-muted">{item.mime.startsWith("application/") && item.mime !== "application/pdf" ? `${kindLabel(item.mime)} files open in their own app. Download it to view.` : "Loading…"}</p>
             )}
           </div>
-          <div className="flex justify-end">
+          <div className="flex min-h-8 justify-end">
             {downloadUrl ? (
               <a href={downloadUrl} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-action px-3 text-sm font-medium text-on-action hover:bg-action-hover">
                 <Download className="size-4" /> Download
