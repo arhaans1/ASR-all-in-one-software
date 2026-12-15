@@ -321,8 +321,8 @@ function ReadOnlyList({ fields, display }: { fields: CustomFieldDef[]; display: 
 }
 
 /**
- * Tracking details (docs/CONTACTS.md "Tracking details"): the first and the latest touch in plain words (where they
- * came from, campaign, ad, page, date). Every raw value (UTMs, click ids, cookies, visitor ids, browser, IP) is behind
+ * Tracking details (docs/CONTACTS.md "Tracking details"): the first and the latest touch in plain words (source,
+ * medium, campaign, ad set, ad, the three ad ids and placement, always listed; page, referrer, date). Every raw value (UTMs, click ids, cookies, visitor ids, browser, IP) is behind
  * "Show technical details".
  */
 function TrackingDetails({
@@ -379,9 +379,19 @@ function TrackingDetails({
 }
 
 function TouchCard({ title, date, touch, pageLabel, which }: { title: string; date: string | null; touch: TouchSummary; pageLabel: string; which: "first" | "latest" }) {
-  const rows: [string, ReactNode][] = [["Source", touch.channel]];
-  if (touch.campaign) rows.push(["Campaign", touch.campaign]);
-  if (touch.ad) rows.push(["Ad", touch.ad]);
+  // Always the same ad rows, "—" when empty, so a missing ad set or id stands out (docs/CONTACTS.md "Tracking details").
+  const id = (v: string | null) => (v ? <span className="break-all tabular-nums">{v}</span> : "—");
+  const rows: [string, ReactNode][] = [
+    ["Source", touch.source ?? touch.channel],
+    ["Medium", touch.medium ?? "—"],
+    ["Campaign", touch.campaign ?? "—"],
+    ["Ad set", touch.adset ?? "—"],
+    ["Ad", touch.adName ?? "—"],
+    ["Campaign ID", id(touch.campaignId)],
+    ["Ad set ID", id(touch.adsetId)],
+    ["Ad ID", id(touch.adId)],
+    ["Placement", touch.placement ?? "—"],
+  ];
   if (touch.page) rows.push([pageLabel, <PageLink key="p" url={touch.page} label={shortPage(touch.page)} />]);
   if (touch.referrer) rows.push(["Referrer", <PageLink key="r" url={touch.referrer} label={siteOf(touch.referrer)} />]);
   return (
@@ -392,7 +402,7 @@ function TouchCard({ title, date, touch, pageLabel, which }: { title: string; da
       </h3>
       <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         {rows.map(([label, value]) => (
-          <div key={label} className="contents">
+          <div key={label} className="contents" data-touch-row={label}>
             <dt className="text-muted">{label}</dt>
             <dd className="min-w-0 break-words text-ink">{value}</dd>
           </div>
@@ -421,8 +431,9 @@ function cardKeys(first: TouchSummary | null, latest: TouchSummary | null, value
     [latest, (k: TouchKey) => k],
   ] as const) {
     if (!touch) continue;
-    for (const k of ["utm_source", "utm_medium", "utm_campaign"] as const) keys.add(key(k));
-    keys.add(filled(key("utm_ad")) ? key("utm_ad") : key("utm_adset"));
+    // The cards always list these rows (ad set, ad, the three ids and placement too).
+    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_adset", "utm_ad", "utm_adset_id", "utm_ad_id", "placement"] as const) keys.add(key(k));
+    keys.add(filled(key("utm_campaign_id")) ? key("utm_campaign_id") : key("utm_id"));
   }
   if (first?.page) keys.add("landing_page_url");
   if (first?.referrer) keys.add("initial_referrer");

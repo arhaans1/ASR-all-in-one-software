@@ -142,6 +142,22 @@ the platform's environment instead of `payment_accounts`, resolved where `gatewa
 (`packages/core/src/gateway-credentials.ts`) builds them; checkout, webhooks, `mark_order_paid` and refunds stay as
 they are. It also needs payouts and a ledger, which don't exist yet.
 
+## Editing a product
+
+On the Products tab, a product row's **Settings** › **Edit details** (`row-dialogs.tsx`, `updateProductDetailsAction`,
+`updateProductDetails` in `packages/core/src/payments.ts`) changes what the buyer sees and pays: name, description,
+price, currency, gateway (**Collect with**: Razorpay and Stripe always, the others once connected, and the product's
+own; subscriptions and instalments stay on Razorpay or Stripe), buyer tags, thank-you message and redirect. Billing,
+access, offers, GST and stock keep their own items in the same menu. Saved as the person (RLS: admins only) and checked
+by the same rules as a new product (`productInput`: the gateway takes the currency, GST stays INR only).
+
+- Past orders keep what they paid. A new price on a subscription or instalments product is for new buyers: running
+  subscriptions keep their plan, and `app.check_product_billing` clears the cached Razorpay plan so the next checkout
+  makes one at the new price.
+- A product linked as an order bump, upsell, downsell or payment option (either way) can't change currency or gateway
+  while linked, because those must match; the dialog says which product to unlink first.
+- The MCP tool `update_product` changes the same fields and more; it is unchanged.
+
 ## Order bumps
 
 A second product offered as a tick-box on a product's checkout ("Yes, add the workbook for ₹199").

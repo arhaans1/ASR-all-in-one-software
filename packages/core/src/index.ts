@@ -260,6 +260,7 @@ export * from "./funnel-look";
 export * from "./form-stats";
 export * from "./global-sections";
 export * from "./funnel-stats";
+export * from "./funnel-sales";
 export * from "./funnel-list";
 export { TEMPLATES as FUNNEL_TEMPLATES } from "./funnel-templates";
 export type { ChecklistItem, FunnelTemplate, WhatsAppTemplateSpec } from "./funnel-templates";

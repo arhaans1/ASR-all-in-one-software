@@ -45,6 +45,7 @@ import {
   setProductStockAction,
   setProductStatusAction,
   duplicateProductAction,
+  updateProductDetailsAction,
   setPlanGroupAction,
   setProductAccessAction,
 } from "./actions";
@@ -147,6 +148,7 @@ export default async function PaymentsPage({
   const communityChoices = communityList.map((c) => ({ id: c.id, label: communityLabel(c) }));
   const salesRoles = Object.entries(SALES_ROLES);
   const gstInfo = { profileHref, registered: tax.complete, rate: tax.gstRate };
+  const productDetails = { gateways: PROVIDER_KEYS.map((k) => ({ key: k, label: PAYMENT_PROVIDERS[k], connected: connected.has(k) })), currencies: CURRENCIES };
   const now = Date.now();
 
   const newCoupon = manager ? (
@@ -309,13 +311,15 @@ export default async function PaymentsPage({
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">
                         <ProductDialogs
-                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, quantityMax: p.quantityMax ?? null, paymentOptions: p.paymentOptions ?? null }}
+                          p={{ ...choiceOf.get(p.id)!, price: p.amount / 100, description: p.description, tags: p.tags ?? [], successMessage: p.successMessage, redirectUrl: p.redirectUrl, sales: p.sales ?? 0, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, quantityMax: p.quantityMax ?? null, paymentOptions: p.paymentOptions ?? null }}
                           products={productChoices}
                           courses={courseChoices}
                           communities={communityChoices}
                           salesRoles={salesRoles}
                           gst={gstInfo}
+                          details={productDetails}
                           actions={{
+                            details: updateProductDetailsAction.bind(null, subAccountId, p.id),
                             bump: setOrderBumpAction.bind(null, subAccountId, p.id),
                             offers: setProductOffersAction.bind(null, subAccountId, p.id),
                             access: setProductAccessAction.bind(null, subAccountId, p.id),

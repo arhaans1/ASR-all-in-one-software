@@ -166,7 +166,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_contact",
-    "A contact's details with their notes and deals. `details` lists their custom fields by group (e.g. Qualifying details, Tracking details). `lifecycle` is their lifecycle stage (lead, prospect, customer, past_customer; set automatically from payments and deals) and why: the newest payment, paid invoice or won deal, else the newest open deal (amounts and deal names only with the Payments / Opportunities module). `touches` is the first and latest touch in plain words (channel such as \"fb / cpc\" or \"Google ad\", campaign, ad, landing / last page, referrer, and the date of that tracked visit), or null when nothing was tracked; the raw UTMs and ids are in `details` under Tracking details.",
+    "A contact's details with their notes and deals. `details` lists their custom fields by group (e.g. Qualifying details, Tracking details). `lifecycle` is their lifecycle stage (lead, prospect, customer, past_customer; set automatically from payments and deals) and why: the newest payment, paid invoice or won deal, else the newest open deal (amounts and deal names only with the Payments / Opportunities module). `touches` is the first and latest touch in plain words (channel such as \"fb / cpc\" or \"Google ad\", source, medium, campaign, adset, adName, campaignId, adsetId, adId, placement, landing / last page, referrer, and the date of that tracked visit), or null when nothing was tracked; the raw UTMs and ids are in `details` under Tracking details.",
     { ...subArg, contact_id: z.uuid() },
     async ({ sub_account_id, contact_id }) => {
       const a = await ctx.account(sub_account_id);

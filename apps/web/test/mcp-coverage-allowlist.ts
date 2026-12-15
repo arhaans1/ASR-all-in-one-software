@@ -150,6 +150,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     setProductQuantity: "update_product",
     setProductSalesRole: "update_product",
     setProductStock: "update_product",
+    updateProductDetails: "update_product",
     updateMedia: "rename_library_file / move_library_files",
     updateSubAccountMember: "set_team_member_access",
   }),

@@ -174,7 +174,7 @@ A funnel has seven tabs: **Steps · Stats · Sales · Tracking · Settings · A/
 - **Steps**: the funnel's steps on the left and the selected step's details on the right (see "The Steps tab" below).
 - **Settings**: **What this funnel created** (pages, forms, automations, pipeline, tags, webinar), the **Funnel look**, **Delete funnel**, and event title, date and time, length, time zone, webinar room and its **Zoom link** or **Google Meet link**, **Replay link**, **WhatsApp group link**, **Host name**, **Offer link** and **Price shown**, the **Booking calendar** and the **Product**. These fill `{{funnel.*}}` merge fields in pages and messages and are saved to the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`. Changing the room or the WhatsApp channel rebuilds the funnel's automations (your edits to them are replaced), so unpublish first. For the WhatsApp API channel, the tab lists the **WhatsApp templates to submit** for Meta's approval.
 - **Stats**: per step, for 7, 30 or 90 days (see "Stats" below).
-- **Sales**: **The funnel's product**, the **Checkout and offer steps**, and each step's sales and revenue for the last 30 days.
+- **Sales**: **The funnel's product**, the **Checkout and offer steps**, each step's sales and revenue for the last 30 days, and the funnel's **Orders** (see "Sales" below).
 - **Tracking**: the funnel's own Meta dataset (or **Use the site's dataset**), head / body code and automatic events.
 - **A/B tests**: each page step's split test, with its results. See "A/B tests" below.
 - **Publishing**: **Publish funnel** or **Unpublish**, every page's address and state, and the **Setup checklist**.
@@ -270,6 +270,16 @@ A funnel's **Stats** tab shows each step for the last 7, 30 or 90 days, in the a
 | Revenue | Those orders' amounts after refunds |
 
 Robots, the app's previews and draft pages aren't counted. Checkout steps count paid orders of the step's product. Steps that aren't pages show "Not a page: no views". Views are kept for 100 days.
+
+## Sales
+
+The **Orders** card on a funnel's **Sales** tab lists the funnel's payments for the last 7, 30 or 90 days, newest first:
+
+- orders for the funnel's products (its checkout steps' products, else the funnel's product),
+- orders by people who opened one of the funnel's pages before paying,
+- and the upsells and downsells taken after those.
+
+Each row shows when it was paid, the buyer (opens the contact), the product and the step it counts for, the amount after refunds, and **Came from**: the campaign and ad in the buyer's link. Click the date to open the order. The totals above count every order in the range, and **CSV** downloads them all. You need access to **Payments** to see orders.
 
 ## A/B tests
 

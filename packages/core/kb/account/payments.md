@@ -79,6 +79,8 @@ In **Manage**, use **Replace keys** to change keys (for example to go from test 
 
 Each product gets a **Checkout link** (`/pay/<product>`) with a copy button and a QR code. Share it in messages and ads, use it as a button link on your pages, or add it from the **Links** menu in a conversation.
 
+To change a product later, open **Settings** on its row and choose **Edit details**: name, description, price, currency, **Collect with**, **Tag buyers**, **Thank-you message** and **Or send buyers to**. Past orders keep what they paid; for subscriptions and instalments the new price is for new buyers, and running ones keep charging what they started with. A product used as another product's order bump, upsell, downsell or payment option keeps its currency and gateway until you remove it there.
+
 On each product row you also have **Duplicate** (a copy with its own checkout link) and **Archive** (stops new sales; **Restore** brings it back).
 
 ### What buyers see at checkout

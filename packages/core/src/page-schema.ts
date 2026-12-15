@@ -375,7 +375,16 @@ export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
  * and the order confirmation (the buyer's real order).
  */
 const NOT_FOR_AI: readonly unknown[] = [checkoutSection, vslWatchSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection, orderConfirmationSection];
-const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
+/**
+ * A section as an AI model fills it in: without its optional extras (a countdown's onExpire / expireHref), which the
+ * editor sets later. Strict structured outputs (OpenAI, Grok, OpenRouter) need every field required (nullable when
+ * optional); an optional one fails the whole request.
+ */
+function forAi(schema: (typeof SECTION_SCHEMAS)[number]) {
+  const optional = Object.entries(schema.shape).filter(([, v]) => v instanceof z.ZodOptional);
+  return optional.length ? (schema as z.ZodObject).omit(Object.fromEntries(optional.map(([k]) => [k, true])) as never) : schema;
+}
+const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)).map(forAi) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
 export const SECTION_TYPES = SECTION_SCHEMAS.map((s) => s.shape.type.value) as SectionType[];
