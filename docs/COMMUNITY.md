@@ -297,7 +297,7 @@ plays right under it.
   frame for the others) with a play button; the card opens the post. A post with an image shows the image in the feed
   instead. Video files and Google Drive links stay plain links.
 - In the feed, a post's text stays plain (the whole card is a link to the post); its links work on the post's page.
-  The team's feed and post page show links too.
+  The team's feed and post page show links too, and the team's post page plays the video under the post as well.
 
 ## Likes on comments
 

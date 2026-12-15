@@ -11,8 +11,10 @@ export function WelcomeCard({ branding, name, color }: { branding: StudentHome["
   return (
     <section data-testid="portal-welcome" aria-label="Welcome" className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
       {banner ? (
+        // Shown whole, at its own shape (any size works; 1680×600 fills the width without much height). Cropping it to a
+        // fixed shape cut off text near the edges of other images.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={banner} alt="" className="aspect-[14/5] w-full object-cover" />
+        <img src={banner} alt="" data-testid="portal-welcome-banner" className="block h-auto max-h-[36rem] w-full bg-black/[0.03] object-contain" />
       ) : null}
       {message ? (
         <div className="flex gap-3 p-4 sm:p-5">

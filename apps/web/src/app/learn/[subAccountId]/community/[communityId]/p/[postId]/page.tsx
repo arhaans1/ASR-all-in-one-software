@@ -18,7 +18,7 @@ import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
 import { portalBase, portalHome } from "@/lib/portal-base";
 import { LinkedText } from "@/components/linked-text";
-import { PostVideo } from "../../../../_ui/post-video";
+import { PostVideo } from "@/components/post-video";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };

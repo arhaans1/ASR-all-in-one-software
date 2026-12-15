@@ -46,7 +46,7 @@ kit, then the agency, so with nothing set the portal looks as it always did:
 | Logo, logo for dark mode | Header and sign-in page; the dark one in the dark theme | Settings → Logo (and its dark-mode logo), else the agency's |
 | App icon (512×512) | Browser tab icon, installed app icon (manifest) | The logo, else the portal's own icon |
 | Cover (1600×500) | Top of the sign-in box and above the courses (Learning) | none |
-| Welcome banner (1680×600) and welcome message | Top of the Community tab (`{first_name}` becomes the member's name); the banner takes the place of the main community's own banner | none |
+| Welcome banner (any shape, shown whole; 1680×600 suits it best) and welcome message | Top of the Community tab (`{first_name}` becomes the member's name); the banner takes the place of the main community's own banner | none |
 | Sign-in background (1920×1080) | Behind the sign-in box | none |
 | Link preview image (1200×630) | `og:image` / Twitter card when the portal link is shared | none |
 | Brand colour, accent colour | Buttons, tabs, badges; the accent colours progress bars | Brand kit colours 1 and 2, else the agency's colour |

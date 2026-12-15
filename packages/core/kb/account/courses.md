@@ -216,7 +216,7 @@ Open **Courses & Community → Branding** (account admins) to make the portal lo
 - **Logo** (about 480×120) and **Logo for dark mode** (a light version for the dark theme).
 - **App icon** (square, 512×512): the browser tab icon and the icon of the installed app.
 - **Cover** (1600×500): at the top of the sign-in box and above the courses.
-- **Welcome banner** (1680×600) and **Welcome message**: at the top of the Community tab. Write `{first_name}` to greet each member by name.
+- **Welcome banner** and **Welcome message**: at the top of the Community tab. The banner is shown whole, never cropped; a wide image (1680×600) suits it best. Write `{first_name}` to greet each member by name.
 - **Sign-in background** (1920×1080): behind the sign-in box.
 - **Link preview image** (1200×630): shown when someone shares your portal link on WhatsApp, Facebook or LinkedIn.
 - **Brand colour** (buttons, tabs, badges) and **Accent colour** (progress bars): tick **Use my own colour**, otherwise your brand kit's colours are used.

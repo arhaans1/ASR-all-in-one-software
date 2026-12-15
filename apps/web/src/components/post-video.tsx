@@ -5,7 +5,7 @@ import { WrappedPlayer } from "@/components/video/wrapped-player";
 
 /**
  * The first YouTube, Vimeo, Loom or Bunny link of a post, played under it (docs/COMMUNITY.md "Links and videos in
- * posts"). Nothing when the post has no such link.
+ * posts"), in the portal and on the team's post page. Nothing when the post has no such link.
  */
 export function PostVideo({ body, title }: { body: string; title?: string | null }) {
   const video = firstVideoLink(body);
