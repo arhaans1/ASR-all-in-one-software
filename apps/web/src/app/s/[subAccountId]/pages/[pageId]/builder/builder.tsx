@@ -571,7 +571,8 @@ export function PageBuilder({
       } else if (mod && k === "v") {
         if (!paste()) return;
       } else if ((k === "delete" || k === "backspace") && selectedId && !mod) removeSelected(selectedId);
-      else if (k === "escape" && alsoIds.length) setAlsoIds([]);
+      // With several parts selected, Esc clears the selection; with one, it selects the part around it.
+      else if (k === "escape" && alsoIds.length) select(null);
       else if (k === "escape" && selectedId) select(locateNode(latest.current.root, selectedId)?.parent?.id ?? null);
       else return;
       e.preventDefault();
@@ -1206,7 +1207,7 @@ export function PageBuilder({
               <div className="space-y-2 border-b border-line bg-brand-soft p-3 text-sm" data-multi-select>
                 <p className="font-medium text-ink">{alsoIds.length + 1} parts selected</p>
                 <p className="text-xs text-muted">
-                  Style changes apply to all {alsoIds.length + 1}. Content and Advanced are {nodeLabel(selected)}&apos;s own. Shift+click adds or removes a part; Esc keeps only {nodeLabel(selected)} selected.
+                  Style changes apply to all {alsoIds.length + 1}. Content and Advanced are {nodeLabel(selected)}&apos;s own. Shift+click adds or removes a part; Esc clears the selection.
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   <Button size="sm" variant="secondary" onClick={() => duplicate(selected.id)}>
@@ -1285,7 +1286,7 @@ export function PageBuilder({
                   <li>Ctrl/Cmd+C / V copy and paste, also between pages</li>
                   <li>↑ / ↓ select the part before or after, ← the part around it, → the first part inside; Shift+↑ / ↓ select more</li>
                   <li>Alt+↑ / ↓ move the selected parts</li>
-                  <li>Esc selects the part around it (with several selected: keeps only one)</li>
+                  <li>Esc selects the part around it (with several selected: clears the selection)</li>
                   <li>Shift+click selects several parts</li>
                 </ul>
               </div>
