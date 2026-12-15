@@ -19,8 +19,8 @@ test("sign up, create an agency, then a client account", async ({ page, browser 
   await page.goto(`/s/${subAccountId}`);
   await expect(page.getByRole("link", { name: "Contacts" }).first()).toBeVisible();
 
-  // Signing in again (a fresh browser) lands on their agency's dashboard; "All workspaces" lists the agency and its
-  // account.
+  // Signing in again (a fresh browser) lands on their agency's dashboard. With one agency there's no chooser:
+  // /workspaces opens the same dashboard, which lists the account.
   const again = await (await browser.newContext()).newPage();
   await again.goto("/login");
   await again.getByLabel("Email").fill(email);
@@ -28,8 +28,8 @@ test("sign up, create an agency, then a client account", async ({ page, browser 
   await again.getByRole("button", { name: "Sign in" }).click();
   await again.waitForURL(new RegExp(`/agency/${agencyId}$`));
   await again.goto("/workspaces");
-  await expect(again.getByRole("link", { name: "Sunrise Agency Owner" })).toBeVisible();
-  await expect(again.getByRole("link", { name: /Smile Dental/ })).toBeVisible();
+  await again.waitForURL(new RegExp(`/agency/${agencyId}$`));
+  await expect(again.getByText("Smile Dental").first()).toBeVisible();
 });
 
 /** The owner invites `email` into a client account (Contacts only) and that person accepts in `member`. */

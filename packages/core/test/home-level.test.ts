@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { homeLevel, homeLink, landingPath, type Workspaces } from "../src/tenancy";
+import { homeLevel, homeLink, landingPath, soleAgency, type Workspaces } from "../src/tenancy";
 
 const agency = (id: string, role: "owner" | "staff" | "support" = "owner") => ({ id, name: id, slug: id, role });
 const sub = (id: string) => ({ id, name: id, agencyId: "ag", agencyName: "Agency" });
@@ -24,6 +24,15 @@ describe("where people land (three levels)", () => {
     expect(homeLevel(ws([agency("a1")], []), false)).toBe("agency");
     expect(landingPath(ws([agency("a1"), agency("a2")], []), false)).toBeNull();
     expect(homeLink(ws([agency("a1")], []), false)).toEqual({ href: "/workspaces", label: "All workspaces" });
+  });
+
+  it("someone in exactly one agency (not platform staff) has a sole agency: no chooser for them", () => {
+    expect(soleAgency(ws([agency("a1")], [sub("s1"), sub("s2")]), false)).toEqual({ id: "a1", name: "a1" });
+    expect(soleAgency(ws([agency("a1", "staff")], []), false)).toEqual({ id: "a1", name: "a1" });
+    expect(soleAgency(ws([agency("a1"), agency("a2")], []), false)).toBeNull();
+    expect(soleAgency(ws([agency("a1")], []), true)).toBeNull();
+    expect(soleAgency(ws([], [sub("s1"), sub("s2")]), false)).toBeNull();
+    expect(soleAgency(ws([], []), false)).toBeNull();
   });
 
   it("the super admin lands on the super admin area, whatever else they belong to", () => {
