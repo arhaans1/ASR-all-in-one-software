@@ -82,3 +82,70 @@ export const isTrackingKey = (key: string) => BY_KEY.has(key);
 
 /** The key of a contact's first-touch field for a touch key (utm_source → first_utm_source). */
 export const firstKey = (k: TouchKey) => `first_${k}` as const;
+
+/**
+ * A touch in plain words, for people (the contact page's Tracking details, Lead & source, MCP get_contact): where they
+ * came from (UTM source / medium, else the ad network of a click id, else the referrer's site, else Direct), the
+ * campaign and ad, and the page they arrived on. The raw values stay in the custom fields.
+ */
+export type TouchSummary = {
+  /** "fb / cpc", "Google ad", "instagram.com", "Direct". */
+  channel: string;
+  source: string | null;
+  medium: string | null;
+  campaign: string | null;
+  /** The ad's name (else the ad set's). */
+  ad: string | null;
+  /** First touch: the landing page; latest: the last page they were on. */
+  page: string | null;
+  /** First touch only: the site that sent them. */
+  referrer: string | null;
+};
+
+const CLICK_NETWORKS: [TouchKey, string][] = [
+  ["fbclid", "Facebook / Instagram ad"],
+  ["gclid", "Google ad"],
+  ["msclkid", "Microsoft ad"],
+];
+
+/** The first or the latest touch of a contact's custom fields, or null when there's nothing tracked for it. */
+export function touchSummary(values: Record<string, unknown>, which: "first" | "latest"): TouchSummary | null {
+  const get = (k: string) => {
+    const v = values[k];
+    return typeof v === "string" && v.trim() ? v.trim() : null;
+  };
+  const key = (k: TouchKey) => (which === "first" ? firstKey(k) : k);
+  const source = get(key("utm_source"));
+  const medium = get(key("utm_medium"));
+  const campaign = get(key("utm_campaign"));
+  const ad = get(key("utm_ad")) ?? get(key("utm_adset"));
+  const page = get(which === "first" ? "landing_page_url" : "event_source_url");
+  const referrer = which === "first" ? get("initial_referrer") : null;
+  const network = CLICK_NETWORKS.find(([k]) => get(key(k)))?.[1] ?? null;
+  if (!source && !medium && !campaign && !ad && !network && !page && !referrer) return null;
+  const channel = source || medium ? [source, medium].filter(Boolean).join(" / ") : (network ?? (referrer ? siteOf(referrer) : "Direct"));
+  return { channel, source, medium, campaign, ad, page, referrer };
+}
+
+/** A touch on one line, as in Lead & source: "fb / cpc / cam-webinar-oct". */
+export const touchLine = (t: TouchSummary) => [t.channel, t.campaign].filter(Boolean).join(" / ");
+
+/** "https://www.instagram.com/x" → "instagram.com" (the text itself when it isn't a link). */
+export function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+/** A page address without the scheme and with a short tail: "crm.asrmediapro.com/p/bpa-ads". */
+export function shortPage(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname === "/" ? "" : u.pathname.replace(/\/$/, "");
+    return `${u.hostname.replace(/^www\./, "")}${path}`;
+  } catch {
+    return url;
+  }
+}

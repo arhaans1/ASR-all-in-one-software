@@ -2,9 +2,9 @@
 
 import type { CustomFieldDef } from "@asr/core";
 import { visibleFieldSections, type CustomFieldGroup, type FieldSection } from "@asr/core/custom-field-sections";
-import { firstKey, TOUCH_KEYS } from "@asr/core/tracking-fields";
-import { ChevronDown, Lock, Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { firstKey, shortPage, siteOf, TOUCH_KEYS, touchSummary, type TouchSummary } from "@asr/core/tracking-fields";
+import { ChevronDown, ExternalLink, Lock, Search } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { ActionState } from "@/lib/actions";
 import { ActionForm, SubmitButton } from "./action-form";
@@ -51,6 +51,7 @@ export function ContactFieldSections({
   hideEmpty: hideEmptyProp,
   firstFilledOpen = false,
   autoSave,
+  touchDates,
 }: {
   sections: FieldSection[];
   values: Record<string, unknown>;
@@ -71,6 +72,8 @@ export function ContactFieldSections({
    * Enter), with Undo in the toast. Every save goes through this (the About column's "Saving… / Auto-saved" mark).
    */
   autoSave?: (save: Promise<ActionState>) => Promise<ActionState>;
+  /** When the first and the latest tracked visits happened, as they read ("14 Dec 2026"), for Tracking details. */
+  touchDates?: { first: string | null; latest: string | null };
 }) {
   const controlled = searchProp !== undefined;
   const [ownSearch, setSearch] = useState("");
@@ -78,11 +81,27 @@ export function ContactFieldSections({
   const search = searchProp ?? ownSearch;
   const hideEmpty = hideEmptyProp ?? ownHideEmpty;
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  const [technical, setTechnical] = useState(false);
   useEffect(() => {
     setHideEmpty(readStore(hideEmptyKey(userId), defaultHideEmpty));
     if (firstFilledOpen) setOverrides(readStore(openKey(userId, subAccountId), {}));
     else setOverrides(Object.fromEntries(readStore<string[]>(collapsedKey(userId, subAccountId), []).map((id) => [id, false])));
   }, [userId, subAccountId, defaultHideEmpty, firstFilledOpen]);
+
+  // "View all UTMs" (Lead & source) opens Tracking details with its technical details, and scrolls to it.
+  useEffect(() => {
+    const open = (e: Event) => {
+      const { key, technical: tech } = (e as CustomEvent<OpenGroupDetail>).detail;
+      const target = sections.find((s) => s.group?.systemKey === key);
+      if (!target?.group) return;
+      const id = target.group.id;
+      setOverrides((o) => ({ ...o, [id]: true }));
+      if (tech) setTechnical(true);
+      requestAnimationFrame(() => document.querySelector(`[data-section-key="${key}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    };
+    window.addEventListener(OPEN_GROUP_EVENT, open);
+    return () => window.removeEventListener(OPEN_GROUP_EVENT, open);
+  }, [sections]);
 
   // Groups without any fields (e.g. Tracking details before tracking is on) aren't shown on contacts.
   const withFields = useMemo(() => sections.filter((s) => s.fields.length > 0), [sections]);
@@ -91,8 +110,15 @@ export function ContactFieldSections({
 
   const sectionId = (g: CustomFieldGroup | null) => g?.id ?? "ungrouped";
   const filled = (s: FieldSection) => s.fields.some((f) => (display[f.key] ?? "") !== "");
-  const firstFilled = withFields.find(filled);
-  const isOpen = (id: string) => overrides[id] ?? (!firstFilledOpen || (firstFilled ? sectionId(firstFilled.group) === id : false));
+  // Tracking details never opens by itself: it's reference, not something you work in.
+  const firstFilled = withFields.find((s) => s.group?.systemKey !== "tracking" && filled(s));
+  const trackingId = withFields.find((s) => s.group?.systemKey === "tracking")?.group?.id;
+  const isOpen = (id: string) => {
+    if (overrides[id] !== undefined) return overrides[id];
+    if (id === trackingId) return false;
+    if (!firstFilledOpen) return true;
+    return firstFilled ? sectionId(firstFilled.group) === id : false;
+  };
   const toggle = (id: string) => {
     const next = { ...overrides, [id]: !isOpen(id) };
     setOverrides(next);
@@ -133,7 +159,7 @@ export function ContactFieldSections({
         const editable = s.fields.filter((f) => !f.readOnly);
         const locked = s.fields.filter((f) => f.readOnly);
         return (
-          <section key={id} data-section={s.group?.name ?? "Ungrouped"}>
+          <section key={id} data-section={s.group?.name ?? "Ungrouped"} data-section-key={s.group?.systemKey ?? undefined} className="scroll-mt-28">
           <Card className={controlled ? "rounded-xl shadow-xs" : undefined}>
             <button type="button" onClick={() => toggle(id)} aria-expanded={open} className={cn("flex w-full items-center justify-between gap-2 text-left", controlled ? "px-4 py-3" : "px-5 py-3.5")}>
               <span className="text-sm font-semibold text-ink">{s.group?.name ?? "Other details"}</span>
@@ -141,18 +167,10 @@ export function ContactFieldSections({
             </button>
             {/* Closed groups stay on the page (hidden), so their values and inputs are still there. */}
             <div hidden={!open} className={cn("space-y-4 border-t border-line", controlled ? "px-4 pt-3 pb-4" : "px-5 pt-4 pb-5")}>
-                {s.group?.systemKey === "tracking" ? <TrackingTouches fields={locked} display={display} /> : null}
-                {(s.group?.systemKey === "tracking" ? locked.filter((f) => !TOUCH_SET.has(f.key) && !FIRST_SET.has(f.key)) : locked).length ? (
-                  <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-                    {(s.group?.systemKey === "tracking" ? locked.filter((f) => !TOUCH_SET.has(f.key) && !FIRST_SET.has(f.key)) : locked).map((f) => (
-                      <div key={f.id} className="contents" data-field={f.key}>
-                        <dt className="flex items-center gap-1.5 text-muted">
-                          <Lock className="size-3" aria-label="Read-only" /> {f.label}
-                        </dt>
-                        <dd className="break-words text-ink">{display[f.key] || "—"}</dd>
-                      </div>
-                    ))}
-                  </dl>
+                {s.group?.systemKey === "tracking" ? (
+                  <TrackingDetails fields={locked} display={display} values={values} dates={touchDates} technical={searching || technical} onTechnical={setTechnical} />
+                ) : locked.length ? (
+                  <ReadOnlyList fields={locked} display={display} />
                 ) : null}
                 {editable.length && autoSave ? (
                   <AutoSaveFields action={action} track={autoSave} label={s.group?.name ?? "Other details"} values={values}>
@@ -279,9 +297,120 @@ function AutoSaveFields({
 const TOUCH_SET = new Set<string>(TOUCH_KEYS);
 const FIRST_SET = new Set<string>(TOUCH_KEYS.map(firstKey));
 
+/** Opens a field group by its system key (e.g. "tracking"), with its technical details when asked. */
+export const OPEN_GROUP_EVENT = "asr:open-field-group";
+type OpenGroupDetail = { key: string; technical?: boolean };
+export function openFieldGroup(key: string, technical = false) {
+  window.dispatchEvent(new CustomEvent<OpenGroupDetail>(OPEN_GROUP_EVENT, { detail: { key, technical } }));
+}
+
+/** Read-only fields as label / value rows. */
+function ReadOnlyList({ fields, display }: { fields: CustomFieldDef[]; display: Record<string, string> }) {
+  return (
+    <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+      {fields.map((f) => (
+        <div key={f.id} className="contents" data-field={f.key}>
+          <dt className="flex items-center gap-1.5 text-muted">
+            <Lock className="size-3" aria-label="Read-only" /> {f.label}
+          </dt>
+          <dd className="break-words text-ink">{display[f.key] || "—"}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /**
- * Tracking details: the first and the latest touch side by side (UTMs, ad ids, click ids), only
- * the rows with a value. The other tracking fields (fbc, fbp, pages, IP, browser) follow as a list.
+ * Tracking details (docs/CONTACTS.md "Tracking details"): the first and the latest touch in plain words (where they
+ * came from, campaign, ad, page, date). Every raw value (UTMs, click ids, cookies, visitor ids, browser, IP) is behind
+ * "Show technical details".
+ */
+function TrackingDetails({
+  fields,
+  display,
+  values,
+  dates,
+  technical,
+  onTechnical,
+}: {
+  fields: CustomFieldDef[];
+  display: Record<string, string>;
+  values: Record<string, unknown>;
+  dates?: { first: string | null; latest: string | null };
+  technical: boolean;
+  onTechnical: (open: boolean) => void;
+}) {
+  const first = touchSummary(values, "first");
+  const latest = touchSummary(values, "latest");
+  const rest = fields.filter((f) => !TOUCH_SET.has(f.key) && !FIRST_SET.has(f.key));
+  const rawId = useId();
+  return (
+    <div className="space-y-3" data-testid="tracking-details">
+      {first || latest ? (
+        <div className="grid gap-2">
+          {first ? <TouchCard title="First touch" date={dates?.first ?? null} touch={first} pageLabel="Landing page" which="first" /> : null}
+          {latest ? <TouchCard title="Latest touch" date={dates?.latest ?? null} touch={latest} pageLabel="Last page" which="latest" /> : null}
+        </div>
+      ) : (
+        <p className="text-sm text-muted">No ad, campaign or referrer recorded for this contact.</p>
+      )}
+      <button
+        type="button"
+        aria-expanded={technical}
+        aria-controls={rawId}
+        onClick={() => onTechnical(!technical)}
+        className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-ink"
+      >
+        <ChevronDown className={cn("size-3.5 transition-transform", technical && "rotate-180")} aria-hidden />
+        {technical ? "Hide technical details" : "Show technical details"}
+      </button>
+      <div id={rawId} hidden={!technical} className="space-y-4 border-t border-line pt-3" data-testid="tracking-technical">
+        <p className="flex items-center gap-1.5 text-xs text-muted">
+          <Lock className="size-3" aria-hidden /> Filled in by tracking; read-only.
+        </p>
+        <TrackingTouches fields={fields} display={display} />
+        {rest.length ? <ReadOnlyList fields={rest} display={display} /> : null}
+      </div>
+    </div>
+  );
+}
+
+function TouchCard({ title, date, touch, pageLabel, which }: { title: string; date: string | null; touch: TouchSummary; pageLabel: string; which: "first" | "latest" }) {
+  const rows: [string, ReactNode][] = [["Source", touch.channel]];
+  if (touch.campaign) rows.push(["Campaign", touch.campaign]);
+  if (touch.ad) rows.push(["Ad", touch.ad]);
+  if (touch.page) rows.push([pageLabel, <PageLink key="p" url={touch.page} label={shortPage(touch.page)} />]);
+  if (touch.referrer) rows.push(["Referrer", <PageLink key="r" url={touch.referrer} label={siteOf(touch.referrer)} />]);
+  return (
+    <section className="rounded-lg border border-line bg-surface-muted/50 px-3 py-2.5" data-touch={which}>
+      <h3 className="mb-1.5 flex items-baseline justify-between gap-2">
+        <span className="text-[11px] font-semibold tracking-wide text-muted uppercase">{title}</span>
+        {date ? <span className="text-xs text-muted">{date}</span> : null}
+      </h3>
+      <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted">{label}</dt>
+            <dd className="min-w-0 break-words text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function PageLink({ url, label }: { url: string; label: string }) {
+  if (!/^https?:\/\//i.test(url)) return <span>{label}</span>;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer nofollow" title={url} className="inline-flex max-w-full items-center gap-1 text-brand hover:underline">
+      <span className="truncate">{label}</span>
+      <ExternalLink className="size-3 shrink-0" aria-hidden />
+    </a>
+  );
+}
+
+/**
+ * The raw first and latest touch side by side (UTMs, ad ids, click ids), only the rows with a value.
  */
 function TrackingTouches({ fields, display }: { fields: CustomFieldDef[]; display: Record<string, string> }) {
   const byKey = new Map(fields.map((f) => [f.key, f]));
