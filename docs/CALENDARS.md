@@ -396,6 +396,22 @@ connector: reorder or add steps and the booking follows; publish the thank-you p
   addresses and checkout / link steps' links, migration 0899) only when the page has a booking section, works out the
   link with `firstNextStep` (`packages/core/src/funnel-next-step.ts`) and returns it as `afterBooking`; the page's
   calendars carry it as `nextStepUrl`. Step and page changes mark the account's edge cache, so cached pages follow.
+- **A custom page with the booking page in a frame** (`<iframe src=".../book/<id>?embed=1">`, e.g. built by the AI
+  connector) counts as a booking page too (`HTML_BOOKING_FRAME`, `packages/core/src/page-calendar.ts`): the page gets
+  `<meta name="asr-next-step">` and booking.js. Before booking, the frame asks the page for its tracking (the page's
+  visit, ad click and Meta cookies count, not the frame's); once booked it hands over (`asr:book:done` message, only
+  from a frame of the page that shows a booking page, from that frame's own origin, or none on the app's own address,
+  where an HTML page is sandboxed and the frame in it too): the page sends the Pixel's Schedule event with the
+  booking's event id (the Conversions API sends the same one) and goes to the next step with the booked time. A page that doesn't answer (another site) is asked nothing more; the frame then goes to the
+  calendar's page after booking or shows Confirmed, as before.
+- **Forms on a booking step only save the details.** A form on a page with a calendar on it (a Booking section, a
+  booking form or the booking page in a frame; not a "Book a call" pop-up) doesn't go to the funnel's next step, or it
+  would skip the booking (live test, 15 Dec: no appointment, no Schedule event). The funnel leaves its redirect empty
+  (`syncFormRedirects`, and a form made for the page with "next step" shows its message, with a note), and if a
+  redirect still points where the calendar goes, `submitForm` drops it when the form was sent from that page (forms.js
+  and the form page alike; `formSkipsBooking`, `packages/core/src/booking-step.ts`: the page found by its address,
+  `/p/` or `/site/` on the app or the client's domain, through the anon functions). The form then shows its thank-you message (`data-asr-success`), and the
+  calendar takes the visitor on once they've booked.
 
 ## Paid bookings
 
