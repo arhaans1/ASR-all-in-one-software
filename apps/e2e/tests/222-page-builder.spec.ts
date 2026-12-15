@@ -1313,7 +1313,7 @@ test("page builder: Shift+click selects several parts; delete, duplicate and und
   await expect.poll(async () => (await order()).length).toBe(5);
   const after = await order();
   expect([after[0], after[2], after[4]]).toEqual(["hd", "pa", "pb"]);
-  // The copies are the new selection; Shift+click takes one out, Esc keeps only the last one.
+  // The copies are the new selection; Shift+click takes one out, Esc clears the selection.
   await expect(bar).toContainText("2 parts selected");
   await page.locator(`[data-layer-id="${after[1]}"]`).click({ modifiers: ["Shift"] });
   await expect(bar).toBeHidden();
@@ -1321,7 +1321,7 @@ test("page builder: Shift+click selects several parts; delete, duplicate and und
   await expect(bar).toContainText("2 parts selected");
   await page.keyboard.press("Escape");
   await expect(bar).toBeHidden();
-  await expect(page.locator('[data-layer-id="hd"]')).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-layer-id][aria-selected="true"]')).toHaveCount(0);
   await eventually(async () => (await stored()).split(",").length === 5, "the copies saved");
 });
 
@@ -1377,6 +1377,22 @@ test("page builder: with several parts selected, Style changes, the toolbar and 
   await page.keyboard.press("Control+z");
   await expect(canvas.locator(".n-hd")).not.toHaveCSS("text-align", "center");
   await expect(canvas.locator(".n-pa")).not.toHaveCSS("text-align", "center");
+  // Weight, size and colour (a select, a number and a colour field) go to both as well.
+  await page.locator('[id^="s-"][id$="-fontWeight"]').selectOption("700");
+  await page.locator('[id^="s-"][id$="-fontSize"]').fill("31");
+  await page.locator('[id^="s-"][id$="-color"]').fill("#16a34a");
+  // (A headline's text styles land on its <h2> inside the part.)
+  for (const text of [".n-hd .asr-h", ".n-pa"]) {
+    await expect(canvas.locator(text)).toHaveCSS("font-weight", "700");
+    await expect(canvas.locator(text)).toHaveCSS("font-size", "31px");
+    await expect(canvas.locator(text)).toHaveCSS("color", "rgb(22, 163, 74)");
+  }
+  await expect(canvas.locator(".n-pb")).not.toHaveCSS("font-size", "31px");
+  const style = async (id: string) => (await stored(id)).props.style as Record<string, unknown> | undefined;
+  await eventually(async () => {
+    const [h, p] = [await style("hd"), await style("pa")];
+    return [h, p].every((st) => st?.fontWeight === 700 && st?.fontSize === 31 && st?.color === "#16a34a");
+  }, "weight, size and colour saved on both");
 
   // The canvas toolbar speaks for the selection, and its Move drags both, in their order, below the button.
   const toolbar = canvas.getByRole("toolbar", { name: "2 parts tools" });
@@ -1387,9 +1403,18 @@ test("page builder: with several parts selected, Style changes, the toolbar and 
   await expect.poll(order).toEqual(["pb", "bt", "hd", "pa"]);
   await expect(page.locator("[data-multi-select]")).toContainText("2 parts selected");
   await eventually(async () => ((await stored("c1")).children ?? []).map((n) => n.id).join() === "pb,bt,hd,pa", "the move saved");
+  // Dragging one of them in Layers moves both too: back above paragraph B.
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await dragTo(page, page.locator('[data-layer-id="pa"]'), page.locator('[data-layer-id="pb"]'), "top");
+  await expect.poll(order).toEqual(["hd", "pa", "pb", "bt"]);
+  await eventually(async () => ((await stored("c1")).children ?? []).map((n) => n.id).join() === "hd,pa,pb,bt", "the Layers move saved");
   // Toolbar Duplicate copies both.
   await canvas.getByRole("toolbar", { name: "2 parts tools" }).getByRole("button", { name: "Duplicate 2 parts" }).click();
   await expect.poll(async () => (await order()).length).toBe(6);
+  // Esc clears the selection.
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-multi-select]")).toBeHidden();
+  await expect(page.locator('[data-layer-id][aria-selected="true"]')).toHaveCount(0);
 });
 
 test("page builder: arrow keys select the next part, Shift+arrows select more, Alt+arrows move the selection", async ({ page }) => {

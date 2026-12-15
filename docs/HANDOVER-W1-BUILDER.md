@@ -44,7 +44,8 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Version history: What changed between two versions (parts added, removed, moved, changed; page settings), any two or the live page and draft; MCP `compare_page_versions` | #843 | merged |
 | Several parts selected: Style changes go to all, the canvas toolbar's Move / Duplicate / Delete act on all (drag moves the group), Esc hint; MCP `move_node` `node_ids` | #847 | merged |
 | Keyboard: arrows select the next part, the part around it or inside it, Shift+arrows select more; Alt+↑ / ↓ and the menu's Move N parts up / down move several selected parts (`nudgeNodes`) | #853 | merged |
-| Fix: Generate page with AI on OpenAI, Grok and OpenRouter keys (the AI section schema leaves out a countdown's optional onExpire / expireHref, which strict structured outputs refuse) | (this PR) | open |
+| Fix: Generate page with AI on OpenAI, Grok and OpenRouter keys (the AI section schema leaves out a countdown's optional onExpire / expireHref, which strict structured outputs refuse) | #859 | merged |
+| Several parts selected, from the #847 live test: Esc clears the whole selection (one part selected: Esc still selects the part around it); e2e covers Weight / Size / Colour on two parts and dragging the group in Layers | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.
