@@ -203,7 +203,6 @@ export function RolesManager({
                   start(async () => {
                     const res = await resetSystemRoleAction(agencyId, current.id);
                     if (!res.ok) return void toast.error(res.error);
-                    setGranted(new Set(roles.find((r) => r.id === current.id)?.permissions ?? []));
                     toast.success("Back to the built-in permissions.");
                     setEditing(null);
                     router.refresh();

@@ -11,7 +11,8 @@ test("edit system roles: change one for the agency, see new built-in permissions
   const edits = () => db<{ permissions: string[] }[]>`select permissions from agency_role_edits where agency_id = ${agencyId} and role_id = ${admin}`;
 
   await page.goto(`/agency/${agencyId}/roles`);
-  const row = page.getByRole("listitem").filter({ has: page.getByText("Account admin", { exact: true }) });
+  const rowOf = (name: string) => page.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Edit ${name}`, exact: true }) });
+  const row = rowOf("Account admin");
   const before = Number((await row.innerText()).match(/(\d+) permissions/)![1]);
   await row.getByRole("button", { name: "Edit Account admin" }).click();
   const sheet = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Account admin" }) });
@@ -28,7 +29,7 @@ test("edit system roles: change one for the agency, see new built-in permissions
   await expect(row).toContainText(`${before - 1} permissions`);
   // The client account sees the agency's version of the role.
   await page.goto(`/s/${subAccountId}/team/roles`);
-  await expect(page.getByRole("listitem").filter({ has: page.getByText("Account admin", { exact: true }) })).toContainText(`${before - 1} permissions`);
+  await expect(page.getByRole("listitem").filter({ hasText: /^Account admin/ })).toContainText(`${before - 1} permissions`);
 
   // An update added "Export contacts" to the built-in role after the edit: it's offered, not added.
   await db`update agency_role_edits set permissions = array_remove(permissions, 'contacts.export'), base_permissions = array_remove(base_permissions, 'contacts.export')
@@ -61,7 +62,7 @@ test("edit system roles: change one for the agency, see new built-in permissions
   expect(await edits()).toHaveLength(0);
 
   // The Agency owner role can't lose "See client accounts", so someone can always manage roles and the team.
-  const owner = page.getByRole("listitem").filter({ has: page.getByText("Agency owner", { exact: true }) });
+  const owner = rowOf("Agency owner");
   await owner.getByRole("button", { name: "Edit Agency owner" }).click();
   const ownerSheet = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Agency owner" }) });
   const seeAccounts = ownerSheet.getByRole("checkbox", { name: "See client accounts" });
