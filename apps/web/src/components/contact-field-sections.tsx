@@ -431,8 +431,9 @@ function cardKeys(first: TouchSummary | null, latest: TouchSummary | null, value
     [latest, (k: TouchKey) => k],
   ] as const) {
     if (!touch) continue;
-    for (const k of ["utm_source", "utm_medium", "utm_campaign"] as const) keys.add(key(k));
-    keys.add(filled(key("utm_ad")) ? key("utm_ad") : key("utm_adset"));
+    // The cards always list these rows (ad set, ad, the three ids and placement too).
+    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_adset", "utm_ad", "utm_adset_id", "utm_ad_id", "placement"] as const) keys.add(key(k));
+    keys.add(filled(key("utm_campaign_id")) ? key("utm_campaign_id") : key("utm_id"));
   }
   if (first?.page) keys.add("landing_page_url");
   if (first?.referrer) keys.add("initial_referrer");
