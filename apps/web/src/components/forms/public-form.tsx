@@ -2,6 +2,7 @@
 
 import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/core/form-steps";
 import type { FormField, FormLayout } from "@asr/core/form-schema";
+import { pageParams, prefillFromParams } from "@asr/core/form-prefill";
 import type { PopupHeader } from "@asr/core/popup-header";
 import { googleFontFamily, googleFontHref } from "@asr/core/fonts";
 import { FormFontLinks } from "./font-links";
@@ -91,6 +92,26 @@ export function PublicForm({
     }
     return init;
   });
+  // Answers from the link (docs/FORMS.md "Fill in from the link"): after hydration, so the server's empty inputs are
+  // redrawn with them. In a pop-up or embed the page around the frame's parameters count (pageParams); hidden fields
+  // the frame's own address left empty take them too. Never over an answer already typed.
+  useEffect(() => {
+    if (preview) return;
+    const params = pageParams(window.location);
+    const filled = prefillFromParams(form.fields, params, form.customDefs);
+    for (const f of form.fields) if (f.kind === "hidden" && f.param && params.get(f.param)) filled[f.id] = params.get(f.param)!;
+    if (!Object.keys(filled).length) return;
+    setValues((s) => {
+      const next = { ...s };
+      for (const [id, v] of Object.entries(filled)) {
+        const cur = next[id];
+        if (cur == null || cur === "" || (Array.isArray(cur) && !cur.length)) next[id] = v;
+      }
+      return next;
+    });
+    // Once, for the form as it loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.id, preview]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -216,19 +237,21 @@ export function PublicForm({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ values, meta: captureMeta(parent ? tracking.event_source_url : undefined, parent ? parentReferrer() : undefined), tracking, hp }),
       });
-      const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null; am?: unknown; ak?: unknown };
+      const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null; am?: unknown; ak?: unknown; metaEvent?: string | null };
+      // The server's event for this response (null: the person's repeat Lead in the same funnel, nothing to fire).
+      const metaEvent = body.metaEvent === undefined ? form.settings.metaEvent || "Lead" : body.metaEvent;
       if (res.ok) {
         sendFormEvent(form.id, "submit");
         onSuccess?.();
         // The person for the Pixel (advanced matching, hashes only) before its Lead, here or on the page around the frame.
         if (!preview) identifyVisitor(body.am, body.ak);
         if (parent && window.parent !== window) {
-          window.parent.postMessage({ type: "asr:form:submitted", formId: form.id, eventId: tracking.event_id, metaEvent: form.settings.metaEvent || "Lead", redirectUrl: body.redirectUrl ?? null, successMessage: body.successMessage ?? null, ...(preview ? {} : { am: body.am, ak: body.ak }) }, "*");
+          window.parent.postMessage({ type: "asr:form:submitted", formId: form.id, eventId: tracking.event_id, metaEvent, redirectUrl: body.redirectUrl ?? null, successMessage: body.successMessage ?? null, ...(preview ? {} : { am: body.am, ak: body.ak }) }, "*");
           setMessage(body.redirectUrl ? "Thank you! Taking you to the next page…" : body.successMessage || "Thank you!");
           return;
         }
         // The browser copy of the server's Lead (same event id: Meta counts it once).
-        if (!preview) firePixelEvent(form.settings.metaEvent || "Lead", tracking.event_id, "lead");
+        if (!preview && metaEvent) firePixelEvent(metaEvent, tracking.event_id, "lead");
         if (body.redirectUrl) {
           try {
             (window.top ?? window).location.href = body.redirectUrl; // leave an embedding iframe too

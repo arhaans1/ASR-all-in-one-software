@@ -126,6 +126,13 @@ export type TouchSummary = {
   campaign: string | null;
   /** The ad's name (else the ad set's). */
   ad: string | null;
+  /** Meta's ad set and ad names, the three ids and the placement, each on its own (the contact page always lists them). */
+  adset: string | null;
+  adName: string | null;
+  campaignId: string | null;
+  adsetId: string | null;
+  adId: string | null;
+  placement: string | null;
   /** First touch: the landing page; latest: the last page they were on. */
   page: string | null;
   /** First touch only: the site that sent them. */
@@ -148,13 +155,19 @@ export function touchSummary(values: Record<string, unknown>, which: "first" | "
   const source = get(key("utm_source"));
   const medium = get(key("utm_medium"));
   const campaign = get(key("utm_campaign"));
-  const ad = get(key("utm_ad")) ?? get(key("utm_adset"));
+  const adset = get(key("utm_adset"));
+  const adName = get(key("utm_ad"));
+  const ad = adName ?? adset;
+  const campaignId = get(key("utm_campaign_id")) ?? get(key("utm_id"));
+  const adsetId = get(key("utm_adset_id"));
+  const adId = get(key("utm_ad_id"));
+  const placement = get(key("placement"));
   const page = get(which === "first" ? "landing_page_url" : "event_source_url");
   const referrer = which === "first" ? get("initial_referrer") : null;
   const network = CLICK_NETWORKS.find(([k]) => get(key(k)))?.[1] ?? null;
-  if (!source && !medium && !campaign && !ad && !network && !page && !referrer) return null;
+  if (!source && !medium && !campaign && !ad && !campaignId && !adsetId && !adId && !placement && !network && !page && !referrer) return null;
   const channel = source || medium ? [source, medium].filter(Boolean).join(" / ") : (network ?? (referrer ? siteOf(referrer) : "Direct"));
-  return { channel, source, medium, campaign, ad, page, referrer };
+  return { channel, source, medium, campaign, ad, adset, adName, campaignId, adsetId, adId, placement, page, referrer };
 }
 
 /** A touch on one line, as in Lead & source: "fb / cpc / cam-webinar-oct". */

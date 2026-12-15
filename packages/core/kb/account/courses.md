@@ -216,7 +216,7 @@ Open **Courses & Community → Branding** (account admins) to make the portal lo
 - **Logo** (about 480×120) and **Logo for dark mode** (a light version for the dark theme).
 - **App icon** (square, 512×512): the browser tab icon and the icon of the installed app.
 - **Cover** (1600×500): at the top of the sign-in box and above the courses.
-- **Welcome banner** (1680×600) and **Welcome message**: at the top of the Community tab. Write `{first_name}` to greet each member by name.
+- **Welcome banner** and **Welcome message**: at the top of the Community tab. The banner is shown whole, never cropped; a wide image (1680×600) suits it best. Write `{first_name}` to greet each member by name.
 - **Sign-in background** (1920×1080): behind the sign-in box.
 - **Link preview image** (1200×630): shown when someone shares your portal link on WhatsApp, Facebook or LinkedIn.
 - **Brand colour** (buttons, tabs, badges) and **Accent colour** (progress bars): tick **Use my own colour**, otherwise your brand kit's colours are used.
@@ -293,7 +293,7 @@ Good to know:
 
 ## Open the portal as yourself
 
-Click **Open member portal** at the top of **Courses & Community** to open your portal in a new tab, signed in as you. Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
+Click **Open member portal** at the top of **Courses & Community** to open your portal right here, signed in as you (use your browser's Back button to return). Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
 
 - **Draft courses** show in your portal with a **Draft** badge, so you can check a course before you publish it. Your students never see drafts.
 

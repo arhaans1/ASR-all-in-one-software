@@ -130,7 +130,7 @@ How each one runs (`packages/core/src/payment-gateways.ts`, reached through `cre
    paid check, refund, key check and webhook parsing, with every host in one constant per mode. Dispatch to it from the
    five functions in `payment-providers.ts`; nothing else in the app talks to a gateway.
 3. Its input in `paymentAccountInput` (field checks, `mode` if its sandbox is on other hosts, which webhook secret it
-   uses), its card on Payments → Connect Gateway (`GATEWAY_SETUP` in `payments/gateway-setup.ts`, a mark in `gateway-logo.tsx`) and the Connect action, and the MCP tool's `NEEDS_KEY_ID`.
+   uses), its card on Payments → Connect Gateway (`GATEWAY_SETUP` in `payments/gateway-setup.ts`, its official logo in `public/brand/gateways/` and `gateway-logo.tsx`) and the Connect action, and the MCP tool's `NEEDS_KEY_ID`.
 4. A migration adding it to `payment_accounts_provider_check` and `products_provider_check` (and the Drizzle checks).
 5. Tests with mocked fetch, and a mock host in `apps/e2e/servers/mocks.ts` + `fetch-preload.mjs`.
 
@@ -141,6 +141,22 @@ paid out to the client) plugs in at the same place: a collector is one more `Pro
 the platform's environment instead of `payment_accounts`, resolved where `gatewayCredentials`
 (`packages/core/src/gateway-credentials.ts`) builds them; checkout, webhooks, `mark_order_paid` and refunds stay as
 they are. It also needs payouts and a ledger, which don't exist yet.
+
+## Editing a product
+
+On the Products tab, a product row's **Settings** › **Edit details** (`row-dialogs.tsx`, `updateProductDetailsAction`,
+`updateProductDetails` in `packages/core/src/payments.ts`) changes what the buyer sees and pays: name, description,
+price, currency, gateway (**Collect with**: Razorpay and Stripe always, the others once connected, and the product's
+own; subscriptions and instalments stay on Razorpay or Stripe), buyer tags, thank-you message and redirect. Billing,
+access, offers, GST and stock keep their own items in the same menu. Saved as the person (RLS: admins only) and checked
+by the same rules as a new product (`productInput`: the gateway takes the currency, GST stays INR only).
+
+- Past orders keep what they paid. A new price on a subscription or instalments product is for new buyers: running
+  subscriptions keep their plan, and `app.check_product_billing` clears the cached Razorpay plan so the next checkout
+  makes one at the new price.
+- A product linked as an order bump, upsell, downsell or payment option (either way) can't change currency or gateway
+  while linked, because those must match; the dialog says which product to unlink first.
+- The MCP tool `update_product` changes the same fields and more; it is unchanged.
 
 ## Order bumps
 
@@ -261,7 +277,10 @@ Payments → Coupons → New coupon.
 | Discount | % off (1–100) or an amount off in one currency (that coupon works only on products in that currency) |
 | Works on | Some products, or every product when none is ticked |
 | Max uses | Counts **paid** orders. Checkouts already started when the limit is reached still complete, so a few can go over in a busy launch |
+| Once per customer | `once_per_customer`: one paid order per buyer email (any case). `app.coupon_used_by` refuses it in `startCheckout` before the provider is asked, and `create_checkout_order` checks again ("You've already used that code."). Refunded orders don't count |
+| Starts on | `starts_at`, from the start of that day in the account's time zone. Before it, `price_checkout` refuses the code ("That code isn't active yet.") and `get_checkout_extras` doesn't count it for the coupon box; the table shows **Scheduled** |
 | Valid until | Through the end of that day in the account's time zone |
+| Edit | The row's **Edit** (`updateCoupon`, `coupon-fields.tsx` shared with New coupon) changes every setting, code included. Paid orders keep the discount they recorded; new checkouts use the new terms |
 | Archive | Stops it working straight away; restore any time |
 
 - A coupon with no products ticked discounts the whole order (product plus bump). A coupon tied to
@@ -350,7 +369,7 @@ UPI/card mandate with the provider; the provider charges the rest automatically.
 
 - **Webhooks are required.** Renewals are only confirmed by the provider's signed webhook, so a
   recurring product can't be bought until the account's webhook secret is saved (the checkout says
-  it isn't available, and the Payments page shows "Add the webhook secret"). Events to enable:
+  it isn't available, and Products shows one line linking to its Connect Gateway card). Events to enable:
   - Razorpay: `subscription.authenticated` (free trials), `subscription.activated`,
     `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`,
     `subscription.completed` (Razorpay Subscriptions must be switched on in the client's Razorpay
@@ -510,13 +529,16 @@ have their own rule: docs/HIERARCHY.md "SaaS mode" and "Agency billing" above.)
 
 The Payments page (`/s/<id>/payments`) has four tabs (`payments-tabs.tsx`, the shared `LinkTabs`):
 
-- **Products** (`/payments`): products, coupons, and subscriptions and instalments. With no gateway connected (admins),
-  a one-line banner (`data-no-gateway`) links to Connect Gateway; a product whose gateway isn't connected links to its card.
+- **Products** (`/payments`): products, coupons, and subscriptions and instalments. No gateway setup per product: admins
+  see at most one slim line (`data-no-gateway`) linking to Connect Gateway, the first that applies of: no gateway
+  connected; an active product's gateway isn't connected; a subscription or instalment product's gateway has no webhook
+  secret (the last two link to that gateway's card).
 - **Transactions** (`/payments/transactions`): below.
 - **Analytics** (`/payments/revenue`, the address kept): the revenue report below.
 - **Connect Gateway** (`/payments/gateways`): a responsive card grid (1 column on phones, 2 from `sm`, 3 from `xl`), one
   card per `PROVIDER_KEYS` gateway (`gateways/page.tsx`, texts in `gateway-setup.ts`, marks in `gateway-logo.tsx`):
-  logo, methods and region, a Connected / Not connected pill, Test mode / Live, and **Connect** (the keys dialog) or
+  logo (Razorpay and Stripe inline in `brand-logos.tsx`; PayU, Cashfree and Instamojo's official files in
+  `apps/web/public/brand/gateways/`, on a white tile in both themes), methods and region, a Connected / Not connected pill, Test mode / Live, and **Connect** (the keys dialog) or
   **Manage** (`gateway-manage.tsx`: webhook URL and events, Replace keys, Disconnect with a confirm). Admins only; others
   see a note. Each card has the anchor `#gateway-<provider>`.
 

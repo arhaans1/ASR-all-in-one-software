@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { fileStore, limitLabel, libraryStorage, mediaFileUrl, parseListing, purgeOrphanR2Files, r2Client, r2Config, storedFileUrl, thumbnailSource, UPLOAD_LIMITS, type R2Client } from "../src";
+import { fileStore, limitLabel, libraryStorage, mediaFileUrl, MULTIPART, partCount, parseListing, parseParts, partsProblem, purgeOrphanR2Files, r2Client, r2Config, storedFileUrl, thumbnailSource, UPLOAD_LIMITS, type R2Client } from "../src";
 
 // docs/R2.md: Library files in Cloudflare R2, off until every setting is there.
 const ENV = {
@@ -129,6 +129,82 @@ describe("R2 client", () => {
     } finally {
       await new Promise((r) => server.close(r));
     }
+  });
+
+  it("uploads big files in parts: starts, signs each part, lists what arrived, joins and drops", async () => {
+    const key = `${SUB}/other/11111111-2222-4333-8444-555555555555.mp4`;
+    const page = (parts: number[], next: number | null) =>
+      `<ListPartsResult><IsTruncated>${next ? "true" : "false"}</IsTruncated>${next ? `<NextPartNumberMarker>${next}</NextPartNumberMarker>` : ""}${parts
+        .map((n) => `<Part><PartNumber>${n}</PartNumber><ETag>&quot;e${n}&quot;</ETag><Size>${n === 3 ? 7 : 16}</Size></Part>`)
+        .join("")}</ListPartsResult>`;
+    let completed = "";
+    const { f, calls } = fakeFetch((req) => {
+      const u = new URL(req.url);
+      if (req.method === "POST" && u.searchParams.has("uploads")) return new Response("<InitiateMultipartUploadResult><UploadId>up&amp;1</UploadId></InitiateMultipartUploadResult>");
+      if (req.method === "GET" && u.searchParams.get("uploadId") === "gone") return new Response("<Error><Code>NoSuchUpload</Code></Error>", { status: 404 });
+      if (req.method === "GET") return new Response(u.searchParams.get("part-number-marker") ? page([3], null) : page([2, 1], 2));
+      if (req.method === "POST") return new Response(completed === "" ? "<CompleteMultipartUploadResult/>" : "<Error><Code>InvalidPart</Code></Error>");
+      return new Response(null, { status: 204 });
+    });
+    const c = r2Client(cfg, f);
+
+    expect(await c.startMultipart("media", key, { "content-type": "video/mp4", "cache-control": "public, max-age=31536000, immutable" })).toBe("up&1");
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.headers.get("content-type")).toBe("video/mp4");
+    expect((await calls[0]!.arrayBuffer()).byteLength).toBe(0);
+    expect(calls[0]!.headers.get("authorization")).toMatch(/^AWS4-HMAC-SHA256 /);
+
+    const part = new URL(await c.presignPart("media", key, "up&1", 2));
+    expect(part.pathname).toBe(`/asr-library-public/${key}`);
+    expect(part.searchParams.get("partNumber")).toBe("2");
+    expect(part.searchParams.get("uploadId")).toBe("up&1");
+    expect(part.searchParams.get("X-Amz-SignedHeaders")).toBe("host");
+    expect(part.searchParams.get("X-Amz-Signature")).toMatch(/^[0-9a-f]{64}$/);
+    for (const bad of [0, 10_001, 1.5]) await expect(c.presignPart("media", key, "up", bad)).rejects.toThrow("Bad part number");
+
+    // Two pages, in order.
+    const parts = await c.listParts("media", key, "up&1");
+    expect(parts).toEqual([
+      { partNumber: 1, etag: '"e1"', size: 16 },
+      { partNumber: 2, etag: '"e2"', size: 16 },
+      { partNumber: 3, etag: '"e3"', size: 7 },
+    ]);
+    expect(await c.listParts("media", key, "gone")).toBeNull();
+
+    await c.completeMultipart("media", key, "up&1", parts!);
+    const join = calls.find((r) => r.method === "POST" && new URL(r.url).searchParams.get("uploadId"))!;
+    completed = await join.text();
+    expect(completed).toBe(
+      '<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"e1"</ETag></Part><Part><PartNumber>2</PartNumber><ETag>"e2"</ETag></Part><Part><PartNumber>3</PartNumber><ETag>"e3"</ETag></Part></CompleteMultipartUpload>',
+    );
+    // S3 can answer 200 with an error in the body.
+    await expect(c.completeMultipart("media", key, "up&1", parts!)).rejects.toThrow("complete failed");
+
+    await c.abortMultipart("media", key, "up&1");
+    expect(calls.at(-1)!.method).toBe("DELETE");
+    expect(new URL(calls.at(-1)!.url).searchParams.get("uploadId")).toBe("up&1");
+  });
+
+  it("checks that the parts that arrived make the whole file", () => {
+    const P = MULTIPART.partBytes;
+    expect(MULTIPART.partBytes).toBeGreaterThanOrEqual(5 * 1024 * 1024);
+    expect(partCount(1)).toBe(1);
+    expect(partCount(P)).toBe(1);
+    expect(partCount(P + 1)).toBe(2);
+    expect(partCount(UPLOAD_LIMITS.r2.video)).toBeLessThanOrEqual(10_000);
+    const size = 2 * P + 5;
+    const good = [
+      { partNumber: 1, size: P },
+      { partNumber: 2, size: P },
+      { partNumber: 3, size: 5 },
+    ];
+    expect(partsProblem(good, size)).toBeNull();
+    expect(partsProblem(good.slice(0, 2), size)).toBe("1 part is missing");
+    expect(partsProblem([good[0]!, good[2]!, { partNumber: 4, size: 5 }], size)).toBe("Part 2 is missing");
+    expect(partsProblem([good[0]!, { partNumber: 2, size: P - 1 }, good[2]!], size)).toBe("Part 2 is the wrong size");
+    expect(partsProblem(good, size + 1)).toBe("The parts don't add up to the file");
+    expect(partsProblem([...good, { partNumber: 4, size: 1 }], size)).toBe("There are more parts than the file has");
+    expect(parseParts("<ListPartsResult><Part><PartNumber>1</PartNumber><Size>3</Size></Part></ListPartsResult>").parts).toEqual([]);
   });
 
   it("reads S3 listings", () => {

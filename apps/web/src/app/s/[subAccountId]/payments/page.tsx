@@ -14,6 +14,7 @@ import {
   PAYMENT_PROVIDERS,
   PROVIDER_KEYS,
   priceLabel,
+  type ProviderKey,
   SALES_ROLES,
   SUBSCRIPTION_STATUSES,
   subscriptionPlanOptions,
@@ -36,6 +37,7 @@ import {
   createCouponAction,
   createProductAction,
   setCouponStatusAction,
+  updateCouponAction,
   setOrderBumpAction,
   setProductOffersAction,
   setProductGstAction,
@@ -44,12 +46,14 @@ import {
   setProductStockAction,
   setProductStatusAction,
   duplicateProductAction,
+  updateProductDetailsAction,
   setPlanGroupAction,
   setProductAccessAction,
 } from "./actions";
 import { BillingFields } from "./billing-fields";
 import { GstFields } from "./gst-fields";
 import { CheckoutLinkCell } from "./checkout-link-cell";
+import { CouponFields, dayIn } from "./coupon-fields";
 import { GatewaysHashRedirect } from "./gateways-hash-redirect";
 import { PaymentsTabs } from "./payments-tabs";
 import { ProductDialogs, type ProductChoice } from "./row-dialogs";
@@ -122,6 +126,19 @@ export default async function PaymentsPage({
   const canCancel = perms.includes("payments.manage");
   const connected = new Set(accounts.map((a) => a.provider));
   const withWebhook = new Set(accounts.filter((a) => a.hasWebhookSecret).map((a) => a.provider));
+  // Gateway setup lives on Connect Gateway; Products shows at most one slim line pointing there (admins only).
+  const live = items.filter((p) => p.status === "active");
+  const unconnected = live.find((p) => !connected.has(p.provider as ProviderKey));
+  const hookless = live.find((p) => p.billing !== "one_time" && connected.has(p.provider as ProviderKey) && !withWebhook.has(p.provider as ProviderKey));
+  const gatewayNote = !manager
+    ? null
+    : accounts.length === 0
+      ? { text: "No gateway connected yet.", href: gatewaysHref }
+      : unconnected
+        ? { text: `${PAYMENT_PROVIDERS[unconnected.provider as ProviderKey]} isn't connected, so its products can't be bought.`, href: `${gatewaysHref}#gateway-${unconnected.provider}` }
+        : hookless
+          ? { text: `Subscriptions and instalments need ${PAYMENT_PROVIDERS[hookless.provider as ProviderKey]}'s webhook secret.`, href: `${gatewaysHref}#gateway-${hookless.provider}` }
+          : null;
   const productName = new Map(items.map((p) => [p.id, p.name]));
   const courseTitle = new Map(courseList.map((c) => [c.id, c.title]));
   const communityName = new Map(communityList.map((c) => [c.id, c.name]));
@@ -133,35 +150,18 @@ export default async function PaymentsPage({
   const communityChoices = communityList.map((c) => ({ id: c.id, label: communityLabel(c) }));
   const salesRoles = Object.entries(SALES_ROLES);
   const gstInfo = { profileHref, registered: tax.complete, rate: tax.gstRate };
+  const productDetails = { gateways: PROVIDER_KEYS.map((k) => ({ key: k, label: PAYMENT_PROVIDERS[k], connected: connected.has(k) })), currencies: CURRENCIES };
   const now = Date.now();
 
+  // Products a coupon can name: active ones (an edited coupon also keeps any it already names).
+  const couponProducts = items.filter((p) => p.status === "active").map((p) => ({ id: p.id, label: `${p.name} (${formatMoney(p.amount, p.currency)})` }));
+  const couponProductsFor = (ids: string[]) => [
+    ...couponProducts,
+    ...items.filter((p) => p.status !== "active" && ids.includes(p.id)).map((p) => ({ id: p.id, label: `${p.name} (archived)` })),
+  ];
   const newCoupon = manager ? (
     <FormDialog trigger="New coupon" triggerVariant="secondary" title="New coupon" description="Buyers type the code on the checkout page. You can also share a link that fills it in: add ?coupon=CODE to a checkout link." action={createCouponAction.bind(null, subAccountId)} submitLabel="Create coupon">
-      <Field label="Code" name="code" required placeholder="DIWALI20" pattern="[A-Za-z0-9_\-]{3,30}" hint="letters, numbers, - or _" autoComplete="off" />
-      <div className="grid grid-cols-3 gap-3">
-        <SelectField label="Discount" name="kind" defaultValue="percent">
-          <option value="percent">% off</option>
-          <option value="fixed">Amount off</option>
-        </SelectField>
-        <Field label="Value" name="value" type="number" min={1} step="0.01" required placeholder="20" />
-        <SelectField label="Currency" name="currency" defaultValue="INR">
-          {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
-        </SelectField>
-      </div>
-      <p className="-mt-2 text-xs text-muted">The currency is only used for an amount off, and the coupon then works only on products in that currency.</p>
-      {items.length ? (
-        <div>
-          <Label hint="only these products are discounted; none ticked = the whole order">Works on</Label>
-          <div className="grid max-h-40 gap-1.5 overflow-y-auto rounded-lg border border-line p-2.5">
-            {items.filter((p) => p.status === "active").map((p) => <Checkbox key={p.id} name="productIds" value={p.id} label={`${p.name} (${formatMoney(p.amount, p.currency)})`} />)}
-          </div>
-        </div>
-      ) : null}
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Max uses" name="maxRedemptions" type="number" min={1} step={1} hint="optional" placeholder="Unlimited" />
-        <Field label="Valid until" name="expiresOn" type="date" hint="optional" />
-      </div>
-      <p className="text-xs text-muted">A coupon can&apos;t bring a price below the provider&apos;s minimum (₹1 / $1), so 100%-off codes are refused at checkout.</p>
+      <CouponFields products={couponProducts} currencies={CURRENCIES} />
     </FormDialog>
   ) : null;
 
@@ -232,13 +232,14 @@ export default async function PaymentsPage({
         </div>
       ) : null}
 
-      {manager && accounts.length === 0 ? (
-        <div role="status" data-no-gateway className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-surface-muted/60 px-4 py-2.5 text-sm text-ink">
-          <span className="min-w-0 flex-1">No payment gateway connected yet, so nobody can pay.</span>
-          <Link href={gatewaysHref} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
-            Connect a gateway <ArrowRight className="size-3.5" />
+      {gatewayNote ? (
+        <p role="status" data-no-gateway className="-mt-2 mb-4 flex min-w-0 items-center gap-2 text-sm text-muted">
+          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+          <span className="min-w-0">{gatewayNote.text}</span>
+          <Link href={gatewayNote.href} className="inline-flex shrink-0 items-center gap-1 font-medium text-brand hover:underline">
+            Connect Gateway <ArrowRight className="size-3.5" />
           </Link>
-        </div>
+        </p>
       ) : null}
 
       <Card className="mb-6">
@@ -271,14 +272,6 @@ export default async function PaymentsPage({
                     {p.bumpProductId ? <span className="block text-xs text-muted">Order bump: {productName.get(p.bumpProductId) ?? "another product"}</span> : null}
                     {p.upsellProductId ? <span className="block text-xs text-muted">Upsell: {productName.get(p.upsellProductId) ?? "another product"}{p.downsellProductId ? `, downsell: ${productName.get(p.downsellProductId) ?? "another product"}` : ""}</span> : null}
                     {p.status === "archived" ? <Badge className="ml-2">Archived</Badge> : null}
-                    {!connected.has(p.provider as "razorpay") && manager ? (
-                      <Link href={`${gatewaysHref}#gateway-${p.provider}`} className="ml-2 inline-flex">
-                        <Badge tone="warning">Connect {PAYMENT_PROVIDERS[p.provider as "razorpay"]}</Badge>
-                      </Link>
-                    ) : null}
-                    {p.billing !== "one_time" && connected.has(p.provider as "razorpay") && !withWebhook.has(p.provider as "razorpay") && manager ? (
-                      <Badge tone="warning" className="ml-2">Add the webhook secret</Badge>
-                    ) : null}
                   </td>
                   <td className={table.td}>
                     {priceLabel(p.amount, p.currency, { billing: p.billing, interval: p.billingInterval, intervalCount: p.billingIntervalCount, instalmentCount: p.instalmentCount })}
@@ -302,13 +295,15 @@ export default async function PaymentsPage({
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">
                         <ProductDialogs
-                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, quantityMax: p.quantityMax ?? null, paymentOptions: p.paymentOptions ?? null }}
+                          p={{ ...choiceOf.get(p.id)!, price: p.amount / 100, description: p.description, tags: p.tags ?? [], successMessage: p.successMessage, redirectUrl: p.redirectUrl, sales: p.sales ?? 0, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, quantityMax: p.quantityMax ?? null, paymentOptions: p.paymentOptions ?? null }}
                           products={productChoices}
                           courses={courseChoices}
                           communities={communityChoices}
                           salesRoles={salesRoles}
                           gst={gstInfo}
+                          details={productDetails}
                           actions={{
+                            details: updateProductDetailsAction.bind(null, subAccountId, p.id),
                             bump: setOrderBumpAction.bind(null, subAccountId, p.id),
                             offers: setProductOffersAction.bind(null, subAccountId, p.id),
                             access: setProductAccessAction.bind(null, subAccountId, p.id),
@@ -356,12 +351,14 @@ export default async function PaymentsPage({
             <tbody>
               {couponList.map((c) => {
                 const expired = c.expiresAt ? c.expiresAt.getTime() < now : false;
+                const notYet = c.startsAt ? c.startsAt.getTime() > now : false;
                 const usedUp = c.maxRedemptions !== null && c.redemptions >= c.maxRedemptions;
                 return (
                   <tr key={c.id} className={table.row}>
                     <td className={table.td}>
                       <span className="font-mono font-medium text-ink">{c.code}</span>
-                      {c.status === "archived" ? <Badge className="ml-2">Archived</Badge> : expired ? <Badge tone="warning" className="ml-2">Expired</Badge> : usedUp ? <Badge tone="warning" className="ml-2">Used up</Badge> : null}
+                      {c.status === "archived" ? <Badge className="ml-2">Archived</Badge> : expired ? <Badge tone="warning" className="ml-2">Expired</Badge> : usedUp ? <Badge tone="warning" className="ml-2">Used up</Badge> : notYet ? <Badge className="ml-2">Scheduled</Badge> : null}
+                      {c.oncePerCustomer ? <span className="block text-xs text-muted">Once per customer</span> : null}
                     </td>
                     <td className={table.td}>{describeCoupon(c)}</td>
                     <td className={`${table.td} max-w-64 truncate`}>{c.productIds.length ? c.productIds.map((id) => productName.get(id) ?? "a removed product").join(", ") : "Every product"}</td>
@@ -369,12 +366,43 @@ export default async function PaymentsPage({
                       {c.redemptions}{c.maxRedemptions !== null ? ` / ${c.maxRedemptions}` : ""}
                       {c.discounted ? <span className="text-muted"> · {formatMoney(c.discounted, c.currency ?? "INR")} off</span> : null}
                     </td>
-                    <td className={`${table.td} whitespace-nowrap`}>{c.expiresAt ? zoneTime(c.expiresAt, ctx.subAccount.timezone, DAY) : "No end date"}</td>
+                    <td className={`${table.td} whitespace-nowrap`}>
+                      {c.expiresAt ? zoneTime(c.expiresAt, ctx.subAccount.timezone, DAY) : "No end date"}
+                      {c.startsAt ? <span data-coupon-starts className="block text-xs text-muted">from {zoneTime(c.startsAt, ctx.subAccount.timezone, DAY)}</span> : null}
+                    </td>
                     <td className={`${table.td} text-right`}>
                       {manager ? (
-                        <ActionForm action={setCouponStatusAction.bind(null, subAccountId, c.id, c.status === "active" ? "archived" : "active")}>
-                          <SubmitButton variant="ghost" size="sm">{c.status === "active" ? "Archive" : "Restore"}</SubmitButton>
-                        </ActionForm>
+                        <div className="flex items-center justify-end gap-1">
+                          <FormDialog
+                            trigger="Edit"
+                            triggerVariant="ghost"
+                            triggerSize="sm"
+                            triggerLabel={`Edit ${c.code}`}
+                            title={`Edit ${c.code}`}
+                            description="Orders already paid keep the discount they got. Checkouts from now on use the new terms."
+                            action={updateCouponAction.bind(null, subAccountId, c.id)}
+                            submitLabel="Save"
+                          >
+                            <CouponFields
+                              products={couponProductsFor(c.productIds)}
+                              currencies={CURRENCIES}
+                              defaults={{
+                                code: c.code,
+                                kind: c.kind,
+                                value: c.kind === "fixed" ? c.value / 100 : c.value,
+                                currency: c.currency,
+                                productIds: c.productIds,
+                                maxRedemptions: c.maxRedemptions,
+                                startsOn: dayIn(c.startsAt, ctx.subAccount.timezone),
+                                expiresOn: dayIn(c.expiresAt, ctx.subAccount.timezone),
+                                oncePerCustomer: c.oncePerCustomer,
+                              }}
+                            />
+                          </FormDialog>
+                          <ActionForm action={setCouponStatusAction.bind(null, subAccountId, c.id, c.status === "active" ? "archived" : "active")}>
+                            <SubmitButton variant="ghost" size="sm">{c.status === "active" ? "Archive" : "Restore"}</SubmitButton>
+                          </ActionForm>
+                        </div>
                       ) : null}
                     </td>
                   </tr>

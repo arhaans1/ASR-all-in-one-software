@@ -1,4 +1,4 @@
-import { bookingAnswersByName, contactLinkPerson, getPublicCalendar, isAccountPage, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
+import { bookingAnswersByName, contactLinkPerson, getPublicCalendar, isAccountPage, knownVisitorForAppointment, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { after } from "next/server";
 import { ZodError } from "zod";
@@ -78,6 +78,8 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
     );
     // Remember the site for the visitor's cancel / reschedule link, and add it to the connected
     // Google / Outlook calendar (neither fails the booking).
+    // The visitor's own hashed details and visitor key, for the page's Pixel (advanced matching) and later page events.
+    const visitor = await knownVisitorForAppointment((fn) => withService(db, fn), appointmentId).catch(() => null);
     const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
     const origin = `${request.headers.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
     if (price) {
@@ -102,7 +104,7 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
         cancelUrl,
         tracking,
       });
-      return Response.json({ ok: true, checkoutUrl, eventId: tracking.event_id });
+      return Response.json({ ok: true, checkoutUrl, eventId: tracking.event_id, ...(visitor ?? {}) });
     }
     const { manageUrl, meetingUrl } = await finishFreeBooking(appointmentId, origin, tracking);
     // The confirmation email goes out now (with the Meet link made above), not at the next jobs tick.
@@ -120,7 +122,7 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
         redirectUrl = u.toString();
       } catch {}
     }
-    return Response.json({ ok: true, manageUrl, meetingUrl, eventId: tracking.event_id, ...(redirectUrl ? { redirectUrl } : {}) });
+    return Response.json({ ok: true, manageUrl, meetingUrl, eventId: tracking.event_id, ...(redirectUrl ? { redirectUrl } : {}), ...(visitor ?? {}) });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 409 });

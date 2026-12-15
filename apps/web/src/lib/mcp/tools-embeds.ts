@@ -8,7 +8,17 @@ import {
   FIELD_KINDS,
   formFileStore,
   formInputNames,
+  cleanSubmissionFilter,
+  deleteSubmissions,
+  findSubmissions,
   formSubmissionFile,
+  getForm,
+  listCustomFields,
+  prefillAliases,
+  prefillFromParams,
+  prefillLink,
+  prefillMergeTag,
+  prefillParam,
   listPageButtons,
   listPagePopups,
   pagePopupNumbers,
@@ -244,6 +254,80 @@ export function embedTools(tool: ToolFn, ctx: McpCtx) {
       if (!file) throw new UserFacingError("That response has no such file.");
       const link = await formFileStore().signedUrl(file.path, 600, file.name);
       return { name: file.name, size: file.size, type: file.type, link };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "find_form_submissions",
+    'A form\'s responses, newest first, as the Submissions page finds them (docs/FORMS.md "Find and delete submissions"): q searches every answer (any case; 5 or more digits also find phone numbers however they were written), from / to are days (YYYY-MM-DD, inclusive) in the client account\'s time zone, disqualified true keeps only disqualified responses. Pages with limit (1 to 200, default 50) and offset; total is how many match in all. Each response has id (for delete_form_submissions and get_form_file), created_at, contact_id, disqualified and answers [{label, value}].',
+    {
+      ...subArg,
+      form_id: z.uuid(),
+      q: z.string().max(100).optional(),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      disqualified: z.boolean().optional(),
+      limit: z.number().int().min(1).max(200).default(50),
+      offset: z.number().int().min(0).max(1_000_000).default(0),
+    },
+    async ({ sub_account_id, form_id, q, from, to, disqualified, limit, offset }) => {
+      const a = await funnelsAccess(sub_account_id);
+      const filter = cleanSubmissionFilter({ q, from, to, disqualified });
+      const { rows, total } = await ctx.as((tx) => findSubmissions(tx, a.scope.subAccountId, form_id, filter, { limit, offset, timeZone: a.subAccount?.timezone }));
+      return {
+        total,
+        offset,
+        responses: rows.map((r) => ({ id: r.id, created_at: r.createdAt.toISOString(), contact_id: r.contactId, disqualified: r.disqualified, answers: r.answers.map((x) => ({ label: x.label, value: x.value })) })),
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "delete_form_submissions",
+    "Deletes responses of one form for good, by id (from find_form_submissions or list_form_submissions; up to 500). Only the account's admins can. The answers and attached files go; the contacts they created stay, with what was saved on them, and automations they started aren't undone. Ids of other forms are left alone. Ask the user first. Returns deleted (how many went).",
+    { ...subArg, form_id: z.uuid(), submission_ids: z.array(z.uuid()).min(1).max(500) },
+    async ({ sub_account_id, form_id, submission_ids }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels", { admin: "Only the account's admins can delete responses." });
+      const deleted = await ctx.as((tx) => deleteSubmissions(tx, a.scope.subAccountId, form_id, submission_ids));
+      return { deleted };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "get_form_prefill_link",
+    'A form\'s link that opens with answers already filled in (docs/FORMS.md "Fill in from the link"). link has the contact\'s merge tags ({{contact.first_name}}, {{contact.email}}, {{contact.<custom field key>}}) for every field the contact has a value for: put it in an email, WhatsApp message, broadcast or automation and each contact gets the form with their own details typed in. fields lists each question with the link parameter that fills it (null for consent, signature, file, text blocks and hidden fields, which have their own param) and its merge tag. With values ({param: value}), filled_link is the link with those exact values (URL-encoded) and filled shows what the form will take; values that don\'t fit a field (a choice it doesn\'t have, a date not YYYY-MM-DD) are listed in ignored. Embeds and pop-ups take the parameters of the page they are on.',
+    { ...subArg, form_id: z.uuid(), values: z.record(z.string().max(80), z.union([z.string().max(2000), z.array(z.string().max(200)).max(50)])).optional() },
+    async ({ sub_account_id, form_id, values }) => {
+      const a = await funnelsAccess(sub_account_id);
+      const { form, defs } = await ctx.as(async (tx) => ({
+        form: await getForm(tx, a.scope.subAccountId, form_id),
+        defs: await listCustomFields(tx, a.scope.subAccountId, "contact").catch(() => []),
+      }));
+      if (!form) throw new UserFacingError("No form with that id.");
+      const fields = form.fields;
+      const url = `${ctx.origin}/f/${form.id}`;
+      const out: Record<string, unknown> = {
+        link: prefillLink(url, fields, defs) ?? url,
+        fields: fields
+          .filter((f) => f.kind !== "heading" && f.kind !== "page_break")
+          .map((f) => ({ id: f.id, kind: f.kind, label: f.label, param: prefillParam(f, defs), merge_tag: prefillMergeTag(f, defs) })),
+      };
+      if (values && Object.keys(values).length) {
+        const params = new URLSearchParams();
+        for (const [k, v] of Object.entries(values)) for (const one of Array.isArray(v) ? v : [v]) params.append(k, one);
+        const filled = prefillFromParams(fields, params, defs);
+        const used = new Set(fields.filter((f) => filled[f.id] !== undefined).map((f) => prefillParam(f, defs)));
+        // first_name / last_name also fill a full-name field; other names (mobile, company…) count as used too.
+        const known = new Set(fields.flatMap((f) => (filled[f.id] !== undefined ? prefillAliases(f, defs) : [])));
+        out.filled_link = `${url}?${params.toString()}`;
+        out.filled = Object.fromEntries(fields.filter((f) => filled[f.id] !== undefined).map((f) => [f.id, { label: f.label, value: filled[f.id] }]));
+        out.ignored = Object.keys(values).filter((k) => !used.has(k) && !known.has(k));
+      }
+      return out;
     },
     { readOnly: true },
   );

@@ -7,6 +7,7 @@ import { AddToCalendar } from "../_ui/add-to-calendar";
 import { EmptyState, PageTitle } from "../_ui/ui";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
+import { LinkedText } from "@/components/linked-text";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Calendar", robots: { index: false } };
@@ -101,7 +102,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                           {repeats}
                         </p>
                       ) : null}
-                      {e.description ? <p className="mt-2 text-sm whitespace-pre-wrap text-black/70">{e.description}</p> : null}
+                      {e.description ? <LinkedText text={e.description} className="mt-2 text-sm whitespace-pre-wrap break-words text-black/70" /> : null}
                       {e.location && !link ? <p className="mt-2 flex items-start gap-1.5 text-sm text-black/70"><MapPin className="mt-0.5 size-4 shrink-0 text-black/45" aria-hidden="true" />{e.location}</p> : null}
                       <div className="mt-3 grid gap-2 text-sm sm:flex sm:flex-wrap sm:items-center">
                         {link ? (

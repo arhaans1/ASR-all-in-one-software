@@ -18,6 +18,24 @@ export async function openTeamPortal(tx: UserTx, subAccountId: string): Promise<
   }
 }
 
+/**
+ * "Open member portal" in one round trip: the person's portal contact (as openTeamPortal) and the portal's address name,
+ * if it has one (docs/COURSES.md "Portal address"), so the sign-in can go straight to the portal's own address.
+ */
+export async function openTeamPortalHome(tx: UserTx, subAccountId: string): Promise<{ contactId: string; slug: string | null }> {
+  const denied = () => new UserFacingError("You need Courses or Community in this account to open the member portal.");
+  try {
+    const [row] = (await tx.execute<{ id: string | null; slug: string | null }>(
+      sql`select app.team_portal_contact(${subAccountId}) as id, (select ps.slug from public.portal_settings ps where ps.sub_account_id = ${subAccountId}) as slug`,
+    )) as unknown as { id: string | null; slug: string | null }[];
+    if (!row?.id) throw denied();
+    return { contactId: row.id, slug: row.slug ?? null };
+  } catch (error) {
+    if (isPermissionDenied(error)) throw denied();
+    throw error;
+  }
+}
+
 /** Whether the signed-in person has their own portal profile here (Courses or Community), without making it yet. */
 export async function canOpenTeamPortal(tx: UserTx, subAccountId: string): Promise<boolean> {
   const [row] = (await tx.execute<{ ok: boolean }>(

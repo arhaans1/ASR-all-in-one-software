@@ -294,7 +294,7 @@ function CountdownBlock({ s, editing }: { s: Extract<StoredSection, { type: "cou
     <section className="py-14" data-countdown-section="">
       <div className={cn(wrap, "max-w-3xl text-center")}>
         <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
-        <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} onExpire={s.onExpire} expireHref={s.expireHref} onDone={hide} />
+        <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} onExpire={s.onExpire ?? undefined} expireHref={s.expireHref ?? undefined} onDone={hide} />
         {s.ctaLabel !== null ? (
           <div className="mt-8 flex justify-center">
             <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />

@@ -9,7 +9,7 @@ Payments lets a client account take money straight into **its own** Razorpay or 
 
 Open it from **Payments** in the account's menu. It has four tabs:
 
-- **Products**: **Products** with each product's price, sales and checkout link, **Coupons**, and **Subscriptions and instalments** (shown once you have any). While no gateway is connected, a one-line note at the top links to **Connect Gateway**.
+- **Products**: **Products** with each product's price, sales and checkout link, **Coupons**, and **Subscriptions and instalments** (shown once you have any). While no gateway is connected (or a product's gateway isn't), one line at the top links to **Connect Gateway**.
 - **Transactions**: every sale, subscription or instalment payment, refund and failed payment, with search, filters and a CSV download. Click **Details** on a row for the order, its refunds, GST invoice and credit notes, and the **Refund** button. See [Transactions](#transactions).
 - **Analytics**: the revenue report. See [Revenue report](#revenue-report).
 - **Connect Gateway**: a card for each payment gateway (Razorpay, Stripe, PayU, Cashfree and Instamojo) with its payment methods and region, **Connected** or **Not connected**, and a **Connect** or **Manage** button. See [Connect Razorpay or Stripe](#connect-razorpay-or-stripe).
@@ -37,7 +37,7 @@ Checkouts nobody paid for are left out; pick **Pending** under **Status** to see
 
 - The account's plan must include the **Payments** module.
 - **Open payments** (payments.view) lets someone see products, coupons, orders and subscriptions.
-- **Products and payment settings** (payments.manage) lets someone create and archive coupons, cancel, pause or change subscriptions, and issue invoices and credit notes.
+- **Products and payment settings** (payments.manage) lets someone create, edit and archive coupons, cancel, pause or change subscriptions, and issue invoices and credit notes.
 - **Refund payments** (payments.refund) shows the **Refund** button. It is a sensitive permission: account owners and admins, and agency owners, admins and managers have it by default. Custom roles only get it when it is ticked.
 - Connecting Razorpay or Stripe and adding or changing products is for admins (account owners and admins, and your agency's team).
 
@@ -78,6 +78,8 @@ In **Manage**, use **Replace keys** to change keys (for example to go from test 
 6. Click **Create product**.
 
 Each product gets a **Checkout link** (`/pay/<product>`) with a copy button and a QR code. Share it in messages and ads, use it as a button link on your pages, or add it from the **Links** menu in a conversation.
+
+To change a product later, open **Settings** on its row and choose **Edit details**: name, description, price, currency, **Collect with**, **Tag buyers**, **Thank-you message** and **Or send buyers to**. Past orders keep what they paid; for subscriptions and instalments the new price is for new buyers, and running ones keep charging what they started with. A product used as another product's order bump, upsell, downsell or payment option keeps its currency and gateway until you remove it there.
 
 On each product row you also have **Duplicate** (a copy with its own checkout link) and **Archive** (stops new sales; **Restore** brings it back).
 
@@ -138,13 +140,18 @@ Use **Limited stock** when creating a product, or **Settings** › **Stock** on 
 2. Enter the **Code**: 3 to 30 letters, numbers, `-` or `_` (for example DIWALI20). Codes are matched without case and must be unique in the account.
 3. Pick **Discount**: **% off** (1 to 100) or **Amount off**, and the **Value**. The **Currency** only matters for an amount off; that coupon then works only on products in that currency.
 4. Under **Works on**, tick the products it discounts. With none ticked, it discounts the whole order.
-5. Optionally set **Max uses** and **Valid until** (it works through the end of that day in the account's time zone).
-6. Click **Create coupon**.
+5. Optionally set **Starts on** (it works from the start of that day) and **Valid until** (through the end of that day), both in the account's time zone, and **Max uses** (in all).
+6. Tick **Once per customer** to allow one paid order per email address with the code.
+7. Click **Create coupon**.
+
+To change a coupon later, click **Edit** on its row. You can change everything, including the code. Orders already paid keep the discount they got; checkouts from then on use the new terms.
 
 Good to know:
 
 - A coupon tied to products discounts only those products' lines. A code for the main product takes nothing off the bump, and a code for the bump product only works once the bump is ticked (otherwise the buyer sees "That code is for the add-on: tick it to use the code.").
 - **Max uses** counts paid orders. Fully refunded orders stop counting.
+- **Once per customer** goes by the buyer's email (any capitals). A buyer who already paid with the code sees "You've already used that code." when they pay. Refunded orders don't count.
+- Before its **Starts on** day, a coupon shows **Scheduled** in the table and buyers see "That code isn't active yet."; the coupon box doesn't count it until then.
 - A coupon that takes the whole order off makes it free: the button reads "Get it free", and the order completes without the provider (no GST invoice). Otherwise a coupon can't leave less than 1 in the main unit (₹1, $1) to pay; that is refused at checkout with "That code can't be used on this order".
 - Share a link that fills the code in: add `?coupon=CODE` to the checkout link. The code is still checked.
 - The coupon box only shows when an active coupon could apply to the product or its bump, or the link carries a code.
@@ -157,7 +164,7 @@ The price is charged each time. The buyer pays the first charge at checkout (or 
 
 ### Before you share the link
 
-Renewals are confirmed only by the provider's webhook, so a subscription or instalment product can't be bought until the provider's **webhook secret** is saved. The product row shows **Add the webhook secret** until then. Choosing Subscription or Instalments on a new product shows step-by-step setup:
+Renewals are confirmed only by the provider's webhook, so a subscription or instalment product can't be bought until the provider's **webhook secret** is saved. Until then, a line at the top of **Products** links to the gateway's card on **Connect Gateway**. Choosing Subscription or Instalments on a new product shows step-by-step setup:
 
 - **Razorpay**: switch on **Subscriptions** in your Razorpay dashboard (Razorpay may need a day or two to approve it), add the webhook URL under Account & Settings, Webhooks, and tick the subscription events listed.
 - **Stripe**: under Developers, Webhooks, add the URL and the listed events. The signing secret must match the webhook secret saved here.
@@ -266,4 +273,4 @@ With the [MCP connector](/help/mcp-connector), an AI app can:
 - **"Refund failed: ..."** under an order: the provider refused or couldn't be reached. If it couldn't be reached, check your provider dashboard before trying again.
 - **"Nothing is left to refund on this order."** The order is already refunded in full.
 - **No GST on invoices**: the business profile needs GSTIN, legal name and address, and the product needs **GST applicable** ticked.
-- **"You already have a coupon with that code."** Codes are unique in the account (ignoring case). Pick another code or restore the archived one.
+- **"You already have a coupon with that code."** Codes are unique in the account (ignoring case). Pick another code, or restore and edit the archived one.

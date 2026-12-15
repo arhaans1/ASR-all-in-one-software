@@ -339,6 +339,14 @@ describe("MCP page tree tools", () => {
     expect(Object.keys(copies).sort()).toEqual([ids[0], ids[2]].sort());
     expect((await kids()).filter((n) => n.type === "button").map((n) => n.id)).toEqual([ids[0], copies[ids[0]!], ids[1], ids[2], copies[ids[2]!]]);
 
+    // Move two of them together to the front, keeping their order.
+    await call("move_node", { page_id: page, node_ids: [copies[ids[2]!], ids[2]], parent_id: col, index: 0 });
+    expect((await kids()).filter((n) => n.type === "button").map((n) => n.id)).toEqual([ids[2], copies[ids[2]!], ids[0], copies[ids[0]!], ids[1]]);
+    await call("move_node", { page_id: page, node_ids: [ids[2], copies[ids[2]!]], parent_id: col });
+    expect((await kids()).filter((n) => n.type === "button").map((n) => n.id)).toEqual([ids[0], copies[ids[0]!], ids[1], ids[2], copies[ids[2]!]]);
+    await expect(call("move_node", { page_id: page, node_ids: [ids[0]], parent_id: null })).rejects.toThrow(/can't go at the top/);
+    await expect(call("move_node", { page_id: page, parent_id: col })).rejects.toThrow(/node_id or node_ids/);
+
     // The column and a button inside it: the column goes, with everything in it.
     await call("remove_node", { page_id: page, node_ids: [ids[1], copies[ids[0]!]] });
     expect((await kids()).filter((n) => n.type === "button").map((n) => n.id)).toEqual([ids[0], ids[2], copies[ids[2]!]]);

@@ -1,6 +1,6 @@
 import { metaEventLog, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
-import { buildCapiEvent, type CapiIdentity, sendCapiEvent, workflowEventId } from "./meta-capi";
+import { buildCapiEvent, type CapiIdentity, isTokenRejected, sendCapiEvent, workflowEventId } from "./meta-capi";
 import { visitorIdentity } from "./meta-browser";
 import { getMetaDatasetSecret } from "./meta-datasets";
 import { isValidMetaEventName, type MetaActionSource } from "./meta-event-schema";
@@ -34,6 +34,10 @@ export type MetaLogRow = {
   eventsReceived?: number | null;
   fbtraceId?: string | null;
   error?: string | null;
+  /** Meta's error code on a failed send (190: token rejected). */
+  errorCode?: number | null;
+  /** Meta's warnings / messages from its reply. */
+  messages?: string[];
   matchKeys?: string[];
 };
 
@@ -57,6 +61,8 @@ export async function recordMetaEvent(tx: UserTx, row: MetaLogRow) {
     fbtrace_id: row.fbtraceId ?? null,
     error: row.error ? row.error.slice(0, 500) : null,
     match_keys: row.matchKeys ?? [],
+    error_code: row.errorCode ?? null,
+    messages: (row.messages ?? []).slice(0, 10).map((m) => m.slice(0, 300)),
   };
   await tx.execute(sql`select app.record_meta_event(${JSON.stringify(p)}::jsonb)`);
 }
@@ -76,6 +82,8 @@ export type MetaEventLogEntry = {
   eventsReceived: number | null;
   fbtraceId: string | null;
   error: string | null;
+  errorCode: number | null;
+  messages: string[];
   matchKeys: string[];
   createdAt: Date;
 };
@@ -138,6 +146,8 @@ export async function listMetaEventLog(tx: UserTx, subAccountId: string, filter:
     eventsReceived: r.eventsReceived,
     fbtraceId: r.fbtraceId,
     error: r.error,
+    errorCode: r.errorCode,
+    messages: r.messages,
     matchKeys: r.matchKeys,
     createdAt: r.createdAt,
   }));
@@ -191,6 +201,11 @@ type Context = {
   sent: boolean;
 };
 
+/** A rejected token (expired, revoked, wrong dataset) shows in the server log too, not only in the event log and Tracking health. */
+function warnRejectedToken(datasetId: string, res: { ok: false; status: number; code: number | null }) {
+  if (isTokenRejected(res)) console.error("meta conversions api token rejected", { datasetId, status: res.status, code: res.code });
+}
+
 /** Retries after a server error, rate limit or timeout: 3 more tries, 1, 5 and 15 minutes later. */
 export const META_RETRY_MINUTES = [1, 5, 15] as const;
 
@@ -218,6 +233,19 @@ function trackingIdentity(contact: MetaContact | null, record: MetaRecord | null
   return { fbc: t("fbc"), fbp: t("fbp"), fbclid: t("fbclid"), fbclidSeenMs: Number.isFinite(seen) ? seen : null, ip: t("ip_address"), userAgent: t("user_agent") };
 }
 
+const VISITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * external_id: the contact id (the Pixel's advanced matching sends the same one once the person is known), and the
+ * browser's visitor id (_asr_vid), so an anonymous visitor's PageViews and their later Lead are one person to Meta.
+ */
+export function metaExternalIds(contactId: string | null | undefined, visitorId: unknown): string[] {
+  const out: string[] = [];
+  if (contactId) out.push(contactId);
+  if (typeof visitorId === "string" && VISITOR_ID.test(visitorId) && visitorId.toLowerCase() !== contactId?.toLowerCase()) out.push(visitorId.toLowerCase());
+  return out;
+}
+
 /** Automatic customer information: the contact's details (the contact id as external id) and the visitor ids. */
 export function autoIdentity(contact: MetaContact | null, contactId: string | null, record: MetaRecord | null, at: string): CapiIdentity {
   const cf = (contact?.custom_fields ?? {}) as Record<string, unknown>;
@@ -231,7 +259,7 @@ export function autoIdentity(contact: MetaContact | null, contactId: string | nu
     state: first(cf.state, cf.state_name, cf.region, cf.province),
     zip: first(cf.zip, cf.pincode, cf.pin_code, cf.pin, cf.postal_code, cf.postcode, cf.zip_code),
     country: first(cf.country, cf.country_code, cf.country_name),
-    externalId: contactId,
+    externalId: metaExternalIds(contactId, record?.tracking?.visitor_id),
     ...trackingIdentity(contact, record, at),
   };
 }
@@ -365,7 +393,7 @@ export async function runMetaEventStep(run: Runner, enrollmentId: string, step: 
   }
 
   const res = await sendCapiEvent({ pixelId: ds.pixelId, token: ds.token, event: built.event, testEventCode: ds.testEventCode }, { fetch: deps.fetch, timeoutMs: deps.timeoutMs, env: deps.env });
-  const common = { ...base, datasetId: ds.id, actionSource, eventId, test, matchKeys: built.matchKeys, httpStatus: res.status || null, fbtraceId: res.fbtraceId };
+  const common = { ...base, datasetId: ds.id, actionSource, eventId, test, matchKeys: built.matchKeys, httpStatus: res.status || null, fbtraceId: res.fbtraceId, messages: res.messages ?? [] };
   const mode = test ? " (test mode)" : "";
   if (res.ok) {
     const note = missingAdClickNote(ctx.contact?.custom_fields, built.matchKeys);
@@ -374,7 +402,8 @@ export async function runMetaEventStep(run: Runner, enrollmentId: string, step: 
     return { kind: "step", detail: `${label}: sent${mode}, matched on ${built.matchKeys.join(", ")}` };
   }
   const again = res.retryable && ctx.failures < META_RETRY_MINUTES.length;
-  await run((tx) => recordMetaEvent(tx, { ...common, status: "failed", error: again ? `${res.error} (trying again)` : res.error }));
+  warnRejectedToken(ds.id, res);
+  await run((tx) => recordMetaEvent(tx, { ...common, status: "failed", errorCode: res.code, error: again ? `${res.error} (trying again)` : res.error }));
   if (again) {
     const retryAt = new Date(now.getTime() + META_RETRY_MINUTES[ctx.failures]! * 60_000);
     return { kind: "send_failed", detail: `${label}: ${res.error}, trying again in ${META_RETRY_MINUTES[ctx.failures]} min`, retryAt };
@@ -406,9 +435,17 @@ type AutoContext = {
   event_id: string | null;
   event_time: string;
   attempts: number;
+  /** The funnel's name when the form, calendar or webinar is in one, else its own name (content_name). */
+  content_name?: string | null;
   contact: MetaContact | null;
   record: MetaRecord | null;
 };
+
+/** custom_data for an automatic event: content_name on Lead, Schedule and CompleteRegistration (the funnel or form / calendar name). */
+export function autoEventCustomData(ctx: { kind: string; content_name?: string | null }): Record<string, string> | undefined {
+  const name = typeof ctx.content_name === "string" ? ctx.content_name.trim().slice(0, 200) : "";
+  return name && (ctx.kind === "lead" || ctx.kind === "schedule" || ctx.kind === "registration") ? { content_name: name } : undefined;
+}
 
 export type MetaAutoResult = { claimed: number; sent: number; skipped: number; failed: number; retrying: number };
 
@@ -467,6 +504,7 @@ async function sendAutoEvent(run: Runner, ctx: AutoContext, deps: MetaStepDeps):
     value: amount,
     currency: paid ? (ctx.record.currency ?? null) : null,
     orderId: ctx.record.kind === "order" ? ctx.record.id : null,
+    customData: autoEventCustomData(ctx),
   });
   if (!built.ok) {
     if (built.status === "skipped") return skip(built.reason, ds.id, { eventId, test });
@@ -476,7 +514,7 @@ async function sendAutoEvent(run: Runner, ctx: AutoContext, deps: MetaStepDeps):
   }
 
   const res = await sendCapiEvent({ pixelId: ds.pixelId, token: ds.token, event: built.event, testEventCode: ds.testEventCode }, { fetch: deps.fetch, timeoutMs: deps.timeoutMs, env: deps.env });
-  const common = { ...base, datasetId: ds.id, eventId, test, matchKeys: built.matchKeys, httpStatus: res.status || null, fbtraceId: res.fbtraceId };
+  const common = { ...base, datasetId: ds.id, eventId, test, matchKeys: built.matchKeys, httpStatus: res.status || null, fbtraceId: res.fbtraceId, messages: res.messages ?? [] };
   if (res.ok) {
     const note = missingAdClickNote(ctx.contact?.custom_fields, built.matchKeys);
     if (note) console.warn("meta event without fbc", { eventId, contactId: ctx.contact_id });
@@ -486,7 +524,8 @@ async function sendAutoEvent(run: Runner, ctx: AutoContext, deps: MetaStepDeps):
   }
   const failures = Math.max(ctx.attempts - 1, 0);
   const again = res.retryable && failures < META_RETRY_MINUTES.length;
-  await run((tx) => recordMetaEvent(tx, { ...common, status: "failed", error: again ? `${res.error} (trying again)` : `${res.error}${res.retryable ? " (gave up after 3 retries)" : ""}` }));
+  warnRejectedToken(ds.id, res);
+  await run((tx) => recordMetaEvent(tx, { ...common, status: "failed", errorCode: res.code, error: again ? `${res.error} (trying again)` : `${res.error}${res.retryable ? " (gave up after 3 retries)" : ""}` }));
   if (again) {
     await finish(new Date(now.getTime() + META_RETRY_MINUTES[failures]! * 60_000));
     return "retrying";
@@ -575,7 +614,16 @@ export async function relayBrowserEvent(run: Runner, input: RelayInput, deps: Me
     actionSource: "website",
     eventId: input.eventId,
     eventSourceUrl: t.event_source_url ?? null,
-    identity: { ...(person ?? {}), fbc: t.fbc, fbp: t.fbp, fbclid: t.fbclid, fbclidSeenMs: null, ip: t.ip_address, userAgent: t.user_agent },
+    identity: {
+      ...(person ?? {}),
+      externalId: metaExternalIds(typeof person?.externalId === "string" ? person.externalId : null, t.visitor_id),
+      fbc: t.fbc,
+      fbp: t.fbp,
+      fbclid: t.fbclid,
+      fbclidSeenMs: null,
+      ip: t.ip_address,
+      userAgent: t.user_agent,
+    },
     value,
     currency,
     customData: custom,
@@ -584,9 +632,20 @@ export async function relayBrowserEvent(run: Runner, input: RelayInput, deps: Me
     await run((tx) => recordMetaEvent(tx, { ...base, status: built.status, error: built.reason }));
     return { ok: false, status: built.status, reason: built.reason };
   }
-  const res = await sendCapiEvent({ pixelId: ds.pixelId, token: ds.token, event: built.event, testEventCode: ds.testEventCode }, { fetch: deps.fetch, timeoutMs: deps.timeoutMs ?? 5_000, env: deps.env });
+  const send = () => sendCapiEvent({ pixelId: ds.pixelId, token: ds.token!, event: built.event, testEventCode: ds.testEventCode }, { fetch: deps.fetch, timeoutMs: deps.timeoutMs ?? 5_000, env: deps.env });
+  let res = await send();
+  // A page event has no queue to come back to: one more try right away after a server error, rate limit or timeout.
+  if (!res.ok && res.retryable) res = await send();
+  if (!res.ok) warnRejectedToken(ds.id, res);
   await run((tx) =>
-    recordMetaEvent(tx, { ...base, matchKeys: built.matchKeys, httpStatus: res.status || null, fbtraceId: res.fbtraceId, ...(res.ok ? { status: "sent", eventsReceived: res.eventsReceived } : { status: "failed", error: res.error }) }),
+    recordMetaEvent(tx, {
+      ...base,
+      matchKeys: built.matchKeys,
+      httpStatus: res.status || null,
+      fbtraceId: res.fbtraceId,
+      messages: res.messages ?? [],
+      ...(res.ok ? { status: "sent", eventsReceived: res.eventsReceived } : { status: "failed", errorCode: res.code, error: res.error }),
+    }),
   );
   return res.ok ? { ok: true, status: "sent" } : { ok: false, status: "failed", reason: res.error };
 }

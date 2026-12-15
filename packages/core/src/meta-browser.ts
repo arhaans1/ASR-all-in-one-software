@@ -68,11 +68,15 @@ export async function thankYouPixelEvent(run: Runner, ref: unknown, pageSubAccou
   const v = verifyThankYouRef(ref);
   if (!v) return null;
   const [row] = await run((tx) =>
-    tx.execute<{ e: { sub_account_id: string; event_name: string; event_id: string; amount: number | null; currency: string | null } | null }>(sql`select app.meta_thankyou_event(${v.kind}, ${v.id}::uuid) as e`),
+    tx.execute<{ e: { sub_account_id: string; contact_id?: string | null; event_name: string; event_id: string; amount: number | null; currency: string | null } | null }>(
+      sql`select app.meta_thankyou_event(${v.kind}, ${v.id}::uuid) as e`,
+    ),
   );
   const e = row?.e;
   if (!e || e.sub_account_id !== pageSubAccountId) return null;
-  return { eventName: e.event_name, eventId: e.event_id, value: typeof e.amount === "number" ? e.amount / 100 : null, currency: e.currency };
+  // The buyer, hashed, for the Pixel's advanced matching (same person and external_id as the server's event).
+  const buyer = e.contact_id ? await knownVisitor(run, e.contact_id, e.sub_account_id).catch(() => null) : null;
+  return { eventName: e.event_name, eventId: e.event_id, value: typeof e.amount === "number" ? e.amount / 100 : null, currency: e.currency, matching: buyer?.am ?? null };
 }
 
 // ── Known visitors: Pixel advanced matching and relayed events (docs/FUNNELS.md "Meta events") ─────
@@ -133,6 +137,43 @@ export async function visitorIdentity(run: Runner, key: unknown, pageSubAccountI
   const person = await run((tx) => contactLinkPerson(tx, v.contactId, v.subAccountId)).catch(() => null);
   if (!person) return null;
   return { email: person.email, phone: person.phone, firstName: person.firstName, lastName: person.lastName, externalId: v.contactId };
+}
+
+/**
+ * The Meta event a form submission's Pixel fires (docs/FORMS.md "Meta event"), the same as the server's automatic
+ * event: the form's own event, or null for the person's repeat Lead in the same funnel (app.meta_form_event_name).
+ * undefined when the submission isn't found (the caller keeps the form's setting).
+ */
+export async function metaFormEvent(run: Runner, formId: string, eventId: string | undefined): Promise<string | null | undefined> {
+  if (!UUID.test(formId) || !eventId) return undefined;
+  const [row] = await run((tx) => tx.execute<{ e: { event: string | null } | null }>(sql`select app.meta_form_event(${formId}::uuid, ${eventId}) as e`));
+  return row?.e ? row.e.event : undefined;
+}
+
+/** knownVisitor for a booking the visitor just made (the booking page's reply): its contact, made in the last 10 minutes. */
+export async function knownVisitorForAppointment(run: Runner, appointmentId: string): Promise<{ am: BrowserMatching; ak: string } | null> {
+  if (!UUID.test(appointmentId)) return null;
+  const [row] = await run((tx) => tx.execute<{ a: { contact_id: string; sub_account_id: string } | null }>(sql`select app.meta_appointment_contact(${appointmentId}::uuid) as a`));
+  return row?.a ? knownVisitor(run, row.a.contact_id, row.a.sub_account_id) : null;
+}
+
+/** knownVisitor for a webinar registration the visitor just made (the registration page's reply), by its browser event id. */
+export async function knownVisitorForRegistration(run: Runner, webinarId: string, eventId: unknown): Promise<{ am: BrowserMatching; ak: string } | null> {
+  if (!UUID.test(webinarId) || typeof eventId !== "string" || !eventId) return null;
+  const [row] = await run((tx) => tx.execute<{ a: { contact_id: string; sub_account_id: string } | null }>(sql`select app.meta_registration_contact(${webinarId}::uuid, ${eventId}) as a`));
+  return row?.a ? knownVisitor(run, row.a.contact_id, row.a.sub_account_id) : null;
+}
+
+/**
+ * The webinar registration page's Pixel (docs/WEBINARS.md "Meta Pixel on the registration page"): the dataset that gets
+ * the automatic CompleteRegistration and that event's name, so the page fires the same event with the same id. Null when
+ * the webinar sends no Meta events.
+ */
+export async function webinarMetaPixel(run: Runner, webinarId: string): Promise<{ pixelId: string; event: string } | null> {
+  if (!UUID.test(webinarId)) return null;
+  const [row] = await run((tx) => tx.execute<{ p: { pixel_id: string; event: string } | null }>(sql`select app.webinar_meta_pixel(${webinarId}::uuid) as p`));
+  const p = row?.p;
+  return p && /^[0-9]{5,20}$/.test(p.pixel_id) && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(p.event) ? { pixelId: p.pixel_id, event: p.event } : null;
 }
 
 /** knownVisitor for a website page's form: only when the page sends Meta events (it has a dataset, so a Pixel). */

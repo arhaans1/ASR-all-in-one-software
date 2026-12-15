@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { newWorkspace } from "./helpers";
+import { newWorkspace, openMemberPortal } from "./helpers";
 
 // Portal branding, Phase 3 (docs/COURSES.md "Portal branding"): the Branding tab's fields and live preview, one Save,
 // and the portal showing the look signed out (sign-in page, theme, link preview) and signed in (member and team names).
-test("Branding sets the portal's name, colours, theme, images and words", async ({ page, context, browser }) => {
+test("Branding sets the portal's name, colours, theme, images and words", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Brand");
   await page.goto(`/s/${subAccountId}/learning/branding`);
 
@@ -21,6 +21,7 @@ test("Branding sets the portal's name, colours, theme, images and words", async 
   await page.getByLabel("What you call members").fill("Students");
   await page.getByLabel("What you call your team").fill("Coaches");
   await page.getByLabel("Welcome message").fill("Welcome, {first_name}!");
+  await page.locator("#brand-welcomeBannerUrl").fill("https://images.example.com/welcome.png");
   await page.getByRole("button", { name: "Save branding" }).click();
   await expect(page.getByText("Saved. The portal shows your branding now.")).toBeVisible();
 
@@ -50,10 +51,15 @@ test("Branding sets the portal's name, colours, theme, images and words", async 
 
   // Signed in (the team's own portal): the members' name and the welcome message.
   await page.goto(`/s/${subAccountId}/learning`);
-  const [portal] = await Promise.all([context.waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
+  const portal = await openMemberPortal(page);
   await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await expect(portal.getByRole("link", { name: "Students" })).toBeVisible();
   await expect(portal.getByTestId("portal-welcome")).toContainText("Welcome, ");
+  // The welcome banner is shown whole, never cropped to a fixed shape (live test: a 16:9 image lost its corner labels).
+  const banner = portal.getByTestId("portal-welcome-banner");
+  await expect(banner).toHaveAttribute("src", "https://images.example.com/welcome.png");
+  await expect(banner).toHaveCSS("object-fit", "contain");
+  await expect(banner).toHaveCSS("aspect-ratio", "auto");
   // The words are used across the portal: the members page and its search.
   await portal.getByRole("link", { name: "Students" }).first().click();
   await expect(portal.getByRole("heading", { level: 1 })).toContainText("Students");

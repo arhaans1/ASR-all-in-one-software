@@ -360,6 +360,28 @@ Agency settings → **Email checking on forms**:
 - The provider endpoints (`api.zerobounce.net/v2/validate`, `api.neverbounce.com/v4/single/check`)
   follow the providers' public docs. They haven't been tried against a live account.
 
+## Find and delete submissions
+
+The Submissions page (GoHighLevel's submissions search, date filter and delete; `packages/core/src/form-submission-list.ts`)
+shows 50 responses a page, newest first, with **Newer** / **Older** and "1–50 of 230". Above the table:
+
+- **Search answers**: words in any answer or attached file name (any case; `%` and `_` count as typed). Five or more
+  digits also find phone numbers however they were written ("98450 12345" finds "+919845012345").
+- **From** / **To**: days in the client account's time zone, both included (turned round if the wrong way).
+- **Disqualified only**.
+
+The filter lives in the page's address (`?q=&from=&to=&dq=1&page=`), so it can be shared or bookmarked, and **Export
+these** downloads only the matching responses (`exportSubmissions` with the filter). Each row's time opens that
+response.
+
+**Deleting** is for the account's admins (`canManage`; the `form_submissions_delete` RLS policy,
+`app.can_manage_sub_account`): tick responses (or the header's box for the whole page), **Delete**, confirm. A
+response's own page has **Delete** too. The answers go for good (logged by the `audit` trigger); attached files go with
+the jobs tick's clean-up of files no response lists; the contacts they created stay with what was saved on them, and
+automations they started aren't undone. Anyone else who tries is told "Only the account's admins can delete
+responses." MCP: `find_form_submissions` and `delete_form_submissions` (docs/MCP-TOOLS.md "Find and delete form
+submissions").
+
 ## Export submissions
 
 The form's Submissions page has **Export CSV** (GHL's submissions export): every submission (newest first, up to
@@ -367,7 +389,7 @@ The form's Submissions page has **Export CSV** (GHL's submissions export): every
 questions were asked (one added later goes after the earlier ones); then Disqualified, the page it was sent from,
 the visitor's tracking (UTM, click ids and the rest, only the columns some submission has) and a link to the
 contact. Times are in the account's time zone; signatures read "Signed (drawn signature)"; cells that look like
-formulas are made safe. It's read as the signed-in person (`exportSubmissions`, RLS), so it needs the Funnels
+formulas are made safe. With the page's search, dates or Disqualified on, only the matching responses. It's read as the signed-in person (`exportSubmissions`, RLS), so it needs the Funnels
 module like the page.
 
 ## Matching submissions to contacts
@@ -407,6 +429,13 @@ the form builder shows a locked row "Tracking fields are captured automatically"
     `utm_source=facebook&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}&utm_id={{campaign.id}}&utm_campaign_id={{campaign.id}}&utm_adset={{adset.name}}&utm_adset_id={{adset.id}}&utm_ad={{ad.name}}&utm_ad_id={{ad.id}}&placement={{placement}}&site_source_name={{site_source_name}}`.
   - Meta: `fbc`, `fbp`. Visit: `landing_page_url`, `event_source_url`, `initial_referrer`,
     `visitor_id`, `first_visitor_id`, `session_id`, `user_agent`, `ip_address`, `event_id`.
+- **Visits in the touch cookie** (`mergeTracking`): a visit with only the click id the latest touch already has (a
+  reload, a bookmark of the ad's page, a link that lost its UTMs) keeps the latest touch, with its campaign, ad set and
+  ad; a new click id replaces it. Addresses are stored exactly as they arrived, query included (`landing_page_url` is
+  the first page with all its parameters, up to 1000 characters); only forms.js's own parameters are removed.
+- **Tracking coverage** (MCP `get_tracking_coverage`, `trackingCoverage`): per day in the account's time zone (up to 90
+  days) and in total, the contacts added, how many came from Meta, and how many carry the campaign, ad set and ad (names
+  and ids), placement, `fbc`, `fbp`, an email and a phone. Needs Contacts; read as the person (RLS).
 - **Write rules** (`app.apply_contact_tracking`):
   - A touch is atomic. When a submission carries any touch key, the contact's whole latest touch is
     replaced, so a Google visit never keeps the term or fbclid of an earlier Facebook ad.
@@ -465,10 +494,27 @@ the form builder shows a locked row "Tracking fields are captured automatically"
 ## Meta event
 
 Each form has a **Meta event** setting in the form builder (default `Lead`; a standard event or a
-custom name). After a successful submit on the client's own domain the page fires that Pixel event with
-the submission's `event_id`, and the server sends the same event (automatic Meta events, see
-`docs/FUNNELS.md` "Automatic Meta events"), so Meta counts it once. The site's or funnel's "Lead on form
-submit" switch turns both off.
+custom name). After a successful submit the page fires that Pixel event with the submission's `event_id`,
+and the server sends the same event (automatic Meta events, see `docs/FUNNELS.md` "Automatic Meta events"),
+so Meta counts it once. The site's or funnel's "Lead on form submit" switch turns both off.
+
+- **Form type** (`settings.purpose`, next to the picker): `optin` (the default), `application` (an
+  assessment, application or survey), `registration`, `contact` (an enquiry) or `other`. Picking one sets
+  the event to its usual name (`FORM_PURPOSE_EVENTS` in `packages/core/src/form-schema.ts`): Lead,
+  SubmitApplication, CompleteRegistration, Contact; Other keeps the event as it is. The event can still be
+  changed afterwards. Over MCP, `create_form` / `update_form` take `purpose` (and set `meta_event` from it
+  when no `meta_event` is given).
+- **One Lead per person in a funnel**: a Lead goes only for the person's first Lead form in a funnel; their
+  next Lead form in the same funnel (or the same form again) within 24 hours sends nothing, from the server
+  or the browser, so an opt-in followed by a second Lead form doesn't count them twice. Other events
+  (SubmitApplication, Contact, …) always go. Outside funnels the same holds for the same form.
+  `app.meta_form_event_name(submission)` (migration 1403) decides it; the submission trigger queues nothing
+  for null, and the form's reply (`/api/forms/<id>/submit` and `/headless`) carries the same answer as
+  `metaEvent` (`app.meta_form_event`, found by the submission's event id), `null` meaning no Pixel event.
+  `public-form.tsx` and forms.js fire the reply's event, so the two stay one event with one id.
+- Funnel templates' assessment (CAM) and application (call booking) forms are `application` forms
+  (SubmitApplication). Migration 1405 moved existing forms still on Lead that are one of those, a scored
+  survey, or named "assessment", "survey" or "application".
 ## Pop-up header
 
 When a button opens a form in a pop-up, a header can sit above it, in the order of our GHL sales page pop-up: the
@@ -493,6 +539,31 @@ own font style, weight, capitals and letter spacing, so a page's `h2` / `p` rule
 restyle it or pull italic font files. The light form and light section pages add no Google `<link>` for a form's theme
 fonts (`FormFontLinks`, `components/forms/font-links.ts`): those come with the document, from this site. Code: `packages/core/src/popup-header.ts`
 (rules), `forms-script.ts` (other sites), `components/page/page-extras.tsx` (section pages).
+
+## Fill in from the link
+
+Like GoHighLevel's query-string prefill, a form's link can carry answers: `/f/<id>?first_name=Asha&email=asha@example.com`
+opens with them already typed in (`packages/core/src/form-prefill.ts`, `prefillFromParams`). It works on the hosted
+link, forms on pages, and pop-ups and embeds from forms.js: their frame's own address is the same for every visitor
+(edge cache), so they take the parameters of the page around them from `#asr_trk`'s `event_source_url`
+(`pageParams`; the page's own parameters win). Hidden fields take the page's parameters that way too.
+
+- **Parameters.** The contact's own fields by name: `first_name` (also `firstname`, `first`), `last_name`, `name`
+  (full name; else `first_name` and `last_name` together), `email`, `phone` (also `mobile`, `whatsapp`),
+  `company_name` (also `company`). Contact custom fields and questions saved on the contact by their field key
+  (`budget`); other questions by their id. The builder shows each question's parameter when it is open
+  ("Fills in from the link"). Consent, signatures, files and text blocks are never filled in.
+- **Only values that fit.** A choice must be one of the question's choices (any case; multiple choice takes
+  `a,b` or the parameter repeated), a date `YYYY-MM-DD`, a time `HH:MM`, a number a number; text is cut at 500
+  characters (2,000 for long answers). Anything else leaves the field empty.
+- **Merge tags in messages aren't URL-encoded**, so a `+` in an email or before a phone's country code arrives as a
+  space; it is put back.
+- The answers are filled in after the page loads (so the server's empty inputs are redrawn) and never over something
+  the visitor already typed. They don't count as starting the form (Analytics).
+- **Share card → "Link with the contact's details filled in"**: the hosted link with `{{contact.first_name}}`,
+  `{{contact.email}}`, `{{contact.<key>}}`… for every field the contact has a value for (`prefillLink`), to paste in an
+  email, WhatsApp message, broadcast or automation. MCP `get_form_prefill_link` gives the same, each field's parameter,
+  and a link with given values (docs/MCP-TOOLS.md "Forms filled in from the link").
 
 ## Phone country
 

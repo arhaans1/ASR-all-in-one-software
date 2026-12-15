@@ -345,6 +345,7 @@ export function Canvas({
                       ui={1 / scale}
                       box={boxOf(selectedEl, win)}
                       node={selectedNode.node}
+                      count={1 + alsoSelected.filter((id) => id !== selectedNode.node.id && locateNode(root, id)).length}
                       hasParent={selectedNode.parent !== null}
                       onParent={() => onSelect(selectedNode.parent?.id ?? null)}
                       onStartMove={(e) => onStartMove(selectedNode.node.id, e)}
@@ -388,10 +389,13 @@ function Toolbar({
   onRemove,
   onAskAi,
   onEditText,
+  count,
 }: {
   ui: number;
   box: Box;
   node: PageNode;
+  /** How many parts are selected: with several, Move, Duplicate and Delete act on all of them. */
+  count: number;
   hasParent: boolean;
   onParent: () => void;
   onStartMove: (e: PointerEvent) => void;
@@ -401,6 +405,8 @@ function Toolbar({
   onEditText?: () => void;
 }) {
   const color = kindColor(node.type);
+  const many = count > 1;
+  const what = many ? `${count} parts` : null;
   const btn = "inline-flex size-7 items-center justify-center rounded text-white/90 hover:bg-white/20 hover:text-white [&_svg]:size-4";
   // Above the node (the canvas keeps a strip above the page for it), or inside its top edge when there's no room.
   const top = box.y < (TOOLBAR_ROOM - 2) * ui ? box.y + 2 : box.y - 32 * ui;
@@ -408,15 +414,15 @@ function Toolbar({
     <div
       data-builder-ui
       role="toolbar"
-      aria-label={`${nodeLabel(node)} tools`}
+      aria-label={`${what ?? nodeLabel(node)} tools`}
       style={{ position: "absolute", left: Math.max(0, box.x), top, transform: `scale(${ui})`, transformOrigin: "0 0", pointerEvents: "auto", background: color, borderRadius: 6, boxShadow: "0 2px 8px rgba(0,0,0,.2)" }}
       className="flex items-center gap-0.5 px-1 py-0.5 text-white"
       onClick={(e) => e.stopPropagation()}
     >
       <button
         type="button"
-        title="Drag to move"
-        aria-label="Move"
+        title={many ? `Drag to move all ${count} parts` : "Drag to move"}
+        aria-label={many ? `Move ${what}` : "Move"}
         className={`${btn} cursor-grab touch-none`}
         onPointerDown={(e) => {
           e.preventDefault();
@@ -425,24 +431,26 @@ function Toolbar({
       >
         <GripVertical />
       </button>
-      <span className="px-1 text-xs font-semibold whitespace-nowrap">{nodeLabel(node)}</span>
+      <span className="px-1 text-xs font-semibold whitespace-nowrap">{what ?? nodeLabel(node)}</span>
       {hasParent ? (
         <button type="button" title="Select the part around it" aria-label="Select parent" className={btn} onClick={onParent}>
           <ArrowUp />
         </button>
       ) : null}
-      {onEditText ? (
+      {onEditText && !many ? (
         <button type="button" title="Edit text (Enter)" aria-label="Edit text" className={btn} onClick={onEditText}>
           <Type />
         </button>
       ) : null}
-      <button type="button" title="Duplicate (Ctrl+D)" aria-label="Duplicate" className={btn} onClick={onDuplicate}>
+      <button type="button" title={many ? `Duplicate ${what} (Ctrl+D)` : "Duplicate (Ctrl+D)"} aria-label={many ? `Duplicate ${what}` : "Duplicate"} className={btn} onClick={onDuplicate}>
         <Copy />
       </button>
-      <button type="button" title="Ask AI" aria-label="Ask AI" className={btn} onClick={onAskAi}>
-        <Sparkles />
-      </button>
-      <button type="button" title="Delete (Delete key)" aria-label="Delete" className={btn} onClick={onRemove}>
+      {many ? null : (
+        <button type="button" title="Ask AI" aria-label="Ask AI" className={btn} onClick={onAskAi}>
+          <Sparkles />
+        </button>
+      )}
+      <button type="button" title={many ? `Delete ${what} (Delete key)` : "Delete (Delete key)"} aria-label={many ? `Delete ${what}` : "Delete"} className={btn} onClick={onRemove}>
         <Trash2 />
       </button>
     </div>

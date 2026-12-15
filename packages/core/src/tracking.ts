@@ -137,8 +137,10 @@ const cleanUrl = (v: unknown, max = 1000): string | undefined => {
   if (typeof v !== "string") return undefined;
   const u = toUrl(v.trim());
   if (!u || (u.protocol !== "https:" && u.protocol !== "http:")) return undefined;
+  // Only touched when there's something to remove: deleting rewrites the whole query (%20 becomes +), and the address
+  // is kept exactly as the visitor arrived otherwise.
   if (u.searchParams.has("asr_parent")) u.searchParams.delete("embed");
-  for (const k of INTERNAL_PARAMS) u.searchParams.delete(k);
+  for (const k of INTERNAL_PARAMS) if (u.searchParams.has(k)) u.searchParams.delete(k);
   if (/(^#|&)asr_trk=/.test(u.hash)) u.hash = "";
   return u.toString().slice(0, max);
 };
@@ -156,10 +158,20 @@ const sameTouch = (a: Touch | undefined, b: Touch | undefined) => JSON.stringify
  * without one leaves the latest touch alone. First touch, landing page and first referrer are
  * written once. Returns the same object when nothing changed.
  */
+const CLICK_ID_KEYS: readonly TouchKey[] = ["fbclid", "gclid", "msclkid"];
+/** True when `touch` has only click ids (and the device), and each is the one `latest` already has. */
+function sameClickOnly(latest: Touch | undefined, touch: Touch): boolean {
+  if (!latest) return false;
+  const keys = (Object.keys(touch) as TouchKey[]).filter((k) => touch[k] && k !== "device");
+  return keys.length > 0 && keys.every((k) => CLICK_ID_KEYS.includes(k) && latest[k] === touch[k]);
+}
+
 export function mergeTracking(prev: TrackingState | null, visit: { touch: Touch | null; url?: string; referrer?: string | null; host?: string }): TrackingState {
   const state: TrackingState = { ...(prev ?? {}) };
   let changed = false;
-  if (visit.touch) {
+  // A visit that carries only the click id the latest touch already has (a reload, a bookmark of the ad's page, a link
+  // that dropped the UTMs) is the same ad click: the latest touch keeps its campaign, ad set and ad.
+  if (visit.touch && !sameClickOnly(state.l, visit.touch)) {
     if (!sameTouch(state.l, visit.touch)) {
       state.l = { ...visit.touch };
       changed = true;
@@ -574,7 +586,7 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     // In a pop-up or embed the page that counts is the one around the frame (its address came with #asr_trk); anywhere
     // else this page, without forms.js's internal parameters.
     "var P=null;try{var h=/[#&]asr_trk=([A-Za-z0-9_-]+)/.exec(location.hash||'');if(h){var po=rd(h[1]);put(po);if(po&&typeof po.event_source_url==='string'&&/^https?:/.test(po.event_source_url))P=po.event_source_url}}catch(x){}" +
-    "function here(){try{var u=new URL(location.href),q=u.searchParams;if(q.has('asr_parent'))q.delete('embed');['asr_trk','asr_style','asr_parent','asr_popup'].forEach(function(k){q.delete(k)});if(/(^#|&)asr_trk=/.test(u.hash))u.hash='';return u.href}catch(x){return String(location.href)}}" +
+    "function here(){try{var u=new URL(location.href),q=u.searchParams;if(q.has('asr_parent'))q.delete('embed');['asr_trk','asr_style','asr_parent','asr_popup'].forEach(function(k){if(q.has(k))q.delete(k)});if(/(^#|&)asr_trk=/.test(u.hash))u.hash='';return u.href}catch(x){return String(location.href)}}" +
     "function id(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}}" +
     "var N=/^[A-Za-z][A-Za-z0-9_]{0,39}$/;" +
     // A visitor who sent a form here in the last 90 days (identify below).
@@ -605,6 +617,13 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     "if(typeof m.ref==='string'&&(m.ref==='direct'||/^https?:/.test(m.ref)))t.referrer=m.ref.slice(0,300);var f=Q;Q=[];for(var i=0;i<f.length;i++)f[i]()});" +
     "t.sync=function(ms){return new Promise(function(r){var done=0,fin=function(){if(!done){done=1;r(t.get())}};Q.push(fin);setTimeout(fin,ms>0?ms:3000);try{w.parent.postMessage({type:'asr:trk:get'},'*')}catch(x){fin()}})}}" +
     // A published page (it has a token) counts one view per load for funnel stats.
+    // (Reading document.cookie throws in a sandboxed iframe, e.g. an HTML page's preview, so it's guarded.)
+    // The page's PageView / ViewContent (tracking-code.ts pushes them to asrPixelEvents with the Pixel's event ids):
+    // relayed to the Conversions API with the same ids once the Pixel has set _fbp and this visit is known (at most
+    // 3 seconds), or when the visitor leaves first. Each once.
+    "function pq(){var q=w.asrPixelEvents;if(!c.k||!q||typeof q.length!=='number')return;for(var i=0;i<q.length;i++){var e=q[i];if(!e||e.s||typeof e[0]!=='string'||!N.test(e[0])||typeof e[1]!=='string')continue;e.s=1;" +
+    "var M=known();send(c.u,JSON.stringify({t:c.k,name:e[0],data:{},event_id:e[1],tracking:t.get(),ak:M&&M.ak||undefined,at:typeof e[2]==='number'?e[2]:Date.now()}))}}" +
+    "if(c.k){var pn=0,pg=function(){pn++;var fb=false;try{fb=/(?:^|; *)_fbp=/.test(d.cookie||'')}catch(x){}if((!t.pending&&fb)||pn>=12){pq();return}setTimeout(pg,250)};setTimeout(pg,250);try{w.addEventListener('pagehide',pq)}catch(x){}}" +
     "function view(){if(c.k&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.visitor_id||''))send(c.p,JSON.stringify({t:c.k,v:data.visitor_id}))}" +
     // An edge-cached page carries no visit (no proxy ran): the server sets this visit's cookies and sends its tracking back.
     // Scripts that need it can wait for the 'asr:tracking' event; forms get their inputs filled again.

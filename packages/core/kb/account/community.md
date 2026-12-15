@@ -53,6 +53,10 @@ To post later, open **Post later**, pick the date and time (on the account's clo
 
 On each post you can **Pin** or **Unpin** it (admins), **Delete** it (moderators), and, on the team's own posts, **Email members**. Posts that went out by email show "Emailed".
 
+### Links and videos
+
+Web addresses in posts, comments, lesson comments, member chat and event descriptions become links that open in a new tab (for example `https://example.com` or `www.example.com`). Paste a **YouTube**, **Vimeo**, **Loom** or **Bunny** video link into a post and it plays right under the post; in the feed, members see the video's thumbnail with a play button. Only the first video link in a post plays. Video files and Google Drive links stay as links.
+
 ### Email members
 
 **Email members** (admins, once per post, team posts only, the space must be live) sends the post as an email broadcast to members with access who have an email and haven't turned off announcement emails. It shows under Broadcasts with its delivery counts, includes an unsubscribe link and counts toward your plan's email limits. See [Broadcasts](/help/broadcasts).
@@ -149,7 +153,7 @@ Members sign in to your portal at `/learn/<account>` (the **Where members sign i
 - **Chats** (when member chat is on).
 - **Leaderboard**: their level and the top 20 for the last 7 days, 30 days or all time.
 
-At the top right of every portal page, the member's picture (or initials) opens their menu: **My profile** (bio, link and email settings, subscriptions and documents), **Install app**, **Theme** (Light, Dark or Match device, remembered on that device) and **Sign out**. The header and tabs stay at the top while they scroll, and the whole portal is sized for phones.
+At the top right of every portal page, the member's picture (or initials) opens their menu: **My profile** (photo, headline, bio, location, links and email settings, subscriptions and documents), **Install app**, **Theme** (Light, Dark or Match device, remembered on that device) and **Sign out**. The header and tabs stay at the top while they scroll, and the whole portal is sized for phones.
 
 Members can install the portal as an app on their phone or computer: **Install app** in that menu (or in **My account**) uses your business's name and app icon (**Branding**) and opens straight on your community and courses, on your portal domain too. On iPhone and iPad it shows the Share → **Add to Home Screen** steps.
 
@@ -163,11 +167,11 @@ Above the posts, **Sort** chooses the order: **New** (newest first), **Active** 
 
 Above the cards, chips show **Members** (everyone, the same number as the About card), **Admins** (your owners, admins, moderators and team, or your own word for the team if you set one under Branding) and **Online** (anyone with the portal open in the last few minutes). Tap one to filter; on phones they scroll sideways. **Search members** finds a name, @handle or place, and **Sort** chooses **Recently active** (the default), **Newest** or **A–Z**. 30 people show at a time, with **Next** and **Previous**.
 
-People show as cards, two or three to a row on a computer and one under another on phones. Each card has their photo (or initials) with a green dot when they're online and their level, their full name with a role pill (**Owner**, **Admin** or **Moderator**), their @handle, a one-line bio, then **Online now** or **Active 2h ago**, the date they joined and their location. Every card has **Chat** and **View profile** (**Edit profile** on your own). With member chat off, **Chat** says it isn't turned on yet; turn on **Let members message each other** in the main community's Settings to open conversations. On wide screens the About card sits on the right with your portal's name (the same as at the top of the page), its address, and Members, Online and Admins.
+People show as a list, like Skool's: one column of rows on a computer, with the About card on the right, and one under another on phones. Each row has their photo (or initials) with a green dot when they're online and their level, their full name with a role pill (**Owner**, **Admin** or **Moderator**), their @handle, their headline and a one-line bio, then **Online now** or **Active 2h ago**, the date they joined and their location (if they gave one). **Chat** is at the top right of each row (**Edit profile** on your own); click the photo or name to open their profile. With member chat off, **Chat** says it isn't turned on yet. When you (or anyone on your team) tap it in the portal, the note has a **Turn on member chat** link that opens Courses & Community → Settings → Member chat, where you tick **Let members message each other**; members just see the note. On wide screens the About card sits on the right with your portal's name (the same as at the top of the page), its address, and Members, Online and Admins.
 
-Tapping a card opens that person's profile: photo, full name and role, **Chat**, bio, last active, joined date, location and link, their level, points, posts, comments and likes, their recent posts, and the groups and courses they're in. Members only see the groups and courses they share with that person, and posts in communities they can open.
+Clicking a row opens that person's profile: photo, full name and role, **Chat**, their headline, last active, joined date and location, their level, points, posts, comments and likes, an **About** section with their bio and links (only when they've filled them in), their recent posts, and the groups and courses they're in. Members only see the groups and courses they share with that person, and posts in communities they can open.
 
-Members add a **Photo** (JPG, PNG or WebP up to 5 MB, cropped to a square), **Location**, bio and link under **My profile**.
+Members add a **Photo** (JPG, PNG or WebP up to 5 MB, cropped to a square), **Headline** (one line), **Location**, bio and up to 5 **Links** under **My profile**. Only what they fill in shows on their profile.
 
 ### Points and levels
 
@@ -186,7 +190,7 @@ A bell in the portal shows new notifications from the last 30 days: comments on 
 
 ## Open the portal as yourself
 
-**Open member portal** at the top of **Courses & Community** opens your community in a new tab, signed in as you. Everyone on your team with Courses or Community has their own portal profile, with the main community and every group. Your posts there are saved as you. Team profiles don't count as members, aren't on the leaderboard and don't get announcement emails. See [Courses](/help/courses) for more.
+**Open member portal** at the top of **Courses & Community** opens your community right here, signed in as you (use your browser's Back button to return). Everyone on your team with Courses or Community has their own portal profile, with the main community and every group. Your posts there are saved as you. Team profiles don't count as members, aren't on the leaderboard and don't get announcement emails. See [Courses](/help/courses) for more.
 
 ## Moderation
 
@@ -260,4 +264,6 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - **Members don't get event reminders**: they need an email address and announcement emails on in their profile, and the space must be live.
 - **A repeating event is missing a date**: check **Next dates** on the Events tab for a skipped date, and the **Until** day.
 - **A member says "You can't rejoin this group here."** Your team removed them; add them back by hand from the **Members** tab.
+- **A link in a post isn't clickable in the feed.** Open the post: links work on its page (in the feed the whole card opens the post).
+- **A video link doesn't play under the post.** Only YouTube, Vimeo, Loom and Bunny links play, and only the first one in the post. Check the link opens the video itself, not a channel or playlist.
 - **Can my team read member chats?** No. Member chats are private between the two members.

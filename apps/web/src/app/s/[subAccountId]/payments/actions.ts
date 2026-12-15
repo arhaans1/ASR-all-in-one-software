@@ -28,6 +28,8 @@ import {
   setProductPlanGroup,
   setProductStatus,
   duplicateProduct,
+  updateProductDetails,
+  updateCoupon,
   UserFacingError,
   zonedTimeToUtc,
   type ProviderKey,
@@ -115,6 +117,27 @@ export async function setProductStatusAction(subAccountId: string, productId: st
   });
 }
 
+/** "Edit details": name, description, price, currency, gateway, buyer tags and what happens after paying. */
+export async function updateProductDetailsAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) =>
+      updateProductDetails(tx, subAccountId, productId, {
+        name: formText(form, "name"),
+        description: formText(form, "description") || null,
+        price: Number(formText(form, "price")),
+        currency: formText(form, "currency") as "INR",
+        provider: formText(form, "provider") as ProviderKey,
+        tags: formText(form, "tags").split(",").map((t) => t.trim()).filter(Boolean),
+        successMessage: formText(form, "successMessage") || null,
+        redirectUrl: formText(form, "redirectUrl") || null,
+      }),
+    );
+    revalidatePath(path(subAccountId));
+    return { message: "Saved." };
+  });
+}
+
 /** "Duplicate" (docs/DUPLICATE.md): a copy of the product, listed with the others. */
 export async function duplicateProductAction(subAccountId: string, productId: string, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
@@ -154,25 +177,42 @@ export async function setProductOffersAction(subAccountId: string, productId: st
   });
 }
 
+/** A coupon from its form (New coupon and Edit): dates are whole days in the account's time zone. */
+function couponFromForm(form: FormData, timeZone: string) {
+  const kind = formText(form, "kind") === "fixed" ? "fixed" : "percent";
+  const from = formText(form, "startsOn");
+  const until = formText(form, "expiresOn");
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  return {
+    code: formText(form, "code"),
+    kind,
+    value: Number(formText(form, "value")),
+    currency: kind === "fixed" ? (formText(form, "currency") as "INR") : null,
+    productIds: form.getAll("productIds").map(String).filter(Boolean),
+    maxRedemptions: formText(form, "maxRedemptions") || null,
+    // Works from the start of that day, through the end of the last day.
+    startsAt: day.test(from) ? zonedTimeToUtc(from, "00:00", timeZone) : null,
+    expiresAt: day.test(until) ? new Date(zonedTimeToUtc(until, "23:59", timeZone).getTime() + 59_999) : null,
+    oncePerCustomer: form.get("oncePerCustomer") === "on",
+  } as const;
+}
+
 export async function createCouponAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireModule(subAccountId, "payments");
-    const kind = formText(form, "kind") === "fixed" ? "fixed" : "percent";
-    const until = formText(form, "expiresOn");
-    await asUser((tx) =>
-      createCoupon(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
-        code: formText(form, "code"),
-        kind,
-        value: Number(formText(form, "value")),
-        currency: kind === "fixed" ? (formText(form, "currency") as "INR") : null,
-        productIds: form.getAll("productIds").map(String).filter(Boolean),
-        maxRedemptions: formText(form, "maxRedemptions") || null,
-        // Valid through the end of that day in the account's time zone.
-        expiresAt: /^\d{4}-\d{2}-\d{2}$/.test(until) ? new Date(zonedTimeToUtc(until, "23:59", ctx.subAccount.timezone).getTime() + 59_999) : null,
-      }),
-    );
+    await asUser((tx) => createCoupon(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, couponFromForm(form, ctx.subAccount.timezone)));
     revalidatePath(path(subAccountId));
     return { message: "Coupon created." };
+  });
+}
+
+/** Edit a coupon: paid orders keep their discount; new checkouts use the new terms. */
+export async function updateCouponAction(subAccountId: string, couponId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "payments");
+    await asUser((tx) => updateCoupon(tx, subAccountId, couponId, couponFromForm(form, ctx.subAccount.timezone)));
+    revalidatePath(path(subAccountId));
+    return { message: "Coupon saved." };
   });
 }
 

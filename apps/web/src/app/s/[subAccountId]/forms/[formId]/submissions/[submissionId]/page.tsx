@@ -1,4 +1,4 @@
-import { formAnswerFiles, formFileSize, getContact, getForm, getSubmission, isSignatureValue, oneByOne } from "@asr/core";
+import { canManage, formAnswerFiles, formFileSize, getContact, getForm, getSubmission, isSignatureValue, oneByOne } from "@asr/core";
 import { ArrowLeft, Paperclip, UserRound } from "lucide-react";
 import { notFound } from "next/navigation";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -8,6 +8,7 @@ import { Badge, PageHeader } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
+import { DeleteSubmissionButton } from "../delete-submissions";
 
 export const metadata = { title: "Submission" };
 
@@ -43,11 +44,14 @@ export default async function SubmissionPage({ params }: { params: Promise<{ sub
         title={name ? `${name}'s answers` : "Submission"}
         description={`Sent ${zoneTime(row.createdAt, ctx.subAccount.timezone)} to “${form.name}”.`}
         actions={
-          contact ? (
-            <Link href={`/s/${subAccountId}/contacts/${contact.id}`} className={buttonClass("secondary")}>
-              <UserRound className="size-4" /> Open contact
-            </Link>
-          ) : null
+          <>
+            {contact ? (
+              <Link href={`/s/${subAccountId}/contacts/${contact.id}`} className={buttonClass("secondary")}>
+                <UserRound className="size-4" /> Open contact
+              </Link>
+            ) : null}
+            {canManage(ctx.level) ? <DeleteSubmissionButton subAccountId={subAccountId} formId={formId} submissionId={row.id} /> : null}
+          </>
         }
       />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">

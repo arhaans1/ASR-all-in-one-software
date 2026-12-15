@@ -60,7 +60,7 @@ Admin-only, with the Calendars module (the same as the calendar settings page).
 | `get_calendar` | Every setting, the team and the messages (anyone with Calendars). |
 | `set_calendar_booking_questions`, `set_calendar_date_hours`, `set_calendar_seats` | The single-setting tools, unchanged. |
 
-Settings: `description`, `duration_minutes`, `slot_interval_minutes`, `buffer_minutes`, `min_notice_minutes`,
+Settings: `description`, `duration_minutes`, `slot_interval_minutes`, `buffer_minutes` (the gap after each appointment), `buffer_before_minutes` (the gap before; `null` = the same as after), `min_notice_minutes`,
 `max_days_ahead`, `timezone` (IANA), `weekly_hours` (`{"mon":[{"start":"10:00","end":"13:00"}, …]}`; a day left out
 is closed), `blocked_dates`, `date_hours`, `booking_questions`, `location`, `confirmation_message` (shown after
 booking), `redirect_url` (free bookings: an https page visitors go to once booked, e.g. a funnel's thank-you page;
@@ -191,8 +191,8 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
 | `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |
 | `list_community_members` | Members (newest first, up to 1,000): name, email, status, how they joined, posts; optional `status` and `query`. |
-| `list_portal_members` | The portal's Members tab as members see it, team included: counts (members, admins, online), `filter` all / admins / online (`team` works as admins), `query` (name, @handle, place), `sort` recent / newest / name, `limit` / `offset`; each person's full name, role, @handle, photo, bio, link, location, joined, last active, online, level. |
-| `get_portal_member` | One person's portal profile page by `contact_id`: their card, the main community and groups they're in, their courses, their 10 latest posts, and post, comment and like counts. |
+| `list_portal_members` | The portal's Members tab as members see it, team included: counts (members, admins, online), `filter` all / admins / online (`team` works as admins), `query` (name, @handle, headline, place), `sort` recent / newest / name, `limit` / `offset`; each person's full name, role, @handle, photo, headline, bio, links, location, joined, last active, online, level. |
+| `get_portal_member` | One person's portal profile page by `contact_id`: their card (headline, bio and links included), the main community and groups they're in, their courses, their 10 latest posts, and post, comment and like counts. |
 | `add_community_member` | `email` (and `name`): adds them (a contact is made if needed; a removed member comes back) and, unless `send_invite` is false, emails a 7-day sign-in link to the portal. `invite.status`: sent, blocked (a draft; `invite.reason`), no_access, invalid or failed. |
 | `send_portal_link` | `email` and `course_id` or `community_id`: emails a fresh 24-hour sign-in link to the student portal (the portal sign-in form's email). |
 | `set_community_member_status` | `member_id`, `status` (`removed` takes away access, posts stay; `active` brings them back). |
@@ -267,8 +267,8 @@ With the Payments module; adding and archiving needs the payments permission (`p
 
 | Tool | What it does |
 |---|---|
-| `create_coupon` | `code` (3–30 letters, numbers, - or _; stored in capitals), `kind` percent (`value` 1–100) or fixed (`value` in rupees, `currency` default INR), optional `product_ids` (only those products' lines are discounted, so a code for the course takes nothing off the bump; without products, the whole order), `max_redemptions`, `expires_on` (last day, in the account's time zone). If the code exists it's returned unchanged (`created: false`). |
-| `update_coupon` | `coupon_id`, `status` archived (stops working at checkout) or active. Coupons can't be edited: archive and make a new code. |
+| `create_coupon` | `code` (3–30 letters, numbers, - or _; stored in capitals), `kind` percent (`value` 1–100) or fixed (`value` in rupees, `currency` default INR), optional `product_ids` (only those products' lines are discounted, so a code for the course takes nothing off the bump; without products, the whole order), `max_redemptions`, `once_per_customer`, `starts_on` (first day) and `expires_on` (last day), in the account's time zone. If the code exists it's returned unchanged (`created: false`). |
+| `update_coupon` | `coupon_id`, optional `status` archived (stops working at checkout) or active, and any of `code`, `kind`, `value`, `currency`, `product_ids` (`[]` for all), `max_redemptions`, `once_per_customer`, `starts_on`, `expires_on` (null clears a limit or date). Only what's passed changes; paid orders keep their discount. |
 | `list_coupons` | Codes with discount, products, limits, status and paid orders that used them. |
 
 ## Payment gateway
@@ -351,18 +351,24 @@ Read-only; needs the Funnels module (the same as a funnel's Stats tab, docs/FUNN
 | Tool | What it does |
 |---|---|
 | `get_funnel_stats` | `funnel_id`, `days` 7, 30 (default) or 90. Each step in order with `views`, `uniques`, `optIns` and `optInRate` (null for steps that aren't pages), `sales` and `revenue` (rupees per currency, after refunds; for checkout steps, paid orders of the funnel's product), and the Stats tab's `url`. |
+| `list_funnel_sales` | `funnel_id`, `days` 7, 30 (default) or 90, `limit` (default 100, up to 500). The funnel's orders, newest first (docs/FUNNELS.md "Sales"): `orderId`, `paidAt`, `status`, `productName`, `offerStep` (upsell / downsell), `amount` and `refunded` (rupees), `currency`, the buyer (`contactId`, `buyerName`, `buyerEmail`), `via` (`product`, `page` or `offer`), `stepName`, and `source`, `campaign`, `ad` from the order's tracking. `totals` (`orders`, `refunds`, `net` per currency after refunds) covers every order in the range; `more` when there are more than `limit`. Needs Payments. |
 | `get_form_stats` | `form_id`, `days` 7, 30 (default) or 90. People who saw the form (`visitors`, and `views`), `starts`, `submissions`, `conversion` (submissions out of people who saw it), `byDay`, and for multi-step forms `steps` (people who reached each step, with its title); the Analytics page's `url` (docs/FORMS.md "Analytics"). |
 
 ## Meta tracking
 
 The Tracking page (Funnels → Tracking) and a funnel's Tracking tab. Reading needs the Funnels module; changes are
-admin-only. Head / body code also needs the custom-code permission and runs only on the client's own verified domain.
+admin-only. Head / body code also needs the custom-code permission and runs only on the client's own verified domain; the
+Meta Pixel loads on the app's `/p/…` addresses too.
 
 | Tool | What it does |
 |---|---|
 | `save_meta_dataset` | `pixel_id` (from Events Manager), optional `name`, `conversions_api_token`, `test_event_code` (null clears), `enabled`. The same pixel is updated (`created: false`). |
 | `send_meta_test_event` | `dataset_id`: a test PageView with the token and test event code (Events Manager → Test events). Returns `ok`, `events_received` or Meta's error. |
+| `get_tracking_health` | Admins: the Tracking health checklist (`checks`: default dataset, published funnels with a dataset, test event code off, token, events reaching Meta), `alerts` (rejected token, sends failing in a row), `funnels_without_dataset`, and per dataset `is_default`, `in_use`, `last_sent_at`, `last_failed_at`, `last_error`, `failures_since_sent`, `token_rejected`. Changes nothing. |
+| `check_meta_token` | `dataset_id`: asks Meta for the dataset with its token (no event sent, nothing saved). `ok` with Meta's `dataset_name`, or `token_rejected` and the `error`. |
+| `set_default_meta_dataset` | `dataset_id` (null: none): the default dataset for every published page (a funnel with its own keeps it). Changes only the default. |
 | `get_tracking` | The site's dataset, head / body code and automatic events; with `funnel_id`, the funnel's too (`uses_site_dataset` when it has none). |
+| `get_tracking_coverage` | `days` (1–90, default 14): per day (the account's time zone, newest first) and in total, the contacts added, `from_meta`, and how many carry `campaign`, `adset`, `ad`, `campaign_id`, `adset_id`, `ad_id`, `placement`, `fbc`, `fbp`, `email`, `phone` (docs/FORMS.md "Tracking"). Needs Contacts. |
 | `set_tracking` | Site-wide, or one funnel with `funnel_id`: `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |
 
 The Conversions API token is write-only: it's stored encrypted (like the app's form) and never appears in a reply,
@@ -478,6 +484,18 @@ account's Library and returns their public URLs for pages, emails, lessons, cour
   internal addresses are refused.
 - The type comes from the file's bytes, not its name. Files are named by their content, so the same file added
   again returns the same library item (`existing: true`).
+
+`generate_image` makes a new picture with AI and saves it to the Library as a WebP (docs/AI-BUILDER.md "Images"):
+
+- `prompt` (10 to 2000 characters: subject, setting, style, light, colours), `shape` (`wide` 1600 × 900 for heroes and
+  banners, the default; `landscape` 1600 × 1200; `square` 1200 × 1200; `portrait` 1200 × 1600; `tall` 900 × 1600),
+  optional `name` (default: the start of the prompt), `folder_path` (made if missing) and `funnel_id`.
+- Uses the client account's own AI connection: its OpenAI key, else its xAI (Grok) key (its own, or the agency's
+  where included; Claude and OpenRouter keys can't make images, and the tool says so). Billed to whoever owns the key
+  and counted as one AI request on the plan. Takes up to a minute.
+- Pictures never contain text, logos, or real or recognisable people, so they're for scenes and moods, never the
+  business owner, a customer or a testimonial.
+- Returns `id`, `url`, `width`, `height`, `provider` and `model`. Needs permission to add files to the Library.
 
 The Library (docs/ONBOARDING-REVAMP.md §4) addresses folders by path from the top tab, e.g.
 `05 Strategy and Copy/Landing page copy` (names compare case-insensitively):
@@ -614,6 +632,7 @@ it is admin-only).
 | `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
 | `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given, and `stages` (lifecycle stages: lead, prospect, customer, past_customer; set automatically from payments and deals, docs/CONTACTS.md "Lifecycle stage"). Each contact comes with `lifecycleStage`. |
 | `get_contact` | Also returns `lifecycle`: the stage and why (`basis`: payment, invoice, deal_won or deal_open, with `basisAt`; `amount` in paise, `currency` and `label` only with the Payments / Opportunities module). |
+| `get_contact` (touches) | `touches.first` / `touches.latest`: `channel`, `source`, `medium`, `campaign`, `adset`, `adName` (`ad`: the ad name, else the ad set), `campaignId` (`utm_campaign_id`, else `utm_id`), `adsetId`, `adId`, `placement`, `page`, `referrer` and `at`; null fields were not tracked. |
 | `list_trigger_links` | Links with `mergeTag` (e.g. `{{trigger_link.webinar}}`), destination, `clicks` and `people`. |
 | `create_trigger_link` | `name`, `destination_url` (https) and optional `slug`; returns the `mergeTag` to put in emails and WhatsApp messages. Links can't be edited. |
 | `delete_trigger_link` | Deletes it; links already sent stop working. |
@@ -893,6 +912,7 @@ Like **Contacts → Import** and **Opportunities → Import**: the AI app maps t
 | `delete_contact_call` | Deletes a logged call (who logged it, or an admin). |
 | `update_custom_field` | Renames a custom field (by `field_key`) or changes its choices or placeholder (admins); only what's passed changes; key and type stay. The app's own fields are refused. |
 | `delete_custom_field` | Deletes a custom field and its values on every contact (or deal) (admins). |
+| `list_contact_automations` | `contact_id`: the automations the contact is in (the contact page's Automations card): running runs first with `next` (`label`, `at`) and `step` of `total`, then the last 10 that finished, failed or were stopped (with `error`); each run's `id` is the `enrollment_id` for `stop_workflow_run`. Also `choices`: switched-on automations they aren't in now, for `add_contacts_to_automation`. Needs the Automations module. |
 | `add_contacts_to_automation` | Starts an automation that is on for up to 5,000 contacts ("Add to automation"); ones already in it are skipped. Returns `added` and `skipped`. |
 | `assign_manual_action` | Gives an open manual action to a teammate (`user_id`), `"me"`, or anyone (`null`). |
 
@@ -1199,6 +1219,7 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 | `set_page_popups` | Replaces a page's pop-ups (up to 10; keep ids to keep them; one left out is removed). A pop-up shows a form (`form_id`), a booking calendar (`calendar_id`, a "Book a call" pop-up), a product's order form (`product_id`, a "Buy now" pop-up the buyer pays from) or, without any of those, a message (heading, text, image and a button). The main pop-up (`#popup`, the page's original one) is kept when it's left out; `remove_main: true` removes it. |
 | `get_page` (pop-ups) | Besides `content`, also returns `popup` (the main pop-up as stored) and `popups` (every pop-up with its `href`, as `list_page_popups` gives) at the top level. |
 | `create_form_from_spec` (file questions) | `kind: "file"` adds a File upload question; `max_mb` sets its largest file (default 10, at most 25), `max_files` how many the person may attach (default 1, at most 5), `file_types` the kinds it takes (`pdf`, `word`, `excel`, `powerpoint`, `image`; default all). |
+| `create_form` / `update_form` (Meta event) | `settings.purpose` is the form type: `optin` (Lead), `application` (assessment or survey: SubmitApplication), `registration` (CompleteRegistration), `contact` (Contact) or `other`; without `meta_event` it sets the event to that default. `meta_event` takes any standard or custom name. In a funnel only the person's first Lead form in 24 hours sends Lead (server and Pixel); `get_form` returns both. |
 | `get_form_file` | A file someone attached to a form's "File upload" question (docs/FORMS.md "File upload"): `form_id`, `submission_id` and the answer's `file.path` (or one of its `files[].path` when the question takes several) from `list_form_submissions`. Returns its `name`, `size`, `type` and a private `link` that works for 10 minutes, only after the person's own read of the response (RLS) listed the file. Read-only. |
 | `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
 | `embed_calendar` | Puts a calendar on a page: `mode` `inline` (the default; a booking section), `popup` (a "Book a call" pop-up showing the calendar, large by default; `popup_id`, `popup`) or `cta` (that pop-up, opened by the page's free buttons, or the `buttons` named, as in `embed_form`). Idempotent: the pop-up already showing the calendar is updated. On a funnel page a booking goes on to the next step. |
@@ -1267,7 +1288,7 @@ block).
 | `set_page_look` | One section page's look, like the builder's Theme panel: `primary_color`, `style`, `font`, `heading_font`, `body_font` and the theme tokens of `set_funnel_look` (`background`, `surface`, `text_color`, `heading_color`, `muted_color`, `border_color`, `accent_2`, `button_text`, `radius`, `button_radius`; null clears one, `clear_tokens` all) and `custom_css`, the page's own CSS (a part's class is `.n-<node id>`; at most 20,000 characters; no `url()`, `@import`, `@font-face`, `<` or backslashes; `""` or null removes it). Omitted fields are kept; changes the draft. With only `page_id` it reads the look and its CSS. |
 | `insert_node` | Adds an element from the library (`element`, e.g. `columns-2`, `headline`, `button`, `image`, `form`, `block:hero`) or a raw `node`, or a saved section (`template_id`, copied with new ids), or a global section made from the builder's own parts (`global_id`, a linked copy), under `parent_id` (none = the page) at `index`, with optional `props`. A bare element at page level gets a section, row and column around it; one inside a row gets a column; one straight in a `tab_group` (the Tabs element, `element: "tabs"`) or an `accordion` (`element: "accordion"`; items have `title` and `open`) gets a new tab or item (at most 8 tabs, 20 items). Returns `nodeId`, the new ids `inside` it and the outline. |
 | `update_node` | Changes a node's `props` (merged; null removes a key; `replace` swaps them all). With `device` (`tablet` or `mobile`) the change applies to that screen size only. An `animation` prop (`entrance`, `duration`, `delay`, `easing`, `scale`, `loop`; docs/FUNNELS.md "Animations") animates any native part; a button's `hover` (`effect`, `duration`, `color`) sets its hover effect; `style.textShadow` (none, soft, strong, glow) `style.rotate` (degrees) and `style.skewX` / `style.skewY` (slant, −45 to 45) work like other style keys; a video's `autoplay`, `loop`, `controls`, `cover` (https image) and `sticky` set its player options; `style.backgroundFixed` (true) keeps a background image still while scrolling (parallax; phones scroll it), and a picture's `zoom` (true) opens it full screen on click; a paragraph's `html` may colour words with `<span style="color:#hex">` and highlight them with `<mark style="background-color:#hex">`; a heading's `html` takes the same inline formatting (plus `<strong>`, `<em>`, `<u>`, `<s>`, `<br>`; no links or lists) and sets `text` to its plain words, and a `text` change without `html` drops the formatting; an icon element's `icon`, a list's `marker` and a button's `icon` take any of about 230 icon names (`list_element_types` with `type: "icon"` lists them); a section's, row's or column's `backgroundVideo` (https .mp4 or .webm) plays behind it. A button's `toggle` (`show`, `hide`: lists of node ids) hides and shows those parts on click instead of following its link (a part to show starts hidden). Also `hidden` per device, `name` (the Layers label) and `clear_overrides` (e.g. `["style.fontSize"]` for that device). `detach: true` makes a copy of a global section (a node with a `globalId`, shown in `get_page_tree`'s outline) the page's own, like Detach in the builder. |
-| `move_node` | Moves a node to `parent_id` (none = the page) at `index`. |
+| `move_node` | Moves a node to `parent_id` (none = the page) at `index`. `node_ids` instead: moves several together in page order, like dragging the builder's selection (`index` counted without them). |
 | `duplicate_node` | Copies a node and everything inside it right after itself, with new ids. `node_ids` (up to 50) copies several at once, like the builder's selection (one change; a part inside another listed one is copied with it); returns `copies` (each id → its copy's id). |
 | `copy_node_style` | Copy style / Paste style: `from_node_id`'s look (its `style` and its tablet and mobile style changes) onto `to_node_ids` (up to 50) of `page_id`; their words, links and other settings stay, and style keys a target can't use are left out. `from_page_id` takes the look from a part on another page of the account. Changes the draft. Returns `look` and the changed nodes. |
 | `remove_node` | Removes a node and everything inside it. `node_ids` (up to 50) removes several at once (one change, like deleting the builder's selection). |
@@ -1402,3 +1423,23 @@ are emailed (docs/ONBOARDING-REVAMP.md "Intake submitted alert").
 | `get_agency_alert_emails` | An agency's alert emails (`emails`), who always gets them too (`alwaysSentTo`: the support email, else the owners), the limit and the settings page. |
 | `set_agency_alert_emails` | Agency owners: `emails` replaces the list, `add` / `remove` change single addresses (at most 10; trimmed, lower-cased, repeats dropped, invalid addresses refused). |
 | `list_my_alerts` | Shows the `intake_submitted` alert ("… submitted their onboarding form", linking to the responses) to the people it was for. |
+
+## Forms filled in from the link
+
+A form's link can carry answers (docs/FORMS.md "Fill in from the link"), like GoHighLevel's query-string prefill:
+`/f/<id>?first_name=Asha&email=asha@example.com` opens with them typed in, on the hosted link, on pages, in pop-ups
+and embeds (which take the parameters of the page they are on). `packages/core/src/form-prefill.ts`.
+
+| Tool | What it does |
+|---|---|
+| `get_form_prefill_link` | `link`: the form's link with the contact's merge tags (`{{contact.first_name}}`, `{{contact.email}}`, `{{contact.<custom field key>}}`) for every field the contact has a value for, to paste in an email, WhatsApp message, broadcast or automation. `fields`: each question's `param` (the link parameter that fills it; null for consent, signature, file, hidden and text blocks) and `merge_tag`. With `values` (`{param: value}`, arrays for multiple choice), also `filled_link` (those values, URL-encoded), `filled` (what the form takes) and `ignored` (values that don't fit a field: a choice it doesn't have, a date not YYYY-MM-DD, an unknown parameter). Read-only. |
+
+## Find and delete form submissions
+
+The form Submissions page's search and delete (docs/FORMS.md "Find and delete submissions";
+`packages/core/src/form-submission-list.ts`). Read and deleted as the person (RLS).
+
+| Tool | What it does |
+|---|---|
+| `find_form_submissions` | A form's responses, newest first: `q` (any answer, any case; 5+ digits also match phone numbers however they were written), `from` / `to` (`YYYY-MM-DD`, inclusive, in the account's time zone), `disqualified`, `limit` (1 to 200, default 50) and `offset`. Returns `total` and `responses` with `id`, `created_at`, `contact_id`, `disqualified` and `answers`. Read-only. |
+| `delete_form_submissions` | Deletes responses of one form by `submission_ids` (up to 500) for good. Admins only ("Only the account's admins can delete responses."). Contacts stay; ids of other forms are left alone. Returns `deleted`. Ask the user first. |

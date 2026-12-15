@@ -67,6 +67,25 @@ export async function saveSiteTracking(tx: UserTx, scope: { agencyId: string; su
   }
 }
 
+/**
+ * The default dataset for every published page (blank: none), alone: the Tracking page's "Make default" and MCP
+ * set_default_meta_dataset. Funnels with their own dataset keep it. Admins only (RLS).
+ */
+export async function setDefaultMetaDataset(tx: UserTx, scope: { agencyId: string; subAccountId: string }, datasetId: string | null) {
+  const id = datasetId ? z.string().uuid().parse(datasetId) : "";
+  await assertDataset(tx, scope.subAccountId, id);
+  const adminOnly = "Only admins can change the site's tracking.";
+  try {
+    const rows = await tx.update(siteTrackingSettings).set({ metaDatasetId: id || null }).where(eq(siteTrackingSettings.subAccountId, scope.subAccountId)).returning({ id: siteTrackingSettings.id });
+    if (rows[0]) return;
+    const [exists] = await tx.select({ id: siteTrackingSettings.id }).from(siteTrackingSettings).where(eq(siteTrackingSettings.subAccountId, scope.subAccountId));
+    if (exists) throw new UserFacingError(adminOnly);
+    await tx.insert(siteTrackingSettings).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, metaDatasetId: id || null });
+  } catch (error) {
+    denied(error, adminOnly);
+  }
+}
+
 // ── Funnel ───────────────────────────────────────────────────────────────────────────
 
 /** A funnel's dataset (blank: the site's) and its head / body code. */
@@ -102,7 +121,22 @@ export async function publishedPageTracking(tx: UserTx, pageId: string): Promise
 }
 
 /** A browser event after the Pixel loads (thank-you page Purchase, ViewContent): same name and event id as the server's, so Meta counts it once. */
-export type BrowserPixelEvent = { eventName: string; eventId?: string | null; value?: number | null; currency?: string | null };
+export type BrowserPixelEvent = {
+  eventName: string;
+  eventId?: string | null;
+  value?: number | null;
+  currency?: string | null;
+  /** The buyer's hashed details (thank-you page after a payment): Pixel advanced matching with the server event's person. */
+  matching?: Record<string, string> | null;
+};
+
+/** Only Meta's advanced-matching keys with SHA-256 hashes get into the page. */
+function safeMatching(events: BrowserPixelEvent[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of events)
+    for (const [k, v] of Object.entries(e.matching ?? {})) if (/^(em|ph|fn|ln|ct|st|zp|country|external_id)$/.test(k) && /^[0-9a-f]{64}$/.test(v)) out[k] = v;
+  return out;
+}
 
 /** fbq call for one event: standard names with track, others with trackCustom. Only safe values get through. */
 export function pixelEventCall(e: BrowserPixelEvent): string {
@@ -119,10 +153,18 @@ const KNOWN_VISITOR_READ =
   `(function(){try{var o=JSON.parse(localStorage.getItem('${KNOWN_VISITOR_KEY}')||'null'),r={};if(!o||!o.am||Date.now()-o.at>${KNOWN_VISITOR_DAYS * 86_400_000})return {};` +
   "for(var k in o.am)if(/^(em|ph|fn|ln|ct|st|zp|country|external_id)$/.test(k)&&/^[0-9a-f]{64}$/.test(o.am[k]))r[k]=o.am[k];return r}catch(e){return {}}})()";
 
+/** One event id per Pixel event (E), and the queue the page tracker relays to the server (Q: [name, id, time]). */
+const PIXEL_IDS =
+  "var E=function(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}},Q=window.asrPixelEvents=window.asrPixelEvents||[];";
+
 /** The Meta Pixel base code for a dataset, with a PageView (and ViewContent / extra events when asked). Only digits get through as the id. */
 export function pixelSnippet(pixelId: string, options: { viewContent?: boolean; events?: BrowserPixelEvent[] } = {}): string {
   if (!/^[0-9]{5,20}$/.test(pixelId)) return "";
-  const extra = [options.viewContent ? "fbq('track','ViewContent');" : "", ...(options.events ?? []).map(pixelEventCall)].join("");
+  // PageView and ViewContent get an event id each; the page tracker sends the same ones to the Conversions API
+  // (asrPixelEvents, relayed once the Pixel has set _fbp), so Meta counts each once with the server's details.
+  const extra = [options.viewContent ? "var vc=E();Q.push(['ViewContent',vc,Date.now()]);fbq('track','ViewContent',{},{eventID:vc});" : "", ...(options.events ?? []).map(pixelEventCall)].join("");
+  const known = safeMatching(options.events ?? []);
+  const init = Object.keys(known).length ? `Object.assign(${KNOWN_VISITOR_READ},${JSON.stringify(known)})` : KNOWN_VISITOR_READ;
   return [
     "<!-- Meta Pixel -->",
     "<script>",
@@ -131,7 +173,7 @@ export function pixelSnippet(pixelId: string, options: { viewContent?: boolean; 
     "t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');",
     // Advanced matching for a visitor who sent a form on this site (asrTracking.identify kept the hashes in this
     // browser): the same person and external_id as the server's events. Read here, so edge-cached pages stay the same.
-    `(window.asrPixels=window.asrPixels||[]).push('${pixelId}');fbq('init','${pixelId}',${KNOWN_VISITOR_READ});fbq('track','PageView');${extra}`,
+    `(window.asrPixels=window.asrPixels||[]).push('${pixelId}');fbq('init','${pixelId}',${init});${PIXEL_IDS}var pv=E();Q.push(['PageView',pv,Date.now()]);fbq('track','PageView',{},{eventID:pv});${extra}`,
     "</script>",
     `<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=${pixelId}&amp;ev=PageView&amp;noscript=1"/></noscript>`,
     "<!-- End Meta Pixel -->",
@@ -141,8 +183,15 @@ export function pixelSnippet(pixelId: string, options: { viewContent?: boolean; 
 export type TrackingParts = { head: string; body: string };
 
 /** Puts the levels together: the Pixel first, then site, funnel and page code. */
-export function buildTrackingParts(t: PublishedTracking | null, page: { headCode?: string; bodyCode?: string } = {}, events: BrowserPixelEvent[] = []): TrackingParts {
+export function buildTrackingParts(
+  t: PublishedTracking | null,
+  page: { headCode?: string; bodyCode?: string } = {},
+  events: BrowserPixelEvent[] = [],
+  opts: { pixelOnly?: boolean } = {},
+): TrackingParts {
   const join = (parts: (string | undefined | null)[]) => parts.map((p) => (p ?? "").trim()).filter(Boolean).join("\n");
+  // On the app's own addresses (/p/…, where people are signed in) only Meta's Pixel loads, never head / body code.
+  if (opts.pixelOnly) return { head: t?.pixelId ? pixelSnippet(t.pixelId, { viewContent: t.viewContent, events }) : "", body: "" };
   return {
     head: join([t?.pixelId ? pixelSnippet(t.pixelId, { viewContent: t.viewContent, events }) : "", t?.siteHead, t?.funnelHead, page.headCode]),
     body: join([t?.siteBody, t?.funnelBody, page.bodyCode]),

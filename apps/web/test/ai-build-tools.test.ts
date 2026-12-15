@@ -78,10 +78,21 @@ vi.mock("@asr/core", async (importOriginal) => {
       content: { version: 2, root: structuredClone(TREE), theme: { primaryColor: "#333333" }, id },
     }),
     saveHtmlPage: async (_tx: unknown, sub: string, id: string, next: string) => (saved.push([sub, id, next]), (html = next), { html: next, forms: [] }),
+    // generate_image: the Library, the AI limit, the account's key and the image itself, replaced.
+    canAddMedia: async () => true,
+    assertWithinMeter: async () => {},
+    pageImageCredential: async () => ({ provider: "openai", model: "gpt-image-2.6", apiKey: "sk-test" }),
+    makePageImage: async (_c: unknown, input: { prompt: string }) => (images.push(input.prompt), { data: Buffer.from(input.prompt), width: 1600, height: 900 }),
+    recordAiUsage: async () => {},
+    findMediaByPath: async () => null,
+    registerMediaUpload: async () => `m${images.length}`,
+    fileStore: () => ({ put: async () => {}, remove: async () => {}, publicUrl: (path: string) => `https://files.example.test/${path}` }),
+    storeStorage: () => "supabase",
   };
 });
+const images: string[] = [];
 
-const { BUILDER_TOOLS, buildTools } = await import("../src/lib/ai-builder/tools");
+const { BUILDER_TOOLS, buildTools, startingGroups } = await import("../src/lib/ai-builder/tools");
 
 const make = (canPublish = false) => buildTools({ claims: { sub: "u", imp: "imp-1" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "html", canPublish: () => canPublish });
 
@@ -125,6 +136,51 @@ describe("Build with AI tools", () => {
       buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree, canPublish: () => false }).tools.map((t) => t.name),
     );
     expect(BUILDER_TOOLS.filter((n) => !names.includes(n))).toEqual([]);
+  });
+
+  it("offers the core tools first and loads tool groups when the build needs them", async () => {
+    const b = buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree: true, canPublish: () => false, groups: [] });
+    const names = () => b.tools.map((t) => t.name);
+    for (const n of ["create_page", "insert_node", "update_node", "set_page_look", "create_funnel_from_template", "get_brand_kit", "load_tools"]) expect(names()).toContain(n);
+    for (const n of ["create_form", "embed_form", "create_calendar", "create_product", "set_tracking", "create_website"]) expect(names()).not.toContain(n);
+    const all = buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree: true, canPublish: () => false });
+    // Every step sends these definitions: the core set is well under half of all of them.
+    expect(JSON.stringify(b.tools).length).toBeLessThan(JSON.stringify(all.tools).length * 0.5);
+    expect(all.tools.map((t) => t.name)).not.toContain("load_tools");
+
+    const loadTool = b.tools.find((t) => t.name === "load_tools")!;
+    expect(loadTool.description).toMatch(/forms \(.*create_form_from_spec/);
+    expect((await b.execute({ id: "1", name: "load_tools", args: { groups: ["nope"] } })).isError).toBe(true);
+    const out = await b.execute({ id: "2", name: "load_tools", args: { groups: ["forms", "calendars"] } });
+    expect(out.isError).toBeFalsy();
+    expect(out.summary).toBe("Got the forms and calendars tools ready");
+    expect(out.content).toMatch(/create_form.*embed_calendar/);
+    for (const n of ["create_form", "embed_form", "create_calendar", "embed_calendar"]) expect(names()).toContain(n);
+    expect(names()).not.toContain("create_product");
+
+    // A tool of a group not loaded yet still runs (the model knew its name), and its group is on offer after that.
+    await b.execute({ id: "3", name: "get_tracking", args: {} });
+    expect(names()).toContain("set_tracking");
+    await b.execute({ id: "4", name: "load_tools", args: { groups: ["products", "websites"] } });
+    // With every group loaded, load_tools goes away.
+    expect(names()).not.toContain("load_tools");
+    expect(names().sort()).toEqual(all.tools.map((t) => t.name).sort());
+  });
+
+  it("starts a turn with the tool groups its message, earlier steps and target call for", () => {
+    const groups = (text: string, calls: { name: string; args: Record<string, unknown> }[] = [], targetKind: string | null = null) => [...startingGroups({ text, calls, targetKind })].sort();
+    expect(groups("Make the headline speak to working mothers and add a short FAQ")).toEqual([]);
+    expect(groups("Simple opt-in page for a free yoga guide, headline, 3 bullets, email form")).toEqual(["forms"]);
+    expect(groups("A webinar registration page with a ₹499 upsell")).toEqual(["forms", "products"]);
+    expect(groups("Add a section to book a discovery call")).toEqual(["calendars"]);
+    expect(groups("Add our Meta pixel")).toEqual(["tracking"]);
+    expect(groups("Change the colours", [], "website")).toEqual(["websites"]);
+    expect(
+      groups("Continue", [
+        { name: "create_product", args: {} },
+        { name: "load_tools", args: { groups: ["calendars", "bogus"] } },
+      ]),
+    ).toEqual(["calendars", "products"]);
   });
 
   it("offers the page builder's tree tools only to blocks builds on accounts that have it", () => {
@@ -236,6 +292,55 @@ describe("Build with AI tools", () => {
     expect([...b.effects.touchedPageIds]).toEqual([SECTION_PAGE]);
     expect(b.effects.before.get(SECTION_PAGE)).toEqual(SECTION_DRAFT);
     expect(green.meta).toEqual({ pageId: SECTION_PAGE, funnelId: FUNNEL });
+  });
+
+  it("makes a few new images per turn, then asks the model to use what it has", async () => {
+    images.length = 0;
+    const turn = make();
+    expect(turn.tools.map((t) => t.name)).toContain("generate_image");
+    for (let i = 1; i <= 4; i++) {
+      const made = await turn.execute({ id: String(i), name: "generate_image", args: { prompt: `A calm studio with plants, picture ${i}`, name: `Hero ${i}` } });
+      expect(made.isError).toBeFalsy();
+      expect(made.summary).toBe(`Made an image "Hero ${i}"`);
+      expect(JSON.parse(made.content)).toMatchObject({ id: `m${i}`, width: 1600, url: expect.stringContaining("https://files.example.test/") });
+    }
+    const fifth = await turn.execute({ id: "5", name: "generate_image", args: { prompt: "A calm studio with plants, picture 5" } });
+    expect(fifth.isError).toBe(true);
+    expect(fifth.content).toMatch(/4 new images this turn/);
+    expect(images).toHaveLength(4);
+    // The next turn starts again.
+    expect((await make().execute({ id: "6", name: "generate_image", args: { prompt: "A calm studio with plants, picture 6" } })).isError).toBeFalsy();
+  });
+
+  it("tells the model how to put a new image on the page, for each kind of page", async () => {
+    images.length = 0;
+    const next = async (opts: { mode: "html" | "blocks"; pageTree?: boolean }) =>
+      JSON.parse(
+        (
+          await buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, canPublish: () => false, ...opts }).execute({
+            id: "1",
+            name: "generate_image",
+            args: { prompt: "A calm yoga room at sunrise with plants" },
+          })
+        ).content,
+      ).next as string;
+    expect(await next({ mode: "blocks", pageTree: true })).toMatch(/not on the page yet.*update_node with props \{ imageUrl: url \}/);
+    expect(await next({ mode: "html" })).toMatch(/edit_page_html: an <img src="url"/);
+    expect(await next({ mode: "blocks", pageTree: false })).toMatch(/update_section: imageUrl = url/);
+  });
+
+  it("refuses the same call a third time in a row and points at the tool that changes the page", async () => {
+    const turn = buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree: true, canPublish: () => false });
+    const call = { id: "1", name: "get_page_tree", args: { page_id: PAGE, outline: true } };
+    expect((await turn.execute(call)).isError).toBeFalsy();
+    expect((await turn.execute(call)).isError).toBeFalsy();
+    const third = await turn.execute(call);
+    expect(third.isError).toBe(true);
+    expect(third.summary).toBe("Skipped a repeated step");
+    expect(third.content).toMatch(/3 times in a row.*update_node.*tell the person plainly/);
+    // A different call in between starts the count again.
+    expect((await turn.execute({ ...call, args: { page_id: PAGE } })).isError).toBeFalsy();
+    expect((await turn.execute(call)).isError).toBeFalsy();
   });
 
   it("publishes only when the request may", async () => {

@@ -605,7 +605,7 @@ export type Leaderboard = {
   levels: { level: number; members: number }[];
 };
 export type MemberCard = { contact_id: string; name: string; points: number; level: number; bio: string | null; link: string | null; joined_at: string | null; me: boolean; /** The team's own portal access (contacts.team_user_id or source 'team'): the "Team" badge. */ team?: boolean };
-export type StudentProfile = { name: string; full_name?: string; avatar_url?: string | null; bio: string | null; link: string | null; location?: string | null; notify_replies: boolean; notify_announcements: boolean; notify_unlocks?: boolean; points: number; level: number };
+export type StudentProfile = { name: string; full_name?: string; avatar_url?: string | null; headline?: string | null; bio: string | null; link: string | null; links?: string[]; location?: string | null; notify_replies: boolean; notify_announcements: boolean; notify_unlocks?: boolean; points: number; level: number };
 
 export const leaderboardPeriod = (v: unknown): LeaderboardPeriod => (v === "7d" || v === "30d" ? v : v === "all" ? "all" : "30d");
 
@@ -629,8 +629,12 @@ export type DirectoryMember = {
   team: boolean;
   points: number;
   level: number;
+  /** One line under their name (1162). */
+  headline?: string | null;
   bio: string | null;
   link: string | null;
+  /** Their links (1162): up to 5 web addresses; older profiles have their one `link` here. */
+  links?: string[];
   location: string | null;
   /** Their profile photo (1161), or null for their initials. */
   avatar_url?: string | null;
@@ -740,6 +744,33 @@ const profileInput = z.object({
   notifyReplies: z.boolean(),
   notifyAnnouncements: z.boolean(),
 });
+
+/** Web addresses typed on My profile: "instagram.com/me" gets https://, anything else that isn't one is refused. */
+export function normalizeProfileLink(v: string): string {
+  const t = v.trim();
+  if (!t) return "";
+  const u = /^https?:\/\//i.test(t) ? t : `https://${t}`;
+  if (u.length > 300 || !/^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?([/?#]\S*)?$/i.test(u)) {
+    throw new UserFacingError(`"${t.slice(0, 60)}" isn't a web address. Try one like https://example.com`);
+  }
+  return u;
+}
+
+export const PROFILE_LINKS_MAX = 5;
+
+/**
+ * Saves the member's headline (one line, up to 80 characters) and links (up to 5 web addresses, repeats dropped) on My
+ * profile (docs/COMMUNITY.md "Members tab"). The first link is also their `link`.
+ */
+export async function saveStudentAbout(tx: UserTx, sub: string, contactId: string, input: { headline: string; links: string[] }) {
+  const headline = input.headline.replace(/\s+/g, " ").trim();
+  if (headline.length > 80) throw new UserFacingError("Keep your headline under 80 characters");
+  const links = [...new Set(input.links.map(normalizeProfileLink).filter(Boolean))];
+  if (links.length > PROFILE_LINKS_MAX) throw new UserFacingError(`Add up to ${PROFILE_LINKS_MAX} links`);
+  const ok = await one<boolean>(tx, sql`app.student_save_about(${sub}, ${contactId}, ${headline}, ${JSON.stringify(links)}::jsonb)`);
+  if (!ok) throw new UserFacingError("You don't have access to this community any more.");
+  return { headline: headline || null, links };
+}
 
 export async function saveStudentProfile(tx: UserTx, sub: string, contactId: string, input: z.input<typeof profileInput>) {
   const d = profileInput.parse(input);

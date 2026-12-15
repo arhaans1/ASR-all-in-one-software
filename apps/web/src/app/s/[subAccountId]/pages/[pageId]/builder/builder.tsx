@@ -5,7 +5,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { cleanPageTokens, PAGE_TOKEN_COLORS, PAGE_TOKEN_SIZES, type PageTokens } from "@asr/core/page-tokens";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
-import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, duplicateNodes, findNode, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, removeNodes, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, duplicateNodes, findNode, nudgeNodes, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, removeNodes, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { customCssProblem } from "@asr/core/page-tree/custom-css";
@@ -41,6 +41,14 @@ import { accepts, dropItem, isWithin, pasteNode, pathTo, type DragItem, type Dro
 
 type SaveState = "saved" | "dirty" | "saving" | "error" | "conflict";
 type Tree = PageContent & { version: 2; root: PageNode[] };
+/** Whether Alt+↑ / ↓ can move any of several selected parts. */
+const canNudge = (root: PageNode[], ids: string[], dir: -1 | 1) => {
+  try {
+    return nudgeNodes(root, ids, dir) !== null;
+  } catch {
+    return false;
+  }
+};
 type DragState = { item: DragItem; x: number; y: number; target: DropTarget | null; indicator: DropIndicator | null; layer: { id: string; where: "before" | "after" | "inside" } | null };
 
 const CLIPBOARD_KEY = "asr-builder-clipboard";
@@ -358,6 +366,11 @@ export function PageBuilder({
     (id: string) => (alsoIds.length && (id === selectedId || alsoIds.includes(id)) ? [...alsoIds, selectedId!] : [id]),
     [alsoIds, selectedId],
   );
+  /** What dragging a part moves: it, or the whole selection when it's one of several selected parts. */
+  const moveItem = (n: PageNode): DragItem => {
+    const ids = groupFor(n.id);
+    return ids.length > 1 ? { kind: "move", id: n.id, type: n.type, label: `${ids.length} parts`, ids } : { kind: "move", id: n.id, type: n.type, label: nodeLabel(n) };
+  };
   const removeSelected = useCallback(
     (id: string) => {
       const ids = groupFor(id);
@@ -475,9 +488,17 @@ export function PageBuilder({
     },
     [change, groupFor],
   );
-  // Moves a part one place up or down among its neighbours (Alt+↑ / Alt+↓, the right-click menu).
+  // Moves a part one place up or down among its neighbours (Alt+↑ / Alt+↓, the right-click menu); with several
+  // selected, each of them (selected neighbours as a block).
   const moveBy = useCallback(
     (id: string, dir: -1 | 1) => {
+      const group = groupFor(id);
+      if (group.length > 1) {
+        if (!canNudge(latest.current.root, group, dir)) return false;
+        if (!change((r) => nudgeNodes(r, group, dir) ?? r, null, group)) return false;
+        requestAnimationFrame(() => canvas.current?.scrollTo(id));
+        return true;
+      }
       const found = locateNode(latest.current.root, id);
       if (!found) return false;
       const index = found.index + dir;
@@ -486,7 +507,28 @@ export function PageBuilder({
       requestAnimationFrame(() => canvas.current?.scrollTo(id));
       return true;
     },
-    [change],
+    [change, groupFor],
+  );
+  /**
+   * The arrow keys (docs/FUNNELS.md "Page builder"): ↑ / ↓ select the part before or after the selected one, ← the part
+   * around it, → the first part inside it; Shift+↑ / ↓ add the next part to the selection.
+   */
+  const selectNext = useCallback(
+    (key: string, extend: boolean) => {
+      if (!selectedId) return false;
+      const found = locateNode(latest.current.root, selectedId);
+      if (!found) return false;
+      const to = key === "arrowleft" ? found.parent?.id : key === "arrowright" ? found.node.children?.[0]?.id : found.siblings[found.index + (key === "arrowup" ? -1 : 1)]?.id;
+      if (!to) return false;
+      if (extend) {
+        setRichEdit(null);
+        setAlsoIds([...alsoIds, selectedId].filter((x) => x !== to));
+        setSelectedId(to);
+      } else select(to);
+      canvas.current?.scrollTo(to);
+      return true;
+    },
+    [selectedId, alsoIds, select],
   );
   // Edits a paragraph or headline in place on the canvas (`at`: where it was clicked, for the cursor).
   const editText = useCallback((id: string, at?: { x: number; y: number }) => {
@@ -512,8 +554,12 @@ export function PageBuilder({
         if (!copyStyle(selectedId)) return;
       } else if (mod && e.altKey && e.code === "KeyV" && selectedId) {
         if (!pasteStyle(selectedId)) return;
-      } else if (e.altKey && !mod && (k === "arrowup" || k === "arrowdown") && selectedId && !alsoIds.length) {
+      } else if (e.altKey && !mod && (k === "arrowup" || k === "arrowdown") && selectedId) {
         if (!moveBy(selectedId, k === "arrowup" ? -1 : 1)) return;
+      } else if (!mod && !e.altKey && (k === "arrowup" || k === "arrowdown" || (!e.shiftKey && (k === "arrowleft" || k === "arrowright"))) && selectedId) {
+        // Not where the arrows are the control's own (radios, tabs, menus, sliders).
+        if ((e.target as Element | null)?.closest?.("[role=radio], [role=tab], [role=menuitem], [role=slider], [role=option], [role=listbox]")) return;
+        if (!selectNext(k, e.shiftKey)) return;
       } else if (k === "enter" && !mod && !e.shiftKey && !onControl && selectedId) {
         if (!editText(selectedId)) return;
       } else if (mod && k === "z" && !e.shiftKey) step("undo");
@@ -525,12 +571,13 @@ export function PageBuilder({
       } else if (mod && k === "v") {
         if (!paste()) return;
       } else if ((k === "delete" || k === "backspace") && selectedId && !mod) removeSelected(selectedId);
-      else if (k === "escape" && alsoIds.length) setAlsoIds([]);
+      // With several parts selected, Esc clears the selection; with one, it selects the part around it.
+      else if (k === "escape" && alsoIds.length) select(null);
       else if (k === "escape" && selectedId) select(locateNode(latest.current.root, selectedId)?.parent?.id ?? null);
       else return;
       e.preventDefault();
     },
-    [step, flush, selectedId, alsoIds, duplicate, copySelected, paste, removeSelected, select, copyStyle, pasteStyle, editText, moveBy],
+    [step, flush, selectedId, alsoIds, duplicate, copySelected, paste, removeSelected, select, copyStyle, pasteStyle, editText, moveBy, selectNext],
   );
   useEffect(() => {
     window.addEventListener("keydown", onKey);
@@ -599,13 +646,15 @@ export function PageBuilder({
         if (!commit || !d?.active || !d.target) return;
         let newId: string | null = null;
         const target = d.target;
+        const group = d.item.kind === "move" && d.item.ids && d.item.ids.length > 1 ? d.item.ids : null;
         change((r) => {
           const res = dropItem(r, d.item, target);
           if (!res) return r;
           newId = res.id;
           return res.root;
-        }, null, d.item.kind === "move" ? d.item.id : undefined);
-        if (newId) select(newId);
+        }, null, d.item.kind === "move" ? (group ?? d.item.id) : undefined);
+        // Several parts moved together stay selected.
+        if (newId && !group) select(newId);
       };
       const onUp = () => end(true);
       const onCancel = () => end(false);
@@ -851,6 +900,8 @@ export function PageBuilder({
         { label: `Duplicate ${count}`, shortcut: "Ctrl+D", run: () => duplicate(id) },
         { label: `Paste style onto ${count}`, shortcut: "Ctrl+Alt+V", run: () => pasteStyle(id), disabled: !styleClipboard() },
         { label: `Hide ${count} on ${DEVICE_LABELS[device].toLowerCase()}`, run: () => hideParts(group, true) },
+        { label: `Move ${count} up`, shortcut: "Alt+↑", run: () => moveBy(id, -1), disabled: !canNudge(latest.current.root, group, -1) },
+        { label: `Move ${count} down`, shortcut: "Alt+↓", run: () => moveBy(id, 1), disabled: !canNudge(latest.current.root, group, 1) },
         { label: "Select only this part", run: () => select(id) },
         { label: `Delete ${count}`, shortcut: "Del", run: () => removeSelected(id), danger: true },
       ];
@@ -1052,7 +1103,7 @@ export function PageBuilder({
                   select(id);
                   canvas.current?.scrollTo(id);
                 }}
-                onPointerDown={(n, e) => startDrag({ kind: "move", id: n.id, type: n.type, label: nodeLabel(n) }, e, false)}
+                onPointerDown={(n, e) => startDrag(moveItem(n), e, false)}
                 onHidden={(id, hidden) => change((r) => setNodeHidden(r, id, device, hidden), null, id)}
                 onRename={(id, name) => change((r) => renameNode(r, id, name), null)}
                 menuFor={partMenu}
@@ -1134,7 +1185,7 @@ export function PageBuilder({
             menuFor={partMenu}
             onStartMove={(id, e) => {
               const n = findNode(latest.current.root, id);
-              if (n) startDrag({ kind: "move", id, type: n.type, label: nodeLabel(n) }, e, true);
+              if (n) startDrag(moveItem(n), e, true);
             }}
             onDuplicate={duplicate}
             onRemove={removeSelected}
@@ -1155,7 +1206,9 @@ export function PageBuilder({
             {selected && alsoIds.length ? (
               <div className="space-y-2 border-b border-line bg-brand-soft p-3 text-sm" data-multi-select>
                 <p className="font-medium text-ink">{alsoIds.length + 1} parts selected</p>
-                <p className="text-xs text-muted">The settings below are {nodeLabel(selected)}&apos;s. Shift+click adds or removes a part; Esc keeps only this one.</p>
+                <p className="text-xs text-muted">
+                  Style changes apply to all {alsoIds.length + 1}. Content and Advanced are {nodeLabel(selected)}&apos;s own. Shift+click adds or removes a part; Esc clears the selection.
+                </p>
                 <div className="flex flex-wrap gap-1.5">
                   <Button size="sm" variant="secondary" onClick={() => duplicate(selected.id)}>
                     Duplicate all
@@ -1182,8 +1235,24 @@ export function PageBuilder({
                 onTab={setInspectorTab}
                 swatches={brandColors}
                 onSelect={select}
-                onProps={(patch, opts) => change((r) => updateNodeProps(r, selected.id, patch, { device: opts.device }), `${selected.id}:${opts.device ?? "desktop"}:${opts.key}`, selected.id)}
-                onClearOverride={(key) => device !== "desktop" && change((r) => clearNodeOverride(r, selected.id, device, key), null, selected.id)}
+                onProps={(patch, opts) => {
+                  // A Style tab change goes to every selected part (a setting kept outside `style`, like a block's background
+                  // preset, only to those that have it); content and other settings are this part's own.
+                  const ids = opts.key.startsWith("style.")
+                    ? groupFor(selected.id)
+                    : opts.group
+                      ? groupFor(selected.id).filter((id) => {
+                          const n = findNode(root, id);
+                          return !!n && (opts.key === "tone" ? isBlockType(n.type) : n.type === "section" || n.type === "row" || n.type === "column");
+                        })
+                      : [selected.id];
+                  change((r) => ids.reduce((t, id) => updateNodeProps(t, id, patch, { device: opts.device }), r), `${ids.join(",")}:${opts.device ?? "desktop"}:${opts.key}`, ids);
+                }}
+                onClearOverride={(key) => {
+                  if (device === "desktop") return;
+                  const ids = key.startsWith("style.") ? groupFor(selected.id) : [selected.id];
+                  change((r) => ids.reduce((t, id) => clearNodeOverride(t, id, device, key), r), null, ids);
+                }}
                 onHidden={(d, hidden) => change((r) => setNodeHidden(r, selected.id, d, hidden), null, selected.id)}
                 onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
                 saved={saveFor(selected)}
@@ -1223,7 +1292,9 @@ export function PageBuilder({
                   <li>Ctrl/Cmd+Z undo, Shift+Z redo</li>
                   <li>Ctrl/Cmd+D duplicate, Delete removes</li>
                   <li>Ctrl/Cmd+C / V copy and paste, also between pages</li>
-                  <li>Esc selects the part around it</li>
+                  <li>↑ / ↓ select the part before or after, ← the part around it, → the first part inside; Shift+↑ / ↓ select more</li>
+                  <li>Alt+↑ / ↓ move the selected parts</li>
+                  <li>Esc selects the part around it (with several selected: clears the selection)</li>
                   <li>Shift+click selects several parts</li>
                 </ul>
               </div>

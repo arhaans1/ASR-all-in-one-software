@@ -1,3 +1,5 @@
+import { HTML_BOOKING_FRAME } from "./page-calendar";
+
 /**
  * The booking script (`/booking.js`, docs/CUSTOM-PAGES.md "Booking from your own design" and "The visitor's name on
  * the next page"). Plain ES5, no dependencies, never throws into the page.
@@ -13,6 +15,8 @@
  *   and its inputs aren't required), and the next page gets the link too.
  * - Lengths to choose from: a `duration_minutes` input, select or radio group in the form shows the times for the
  *   length picked (they reload when it changes) and books that length.
+ * - A calendar's booking page in a frame (`<iframe src=".../book/<id>?embed=1">`): the frame gets the page's tracking
+ *   before booking; once booked the page sends the Pixel event (the booking's event id) and goes to the funnel's next step.
  * - `window.asrBooking`: `slots(calendarId, {days, timeZone, duration})`, `book(calendarId, data)`, `contact()` (promises).
  */
 export const BOOKING_SCRIPT = `(function(w,d){
@@ -25,7 +29,7 @@ function j(u,o){return fetch(u,o).then(function(r){return r.json().catch(functio
 function slots(id,o){o=o||{};return j(O+'/api/book/'+encodeURIComponent(id)+'/slots?tz='+encodeURIComponent(o.timeZone||tz)+(o.days?'&days='+o.days:'')+(o.duration?'&duration='+encodeURIComponent(o.duration):''))}
 function tracking(){var t=w.asrTracking,o={};if(t&&typeof t.get==='function'){try{o=t.get()||{}}catch(e){o={}}}o.event_source_url=String(location.href).slice(0,1000);if(!o.event_id)o.event_id='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);return o}
 function book(id,data){var b={};for(var k in data)b[k]=data[k];if(tok&&!b.contact_token)b.contact_token=tok;if(!b.tracking)b.tracking=tracking();
-return j(O+'/api/book/'+encodeURIComponent(id),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(function(r){if(w.fbq&&b.tracking.event_id){try{w.fbq('track','Schedule',{},{eventID:b.tracking.event_id})}catch(e){}}return r})}
+return j(O+'/api/book/'+encodeURIComponent(id),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(function(r){var t=w.asrTracking;if(r&&r.am&&t&&typeof t.identify==='function'){try{t.identify(r.am,r.ak)}catch(e){}}if(w.fbq&&b.tracking.event_id){try{w.fbq('track','Schedule',{},{eventID:b.tracking.event_id})}catch(e){}}return r})}
 var me=null;function contact(){if(!tok)return Promise.resolve(null);if(!me)me=j(O+'/api/forms/contact-link?t='+encodeURIComponent(tok)).catch(function(){return null});return me}
 w.asrBooking={slots:slots,book:book,contact:contact};
 function fmt(iso,opt){try{return new Intl.DateTimeFormat(undefined,opt).format(new Date(iso))}catch(e){return iso}}
@@ -69,6 +73,24 @@ else{f.innerHTML='';f.appendChild(el('p','asr-booked',"You're booked! Check your
 function greet(){var els=d.querySelectorAll('[data-asr-contact]');if(!els.length)return;contact().then(function(c){if(!c)return;
 [].forEach.call(els,function(x){var k=x.getAttribute('data-asr-contact')||'first_name';var v=k==='last_name'?c.lastName:k==='name'?[c.firstName,c.lastName].filter(Boolean).join(' '):c.firstName;if(v)x.textContent=v})})}
 function carry(){if(!tok)return;[].forEach.call(d.querySelectorAll('a[data-asr-carry]'),function(a){try{var u=new URL(a.getAttribute('href'),location.href);u.searchParams.set('asr_c',tok);a.href=u.href}catch(e){}})}
+// A calendar's booking page in a frame of this page (<iframe src="…/book/<id>?embed=1">): before booking it asks for the
+// page's tracking (the visit that counts), and once booked it hands over: the page sends the Pixel event with the
+// booking's event id (the server sends the same one) and goes on to the funnel's next step with the booked time. Only
+// messages from a frame of this page that shows a booking page, from that frame's own origin (or none: on the app's own
+// address an HTML page runs in a sandboxed frame, and the booking page in it inherits the sandbox).
+function bookFrame(e){var fs=d.getElementsByTagName('iframe');for(var i=0;i<fs.length;i++){if(fs[i].contentWindow!==e.source)continue;try{var u=new URL(fs[i].src,location.href);if((u.origin===e.origin||e.origin==='null')&&/\\/book\\/[0-9a-f-]{36}/i.test(u.pathname))return fs[i]}catch(x){}return null}return null}
+function back(e){return e.origin==='null'?'*':e.origin}
+function onward(next,m){var u=new URL(next,location.href),p=/^\\/p\\/[0-9a-f-]{36}\\/([a-z0-9-]{1,64})\\/?$/i.exec(u.pathname);
+if(u.origin!==location.origin&&p&&!/^\\/p\\//.test(location.pathname))u=new URL('/'+p[1]+u.search+u.hash,location.origin);
+var s=Date.parse(m.start),en=Date.parse(m.end);if(s&&en&&en>s){u.searchParams.set('asr_booked',Math.floor(s/1000)+'-'+Math.floor(en/1000));var n=typeof m.name==='string'?m.name.trim().slice(0,100):'';if(n)u.searchParams.set('asr_bkn',n)}
+if(tok&&u.origin===location.origin)u.searchParams.set('asr_c',tok);return u.href}
+w.addEventListener('message',function(e){var m=e.data;if(!m||typeof m!=='object'||(m.type!=='asr:book:trk'&&m.type!=='asr:book:done'))return;var f=bookFrame(e);if(!f)return;
+try{if(m.type==='asr:book:trk'){var t=tracking();delete t.event_id;e.source.postMessage({type:'asr:book:trk',trk:t},back(e));return}
+var eid=typeof m.eventId==='string'?m.eventId.slice(0,100):'',a=w.asrTracking,nm='Schedule';try{if(a&&typeof a.name==='function')nm=a.name('Schedule')||nm}catch(x){}
+if(eid){try{if(a&&typeof a.track==='function')a.track(nm,{},eid);else if(w.fbq)w.fbq('track',nm,{},{eventID:eid})}catch(x){}}
+var ns=d.querySelector('meta[name="asr-next-step"]'),next=ns&&ns.getAttribute('content'),to=null;if(next){try{to=onward(next,m)}catch(x){to=null}}
+try{f.dispatchEvent(new CustomEvent('asr:booked',{bubbles:true,detail:{eventId:eid,next:to}}))}catch(x){}
+e.source.postMessage({type:'asr:book:done',go:!!to},back(e));if(to)go(to)}catch(x){}});
 function run(){try{[].forEach.call(d.querySelectorAll('form[data-asr-booking]'),wire);greet();carry()}catch(e){}}
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',run);else run();
 })(window,document);`;
@@ -82,7 +104,7 @@ export function nextStepMeta(url: string | null | undefined): string {
 
 export const BOOKING_SCRIPT_TAG = '<script src="/booking.js" defer data-asr-booking-js></script>';
 
-/** True when a page uses the booking script: booking forms or the visitor's name. */
+/** True when a page uses the booking script: booking forms, a booking page in a frame, or the visitor's name. */
 export function usesBookingScript(html: string): boolean {
-  return /data-asr-(booking|contact|carry)\b/i.test(html) && !/src=["'][^"']*\/booking\.js/i.test(html);
+  return (/data-asr-(booking|contact|carry)\b/i.test(html) || HTML_BOOKING_FRAME.test(html)) && !/src=["'][^"']*\/booking\.js/i.test(html);
 }

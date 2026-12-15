@@ -1,4 +1,5 @@
 import { withContactLink } from "./contact-links";
+import { formSkipsBooking } from "./booking-step";
 import { countryFromTimeZone, DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
 import { formSubmissions, forms, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -556,10 +557,20 @@ export async function submitForm(
   if (score !== null) {
     const label = outcome?.label ?? "";
     // {{score}} and {{outcome}} in the redirect pass them on, e.g. to a booking page (?assess_score={{score}}&assess_tier={{outcome}}).
-    const redirect = outcome?.redirectUrl || form.settings.redirectUrl;
+    const redirect = outcome?.redirectUrl || (await formRedirect(tx, form.settings.redirectUrl, meta.page));
     return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: await link(redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null), score, outcome: outcome?.label ?? null, contactId, subAccountId: form.subAccountId };
   }
-  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: await link(form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null), contactId, subAccountId: form.subAccountId };
+  const redirect = await formRedirect(tx, form.settings.redirectUrl, meta.page);
+  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: await link(redirect ? safeHref(redirect) : null), contactId, subAccountId: form.subAccountId };
+}
+
+/**
+ * The form's redirect, unless it was sent from a page with a booking calendar and points at the step people reach once
+ * they've booked: there the form only saves their details and they stay to pick a time (booking-step.ts).
+ */
+async function formRedirect(tx: UserTx, redirectUrl: string | null | undefined, page: string | undefined): Promise<string | null> {
+  if (!redirectUrl) return null;
+  return (await formSkipsBooking(tx, typeof page === "string" ? page : null, redirectUrl)) ? null : redirectUrl;
 }
 
 export const newFieldId = () => randomUUID().slice(0, 8);

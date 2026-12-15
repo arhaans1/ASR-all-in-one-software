@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newWorkspace, openMemberPortal } from "./helpers";
 
 // The contact page's polish (docs/CONTACTS.md "Contact page"): Email and WhatsApp are always in the header's quick
 // actions (faded with the reason when they can't be used, also for a teammate's own contact), Tracking details starts
@@ -18,6 +18,8 @@ test("contact record: email and WhatsApp actions, friendly tracking and phone ta
     utm_medium: "cpc",
     utm_campaign: "Brand search",
     utm_ad: "Ad 7",
+    utm_ad_id: "120210000000000003",
+    placement: "Search",
     event_source_url: "https://shop.e2e.test/checkout",
     gclid: "gclid-raw-123",
     visitor_id: "visitor-raw-456",
@@ -48,12 +50,19 @@ test("contact record: email and WhatsApp actions, friendly tracking and phone ta
   await header.click();
   await expect(details).toBeVisible();
   const first = details.locator('[data-touch="first"]');
-  await expect(first).toContainText("instagram / paid_social");
-  await expect(first).toContainText("Diwali sale");
+  // Every ad row is always there, "—" when Meta sent nothing for it.
+  const row = (card: typeof first, label: string) => card.locator(`[data-touch-row="${label}"] dd`);
+  await expect(row(first, "Source")).toHaveText("instagram");
+  await expect(row(first, "Medium")).toHaveText("paid_social");
+  await expect(row(first, "Campaign")).toHaveText("Diwali sale");
+  for (const label of ["Ad set", "Ad", "Campaign ID", "Ad set ID", "Ad ID", "Placement"]) await expect(row(first, label)).toHaveText("—");
   await expect(first.getByRole("link", { name: /shop\.e2e\.test\/offer/ })).toHaveAttribute("rel", /noopener/);
   const latest = details.locator('[data-touch="latest"]');
-  await expect(latest).toContainText("google / cpc");
-  await expect(latest).toContainText("Ad 7");
+  await expect(row(latest, "Source")).toHaveText("google");
+  await expect(row(latest, "Medium")).toHaveText("cpc");
+  await expect(row(latest, "Ad")).toHaveText("Ad 7");
+  await expect(row(latest, "Ad ID")).toHaveText("120210000000000003");
+  await expect(row(latest, "Placement")).toHaveText("Search");
   // Raw values only behind the toggle.
   const technical = page.getByTestId("tracking-technical");
   await expect(technical).toBeHidden();
@@ -79,7 +88,7 @@ test("contact record: email and WhatsApp actions, friendly tracking and phone ta
   // A teammate's own contact can be messaged: Email and WhatsApp are still there.
   // Opening the member portal makes the owner's own Team contact, as in the app.
   await page.goto(`/s/${subAccountId}/community`);
-  const [portal] = await Promise.all([page.context().waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
+  const portal = await openMemberPortal(page);
   await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await portal.close();
   const [mate] = await db<{ id: string }[]>`select id from contacts where sub_account_id = ${subAccountId} and team_user_id is not null`;
@@ -106,6 +115,22 @@ test("contact record: email and WhatsApp actions, friendly tracking and phone ta
   for (const el of [sections, page.getByTestId("contact-action-bar")]) {
     expect(await el.evaluate((e) => getComputedStyle(e).backdropFilter)).toMatch(/^(none|)$/);
   }
+  // Tracking details on a phone: once, each value once (the cards' source, campaign and pages aren't repeated as raw
+  // rows), and the raw rows stacked as label / value instead of a squeezed three-column table.
+  await sections.getByText("Details", { exact: true }).click();
+  await page.locator('[data-zone="about"]').getByRole("button", { name: "View all UTMs" }).click();
+  await expect(page.getByTestId("tracking-details")).toHaveCount(1);
+  await expect(page.locator('[data-section-key="tracking"]')).toHaveCount(1);
+  const raw = page.getByTestId("tracking-touches");
+  await expect(raw.locator('[data-field="utm_source"]')).toHaveCount(0);
+  await expect(page.getByTestId("tracking-technical").locator('[data-field="landing_page_url"]')).toHaveCount(0);
+  const gclid = raw.locator('[data-field="gclid"]');
+  await expect(gclid).toContainText("gclid-raw-123");
+  const [label, value] = await Promise.all([gclid.getByRole("rowheader").boundingBox(), gclid.getByText("gclid-raw-123").boundingBox()]);
+  expect(value!.y).toBeGreaterThan(label!.y + label!.height - 1); // the value sits under its label
+  expect(await raw.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  await sections.getByText("Overview", { exact: true }).click();
+
   const bar = page.getByTestId("contact-action-bar");
   await expect(bar.getByRole("button", { name: "WhatsApp" })).toHaveAttribute("aria-disabled", "true");
   await bar.getByRole("button", { name: "More" }).click();

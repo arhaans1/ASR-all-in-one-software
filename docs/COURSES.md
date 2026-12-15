@@ -46,7 +46,7 @@ kit, then the agency, so with nothing set the portal looks as it always did:
 | Logo, logo for dark mode | Header and sign-in page; the dark one in the dark theme | Settings → Logo (and its dark-mode logo), else the agency's |
 | App icon (512×512) | Browser tab icon, installed app icon (manifest) | The logo, else the portal's own icon |
 | Cover (1600×500) | Top of the sign-in box and above the courses (Learning) | none |
-| Welcome banner (1680×600) and welcome message | Top of the Community tab (`{first_name}` becomes the member's name); the banner takes the place of the main community's own banner | none |
+| Welcome banner (any shape, shown whole; 1680×600 suits it best) and welcome message | Top of the Community tab (`{first_name}` becomes the member's name); the banner takes the place of the main community's own banner | none |
 | Sign-in background (1920×1080) | Behind the sign-in box | none |
 | Link preview image (1200×630) | `og:image` / Twitter card when the portal link is shared | none |
 | Brand colour, accent colour | Buttons, tabs, badges; the accent colours progress bars | Brand kit colours 1 and 2, else the agency's colour |
@@ -180,7 +180,11 @@ who opens the sign-in page with `?next=` goes straight there. MCP: `list_portal_
 Everyone on the team with **Courses** or **Community** in a client account (`courses.view` or `community.view`) has their
 own identity in that account's member portal: a contact linked to them (`contacts.team_user_id`, 0925/0926), tagged
 **Team**, with every course (drafts too) and the main community and every group. **Open member portal** at the top of
-Courses & Community opens the portal in a new tab, signed in as them. It isn't a preview: what they post, like or
+Courses & Community opens the portal in the same tab, signed in as them. When the pointer rests on it (or a finger
+touches it, or it gets keyboard focus) it signs them in ahead (a POST to `/s/<account>/open-portal`, from the app's own
+pages only) and fetches the portal's first page (speculation rules, in Chrome), so the click usually shows the portal at
+once; the link itself (a plain GET, also for a new tab on purpose) does the same sign-in. Both are one transaction as
+the person (`openTeamPortalHome`: `app.team_portal_contact` and the portal's address name). It isn't a preview: what they post, like or
 complete is saved, as them.
 
 - **Draft courses** open in their portal with a **Draft** badge (on the course card and in the course outline), so they

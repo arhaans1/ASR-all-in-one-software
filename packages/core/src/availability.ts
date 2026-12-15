@@ -1,6 +1,6 @@
 /**
  * Browser-safe booking availability: turns weekly hours in a calendar's time zone into concrete
- * slots (date-specific hours replace them on chosen dates), minus busy times (with buffers), the
+ * slots (date-specific hours replace them on chosen dates), minus busy times (with the gaps before and after), the
  * notice period and blocked dates. Uses only Intl,
  * so it runs the same on the server (to validate a booking) and in the visitor's browser.
  */
@@ -14,7 +14,10 @@ export type DateHours = Record<string, { start: string; end: string }[]>;
 export type AvailabilitySettings = {
   durationMinutes: number;
   slotIntervalMinutes: number;
+  /** The gap kept free after each booking (docs/CALENDARS.md "Gaps before and after"). */
   bufferMinutes: number;
+  /** The gap kept free before each booking; null or left out = the same as bufferMinutes. */
+  bufferBeforeMinutes?: number | null;
   minNoticeMinutes: number;
   maxDaysAhead: number;
   timezone: string;
@@ -120,7 +123,8 @@ const toHHMM = (mins: number) => `${String(Math.floor(mins / 60)).padStart(2, "0
 export function availableSlots(cal: AvailabilitySettings, busy: Busy[], now = new Date(), days?: number): Map<string, Date[]> {
   const out = new Map<string, Date[]>();
   const earliest = now.getTime() + cal.minNoticeMinutes * 60_000;
-  const buffer = cal.bufferMinutes * 60_000;
+  const after = cal.bufferMinutes * 60_000;
+  const before = (cal.bufferBeforeMinutes ?? cal.bufferMinutes) * 60_000;
   const seats = cal.seatsPerSlot ?? 1;
   const blocked = new Set([...cal.blockedDates, ...(cal.fullDays ?? [])]);
   const today = ymdInZone(now, cal.timezone);
@@ -140,7 +144,8 @@ export function availableSlots(cal: AvailabilitySettings, busy: Busy[], now = ne
         const taken = seats > 1 ? (cal.taken?.[start.toISOString()] ?? 0) : 0;
         if (seats > 1 && taken >= seats) continue;
         const shared = (b: Busy) => taken > 0 && b.start.getTime() === start.getTime() && b.end.getTime() === stop;
-        const clash = busy.some((b) => !shared(b) && b.start.getTime() - buffer < stop && b.end.getTime() + buffer > start.getTime());
+        // Gaps before and after: the time from `before` ahead of the start until `after` past the end must be free.
+        const clash = busy.some((b) => !shared(b) && b.start.getTime() < stop + after && b.end.getTime() > start.getTime() - before);
         if (!clash) slots.push(start);
       }
     }

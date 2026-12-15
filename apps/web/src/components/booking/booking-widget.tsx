@@ -7,7 +7,7 @@ import { linkOnClientDomain } from "@asr/core/domain-links";
 import { countryFromTimeZone } from "@asr/core/phone";
 import { CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Download, Loader2, MapPin, Users, Video } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
+import { autoEventName, browserTracking, firePixelEvent, identifyVisitor } from "../../lib/tracker-client";
 import { PhoneInput } from "../forms/phone-input";
 import { cn } from "../ui/cn";
 import { TimeZonePicker, zoneLabel } from "./time-zone-picker";
@@ -94,6 +94,39 @@ function goTo(url: string) {
     // The embedding page doesn't allow it: open it in the frame instead.
   }
   window.location.href = url;
+}
+
+/**
+ * Shown in a frame on another page (`/book/<id>?embed=1`): asks the page around it (booking.js on our pages) and waits
+ * at most `ms` for its answer, which comes back with the same type. Null when it isn't framed or doesn't answer.
+ */
+function askPage(message: { type: string } & Record<string, unknown>, ms: number): Promise<Record<string, unknown> | null> {
+  if (typeof window === "undefined" || window.parent === window) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = (v: Record<string, unknown> | null) => {
+      window.removeEventListener("message", onMessage);
+      if (timer) clearTimeout(timer);
+      resolve(v);
+    };
+    const onMessage = (e: MessageEvent) => {
+      const m = e.data as unknown;
+      if (e.source === window.parent && m && typeof m === "object" && (m as { type?: unknown }).type === message.type) done(m as Record<string, unknown>);
+    };
+    window.addEventListener("message", onMessage);
+    timer = setTimeout(() => done(null), ms);
+    try {
+      window.parent.postMessage(message, "*");
+    } catch {
+      done(null);
+    }
+  });
+}
+
+/** The page's tracking as the page around the frame sent it: short text values only (the server cleans them again). */
+function pageTracking(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object") return {};
+  return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([k, v]) => /^[a-z_]{1,40}$/.test(k) && k !== "event_id" && typeof v === "string" && v.length <= 1000)) as Record<string, string>;
 }
 
 /**
@@ -277,13 +310,19 @@ export function BookingWidget({
     setError(null);
     try {
       const tracking = browserTracking();
+      // In a frame on one of our pages: the page's own visit (its ad click, Meta cookies and address) is the one that counts.
+      // A page that doesn't answer (another site, no booking.js) is asked nothing more.
+      const fromPage = nextStep || reschedule ? null : await askPage({ type: "asr:book:trk" }, 600);
+      if (fromPage) Object.assign(tracking, pageTracking(fromPage.trk), { event_id: tracking.event_id });
       const res = await fetch(`/api/book/${calendar.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ startsAt: slot.toISOString(), ...(calendar.durationMinutes !== base.durationMinutes ? { durationMinutes: calendar.durationMinutes } : {}), ...(chosenHost ? { hostId: chosenHost.id } : {}), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string };
+      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string; am?: unknown; ak?: unknown };
       if (res.ok) onBooked?.();
+      // Advanced matching: the Pixel's Schedule (and later events) carry the same person as the server's (docs/FUNNELS.md "Meta events").
+      if (res.ok) identifyVisitor(body.am, body.ak);
       // A paid calendar: never show "You're booked!" before they've paid.
       if (res.ok && typeof body.checkoutUrl === "string") {
         if (!/^https?:\/\//.test(body.checkoutUrl)) {
@@ -293,6 +332,12 @@ export function BookingWidget({
         firePixelEvent(autoEventName("Schedule"), tracking.event_id);
         window.location.href = body.checkoutUrl; // the slot is held while they pay
         return;
+      }
+      // In a frame on a funnel step: the page sends the Pixel event (this event id, like the server's Schedule) and goes
+      // on to the funnel's next step with the booked time (booking.js; docs/CALENDARS.md "Booking calendar in a funnel").
+      if (res.ok && fromPage) {
+        const page = await askPage({ type: "asr:book:done", eventId: tracking.event_id, start: slot.toISOString(), end: endOf(calendar, slot).toISOString(), name: calendar.name }, 1500);
+        if (page?.go === true) return;
       }
       // A funnel's next step (e.g. its thank-you page), else the calendar's own page after booking.
       const after = reschedule ? null : (nextStep ?? (calendar.redirectUrl?.startsWith("https://") ? calendar.redirectUrl : null));

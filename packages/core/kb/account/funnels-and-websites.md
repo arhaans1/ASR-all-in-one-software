@@ -174,7 +174,7 @@ A funnel has seven tabs: **Steps · Stats · Sales · Tracking · Settings · A/
 - **Steps**: the funnel's steps on the left and the selected step's details on the right (see "The Steps tab" below).
 - **Settings**: **What this funnel created** (pages, forms, automations, pipeline, tags, webinar), the **Funnel look**, **Delete funnel**, and event title, date and time, length, time zone, webinar room and its **Zoom link** or **Google Meet link**, **Replay link**, **WhatsApp group link**, **Host name**, **Offer link** and **Price shown**, the **Booking calendar** and the **Product**. These fill `{{funnel.*}}` merge fields in pages and messages and are saved to the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`. Changing the room or the WhatsApp channel rebuilds the funnel's automations (your edits to them are replaced), so unpublish first. For the WhatsApp API channel, the tab lists the **WhatsApp templates to submit** for Meta's approval.
 - **Stats**: per step, for 7, 30 or 90 days (see "Stats" below).
-- **Sales**: **The funnel's product**, the **Checkout and offer steps**, and each step's sales and revenue for the last 30 days.
+- **Sales**: **The funnel's product**, the **Checkout and offer steps**, each step's sales and revenue for the last 30 days, and the funnel's **Orders** (see "Sales" below).
 - **Tracking**: the funnel's own Meta dataset (or **Use the site's dataset**), head / body code and automatic events.
 - **A/B tests**: each page step's split test, with its results. See "A/B tests" below.
 - **Publishing**: **Publish funnel** or **Unpublish**, every page's address and state, and the **Setup checklist**.
@@ -271,6 +271,16 @@ A funnel's **Stats** tab shows each step for the last 7, 30 or 90 days, in the a
 
 Robots, the app's previews and draft pages aren't counted. Checkout steps count paid orders of the step's product. Steps that aren't pages show "Not a page: no views". Views are kept for 100 days.
 
+## Sales
+
+The **Orders** card on a funnel's **Sales** tab lists the funnel's payments for the last 7, 30 or 90 days, newest first:
+
+- orders for the funnel's products (its checkout steps' products, else the funnel's product),
+- orders by people who opened one of the funnel's pages before paying,
+- and the upsells and downsells taken after those.
+
+Each row shows when it was paid, the buyer (opens the contact), the product and the step it counts for, the amount after refunds, and **Came from**: the campaign and ad in the buyer's link. Click the date to open the order. The totals above count every order in the range, and **Export CSV** (next to the 7 / 30 / 90 days switch) downloads them all, up to 1000. It is there even before the first order, when the file has only the column names. You need access to **Payments** to see orders.
+
 ## A/B tests
 
 Split the visitors of a live page between this page (A) and another version (B), at A's own address.
@@ -311,12 +321,13 @@ Click **Redirects & SEO** on a domain:
 Admins manage tracking under **All pages → Tracking** (the whole site), on a funnel's **Tracking** tab, and per page (**More → Tracking code**).
 
 - **Meta datasets**: click **Add dataset** and enter a **Name**, the **Dataset ID** (from Events Manager), an optional **Conversions API token** (stored encrypted and never shown again) and an optional **Test event code**. **Send test event** checks it. A dataset with a test code shows **Test mode**.
-- **Which dataset a page uses**: its funnel's, or the site's default.
-- **Automatic Meta events**: switches for Lead (form submit), Schedule (booking by a visitor), Purchase (paid order), Subscribe, StartTrial and CompleteRegistration (webinar sign-up), and **ViewContent on every page (browser only)**. They are on until you switch them off, and each (except Lead, which uses the form's own Meta event) can be sent under another name. The server and the browser send the same event id, so Meta counts each once.
+- **Which dataset a page uses**: its funnel's, or the site's default. Pick the default under **Every page → Default Meta dataset (all published pages)**, or click **Make default** on a dataset; it then shows **Default for all pages**.
+- **Tracking health**: a checklist at the top (default dataset, published funnels without a dataset, test event code still on, the Conversions API token, the last event Meta accepted) and a red alert when Meta rejected a token or several events in a row failed. **Check token** asks Meta whether a dataset's token still works, without sending an event.
+- **Automatic Meta events**: switches for Lead (form submit), Schedule (booking by a visitor), Purchase (paid order), Subscribe, StartTrial and CompleteRegistration (webinar sign-up), and **ViewContent on every page**. They are on until you switch them off, and each (except Lead, which uses the form's own Meta event) can be sent under another name. The server and the browser send the same event id, so Meta counts each once. PageView (always) and ViewContent go from the browser and the server too, with the same id, and a webinar's registration page loads the Pixel and fires CompleteRegistration there as well.
 - **Tracking code**: head and body code (for example Microsoft Clarity or a Google tag) at three levels: site, funnel and page, in that order, up to 20,000 characters each.
-- **Recent events**: every Conversions API event sent, skipped or failed, and why (kept 90 days).
+- **Recent events**: every Conversions API event sent, skipped or failed, and why, with anything Meta said about it (kept 90 days).
 
-Tracking runs on your own domain only: on the app's own page links the Pixel and code are left out of section pages. Also verify the domain in Meta Business Settings → Brand safety → Domains. Every public page still saves visitor tracking (UTMs, ad click ids, landing page) for forms, bookings and checkouts, with no setup.
+The Meta Pixel loads on every published page with a dataset, on your own domain and on the app's own page links. Head and body code runs on your own domain only: on the app's own page links it's left out of section pages. Point ads at your own domain. Also verify the domain in Meta Business Settings → Brand safety → Domains. Every public page still saves visitor tracking (UTMs, ad click ids, landing page) for forms, bookings and checkouts, with no setup.
 
 ## AI connection (admins)
 
@@ -366,7 +377,7 @@ A/B tests: `list_ab_tests`, `start_ab_test`, `update_ab_test`, `end_ab_test`.
 
 Domains: `add_domain`, `verify_domain`, `list_domains`, `attach_domain`, `remove_domain`, `list_redirects`, `add_redirect`, `remove_redirect`, `set_robots_txt`, `set_site_settings`.
 
-Tracking: `list_meta_datasets`, `save_meta_dataset`, `send_meta_test_event`, `get_tracking`, `set_tracking`.
+Tracking: `list_meta_datasets`, `save_meta_dataset`, `send_meta_test_event`, `get_tracking`, `set_tracking`, `get_tracking_health`, `check_meta_token`, `set_default_meta_dataset`.
 
 ## Troubleshooting
 
@@ -380,7 +391,7 @@ Tracking: `list_meta_datasets`, `save_meta_dataset`, `send_meta_test_event`, `ge
 - **"That's a website (HTML) page: sections can only be copied to section pages."**
 - **Domains: "Use your own domain."**, **"Use a domain name, not an IP address."**, **"That domain is already connected to an account."** Check the domain you typed; a domain can only be connected to one account.
 - **Redirects: "The domain's home address can't be redirected; choose its home page instead."**, **"A redirect can't point to itself."**, **"That address already redirects somewhere on this domain."**
-- **My Pixel isn't firing on the page.** Tracking runs only on your own connected domain, not on the app's page links. Connect a domain and open the page there.
+- **My Pixel isn't firing on the page.** Check that the page's funnel, or **Every page**, has a dataset that's switched on, and that the page is published (look at **Tracking health**). Your head and body code runs only on your own connected domain, not on the app's page links.
 - **"Adding or changing code needs the "Custom JS/CSS on pages" permission."** Ask your agency; the platform switches it on per agency.
 - **Changes don't show on the live page.** Click **Update live page** (or publish the funnel). Global section changes reach live pages when those pages are published.
 - **A drafted page shows a 404.** Drafts aren't public. Publish the page first.

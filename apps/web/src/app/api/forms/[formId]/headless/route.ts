@@ -1,4 +1,4 @@
-import { formMailboxChecker, HeadlessValidationError, knownVisitor, submitHeadlessForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
+import { formMailboxChecker, HeadlessValidationError, knownVisitor, metaFormEvent, submitHeadlessForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
 import { linkForRequest } from "@/lib/hosts";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { siteHeaders } from "@/lib/site-html";
@@ -95,7 +95,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
     if (result.redirectUrl) result.redirectUrl = withCheckoutHandoff(await linkForRequest(result.redirectUrl, request.headers), contactId);
     // am / ak: for asrTracking.identify(am, ak), the page's Pixel advanced matching (hashes only; docs/FUNNELS.md "Meta events").
     const known = await knownVisitor((fn) => withService(getDatabase(), fn), contactId, subAccountId).catch(() => null);
-    return reply(200, { ok: true, ...result, eventId: t.event_id, ...(known ?? {}) });
+    // The Pixel's event, the same as the server's: null for the person's repeat Lead in the same funnel (no Pixel event).
+    const event = await metaFormEvent((fn) => withService(getDatabase(), fn), formId, t.event_id).catch(() => undefined);
+    return reply(200, { ok: true, ...result, ...(event !== undefined ? { metaEvent: event } : {}), eventId: t.event_id, ...(known ?? {}) });
   } catch (error) {
     if (error instanceof HeadlessValidationError) return reply(422, { error: error.message, errors: error.fieldErrors });
     if (error instanceof UserFacingError) return reply(400, { error: error.message });

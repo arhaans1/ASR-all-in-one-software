@@ -316,6 +316,27 @@ A funnel's **Stats** tab shows each step's numbers for the last 7, 30 or 90 days
 
 Code: `funnelStats` in `packages/core/src/funnel-stats.ts`. MCP: `get_funnel_stats` (docs/MCP-TOOLS.md).
 
+## Sales
+
+The **Sales** tab shows the funnel's product, its checkout and offer steps, each step's sales for 30 days, and
+**Orders**: GoHighLevel's funnel sales list. For 7, 30 or 90 days (the account's time zone), newest first, an order is
+the funnel's when it was paid (or later refunded) in the range and:
+
+- it is for one of the funnel's products (`product`): a checkout step's product (else the funnel's offer product) or
+  the funnel's `assets.productId`; it counts for that checkout step, or
+- the buyer opened one of the funnel's pages before paying (`page`, the Stats tab's rule: the visitor id on the order's
+  contact, views from a day before the range); it counts for the first of those pages, or
+- it is an upsell or downsell (`parent_order_id`) taken after one of those (`offer`).
+
+Each row has the paid time, the buyer (the order's contact, else the checkout's name and email), product (and
+Upsell / Downsell), amount after refunds, the step, and **Came from**: the order's own tracking (`utm_campaign`, and
+`utm_ad`, else `utm_adset`; else `utm_source`). Totals count every order in the range: orders, refunds and revenue
+after refunds per currency. The page lists the newest 200; **Export CSV** (`/s/<account>/funnels/<id>/sales/export?days=`, always
+shown next to the range, also with no orders, when it has just the header row) has up to 1000, with the order id. Orders are read as the person (RLS): without the Payments module the card says so
+and the CSV is empty.
+
+Code: `funnelSales`, `funnelSalesCsv` in `packages/core/src/funnel-sales.ts`. MCP: `list_funnel_sales`.
+
 ## Template format (`funnel-templates/types.ts`)
 
 ```ts
@@ -548,7 +569,9 @@ Admins manage it under **Pages → Tracking** (site-wide) and on a funnel's **Tr
   `partner_agent: "asr-all-in-one"`; errors are reduced to Meta's message with tokens masked.
 - **Which dataset a page loads**: its funnel's (`funnelSettings.metaDatasetId`, if switched on), else
   the site default (`site_tracking_settings.meta_dataset_id`, same client account only, cleared when
-  the dataset is removed).
+  the dataset is removed). The default is chosen under **Every page → Default Meta dataset (all published
+  pages)** or with **Make default** on a dataset (`setDefaultMetaDataset`, MCP `set_default_meta_dataset`,
+  which changes only the default); the dataset then shows **Default for all pages**.
 - **Head / body code** at three levels, in this order after the Pixel: site
   (`site_tracking_settings.head_code/body_code`), funnel (`funnelSettings.headCode/bodyCode`) and page
   (`pages.content.headCode/bodyCode`, edited under the page's ⋯ → Tracking code, live once published).
@@ -557,9 +580,12 @@ Admins manage it under **Pages → Tracking** (site-wide) and on a funnel's **Tr
   saving other settings that leave the code unchanged doesn't.
 - **Where it runs** (security): the code runs in visitors' browsers, and the app's own addresses carry
   signed-in sessions. So:
-  - Built (section) pages add the Pixel and code **only on the client's own verified domain**
+  - Built (section) pages add the head / body code **only on the client's own verified domain**
     (`isOwnClientDomain`: not an app host, and `resolve_domain` maps it to the page's client account).
-    On `/p/…` at the app's address they're left out; the Tracking screens say so.
+    The **Meta Pixel** (Meta's fixed base code and a digits-only pixel id, with PageView) loads on the app's
+    `/p/…` addresses too (`buildTrackingParts(…, { pixelOnly: true })`, also the cached `/cdn/p-page` copy
+    and the lite `/site` route), never the code; the Tracking screens say so. Ads should still point at
+    the client's domain, where the Pixel's cookies belong to the client's site.
   - Website (HTML) pages (`/site/…`) always get the code injected into the document (before
     `</head>` / `</body>`), inside the CSP sandbox. On the client's own verified domain the sandbox adds
     `allow-same-origin` so tracking cookies work; on app hosts it stays opaque (`SITE_SANDBOX`).
@@ -607,19 +633,31 @@ An automation step that sends one Conversions API event (`meta_event` in `workfl
   contact entered the workflow (the trigger's time).
 - **Outcomes**: sent; *skipped* when the dataset is missing, off or has no token, the event is older
   than 7 days, or there isn't enough customer information (needs an email, a phone, or IP and browser);
-  *failed* on a 4xx (no retry) or a bad Purchase. A 5xx, rate limit (429 / throttling codes) or timeout
+  *failed* on a 4xx (no retry), a bad Purchase, or a reply that doesn't confirm the event (`events_received`
+  0 or missing: "Meta received 0 events" with Meta's message). A 5xx, rate limit (429 / throttling codes) or timeout
   (10 s) is retried 3 times, 1, 5 and 15 minutes later (the enrollment waits on the step), then given up.
+  Page events relayed from the browser are tried once more right away. A rejected token (401 / 403, code 190)
+  is also written to the server log.
   The workflow always carries on, and a step that was already sent isn't sent again.
 - **Delivery log** (`meta_event_log`, migration 0169): one line per attempt with the dataset, workflow,
   step, contact, run, source (`workflow`, `auto` or `browser_relay`, see below), event name and id,
   action source, status, test mode, HTTP status, events received, fbtrace id, error (up to 500
-  characters, tokens masked) and `match_keys` (which kinds of information matched, e.g. `em`, `fbc`;
+  characters, tokens masked), Meta's error code (`error_code`, migration 1403), Meta's warnings and messages from
+  its reply (`messages`, up to 10 of 300 characters, shown as "Meta said: …") and `match_keys` (which kinds of information matched, e.g. `em`, `fbc`;
   never the hashes, payload or token). Written only by `app.record_meta_event` (`withService`); read by
   account admins (RLS); audited; kept 90 days (`app.meta_event_log_prune` from the tick job). Shown under
   **Pages → Tracking → Recent events**, as "Meta events" under a contact's History, and in the
   workflow's activity ("Meta event: Lead: sent (test mode), matched on …").
-- **MCP**: `list_meta_datasets` (read-only: datasets without tokens, test mode, recent events), and
-  `get_workflow` lists the step types including `meta_event`.
+- **Tracking health** (Pages → Tracking, `metaTrackingHealth` in `meta-health.ts`, read as the admin from the
+  delivery log): a checklist (default dataset for all published pages; published funnels with no dataset of their
+  own and no default; a test event code still on for a dataset in use; the Conversions API token; the last event
+  Meta accepted) and a red banner when Meta rejected a token or 3 sends in a row failed since the last accepted one.
+  Each dataset shows its failures since then and the last error; **Check token** asks Meta for the dataset with
+  the token in the Authorization header (`GET /{pixel}?fields=id,name`: no event, nothing saved). It never changes
+  the test event code or the datasets.
+- **MCP**: `list_meta_datasets` (read-only: datasets without tokens, test mode, recent events with `error_code` and
+  `meta_messages`), `get_tracking_health`, `check_meta_token`, `set_default_meta_dataset`, and `get_workflow`
+  lists the step types including `meta_event`.
 
 ### Automatic Meta events (no automation needed)
 
@@ -641,26 +679,43 @@ browser (Pixel) with the same event id, so Meta counts each once.
     starts (`trial:<id>`).
   - **CompleteRegistration** on a webinar registration by the visitor: the registration page and the
     tracked join link (`/w/join`, its email step). Registrations an automation makes after a form are
-    left out (the form already sent its Lead).
-  - **PageView** (always) and **ViewContent** (a switch, off until turned on) come from the Pixel only.
+    left out (the form already sent its Lead). The registration page (`/w/<webinar>`) loads the Pixel of the
+    dataset that gets it (`app.webinar_meta_pixel`, migration 1410: the webinar's funnel's, else the site's; only when
+    it can send) and, after a sign-up, fires the event (its name, renamed or not) with the registration's event id and
+    the person's hashes (`knownVisitorForRegistration`, `app.meta_registration_contact`). The join link opens the room
+    straight away, so its registrations have the server's copy only.
+  - **PageView** (always) and **ViewContent** (a switch, off until turned on): the Pixel fires each with its own event
+    id (`pixelSnippet` queues `[name, id, time]` on `window.asrPixelEvents`), and the page tracker sends the same ids
+    to `POST /api/track/event` (relayed to the Conversions API, source `browser_relay`) once the Pixel has set `_fbp`
+    and the visit is known (at most 3 seconds; at once if the visitor leaves first), each once. Only published pages
+    (they have a signed page token) send the server copy; known visitors get advanced matching on PageView from the
+    Pixel's init (below).
 - **How it's sent**: triggers on `form_submissions`, `appointments`, `orders`, `subscriptions` and
   `webinar_registrations` (and `app.submit_site_form`) put a row in `meta_event_queue` (migration 0170;
   readable by account admins, written only by the database). Queuing never fails the visitor's request.
   The tick job's `runMetaAutoEvents` claims due rows (`app.meta_auto_claim`, `withService`), builds the
   event like the workflow step (customer information and tracking from the record) and records it in the
   delivery log with source `auto`. 5xx, rate limits and timeouts retry 3 times (1, 5, 15 minutes).
+  Lead, Schedule and CompleteRegistration carry `custom_data.content_name`: the funnel's name when the form,
+  calendar or webinar is in one, else the form's, calendar's or webinar's own name (`app.meta_auto_context`,
+  migration 1403; website (HTML) page forms have none).
+- **One Lead per person in a funnel**: only a person's first Lead form in a funnel sends Lead (server and
+  Pixel); their next one there within 24 hours sends nothing, and an assessment or application form sends
+  SubmitApplication (docs/FORMS.md "Meta event": form type, `app.meta_form_event_name`).
 - **Renaming**: each switch (except Lead, which uses the form's own "Meta event") has **Send … as**, the
   same event picker: any standard event or a custom name. Stored as `autoEvents.names` keyed by the
   default name (`{ "Schedule": "Booked_Call" }`); a funnel uses its own names, things outside funnels the
   site's. `app.meta_auto_event_name` applies it when queueing and on the thank-you page, and published
   pages pass it to the tracker (`asrTracking.name('Schedule')`), so the browser copy keeps the same name
   and Meta still counts it once.
-- **Browser side** (same event id, only where the Pixel runs, i.e. the client's own domain):
+- **Browser side** (same event id, wherever the Pixel runs: the client's own domain and the app's `/p/…` addresses):
   - Forms (section pages, popups, website pages) fire `Lead` (or the form's event name) after a
     successful submit with the submission's `event_id`; booking widgets fire `Schedule`.
   - After a payment, the product's thank-you address gets `?asr_ty=<signed reference>`. A page opened
     with it fires the Purchase / Subscribe / StartTrial with the server's event name, id and amount, only
-    for a payment of the page's own client account in the last two days (`app.meta_thankyou_event`).
+    for a payment of the page's own client account in the last two days (`app.meta_thankyou_event`), and
+    initialises the Pixel with the buyer's hashed details (advanced matching: the same person and `external_id`
+    as the server's event).
 - **Custom browser events**: `window.asrTracking.event(name, data)` on any published page fires the
   Pixel event (standard names with `track`, others with `trackCustom`) with a new event id and sends it
   to `POST /api/track/event`, which relays it to the Conversions API with the same id (source
@@ -679,7 +734,9 @@ browser (Pixel) with the same event id, so Meta counts each once.
 - **Datasets card** shows "Last event received" per dataset (the newest sent event from any source).
 - **Matching the person (Event Match Quality; tracking audit P1)**:
   - Every Conversions API event hashes email, phone, first and last name, city, state, PIN code, country and the
-    contact id (external_id), plus IP, browser, fbc and fbp as they are. Contacts have no address columns, so city,
+    contact id (external_id), plus IP, browser, fbc and fbp as they are. external_id also carries the browser's visitor
+    id (`_asr_vid`, from the record's or page's tracking; `metaExternalIds`), so an anonymous visitor's PageViews and
+    their later Lead are one person to Meta; before a form, a relayed PageView's external_id is the visitor id alone. Contacts have no address columns, so city,
     state, PIN code and country come from custom fields with the usual keys (`city`/`town`/`district`,
     `state`/`region`/`province`, `pincode`/`pin`/`zip`/`postal_code`/`postcode`, `country`/`country_code`). With no country,
     the phone's calling code names it (+91 is `in`; `countryFromPhone`; +1 and +7 name none).
@@ -690,8 +747,14 @@ browser (Pixel) with the same event id, so Meta counts each once.
     (`localStorage` `asr_am`, 90 days, the site's own origin) and initialises every Pixel on the page again with the
     hashes before the Lead fires, so the browser and server events carry the same person and external_id. In a pop-up or
     embed the frame passes them to the page around it (`asr:form:submitted`). The Pixel's own init reads the stored
-    hashes on later pages (`pixelSnippet`), so edge-cached pages stay the same for everyone. Website (HTML) pages run in
-    an opaque-origin sandbox without storage: their plain forms get no advanced matching.
+    hashes on later pages (`pixelSnippet`), so edge-cached pages stay the same for everyone. Website (HTML) pages at the
+    app's address run in an opaque-origin sandbox without storage, so nothing is kept there; on the client's own domain
+    the sandbox allows the site's origin and they keep it like any page. Plain website form posts (no script) get no
+    advanced matching.
+  - **Bookings** do the same: the booking reply (`/api/book/<calendar>`, booking widgets and booking.js) carries `am` and
+    `ak` for the contact of the booking just made (`knownVisitorForAppointment`, `app.meta_appointment_contact`: made in
+    the last 10 minutes), and the page calls `asrTracking.identify` before the Schedule fires. A **thank-you page** after a
+    payment initialises the Pixel with the buyer's hashes from the signed reference (`thankYouPixelEvent`).
   - **Relayed events** (`asrTracking.event`) send the stored visitor key (`ak`) and the time they fired (`at`). The
     server checks the key's signature and that it names a contact of the page's own account (`visitorIdentity`, through
     `app.contact_link_contact`), then sends that contact's email, phone, name and contact id. The event time is the
@@ -1446,8 +1509,12 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   Ctrl/Cmd+C / V copy and paste (also between pages: the copy is kept in the browser), Ctrl/Cmd+Alt+C / V copy and paste
   a part's style (`nodeLook` / `pasteNodeLook` in `page-tree/ops.ts`: its style and each device's style change replace
   the other part's; content, links, anchor and other settings stay; also between pages), Alt+↑ / Alt+↓ move the selected
-  part one place up or down among its neighbours (`moveNode`), Enter edits the selected
-  paragraph or headline in place, Esc selects the part around it, Ctrl/Cmd+S saves.
+  part one place up or down among its neighbours (`moveNode`; with several selected, each of them, selected neighbours
+  as a block, a part already first or last staying put: `nudgeNodes`), Enter edits the selected
+  paragraph or headline in place, Esc selects the part around it, Ctrl/Cmd+S saves. With a part selected (and not
+  typing), ↑ / ↓ select the part before or after it among its neighbours, ← the part around it, → the first part inside
+  it, and Shift+↑ / ↓ add the next one to the selection; the canvas scrolls to it. The arrows stay a control's own on
+  radios, tabs, menus and sliders.
 - **Right-click menu:** a right click on a part on the canvas, or on its row in Layers, selects it and opens its menu: Edit text (paragraphs and
   headlines; also a button on the part's toolbar), Copy, Paste, Duplicate, Copy style, Paste style (off until a style
   is copied), Move up, Move down (off at either end), Select the part around it, Ask AI, Delete. Arrow keys move through it; Escape or a click elsewhere closes
@@ -1457,8 +1524,14 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   saying how many are selected, with Duplicate all, Hide on (the device being edited), Paste style and Delete all.
   Delete, Ctrl+D and Ctrl+Alt+V, the toolbar's Duplicate and Delete, and the right-click menu on a selected part act on
   all of them, as one undo step (`removeNodes`, `duplicateNodes`; a part inside another selected one goes with it).
-  The copies become the selection. A plain click selects one part again; Esc keeps only the last one clicked. Move up /
-  down, Edit text and Copy are for one part. Over MCP, `remove_node` and `duplicate_node` take `node_ids`.
+  The copies become the selection. **Style** tab changes (and a device's Reset) go to every selected part, in one undo
+  step; Content and Advanced stay the shown part's own, as the bar says. The canvas toolbar reads "N parts" (Move N
+  parts, Duplicate N parts, Delete N parts; no Edit text or Ask AI), and dragging its Move, or any selected row in
+  Layers, moves them all together in page order (`moveNodes`; an element dropped at the top of the page or in a row
+  gets a section or column, as one dropped alone does); they stay selected. A plain click selects one part again; Esc
+  clears the selection (with one part selected, Esc selects the part around it). Move up /
+  down, Edit text and Copy are for one part. Over MCP, `remove_node`, `duplicate_node` and `move_node` take
+  `node_ids`.
 - **Pop-ups on builder pages:** `content.popups` is W4's list (`pagePopupsSchema` in `page-popups.ts`; "Pop-ups"
   above), typed as such on the tree (`PageTreeFields.popups`). The builder's Pop-ups panel writes it with
   `applyPagePopups`, so the main pop-up ("#popup") stays in the older `popup` field and `pagePopups(content)` reads both

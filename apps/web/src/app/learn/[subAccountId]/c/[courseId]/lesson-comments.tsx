@@ -5,6 +5,7 @@ import { MessageCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { addLessonCommentAction, deleteLessonCommentAction } from "../../actions";
+import { LinkedText } from "@/components/linked-text";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 
@@ -47,7 +48,7 @@ function Comment({ subAccountId, courseId, comment, color, teamBadge, onReply }:
         {comment.author.team ? <span className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ backgroundColor: color }}>{teamBadge}</span> : null}
         {" · "}{TIME.format(new Date(comment.created_at))}
       </p>
-      <p className="mt-1 text-[15px] whitespace-pre-wrap text-black/80">{comment.body}</p>
+      <LinkedText text={comment.body} className="mt-1 text-[15px] whitespace-pre-wrap break-words text-black/80" />
       <div data-tap-row className="mt-1 flex flex-wrap gap-x-3.5 gap-y-1 text-xs font-medium text-black/50">
         {onReply ? <button type="button" onClick={onReply} aria-label={`Reply to ${comment.author.name}`} className="hover:text-black">Reply</button> : null}
         {comment.mine ? (

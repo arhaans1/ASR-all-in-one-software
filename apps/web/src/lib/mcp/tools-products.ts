@@ -1,5 +1,5 @@
 import "server-only";
-import { createCoupon, createProduct, CURRENCIES, deleteProduct, describeCoupon, getProduct, isRecurringProvider, listCoupons, listPaymentAccounts, listProducts, PROVIDER_KEYS, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateProduct, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
+import { createCoupon, createProduct, CURRENCIES, deleteProduct, describeCoupon, getProduct, isRecurringProvider, listCoupons, listPaymentAccounts, listProducts, PROVIDER_KEYS, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateCoupon, updateProduct, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -241,10 +241,16 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
     currency: c.currency,
     productIds: c.productIds,
     maxRedemptions: c.maxRedemptions,
+    startsAt: c.startsAt,
     expiresAt: c.expiresAt,
+    oncePerCustomer: c.oncePerCustomer,
     status: c.status,
     redemptions: c.redemptions,
   });
+  const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+  // Whole days in the account's time zone: from the start of the first, through the end of the last.
+  const startOf = (d: string, tz: string) => zonedTimeToUtc(d, "00:00", tz);
+  const endOf = (d: string, tz: string) => new Date(zonedTimeToUtc(d, "23:59", tz).getTime() + 59_999);
   async function coupons(subAccountId?: string) {
     const a = await ctx.account(subAccountId);
     requireModuleAccess(a, "payments");
@@ -264,7 +270,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_coupon",
-    "Make a coupon code buyers type at checkout: percent off (1–100) or a fixed amount off (in rupees or the currency's main unit), for some products (only their lines are discounted, e.g. not the order bump) or the whole order, with an optional use limit and last day (in the account's time zone). Codes are stored in capitals. Idempotent: if the code already exists it is returned unchanged (created: false); to change a coupon, archive it with update_coupon and make a new code.",
+    "Make a coupon code buyers type at checkout: percent off (1–100) or a fixed amount off (in rupees or the currency's main unit), for some products (only their lines are discounted, e.g. not the order bump) or the whole order, with an optional use limit, once per customer (one paid order per buyer email), first day and last day (in the account's time zone). Codes are stored in capitals. Idempotent: if the code already exists it is returned unchanged (created: false); change it with update_coupon.",
     {
       ...subArg,
       code: z.string().trim().regex(/^[A-Za-z0-9_-]{3,30}$/, "Use 3–30 letters, numbers, - or _"),
@@ -273,9 +279,11 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       currency: z.enum(CURRENCIES).optional().describe("fixed: the currency (default INR)"),
       product_ids: z.array(z.uuid()).max(100).optional().describe("Only these products; leave out for all"),
       max_redemptions: z.number().int().min(1).max(1_000_000).optional(),
-      expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Last day it works, YYYY-MM-DD"),
+      expires_on: day.optional().describe("Last day it works, YYYY-MM-DD"),
+      starts_on: day.optional().describe("First day it works, YYYY-MM-DD (leave out: straight away)"),
+      once_per_customer: z.boolean().optional().describe("One paid order per buyer email with this code"),
     },
-    async ({ sub_account_id, code, kind, value, currency, product_ids, max_redemptions, expires_on }) => {
+    async ({ sub_account_id, code, kind, value, currency, product_ids, max_redemptions, expires_on, starts_on, once_per_customer }) => {
       const a = await coupons(sub_account_id);
       const sub = a.scope.subAccountId;
       const tz = a.subAccount?.timezone || "Asia/Kolkata";
@@ -289,7 +297,9 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
           currency: kind === "fixed" ? (currency ?? "INR") : null,
           productIds: product_ids ?? [],
           maxRedemptions: max_redemptions ?? null,
-          expiresAt: expires_on ? new Date(zonedTimeToUtc(expires_on, "23:59", tz).getTime() + 59_999) : null,
+          expiresAt: expires_on ? endOf(expires_on, tz) : null,
+          startsAt: starts_on ? startOf(starts_on, tz) : null,
+          oncePerCustomer: once_per_customer ?? false,
         });
         const row = (await listCoupons(tx, sub)).find((c) => c.id === id)!;
         return { created: true, ...couponOut(row) };
@@ -299,13 +309,47 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_coupon",
-    "Archive a coupon (it stops working at checkout) or make it active again.",
-    { ...subArg, coupon_id: z.uuid(), status: z.enum(["active", "archived"]) },
-    async ({ sub_account_id, coupon_id, status }) => {
+    "Change a coupon: archive it (it stops working at checkout) or make it active again, and/or change its code, discount, products, use limit, once per customer, first day or last day. Only what's passed changes; null clears a limit or date. Paid orders keep the discount they got.",
+    {
+      ...subArg,
+      coupon_id: z.uuid(),
+      status: z.enum(["active", "archived"]).optional(),
+      code: z.string().trim().regex(/^[A-Za-z0-9_-]{3,30}$/, "Use 3–30 letters, numbers, - or _").optional(),
+      kind: z.enum(["percent", "fixed"]).optional(),
+      value: z.number().positive().optional().describe("Percent (1–100), or the amount off, e.g. 200 for ₹200"),
+      currency: z.enum(CURRENCIES).optional().describe("fixed: the currency"),
+      product_ids: z.array(z.uuid()).max(100).optional().describe("Only these products; [] for all"),
+      max_redemptions: z.number().int().min(1).max(1_000_000).nullable().optional(),
+      expires_on: day.nullable().optional().describe("Last day it works, YYYY-MM-DD; null: no end"),
+      starts_on: day.nullable().optional().describe("First day it works, YYYY-MM-DD; null: straight away"),
+      once_per_customer: z.boolean().optional(),
+    },
+    async ({ sub_account_id, coupon_id, status, code, kind, value, currency, product_ids, max_redemptions, expires_on, starts_on, once_per_customer }) => {
       const a = await coupons(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const tz = a.subAccount?.timezone || "Asia/Kolkata";
       return ctx.as(async (tx) => {
-        await setCouponStatus(tx, a.scope.subAccountId, coupon_id, status);
-        return couponOut((await listCoupons(tx, a.scope.subAccountId)).find((c) => c.id === coupon_id)!);
+        const c = (await listCoupons(tx, sub)).find((x) => x.id === coupon_id);
+        if (!c) throw new UserFacingError("No coupon with that id in this client account.");
+        const changes = [code, kind, value, currency, product_ids, max_redemptions, expires_on, starts_on, once_per_customer].some((v) => v !== undefined);
+        if (changes) {
+          const k = kind ?? (c.kind as "percent" | "fixed");
+          const same = k === c.kind;
+          await updateCoupon(tx, sub, coupon_id, {
+            code: code ?? c.code,
+            kind: k,
+            // A new kind needs a new value; otherwise the current one (fixed amounts are stored in the smallest unit).
+            value: value ?? (same ? (c.kind === "fixed" ? c.value / 100 : c.value) : 0),
+            currency: k === "fixed" ? (currency ?? (c.currency as (typeof CURRENCIES)[number] | null) ?? "INR") : null,
+            productIds: product_ids ?? c.productIds,
+            maxRedemptions: max_redemptions !== undefined ? max_redemptions : c.maxRedemptions,
+            expiresAt: expires_on !== undefined ? (expires_on ? endOf(expires_on, tz) : null) : c.expiresAt,
+            startsAt: starts_on !== undefined ? (starts_on ? startOf(starts_on, tz) : null) : c.startsAt,
+            oncePerCustomer: once_per_customer ?? c.oncePerCustomer,
+          });
+        }
+        if (status && status !== c.status) await setCouponStatus(tx, sub, coupon_id, status);
+        return couponOut((await listCoupons(tx, sub)).find((x) => x.id === coupon_id)!);
       });
     },
   );

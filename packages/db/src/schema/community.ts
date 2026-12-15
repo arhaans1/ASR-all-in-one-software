@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { broadcasts } from "./broadcasts";
 import { contacts } from "./crm";
 import { courses } from "./courses";
@@ -421,6 +421,10 @@ export const memberProfiles = pgTable(
     location: text("location"),
     /** Their profile photo (docs/COMMUNITY.md "Members tab"): a square WebP in the media bucket, stored by the server. */
     avatarUrl: text("avatar_url"),
+    /** One line under their name (docs/COMMUNITY.md "Members tab"), e.g. "Yoga teacher in Pune". */
+    headline: text("headline"),
+    /** Their links, up to 5 web addresses (the first is also `link`, for older readers). */
+    links: jsonb("links").$type<string[]>(),
     /** Last portal page load, team included (at most once a minute): "Online now" / "Active 2h ago" on the Members tab. */
     lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -432,6 +436,8 @@ export const memberProfiles = pgTable(
     check("member_profiles_bio_check", sql`length(${t.bio}) <= 500`),
     check("member_profiles_link_check", sql`${t.link} ~ '^https?://' and length(${t.link}) <= 300`),
     check("member_profiles_location_check", sql`length(${t.location}) <= 80`),
+    check("member_profiles_headline_check", sql`${t.headline} is null or char_length(${t.headline}) <= 80`),
+    check("member_profiles_links_check", sql`${t.links} is null or (jsonb_typeof(${t.links}) = 'array' and jsonb_array_length(${t.links}) <= 5)`),
     check("member_profiles_avatar_check", sql`${t.avatarUrl} is null or (${t.avatarUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.avatarUrl}) <= 1000)`),
   ],
 );

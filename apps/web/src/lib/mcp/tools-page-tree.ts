@@ -12,6 +12,7 @@ import {
   insertNode,
   locateNode,
   moveNode,
+  moveNodes,
   nodeLook,
   pasteNodeLook,
   removeNode,
@@ -306,11 +307,13 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "move_node",
-    "Move a node of a section page's draft: into parent_id (a section, row, column, tab_group, tab, accordion or accordion_item; null: the top of the page) at index (0 = first; default the end), counted without the node itself. Sections and blocks can go at the top; elements in sections, columns or tabs; columns only in rows; tabs only in tab groups (at most 8); accordion items only in accordions (at most 20).",
-    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64), parent_id: z.string().max(64).nullable(), index: z.number().int().min(0).optional() },
-    async ({ sub_account_id, page_id, node_id, parent_id, index }) => {
+    "Move a node of a section page's draft: into parent_id (a section, row, column, tab_group, tab, accordion or accordion_item; null: the top of the page) at index (0 = first; default the end), counted without the node itself. Sections and blocks can go at the top; elements in sections, columns or tabs; columns only in rows; tabs only in tab groups (at most 8); accordion items only in accordions (at most 20). node_ids instead: move several together, in page order, like dragging the builder's selection (one change; index counted without them; a part inside another listed one goes with it).",
+    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64).optional(), node_ids: z.array(z.string().min(1).max(64)).min(1).max(50).optional(), parent_id: z.string().max(64).nullable(), index: z.number().int().min(0).optional() },
+    async ({ sub_account_id, page_id, node_id, node_ids, parent_id, index }) => {
       const sub = await writable(sub_account_id);
-      const { root, editorUrl } = await change(sub, page_id, (r) => moveNode(r, node_id, { parentId: parent_id, index }));
+      if (!node_id === !node_ids) throw new UserFacingError("Give node_id or node_ids.");
+      const to = { parentId: parent_id, index };
+      const { root, editorUrl } = await change(sub, page_id, (r) => (node_ids ? moveNodes(r, node_ids, to) : moveNode(r, node_id!, to)));
       return { ok: true, outline: treeOutline(root), editorUrl };
     },
   );

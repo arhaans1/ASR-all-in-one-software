@@ -1,4 +1,4 @@
-import type { FormField } from "../form-schema";
+import type { FormField, FormPurpose } from "../form-schema";
 import type { FunnelSettings, FunnelKind } from "../funnel-settings";
 import type { PageContent, Section } from "../page-schema";
 import type { ExitGoal, WorkflowStep, WorkflowTrigger as Trigger } from "../workflow-schema";
@@ -37,6 +37,8 @@ export type TemplateForm = {
   disqualifyStep?: string;
   /** Multi-step forms: save the lead after the first step (form setting saveFirstStep). */
   saveFirstStep?: boolean;
+  /** What the form is for (form setting purpose); its Meta event follows (FORM_PURPOSE_EVENTS). Default: an opt-in (Lead). */
+  purpose?: FormPurpose;
 };
 
 export type TemplateStep = {

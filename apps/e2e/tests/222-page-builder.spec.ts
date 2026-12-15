@@ -1313,7 +1313,7 @@ test("page builder: Shift+click selects several parts; delete, duplicate and und
   await expect.poll(async () => (await order()).length).toBe(5);
   const after = await order();
   expect([after[0], after[2], after[4]]).toEqual(["hd", "pa", "pb"]);
-  // The copies are the new selection; Shift+click takes one out, Esc keeps only the last one.
+  // The copies are the new selection; Shift+click takes one out, Esc clears the selection.
   await expect(bar).toContainText("2 parts selected");
   await page.locator(`[data-layer-id="${after[1]}"]`).click({ modifiers: ["Shift"] });
   await expect(bar).toBeHidden();
@@ -1321,8 +1321,189 @@ test("page builder: Shift+click selects several parts; delete, duplicate and und
   await expect(bar).toContainText("2 parts selected");
   await page.keyboard.press("Escape");
   await expect(bar).toBeHidden();
-  await expect(page.locator('[data-layer-id="hd"]')).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-layer-id][aria-selected="true"]')).toHaveCount(0);
   await eventually(async () => (await stored()).split(",").length === 5, "the copies saved");
+});
+
+test("page builder: with several parts selected, Style changes, the toolbar and dragging act on all of them", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderMultiStyle");
+  const pageId = await newPage(page, subAccountId, "Multi style", "multi-style", []);
+  const el = (id: string, type: string, props: Record<string, unknown>) => ({ id, type, props });
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Multi style", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [
+          {
+            id: "r1",
+            type: "row",
+            props: {},
+            children: [
+              {
+                id: "c1",
+                type: "column",
+                props: {},
+                children: [el("hd", "heading", { text: "Headline", level: 2 }), el("pa", "paragraph", { html: "<p>Paragraph A</p>" }), el("pb", "paragraph", { html: "<p>Paragraph B</p>" }), el("bt", "button", { label: "Go", href: "" })],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  const order = () => canvas.locator(".n-c1 [data-node-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-node-id")));
+  const stored = async (id: string) => find((await storedRoot(pageId)).root!, (n) => n.id === id)!;
+
+  // Headline + paragraph A: Align = Centre in Style goes to both.
+  await canvas.locator(".n-hd").click();
+  await canvas.locator(".n-pa").click({ modifiers: ["Shift"] });
+  await expect(page.locator("[data-multi-select]")).toContainText("Style changes apply to all 2");
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.getByRole("radiogroup", { name: "Align" }).getByRole("radio", { name: "Centre" }).click();
+  await expect(canvas.locator(".n-hd")).toHaveCSS("text-align", "center");
+  await expect(canvas.locator(".n-pa")).toHaveCSS("text-align", "center");
+  await expect(canvas.locator(".n-pb")).not.toHaveCSS("text-align", "center");
+  const align = async (id: string) => ((await stored(id)).props.style as Record<string, unknown> | undefined)?.textAlign;
+  await eventually(async () => (await align("hd")) === "center" && (await align("pa")) === "center" && (await align("pb")) === undefined, "both centred");
+  // One undo takes it off both.
+  await page.keyboard.press("Control+z");
+  await expect(canvas.locator(".n-hd")).not.toHaveCSS("text-align", "center");
+  await expect(canvas.locator(".n-pa")).not.toHaveCSS("text-align", "center");
+  // Weight, size and colour (a select, a number and a colour field) go to both as well.
+  await page.locator('[id^="s-"][id$="-fontWeight"]').selectOption("700");
+  await page.locator('[id^="s-"][id$="-fontSize"]').fill("31");
+  await page.locator('[id^="s-"][id$="-color"]').fill("#16a34a");
+  // (A headline's text styles land on its <h2> inside the part.)
+  for (const text of [".n-hd .asr-h", ".n-pa"]) {
+    await expect(canvas.locator(text)).toHaveCSS("font-weight", "700");
+    await expect(canvas.locator(text)).toHaveCSS("font-size", "31px");
+    await expect(canvas.locator(text)).toHaveCSS("color", "rgb(22, 163, 74)");
+  }
+  await expect(canvas.locator(".n-pb")).not.toHaveCSS("font-size", "31px");
+  const style = async (id: string) => (await stored(id)).props.style as Record<string, unknown> | undefined;
+  await eventually(async () => {
+    const [h, p] = [await style("hd"), await style("pa")];
+    return [h, p].every((st) => st?.fontWeight === 700 && st?.fontSize === 31 && st?.color === "#16a34a");
+  }, "weight, size and colour saved on both");
+
+  // The canvas toolbar speaks for the selection, and its Move drags both, in their order, below the button.
+  const toolbar = canvas.getByRole("toolbar", { name: "2 parts tools" });
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Delete 2 parts" })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Ask AI" })).toHaveCount(0);
+  await dragTo(page, toolbar.getByRole("button", { name: "Move 2 parts" }), canvas.locator(".n-bt"), "bottom");
+  await expect.poll(order).toEqual(["pb", "bt", "hd", "pa"]);
+  await expect(page.locator("[data-multi-select]")).toContainText("2 parts selected");
+  await eventually(async () => ((await stored("c1")).children ?? []).map((n) => n.id).join() === "pb,bt,hd,pa", "the move saved");
+  // Dragging one of them in Layers moves both too: back above paragraph B.
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await dragTo(page, page.locator('[data-layer-id="pa"]'), page.locator('[data-layer-id="pb"]'), "top");
+  await expect.poll(order).toEqual(["hd", "pa", "pb", "bt"]);
+  await eventually(async () => ((await stored("c1")).children ?? []).map((n) => n.id).join() === "hd,pa,pb,bt", "the Layers move saved");
+  // Toolbar Duplicate copies both.
+  await canvas.getByRole("toolbar", { name: "2 parts tools" }).getByRole("button", { name: "Duplicate 2 parts" }).click();
+  await expect.poll(async () => (await order()).length).toBe(6);
+  // Esc clears the selection.
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-multi-select]")).toBeHidden();
+  await expect(page.locator('[data-layer-id][aria-selected="true"]')).toHaveCount(0);
+});
+
+test("page builder: with two ready-made sections selected, Style's background preset goes to both", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderMultiTone");
+  const pageId = await newPage(page, subAccountId, "Multi tone", "multi-tone", [
+    { id: "t1", type: "text", heading: "Welcome in", body: "Hello there." },
+    { id: "c1", type: "cta", heading: "Book now", subheading: null, ctaLabel: "Call us", ctaHref: "tel:+919833778712" },
+  ]);
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await page.locator('[data-layer-id="t1"]').click();
+  await page.locator('[data-layer-id="c1"]').click({ modifiers: ["Shift"] });
+  await expect(page.locator("[data-multi-select]")).toContainText("Style changes apply to all 2");
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.locator("#f-c1-tone").selectOption("soft");
+  const tone = async (id: string) => find((await storedRoot(pageId)).root ?? [], (n) => n.id === id)?.props.tone;
+  await eventually(async () => (await tone("t1")) === "soft" && (await tone("c1")) === "soft", "the preset saved on both sections");
+  // One undo takes it off both.
+  await page.keyboard.press("Control+z");
+  await eventually(async () => (await tone("t1")) == null && (await tone("c1")) == null, "undone on both");
+});
+
+test("page builder: arrow keys select the next part, Shift+arrows select more, Alt+arrows move the selection", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderKeys");
+  const pageId = await newPage(page, subAccountId, "Keys page", "keys-page", []);
+  const el = (id: string, type: string, props: Record<string, unknown>) => ({ id, type, props });
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Keys page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [
+          {
+            id: "r1",
+            type: "row",
+            props: {},
+            children: [{ id: "c1", type: "column", props: {}, children: [el("hd", "heading", { text: "Headline", level: 2 }), el("pa", "paragraph", { html: "<p>Paragraph A</p>" }), el("pb", "paragraph", { html: "<p>Paragraph B</p>" }), el("bt", "button", { label: "Go", href: "" })] }],
+          },
+        ],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  const order = () => canvas.locator(".n-c1 [data-node-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-node-id")));
+  const stored = async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "c1")!.children ?? []).map((n) => n.id).join(",");
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  const selected = () => page.locator('[data-layer-id][aria-selected="true"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-layer-id")));
+
+  // ↑ / ↓ go to the neighbours, ← to the part around, → to the first part inside.
+  await canvas.locator(".n-pa").click();
+  await expect.poll(selected).toEqual(["pa"]);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(selected).toEqual(["pb"]);
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(selected).toEqual(["pa"]);
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(selected).toEqual(["c1"]);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(selected).toEqual(["hd"]);
+
+  // Shift+↓ selects more; Alt+↑ / ↓ move them together.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(page.locator("[data-multi-select]")).toContainText("2 parts selected");
+  await expect.poll(async () => (await selected()).sort()).toEqual(["pa", "pb"]);
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect.poll(order).toEqual(["pa", "pb", "hd", "bt"]);
+  // Already first: nothing moves.
+  await page.keyboard.press("Alt+ArrowUp");
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(order).toEqual(["hd", "bt", "pa", "pb"]);
+  await expect(page.locator("[data-multi-select]")).toContainText("2 parts selected");
+  await eventually(async () => (await stored()) === "hd,bt,pa,pb", "the moves saved");
+  // The right-click menu says so too: they're last, so they can't go down.
+  await canvas.locator(".n-pb").click({ button: "right" });
+  const menu = canvas.getByRole("menu", { name: "Part actions" });
+  await expect(menu.getByRole("menuitem", { name: "Move 2 parts down" })).toBeDisabled();
+  await menu.getByRole("menuitem", { name: "Move 2 parts up" }).click();
+  await expect.poll(order).toEqual(["hd", "pa", "pb", "bt"]);
+  // One undo per move.
+  await page.keyboard.press("Control+z");
+  await expect.poll(order).toEqual(["hd", "bt", "pa", "pb"]);
 });
 
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
