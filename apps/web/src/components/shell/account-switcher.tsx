@@ -71,6 +71,9 @@ export function AccountSwitcher({ data }: { data: SwitcherData }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(-1);
+  // Where the pointer last was: the browser also sends mousemove when the list shifts under a still pointer,
+  // which mustn't move the highlight away from the keyboard's pick.
+  const pointer = useRef("");
   const [shown, setShown] = useState(PAGE);
   const [list, setList] = useState<SwitcherList | null>(null);
   const [remote, setRemote] = useState<{ q: string; accounts: SwitcherAccount[] } | null>(null);
@@ -232,7 +235,12 @@ export function AccountSwitcher({ data }: { data: SwitcherData }) {
         tabIndex={-1}
         href={href}
         onClick={() => close()}
-        onMouseMove={() => index !== active && setActive(index)}
+        onMouseMove={(e) => {
+          const at = `${e.screenX},${e.screenY}`;
+          if (at === pointer.current) return;
+          pointer.current = at;
+          if (index !== active) setActive(index);
+        }}
         className={cn("flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-ink outline-none aria-selected:bg-surface-muted", className)}
       >
         {children}

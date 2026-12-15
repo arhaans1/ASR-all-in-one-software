@@ -68,7 +68,7 @@ test("account switcher: search 500+ accounts by name or address, keyboard, Recen
 
   // Opened accounts go to the top of Recent (saved for the person), newest first, the open one checked.
   const recentOf = async () => {
-    const [row] = await db<{ recent: string[] | null }[]>`select u.prefs -> 'recentAccounts' as recent from user_preferences u join profiles p on p.id = u.user_id where p.email = ${email}`;
+    const [row] = await db<{ recent: string[] | null }[]>`select u.prefs -> 'recentAccounts' as recent from user_preferences u join profiles p on p.id = u.user_id where p.email = ${email.toLowerCase()}`;
     return row?.recent ?? [];
   };
   await expect.poll(recentOf).toEqual([sunrise!.id, clinic]);
@@ -86,7 +86,7 @@ test("account switcher: search 500+ accounts by name or address, keyboard, Recen
   await panel(page).getByRole("combobox").fill("");
   await expect(accountRows(page).first()).toContainText("Client 400");
   await expect
-    .poll(async () => (await db<{ pins: string[] | null }[]>`select u.prefs -> 'accountPins' as pins from user_preferences u join profiles p on p.id = u.user_id where p.email = ${email}`)[0]?.pins)
+    .poll(async () => (await db<{ pins: string[] | null }[]>`select u.prefs -> 'accountPins' as pins from user_preferences u join profiles p on p.id = u.user_id where p.email = ${email.toLowerCase()}`)[0]?.pins)
     .toEqual([client400!.id]);
   await page.reload();
   await openSwitcher(page, /Sunrise Dental Care/);
