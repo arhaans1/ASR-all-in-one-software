@@ -1402,3 +1402,13 @@ are emailed (docs/ONBOARDING-REVAMP.md "Intake submitted alert").
 | `get_agency_alert_emails` | An agency's alert emails (`emails`), who always gets them too (`alwaysSentTo`: the support email, else the owners), the limit and the settings page. |
 | `set_agency_alert_emails` | Agency owners: `emails` replaces the list, `add` / `remove` change single addresses (at most 10; trimmed, lower-cased, repeats dropped, invalid addresses refused). |
 | `list_my_alerts` | Shows the `intake_submitted` alert ("… submitted their onboarding form", linking to the responses) to the people it was for. |
+
+## Forms filled in from the link
+
+A form's link can carry answers (docs/FORMS.md "Fill in from the link"), like GoHighLevel's query-string prefill:
+`/f/<id>?first_name=Asha&email=asha@example.com` opens with them typed in, on the hosted link, on pages, in pop-ups
+and embeds (which take the parameters of the page they are on). `packages/core/src/form-prefill.ts`.
+
+| Tool | What it does |
+|---|---|
+| `get_form_prefill_link` | `link`: the form's link with the contact's merge tags (`{{contact.first_name}}`, `{{contact.email}}`, `{{contact.<custom field key>}}`) for every field the contact has a value for, to paste in an email, WhatsApp message, broadcast or automation. `fields`: each question's `param` (the link parameter that fills it; null for consent, signature, file, hidden and text blocks) and `merge_tag`. With `values` (`{param: value}`, arrays for multiple choice), also `filled_link` (those values, URL-encoded), `filled` (what the form takes) and `ignored` (values that don't fit a field: a choice it doesn't have, a date not YYYY-MM-DD, an unknown parameter). Read-only. |

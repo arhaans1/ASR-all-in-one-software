@@ -494,6 +494,31 @@ restyle it or pull italic font files. The light form and light section pages add
 fonts (`FormFontLinks`, `components/forms/font-links.ts`): those come with the document, from this site. Code: `packages/core/src/popup-header.ts`
 (rules), `forms-script.ts` (other sites), `components/page/page-extras.tsx` (section pages).
 
+## Fill in from the link
+
+Like GoHighLevel's query-string prefill, a form's link can carry answers: `/f/<id>?first_name=Asha&email=asha@example.com`
+opens with them already typed in (`packages/core/src/form-prefill.ts`, `prefillFromParams`). It works on the hosted
+link, forms on pages, and pop-ups and embeds from forms.js: their frame's own address is the same for every visitor
+(edge cache), so they take the parameters of the page around them from `#asr_trk`'s `event_source_url`
+(`pageParams`; the page's own parameters win). Hidden fields take the page's parameters that way too.
+
+- **Parameters.** The contact's own fields by name: `first_name` (also `firstname`, `first`), `last_name`, `name`
+  (full name; else `first_name` and `last_name` together), `email`, `phone` (also `mobile`, `whatsapp`),
+  `company_name` (also `company`). Contact custom fields and questions saved on the contact by their field key
+  (`budget`); other questions by their id. The builder shows each question's parameter when it is open
+  ("Fills in from the link"). Consent, signatures, files and text blocks are never filled in.
+- **Only values that fit.** A choice must be one of the question's choices (any case; multiple choice takes
+  `a,b` or the parameter repeated), a date `YYYY-MM-DD`, a time `HH:MM`, a number a number; text is cut at 500
+  characters (2,000 for long answers). Anything else leaves the field empty.
+- **Merge tags in messages aren't URL-encoded**, so a `+` in an email or before a phone's country code arrives as a
+  space; it is put back.
+- The answers are filled in after the page loads (so the server's empty inputs are redrawn) and never over something
+  the visitor already typed. They don't count as starting the form (Analytics).
+- **Share card → "Link with the contact's details filled in"**: the hosted link with `{{contact.first_name}}`,
+  `{{contact.email}}`, `{{contact.<key>}}`… for every field the contact has a value for (`prefillLink`), to paste in an
+  email, WhatsApp message, broadcast or automation. MCP `get_form_prefill_link` gives the same, each field's parameter,
+  and a link with given values (docs/MCP-TOOLS.md "Forms filled in from the link").
+
 ## Phone country
 
 Phone fields start on a country the visitor can change. In order: the form's own **phone country** (`phoneCountry`,

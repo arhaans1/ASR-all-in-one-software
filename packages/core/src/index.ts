@@ -61,6 +61,7 @@ export * from "./page-popups";
 export * from "./page-embeds";
 export * from "./form-signature";
 export * from "./form-file";
+export * from "./form-prefill";
 export * from "./form-files";
 export * from "./forms";
 export * from "./form-export";

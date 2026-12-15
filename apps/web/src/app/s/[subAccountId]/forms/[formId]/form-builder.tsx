@@ -34,6 +34,7 @@ import { FormThemePanel } from "./form-theme-panel";
 import { PopupHeaderPanel } from "./popup-header-panel";
 import { hasFormTheme, resolveFormTheme } from "@asr/core/form-theme";
 import { FORM_FILE_TYPES, FORM_FILE_TYPE_LABELS, formFileTypes } from "@asr/core/form-file";
+import { prefillLink, prefillParam } from "@asr/core/form-prefill";
 
 type Def = PublicFormData["customDefs"][number];
 
@@ -127,6 +128,8 @@ export function FormBuilder({
   const origin = shareUrl.replace(/\/f\/[^/]*$/, "");
   const popupCode = `<script src="${origin}/forms.js" defer></script>\n<button data-asr-popup="${form.id}">Get started</button>`;
   const scriptEmbed = `<script src="${origin}/forms.js" defer></script>\n<div data-asr-embed="${form.id}"></div>`;
+  // docs/FORMS.md "Fill in from the link": the hosted link with merge tags for the fields the contact has values for.
+  const fillLink = prefillLink(shareUrl, fields, customDefs);
 
   return (
     <div>
@@ -439,6 +442,15 @@ export function FormBuilder({
               <CopyRow label="Embed code" value={embed} />
               <CopyRow label="Pop-up button" value={popupCode} />
               <CopyRow label="Embed (fits its height)" value={scriptEmbed} />
+              {fillLink ? (
+                <div data-testid="prefill-link">
+                  <CopyRow label="Link with the contact's details filled in" value={fillLink} />
+                  <p className="mt-1 text-xs text-muted">
+                    Paste it in an email, WhatsApp message or automation: each contact gets the form with their own details already typed in. Any question can be filled from a
+                    link: its parameter is shown when you open it.
+                  </p>
+                </div>
+              ) : null}
               <p className="text-xs text-muted">
                 Pop-ups and embeds carry the page&apos;s ad tracking (UTMs, fbclid, gclid) into the form. To use your own form design instead, see Custom pages in the docs.
               </p>
@@ -568,6 +580,11 @@ function FieldEditor({ field: f, earlier, later, defs, onChange }: { field: Form
             </fieldset>
             <p className="mt-1 text-xs text-muted">Photos are stored as WebP. Each file is checked when the form is sent.</p>
           </div>
+        ) : null}
+        {prefillParam(f, defs) ? (
+          <p className="text-xs text-muted sm:col-span-2" data-testid="prefill-param">
+            Fills in from the link: <code className="rounded bg-surface px-1 font-mono">?{prefillParam(f, defs)}=…</code>
+          </p>
         ) : null}
         {f.kind === "hidden" ? (
           <div>
