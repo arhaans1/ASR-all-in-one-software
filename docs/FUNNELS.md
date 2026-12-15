@@ -331,8 +331,8 @@ the funnel's when it was paid (or later refunded) in the range and:
 Each row has the paid time, the buyer (the order's contact, else the checkout's name and email), product (and
 Upsell / Downsell), amount after refunds, the step, and **Came from**: the order's own tracking (`utm_campaign`, and
 `utm_ad`, else `utm_adset`; else `utm_source`). Totals count every order in the range: orders, refunds and revenue
-after refunds per currency. The page lists the newest 200; **CSV** (`/s/<account>/funnels/<id>/sales/export?days=`)
-has up to 1000, with the order id. Orders are read as the person (RLS): without the Payments module the card says so
+after refunds per currency. The page lists the newest 200; **Export CSV** (`/s/<account>/funnels/<id>/sales/export?days=`, always
+shown next to the range, also with no orders, when it has just the header row) has up to 1000, with the order id. Orders are read as the person (RLS): without the Payments module the card says so
 and the CSV is empty.
 
 Code: `funnelSales`, `funnelSalesCsv` in `packages/core/src/funnel-sales.ts`. MCP: `list_funnel_sales`.

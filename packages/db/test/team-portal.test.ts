@@ -354,6 +354,52 @@ describe("team portal contacts", () => {
     await t.admin.execute(sql`delete from contacts where id in (${member}, ${viewer})`);
   });
 
+  it("Members tab: headline and links on profiles, the old single link read as one (1162)", async () => {
+    const admin = (await teamContact(u.admin))!;
+    const member = (await one<{ id: string }>(
+      sql`insert into contacts (agency_id, sub_account_id, first_name, last_name) values (${agencyId}, ${subId}, 'Asha', 'Iyer') returning id`,
+    ))!.id;
+    await t.admin.execute(sql`insert into course_enrollments (agency_id, sub_account_id, course_id, contact_id) values (${agencyId}, ${subId}, ${liveCourse}, ${member})`);
+    type Card = { contact_id: string; headline: string | null; link: string | null; links: string[] };
+    const card = async () =>
+      (await withService(t.admin, async (tx) => (await tx.execute<{ c: Card }>(sql`select app.student_member(${subId}, ${admin.id}, ${member}) as c`))[0]!.c))!;
+    const save = (headline: string | null, links: unknown) =>
+      withService(t.admin, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.student_save_about(${subId}, ${member}, ${headline}, ${JSON.stringify(links)}::jsonb) as ok`))[0]!.ok);
+
+    // Nothing saved yet: no headline, no links.
+    expect(await card()).toMatchObject({ headline: null, links: [] });
+    // A profile saved before 1162 has only `link`: it reads as their one link.
+    await withService(t.admin, (tx) => tx.execute(sql`select app.student_save_profile(${subId}, ${member}, 'Hi', 'https://old.example.com', true, true)`));
+    expect((await card()).links).toEqual(["https://old.example.com"]);
+
+    // Saving: spaces tidied, only web addresses kept, repeats dropped, at most 5; the first is also `link`.
+    expect(
+      await save("  Yoga   teacher in Pune ", ["https://a.example.com", "javascript:alert(1)", "https://a.example.com", 7, "http://b.example.com", "https://c.example.com", "https://d.example.com", "https://e.example.com", "https://f.example.com"]),
+    ).toBe(true);
+    const c = await card();
+    expect(c.headline).toBe("Yoga teacher in Pune");
+    expect(c.links).toEqual(["https://a.example.com", "http://b.example.com", "https://c.example.com", "https://d.example.com", "https://e.example.com"]);
+    expect(c.link).toBe("https://a.example.com");
+    // The Members tab searches headlines; My profile reads them back.
+    const found = await withService(t.admin, async (tx) => (await tx.execute<{ d: { members: Card[] } }>(sql`select app.student_member_directory(${subId}, ${admin.id}, 'pune', 'all', 'name', 50, 0) as d`))[0]!.d);
+    expect(found.members.map((m) => m.contact_id)).toEqual([member]);
+    const profile = await withService(t.admin, async (tx) => (await tx.execute<{ p: Card }>(sql`select app.student_profile(${subId}, ${member}) as p`))[0]!.p);
+    expect(profile).toMatchObject({ headline: "Yoga teacher in Pune", links: c.links });
+    // Clearing: an empty headline and no links leave nothing to show.
+    expect(await save("", [])).toBe(true);
+    expect(await card()).toMatchObject({ headline: null, links: [], link: null });
+    // Not a list, and not as a signed-in team member (only the server, after the signed student session).
+    expect(await pgError(save("x", { a: 1 }))).toBe("22023");
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select app.student_save_about(${subId}, ${member}, 'x', '[]'::jsonb)`)))).toBe("42501");
+    // The table refuses a sixth link or a long headline written any other way.
+    expect(await pgError(t.admin.execute(sql`update member_profiles set links = '["a","b","c","d","e","f"]'::jsonb where contact_id = ${member}`))).toBe("23514");
+    expect(await pgError(t.admin.execute(sql`update member_profiles set headline = ${"x".repeat(81)} where contact_id = ${member}`))).toBe("23514");
+
+    await t.admin.execute(sql`delete from member_profiles where contact_id = ${member}`);
+    await t.admin.execute(sql`delete from course_enrollments where contact_id = ${member}`);
+    await t.admin.execute(sql`delete from contacts where id = ${member}`);
+  });
+
   it("profiles made only for the team don't count against the plan and aren't sent broadcasts; a linked customer still is", async () => {
     const admin = (await teamContact(u.admin))!;
     const owner = (await teamContact(u.owner))!;

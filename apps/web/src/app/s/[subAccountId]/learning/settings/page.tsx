@@ -25,7 +25,7 @@ export default async function LearningSettingsPage({ params }: { params: Promise
   return (
     <div className="grid max-w-3xl gap-6">
       {main ? (
-        <Card>
+        <Card id="member-chat">
           <CardHeader title="Member chat" description="Private messages between members in the portal." />
           <CardBody>
             <ActionForm action={memberChatAction.bind(null, subAccountId, main.id)} className="space-y-3">

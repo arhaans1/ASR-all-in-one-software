@@ -39,33 +39,44 @@ team: Branding → "What you call your team", `portalWords().TeamBadge`). `app.p
 community's count (`app.community_member_count`: the About card's members and `student_space`) all read it, so the Members
 tab's count and the About card always agree. The team's Community tab shows the same people split ("3 members · 2 team").
 
-### The directory (1158, 1159, 1161)
+### The directory (1158, 1159, 1161, 1162)
 
-Laid out like Skool and GoKollab (`apps/web/src/app/learn/[subAccountId]/members/page.tsx`), on the portal's widest
-layout (`PortalShell wide="xl"`, `max-w-7xl`):
+Laid out like Skool's (`apps/web/src/app/learn/[subAccountId]/members/page.tsx`, `PortalShell wide`): one column of
+member rows, about 60% of the page (`max-w-[1100px]`), with the About card (360px) on its right; on phones the rows
+fill the screen, one under another:
 
 - **Chips** above the list: **Members N** (everyone), **Admins N** (owners, admins, moderators and the team's portal
   access; the team's own word from Branding when the account set one) and **Online N** (a portal page in the last 5
   minutes); the active chip is filled in the brand colour. On phones they scroll sideways (`ScrollRow`, with its swipe
   hint). `?f=admins|online` (`?f=team` from older links still works).
-- **Search** (name, @handle or location; `?q=`) and **Sort**: Recently active (default), Newest (joined) or A–Z (`?sort=`).
+- **Search** (name, @handle, headline or location; `?q=`) and **Sort**: Recently active (default), Newest (joined) or A–Z (`?sort=`).
   30 a page with Previous / Next (`?page=`).
-- **A grid of cards** (one column on phones, two from `sm`, three from `xl`; white, 12px radius, 16px padding, on the
-  portal's grey): 44px avatar (their **photo**, else initials) with a green dot when online and their level (members
+- **A list of rows** in one white box (12px radius) with hairline dividers between rows, never a grid. Each row: 44px
+  avatar (their **photo**, else initials) with a green dot when online and their level (members
   only: the team earns no points); the **full name** in bold ("Google Reviewer") with a role pill (**Owner**, **Admin**,
   **Moderator** outlined; the team is **Admin** unless the account named its team) and "(you)"; the grey **@handle**;
-  the bio on **one line**; then **Online now** or **Active 2h ago**, **Joined 14 Dec 2026** and their **location**. At the
-  bottom, always visible: **Chat** and **View profile** (**Edit profile** instead of Chat on your own card). With member
-  chat off, Chat still shows and says "Chat isn't turned on in this community yet" when tapped (`ChatButton`,
-  `_ui/member-actions.tsx`). The whole card opens their profile.
+  their **headline** and bio (one line each; the bio takes two on phones); then stacked rows with icons: **Online now**
+  or **Active 2h ago**, **Joined 14 Dec 2026** and their **location** (only when they gave one). **Chat** sits at the top
+  right of the row (**Edit profile** on your own), at its own width, so its label is never cut short
+  (`MemberRowAction`). The photo and the name open their profile (the name's link covers the whole row). With member chat off, Chat still shows and says "Chat isn't turned on in this
+  community yet" when tapped (`ChatButton`, `_ui/member-actions.tsx`). For the team (their own portal profile, or
+  Preview as member) the note adds **Turn on member chat**, a link to Courses & Community → Settings → Member chat
+  (`/s/<sub>/learning/settings#member-chat`; on the account's own portal domain, at the app's address), and stays open
+  while hovered; members only see the note (`chatSettingsHref`, `lib/learn.ts`).
 - **Profile page** `/learn/<sub>/members/<contact>` (`members/[contactId]/page.tsx`): 96px photo, full name and role,
-  @handle, **Chat** (filled, or **Edit profile** on your own), bio, last active, joined, location and link; a row of
-  numbers (level and points for members, posts, comments, likes received); **Recent posts** (the 10 latest, each opening
+  @handle, **Chat** (filled, or **Edit profile** on your own), their **headline**, last active, joined and location; a row
+  of numbers (level and points for members, posts, comments, likes received); an **About** section with their bio and
+  **links** (each opens in a new tab), shown only when one of them is filled (on your own page, empty, it says where to
+  add them); **Recent posts** (the 10 latest, each opening
   the post); and on the right **Communities** (the main community and groups) and **Courses**. A member sees only the
   groups and courses they're in too, and posts in communities they can open; their own page shows all of theirs.
 - **About card** on the right on wide screens (`CommunityAboutCard`, shared with the Community tab): the main community's
   cover, the **business name the header shows** with the portal's address under it (like Skool's "skool.com/…"), the
   description, and **Members / Online / Admins**, the same numbers as the chips.
+- **Headline and links** (1162): My profile → **Headline** (one line, up to 80 characters) and **Links** (up to 5 web
+  addresses; "instagram.com/me" gets https://, anything else is refused with its own message, repeats are dropped).
+  `app.student_save_about` (`saveStudentAbout`) keeps only http(s) addresses up to 300 characters and also sets the old
+  single `link` to the first; a profile saved before 1162 reads its `link` as its one link (`app.member_links`).
 - Empty states: "No members yet", "No one is online right now", "No one matches "…"" with **Clear search**.
 - **Photos**: My profile → **Photo** → Upload / Change / Remove. Members have no Supabase session, so the server checks
   the signed session, then the file (images only, up to 5 MB), crops it to a 400px WebP square (`compressAvatarImage`)
@@ -78,14 +89,15 @@ first and last name). Posts, comments, the leaderboard and chats keep the short 
 
 Data: `app.member_directory` (internal) over `app.portal_directory(sub)`: each person's role (`app.community_role` in the
 main community, else `team` for the team), full name, @handle (the full name in lower case with dashes and 4 characters
-of the contact id), points, bio, link, `member_profiles.location`, `member_profiles.avatar_url`, joined (first active
+of the contact id), points, bio, link, `member_profiles.headline` and `links`, `member_profiles.location`, `member_profiles.avatar_url`, joined (first active
 enrollment or community membership) and last active (the newer of `member_profiles.last_active_at` and
 `portal_visits.last_at`). Counts: `members`, `admins` (and `team`, the same number, for older callers), `online`.
 `app.student_portal_visit` stamps `last_active_at` on every portal page (at most once a minute), the team included;
 `portal_visits` stays members-only. The portal calls `app.student_member_directory` and `app.student_member` (the card
 plus `app.member_profile_details`: shared communities and courses, recent posts, post / comment / like counts) with
 `app_service` after the signed session (`studentMemberDirectory`, `studentMember`); members set their location on My
-profile (`app.student_save_location`, `saveStudentLocation`; up to 80 characters) and their photo
+profile (`app.student_save_location`, `saveStudentLocation`; up to 80 characters), their headline and links
+(`app.student_save_about`, `saveStudentAbout`) and their photo
 (`app.student_save_avatar`, `saveAvatarAction`). The team reads the same list with `app.team_member_directory` and one
 profile with `app.team_member` (Courses or Community; MCP `list_portal_members` and `get_portal_member`, which shows every
 group, course and post of theirs).
@@ -431,8 +443,9 @@ one per line (up to 80 characters each, all different). Answers can't be changed
 ## Member chat
 
 Members can message each other one to one, as in GHL's and Skool's community chat. It's **off** until the team
-turns on **Let members message each other** in the main community's Settings (`communities.member_chat`, the main
-community only). Then members get a **Chats** tab (with an unread count) and a **Message** button by each name on the
+turns on **Let members message each other** in the main community's Settings, or Courses & Community → Settings →
+Member chat (`communities.member_chat`, the main community only). While it's off, the team sees a **Turn on member chat**
+link when they tap Chat in the portal (see "The directory"). Then members get a **Chats** tab (with an unread count) and a **Message** button by each name on the
 Members page.
 
 - Anyone who can open the main community can message anyone else who can. Losing access ends it: old conversations
