@@ -19,6 +19,7 @@ test("communities in Courses & Community: add, switch, scoped tabs, move a cours
   await page.goto(`${area}/communities`);
   await expect(page.getByTestId(`community-${subAccountId}`)).toContainText("First");
   await expect(page.getByTestId(`community-${subAccountId}`).getByRole("button", { name: "Archive" })).toHaveCount(0);
+  await expect(page.getByTestId(`community-${subAccountId}`)).toContainText("Your first community can't be archived.");
 
   // Add VIP: the area switches to it.
   await page.getByRole("button", { name: "New community" }).click();
@@ -29,6 +30,13 @@ test("communities in Courses & Community: add, switch, scoped tabs, move a cours
   await expect(page.getByTestId(`community-${vip}`)).toContainText("Working on");
   const switcher = page.getByLabel("Community you're working on");
   await expect(switcher).toHaveValue(vip);
+
+  // Its main community is called after it, and the Members group filter says so.
+  await page.goto(`${area}/community`);
+  await expect(page.getByText("VIP · everyone with access")).toBeVisible();
+  await page.goto(`${area}/members`);
+  await expect(page.locator("#group option", { hasText: "VIP (everyone with access)" })).toHaveCount(1);
+  await expect(page.locator("#group option", { hasText: "main community" })).toHaveCount(0);
 
   // Its Courses tab is empty; a new course goes in VIP.
   await page.goto(`${area}/courses`);

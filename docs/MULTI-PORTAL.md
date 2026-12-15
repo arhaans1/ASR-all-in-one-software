@@ -132,7 +132,9 @@ Not portal-scoped in this version (kept per account):
 Courses & Community has a **Communities** tab (`learning/communities`):
 
 - account admins add, rename, archive and restore portals (`createMemberPortal`, `renameMemberPortal`,
-  `setMemberPortalStatus`; RLS `portals_write`). The first portal can't be archived (the `portal_guard` trigger, 1419);
+  `setMemberPortalStatus`; RLS `portals_write`). The first portal can't be archived (the `portal_guard` trigger, 1419;
+  the Communities tab says so where Archive would be). A new portal's main community is made with it and takes its name
+  (`ensureGeneralCommunity`; the first portal's stays "Community");
 - anyone in the area picks the portal they work on ("Work on this", or the **Community** picker in the area's header
   when there is more than one active portal). The pick is the `asr_cc_portal` cookie on `/s/<account>`
   (`apps/web/src/lib/learning-portal.ts`); `requireLearning` returns it as `ctx.portal` (an active portal, else the

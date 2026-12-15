@@ -59,7 +59,7 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
                         {c.status === "published" ? <Badge tone="success">Live</Badge> : <Badge>Draft</Badge>}
                       </div>
                       <p className="mt-0.5 truncate text-xs text-muted">
-                        {c.kind === "general" ? "Main community · everyone with access" : c.courseTitle ? `Group · comes with "${c.courseTitle}"` : "Group"}
+                        {c.kind === "general" ? `${portal.first ? "Main community" : portal.name} · everyone with access` : c.courseTitle ? `Group · comes with "${c.courseTitle}"` : "Group"}
                       </p>
                     </div>
                   </div>

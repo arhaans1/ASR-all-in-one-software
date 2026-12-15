@@ -48,7 +48,8 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
 
 /**
  * Makes a portal's general community (the portal's Community tab) if it doesn't exist yet. `portalId`: which of the
- * account's portals (docs/MULTI-PORTAL.md); left out, its first. Runs as the signed-in admin (RLS); staff who can't
+ * account's portals (docs/MULTI-PORTAL.md); left out, its first. The first portal's is called "Community"; another
+ * portal's takes that portal's name (the team can rename it). Runs as the signed-in admin (RLS); staff who can't
  * manage the community just see what's there.
  */
 export async function ensureGeneralCommunity(tx: UserTx, scope: Omit<Scope, "userId"> & { portalId?: string }) {
@@ -61,7 +62,8 @@ export async function ensureGeneralCommunity(tx: UserTx, scope: Omit<Scope, "use
   try {
     return await tx.transaction(async (inner) => {
       const [row] = await inner.execute<{ id: string }>(sql`insert into public.communities (agency_id, sub_account_id, portal_id, name, kind, status)
-        values (${scope.agencyId}, ${scope.subAccountId}, ${portalId}, 'Community', 'general', 'published')
+        values (${scope.agencyId}, ${scope.subAccountId}, ${portalId},
+          coalesce((select po.name from public.portals po where po.id = ${portalId} and po.id <> ${scope.subAccountId}), 'Community'), 'general', 'published')
         on conflict (portal_id) where kind = 'general' do nothing returning id`);
       if (!row) return null;
       const t = { agencyId: scope.agencyId, subAccountId: scope.subAccountId };

@@ -54,7 +54,7 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
   const base = `/s/${subAccountId}/learning/members`;
   const filtered = !!(filters.q || filters.group || filters.course || filters.role || filters.notStarted || filters.inactive);
   const courseOptions = ctx.courses ? courses.map((c) => ({ id: c.id, label: c.status === "published" ? c.title : `${c.title} (draft)` })) : [];
-  const groupOptions = ctx.community ? groups.map((g) => ({ id: g.id, label: g.kind === "general" ? `${g.name} (main community)` : g.status === "published" ? g.name : `${g.name} (draft)` })) : [];
+  const groupOptions = ctx.community ? groups.map((g) => ({ id: g.id, label: g.kind === "general" ? `${g.name} (${ctx.portal.first ? "main community" : "everyone with access"})` : g.status === "published" ? g.name : `${g.name} (draft)` })) : [];
   const canAdd = ctx.manager || ctx.permissions.includes("courses.edit") || ctx.permissions.includes("community.moderate");
 
   const add = canAdd && (courseOptions.length || groupOptions.length) ? (

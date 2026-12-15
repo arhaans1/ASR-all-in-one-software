@@ -16,7 +16,7 @@ Every account starts with one community, the **first** one. Everything you had b
 3. You're now working on the new community. Set it up like the first one:
    - **Branding**: the name, logo, colours and welcome message members see.
    - **Domain**: its address name (yourapp.com/learn/vip) and its own domain (vip.yourbusiness.com).
-   - **Courses** and **Community**: new courses and groups you create go into this community.
+   - **Courses** and **Community**: new courses and groups you create go into this community. Its main community (the space everyone in it can open) starts with the community's name; rename it on the Community tab if you like.
 
 Only account admins can add, rename, archive and restore communities.
 

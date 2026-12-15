@@ -1,6 +1,7 @@
 import { portals, type UserTx } from "@asr/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { ensureGeneralCommunity } from "./community";
 import { isPermissionDenied, UserFacingError } from "./errors";
 
 /**
@@ -51,8 +52,9 @@ async function mustGet(tx: UserTx, subAccountId: string, portalId: string): Prom
 
 /**
  * A new portal (community) in the account, after the others (docs/MULTI-PORTAL.md "In the CRM"). Account admins (RLS:
- * portals_write). It starts empty: its own main community is made when it's first opened, its look falls back to the
- * brand kit, and its address is /learn/<its id> until it gets a name or a domain.
+ * portals_write). Its main community is made with it and takes its name (where the person can manage the community;
+ * else when an admin first opens it), its look falls back to the brand kit, and its address is /learn/<its id> until it
+ * gets a name or a domain.
  */
 export async function createMemberPortal(tx: UserTx, scope: PortalScope, name: string): Promise<MemberPortal> {
   const clean = portalName.parse(name);
@@ -62,6 +64,7 @@ export async function createMemberPortal(tx: UserTx, scope: PortalScope, name: s
       values (${scope.agencyId}, ${scope.subAccountId}, ${clean},
         (select coalesce(max(position), 0) + 1 from public.portals where sub_account_id = ${scope.subAccountId}), ${scope.userId})
       returning id`);
+    await ensureGeneralCommunity(tx, { agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId: row!.id });
     return mustGet(tx, scope.subAccountId, row!.id);
   } catch (error) {
     return denied(error);
