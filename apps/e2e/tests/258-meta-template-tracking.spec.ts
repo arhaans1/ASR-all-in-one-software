@@ -66,6 +66,9 @@ test("a lead from a Meta ad with the full URL template: contact, Pixel matching 
   });
   const email = `${unique("adlead")}@gmail.com`;
   await visitor.goto(url.toString());
+  // The Pixel's PageView has its own event id; the page sends the server copy with the same id (docs/FUNNELS.md).
+  const pageView = await visitor.evaluate(() => (window as unknown as { asrPixelEvents?: [string, string][] }).asrPixelEvents?.find((e) => e[0] === "PageView")?.[1]);
+  expect(pageView).toMatch(/^[0-9a-f-]{36}$/);
   await visitor.getByRole("button", { name: "Get it free" }).click();
   const form = visitor.getByRole("dialog");
   await form.getByRole("textbox", { name: "Name*" }).fill("Kavya Raman");
@@ -104,7 +107,22 @@ test("a lead from a Meta ad with the full URL template: contact, Pixel matching 
     "the Lead event",
     45_000,
   );
-  expect(lead.user_data).toMatchObject({ fbc: cf.fbc, fbp: cf.fbp, em: [sha(email.toLowerCase())], external_id: [sha(contact.id as string)], country: sha("in") });
+  expect(lead.user_data).toMatchObject({ fbc: cf.fbc, fbp: cf.fbp, em: [sha(email.toLowerCase())], country: sha("in") });
+  // external_id: the contact, and the browser's visitor id (the same person as their anonymous PageView).
+  expect(lead.user_data.external_id).toEqual([sha(contact.id as string), sha(cf.visitor_id!)]);
+  // The PageView's server copy: the Pixel's event id, the visitor id as external_id, IP and browser.
+  const pv = await eventually(
+    async () =>
+      (await sentTo("graph"))
+        .filter((r) => r.method === "POST" && r.path.endsWith(`/${PIXEL}/events`))
+        .map((r) => (r.body as { data: { event_name: string; event_id: string; user_data: Record<string, unknown> }[] }).data[0]!)
+        .find((e) => e.event_name === "PageView" && e.event_id === pageView),
+    "the PageView's server copy",
+    20_000,
+  );
+  expect(pv.user_data).toMatchObject({ external_id: [sha(cf.visitor_id!)] });
+  expect(pv.user_data.client_ip_address).toBeTruthy();
+  expect(pv.user_data.client_user_agent).toBeTruthy();
   const [log] = await db`select match_keys from meta_event_log where contact_id = ${contact.id} and event_name = 'Lead' and status = 'sent'`;
   expect(log!.match_keys).toEqual(expect.arrayContaining(["fbc", "fbp", "em", "ph", "fn", "ln", "country", "external_id", "client_ip_address", "client_user_agent"]));
   await ctx.close();

@@ -1,4 +1,4 @@
-import { registerForWebinar, UserFacingError } from "@asr/core";
+import { knownVisitorForRegistration, registerForWebinar, UserFacingError } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { ZodError } from "zod";
 import { requestOrigin } from "@/lib/actions";
@@ -29,7 +29,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ web
     const token = await withService(getDatabase(), (tx) =>
       registerForWebinar(tx, webinarId, { name: String(body.name ?? ""), email: String(body.email ?? ""), phone: String(body.phone ?? ""), sessionAt: String(body.sessionAt ?? ""), password: String(body.password ?? ""), timezone: String(body.timezone ?? "") }, origin, tracking),
     );
-    return Response.json({ ok: true, room: `/w/room/${token}`, eventId: tracking.event_id });
+    // The person, hashed, for the page's Pixel (advanced matching with the server's CompleteRegistration).
+    const known = await knownVisitorForRegistration((fn) => withService(getDatabase(), fn), webinarId, tracking.event_id).catch(() => null);
+    return Response.json({ ok: true, room: `/w/room/${token}`, eventId: tracking.event_id, ...(known ? { am: known.am, ak: known.ak } : {}) });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 409 });

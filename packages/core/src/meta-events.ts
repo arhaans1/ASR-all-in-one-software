@@ -233,6 +233,19 @@ function trackingIdentity(contact: MetaContact | null, record: MetaRecord | null
   return { fbc: t("fbc"), fbp: t("fbp"), fbclid: t("fbclid"), fbclidSeenMs: Number.isFinite(seen) ? seen : null, ip: t("ip_address"), userAgent: t("user_agent") };
 }
 
+const VISITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * external_id: the contact id (the Pixel's advanced matching sends the same one once the person is known), and the
+ * browser's visitor id (_asr_vid), so an anonymous visitor's PageViews and their later Lead are one person to Meta.
+ */
+export function metaExternalIds(contactId: string | null | undefined, visitorId: unknown): string[] {
+  const out: string[] = [];
+  if (contactId) out.push(contactId);
+  if (typeof visitorId === "string" && VISITOR_ID.test(visitorId) && visitorId.toLowerCase() !== contactId?.toLowerCase()) out.push(visitorId.toLowerCase());
+  return out;
+}
+
 /** Automatic customer information: the contact's details (the contact id as external id) and the visitor ids. */
 export function autoIdentity(contact: MetaContact | null, contactId: string | null, record: MetaRecord | null, at: string): CapiIdentity {
   const cf = (contact?.custom_fields ?? {}) as Record<string, unknown>;
@@ -246,7 +259,7 @@ export function autoIdentity(contact: MetaContact | null, contactId: string | nu
     state: first(cf.state, cf.state_name, cf.region, cf.province),
     zip: first(cf.zip, cf.pincode, cf.pin_code, cf.pin, cf.postal_code, cf.postcode, cf.zip_code),
     country: first(cf.country, cf.country_code, cf.country_name),
-    externalId: contactId,
+    externalId: metaExternalIds(contactId, record?.tracking?.visitor_id),
     ...trackingIdentity(contact, record, at),
   };
 }
@@ -601,7 +614,16 @@ export async function relayBrowserEvent(run: Runner, input: RelayInput, deps: Me
     actionSource: "website",
     eventId: input.eventId,
     eventSourceUrl: t.event_source_url ?? null,
-    identity: { ...(person ?? {}), fbc: t.fbc, fbp: t.fbp, fbclid: t.fbclid, fbclidSeenMs: null, ip: t.ip_address, userAgent: t.user_agent },
+    identity: {
+      ...(person ?? {}),
+      externalId: metaExternalIds(typeof person?.externalId === "string" ? person.externalId : null, t.visitor_id),
+      fbc: t.fbc,
+      fbp: t.fbp,
+      fbclid: t.fbclid,
+      fbclidSeenMs: null,
+      ip: t.ip_address,
+      userAgent: t.user_agent,
+    },
     value,
     currency,
     customData: custom,

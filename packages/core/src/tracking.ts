@@ -617,6 +617,13 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     "if(typeof m.ref==='string'&&(m.ref==='direct'||/^https?:/.test(m.ref)))t.referrer=m.ref.slice(0,300);var f=Q;Q=[];for(var i=0;i<f.length;i++)f[i]()});" +
     "t.sync=function(ms){return new Promise(function(r){var done=0,fin=function(){if(!done){done=1;r(t.get())}};Q.push(fin);setTimeout(fin,ms>0?ms:3000);try{w.parent.postMessage({type:'asr:trk:get'},'*')}catch(x){fin()}})}}" +
     // A published page (it has a token) counts one view per load for funnel stats.
+    // (Reading document.cookie throws in a sandboxed iframe, e.g. an HTML page's preview, so it's guarded.)
+    // The page's PageView / ViewContent (tracking-code.ts pushes them to asrPixelEvents with the Pixel's event ids):
+    // relayed to the Conversions API with the same ids once the Pixel has set _fbp and this visit is known (at most
+    // 3 seconds), or when the visitor leaves first. Each once.
+    "function pq(){var q=w.asrPixelEvents;if(!c.k||!q||typeof q.length!=='number')return;for(var i=0;i<q.length;i++){var e=q[i];if(!e||e.s||typeof e[0]!=='string'||!N.test(e[0])||typeof e[1]!=='string')continue;e.s=1;" +
+    "var M=known();send(c.u,JSON.stringify({t:c.k,name:e[0],data:{},event_id:e[1],tracking:t.get(),ak:M&&M.ak||undefined,at:typeof e[2]==='number'?e[2]:Date.now()}))}}" +
+    "if(c.k){var pn=0,pg=function(){pn++;var fb=false;try{fb=/(?:^|; *)_fbp=/.test(d.cookie||'')}catch(x){}if((!t.pending&&fb)||pn>=12){pq();return}setTimeout(pg,250)};setTimeout(pg,250);try{w.addEventListener('pagehide',pq)}catch(x){}}" +
     "function view(){if(c.k&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.visitor_id||''))send(c.p,JSON.stringify({t:c.k,v:data.visitor_id}))}" +
     // An edge-cached page carries no visit (no proxy ran): the server sets this visit's cookies and sends its tracking back.
     // Scripts that need it can wait for the 'asr:tracking' event; forms get their inputs filled again.

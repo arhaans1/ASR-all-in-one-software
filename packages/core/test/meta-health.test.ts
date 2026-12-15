@@ -230,7 +230,7 @@ describe("automatic events and advanced matching", () => {
     const tr = { pixelId: "222222222222", siteHead: "<script>site()</script>", siteBody: "<b>x</b>", funnelHead: "", funnelBody: "" };
     const app = buildTrackingParts(tr, { headCode: "<script>page()</script>" }, [], { pixelOnly: true });
     expect(app.head).toContain("fbq('init','222222222222'");
-    expect(app.head).toContain("fbq('track','PageView')");
+    expect(app.head).toContain("fbq('track','PageView',{},{eventID:pv})");
     expect(app.head).not.toContain("site()");
     expect(app.head).not.toContain("page()");
     expect(app.body).toBe("");

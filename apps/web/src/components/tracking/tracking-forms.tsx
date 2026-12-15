@@ -209,8 +209,8 @@ export function TrackingDomainNote({ subAccountId, hasDomain }: { subAccountId: 
 
 /**
  * Automatic Meta events (Conversions API, no automation needed): one switch each. A switch nobody
- * has touched shows on; nothing is sent without a dataset. PageView (and ViewContent, if on) come from
- * the Pixel in the browser only.
+ * has touched shows on; nothing is sent without a dataset. PageView (and ViewContent, if on) fire in the
+ * Pixel with an event id, and published pages send the same ids to the Conversions API (docs/FUNNELS.md).
  */
 function AutoEventSwitches({ settings, disabled, scope }: { settings: AutoMetaSettings | undefined; disabled: boolean; scope: "site" | "funnel" }) {
   return (
@@ -232,7 +232,7 @@ function AutoEventSwitches({ settings, disabled, scope }: { settings: AutoMetaSe
         </div>
       ))}
       <div>
-        <Checkbox name="auto.viewContent" label="ViewContent on every page (browser only)" defaultChecked={autoMetaEventOn(settings, "viewContent", true)} disabled={disabled} />
+        <Checkbox name="auto.viewContent" label="ViewContent on every page" defaultChecked={autoMetaEventOn(settings, "viewContent", true)} disabled={disabled} />
         <p className="ml-6 text-xs text-muted">PageView is always sent by the Pixel. Both run only where the Pixel runs (your own domain).</p>
       </div>
       <p className="text-xs text-muted">
