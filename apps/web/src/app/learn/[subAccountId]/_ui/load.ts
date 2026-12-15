@@ -2,8 +2,7 @@ import "server-only";
 import { ensurePortalCommunity, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
-import { getDatabase, withService } from "@asr/db";
-import { portalTx, portalViewer } from "@/lib/learn";
+import { portalTx, portalViewer, portalService } from "@/lib/learn";
 import { brandColor } from "./shell";
 import { portalBase, portalHome } from "@/lib/portal-base";
 
@@ -19,10 +18,10 @@ export type PortalBrandLook = PortalLook & { businessName: string; primaryColor:
  */
 export const brandFor = cache(async function brandFor(sub: string): Promise<PortalBrandLook | null> {
   if (!/^[0-9a-f-]{36}$/i.test(sub)) return null;
-  const look = await withService(getDatabase(), (tx) => portalLook(tx, sub)).catch(() => undefined);
+  const look = await portalService((tx) => portalLook(tx, sub)).catch(() => undefined);
   if (look) return { ...look, businessName: look.name, primaryColor: look.brandColor };
   if (look === null) return null;
-  const brand = await withService(getDatabase(), (tx) => portalBrand(tx, sub)).catch(() => null);
+  const brand = await portalService((tx) => portalBrand(tx, sub)).catch(() => null);
   if (!brand) return null;
   const none = { tagline: null, logoDarkUrl: null, iconUrl: null, coverUrl: null, welcomeBannerUrl: null, loginBackgroundUrl: null, ogImageUrl: null };
   return { ...none, ...brand, name: brand.businessName, brandColor: brand.primaryColor, accentColor: null, defaultTheme: "light", font: null, memberAlias: null, teamAlias: null, welcomeMessage: null };

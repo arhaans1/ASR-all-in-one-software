@@ -1,5 +1,5 @@
 import { portalSettings, type UserTx } from "@asr/db";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { EMPTY_PORTAL_SETTINGS, PORTAL_FONTS, PORTAL_THEMES, type PortalFont, type PortalSettings, type PortalTheme } from "./portal-look";
@@ -11,11 +11,16 @@ export * from "./portal-look";
  * Branding, and the look the portal shows, each field falling back to the brand kit, then the agency (app.portal_look).
  */
 
-type Scope = { agencyId: string; subAccountId: string; userId: string };
+/** `portalId`: which of the account's portals (docs/MULTI-PORTAL.md); left out, its first (whose id is the account's). */
+type Scope = { agencyId: string; subAccountId: string; userId: string; portalId?: string };
 
-/** What the team set (nothing set: all empty, light theme). Read with Courses or Community (RLS). */
-export async function getPortalSettings(tx: UserTx, subAccountId: string): Promise<PortalSettings> {
-  const [row] = await tx.select().from(portalSettings).where(eq(portalSettings.subAccountId, subAccountId)).limit(1);
+/** What the team set for a portal (nothing set: all empty, light theme). Read with Courses or Community (RLS). */
+export async function getPortalSettings(tx: UserTx, subAccountId: string, portalId: string = subAccountId): Promise<PortalSettings> {
+  const [row] = await tx
+    .select()
+    .from(portalSettings)
+    .where(and(eq(portalSettings.subAccountId, subAccountId), eq(portalSettings.portalId, portalId)))
+    .limit(1);
   if (!row) return { ...EMPTY_PORTAL_SETTINGS };
   return {
     portalName: row.portalName,
@@ -108,13 +113,13 @@ export async function savePortalSettings(tx: UserTx, scope: Scope, input: Portal
   try {
     await tx
       .insert(portalSettings)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, ...changes })
-      .onConflictDoUpdate({ target: portalSettings.subAccountId, set: Object.keys(changes).length ? changes : { updatedAt: sql`now()` } });
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId: scope.portalId ?? scope.subAccountId, ...changes })
+      .onConflictDoUpdate({ target: portalSettings.portalId, set: Object.keys(changes).length ? changes : { updatedAt: sql`now()` } });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("Only account admins can change the portal's branding.");
     throw error;
   }
-  return getPortalSettings(tx, scope.subAccountId);
+  return getPortalSettings(tx, scope.subAccountId, scope.portalId ?? scope.subAccountId);
 }
 
 /** The look the portal shows (app.portal_look): every field after its fallbacks. Null: no such account. */

@@ -11,7 +11,7 @@ import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { safePortalNext } from "./portal-address";
+import { safePortalNext, setPortalScope } from "./portal-address";
 import { signStudentToken } from "./courses";
 
 export const STUDENT_GOOGLE_CALLBACK = "/api/learn-oauth/google/callback";
@@ -26,16 +26,18 @@ function stateKey() {
   return createHmac("sha256", Buffer.from(raw, "base64")).update("student-google-state").digest();
 }
 
-type State = { s: string; o: string; e: number; n: string; t?: string };
+/** `p`: which of the account's portals (docs/MULTI-PORTAL.md); left out (older states), its first. */
+type State = { s: string; o: string; e: number; n: string; t?: string; p?: string };
 
 /** Signed state: which portal, where to return (and the portal page to open after, "Share links"), when it expires. */
-export function signStudentGoogleState(subAccountId: string, returnOrigin: string, now = Date.now(), next: string | null = null) {
+export function signStudentGoogleState(subAccountId: string, returnOrigin: string, now = Date.now(), next: string | null = null, portalId: string = subAccountId) {
   const t = safePortalNext(next) ?? undefined;
-  const body = Buffer.from(JSON.stringify({ s: subAccountId, o: returnOrigin, e: now + STATE_TTL_MS, n: randomBytes(8).toString("hex"), t } satisfies State)).toString("base64url");
+  const p = portalId === subAccountId ? undefined : portalId;
+  const body = Buffer.from(JSON.stringify({ s: subAccountId, o: returnOrigin, e: now + STATE_TTL_MS, n: randomBytes(8).toString("hex"), t, p } satisfies State)).toString("base64url");
   return `${body}.${createHmac("sha256", stateKey()).update(body).digest("base64url")}`;
 }
 
-export function verifyStudentGoogleState(state: string | null, now = Date.now()): { subAccountId: string; returnOrigin: string; next: string | null } | null {
+export function verifyStudentGoogleState(state: string | null, now = Date.now()): { subAccountId: string; portalId: string; returnOrigin: string; next: string | null } | null {
   const [body, sig] = (state ?? "").split(".");
   if (!body || !sig) return null;
   const expected = createHmac("sha256", stateKey()).update(body).digest("base64url");
@@ -43,21 +45,22 @@ export function verifyStudentGoogleState(state: string | null, now = Date.now())
   try {
     const s = JSON.parse(Buffer.from(body, "base64url").toString()) as State;
     if (!/^[0-9a-f-]{36}$/i.test(s.s) || typeof s.o !== "string" || !/^https?:\/\/[^/?#\s]+$/.test(s.o) || !(s.e > now)) return null;
-    return { subAccountId: s.s, returnOrigin: s.o, next: safePortalNext(s.t) };
+    if (s.p !== undefined && !/^[0-9a-f-]{36}$/i.test(s.p)) return null;
+    return { subAccountId: s.s, portalId: s.p ?? s.s, returnOrigin: s.o, next: safePortalNext(s.t) };
   } catch {
     return null;
   }
 }
 
 /** Where "Continue with Google" sends the visitor. */
-export function studentGoogleAuthUrl(subAccountId: string, returnOrigin: string, appOrigin: string, next: string | null = null) {
+export function studentGoogleAuthUrl(subAccountId: string, returnOrigin: string, appOrigin: string, next: string | null = null, portalId: string = subAccountId) {
   const q = new URLSearchParams({
     client_id: process.env.GOOGLE_OAUTH_CLIENT_ID ?? "",
     redirect_uri: `${appOrigin}${STUDENT_GOOGLE_CALLBACK}`,
     response_type: "code",
     scope: "openid email",
     prompt: "select_account",
-    state: signStudentGoogleState(subAccountId, returnOrigin, Date.now(), next),
+    state: signStudentGoogleState(subAccountId, returnOrigin, Date.now(), next, portalId),
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
 }
@@ -86,14 +89,16 @@ export async function googleVerifiedEmail(code: string, appOrigin: string, f: ty
 }
 
 /**
- * The portal link to finish signing in: a 5-minute sign-in link for the enrolled student or member
- * with this email, or the sign-in page with a "no access" message (run withService).
+ * The portal link to finish signing in: a 5-minute sign-in link for the student or member of this portal with this
+ * email, or the sign-in page with a "no access" message (run withService). `portalId`: which of the account's portals.
  */
-export async function studentGoogleFinish(tx: UserTx, subAccountId: string, returnOrigin: string, email: string | null, next: string | null = null) {
-  const home = `${returnOrigin}/learn/${subAccountId}`;
+export async function studentGoogleFinish(tx: UserTx, subAccountId: string, returnOrigin: string, email: string | null, next: string | null = null, portalId: string = subAccountId) {
+  const home = `${returnOrigin}/learn/${portalId}`;
   if (!email) return `${home}?google=unverified`;
+  // Members of this portal only (docs/MULTI-PORTAL.md).
+  await setPortalScope(tx, portalId);
   const [student] = await tx.execute<{ contact_id: string }>(sql`select * from app.student_lookup(${subAccountId}, ${email})`);
   if (!student) return `${home}?google=noaccess&email=${encodeURIComponent(email)}`;
   const to = safePortalNext(next);
-  return `${home}/access/${signStudentToken(subAccountId, student.contact_id, HANDOFF_TTL_MS)}${to ? `?next=${encodeURIComponent(to)}` : ""}`;
+  return `${home}/access/${signStudentToken(portalId, student.contact_id, HANDOFF_TTL_MS)}${to ? `?next=${encodeURIComponent(to)}` : ""}`;
 }

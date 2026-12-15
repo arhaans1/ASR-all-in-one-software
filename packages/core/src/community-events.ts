@@ -3,7 +3,7 @@ import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { z } from "zod";
 import { zonedTimeToUtc } from "./availability";
 import { deliverMessage } from "./conversations";
-import { memberPortalUrl } from "./portal-address";
+import { memberPortalUrl, portalOf } from "./portal-address";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import type { TransportFactory } from "./messaging-providers";
 
@@ -307,7 +307,7 @@ export async function runCommunityEventReminders(run: Runner, deps: { transport?
   for (const r of due) {
     await run(async (tx) => {
       // The portal's own address (docs/COURSES.md "Portal address"); the app's address the event was made on otherwise.
-      const portal = await memberPortalUrl(tx, r.sub_account_id, r.origin ?? process.env.APP_URL ?? "");
+      const portal = await memberPortalUrl(tx, (await portalOf(tx, { eventId: r.event_id })) ?? r.sub_account_id, r.origin ?? process.env.APP_URL ?? "");
       const { subject, body } = eventReminderEmail(r, /^https?:\/\//.test(portal) ? portal : null);
       // Once per start: a repeating event reminds again for its next date.
       const [mark] = await tx.execute<{ ok: boolean }>(sql`select app.community_event_mark_reminder(${r.event_id}, ${r.contact_id}, ${r.kind}, ${new Date(r.starts_at).toISOString()}::timestamptz) as ok`);

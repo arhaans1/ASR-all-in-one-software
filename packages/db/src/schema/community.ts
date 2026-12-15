@@ -64,7 +64,6 @@ export const communities = pgTable(
     check("communities_join_group_check", sql`${t.joinMode} = 'closed' or ${t.courseId} is null`),
     check("communities_join_questions_check", sql`cardinality(${t.joinQuestions}) <= 3`),
     check("communities_icon_url_check", sql`${t.iconUrl} is null or (${t.iconUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.iconUrl}) <= 1000)`),
-    uniqueIndex("communities_general_key").on(t.subAccountId).where(sql`kind = 'general'`),
     // One main community per portal.
     uniqueIndex("communities_portal_general_key").on(t.portalId).where(sql`kind = 'general'`),
     index("communities_portal_idx").on(t.portalId),

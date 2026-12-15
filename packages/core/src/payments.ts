@@ -74,13 +74,24 @@ export function priceLabel(amount: number, currency: string, b: Billing) {
 }
 
 /**
- * A member-portal page on the product's own account (/learn/<sub-account>/...) to send the buyer
- * back to after paying, or null. Only plain portal paths are accepted (no other sites or accounts).
+ * A member-portal page on the product's own account (/learn/<portal>/...) to send the buyer back to after paying, or null.
+ * Only plain portal paths are accepted (no other sites or accounts): the account's first portal (its own id) or one of
+ * `portalIds`, the account's other portals (docs/MULTI-PORTAL.md).
  */
-export function portalReturnPath(back: unknown, subAccountId: string): string | null {
+export function portalReturnPath(back: unknown, subAccountId: string, portalIds: readonly string[] = []): string | null {
   if (typeof back !== "string" || back.length > 200 || back.includes("//")) return null;
   const m = back.match(/^\/learn\/([0-9a-f-]{36})(\/[A-Za-z0-9_-]+)*$/i);
-  return m && m[1]!.toLowerCase() === subAccountId.toLowerCase() ? back : null;
+  const id = m?.[1]!.toLowerCase();
+  return id && (id === subAccountId.toLowerCase() || portalIds.some((p) => p.toLowerCase() === id)) ? back : null;
+}
+
+/** portalReturnPath with the account's own portals read (run withService: public checkout pages). */
+export async function accountPortalReturnPath(tx: UserTx, back: unknown, subAccountId: string): Promise<string | null> {
+  if (typeof back !== "string") return null;
+  const id = /^\/learn\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i.exec(back)?.[1];
+  if (!id || id.toLowerCase() === subAccountId.toLowerCase()) return portalReturnPath(back, subAccountId);
+  const [r] = await tx.execute<{ ok: boolean }>(sql`select app.portal_in_account(${id}::uuid, ${subAccountId}::uuid) as ok`);
+  return portalReturnPath(back, subAccountId, r?.ok ? [id] : []);
 }
 
 // ── Connected accounts ──────────────────────────────────────────────────────────────
@@ -1114,7 +1125,7 @@ export async function startCheckout(
   if (extras.quantity > ((await productQuantityMax(tx, productId)) ?? 1)) throw new UserFacingError("That quantity isn't available.");
   if (stock && extras.quantity > stock.left) throw new UserFacingError(`Sorry, only ${stock.left} left.`);
   // Bought from the member portal: come back there (access is granted when the payment is confirmed).
-  const back = portalReturnPath(input.back, r.sub_account_id);
+  const back = await accountPortalReturnPath(tx, input.back, r.sub_account_id);
   const backQuery = back ? `&back=${encodeURIComponent(back)}` : "";
   // A paid booking passes its booking page (server callers only; never taken from the visitor).
   const cancelUrl = back ? `${origin}${back}` : (input.cancelUrl ?? `${origin}/pay/${productId}`);

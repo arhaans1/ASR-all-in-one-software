@@ -1,4 +1,4 @@
-import { accountPhoneCountry, checkoutPaymentOptions, getPublicProduct, HANDOFF_PARAM, loadCheckoutHandoff, portalReturnPath, productFunnelLook } from "@asr/core";
+import { accountPhoneCountry, checkoutPaymentOptions, getPublicProduct, HANDOFF_PARAM, loadCheckoutHandoff, accountPortalReturnPath, portalReturnPath, productFunnelLook } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -25,8 +25,8 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   // switches between them; without it, the page's own product.
   const main = typeof sp.from === "string" ? sp.from : id;
   const [p, options] = await Promise.all([load(id), withService(getDatabase(), (tx) => checkoutPaymentOptions(tx, main, id)).catch(() => [])]);
-  // ?back=/learn/<account>/...: after paying, back to that member-portal page.
-  const back = p ? portalReturnPath(sp.back, p.subAccountId) : null;
+  // ?back=/learn/<portal>/...: after paying, back to that member-portal page (one of the account's portals).
+  const back = p ? await withService(getDatabase(), (tx) => accountPortalReturnPath(tx, sp.back, p.subAccountId)).catch(() => portalReturnPath(sp.back, p.subAccountId)) : null;
   // A link like /pay/<id>?coupon=DIWALI20 fills in the code (it's still checked on the server).
   const couponParam = typeof sp.coupon === "string" && /^[A-Za-z0-9_-]{3,30}$/.test(sp.coupon) ? sp.coupon.toUpperCase() : "";
   if (!p) notFound();

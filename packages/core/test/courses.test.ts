@@ -159,10 +159,10 @@ describe("courses", () => {
     // Draft courses don't show in the portal; the sign-in link isn't sent, and the team is told why.
     expect(await server((tx) => sendStudentLink(tx, subAccountId, "priya@example.com", "https://app.test", { transport }))).toBe("no_access");
     expect(mails).toHaveLength(0);
-    expect(await as(owner, (tx) => portalTarget(tx, subAccountId, { courseId }))).toEqual({ name: "Conceive Naturally", problem: expect.stringMatching(/"Conceive Naturally" is a draft/) });
+    expect(await as(owner, (tx) => portalTarget(tx, subAccountId, { courseId }))).toEqual({ name: "Conceive Naturally", portalId: subAccountId, problem: expect.stringMatching(/"Conceive Naturally" is a draft/) });
     expect(portalLinkMessage("no_access", "It's a draft.", true)).toBe("Added, but no email was sent: It's a draft.");
     await as(owner, (tx) => updateCourse(tx, subAccountId, courseId, { title: "Conceive Naturally", description: "", coverImageUrl: "", status: "published" }));
-    expect(await as(owner, (tx) => portalTarget(tx, subAccountId, { courseId }))).toEqual({ name: "Conceive Naturally", problem: null });
+    expect(await as(owner, (tx) => portalTarget(tx, subAccountId, { courseId }))).toEqual({ name: "Conceive Naturally", problem: null, portalId: subAccountId });
     expect(await server((tx) => sendStudentLink(tx, subAccountId, "nobody@example.com", "https://app.test", { transport }))).toBe("no_access");
     expect(await server((tx) => sendStudentLink(tx, subAccountId, "not an email", "https://app.test", { transport }))).toBe("invalid");
     expect(mails).toHaveLength(0); // unknown email: nothing sent

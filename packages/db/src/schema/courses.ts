@@ -522,7 +522,6 @@ export const portalSettings = pgTable(
     ...timestamps,
   },
   (t) => [
-    unique("portal_settings_sub_account_key").on(t.subAccountId),
     unique("portal_settings_portal_key").on(t.portalId),
     foreignKey({ name: "portal_settings_portal_fk", columns: [t.portalId, t.subAccountId], foreignColumns: [portals.id, portals.subAccountId] }).onDelete("cascade"),
     uniqueIndex("portal_settings_slug_key").on(t.slug),

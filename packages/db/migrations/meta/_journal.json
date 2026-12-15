@@ -4684,6 +4684,20 @@
       "when": 1797335504959,
       "tag": "1414_portals_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 671,
+      "version": "7",
+      "when": 1797336209368,
+      "tag": "1415_portal_scoped",
+      "breakpoints": true
+    },
+    {
+      "idx": 672,
+      "version": "7",
+      "when": 1797336226701,
+      "tag": "1416_portal_scoped_fns",
+      "breakpoints": true
     }
   ]
 }

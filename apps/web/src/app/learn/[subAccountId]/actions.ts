@@ -70,8 +70,8 @@ import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
-import { portalBase, portalCookiePaths, portalHome } from "@/lib/portal-base";
-import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
+import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
+import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, portalService } from "@/lib/learn";
 
 const recent = new Map<string, number[]>();
 
@@ -86,7 +86,9 @@ export async function requestLinkAction(subAccountId: string, _: ActionState, fo
   try {
     const origin = await requestOrigin();
     const next = String(form.get("next") ?? "") || null;
-    await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin, {}, { next }));
+    // This portal's members get a link; someone in the account without access to it, a "no access yet" email.
+    const portalId = await portalIdOf(subAccountId);
+    await portalService((tx) => sendStudentLink(tx, subAccountId, email, origin, {}, { next, portalId, noAccess: true }));
   } catch (error) {
     console.error("student link failed", error);
   }
@@ -108,7 +110,7 @@ export async function joinCommunityAction(subAccountId: string, _: ActionState, 
   if (recent.size > 5000) recent.clear();
   const email = String(form.get("email") ?? "");
   try {
-    const outcome = await withService(getDatabase(), (tx) =>
+    const outcome = await portalService((tx) =>
       portalJoin(tx, subAccountId, {
         firstName: String(form.get("firstName") ?? ""),
         lastName: String(form.get("lastName") ?? ""),
@@ -118,7 +120,8 @@ export async function joinCommunityAction(subAccountId: string, _: ActionState, 
     );
     if (outcome === "joined" || outcome === "member") {
       const origin = await requestOrigin();
-      await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin)).catch((error) => console.error("join link failed", error));
+      const portalId = await portalIdOf(subAccountId);
+      await portalService((tx) => sendStudentLink(tx, subAccountId, email, origin, {}, { portalId })).catch((error) => console.error("join link failed", error));
       return { ok: true, message: "You're in. We've emailed you a sign-in link: check your inbox (and spam)." };
     }
     if (outcome === "requested" || outcome === "pending") return { ok: true, message: "Thanks! Your request is with the team. Once they approve it, we'll email you a sign-in link." };
@@ -149,18 +152,23 @@ export async function inviteJoinAction(subAccountId: string, token: string, _: A
   if (recent.size > 5000) recent.clear();
   const email = String(form.get("email") ?? "");
   try {
-    const { outcome, invite } = await withService(getDatabase(), async (tx) => ({
-      invite: await portalInvite(tx, subAccountId, token),
-      outcome: await portalInviteJoin(tx, subAccountId, token, {
-        firstName: String(form.get("firstName") ?? ""),
-        lastName: String(form.get("lastName") ?? ""),
-        email,
-      }),
-    }));
+    // Only this portal's invite links (app.portal_invite keeps to it, docs/MULTI-PORTAL.md).
+    const { outcome, invite } = await portalService(async (tx) => {
+      const found = await portalInvite(tx, subAccountId, token);
+      const joined = found
+        ? await portalInviteJoin(tx, subAccountId, token, {
+            firstName: String(form.get("firstName") ?? ""),
+            lastName: String(form.get("lastName") ?? ""),
+            email,
+          })
+        : null;
+      return { invite: found, outcome: joined };
+    });
     if ((outcome === "joined" || outcome === "member") && invite) {
       const origin = await requestOrigin();
       const next = inviteSpacePath(invite);
-      await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin, {}, { next: next === "/" ? null : next })).catch((error) => console.error("invite link email failed", error));
+      const portalId = await portalIdOf(subAccountId);
+      await portalService((tx) => sendStudentLink(tx, subAccountId, email, origin, {}, { next: next === "/" ? null : next, portalId })).catch((error) => console.error("invite link email failed", error));
       return { ok: true, message: "You're in. We've emailed you a sign-in link: check your inbox (and spam)." };
     }
     if (outcome === "closed") return { error: "We couldn't add you with this link. Please contact the business if you think that's wrong." };
@@ -177,7 +185,7 @@ export async function memberInviteJoinAction(subAccountId: string, token: string
   const contactId = await member(subAccountId);
   let path: string;
   try {
-    const result = await withService(getDatabase(), async (tx) => {
+    const result = await portalService(async (tx) => {
       const invite = await portalInvite(tx, subAccountId, token);
       const outcome = await studentInviteJoin(tx, subAccountId, contactId, token);
       return { invite, outcome };
@@ -197,7 +205,7 @@ export async function memberInviteJoinAction(subAccountId: string, token: string
 export async function setLessonDoneAction(subAccountId: string, courseId: string, lessonId: string, done: boolean): Promise<void> {
   const contactId = await currentStudent(subAccountId);
   if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
-  await withService(getDatabase(), (tx) => setLessonDone(tx, subAccountId, contactId, lessonId, done));
+  await portalService((tx) => setLessonDone(tx, subAccountId, contactId, lessonId, done));
   revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
 }
 
@@ -205,7 +213,7 @@ export async function setLessonDoneAction(subAccountId: string, courseId: string
 export async function saveVideoPositionAction(subAccountId: string, lessonId: string, position: number, duration: number | null): Promise<void> {
   const contactId = await currentStudent(subAccountId);
   if (!contactId) return;
-  await withService(getDatabase(), (tx) => saveVideoPosition(tx, subAccountId, contactId, lessonId, position, duration));
+  await portalService((tx) => saveVideoPosition(tx, subAccountId, contactId, lessonId, position, duration));
 }
 
 /** Grades the lesson's quiz for the signed-in student; passing completes the lesson. */
@@ -218,7 +226,7 @@ export async function submitQuizAction(
   const contactId = await currentStudent(subAccountId);
   if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   try {
-    const result = await withService(getDatabase(), (tx) => submitQuiz(tx, subAccountId, contactId, lessonId, answers));
+    const result = await portalService((tx) => submitQuiz(tx, subAccountId, contactId, lessonId, answers));
     if (!result) return { error: "This quiz isn't available." };
     revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
     return { result };
@@ -231,7 +239,7 @@ export async function submitQuizAction(
 
 /** The student's own read of the lesson's assignment, when it takes files (signed session). */
 async function assignmentWithFiles(subAccountId: string, contactId: string, lessonId: string) {
-  const lesson = await withService(getDatabase(), (tx) => studentLesson(tx, subAccountId, contactId, lessonId));
+  const lesson = await portalService((tx) => studentLesson(tx, subAccountId, contactId, lessonId));
   const assignment = lesson?.assignment;
   if (!assignment) throw new UserFacingError("This assignment isn't available.");
   if (!assignment.files) throw new UserFacingError("This assignment takes a written answer only.");
@@ -306,7 +314,7 @@ export async function submitAssignmentAction(
         files.push(file);
       }
     }
-    const result = await withService(getDatabase(), (tx) => submitAssignment(tx, subAccountId, contactId, lessonId, String(input?.answer ?? ""), files));
+    const result = await portalService((tx) => submitAssignment(tx, subAccountId, contactId, lessonId, String(input?.answer ?? ""), files));
     if (!result) throw new UserFacingError("This assignment isn't available.");
     await removeAssignmentFiles(result.removed, store);
     revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
@@ -326,7 +334,7 @@ export async function addLessonCommentAction(subAccountId: string, courseId: str
   const contactId = await currentStudent(subAccountId);
   if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
   try {
-    const id = await withService(getDatabase(), (tx) => addStudentLessonComment(tx, subAccountId, contactId, lessonId, parentId, body));
+    const id = await portalService((tx) => addStudentLessonComment(tx, subAccountId, contactId, lessonId, parentId, body));
     if (!id) return { error: "Comments aren't open on this lesson." };
     revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
     return { ok: true };
@@ -341,7 +349,7 @@ export async function addLessonCommentAction(subAccountId: string, courseId: str
 export async function deleteLessonCommentAction(subAccountId: string, courseId: string, commentId: string): Promise<{ ok: boolean }> {
   const contactId = await currentStudent(subAccountId);
   if (!contactId) redirect(portalHome(await portalBase(subAccountId)));
-  const ok = await withService(getDatabase(), (tx) => deleteStudentLessonComment(tx, subAccountId, contactId, commentId));
+  const ok = await portalService((tx) => deleteStudentLessonComment(tx, subAccountId, contactId, commentId));
   revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
   return { ok };
 }
@@ -350,7 +358,7 @@ export async function deleteLessonCommentAction(subAccountId: string, courseId: 
 export async function exitPreviewAction(subAccountId: string): Promise<void> {
   const jar = await cookies();
   const back = jar.get(LEARN_PREVIEW_BACK_COOKIE)?.value ?? "";
-  for (const path of portalCookiePaths(subAccountId, await portalBase(subAccountId))) {
+  for (const path of portalCookiePaths(await portalIdOf(subAccountId), await portalBase(subAccountId))) {
     jar.delete({ name: LEARN_PREVIEW_COOKIE, path });
     jar.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path });
   }
@@ -361,7 +369,7 @@ export async function signOutAction(subAccountId: string): Promise<void> {
   const base = await portalBase(subAccountId);
   // The session cookie is for the whole portal domain there (the access route), else for /learn/<slug or account>.
   const jar = await cookies();
-  for (const path of portalCookiePaths(subAccountId, base)) jar.delete({ name: LEARN_COOKIE, path });
+  for (const path of portalCookiePaths(await portalIdOf(subAccountId), base)) jar.delete({ name: LEARN_COOKIE, path });
   // "signedout": the sign-in page doesn't sign a team member straight back in with their app login.
   redirect(portalHome(base, "?signedout=1"));
 }
@@ -380,7 +388,7 @@ export async function onboardingDoneAction(subAccountId: string, what: "welcome"
   if (!["welcome", "guidelines", "checklist"].includes(what)) return;
   const contactId = await currentStudent(subAccountId);
   if (!contactId) return;
-  await withService(getDatabase(), (tx) => studentOnboardingDone(tx, subAccountId, contactId, what));
+  await portalService((tx) => studentOnboardingDone(tx, subAccountId, contactId, what));
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
@@ -397,7 +405,7 @@ export async function memberPostAction(subAccountId: string, communityId: string
       const { data } = await compressCommunityImage(Buffer.from(await file.arrayBuffer()));
       imageUrl = await store.put(communityImagePath(subAccountId, contactId), data);
     }
-    const posted = await withService(getDatabase(), (tx) =>
+    const posted = await portalService((tx) =>
       submitMemberPost(tx, subAccountId, contactId, { channelId: String(form.get("channelId") ?? ""), title: String(form.get("title") ?? ""), body: String(form.get("body") ?? ""), imageUrl }),
     );
     if (posted.pending) {
@@ -416,7 +424,7 @@ export async function memberPostAction(subAccountId: string, communityId: string
 export async function memberCommentAction(subAccountId: string, communityId: string, postId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   try {
-    const commentId = await withService(getDatabase(), (tx) => addMemberComment(tx, subAccountId, contactId, postId, String(form.get("body") ?? "")));
+    const commentId = await portalService((tx) => addMemberComment(tx, subAccountId, contactId, postId, String(form.get("body") ?? "")));
     await notifyReply(commentId);
   } catch (error) {
     return { error: error instanceof UserFacingError ? error.message : "Couldn't comment. Please try again." };
@@ -429,7 +437,7 @@ export async function memberCommentAction(subAccountId: string, communityId: str
 export async function memberReplyAction(subAccountId: string, commentId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   try {
-    const replyId = await withService(getDatabase(), (tx) => replyMemberComment(tx, subAccountId, contactId, commentId, String(form.get("body") ?? "")));
+    const replyId = await portalService((tx) => replyMemberComment(tx, subAccountId, contactId, commentId, String(form.get("body") ?? "")));
     await notifyReply(replyId);
   } catch (error) {
     if (!(error instanceof UserFacingError)) console.error("member reply failed", error);
@@ -442,7 +450,7 @@ export async function memberReplyAction(subAccountId: string, commentId: string,
 /** A member follows a post (new comments come to their bell) or stops (docs/COMMUNITY.md "Following posts"). */
 export async function followPostAction(subAccountId: string, postId: string, follow: boolean) {
   const contactId = await member(subAccountId);
-  await withService(getDatabase(), (tx) => followPost(tx, subAccountId, contactId, postId, follow));
+  await portalService((tx) => followPost(tx, subAccountId, contactId, postId, follow));
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
@@ -450,7 +458,7 @@ export async function followPostAction(subAccountId: string, postId: string, fol
 export async function editOwnPostAction(subAccountId: string, postId: string, hasImage: boolean, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   try {
-    await withService(getDatabase(), (tx) =>
+    await portalService((tx) =>
       editOwnPost(tx, subAccountId, contactId, postId, { title: String(form.get("title") ?? ""), body: String(form.get("body") ?? ""), hasImage }),
     );
   } catch (error) {
@@ -465,7 +473,7 @@ export async function editOwnPostAction(subAccountId: string, postId: string, ha
 export async function editOwnCommentAction(subAccountId: string, commentId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   try {
-    await withService(getDatabase(), (tx) => editOwnComment(tx, subAccountId, contactId, commentId, String(form.get("body") ?? "")));
+    await portalService((tx) => editOwnComment(tx, subAccountId, contactId, commentId, String(form.get("body") ?? "")));
   } catch (error) {
     if (!(error instanceof UserFacingError)) console.error("edit comment failed", error);
     return { error: error instanceof UserFacingError ? error.message : "Couldn't save. Please try again." };
@@ -478,7 +486,7 @@ export async function editOwnCommentAction(subAccountId: string, commentId: stri
 async function notifyReply(commentId: string) {
   try {
     const origin = await requestOrigin();
-    await withService(getDatabase(), (tx) => sendReplyNotice(tx, commentId, origin));
+    await portalService((tx) => sendReplyNotice(tx, commentId, origin));
   } catch (error) {
     console.error("reply email failed", error);
   }
@@ -487,7 +495,7 @@ async function notifyReply(commentId: string) {
 export async function saveProfileAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   return runAction(async () => {
-    await withService(getDatabase(), async (tx) => {
+    await portalService(async (tx) => {
       // Headline and links first (1162): a link that isn't a web address stops the save with its own message.
       const about = await saveStudentAbout(tx, subAccountId, contactId, {
         headline: String(form.get("headline") ?? ""),
@@ -525,7 +533,7 @@ export async function saveAvatarAction(subAccountId: string, _: ActionState, for
       const data = await compressAvatarImage(Buffer.from(await file.arrayBuffer()));
       url = await store.put(avatarImagePath(subAccountId, contactId), data);
     }
-    const previous = await withService(getDatabase(), (tx) => saveStudentAvatar(tx, subAccountId, contactId, url));
+    const previous = await portalService((tx) => saveStudentAvatar(tx, subAccountId, contactId, url));
     if (previous && previous !== url) await removeCommunityImage(previous, subAccountId, store);
   } catch (error) {
     if (url) await removeCommunityImage(url, subAccountId, store);
@@ -538,14 +546,14 @@ export async function saveAvatarAction(subAccountId: string, _: ActionState, for
 
 export async function likeAction(subAccountId: string, communityId: string, postId: string): Promise<void> {
   const contactId = await member(subAccountId);
-  await withService(getDatabase(), (tx) => toggleLike(tx, subAccountId, contactId, postId));
+  await portalService((tx) => toggleLike(tx, subAccountId, contactId, postId));
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
 /** A member likes a comment, or takes the like back (docs/COMMUNITY.md "Likes on comments"). */
 export async function commentLikeAction(subAccountId: string, commentId: string): Promise<void> {
   const contactId = await member(subAccountId);
-  await withService(getDatabase(), (tx) => toggleCommentLike(tx, subAccountId, contactId, commentId));
+  await portalService((tx) => toggleCommentLike(tx, subAccountId, contactId, commentId));
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
@@ -553,7 +561,7 @@ export async function commentLikeAction(subAccountId: string, commentId: string)
 export async function pollVoteAction(subAccountId: string, communityId: string, postId: string, choice: number | null): Promise<void> {
   const contactId = await member(subAccountId);
   try {
-    await withService(getDatabase(), (tx) => votePoll(tx, subAccountId, contactId, postId, choice));
+    await portalService((tx) => votePoll(tx, subAccountId, contactId, postId, choice));
   } catch (error) {
     if (!(error instanceof UserFacingError)) throw error;
   }
@@ -563,7 +571,7 @@ export async function pollVoteAction(subAccountId: string, communityId: string, 
 /** A member who has reached a course's community level opens it (docs/COURSES.md "Unlock at a level"). */
 export async function unlockCourseAction(subAccountId: string, courseId: string): Promise<void> {
   const contactId = await member(subAccountId);
-  const result = await withService(getDatabase(), (tx) => studentUnlockCourse(tx, subAccountId, contactId, courseId));
+  const result = await portalService((tx) => studentUnlockCourse(tx, subAccountId, contactId, courseId));
   revalidatePath(`/learn/${subAccountId}`, "layout");
   redirect(`${await portalBase(subAccountId)}/c/${courseId}${result === "unlocked" ? "?unlocked=1" : ""}`);
 }
@@ -571,9 +579,9 @@ export async function unlockCourseAction(subAccountId: string, courseId: string)
 export async function deleteOwnAction(subAccountId: string, communityId: string, kind: "post" | "comment", id: string, postId: string): Promise<void> {
   const contactId = await member(subAccountId);
   if (kind === "post") {
-    const image = await withService(getDatabase(), (tx) => deleteOwnPost(tx, subAccountId, contactId, id));
+    const image = await portalService((tx) => deleteOwnPost(tx, subAccountId, contactId, id));
     await removeCommunityImage(image, subAccountId);
-  } else await withService(getDatabase(), (tx) => deleteOwn(tx, subAccountId, contactId, kind, id));
+  } else await portalService((tx) => deleteOwn(tx, subAccountId, contactId, kind, id));
   // Before the redirect (which throws): otherwise the feed it lands on still shows the post.
   revalidatePath(`/learn/${subAccountId}`, "layout");
   if (kind === "post") redirect(`${await portalBase(subAccountId)}/community/${communityId}`);
@@ -584,7 +592,7 @@ export async function joinGroupAction(subAccountId: string, communityId: string,
   const contactId = await member(subAccountId);
   const answers = [0, 1, 2].map((i) => String(form.get(`answer${i}`) ?? ""));
   try {
-    const result = await withService(getDatabase(), (tx) => studentJoinGroup(tx, subAccountId, contactId, communityId, answers));
+    const result = await portalService((tx) => studentJoinGroup(tx, subAccountId, contactId, communityId, answers));
     revalidatePath(`/learn/${subAccountId}`, "layout");
     if (result === "requested" || result === "pending") return { ok: true, at: Date.now(), message: "Request sent. You'll get in once the team approves it." };
     return { ok: true, at: Date.now(), message: "You're in! Welcome to the group." };
@@ -596,14 +604,14 @@ export async function joinGroupAction(subAccountId: string, communityId: string,
 
 export async function cancelJoinAction(subAccountId: string, communityId: string): Promise<void> {
   const contactId = await member(subAccountId);
-  await withService(getDatabase(), (tx) => studentCancelJoin(tx, subAccountId, contactId, communityId));
+  await portalService((tx) => studentCancelJoin(tx, subAccountId, contactId, communityId));
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
 /** A member deletes their own post that's still waiting for approval (docs/COMMUNITY.md "Post approval"). */
 export async function deletePendingAction(subAccountId: string, id: string): Promise<void> {
   const contactId = await member(subAccountId);
-  const image = await withService(getDatabase(), (tx) => deleteOwnPendingPost(tx, subAccountId, contactId, id));
+  const image = await portalService((tx) => deleteOwnPendingPost(tx, subAccountId, contactId, id));
   await removeCommunityImage(image, subAccountId);
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
@@ -650,7 +658,7 @@ export async function sendChatAction(subAccountId: string, otherId: string, _: A
   const contactId = await member(subAccountId);
   let messageId: string;
   try {
-    messageId = await withService(getDatabase(), (tx) => sendStudentChat(tx, subAccountId, contactId, otherId, String(form.get("body") ?? "")));
+    messageId = await portalService((tx) => sendStudentChat(tx, subAccountId, contactId, otherId, String(form.get("body") ?? "")));
   } catch (error) {
     if (!(error instanceof UserFacingError)) console.error("chat message failed", error);
     return { error: error instanceof UserFacingError ? error.message : "Couldn't send. Please try again." };
@@ -658,7 +666,7 @@ export async function sendChatAction(subAccountId: string, otherId: string, _: A
   // The other member may get an email about it; a failed email never fails the message.
   try {
     const origin = await requestOrigin();
-    await withService(getDatabase(), (tx) => sendChatNotice(tx, messageId, origin));
+    await portalService((tx) => sendChatNotice(tx, messageId, origin));
   } catch (error) {
     console.error("chat email failed", error);
   }
@@ -669,7 +677,7 @@ export async function sendChatAction(subAccountId: string, otherId: string, _: A
 /** Member chat: blocks or unblocks another member. */
 export async function blockMemberAction(subAccountId: string, otherId: string, on: boolean): Promise<void> {
   const contactId = await member(subAccountId);
-  await withService(getDatabase(), (tx) => blockMember(tx, subAccountId, contactId, otherId, on));
+  await portalService((tx) => blockMember(tx, subAccountId, contactId, otherId, on));
   revalidatePath(`/learn/${subAccountId}/chats`, "layout");
 }
 
@@ -689,31 +697,31 @@ async function moderate(subAccountId: string, fn: (contactId: string) => Promise
 }
 
 export async function modPinAction(subAccountId: string, postId: string, pinned: boolean) {
-  return moderate(subAccountId, (me) => withService(getDatabase(), (tx) => moderatorPin(tx, subAccountId, me, postId, pinned)));
+  return moderate(subAccountId, (me) => portalService((tx) => moderatorPin(tx, subAccountId, me, postId, pinned)));
 }
 
 export async function modClosePollAction(subAccountId: string, postId: string, closed: boolean) {
-  return moderate(subAccountId, (me) => withService(getDatabase(), (tx) => moderatorClosePoll(tx, subAccountId, me, postId, closed)));
+  return moderate(subAccountId, (me) => portalService((tx) => moderatorClosePoll(tx, subAccountId, me, postId, closed)));
 }
 
 export async function modDeletePostAction(subAccountId: string, postId: string) {
   return moderate(subAccountId, async (me) => {
-    const image = await withService(getDatabase(), (tx) => moderatorDeletePost(tx, subAccountId, me, postId));
+    const image = await portalService((tx) => moderatorDeletePost(tx, subAccountId, me, postId));
     await removeCommunityImage(image, subAccountId);
   });
 }
 
 export async function modDeleteCommentAction(subAccountId: string, commentId: string) {
-  return moderate(subAccountId, (me) => withService(getDatabase(), (tx) => moderatorDeleteComment(tx, subAccountId, me, commentId)));
+  return moderate(subAccountId, (me) => portalService((tx) => moderatorDeleteComment(tx, subAccountId, me, commentId)));
 }
 
 export async function modDecidePostAction(subAccountId: string, pendingId: string, approve: boolean) {
   return moderate(subAccountId, async (me) => {
-    const r = await withService(getDatabase(), (tx) => moderatorDecidePost(tx, subAccountId, me, pendingId, approve));
+    const r = await portalService((tx) => moderatorDecidePost(tx, subAccountId, me, pendingId, approve));
     if (!approve) await removeCommunityImage(r.imageUrl, subAccountId);
   });
 }
 
 export async function modDecideJoinAction(subAccountId: string, requestId: string, approve: boolean) {
-  return moderate(subAccountId, (me) => withService(getDatabase(), (tx) => moderatorDecideJoin(tx, subAccountId, me, requestId, approve)));
+  return moderate(subAccountId, (me) => portalService((tx) => moderatorDecideJoin(tx, subAccountId, me, requestId, approve)));
 }

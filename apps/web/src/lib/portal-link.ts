@@ -18,12 +18,16 @@ export async function emailPortalLink(
   target: { courseId: string } | { communityId: string },
   opts: { invite: boolean; origin: string },
 ): Promise<PortalLinkOutcome> {
-  const [t, link] = await as(async (tx) => [await portalTarget(tx, subAccountId, target), await portalUrl(tx, subAccountId, opts.origin)] as const);
+  // The course's or community's own portal (docs/MULTI-PORTAL.md): its address, and a session for it only.
+  const [t, link] = await as(async (tx) => {
+    const found = await portalTarget(tx, subAccountId, target);
+    return [found, await portalUrl(tx, found?.portalId ?? subAccountId, opts.origin)] as const;
+  });
   if (!t) throw new UserFacingError("courseId" in target ? "That course wasn't found." : "That community wasn't found.");
   if (t.problem) return { status: "blocked", reason: t.problem, message: portalLinkMessage("no_access", t.problem, opts.invite), portalUrl: link };
   let status: PortalLinkResult;
   try {
-    status = await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, opts.origin, {}, opts.invite ? { invite: t.name } : {}));
+    status = await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, opts.origin, {}, { ...(opts.invite ? { invite: t.name } : {}), portalId: t.portalId }));
   } catch (error) {
     console.error("portal link failed", error);
     status = "failed";
