@@ -100,8 +100,8 @@ file is too big, the upload says the limit. Big videos show how far the upload h
 
 - Files with macros (DOCM, PPTM, XLSM, or a document containing macros) are refused.
 - Each document is checked after upload; a file that isn't really what its name says is removed again.
-- Images and videos get public links, because pages, emails and posts use them. Documents are private and open
-  through short-lived links only for people with Library access.
+- Images and videos get public links, because pages, emails and posts use them. Documents are private: they open
+  only for people with Library access, or for anyone you send the file's short link to (**Copy link**).
 
 ## Work with files
 
@@ -143,8 +143,10 @@ underscores count as spaces, so "lesson video" finds sample-lesson-video.mp4), f
 or "png"), and the titles and text of docs and sheets. Click **Clear search** to go back to the folder you were in.
 
 Each file's menu (the three dots) has **Preview**, **Download**, **Copy link**, **Rename**, **Move** and **Delete**.
-**Copy link** puts the file's link on your clipboard: a lasting link for images and videos, and a link that works for
-10 minutes for private documents.
+**Copy link** puts a short link to the file on your clipboard, like `https://your-app-address/f/k3x9q2ab`, ready to
+send on WhatsApp or email. Anyone with the link can open the file without signing in (PDFs open in the browser). Each
+file has one short link, so copying it again gives the same link. It keeps working until the file is deleted; then it
+shows "This file is no longer available". Restoring the file brings the link back. Visits aren't tracked.
 
 The page header's **Generate images** button (if you have Project Studio) opens [Project Studio](/help/project-studio).
 

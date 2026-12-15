@@ -262,6 +262,29 @@ can view, upload, make docs and manage folders; fixed folders keep the rules abo
 - `media_assets.folder_id` places a file in a folder (null = Unfiled). `media_assets.folder` stays as the file's
   category, because the generators, pickers and MCP use it. Storage paths never change when files move.
 
+### Short links
+
+A file's ⋮ menu → **Copy link** copies a short link, `<the app's address>/f/<code>` (for sending on WhatsApp), on the
+address the person is using, so an agency's own app domain gives links on that domain.
+
+- The code is 8 random characters (`0-9a-z` without `i l o u`: 40 random bits from the system's secure random source,
+  so codes can't be guessed in order). One per file in `media_short_links` (unique `code`, unique `media_asset_id`):
+  made the first time someone copies the file's link, and the same code every time after that.
+- It's made as the person (`shortLinkAction`, `libraryShortCode` in `packages/core/src/library-short-links.ts`):
+  row-level security lets people who see the account's Library files (`app.media_can` or `app.library_can`) add a code
+  in their own name, only for a live file their own read of `media_assets` shows, in that file's account. Nobody
+  changes or removes a code; it goes with the file's row. Archived files have no Copy link.
+- `/f/<code>` is public (no sign-in). `proxy.ts` rewrites it to `/api/file-links/<code>` (forms' `/f/<id>` are UUIDs, so
+  never 8 characters). The route reads the file signed out through `app.library_short_link(code)` (SECURITY DEFINER,
+  granted to `anon`), which returns only a live file (not archived) in a live client account and agency. Images and
+  videos go on (302) to their public address; private documents to a fresh 10-minute signed link made on every visit
+  (`SUPABASE_SECRET_KEY`, or the R2 keys for files in R2), which opens PDFs in the browser. So the short link keeps
+  working as long as the file is in the Library.
+- An archived or deleted file, or a code that never was: a short "This file is no longer available" page with a 404.
+  Restoring the file brings the same link back.
+- No tracking: nothing is counted or stored about visits. Responses are `private, no-store`, `no-referrer` and
+  `noindex`.
+
 ### Auto-filing
 
 Each template folder can list the file categories it collects (`files`), and one tab can be the funnels' home
