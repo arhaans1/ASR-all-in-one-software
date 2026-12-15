@@ -1413,6 +1413,13 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   headlines; also a button on the part's toolbar), Copy, Paste, Duplicate, Copy style, Paste style (off until a style
   is copied), Move up, Move down (off at either end), Select the part around it, Ask AI, Delete. Arrow keys move through it; Escape or a click elsewhere closes
   it. Over MCP, `copy_node_style` copies one part's look onto other parts, on the same page or from another page.
+- **Selecting several parts:** Shift+click (or Ctrl / Cmd + click) on the canvas or in Layers adds a part to the
+  selection, or takes it out. Every selected part is outlined; the Inspector shows the last one clicked, under a bar
+  saying how many are selected, with Duplicate all, Hide on (the device being edited), Paste style and Delete all.
+  Delete, Ctrl+D and Ctrl+Alt+V, the toolbar's Duplicate and Delete, and the right-click menu on a selected part act on
+  all of them, as one undo step (`removeNodes`, `duplicateNodes`; a part inside another selected one goes with it).
+  The copies become the selection. A plain click selects one part again; Esc keeps only the last one clicked. Move up /
+  down, Edit text and Copy are for one part. Over MCP, `remove_node` and `duplicate_node` take `node_ids`.
 - **Pop-ups on builder pages:** `content.popups` is W4's list (`pagePopupsSchema` in `page-popups.ts`; "Pop-ups"
   above), typed as such on the tree (`PageTreeFields.popups`). The builder's Pop-ups panel writes it with
   `applyPagePopups`, so the main pop-up ("#popup") stays in the older `popup` field and `pagePopups(content)` reads both
