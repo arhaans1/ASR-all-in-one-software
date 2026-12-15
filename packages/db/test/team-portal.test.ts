@@ -271,6 +271,89 @@ describe("team portal contacts", () => {
     await t.admin.execute(sql`update contacts set first_name = ${before.first_name}, last_name = ${before.last_name}, email = ${before.email} where id = ${admin.id}`);
   });
 
+  it("Members tab v2: full names, the Admins filter, photos and a fuller profile page (1161)", async () => {
+    const admin = (await teamContact(u.admin))!;
+    const general = (await one<{ id: string }>(sql`select id from communities where sub_account_id = ${subId} and kind = 'general'`))!.id;
+    const member = (await one<{ id: string }>(
+      sql`insert into contacts (agency_id, sub_account_id, first_name, last_name) values (${agencyId}, ${subId}, 'Riya', 'Shah') returning id`,
+    ))!.id;
+    await t.admin.execute(sql`insert into course_enrollments (agency_id, sub_account_id, course_id, contact_id) values (${agencyId}, ${subId}, ${liveCourse}, ${member})`);
+    type Card = { contact_id: string; name: string; handle: string; avatar_url: string | null };
+    type Dir = { filter: string; counts: { members: number; admins: number; team: number; online: number }; members: Card[] };
+    const dir = (filter: string) =>
+      withService(t.admin, async (tx) => (await tx.execute<{ d: Dir }>(sql`select app.student_member_directory(${subId}, ${admin.id}, null, ${filter}, 'name', 50, 0) as d`))[0]!.d);
+    // Full names on the Members tab (posts keep the short one), and the @handle made from it.
+    const all = await dir("all");
+    const riya = all.members.find((m) => m.contact_id === member)!;
+    expect(riya.name).toBe("Riya Shah");
+    expect(riya.handle).toMatch(/^riya-shah-[0-9a-f]{4}$/);
+    expect((await one<{ n: string }>(sql`select app.member_display_name(${member}) as n`))!.n).toBe("Riya S");
+    // "Admins" is the team chip; 'team' still works for older links and callers.
+    expect(all.counts.admins).toBe(all.counts.team);
+    const admins = await dir("admins");
+    expect(admins.filter).toBe("admins");
+    expect(admins.members.map((m) => m.contact_id).sort()).toEqual((await dir("team")).members.map((m) => m.contact_id).sort());
+    expect(admins.members.some((m) => m.contact_id === member)).toBe(false);
+
+    // Photos: only this member's own folder in this account's media bucket; null removes it and hands back the old one.
+    const media = `https://x.supabase.co/storage/v1/object/public/media/${subId}/community/${member}`;
+    const save = (url: string | null) =>
+      withService(t.admin, async (tx) => (await tx.execute<{ r: { previous: string | null } | null }>(sql`select app.student_save_avatar(${subId}, ${member}, ${url}) as r`))[0]!.r);
+    expect(await save(`${media}/a.webp`)).toEqual({ previous: null });
+    expect(await save(`${media}/b.webp`)).toEqual({ previous: `${media}/a.webp` });
+    expect((await dir("all")).members.find((m) => m.contact_id === member)!.avatar_url).toBe(`${media}/b.webp`);
+    expect(await pgError(save(`https://x.supabase.co/storage/v1/object/public/media/${subId}/community/${admin.id}/c.webp`))).toBe("22023");
+    expect(await pgError(save("http://example.com/me.png"))).toBe("22023");
+    type Profile = { avatar_url: string | null; full_name: string };
+    const profile = await withService(t.admin, async (tx) => (await tx.execute<{ p: Profile }>(sql`select app.student_profile(${subId}, ${member}) as p`))[0]!.p);
+    expect(profile).toMatchObject({ avatar_url: `${media}/b.webp`, full_name: "Riya Shah" });
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select app.student_save_avatar(${subId}, ${member}, null)`)))).toBe("42501");
+
+    // The profile page: groups and courses both people are in, and posts where the viewer can read them.
+    const group = (await one<{ id: string }>(
+      sql`insert into communities (agency_id, sub_account_id, name, kind, status) values (${agencyId}, ${subId}, 'Riya only', 'group', 'published') returning id`,
+    ))!.id;
+    await t.admin.execute(sql`insert into community_members (agency_id, sub_account_id, community_id, contact_id) values (${agencyId}, ${subId}, ${group}, ${member})`);
+    const channel = (cm: string) => one<{ id: string }>(sql`insert into community_channels (agency_id, sub_account_id, community_id, name) values (${agencyId}, ${subId}, ${cm}, 'General') returning id`);
+    const post = async (cm: string, title: string) =>
+      t.admin.execute(sql`insert into community_posts (agency_id, sub_account_id, community_id, channel_id, author_contact_id, title, body, like_count)
+        values (${agencyId}, ${subId}, ${cm}, ${(await channel(cm))!.id}, ${member}, ${title}, 'Hello', 2)`);
+    await post(general, "Hi all");
+    await post(group, "Secret");
+    type Details = Card & { communities: { id: string; kind: string }[]; courses: { id: string }[]; posts: { title: string; community_name: string }[]; post_count: number; likes_received: number };
+    // Another member is the viewer (the team's portal identity is in every group).
+    const viewer = (await one<{ id: string }>(
+      sql`insert into contacts (agency_id, sub_account_id, first_name, last_name) values (${agencyId}, ${subId}, 'Dev', 'Rao') returning id`,
+    ))!.id;
+    await t.admin.execute(sql`insert into course_enrollments (agency_id, sub_account_id, course_id, contact_id) values (${agencyId}, ${subId}, ${liveCourse}, ${viewer})`);
+    const seen = await withService(t.admin, async (tx) => (await tx.execute<{ c: Details }>(sql`select app.student_member(${subId}, ${viewer}, ${member}) as c`))[0]!.c);
+    expect(seen.name).toBe("Riya Shah");
+    // The main community first, then shared groups (the course's own group too); not the group only Riya is in.
+    expect(seen.communities[0]!.id).toBe(general);
+    expect(seen.communities.map((c) => c.id)).not.toContain(group);
+    expect(seen.courses.map((c) => c.id)).toEqual([liveCourse]);
+    expect(seen.posts.map((x) => x.title)).toEqual(["Hi all"]);
+    expect(seen).toMatchObject({ post_count: 1, likes_received: 2 });
+    // Their own page shows everything of theirs.
+    const own = await withService(t.admin, async (tx) => (await tx.execute<{ c: Details }>(sql`select app.student_member(${subId}, ${member}, ${member}) as c`))[0]!.c);
+    expect(own.communities[0]!.id).toBe(general);
+    expect(own.communities.map((c) => c.id)).toContain(group);
+    expect(own.post_count).toBe(2);
+    // The team (MCP get_portal_member) sees all of it; outsiders are refused.
+    const team = await as(u.owner, async (tx) => (await tx.execute<{ c: Details }>(sql`select app.team_member(${subId}, ${member}) as c`))[0]!.c);
+    expect(team.communities.map((c) => c.id)).toContain(group);
+    expect(team.posts.map((x) => x.title).sort()).toEqual(["Hi all", "Secret"]);
+    expect(await pgError(as(u.outsider, (tx) => tx.execute(sql`select app.team_member(${subId}, ${member})`)))).toBe("42501");
+    expect(await pgError(as(u.owner, (tx) => tx.execute(sql`select app.member_profile_details(${subId}, null, ${member})`)))).toBe("42501");
+
+    await t.admin.execute(sql`delete from communities where id = ${group}`);
+    await t.admin.execute(sql`delete from community_posts where author_contact_id = ${member}`);
+    await t.admin.execute(sql`delete from community_channels where community_id = ${general} and name = 'General'`);
+    await t.admin.execute(sql`delete from member_profiles where contact_id = ${member}`);
+    await t.admin.execute(sql`delete from course_enrollments where contact_id in (${member}, ${viewer})`);
+    await t.admin.execute(sql`delete from contacts where id in (${member}, ${viewer})`);
+  });
+
   it("profiles made only for the team don't count against the plan and aren't sent broadcasts; a linked customer still is", async () => {
     const admin = (await teamContact(u.admin))!;
     const owner = (await teamContact(u.owner))!;

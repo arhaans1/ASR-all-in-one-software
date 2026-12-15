@@ -605,7 +605,7 @@ export type Leaderboard = {
   levels: { level: number; members: number }[];
 };
 export type MemberCard = { contact_id: string; name: string; points: number; level: number; bio: string | null; link: string | null; joined_at: string | null; me: boolean; /** The team's own portal access (contacts.team_user_id or source 'team'): the "Team" badge. */ team?: boolean };
-export type StudentProfile = { name: string; bio: string | null; link: string | null; location?: string | null; notify_replies: boolean; notify_announcements: boolean; notify_unlocks?: boolean; points: number; level: number };
+export type StudentProfile = { name: string; full_name?: string; avatar_url?: string | null; bio: string | null; link: string | null; location?: string | null; notify_replies: boolean; notify_announcements: boolean; notify_unlocks?: boolean; points: number; level: number };
 
 export const leaderboardPeriod = (v: unknown): LeaderboardPeriod => (v === "7d" || v === "30d" ? v : v === "all" ? "all" : "30d");
 
@@ -618,7 +618,7 @@ export async function studentMembers(tx: UserTx, sub: string, contactId: string,
 }
 
 /** The Members tab's chips, sort and one person's card (docs/COMMUNITY.md "Members tab", app.member_directory). */
-export type DirectoryFilter = "all" | "team" | "online";
+export type DirectoryFilter = "all" | "admins" | "online";
 export type DirectorySort = "recent" | "newest" | "name";
 export type MemberRole = "owner" | "admin" | "moderator" | "team";
 export type DirectoryMember = {
@@ -632,24 +632,47 @@ export type DirectoryMember = {
   bio: string | null;
   link: string | null;
   location: string | null;
+  /** Their profile photo (1161), or null for their initials. */
+  avatar_url?: string | null;
   joined_at: string | null;
   last_active: string | null;
   online: boolean;
   me: boolean;
+};
+/** A profile page (1161): the card plus the groups and courses shared with the viewer and their latest posts. */
+export type MemberProfile = DirectoryMember & {
+  communities: { id: string; name: string; kind: "general" | "group"; icon_url: string | null }[];
+  courses: { id: string; title: string; cover_image_url: string | null }[];
+  posts: {
+    id: string;
+    community_id: string;
+    community_name: string | null;
+    title: string | null;
+    body: string;
+    image_url: string | null;
+    comment_count: number;
+    like_count: number;
+    created_at: string;
+  }[];
+  post_count: number;
+  comment_count: number;
+  likes_received: number;
 };
 export type MemberDirectory = {
   filter: DirectoryFilter;
   sort: DirectorySort;
   offset: number;
   limit: number;
-  counts: { members: number; team: number; online: number };
+  /** admins: owners, admins, moderators and the team ("Admins" chip); team: the same number, for older callers. */
+  counts: { members: number; admins: number; team: number; online: number };
   total: number;
   members: DirectoryMember[];
   /** The main community, for the page's About card. */
   community: { id: string; name: string; description: string | null; cover_image_url: string | null } | null;
 };
 export const MEMBER_PAGE_SIZE = 30;
-export const directoryFilter = (v: unknown): DirectoryFilter => (v === "team" || v === "online" ? v : "all");
+/** "team" (older links and callers) is the Admins chip. */
+export const directoryFilter = (v: unknown): DirectoryFilter => (v === "admins" || v === "team" ? "admins" : v === "online" ? "online" : "all");
 export const directorySort = (v: unknown): DirectorySort => (v === "newest" || v === "name" ? v : "recent");
 type DirectoryQuery = { q?: string | null; filter?: DirectoryFilter; sort?: DirectorySort; limit?: number; offset?: number };
 const dirArgs = (o: DirectoryQuery) => ({
@@ -669,7 +692,23 @@ export async function studentMemberDirectory(tx: UserTx, sub: string, contactId:
 /** One person's profile page in the portal; null when they aren't on the Members tab. */
 export async function studentMember(tx: UserTx, sub: string, contactId: string, memberId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(memberId)) return null;
-  return one<DirectoryMember>(tx, sql`app.student_member(${sub}, ${contactId}, ${memberId}::uuid)`);
+  return one<MemberProfile>(tx, sql`app.student_member(${sub}, ${contactId}, ${memberId}::uuid)`);
+}
+
+/** The same profile for the team (MCP get_portal_member): every group, course and post of theirs. */
+export async function teamMember(tx: UserTx, sub: string, memberId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(memberId)) return null;
+  return one<MemberProfile>(tx, sql`app.team_member(${sub}, ${memberId}::uuid)`);
+}
+
+/**
+ * Sets (or, with null, removes) the member's own photo, after the server stored it (community-images.ts). Returns the
+ * photo it replaced, for the server to remove.
+ */
+export async function saveStudentAvatar(tx: UserTx, sub: string, contactId: string, url: string | null) {
+  const r = await one<{ previous: string | null }>(tx, sql`app.student_save_avatar(${sub}, ${contactId}, ${url})`);
+  if (!r) throw new UserFacingError("You don't have access to this community any more.");
+  return r.previous;
 }
 
 /** The same directory for the team (MCP list_portal_members): people with Courses or Community in the account. */

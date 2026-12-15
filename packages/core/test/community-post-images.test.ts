@@ -6,6 +6,8 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   communityFeed,
   communityImagePathFromUrl,
+  avatarImagePath,
+  compressAvatarImage,
   compressCommunityImage,
   deleteOwnPost,
   deletePost,
@@ -100,6 +102,16 @@ describe("images on member posts", () => {
     await expect(compressCommunityImage(Buffer.alloc(5 * 1024 * 1024 + 1))).rejects.toThrow("up to 5 MB");
     await expect(compressCommunityImage(Buffer.from("<svg onload=alert(1)></svg>"))).rejects.toThrow("isn't an image");
     await expect(compressCommunityImage(Buffer.from("%PDF-1.4 not an image"))).rejects.toThrow("isn't an image");
+  });
+
+  it("profile photos are cropped to a 400 px WebP square in the member's own folder; the same checks apply", async () => {
+    const wide = await sharp({ create: { width: 1200, height: 600, channels: 3, background: "#2563eb" } }).png().toBuffer();
+    const meta = await sharp(await compressAvatarImage(wide)).metadata();
+    expect(meta).toMatchObject({ format: "webp", width: 400, height: 400 });
+    await expect(compressAvatarImage(Buffer.from("<svg onload=alert(1)></svg>"))).rejects.toThrow("isn't an image");
+    await expect(compressAvatarImage(Buffer.alloc(5 * 1024 * 1024 + 1))).rejects.toThrow("up to 5 MB");
+    expect(avatarImagePath(subAccountId, priya)).toMatch(new RegExp(`^${subAccountId}/community/${priya}/avatar-[0-9a-f-]{36}\\.webp$`));
+    expect(communityImagePathFromUrl(`https://abc.supabase.co/storage/v1/object/public/media/${avatarImagePath(subAccountId, priya)}`, subAccountId)).toContain("/avatar-");
   });
 
   it("post instantly with the image (text optional); only images the server stored for this account are accepted", async () => {

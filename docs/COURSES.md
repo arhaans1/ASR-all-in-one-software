@@ -202,7 +202,7 @@ complete is saved, as them.
   and community access, course opened, lessons and modules completed, quizzes, portal sign-in), isn't counted on the
   Students and Members tabs, course and community counts or Progress, and stays off the leaderboard and announcement
   emails unless they also have access of their own (`app.portal_members`, `app.has_member_access`). The portal's
-  Members tab does list them, with the **Team** badge, and its total matches the About card (docs/COMMUNITY.md
+  Members tab does list them, with an **Admin** pill (or your word for the team), and its total matches the About card (docs/COMMUNITY.md
   "Members tab").
 - A contact made only for the team (source `team`, still linked) doesn't count against the plan's contact limit
   (`app.agency_usage`) and isn't sent broadcasts (`app.start_broadcast`). It shows in Contacts with the **Team** tag. A

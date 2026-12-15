@@ -18,7 +18,7 @@ import { OnboardingChecklist } from "./_ui/onboarding";
 import { AboutPage } from "./_ui/about";
 import { EmptyState } from "./_ui/ui";
 import { requestLinkAction } from "./actions";
-import { portalBase, portalHome } from "@/lib/portal-base";
+import { portalAddress, portalBase, portalHome } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 // The layout's "%s · business" template doesn't reach a page in its own segment (Next.js), so the home page sets its
@@ -159,6 +159,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const general = space.general?.access ? space.general : null;
   const ch = typeof sp.ch === "string" ? sp.ch : null;
   const feed = general ? await portalTx((tx) => communityFeed(tx, subAccountId, portal.contactId, general.id, ch, feedView(sp.sort, sp.page))) : null;
+  const address = feed ? await portalAddress(subAccountId) : null;
   const myGroups = space.groups.filter((g) => g.access);
   const myCourses = space.courses.filter((c) => c.access);
   // Each course's next lesson (student_home, 0948) for "Continue learning".
@@ -195,6 +196,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           {feed ? (
             <CommunityAboutCard
               community={feed.community}
+              title={portal.home.business_name}
+              address={address}
               color={color}
               stats={[
                 { n: general?.members ?? 0, label: general?.members === 1 ? portalWords(portal.home.branding).Member : portalWords(portal.home.branding).Members },
