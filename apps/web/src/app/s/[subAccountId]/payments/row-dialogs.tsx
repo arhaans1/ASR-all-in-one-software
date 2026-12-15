@@ -6,6 +6,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { buttonClass, Checkbox, Field, Label, SelectField, Textarea } from "@/components/ui";
 import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import type { ActionState } from "@/lib/actions";
+import type { GatewayChoice } from "./billing-fields";
 import { GstFields } from "./gst-fields";
 
 /**
@@ -21,6 +22,13 @@ type Action = (state: ActionState, form: FormData) => Promise<ActionState>;
 export type ProductChoice = { id: string; name: string; money: string; billing: string; currency: string; provider: string; status: string };
 
 export type ProductRow = ProductChoice & {
+  /** The price as a number in the main unit (4999 for ₹4,999), for the edit form. */
+  price: number;
+  description: string | null;
+  tags: string[];
+  successMessage: string | null;
+  redirectUrl: string | null;
+  sales: number;
   bumpProductId: string | null;
   bumpHeadline: string | null;
   bumpDescription: string | null;
@@ -61,6 +69,7 @@ export function ProductDialogs({
   communities,
   salesRoles,
   gst,
+  details,
   actions,
 }: {
   p: ProductRow;
@@ -69,11 +78,14 @@ export function ProductDialogs({
   communities: { id: string; label: string }[];
   salesRoles: [string, string][];
   gst: { profileHref: string; registered: boolean; rate: number };
-  actions: { bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action; stock: Action; options: Action };
+  /** "Edit details": every gateway with whether it is connected, and the currencies. */
+  details: { gateways: GatewayChoice[]; currencies: readonly string[] };
+  actions: { details: Action; bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action; stock: Action; options: Action };
 }) {
   // One "Settings" menu per row instead of a button for each (the row ran off the screen); each item opens its dialog.
   const [open, setOpen] = useState<string | null>(null);
   const items: [string, string][] = [
+    ["details", "Edit details"],
     ...(p.billing === "one_time" ? ([["bump", "Order bump"], ["offers", "Upsell"]] as [string, string][]) : []),
     ...(courses.length || communities.length ? ([["access", "Access"]] as [string, string][]) : []),
     ["gst", "GST"],
@@ -97,6 +109,7 @@ export function ProductDialogs({
           </DropdownItem>
         ))}
       </DropdownMenu>
+      <DetailsDialog p={p} details={details} action={actions.details} open={open === "details"} onOpenChange={(o) => setOpen(o ? "details" : null)} />
       {p.billing === "one_time" ? (
         <FormDialog
           trigger={null}
@@ -256,6 +269,69 @@ export function ProductDialogs({
         </FormDialog>
       ) : null}
     </>
+  );
+}
+
+const RECURRING = ["razorpay", "stripe"];
+
+/** A product's name, description, price, currency, gateway, buyer tags and what happens after paying. */
+function DetailsDialog({
+  p,
+  details,
+  action,
+  open,
+  onOpenChange,
+}: {
+  p: ProductRow;
+  details: { gateways: GatewayChoice[]; currencies: readonly string[] };
+  action: Action;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const recurring = p.billing !== "one_time";
+  // Razorpay and Stripe always (connect later), the others once connected, and the product's own gateway.
+  // Subscriptions and instalments stay on Razorpay or Stripe.
+  const gateways = details.gateways.filter((g) => (g.connected || RECURRING.includes(g.key) || g.key === p.provider) && (!recurring || RECURRING.includes(g.key) || g.key === p.provider));
+  return (
+    <FormDialog
+      trigger={null}
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Edit ${p.name}`}
+      description="What buyers see and pay. Billing, access, offers, GST and stock have their own settings."
+      action={action}
+      submitLabel="Save"
+    >
+      <Field label="Name" name="name" required maxLength={200} defaultValue={p.name} />
+      <div>
+        <Label htmlFor={`pd-${p.id}`} hint="optional">Description</Label>
+        <Textarea id={`pd-${p.id}`} name="description" defaultValue={p.description ?? ""} maxLength={2000} rows={3} />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={recurring ? "Price (each charge)" : "Price"} name="price" type="number" min={1} step="0.01" required defaultValue={p.price} />
+        <SelectField label="Currency" name="currency" defaultValue={p.currency}>
+          {details.currencies.map((c) => <option key={c}>{c}</option>)}
+        </SelectField>
+      </div>
+      <SelectField label="Collect with" name="provider" defaultValue={p.provider}>
+        {gateways.map((g) => (
+          <option key={g.key} value={g.key}>
+            {g.label}
+            {g.connected ? "" : " (not connected yet)"}
+          </option>
+        ))}
+      </SelectField>
+      {p.sales > 0 || recurring ? (
+        <p data-edit-price-note className="text-xs text-muted">
+          {recurring
+            ? "A new price applies to new buyers. Subscriptions and instalments already running keep charging what they started with."
+            : "A new price applies to new orders. Past orders keep what they paid."}
+        </p>
+      ) : null}
+      <Field label="Tag buyers" name="tags" defaultValue={p.tags.join(", ")} hint="comma-separated" placeholder="whitening-customer" />
+      <Field label="Thank-you message" name="successMessage" defaultValue={p.successMessage ?? ""} maxLength={1000} hint="optional" />
+      <Field label="Or send buyers to" name="redirectUrl" defaultValue={p.redirectUrl ?? ""} maxLength={500} hint="optional" placeholder="https://…" />
+    </FormDialog>
   );
 }
 
