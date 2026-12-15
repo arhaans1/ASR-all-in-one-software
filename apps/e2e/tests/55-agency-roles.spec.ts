@@ -16,7 +16,7 @@ test("agency roles: a client role with its own permissions, pushed to every clie
 
   const row = page.getByRole("listitem").filter({ hasText: "Front desk lead" });
   await expect(row).toContainText("Custom");
-  await expect(row).toContainText("1 permissions · 0 people");
+  await expect(row).toContainText("1 permission · 0 people");
   await row.getByRole("button", { name: "Edit" }).click();
   const sheet = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Front desk lead" }) });
   await sheet.getByRole("checkbox", { name: "Open contacts" }).check();

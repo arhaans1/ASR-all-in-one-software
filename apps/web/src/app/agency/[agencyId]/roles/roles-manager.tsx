@@ -109,7 +109,7 @@ export function RolesManager({
                       {r.pushDefault ? <Badge tone="success">In every client account</Badge> : null}
                     </p>
                     <p className="text-xs text-muted">
-                      {r.permissions.length} permissions · {r.members} {r.members === 1 ? "person" : "people"}
+                      {r.permissions.length} {r.permissions.length === 1 ? "permission" : "permissions"} · {r.members} {r.members === 1 ? "person" : "people"}
                     </p>
                   </div>
                   <Button size="sm" variant="secondary" onClick={() => openRole(r)} aria-label={`${canChange(r) ? "Edit" : "View"} ${r.name}`}>

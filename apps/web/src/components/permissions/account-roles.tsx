@@ -20,6 +20,8 @@ export type AccountRoleRow = {
   members: number;
   permissions: string[];
   pushedFrom: string | null;
+  /** A built-in role this agency edited: the account sees the agency's version. */
+  edited: boolean;
 };
 
 const SECTIONS = [
@@ -82,10 +84,11 @@ export function AccountRoles({
                         <p className="flex flex-wrap items-center gap-2 font-medium text-ink">
                           {r.name}
                           {r.pushedFrom ? <Badge>From agency</Badge> : null}
+                          {r.place === "system" && r.edited ? <Badge tone="warning">Edited by your agency</Badge> : null}
                           {r.dataScope && r.dataScope !== "all" ? <Badge>{r.dataScope === "assigned" ? "Assigned records" : "Team records"}</Badge> : null}
                         </p>
                         <p className="text-xs text-muted">
-                          {r.permissions.length} permissions · {people(r.members)} here
+                          {r.permissions.length} {r.permissions.length === 1 ? "permission" : "permissions"} · {people(r.members)} here
                         </p>
                       </div>
                       <div className="flex gap-2">
@@ -249,7 +252,9 @@ function RoleSheet({
         editable
           ? `Changes apply to everyone with this role (${people(role.members)} here) when you save.`
           : role.place === "system"
-            ? "Built-in roles can't be changed. Clone one to make your own."
+            ? role.edited
+              ? "Edited by your agency: this is its version of the built-in role. It can't be changed here; clone it to make your own."
+              : "Built-in roles can't be changed. Clone one to make your own."
             : role.place === "agency"
               ? "Your agency manages this role. Clone it to make your own version."
               : "This role ranks above yours, so you can view it but not change it."

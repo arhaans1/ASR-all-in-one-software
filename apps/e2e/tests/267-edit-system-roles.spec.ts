@@ -29,7 +29,12 @@ test("edit system roles: change one for the agency, see new built-in permissions
   await expect(row).toContainText(`${before - 1} permissions`);
   // The client account sees the agency's version of the role.
   await page.goto(`/s/${subAccountId}/team/roles`);
-  await expect(page.getByRole("listitem").filter({ hasText: /^Account admin/ })).toContainText(`${before - 1} permissions`);
+  const accountRow = page.getByRole("listitem").filter({ hasText: /^Account admin/ });
+  await expect(accountRow).toContainText(`${before - 1} permissions`);
+  await expect(accountRow).toContainText("Edited by your agency");
+  await accountRow.getByRole("button", { name: "View" }).click();
+  await expect(page.getByRole("dialog").getByText(/Edited by your agency: this is its version/)).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // An update added "Export contacts" to the built-in role after the edit: it's offered, not added.
   await db`update agency_role_edits set permissions = array_remove(permissions, 'contacts.export'), base_permissions = array_remove(base_permissions, 'contacts.export')
