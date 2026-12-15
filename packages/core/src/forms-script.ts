@@ -77,7 +77,8 @@ function tracking(){
 function b64(o){try{return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')}catch(e){return ''}}
 // The browser copy of the server's event: same event id, so Meta counts it once.
 function pixel(name,eid){
-  if(!eid)return;name=name||'Lead';
+  // null: the form's reply says no event (the person's repeat Lead in the same funnel).
+  if(!eid||name===null)return;name=name||'Lead';
   try{var t=w.asrTracking;if(t&&typeof t.lead==='function'){t.lead(name,eid);return}
   if(typeof w.fbq==='function')w.fbq(C.s.indexOf(name)>=0?'track':'trackCustom',name,{},{eventID:eid})}catch(e){}
 }

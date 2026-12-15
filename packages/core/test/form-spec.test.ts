@@ -9,6 +9,7 @@ import {
   createCustomField,
   createFormFromSpec,
   createSubAccount,
+  FORM_PURPOSE_EVENTS,
   formInputNames,
   getForm,
   headlessFormSnippet,
@@ -16,6 +17,7 @@ import {
   submitHeadlessForm,
   updateFormFromSpec,
 } from "../src";
+import { TEMPLATES } from "../src/funnel-templates";
 
 let t: TestDb;
 let owner: string;
@@ -161,6 +163,22 @@ describe("createFormFromSpec / updateFormFromSpec", () => {
     await expect(as((tx) => updateFormFromSpec(tx, subAccountId, form.id, { settings: { theme: { glow: true } } }))).rejects.toThrow(/Theme/);
     // The public form carries it (visitors' browsers render it).
     expect((await as((tx) => getForm(tx, subAccountId, form.id)))!.settings.theme.matchPage).toBe(true);
+  });
+
+  it("a form type sets its usual Meta event unless an event is given; Other keeps the event; templates' assessments are applications", async () => {
+    const form = await as((tx) => createFormFromSpec(tx, scope(), { name: "Assessment", fields: [{ kind: "email" }], settings: { purpose: "application" } }));
+    expect(form.settings).toMatchObject({ purpose: "application", metaEvent: "SubmitApplication" });
+    expect((await as((tx) => updateFormFromSpec(tx, subAccountId, form.id, { settings: { purpose: "contact" } }))).settings.metaEvent).toBe("Contact");
+    expect((await as((tx) => updateFormFromSpec(tx, subAccountId, form.id, { settings: { purpose: "other" } }))).settings.metaEvent).toBe("Contact");
+    expect((await as((tx) => updateFormFromSpec(tx, subAccountId, form.id, { settings: { purpose: "registration", metaEvent: "Webinar_Signup" } }))).settings).toMatchObject({ purpose: "registration", metaEvent: "Webinar_Signup" });
+    // Older forms have no type: an opt-in (Lead).
+    expect((await as((tx) => createFormFromSpec(tx, scope(), { name: "Plain", fields: [{ kind: "email" }] }))).settings).toMatchObject({ purpose: "optin", metaEvent: "Lead" });
+    expect(FORM_PURPOSE_EVENTS).toEqual({ optin: "Lead", application: "SubmitApplication", registration: "CompleteRegistration", contact: "Contact", other: null });
+    const templates = [...new Set(Object.values(TEMPLATES))];
+    const purposes = (key: string) => new Set(templates.flatMap((tpl) => tpl!.forms.filter((f) => f.key === key).map((f) => f.purpose)));
+    expect(purposes("assessment")).toEqual(new Set(["application"]));
+    expect(purposes("application")).toEqual(new Set(["application"]));
+    expect(purposes("optin")).toEqual(new Set([undefined]));
   });
 
   it("checks the form: contact field required, valid redirect, and only the account's people", async () => {

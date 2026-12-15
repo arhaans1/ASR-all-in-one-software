@@ -160,8 +160,8 @@ measure and optimise your ads. Go to **All pages → Tracking** (admins can chan
    **Conversions API token** (Settings → Conversions API → Generate access token) and an optional **Test event code**
    (Events Manager → Test events). The token is stored encrypted and is never shown again.
 3. Click **Add dataset**, then send a test event and check Events Manager → Test events.
-4. Under **Every page**, choose the default **Meta dataset** for all published pages. A funnel can pick its own on its
-   Tracking tab.
+4. Under **Every page**, choose the **Default Meta dataset (all published pages)**, or click **Make default** on the
+   dataset. A funnel can pick its own on its Tracking tab.
 5. Turn **Automatic Meta events** on or off: **Lead on form submit**, **Schedule on booking**, **Purchase on paid
    order**, **Subscribe / StartTrial for subscriptions**, **CompleteRegistration on webinar registration**, and
    **ViewContent on every page (browser only)**. Some events can be sent under another name. PageView is always sent by
@@ -170,8 +170,11 @@ measure and optimise your ads. Go to **All pages → Tracking** (admins can chan
 
 Things to know:
 
-- Tracking runs on your own domain only. For Meta, also verify the domain in Business Settings → Brand safety →
-  Domains.
+- The Pixel loads on every published page with a dataset (your own domain and the app's page links); point ads at your
+  own domain. For Meta, also verify the domain in Business Settings → Brand safety → Domains.
+- **Tracking health** at the top of the page checks the setup before ads run: a default dataset, published funnels
+  without a dataset, a test event code still on, the token (**Check token** asks Meta without sending an event) and the
+  last event Meta accepted. A red alert shows when Meta rejects the token or events keep failing.
 - **Switch off** a dataset to stop pages and funnels loading its Pixel. The dataset stays in Meta.
 - **Recent events** lists Conversions API events (automatic, from automations and from page events) as sent, skipped
   or failed, with the reason. They are kept for 90 days.

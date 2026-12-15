@@ -356,13 +356,18 @@ Read-only; needs the Funnels module (the same as a funnel's Stats tab, docs/FUNN
 ## Meta tracking
 
 The Tracking page (Funnels → Tracking) and a funnel's Tracking tab. Reading needs the Funnels module; changes are
-admin-only. Head / body code also needs the custom-code permission and runs only on the client's own verified domain.
+admin-only. Head / body code also needs the custom-code permission and runs only on the client's own verified domain; the
+Meta Pixel loads on the app's `/p/…` addresses too.
 
 | Tool | What it does |
 |---|---|
 | `save_meta_dataset` | `pixel_id` (from Events Manager), optional `name`, `conversions_api_token`, `test_event_code` (null clears), `enabled`. The same pixel is updated (`created: false`). |
 | `send_meta_test_event` | `dataset_id`: a test PageView with the token and test event code (Events Manager → Test events). Returns `ok`, `events_received` or Meta's error. |
+| `get_tracking_health` | Admins: the Tracking health checklist (`checks`: default dataset, published funnels with a dataset, test event code off, token, events reaching Meta), `alerts` (rejected token, sends failing in a row), `funnels_without_dataset`, and per dataset `is_default`, `in_use`, `last_sent_at`, `last_failed_at`, `last_error`, `failures_since_sent`, `token_rejected`. Changes nothing. |
+| `check_meta_token` | `dataset_id`: asks Meta for the dataset with its token (no event sent, nothing saved). `ok` with Meta's `dataset_name`, or `token_rejected` and the `error`. |
+| `set_default_meta_dataset` | `dataset_id` (null: none): the default dataset for every published page (a funnel with its own keeps it). Changes only the default. |
 | `get_tracking` | The site's dataset, head / body code and automatic events; with `funnel_id`, the funnel's too (`uses_site_dataset` when it has none). |
+| `get_tracking_coverage` | `days` (1–90, default 14): per day (the account's time zone, newest first) and in total, the contacts added, `from_meta`, and how many carry `campaign`, `adset`, `ad`, `campaign_id`, `adset_id`, `ad_id`, `placement`, `fbc`, `fbp`, `email`, `phone` (docs/FORMS.md "Tracking"). Needs Contacts. |
 | `set_tracking` | Site-wide, or one funnel with `funnel_id`: `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |
 
 The Conversions API token is write-only: it's stored encrypted (like the app's form) and never appears in a reply,
@@ -1199,6 +1204,7 @@ form / calendar / order form" drawers and "Build with AI". They change the page'
 | `set_page_popups` | Replaces a page's pop-ups (up to 10; keep ids to keep them; one left out is removed). A pop-up shows a form (`form_id`), a booking calendar (`calendar_id`, a "Book a call" pop-up), a product's order form (`product_id`, a "Buy now" pop-up the buyer pays from) or, without any of those, a message (heading, text, image and a button). The main pop-up (`#popup`, the page's original one) is kept when it's left out; `remove_main: true` removes it. |
 | `get_page` (pop-ups) | Besides `content`, also returns `popup` (the main pop-up as stored) and `popups` (every pop-up with its `href`, as `list_page_popups` gives) at the top level. |
 | `create_form_from_spec` (file questions) | `kind: "file"` adds a File upload question; `max_mb` sets its largest file (default 10, at most 25), `max_files` how many the person may attach (default 1, at most 5), `file_types` the kinds it takes (`pdf`, `word`, `excel`, `powerpoint`, `image`; default all). |
+| `create_form` / `update_form` (Meta event) | `settings.purpose` is the form type: `optin` (Lead), `application` (assessment or survey: SubmitApplication), `registration` (CompleteRegistration), `contact` (Contact) or `other`; without `meta_event` it sets the event to that default. `meta_event` takes any standard or custom name. In a funnel only the person's first Lead form in 24 hours sends Lead (server and Pixel); `get_form` returns both. |
 | `get_form_file` | A file someone attached to a form's "File upload" question (docs/FORMS.md "File upload"): `form_id`, `submission_id` and the answer's `file.path` (or one of its `files[].path` when the question takes several) from `list_form_submissions`. Returns its `name`, `size`, `type` and a private `link` that works for 10 minutes, only after the person's own read of the response (RLS) listed the file. Read-only. |
 | `create_calendar_quick` | A booking calendar in one step (name, length, hours, location, confirmation); reuses one with the same name. With `page_id` it's also put on the page. |
 | `embed_calendar` | Puts a calendar on a page: `mode` `inline` (the default; a booking section), `popup` (a "Book a call" pop-up showing the calendar, large by default; `popup_id`, `popup`) or `cta` (that pop-up, opened by the page's free buttons, or the `buttons` named, as in `embed_form`). Idempotent: the pop-up already showing the calendar is updated. On a funnel page a booking goes on to the next step. |

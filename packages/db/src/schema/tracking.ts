@@ -95,6 +95,10 @@ export const metaEventLog = pgTable(
     eventsReceived: integer("events_received"),
     fbtraceId: text("fbtrace_id"),
     error: text("error"),
+    /** Meta's error code on a failed send (190: the token was rejected), for Tracking health. */
+    errorCode: integer("error_code"),
+    /** Meta's warnings and messages from the reply (at most 10, 300 characters each). */
+    messages: text("messages").array().notNull().default(sql`'{}'::text[]`),
     matchKeys: text("match_keys").array().notNull().default(sql`'{}'::text[]`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

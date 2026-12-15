@@ -216,19 +216,21 @@ export function PublicForm({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ values, meta: captureMeta(parent ? tracking.event_source_url : undefined, parent ? parentReferrer() : undefined), tracking, hp }),
       });
-      const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null; am?: unknown; ak?: unknown };
+      const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null; am?: unknown; ak?: unknown; metaEvent?: string | null };
+      // The server's event for this response (null: the person's repeat Lead in the same funnel, nothing to fire).
+      const metaEvent = body.metaEvent === undefined ? form.settings.metaEvent || "Lead" : body.metaEvent;
       if (res.ok) {
         sendFormEvent(form.id, "submit");
         onSuccess?.();
         // The person for the Pixel (advanced matching, hashes only) before its Lead, here or on the page around the frame.
         if (!preview) identifyVisitor(body.am, body.ak);
         if (parent && window.parent !== window) {
-          window.parent.postMessage({ type: "asr:form:submitted", formId: form.id, eventId: tracking.event_id, metaEvent: form.settings.metaEvent || "Lead", redirectUrl: body.redirectUrl ?? null, successMessage: body.successMessage ?? null, ...(preview ? {} : { am: body.am, ak: body.ak }) }, "*");
+          window.parent.postMessage({ type: "asr:form:submitted", formId: form.id, eventId: tracking.event_id, metaEvent, redirectUrl: body.redirectUrl ?? null, successMessage: body.successMessage ?? null, ...(preview ? {} : { am: body.am, ak: body.ak }) }, "*");
           setMessage(body.redirectUrl ? "Thank you! Taking you to the next page…" : body.successMessage || "Thank you!");
           return;
         }
         // The browser copy of the server's Lead (same event id: Meta counts it once).
-        if (!preview) firePixelEvent(form.settings.metaEvent || "Lead", tracking.event_id, "lead");
+        if (!preview && metaEvent) firePixelEvent(metaEvent, tracking.event_id, "lead");
         if (body.redirectUrl) {
           try {
             (window.top ?? window).location.href = body.redirectUrl; // leave an embedding iframe too

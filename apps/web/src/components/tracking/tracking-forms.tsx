@@ -1,6 +1,6 @@
-import type { MetaDatasetRow, TrackingSettings } from "@asr/core";
+import type { MetaDatasetRow, TrackingHealth, TrackingSettings } from "@asr/core";
 import { AUTO_META_EVENT_KEYS, AUTO_META_EVENTS, autoMetaEventName, autoMetaEventOn, RENAMABLE_AUTO_EVENTS, type AutoMetaSettings } from "@asr/core/meta-event-schema";
-import { Activity, Pencil, Trash2 } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, KeyRound, Pencil, Star, Trash2, XCircle } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
@@ -8,9 +8,11 @@ import { AutoEventNameField } from "@/components/tracking/meta-event-picker";
 import { Badge, Card, CardBody, CardHeader, Checkbox, Field, formatDate, Label, SelectField, Textarea } from "@/components/ui";
 import type { ActionState } from "@/lib/actions";
 import {
+  checkMetaTokenAction,
   deleteMetaDatasetAction,
   saveMetaDatasetAction,
   sendMetaTestEventAction,
+  setDefaultMetaDatasetAction,
   setMetaDatasetEnabledAction,
 } from "@/app/s/[subAccountId]/pages/tracking/actions";
 
@@ -35,8 +37,56 @@ function DatasetFields({ d }: { d?: MetaDatasetRow }) {
   );
 }
 
-/** The client account's Meta datasets: add, edit, test, switch off, remove. Admins only. */
-export function MetaDatasetsCard({ subAccountId, datasets, lastEvents = {} }: { subAccountId: string; datasets: MetaDatasetRow[]; lastEvents?: Record<string, Date> }) {
+/** Problems Meta reported that stop events: a rejected token, sends that keep failing (Pages → Tracking). */
+export function TrackingAlerts({ alerts }: { alerts: string[] }) {
+  if (!alerts.length) return null;
+  return (
+    <div role="alert" className="space-y-1 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-ink">
+      {alerts.map((a) => (
+        <p key={a} className="flex gap-2">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" /> {a}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Tracking health: is Meta getting this account's events, and what to fix before ads run. Changes nothing itself. */
+export function TrackingHealthCard({ health }: { health: TrackingHealth }) {
+  return (
+    <Card>
+      <CardHeader title="Tracking health" description="Checked from the last events sent. Fix what's crossed out before ads run." />
+      <CardBody>
+        <ul className="space-y-2.5">
+          {health.checks.map((c) => (
+            <li key={c.key} className="flex gap-2.5 text-sm">
+              {c.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-label="OK" /> : <XCircle className="mt-0.5 size-4 shrink-0 text-danger" aria-label="Needs attention" />}
+              <span className="min-w-0">
+                <span className="font-medium text-ink">{c.label}</span>
+                <span className="block text-xs text-muted">{c.detail}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </CardBody>
+    </Card>
+  );
+}
+
+/** The client account's Meta datasets: add, edit, test, check the token, make one the default, switch off, remove. Admins only. */
+export function MetaDatasetsCard({
+  subAccountId,
+  datasets,
+  lastEvents = {},
+  health,
+}: {
+  subAccountId: string;
+  datasets: MetaDatasetRow[];
+  lastEvents?: Record<string, Date>;
+  /** Pages → Tracking: the default, failures and the token's state for each dataset. */
+  health?: TrackingHealth;
+}) {
+  const healthOf = new Map((health?.datasets ?? []).map((h) => [h.id, h]));
   const add = (
     <FormDialog trigger="Add dataset" title="Add a Meta dataset" description="The dataset (pixel) your pages and automations send events to." action={saveMetaDatasetAction.bind(null, subAccountId, null)} submitLabel="Add dataset">
       <DatasetFields />
@@ -50,21 +100,49 @@ export function MetaDatasetsCard({ subAccountId, datasets, lastEvents = {} }: { 
           <p className="px-5 py-4 text-sm text-muted">No datasets yet. Add one with its ID from Meta Events Manager.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {datasets.map((d) => (
+            {datasets.map((d) => {
+              const h = healthOf.get(d.id);
+              const last = h ? h.lastSentAt : (lastEvents[d.id] ?? null);
+              return (
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
                     {d.name} <span className="font-mono text-xs font-normal text-muted">{d.pixelId}</span>
+                    {h?.isDefault ? (
+                      <Badge tone="brand">
+                        <Star className="size-3" /> Default for all pages
+                      </Badge>
+                    ) : null}
                     {d.enabled ? null : <Badge>Off</Badge>}
-                    {d.hasToken ? <Badge tone="success">Token ···{d.tokenHint}</Badge> : <Badge tone="warning">No token</Badge>}
+                    {d.hasToken ? (h?.tokenRejected ? <Badge tone="danger">Token rejected</Badge> : <Badge tone="success">Token ···{d.tokenHint}</Badge>) : <Badge tone="warning">No token</Badge>}
+                    {d.testEventCode ? <Badge tone="warning">Test code on</Badge> : null}
                   </p>
                   <p className="text-xs text-muted">
                     {d.testEventCode ? `Test code ${d.testEventCode}` : "No test code"}
                     {d.lastTestAt ? ` · Last test ${formatDate(d.lastTestAt, "short")}: ${d.lastTestStatus ?? ""}` : ""}
-                    {` · ${lastEvents[d.id] ? `Last event received ${formatDate(lastEvents[d.id]!, "short")}` : "No events received yet"}`}
+                    {` · ${last ? `Last event received ${formatDate(last, "short")}` : "No events received yet"}`}
                   </p>
+                  {h && h.failuresSinceSent > 0 ? (
+                    <p className="text-xs text-danger">
+                      {h.failuresSinceSent} failed since the last accepted event{h.lastError ? `: ${h.lastError}` : ""}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {health && !h?.isDefault ? (
+                    <ActionForm action={setDefaultMetaDatasetAction.bind(null, subAccountId, d.id)}>
+                      <SubmitButton variant="ghost" size="sm">
+                        <Star /> Make default
+                      </SubmitButton>
+                    </ActionForm>
+                  ) : null}
+                  {d.hasToken ? (
+                    <ActionForm action={checkMetaTokenAction.bind(null, subAccountId, d.id)}>
+                      <SubmitButton variant="ghost" size="sm">
+                        <KeyRound /> Check token
+                      </SubmitButton>
+                    </ActionForm>
+                  ) : null}
                   <ActionForm action={sendMetaTestEventAction.bind(null, subAccountId, d.id)}>
                     <SubmitButton variant="secondary" size="sm">
                       <Activity /> Send test event
@@ -93,7 +171,8 @@ export function MetaDatasetsCard({ subAccountId, datasets, lastEvents = {} }: { 
                   </FormDialog>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </CardBody>
@@ -102,16 +181,17 @@ export function MetaDatasetsCard({ subAccountId, datasets, lastEvents = {} }: { 
 }
 
 /**
- * Where the code runs, said plainly: only on the client's own connected domain. On the app's
- * addresses built pages run no custom code (people are signed in there).
+ * Where tracking runs, said plainly: the Pixel on every published page with a dataset; head / body code only on the
+ * client's own connected domain. On the app's addresses built pages run no custom code (people are signed in there).
  */
 export function TrackingDomainNote({ subAccountId, hasDomain }: { subAccountId: string; hasDomain: boolean }) {
   return (
     <div className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-ink">
-      <p className="font-medium">Tracking runs on your own domain only</p>
+      <p className="font-medium">Custom code runs on your own domain only</p>
       <p className="mt-1 text-muted">
-        The Pixel and the code below load on pages opened at your connected domain. On this app&apos;s own page links (/p/…) built pages leave them out, and website (HTML)
-        pages run them in a locked-down frame where cookies don&apos;t stick, for the safety of everyone signed in here.{" "}
+        The Meta Pixel loads on every published page with a dataset, on your connected domain and on this app&apos;s own page links (/p/…). The head and body code below
+        loads only on your connected domain: on this app&apos;s links built pages leave it out, and website (HTML) pages run it in a locked-down frame where cookies
+        don&apos;t stick, for the safety of everyone signed in here. Use your own domain for ads: the Pixel&apos;s cookies (fbp, fbc) then belong to your site.{" "}
         {hasDomain ? null : (
           <>
             You haven&apos;t connected a domain yet:{" "}
@@ -186,7 +266,12 @@ export function TrackingCodeForm({
   return (
     <ActionForm action={action} className="space-y-4">
       {datasets ? (
-        <SelectField label="Meta dataset" name="metaDatasetId" defaultValue={initial.metaDatasetId} disabled={!canSave}>
+        <SelectField
+          label={datasetChoice === "site" ? "Default Meta dataset (all published pages)" : "Meta dataset"}
+          name="metaDatasetId"
+          defaultValue={initial.metaDatasetId}
+          disabled={!canSave}
+        >
           <option value="">{datasetChoice === "funnel" ? "Use the site's dataset" : "None"}</option>
           {datasets.map((d) => (
             <option key={d.id} value={d.id}>
@@ -195,6 +280,7 @@ export function TrackingCodeForm({
           ))}
         </SelectField>
       ) : null}
+      {datasets && datasetChoice === "site" ? <p className="-mt-2 text-xs text-muted">Every published page loads its Pixel and sends its events here, unless its funnel picks another dataset.</p> : null}
       {datasets ? <AutoEventSwitches settings={initial.autoEvents} disabled={!canSave} scope={datasetChoice} /> : null}
       <div>
         <Label htmlFor="headCode" hint="Added inside <head>">

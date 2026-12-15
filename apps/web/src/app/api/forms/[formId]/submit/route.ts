@@ -1,4 +1,4 @@
-import { FormValidationError, formFileStore, formMailboxChecker, knownVisitor, submitForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
+import { FormValidationError, formFileStore, formMailboxChecker, knownVisitor, metaFormEvent, submitForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { linkForRequest } from "@/lib/hosts";
 import { requestTracking } from "@/lib/tracker";
@@ -53,8 +53,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
     // The person for the page's Pixel (advanced matching: hashes only, the same external_id as the Conversions API) and
     // the signed visitor key later relayed events carry (docs/FUNNELS.md "Meta events"). Never the details themselves.
     const known = await knownVisitor((fn) => withService(getDatabase(), fn), contactId, subAccountId).catch(() => null);
+    // The Pixel's event, the same as the server's automatic one (the form's "Meta event"): null for the person's repeat
+    // Lead in the same funnel, so the browser fires nothing either (docs/FORMS.md "Meta event"). Left out if not known.
+    const event = await metaFormEvent((fn) => withService(getDatabase(), fn), formId, tracking.event_id).catch(() => undefined);
     // The event id the browser's Meta Pixel event uses (the same one is stored, for deduplication).
-    return Response.json({ ok: true, ...result, eventId: tracking.event_id, ...(known ?? {}) }, { headers: PUBLIC_CORS });
+    return Response.json({ ok: true, ...result, ...(event !== undefined ? { metaEvent: event } : {}), eventId: tracking.event_id, ...(known ?? {}) }, { headers: PUBLIC_CORS });
   } catch (error) {
     if (error instanceof FormValidationError) return Response.json({ errors: error.fieldErrors }, { status: 422, headers: PUBLIC_CORS });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 400, headers: PUBLIC_CORS });

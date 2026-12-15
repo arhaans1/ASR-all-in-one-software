@@ -66,6 +66,9 @@ export function MetaEventLogList({
               {e.error ? (
                 <p className="mt-0.5 text-xs text-muted">{e.error}</p>
               ) : null}
+              {e.messages?.length ? (
+                <p className="mt-0.5 text-xs text-warning">Meta said: {e.messages.join(" · ")}</p>
+              ) : null}
               <p className="mt-0.5 text-xs text-muted">
                 <time dateTime={e.createdAt.toISOString()}>
                   {zoneTime(e.createdAt, timeZone, SHORT_TIME)}

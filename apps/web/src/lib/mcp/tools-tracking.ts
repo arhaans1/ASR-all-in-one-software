@@ -1,5 +1,21 @@
 import "server-only";
-import { getFunnel, getSiteTracking, listMetaDatasets, saveFunnelTracking, saveMetaDataset, saveSiteTracking, sendMetaTestEvent, setMetaDatasetEnabled, UserFacingError, type TrackingSettings } from "@asr/core";
+import {
+  checkMetaDatasetToken,
+  getFunnel,
+  getSiteTracking,
+  listMetaDatasets,
+  metaTrackingHealth,
+  saveFunnelTracking,
+  saveMetaDataset,
+  saveSiteTracking,
+  sendMetaTestEvent,
+  setDefaultMetaDataset,
+  setMetaDatasetEnabled,
+  trackingCoverage,
+  UserFacingError,
+  type TrackingCoverageCounts,
+  type TrackingSettings,
+} from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -96,12 +112,99 @@ export function trackingTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "get_tracking_health",
+    "Tracking health of a client account (Pages → Tracking): a checklist (default dataset for all published pages, published funnels without a dataset, test event code still on, Conversions API token, last event Meta accepted), alerts (a rejected token, sends that keep failing) and each dataset's state: default, in use, last accepted and failed send, failures since, last error. Admins only; changes nothing.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await access(sub_account_id, true);
+      const h = await ctx.as((tx) => metaTrackingHealth(tx, a.scope.subAccountId));
+      const iso = (d: Date | null) => (d ? d.toISOString() : null);
+      return {
+        default_dataset_id: h.defaultDatasetId,
+        checks: h.checks,
+        alerts: h.alerts,
+        funnels_without_dataset: h.funnelsWithoutDataset,
+        datasets: h.datasets.map((d) => ({
+          id: d.id,
+          name: d.name,
+          pixel_id: d.pixelId,
+          enabled: d.enabled,
+          has_token: d.hasToken,
+          test_event_code: d.testEventCode,
+          is_default: d.isDefault,
+          in_use: d.inUse,
+          last_sent_at: iso(d.lastSentAt),
+          last_failed_at: iso(d.lastFailedAt),
+          last_error: d.lastError,
+          failures_since_sent: d.failuresSinceSent,
+          token_rejected: d.tokenRejected,
+        })),
+        url: `${ctx.origin}/s/${a.scope.subAccountId}/pages/tracking`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "check_meta_token",
+    "Check a Meta dataset's Conversions API token: asks Meta for the dataset with it (no event is sent, nothing is saved). Says whether Meta rejected it (expired or revoked: generate a new one in Events Manager). The token is never returned.",
+    { ...subArg, dataset_id: z.uuid() },
+    async ({ sub_account_id, dataset_id }) => {
+      const a = await access(sub_account_id, true);
+      const r = await checkMetaDatasetToken({ user: (fn) => ctx.as(fn), service: (fn) => ctx.service(fn) }, a.scope.subAccountId, dataset_id);
+      return r.ok ? { ok: true, dataset_name: r.datasetName } : { ok: false, token_rejected: r.tokenRejected, error: r.error };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "set_default_meta_dataset",
+    "Make a Meta dataset the default for every published page of a client account (its Pixel loads and events go to it, unless the page's funnel picks another dataset). null removes the default. Changes only the default; head / body code and automatic events stay.",
+    { ...subArg, dataset_id: z.uuid().nullable() },
+    async ({ sub_account_id, dataset_id }) => {
+      const a = await access(sub_account_id, true);
+      await ctx.as((tx) => setDefaultMetaDataset(tx, a.scope, dataset_id));
+      return { ok: true, default_dataset_id: dataset_id };
+    },
+  );
+
+  tool(
     "get_tracking",
     "What a client account's published pages load: the site-wide Meta dataset (pixel), head / body code and automatic Meta events, and, with funnel_id, that funnel's own (a funnel without a dataset uses the site's).",
     { ...subArg, funnel_id: z.uuid().optional() },
     async ({ sub_account_id, funnel_id }) => {
       const a = await access(sub_account_id, false);
       return ctx.as((tx) => trackingOut(tx, a.scope.subAccountId, funnel_id));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_tracking_coverage",
+    "How well leads are tracked, per day (the client account's time zone, newest first) and in total: contacts added, how many came from Meta (Facebook / Instagram), and how many carry the campaign, ad set and ad (names and ids), placement, fbc, fbp, an email and a phone. Use it to check tracking before and while ads run.",
+    { ...subArg, days: z.number().int().min(1).max(90).default(14).describe("How many days back, today included") },
+    async ({ sub_account_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "contacts");
+      return ctx.as(async (tx) => {
+        const c = await trackingCoverage(tx, a.scope.subAccountId, days);
+        const out = (d: TrackingCoverageCounts) => ({
+          leads: d.leads,
+          from_meta: d.fromMeta,
+          campaign: d.campaign,
+          adset: d.adset,
+          ad: d.ad,
+          campaign_id: d.campaignId,
+          adset_id: d.adsetId,
+          ad_id: d.adId,
+          placement: d.placement,
+          fbc: d.fbc,
+          fbp: d.fbp,
+          email: d.email,
+          phone: d.phone,
+        });
+        return { time_zone: c.timeZone, totals: out(c.totals), days: c.days.map((d) => ({ day: d.day, ...out(d) })) };
+      });
     },
     { readOnly: true },
   );
