@@ -9,7 +9,7 @@ Payments lets a client account take money straight into **its own** Razorpay or 
 
 Open it from **Payments** in the account's menu. It has four tabs:
 
-- **Products**: **Products** with each product's price, sales and checkout link, **Coupons**, and **Subscriptions and instalments** (shown once you have any). While no gateway is connected, a one-line note at the top links to **Connect Gateway**.
+- **Products**: **Products** with each product's price, sales and checkout link, **Coupons**, and **Subscriptions and instalments** (shown once you have any). While no gateway is connected (or a product's gateway isn't), one line at the top links to **Connect Gateway**.
 - **Transactions**: every sale, subscription or instalment payment, refund and failed payment, with search, filters and a CSV download. Click **Details** on a row for the order, its refunds, GST invoice and credit notes, and the **Refund** button. See [Transactions](#transactions).
 - **Analytics**: the revenue report. See [Revenue report](#revenue-report).
 - **Connect Gateway**: a card for each payment gateway (Razorpay, Stripe, PayU, Cashfree and Instamojo) with its payment methods and region, **Connected** or **Not connected**, and a **Connect** or **Manage** button. See [Connect Razorpay or Stripe](#connect-razorpay-or-stripe).
@@ -157,7 +157,7 @@ The price is charged each time. The buyer pays the first charge at checkout (or 
 
 ### Before you share the link
 
-Renewals are confirmed only by the provider's webhook, so a subscription or instalment product can't be bought until the provider's **webhook secret** is saved. The product row shows **Add the webhook secret** until then. Choosing Subscription or Instalments on a new product shows step-by-step setup:
+Renewals are confirmed only by the provider's webhook, so a subscription or instalment product can't be bought until the provider's **webhook secret** is saved. Until then, a line at the top of **Products** links to the gateway's card on **Connect Gateway**. Choosing Subscription or Instalments on a new product shows step-by-step setup:
 
 - **Razorpay**: switch on **Subscriptions** in your Razorpay dashboard (Razorpay may need a day or two to approve it), add the webhook URL under Account & Settings, Webhooks, and tick the subscription events listed.
 - **Stripe**: under Developers, Webhooks, add the URL and the listed events. The signing secret must match the webhook secret saved here.

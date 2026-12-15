@@ -14,6 +14,7 @@ import {
   PAYMENT_PROVIDERS,
   PROVIDER_KEYS,
   priceLabel,
+  type ProviderKey,
   SALES_ROLES,
   SUBSCRIPTION_STATUSES,
   subscriptionPlanOptions,
@@ -122,6 +123,19 @@ export default async function PaymentsPage({
   const canCancel = perms.includes("payments.manage");
   const connected = new Set(accounts.map((a) => a.provider));
   const withWebhook = new Set(accounts.filter((a) => a.hasWebhookSecret).map((a) => a.provider));
+  // Gateway setup lives on Connect Gateway; Products shows at most one slim line pointing there (admins only).
+  const live = items.filter((p) => p.status === "active");
+  const unconnected = live.find((p) => !connected.has(p.provider as ProviderKey));
+  const hookless = live.find((p) => p.billing !== "one_time" && connected.has(p.provider as ProviderKey) && !withWebhook.has(p.provider as ProviderKey));
+  const gatewayNote = !manager
+    ? null
+    : accounts.length === 0
+      ? { text: "No payment gateway connected yet.", href: gatewaysHref }
+      : unconnected
+        ? { text: `${PAYMENT_PROVIDERS[unconnected.provider as ProviderKey]} isn't connected, so its products can't be bought.`, href: `${gatewaysHref}#gateway-${unconnected.provider}` }
+        : hookless
+          ? { text: `Subscriptions and instalments need ${PAYMENT_PROVIDERS[hookless.provider as ProviderKey]}'s webhook secret.`, href: `${gatewaysHref}#gateway-${hookless.provider}` }
+          : null;
   const productName = new Map(items.map((p) => [p.id, p.name]));
   const courseTitle = new Map(courseList.map((c) => [c.id, c.title]));
   const communityName = new Map(communityList.map((c) => [c.id, c.name]));
@@ -232,13 +246,14 @@ export default async function PaymentsPage({
         </div>
       ) : null}
 
-      {manager && accounts.length === 0 ? (
-        <div role="status" data-no-gateway className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-surface-muted/60 px-4 py-2.5 text-sm text-ink">
-          <span className="min-w-0 flex-1">No payment gateway connected yet, so nobody can pay.</span>
-          <Link href={gatewaysHref} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
-            Connect a gateway <ArrowRight className="size-3.5" />
+      {gatewayNote ? (
+        <p role="status" data-no-gateway className="-mt-2 mb-4 flex min-w-0 items-center gap-2 text-sm text-muted">
+          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+          <span className="min-w-0">{gatewayNote.text}</span>
+          <Link href={gatewayNote.href} className="inline-flex shrink-0 items-center gap-1 font-medium text-brand hover:underline">
+            Connect Gateway <ArrowRight className="size-3.5" />
           </Link>
-        </div>
+        </p>
       ) : null}
 
       <Card className="mb-6">
@@ -271,14 +286,6 @@ export default async function PaymentsPage({
                     {p.bumpProductId ? <span className="block text-xs text-muted">Order bump: {productName.get(p.bumpProductId) ?? "another product"}</span> : null}
                     {p.upsellProductId ? <span className="block text-xs text-muted">Upsell: {productName.get(p.upsellProductId) ?? "another product"}{p.downsellProductId ? `, downsell: ${productName.get(p.downsellProductId) ?? "another product"}` : ""}</span> : null}
                     {p.status === "archived" ? <Badge className="ml-2">Archived</Badge> : null}
-                    {!connected.has(p.provider as "razorpay") && manager ? (
-                      <Link href={`${gatewaysHref}#gateway-${p.provider}`} className="ml-2 inline-flex">
-                        <Badge tone="warning">Connect {PAYMENT_PROVIDERS[p.provider as "razorpay"]}</Badge>
-                      </Link>
-                    ) : null}
-                    {p.billing !== "one_time" && connected.has(p.provider as "razorpay") && !withWebhook.has(p.provider as "razorpay") && manager ? (
-                      <Badge tone="warning" className="ml-2">Add the webhook secret</Badge>
-                    ) : null}
                   </td>
                   <td className={table.td}>
                     {priceLabel(p.amount, p.currency, { billing: p.billing, interval: p.billingInterval, intervalCount: p.billingIntervalCount, instalmentCount: p.instalmentCount })}
