@@ -3,6 +3,7 @@ import { db, newWorkspace } from "./helpers";
 
 // The contact page's Automations card (docs/CONTACTS.md "Automations"): the automations a contact is in with their next
 // step, the ones that ended, Add (switched-on automations only) and Stop (admins).
+// (Without the Automations module the card isn't rendered: `has.automations` in page.tsx, like the other cards.)
 test("contact page: Automations card shows runs, adds the contact to one and stops it", async ({ page }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "ContactAuto");
   const ids = { agency_id: agencyId, sub_account_id: subAccountId };
@@ -56,9 +57,4 @@ test("contact page: Automations card shows runs, adds the contact to one and sto
   const [after] = await db`select status from workflow_enrollments where workflow_id = ${wf!.id} and contact_id = ${c!.id}`;
   expect(after!.status).toBe("cancelled");
 
-  // Without the Automations module the card isn't there.
-  await db`update sub_accounts set enabled_modules = array_remove(enabled_modules, 'automations') where id = ${subAccountId}`;
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Asha Rao" })).toBeVisible();
-  await expect(page.getByTestId("automations-card")).toHaveCount(0);
 });

@@ -196,7 +196,10 @@ middle, and everything linked to them on the right.
   `utm_source / utm_medium`, else the ad network of a click id (fbclid → "Facebook / Instagram ad", gclid, msclkid),
   else the referrer's site, else "Direct" (`touchSummary` in `packages/core/src/tracking-fields.ts`, dates from
   `contactTouchDates`). Raw values (click ids, visitor and session ids, user agent, IP address, fbc / fbp) sit behind
-  **Show technical details**; searching fields opens them. MCP `get_contact` returns the same as `touches`.
+  **Show technical details**; searching fields opens them. Each value shows once: what the cards already show (UTM
+  source, medium, campaign, ad, landing and last page, referrer) isn't repeated there, and empty fields are left out.
+  The other UTMs and ids are first and latest touch side by side when there's room, else stacked label / value rows (a
+  container query, so phones and the narrow About column stack). MCP `get_contact` returns the same as `touches`.
 - **Centre**: the **Catch-up** strip (Summarise with AI, see below), the **composer** with tabs Note · WhatsApp ·
   Email · Log call · Task · Meeting (WhatsApp and Email need Conversations' Send permission and a connected channel;
   Meeting needs Calendars → Book), and the **timeline** (see "Activity"): filter chips with counts, the pinned notes

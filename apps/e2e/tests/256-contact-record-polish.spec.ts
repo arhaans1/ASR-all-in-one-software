@@ -106,6 +106,22 @@ test("contact record: email and WhatsApp actions, friendly tracking and phone ta
   for (const el of [sections, page.getByTestId("contact-action-bar")]) {
     expect(await el.evaluate((e) => getComputedStyle(e).backdropFilter)).toMatch(/^(none|)$/);
   }
+  // Tracking details on a phone: once, each value once (the cards' source, campaign and pages aren't repeated as raw
+  // rows), and the raw rows stacked as label / value instead of a squeezed three-column table.
+  await sections.getByText("Details", { exact: true }).click();
+  await page.locator('[data-zone="about"]').getByRole("button", { name: "View all UTMs" }).click();
+  await expect(page.getByTestId("tracking-details")).toHaveCount(1);
+  await expect(page.locator('[data-section-key="tracking"]')).toHaveCount(1);
+  const raw = page.getByTestId("tracking-touches");
+  await expect(raw.locator('[data-field="utm_source"]')).toHaveCount(0);
+  await expect(page.getByTestId("tracking-technical").locator('[data-field="landing_page_url"]')).toHaveCount(0);
+  const gclid = raw.locator('[data-field="gclid"]');
+  await expect(gclid).toContainText("gclid-raw-123");
+  const [label, value] = await Promise.all([gclid.getByRole("rowheader").boundingBox(), gclid.getByText("gclid-raw-123").boundingBox()]);
+  expect(value!.y).toBeGreaterThan(label!.y + label!.height - 1); // the value sits under its label
+  expect(await raw.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  await sections.getByText("Overview", { exact: true }).click();
+
   const bar = page.getByTestId("contact-action-bar");
   await expect(bar.getByRole("button", { name: "WhatsApp" })).toHaveAttribute("aria-disabled", "true");
   await bar.getByRole("button", { name: "More" }).click();
