@@ -309,6 +309,37 @@ export const contactCalls = pgTable(
 );
 
 /**
+ * A file the team attached to a contact (GHL contact "Documents"): a contract, an ID, a brief. The file is in the
+ * private Storage bucket "contact-files" at `path` ("<sub_account_id>/<contact_id>/<random>/<file name>"); its size
+ * and type are read from Storage after the upload (docs/CONTACTS.md "Files").
+ */
+export const contactFiles = pgTable(
+  "contact_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    contactId: uuid("contact_id").notNull(),
+    path: text("path").notNull(),
+    name: text("name").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    mimeType: text("mime_type").notNull(),
+    uploadedBy: uuid("uploaded_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "contact_files_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "contact_files_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    uniqueIndex("contact_files_path_idx").on(t.path),
+    index("contact_files_contact_idx").on(t.contactId, t.createdAt.desc()),
+    index("contact_files_sub_account_idx").on(t.subAccountId),
+    check("contact_files_name_check", sql`length(${t.name}) between 1 and 200`),
+    check("contact_files_path_check", sql`length(${t.path}) <= 400`),
+    check("contact_files_size_check", sql`${t.sizeBytes} between 1 and 26214400`),
+    check("contact_files_type_check", sql`length(${t.mimeType}) between 1 and 120`),
+  ],
+);
+
+/**
  * A follow-up on a contact (GHL "Tasks"): a call to make, a document to send. Assigned to someone on the
  * account's team (or nobody), optionally due at a time, open until marked done. Made by people, the MCP
  * connector or the "Create task" automation step.

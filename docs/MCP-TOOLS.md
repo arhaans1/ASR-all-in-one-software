@@ -901,6 +901,10 @@ Like **Contacts → Import** and **Opportunities → Import**: the AI app maps t
 | `list_contact_automations` | `contact_id`: the automations the contact is in (the contact page's Automations card): running runs first with `next` (`label`, `at`) and `step` of `total`, then the last 10 that finished, failed or were stopped (with `error`); each run's `id` is the `enrollment_id` for `stop_workflow_run`. Also `choices`: switched-on automations they aren't in now, for `add_contacts_to_automation`. Needs the Automations module. |
 | `add_contacts_to_automation` | Starts an automation that is on for up to 5,000 contacts ("Add to automation"); ones already in it are skipped. Returns `added` and `skipped`. |
 | `assign_manual_action` | Gives an open manual action to a teammate (`user_id`), `"me"`, or anyone (`null`). |
+| `list_contact_files` | `contact_id`: the files on the contact (the contact page's Files card), newest first: `id`, `name`, `size_bytes`, `type`, `added_at`, `added_by` and `url` (the app's link). Needs Contacts. |
+| `get_contact_file` | `file_id`: the file's details and `link`, a private link for 10 minutes (images and PDFs open, other files download). |
+| `upload_contact_file` | `contact_id` and `url` (a public link; Google Drive and Dropbox share links work) or `base64`, optional `name`: images (PNG, JPEG, WebP, GIF), MP4 and PDF, Word, Excel and PowerPoint files up to 25 MB, checked by their bytes (no macros). Needs Edit contacts. |
+| `delete_contact_file` | `file_id`: removes the file from the contact for good. Needs Edit contacts. Destructive. |
 
 `update_contact` also takes `owner_user_id` (a user id, `"me"`, or `null` for nobody).
 

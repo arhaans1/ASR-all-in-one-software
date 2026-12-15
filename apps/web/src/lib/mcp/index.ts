@@ -34,6 +34,7 @@ import { templateTools } from "./tools-templates";
 import { onboardingLockTools } from "./tools-onboarding-lock";
 import { planTools } from "./tools-plans";
 import { contactExtraTools } from "./tools-contact-extras";
+import { contactFileTools } from "./tools-contact-files";
 import { roleTools } from "./tools-roles";
 import { documentExtraTools } from "./tools-document-extras";
 import { editTools } from "./tools-edits";
@@ -124,6 +125,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   onboardingLockTools(tool, ctx);
   planTools(tool, ctx);
   contactExtraTools(tool, ctx);
+  contactFileTools(tool, ctx);
   roleTools(tool, ctx);
   documentExtraTools(tool, ctx);
   editTools(tool, ctx);

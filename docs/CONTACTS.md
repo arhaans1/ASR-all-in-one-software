@@ -208,7 +208,7 @@ middle, and everything linked to them on the right.
   choice is remembered): Deals (stage bar per deal, **+** adds one for this contact), Appointments (upcoming with a
   date block; past ones folded), Tasks, Courses & communities (progress bars), Payments ("₹X spent"; a failed charge
   in amber with **Send link**, which emails the pay link again), **Automations** (see "Automations"), Proposals &
-  invoices, Reviews, and Linked records & company. A card whose module is off isn't there. Cards with nothing in them start folded where that helps (Reviews,
+  invoices, **Files** (see "Files"), Reviews, and Linked records & company. A card whose module is off isn't there. Cards with nothing in them start folded where that helps (Reviews,
   Proposals & invoices, Linked records).
 - **Phones and tablets** (narrower than 1024 px): tabs **Activity / Details / Overview** (`?tab=activity|details|
   overview`) instead of columns, the glance strip as a 2×3 grid, and a bar fixed to the bottom with **Message**,
@@ -225,7 +225,7 @@ middle, and everything linked to them on the right.
   permissions (e.g. Delete contact for admins, Export for Contacts → Export).
 
 Code: `apps/web/src/app/s/[subAccountId]/contacts/[contactId]/` (`page.tsx`, `record-header.tsx`, `about-column.tsx`,
-`composer.tsx`, `timeline.tsx`, `linked-cards.tsx`, `automations-card.tsx`, `record-shell.tsx`, `record-nav.tsx`), `../list-context.ts` and
+`composer.tsx`, `timeline.tsx`, `linked-cards.tsx`, `automations-card.tsx`, `files-card.tsx`, `record-shell.tsx`, `record-nav.tsx`), `../list-context.ts` and
 `(list)/remember-list.tsx`, `AutoSaveFields` in `components/contact-field-sections.tsx`, `updateContactField`, `contactIdsPage` and
 `contactActivityCounts` and `contactTouchDates` in `packages/core`.
 
@@ -322,6 +322,36 @@ future) and notes. Calls show in the timeline (the **Calls** chip shows only the
 - Who sees what: the same as notes, anyone with Contacts for contacts in their data scope. A call is logged as
   yourself; only the person who logged it, or an admin of the account, can change or delete it. Changes are audited.
 - MCP connector: `log_contact_call` (outcome, direction, minutes, notes, `called_at`) and `list_contact_calls`.
+
+## Files
+
+The **Files** card in the contact page's right column keeps documents on the contact, like GoHighLevel's contact
+documents: contracts, IDs, briefs, photos, recordings. **Upload** (or drop files on the card, or click the empty card)
+adds up to 10 at a time, 25 MB each: images (PNG, JPEG, WebP, GIF, HEIC), PDF, Word, Excel, PowerPoint, text, CSV, zip,
+MP3 / OGG audio and MP4 video (no HTML, SVG or scripts). Each row shows the file's kind, name, size, date and who added
+it; the name opens images and PDFs in a new tab and downloads the rest, **Download** always downloads, and **Remove**
+(after a confirm) deletes it for good. Anyone with Contacts sees the files of contacts in their data scope; adding and
+removing need **Edit contacts**.
+
+- Table `contact_files` (migrations 1252/1253): path, name, size, type and who added it, tied to the contact
+  (`(contact_id, sub_account_id)` foreign key, so deleting the contact deletes the rows). Rows are never changed, only
+  added or removed; adding is in your own name, into the contact's own folder (`<account>/<contact>/<random>/<name>`).
+  Audited. A merge moves the duplicate's files to the kept contact (`app.merge_contacts`); the files stay at their
+  path and stay readable, because Storage reads go by the row (`app.contact_file_listed`).
+- Files live in the private Storage bucket `contact-files` (25 MB, the types above). The browser uploads straight to a
+  one-time address made with the person's own session (Storage's insert rule: Contacts, Edit contacts and the contact
+  in scope, `app.contact_file_path_contact`), so big files never pass through the app's server; the app then records
+  the file with the size and type Storage reports, and removes it again if they're wrong or the row is refused
+  (`file-actions.ts`). Opening a file goes through `/s/<account>/contacts/<id>/files/<file id>`, which reads the row as
+  the person and redirects to a 60-second signed link. The jobs tick removes files no row lists a day after they were
+  stored (an upload that never finished, a deleted contact or account; `app.orphan_storage_files`).
+- MCP connector: `list_contact_files`, `get_contact_file` (a 10-minute link), `upload_contact_file` (from a public
+  link or base64; images, MP4 and PDF / Office files checked by their bytes, no macros) and `delete_contact_file`.
+  The connector has no Supabase session, so it uses the server key, only after the person's own checks (see
+  CLAUDE.md).
+
+Code: `files-card.tsx`, `file-actions.ts` and `files/[fileId]/route.ts` next to the contact page,
+`packages/core/src/contact-files.ts` and `contact-file-types.ts`, `apps/web/src/lib/mcp/tools-contact-files.ts`.
 
 ## Pinned notes
 
