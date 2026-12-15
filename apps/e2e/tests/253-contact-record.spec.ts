@@ -91,11 +91,11 @@ test("contact record: header, glance, quick actions, auto-save, tags, cards and 
   await expect(bar).toBeVisible();
   await expect(page.locator('[data-zone="activity"]')).toBeVisible();
   await expect(page.locator('[data-zone="about"]')).toBeHidden();
-  await sections.getByRole("radio", { name: "Details" }).click();
+  await sections.getByText("Details", { exact: true }).click();
   await expect(page.locator('[data-zone="about"]')).toBeVisible();
   await expect(page.locator('[data-zone="activity"]')).toBeHidden();
   await expect(page).toHaveURL(/[?&]tab=details/);
-  await sections.getByRole("radio", { name: "Overview" }).click();
+  await sections.getByText("Overview", { exact: true }).click();
   await expect(page.locator('[data-zone="linked"]')).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);

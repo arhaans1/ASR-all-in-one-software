@@ -6,7 +6,7 @@ import { db, newWorkspace } from "./helpers";
 // closed with friendly first / latest touch cards and the raw values behind "Show technical details", and the phone
 // tabs are a radio group that switches on a tap or an arrow key, with "Send an email" in the bottom bar's More.
 test("contact record: email and WhatsApp actions, friendly tracking and phone tabs", async ({ page }) => {
-  const { agencyId, subAccountId, email } = await newWorkspace(page, "RecordPolish");
+  const { agencyId, subAccountId } = await newWorkspace(page, "RecordPolish");
   const ids = { agency_id: agencyId, sub_account_id: subAccountId };
   const tracking = {
     first_utm_source: "instagram",
@@ -34,7 +34,7 @@ test("contact record: email and WhatsApp actions, friendly tracking and phone ta
   await expect(wa).toHaveAttribute("aria-disabled", "true");
   await wa.hover();
   await expect(page.getByRole("tooltip").filter({ hasText: "No WhatsApp number is connected" })).toBeVisible();
-  await wa.click();
+  await wa.click({ force: true }); // aria-disabled: still clickable, it explains why
   await expect(page.getByText("No WhatsApp number is connected. Connect one under Conversations → Channels.").last()).toBeVisible();
   await expect(actions.getByRole("button", { name: "Email" })).toBeVisible();
 
@@ -77,8 +77,13 @@ test("contact record: email and WhatsApp actions, friendly tracking and phone ta
   await expect(page.getByTestId("tracking-details")).toBeHidden();
 
   // A teammate's own contact can be messaged: Email and WhatsApp are still there.
-  const [me] = await db<{ id: string }[]>`select id from auth.users where email = ${email}`;
-  const [mate] = await db<{ id: string }[]>`insert into contacts ${db({ ...ids, first_name: "Team", last_name: "Mate", email: "team.mate@e2e.test", source: "team", team_user_id: me!.id })} returning id`;
+  // Opening the member portal makes the owner's own Team contact, as in the app.
+  await page.goto(`/s/${subAccountId}/community`);
+  const [portal] = await Promise.all([page.context().waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
+  await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
+  await portal.close();
+  const [mate] = await db<{ id: string }[]>`select id from contacts where sub_account_id = ${subAccountId} and team_user_id is not null`;
+  expect(mate).toBeDefined();
   await page.goto(`/s/${subAccountId}/contacts/${mate!.id}`);
   await expect(actions.getByRole("button", { name: "Email" })).toBeVisible();
   await expect(actions.getByRole("button", { name: "WhatsApp" })).toBeVisible();
