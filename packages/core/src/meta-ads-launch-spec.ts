@@ -300,10 +300,25 @@ export function creativeFeaturesSpec(a: AdvantageCreativeInput, format: "image" 
 // ── UTM builder ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Meta's URL parameter macros, filled in when someone clicks (names are as they were when the ad first published). */
-export const URL_MACROS = ["{{campaign.name}}", "{{campaign.id}}", "{{adset.name}}", "{{adset.id}}", "{{ad.name}}", "{{ad.id}}"] as const;
+export const URL_MACROS = ["{{campaign.name}}", "{{campaign.id}}", "{{adset.name}}", "{{adset.id}}", "{{ad.name}}", "{{ad.id}}", "{{placement}}", "{{site_source_name}}"] as const;
 
-export type UtmInput = { source: string; medium: string; campaign: string; content: string; term: string; extra: { key: string; value: string }[] };
-export const DEFAULT_UTM: UtmInput = { source: "facebook", medium: "paid_social", campaign: "{{campaign.name}}", content: "{{ad.name}}", term: "{{adset.name}}", extra: [] };
+/**
+ * The ids and names every ad carries besides the five UTMs (unless `ids` is off), under the keys the tracker stores
+ * (docs/FORMS.md "Tracking"), so each lead shows its campaign, ad set and ad with their ids, the placement and the app.
+ */
+export const META_ID_PARAMS: readonly (readonly [string, string])[] = [
+  ["utm_id", "{{campaign.id}}"],
+  ["utm_campaign_id", "{{campaign.id}}"],
+  ["utm_adset", "{{adset.name}}"],
+  ["utm_adset_id", "{{adset.id}}"],
+  ["utm_ad", "{{ad.name}}"],
+  ["utm_ad_id", "{{ad.id}}"],
+  ["placement", "{{placement}}"],
+  ["site_source_name", "{{site_source_name}}"],
+];
+
+export type UtmInput = { source: string; medium: string; campaign: string; content: string; term: string; ids?: boolean; extra: { key: string; value: string }[] };
+export const DEFAULT_UTM: UtmInput & { ids: boolean } = { source: "facebook", medium: "paid_social", campaign: "{{campaign.name}}", content: "{{ad.name}}", term: "{{adset.name}}", ids: true, extra: [] };
 
 /** The creative's url_tags ("utm_source=facebook&utm_campaign={{campaign.name}}…"): values encoded, macros kept as they are. */
 export function buildUrlTags(u: UtmInput): string {
@@ -316,6 +331,8 @@ export function buildUrlTags(u: UtmInput): string {
     ["utm_term", u.term],
     ...u.extra.map((e) => [e.key, e.value] as [string, string]),
   ];
+  // The ids and names (on unless turned off), except where an extra parameter already sets that key.
+  if (u.ids !== false) for (const [k, v] of META_ID_PARAMS) if (!pairs.some(([x]) => x.trim().toLowerCase() === k)) pairs.push([k, v]);
   return pairs
     .filter(([k, v]) => k.trim() && v.trim())
     .map(([k, v]) => `${encodeURIComponent(k.trim())}=${enc(v.trim())}`)
@@ -395,7 +412,7 @@ export const metaLaunchInput = z.object({
     callToAction: z.enum(CTA_IDS).default("LEARN_MORE"),
     url: httpsUrl,
     utm: z
-      .object({ source: text(200), medium: text(200), campaign: text(200), content: text(200), term: text(200), extra: z.array(z.object({ key: z.string().trim().regex(/^[A-Za-z0-9_.-]{0,50}$/), value: text(200) })).max(10).default([]) })
+      .object({ source: text(200), medium: text(200), campaign: text(200), content: text(200), term: text(200), ids: z.boolean().default(true), extra: z.array(z.object({ key: z.string().trim().regex(/^[A-Za-z0-9_.-]{0,50}$/), value: text(200) })).max(10).default([]) })
       .default(DEFAULT_UTM),
     advantageCreative: z.object({ enabled: z.boolean().default(false), features: z.record(z.string(), z.boolean()).default({}), music: z.boolean().default(false) }).default({ enabled: false, features: {}, music: false }),
   }),

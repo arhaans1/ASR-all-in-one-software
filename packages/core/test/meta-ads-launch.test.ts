@@ -6,6 +6,7 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   adsetParams,
   buildUrlTags,
+  DEFAULT_UTM,
   campaignParams,
   checkLaunchInput,
   createAgency,
@@ -163,8 +164,18 @@ describe("the builder's rules and Meta payloads", () => {
   });
 
   it("builds url_tags with Meta's macros kept as they are", () => {
-    expect(buildUrlTags({ source: "facebook", medium: "paid social", campaign: "{{campaign.name}}", content: "{{ad.id}}-v2", term: "", extra: [{ key: "ref", value: "asr&co" }] })).toBe(
+    expect(buildUrlTags({ source: "facebook", medium: "paid social", campaign: "{{campaign.name}}", content: "{{ad.id}}-v2", term: "", ids: false, extra: [{ key: "ref", value: "asr&co" }] })).toBe(
       "utm_source=facebook&utm_medium=paid%20social&utm_campaign={{campaign.name}}&utm_content={{ad.id}}-v2&ref=asr%26co",
+    );
+  });
+
+  it("adds the campaign, ad set and ad ids and names, placement and site source by default (the tracker's keys)", () => {
+    const ids = "utm_id={{campaign.id}}&utm_campaign_id={{campaign.id}}&utm_adset={{adset.name}}&utm_adset_id={{adset.id}}&utm_ad={{ad.name}}&utm_ad_id={{ad.id}}&placement={{placement}}&site_source_name={{site_source_name}}";
+    expect(buildUrlTags(DEFAULT_UTM)).toBe(`utm_source=facebook&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}&${ids}`);
+    // Drafts saved before `ids` existed get them too; an extra parameter with the same key wins.
+    const { ids: _off, ...old } = DEFAULT_UTM;
+    expect(buildUrlTags({ ...old, extra: [{ key: "Placement", value: "x" }] })).toBe(
+      `utm_source=facebook&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}&Placement=x&${ids.replace("&placement={{placement}}", "")}`,
     );
   });
 
@@ -210,7 +221,7 @@ describe("the builder's rules and Meta payloads", () => {
       instagram_user_id: "222",
       link_data: { link: "https://drmehta.example/consult", message: "Book your free consult", image_hash: "HASH1", name: "Free consult", call_to_action: { type: "LEARN_MORE", value: { link: "https://drmehta.example/consult" } } },
     });
-    expect(cr.url_tags).toBe("utm_source=facebook&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}");
+    expect(cr.url_tags).toBe("utm_source=facebook&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}&utm_id={{campaign.id}}&utm_campaign_id={{campaign.id}}&utm_adset={{adset.name}}&utm_adset_id={{adset.id}}&utm_ad={{ad.name}}&utm_ad_id={{ad.id}}&placement={{placement}}&site_source_name={{site_source_name}}");
     expect(cr.asset_feed_spec).toEqual({ audios: [] });
   });
 });

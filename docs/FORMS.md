@@ -388,13 +388,23 @@ names: "Priya Sharma" is saved as first name "Priya", last name "Sharma", as web
 Every form, popup and website-page form saves where the lead came from. Nothing to set up per form:
 the form builder shows a locked row "Tracking fields are captured automatically".
 
-- **Fields** (`packages/core/src/tracking-fields.ts`, 43 of them): seeded as system, read-only custom
+- **Fields** (`packages/core/src/tracking-fields.ts`, 45 of them): seeded as system, read-only custom
   fields in the **Tracking details** group of every client account (`app.seed_tracking_fields`, run for
   new accounts by `app.seed_sub_account_field_groups` and backfilled once). A field someone had made
   with the same key (say `utm_source`) is adopted, keeping its values.
   - The touch: `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `utm_id`,
-    `utm_campaign_id`, `utm_adset`, `utm_adset_id`, `utm_ad`, `utm_ad_id`, `placement`, `device`,
-    `fbclid`, `gclid`, `msclkid`, and a `first_…` copy of each.
+    `utm_campaign_id`, `utm_adset`, `utm_adset_id`, `utm_ad`, `utm_ad_id`, `placement`, `site_source_name` (Meta's
+    `fb`, `ig`, `msg` or `an`; since 1402), `device`, `fbclid`, `gclid`, `msclkid`, and a `first_…` copy of each.
+  - Parameter names are read ignoring case (`UTM_Source` is `utm_source`), and Meta's own names count too
+    (`TOUCH_ALIASES`): `campaign_id` → `utm_campaign_id`, `adset_id` → `utm_adset_id`, `ad_id` → `utm_ad_id`,
+    `campaign_name` → `utm_campaign`, `adset_name` → `utm_adset`, `ad_name` → `utm_ad`. Our own key wins when both
+    are there. `parseTouch` in `packages/core/src/tracking.ts`, and the same rules in forms.js.
+  - Meta's standard UTMs put the ad set's name in `utm_term` and the ad's in `utm_content`. A touch from Facebook or
+    Instagram (`utm_source` facebook, instagram, fb, ig, meta…, or a Meta `site_source_name`) without `utm_adset` /
+    `utm_ad` takes them from there (`fillMetaAdNames`; on submissions too, for forms.js and older cookies). Contacts
+    saved before that keep what they had (no backfill).
+  - The template for Meta ads, also the ad builder's default (docs/META_ADS.md "URL parameters"):
+    `utm_source=facebook&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}&utm_id={{campaign.id}}&utm_campaign_id={{campaign.id}}&utm_adset={{adset.name}}&utm_adset_id={{adset.id}}&utm_ad={{ad.name}}&utm_ad_id={{ad.id}}&placement={{placement}}&site_source_name={{site_source_name}}`.
   - Meta: `fbc`, `fbp`. Visit: `landing_page_url`, `event_source_url`, `initial_referrer`,
     `visitor_id`, `first_visitor_id`, `session_id`, `user_agent`, `ip_address`, `event_id`.
 - **Write rules** (`app.apply_contact_tracking`):

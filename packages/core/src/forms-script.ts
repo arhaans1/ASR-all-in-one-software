@@ -1,6 +1,6 @@
 import { STANDARD_META_EVENTS } from "./meta-event-schema";
 import { PAGE_KEYS } from "./tracking";
-import { TOUCH_KEYS } from "./tracking-fields";
+import { META_SOURCE, TOUCH_ALIASES, TOUCH_KEYS } from "./tracking-fields";
 
 /**
  * The forms script (`/forms.js`, docs/CUSTOM-PAGES.md). One <script src=".../forms.js" defer> on any page:
@@ -23,7 +23,7 @@ import { TOUCH_KEYS } from "./tracking-fields";
  * Everything is plain ES5 so it runs in old browsers; it never throws into the page.
  */
 export function formsScript(origin: string): string {
-  const cfg = { o: origin.replace(/\/+$/, ""), t: TOUCH_KEYS, k: PAGE_KEYS, s: STANDARD_META_EVENTS };
+  const cfg = { o: origin.replace(/\/+$/, ""), t: TOUCH_KEYS, a: TOUCH_ALIASES, m: META_SOURCE.source, k: PAGE_KEYS, s: STANDARD_META_EVENTS };
   const json = JSON.stringify(cfg).replace(/</g, "\\u003c");
   return `/* ASR forms: docs at ${cfg.o.replace(/\*\//g, "")}/ (custom pages) */
 (function(w,d,C){'use strict';
@@ -43,7 +43,12 @@ function own(){
   if(T)return T;
   var st=ls('asr_t')||{},q;try{q=new URL(location.href).searchParams}catch(e){q=null}
   var touch={},has=false;
-  if(q)for(var i=0;i<C.t.length;i++){var v=cut(q.get(C.t[i]),300);if(v){touch[C.t[i]]=v;has=true}}
+  // Parameter names ignoring case, Meta's own names too (campaign_id → utm_campaign_id…), like the server (parseTouch).
+  if(q){var low={};try{q.forEach(function(v,k){k=String(k).toLowerCase();v=cut(String(v).replace(/^\\s+|\\s+$/g,''),300);if(!(k in low)&&v&&v.indexOf('{{')<0&&!/^(undefined|null|none|nan)$/i.test(v))low[k]=v})}catch(e){}
+  for(var i=0;i<C.t.length;i++)if(low[C.t[i]]){touch[C.t[i]]=low[C.t[i]];has=true}
+  for(var a in C.a)if(low[a]&&!touch[C.a[a]]){touch[C.a[a]]=low[a];has=true}
+  // A Facebook / Instagram ad's set and ad names come in utm_term and utm_content (fillMetaAdNames).
+  if(has&&(new RegExp(C.m,'i').test(touch.utm_source||'')||/^(fb|ig|msg|an)$/i.test(touch.site_source_name||''))){if(!touch.utm_adset&&touch.utm_term)touch.utm_adset=touch.utm_term;if(!touch.utm_ad&&touch.utm_content)touch.utm_ad=touch.utm_content}}
   if(has){if(!st.f)st.f=touch;st.l=touch}
   var first=!st.lp&&!st.ir;
   if(!st.lp)st.lp=cut(location.href,1000);
