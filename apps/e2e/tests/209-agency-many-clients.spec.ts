@@ -38,8 +38,10 @@ test("an agency with many clients: the home pages through them and searches; the
   await panel.getByRole("combobox").fill("client 69");
   await expect(panel.getByTestId("switcher-accounts").getByRole("option")).toHaveCount(1);
   await expect(panel.getByRole("option", { name: /Bulk client 69/ })).toBeVisible();
-  // Their only agency: the switcher's "All workspaces" opens its dashboard (no chooser with one agency in it).
-  await panel.getByRole("link", { name: "All workspaces" }).click();
+  // Their only agency: no "All workspaces" in the switcher (no chooser with one agency in it); Agency View opens its dashboard.
+  await expect(panel.getByRole("link", { name: "All workspaces" })).toHaveCount(0);
+  await panel.getByRole("combobox").fill("");
+  await panel.getByRole("option", { name: /Switch to Agency View/ }).click();
   await page.waitForURL(new RegExp(`/agency/${agencyId}$`));
   await page.getByRole("searchbox", { name: "Search client accounts" }).fill("client 69");
   await expect(page.locator('main a[href^="/s/"]').first()).toContainText("Bulk client 69");

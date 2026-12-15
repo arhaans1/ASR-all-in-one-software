@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { newWorkspace } from "./helpers";
 
 // Someone who works in exactly one agency (and isn't platform staff) has no chooser: "/" and /workspaces open the
-// agency's dashboard (Client accounts), and neither the sidebar nor the user menu offers "Workspaces" / "All workspaces".
+// agency's dashboard (Client accounts), and neither the sidebar, the user menu nor the account switcher offers
+// "Workspaces" / "All workspaces".
 // With a second agency the chooser comes back. Checked in light and dark.
 
 const userMenu = (page: Page, name: RegExp) => page.getByRole("button", { name }).last();
@@ -14,6 +15,17 @@ async function expectNoChooser(page: Page, menu: RegExp) {
   await expect(page.getByRole("menuitem", { name: "My profile" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "All workspaces" })).toHaveCount(0);
   await page.keyboard.press("Escape");
+}
+
+// The account switcher at the top of the sidebar: its footer link to the chooser, or none.
+async function switcherHome(page: Page, current: RegExp) {
+  await sidebar(page).getByRole("button", { name: current }).first().click();
+  const panel = page.getByTestId("account-switcher");
+  await expect(panel).toBeVisible();
+  const count = await panel.getByRole("link", { name: "All workspaces" }).count();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  return count;
 }
 
 const background = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -32,6 +44,7 @@ test("one agency: lands on its dashboard, no Workspaces links, /workspaces goes 
     await expect(page.getByRole("heading", { name: "Client accounts" })).toBeVisible();
     await expect(page.getByText("Solo Clinic").first()).toBeVisible();
     await expectNoChooser(page, menu);
+    expect(await switcherHome(page, new RegExp(agencyName))).toBe(0);
     seen.push(await background(page));
 
     await page.goto("/workspaces");
@@ -82,4 +95,6 @@ test("one agency: lands on its dashboard, no Workspaces links, /workspaces goes 
   await userMenu(page, menu).click();
   await expect(page.getByRole("menuitem", { name: "All workspaces" })).toBeVisible();
   await page.keyboard.press("Escape");
+  await page.goto(`/agency/${agencyId}`);
+  expect(await switcherHome(page, new RegExp(agencyName))).toBe(1);
 });

@@ -100,8 +100,8 @@ all (`/workspaces` sends them back into it). With several, `/workspaces` is a pl
 ("All accounts" in the menus). Agency people and the super admin keep "All workspaces" (`/workspaces`), with agencies
 and client accounts grouped by agency. Someone in a single agency who isn't platform staff (`soleAgency`) has no
 chooser either: `/workspaces` sends them to the agency's dashboard (Client accounts), and the sidebar and user menu show
-no "Workspaces" / "All workspaces" (pages outside a workspace, like My profile, show "Back to <agency>" instead); the
-account switcher is unchanged. The wording comes from `homeLevel` / `homeLink` / `soleAgency`, worked out once in
+no "Workspaces" / "All workspaces" (pages outside a workspace, like My profile, show "Back to <agency>" instead), and
+neither does the account switcher's footer. The wording comes from `homeLevel` / `homeLink` / `soleAgency`, worked out once in
 `AppShell` (`sections="home"` for pages outside a workspace).
 
 ### Account switcher

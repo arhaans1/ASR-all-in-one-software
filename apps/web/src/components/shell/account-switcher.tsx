@@ -13,7 +13,7 @@ import { cn } from "@/components/ui/cn";
 export type SwitcherData = {
   current: { name: string; subtitle: string; logoUrl?: string | null; logoUrlDark?: string | null };
   currentHref?: string;
-  /** The "All workspaces" / "All accounts" link for their level; none for someone with a single client account. */
+  /** The "All workspaces" / "All accounts" link for their level; none for someone with a single client account or a single agency (`soleAgency`). */
   home: { href: string; label: string } | null;
   /** They only work in client accounts: just their accounts, no agency names or wording. */
   accountOnly: boolean;
