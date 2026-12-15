@@ -81,8 +81,8 @@ test("a lead from a Meta ad with the full URL template: contact, Pixel matching 
   expect(cf).toMatchObject({ ...ad, fbclid: "TESTCLICK", first_utm_campaign: ad.utm_campaign, first_utm_adset: ad.utm_adset, first_utm_ad: ad.utm_ad, first_site_source_name: "fb" });
   expect(cf.fbc).toMatch(/^fb\.1\.\d+\.TESTCLICK$/);
   expect(cf.fbp).toMatch(/^fb\.1\.\d+\.\d+$/);
-  // The landing page is kept exactly as the visitor arrived, query and all.
-  expect(cf.landing_page_url).toBe(url.toString());
+  // The landing page is kept exactly as the visitor arrived, query and all (the server records it on the app's own origin).
+  expect(new URL(cf.landing_page_url!).pathname + new URL(cf.landing_page_url!).search).toBe(url.pathname + url.search);
 
   // (b) The reply gave the page the person's hashes (never the details) and a visitor key, and the page kept them.
   const reply = replies.at(-1)!;
