@@ -1,4 +1,4 @@
-import { homeLevel } from "@asr/core";
+import { homeLevel, soleAgency } from "@asr/core";
 import { ArrowUpRight, ShieldCheck } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { redirect } from "next/navigation";
@@ -15,12 +15,16 @@ export const viewport = appViewport;
 /**
  * The chooser, worded for the person's level (docs/HIERARCHY.md "Where people land"). Agency people and the super
  * admin see their agencies and client accounts; people who only work in client accounts see just theirs, with no
- * agency wording. Someone with a single client account (or nothing) never sees it: "/" sends them on.
+ * agency wording. Someone with a single client account (or nothing) never sees it: "/" sends them on; someone in a
+ * single agency (and not platform staff) is sent to its dashboard.
  */
 export default async function WorkspacesPage() {
   const { workspaces: ws, superAdmin, profile } = await getShellData();
   const level = homeLevel(ws, superAdmin);
   if (level === "none" || (level === "account" && ws.subAccounts.length < 2)) redirect("/");
+  // One agency: its dashboard (Client accounts) is the list; no chooser with a single agency in it.
+  const sole = soleAgency(ws, superAdmin);
+  if (sole) redirect(`/agency/${sole.id}`);
   const firstName = (profile?.fullName ?? "").split(" ")[0];
   const accountOnly = level === "account";
 
