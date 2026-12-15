@@ -68,4 +68,5 @@ export function contactFileKind(type: string): "image" | "pdf" | "doc" | "sheet"
 /** Images and PDFs open in the browser; everything else downloads. */
 export const contactFileOpensInline = (type: string) => type.startsWith("image/") && type !== "image/heic" || type === "application/pdf";
 
-export const formatFileSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+export const formatFileSize = (n: number) =>
+  n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;

@@ -67,6 +67,9 @@ export function FilesCard({
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<{ key: string; name: string }[]>([]);
   const [over, setOver] = useState(false);
+  // Files added or removed here show straight away; the page's own list catches up when it loads again.
+  const [added, setAdded] = useState<FileRow[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
   const [, refresh] = useTransition();
   const href = (id: string, download = false) => `/s/${subAccountId}/contacts/${contactId}/files/${id}${download ? "?download=1" : ""}`;
 
@@ -82,7 +85,7 @@ export function FilesCard({
     if (!todo.length) return;
     const rows = todo.map((f, i) => ({ key: `${Date.now()}-${i}`, name: f.name, file: f }));
     setUploading((u) => [...u, ...rows.map(({ key, name }) => ({ key, name }))]);
-    let added = 0;
+    let count = 0;
     await Promise.all(
       rows.map(async ({ key, file }) => {
         try {
@@ -92,7 +95,9 @@ export function FilesCard({
           if (!put.ok) throw new Error(`“${file.name}” didn't upload. Please try again.`);
           const done = await finishContactFileUploadAction(subAccountId, contactId, { path: started.data.path, name: file.name });
           if (!done.ok) throw new Error(done.error);
-          added++;
+          const row: FileRow = { ...done.data, createdAt: new Date(done.data.createdAt) };
+          setAdded((a) => [row, ...a.filter((x) => x.id !== row.id)]);
+          count++;
         } catch (e) {
           toast.error(e instanceof Error && e.message ? e.message : `“${file.name}” didn't upload. Please try again.`);
         } finally {
@@ -101,8 +106,8 @@ export function FilesCard({
       }),
     );
     if (input.current) input.current.value = "";
-    if (added) {
-      toast.success(added === 1 ? "File added." : `${added} files added.`);
+    if (count) {
+      toast.success(count === 1 ? "File added." : `${count} files added.`);
       refresh(() => router.refresh());
     }
   }
@@ -119,14 +124,18 @@ export function FilesCard({
     setOver(true);
   };
 
-  const count = files.length + uploading.length;
+  const fromPage = new Set(files.map((f) => f.id));
+  const shown = [...added.filter((f) => !fromPage.has(f.id)), ...files]
+    .filter((f) => !removed.includes(f.id))
+    .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+  const count = shown.length + uploading.length;
   return (
     <LinkedCard
       id="files"
       userId={userId}
       title="Files"
       icon={<Paperclip />}
-      meta={count ? String(files.length) : undefined}
+      meta={count ? String(shown.length) : undefined}
       testId="files-card"
       actions={
         canEdit ? (
@@ -184,7 +193,7 @@ export function FilesCard({
                 </div>
               </li>
             ))}
-            {files.map((f) => {
+            {shown.map((f) => {
               const kind = contactFileKind(f.mimeType);
               const Icon = KIND_ICON[kind];
               const inline = contactFileOpensInline(f.mimeType);
@@ -212,7 +221,7 @@ export function FilesCard({
                     <a href={href(f.id, true)} className="grid size-8 place-items-center rounded-md text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Download ${f.name}`} title="Download">
                       <Download className="size-4" aria-hidden />
                     </a>
-                    {canEdit ? <RemoveFileButton subAccountId={subAccountId} contactId={contactId} fileId={f.id} name={f.name} /> : null}
+                    {canEdit ? <RemoveFileButton subAccountId={subAccountId} contactId={contactId} fileId={f.id} name={f.name} onRemoved={() => setRemoved((r) => [...r, f.id])} /> : null}
                   </div>
                 </li>
               );
@@ -229,7 +238,19 @@ export function FilesCard({
   );
 }
 
-function RemoveFileButton({ subAccountId, contactId, fileId, name }: { subAccountId: string; contactId: string; fileId: string; name: string }) {
+function RemoveFileButton({
+  subAccountId,
+  contactId,
+  fileId,
+  name,
+  onRemoved,
+}: {
+  subAccountId: string;
+  contactId: string;
+  fileId: string;
+  name: string;
+  onRemoved: () => void;
+}) {
   const [pending, start] = useTransition();
   return (
     <button
@@ -243,7 +264,10 @@ function RemoveFileButton({ subAccountId, contactId, fileId, name }: { subAccoun
         start(async () => {
           const r = await deleteContactFileAction(subAccountId, contactId, fileId, undefined);
           if (r?.error) toast.error(r.error);
-          else if (r?.message) toast.success(r.message);
+          else {
+            onRemoved();
+            if (r?.message) toast.success(r.message);
+          }
         });
       }}
     >

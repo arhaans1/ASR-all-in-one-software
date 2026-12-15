@@ -46,7 +46,11 @@ export async function startContactFileUploadAction(
 }
 
 /** Records a file the browser sent, with the size and type Storage reports (removed again if it can't be recorded). */
-export async function finishContactFileUploadAction(sub: string, contactId: string, file: { path: string; name: string }): Promise<DataResult<{ id: string }>> {
+export async function finishContactFileUploadAction(
+  sub: string,
+  contactId: string,
+  file: { path: string; name: string },
+): Promise<DataResult<{ id: string; name: string; sizeBytes: number; mimeType: string; uploadedByName: string | null; createdAt: string }>> {
   return runDataAction(async () => {
     const ctx = await requireModule(sub, "contacts");
     if (!isContactFilePath(sub, contactId, file.path)) throw new UserFacingError("That file doesn't belong to this contact.");
@@ -69,7 +73,8 @@ export async function finishContactFileUploadAction(sub: string, contactId: stri
         addContactFile(tx, { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId }, { contactId, path: file.path, name: file.name, sizeBytes: size, mimeType: type }),
       );
       revalidatePath(page(sub, contactId));
-      return { id: row.id };
+      // The card shows the new file straight away from this, without waiting for the page to load again.
+      return { id: row.id, name: row.name, sizeBytes: row.sizeBytes, mimeType: row.mimeType, uploadedByName: row.uploadedByName, createdAt: row.createdAt.toISOString() };
     } catch (e) {
       await remove();
       throw e;

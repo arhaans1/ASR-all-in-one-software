@@ -25,8 +25,10 @@ test("contact page: Files card uploads, opens, downloads and removes files", asy
 
   const list = card.getByRole("list", { name: "Files" });
   await expect(list.locator("li[data-file]")).toHaveCount(2);
+  // The new files show right away, without the card falling back to its empty state.
+  await expect(card.getByText("Drop files here or click to upload")).toHaveCount(0);
   const row = list.locator('li[data-file="Signed contract.pdf"]');
-  await expect(row).toContainText("1 KB");
+  await expect(row).toContainText(`${pdf.length} B`); // under 1 KB: bytes
   const rows = await db<{ id: string; name: string; size_bytes: number; mime_type: string; path: string; uploaded_by: string | null }[]>`
     select id, name, size_bytes, mime_type, path, uploaded_by from contact_files where contact_id = ${c!.id} order by lower(name)`;
   expect(rows.map((r) => [r.name, r.size_bytes, r.mime_type])).toEqual([
