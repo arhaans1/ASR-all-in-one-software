@@ -27,8 +27,8 @@ function prefetchPage(path: string) {
  * same route) and fetches the portal's first page, so the click usually shows the portal at once. A click before that
  * finished waits for it; without JavaScript, or opened in a new tab on purpose, the link does the same sign-in itself.
  */
-export function OpenPortalButton({ subAccountId }: { subAccountId: string }) {
-  const href = `/s/${subAccountId}/open-portal`;
+export function OpenPortalButton({ subAccountId, portalId }: { subAccountId: string; /** One of the account's other portals (docs/MULTI-PORTAL.md). */ portalId?: string }) {
+  const href = `/s/${subAccountId}/open-portal${portalId && portalId !== subAccountId ? `?portal=${portalId}` : ""}`;
   const ready = useRef<Promise<string | null> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [opening, setOpening] = useState(false);

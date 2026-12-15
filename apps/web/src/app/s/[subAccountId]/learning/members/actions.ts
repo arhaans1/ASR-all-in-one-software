@@ -31,11 +31,11 @@ const bulkInput = z.object({
   targetId: z.uuid().optional(),
 });
 
-async function sendLinks(sub: string, emails: string[]): Promise<number> {
+async function sendLinks(sub: string, emails: string[], portalId: string): Promise<number> {
   // The link goes to the portal's own address (sendStudentLink); the app's address is the last fallback.
   const origin = await requestOrigin();
   let sent = 0;
-  for (const email of emails) if ((await emailPortalSignIn(sub, email, origin)) === "sent") sent++;
+  for (const email of emails) if ((await emailPortalSignIn(sub, email, origin, portalId)) === "sent") sent++;
   return sent;
 }
 
@@ -63,7 +63,7 @@ export async function bulkMembersAction(sub: string, input: z.input<typeof bulkI
     } else if (action === "link") {
       if (contactIds.length > emailPortalLinkLimit) throw new UserFacingError(`Send links to at most ${emailPortalLinkLimit} people at a time.`);
       const people = await asUser((tx) => contactEmails(tx, sub, contactIds));
-      const sent = await sendLinks(sub, people.map((p) => p.email));
+      const sent = await sendLinks(sub, people.map((p) => p.email), ctx.portal.id);
       const missed = contactIds.length - sent;
       message = `Sign-in link sent to ${plural(sent, "person", "people")}.${missed ? ` ${plural(missed, "person", "people")} didn't get one (no email address, no access yet, or the email couldn't be sent).` : ""}`;
     } else {
@@ -98,7 +98,7 @@ export async function addPeopleAction(sub: string, _: ActionState, form: FormDat
     const r = await asUser((tx) => addPeopleToPortal(tx, { agencyId: ctx.agency.id, subAccountId: sub }, people, { courseId, communityId }));
     let sent = 0;
     const invite = form.get("invite") === "on";
-    if (invite && people.length <= emailPortalLinkLimit) sent = await sendLinks(sub, people.map((p) => p.email));
+    if (invite && people.length <= emailPortalLinkLimit) sent = await sendLinks(sub, people.map((p) => p.email), ctx.portal.id);
     revalidatePath(path(sub));
     const parts = [
       `Added ${plural(r.contactIds.length, "person", "people")}${r.created ? ` (${r.created} new ${r.created === 1 ? "contact" : "contacts"})` : ""}.`,

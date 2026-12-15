@@ -49,12 +49,12 @@ export async function learningOverview(tx: UserTx, subAccountId: string): Promis
   }>(
     await tx.execute(sql`
     with e as (
-      select e.id, e.contact_id, e.course_id, e.last_seen_at from course_enrollments e
-      where e.sub_account_id = ${subAccountId} and e.status = 'active' and e.source <> 'team'
+      select e.id, e.contact_id, e.course_id, e.last_seen_at from course_enrollments e join courses co on co.id = e.course_id
+      where e.sub_account_id = ${subAccountId} and e.status = 'active' and e.source <> 'team' and app.in_portal(co.portal_id)
     ),
     m as (
-      select m.contact_id from community_members m
-      where m.sub_account_id = ${subAccountId} and m.status = 'active' and m.source <> 'team'
+      select m.contact_id from community_members m join communities x on x.id = m.community_id
+      where m.sub_account_id = ${subAccountId} and m.status = 'active' and m.source <> 'team' and app.in_portal(x.portal_id)
     ),
     people as (select contact_id from e union select contact_id from m),
     per as (
@@ -70,17 +70,19 @@ export async function learningOverview(tx: UserTx, subAccountId: string): Promis
         or exists (select 1 from community_posts p where p.sub_account_id = ${subAccountId} and p.author_contact_id = pp.contact_id and p.created_at > now() - interval '7 days')
         or exists (select 1 from community_comments c where c.sub_account_id = ${subAccountId} and c.author_contact_id = pp.contact_id and c.created_at > now() - interval '7 days')
       ) as active,
-      (select count(*)::int from courses where sub_account_id = ${subAccountId}) as courses,
-      (select count(*)::int from courses where sub_account_id = ${subAccountId} and status = 'published') as published,
+      (select count(*)::int from courses where sub_account_id = ${subAccountId} and app.in_portal(portal_id)) as courses,
+      (select count(*)::int from courses where sub_account_id = ${subAccountId} and status = 'published' and app.in_portal(portal_id)) as published,
       (select avg(least(done / total, 1))::float8 from per where total > 0) as average,
-      (select count(*)::int from community_pending_posts where sub_account_id = ${subAccountId}) as waiting,
-      (select count(*)::int from community_join_requests where sub_account_id = ${subAccountId}) as requests,
-      (select count(*)::int from assignment_submissions where sub_account_id = ${subAccountId} and status = 'submitted') as assignments,
-      (select count(*)::int from lesson_comments q where q.sub_account_id = ${subAccountId} and q.parent_id is null and q.author_contact_id is not null
+      (select count(*)::int from community_pending_posts w join communities x on x.id = w.community_id where w.sub_account_id = ${subAccountId} and app.in_portal(x.portal_id)) as waiting,
+      (select count(*)::int from community_join_requests j join communities x on x.id = j.community_id where j.sub_account_id = ${subAccountId} and app.in_portal(x.portal_id)) as requests,
+      (select count(*)::int from assignment_submissions a join course_lessons l on l.id = a.lesson_id join courses co on co.id = l.course_id
+        where a.sub_account_id = ${subAccountId} and a.status = 'submitted' and app.in_portal(co.portal_id)) as assignments,
+      (select count(*)::int from lesson_comments q join course_lessons l on l.id = q.lesson_id join courses co on co.id = l.course_id
+        where q.sub_account_id = ${subAccountId} and app.in_portal(co.portal_id) and q.parent_id is null and q.author_contact_id is not null
         and not exists (select 1 from lesson_comments a where a.parent_id = q.id and a.author_user_id is not null)) as questions,
-      exists (select 1 from communities where sub_account_id = ${subAccountId} and status = 'published') as community_live,
+      exists (select 1 from communities where sub_account_id = ${subAccountId} and status = 'published' and app.in_portal(portal_id)) as community_live,
       exists (select 1 from community_posts p join communities x on x.id = p.community_id
-        where p.sub_account_id = ${subAccountId} and x.kind = 'general' and p.author_user_id is not null) as welcome,
+        where p.sub_account_id = ${subAccountId} and x.kind = 'general' and p.author_user_id is not null and app.in_portal(x.portal_id)) as welcome,
       app.team_portal_counts(${subAccountId}) as people
   `),
   );
@@ -184,7 +186,7 @@ export async function listPortalMembers(
         (select count(*) from lesson_progress p join course_lessons l on l.id = p.lesson_id where p.enrollment_id = e.id and l.course_id = e.course_id)::int as done,
         (select count(*) from course_lessons l where l.course_id = e.course_id)::int as total
       from course_enrollments e join courses co on co.id = e.course_id
-      where e.sub_account_id = ${subAccountId} and e.status = 'active'
+      where e.sub_account_id = ${subAccountId} and e.status = 'active' and app.in_portal(co.portal_id)
       order by co.title
       limit 20000
     `),
@@ -193,7 +195,7 @@ export async function listPortalMembers(
     await tx.execute(sql`
       select m.contact_id, m.community_id, x.name, x.kind, m.source, m.joined_at
       from community_members m join communities x on x.id = m.community_id
-      where m.sub_account_id = ${subAccountId} and m.status = 'active'
+      where m.sub_account_id = ${subAccountId} and m.status = 'active' and app.in_portal(x.portal_id)
       order by x.kind, x.name
       limit 20000
     `),
@@ -203,7 +205,7 @@ export async function listPortalMembers(
     await tx.execute(sql`
       select r.contact_id, r.community_id, x.name, r.role
       from community_roles r join communities x on x.id = r.community_id
-      where r.sub_account_id = ${subAccountId}
+      where r.sub_account_id = ${subAccountId} and app.in_portal(x.portal_id)
       order by x.kind, x.name
       limit 5000
     `),

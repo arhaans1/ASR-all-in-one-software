@@ -32,6 +32,8 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
       iconUrl: communities.iconUrl,
       memberChat: communities.memberChat,
       postApproval: communities.postApproval,
+      /** The community (member portal) it's in (docs/MULTI-PORTAL.md). */
+      portalId: communities.portalId,
       courseTitle: sql<string | null>`(select title from ${courses} co where co.id = communities.course_id)`,
       members: sql<number>`(select count(*)::int from ${communityMembers} m where m.community_id = communities.id and m.status = 'active' and m.source <> 'team')`,
       /** The team's own portal access (docs/COURSES.md "Team in the portal"): not members, but the portal counts them. */
@@ -39,7 +41,8 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
       posts: sql<number>`(select count(*)::int from ${communityPosts} p where p.community_id = communities.id)`,
     })
     .from(communities)
-    .where(eq(communities.subAccountId, subAccountId))
+    // A team page for one portal (setPortalScope, docs/MULTI-PORTAL.md "In the CRM") lists that portal's; else all.
+    .where(and(eq(communities.subAccountId, subAccountId), sql`app.in_portal(${communities.portalId})`))
     .orderBy(sql`(communities.kind = 'general') desc`, asc(communities.position), asc(communities.createdAt));
 }
 
@@ -97,9 +100,9 @@ export async function linkGroupToCourse(tx: UserTx, subAccountId: string, groupI
 
 /** A discussion group for a course that doesn't have one (e.g. after unlinking). Its students join. */
 export async function createCourseGroup(tx: UserTx, scope: Scope, courseId: string) {
-  const [course] = await tx.select({ title: courses.title, cover: courses.coverImageUrl }).from(courses).where(and(eq(courses.subAccountId, scope.subAccountId), eq(courses.id, courseId)));
+  const [course] = await tx.select({ title: courses.title, cover: courses.coverImageUrl, portalId: courses.portalId }).from(courses).where(and(eq(courses.subAccountId, scope.subAccountId), eq(courses.id, courseId)));
   if (!course) throw new UserFacingError("Course not found.");
-  await ensureGeneralCommunity(tx, scope);
+  await ensureGeneralCommunity(tx, { ...scope, portalId: course.portalId });
   try {
     const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), 0)::int + 1` }).from(communities).where(eq(communities.subAccountId, scope.subAccountId))) as [{ n: number }];
     const [row] = await tx
@@ -121,9 +124,13 @@ export async function getCommunity(tx: UserTx, subAccountId: string, id: string)
   return { ...c, channels };
 }
 
-export async function createCommunity(tx: UserTx, scope: Scope, communityName: string) {
+/** A group; `scope.portalId`: the portal (community) it goes in (docs/MULTI-PORTAL.md); left out, the account's first. */
+export async function createCommunity(tx: UserTx, scope: Scope & { portalId?: string }, communityName: string) {
   try {
-    const [row] = await tx.insert(communities).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: name.parse(communityName), createdBy: scope.userId }).returning({ id: communities.id });
+    const [row] = await tx
+      .insert(communities)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId: scope.portalId ?? scope.subAccountId, name: name.parse(communityName), createdBy: scope.userId })
+      .returning({ id: communities.id });
     await tx.insert(communityChannels).values([
       { agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId: row!.id, name: "Announcements", position: 0, teamOnly: true },
       { agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId: row!.id, name: "General", position: 1 },
@@ -328,7 +335,7 @@ export async function recentCommunityActivity(tx: UserTx, subAccountId: string, 
     .select({ id: communityPosts.id, communityId: communityPosts.communityId, community: communities.name, title: communityPosts.title, body: communityPosts.body, createdAt: communityPosts.createdAt, team: sql<boolean>`${communityPosts.authorUserId} is not null`, author: author(communityPosts.authorContactId, communityPosts.authorUserId) })
     .from(communityPosts)
     .innerJoin(communities, eq(communities.id, communityPosts.communityId))
-    .where(eq(communityPosts.subAccountId, subAccountId))
+    .where(and(eq(communityPosts.subAccountId, subAccountId), sql`app.in_portal(${communities.portalId})`))
     .orderBy(descNullsLast(communityPosts.createdAt))
     .limit(limit);
   const comments = await tx
@@ -336,7 +343,7 @@ export async function recentCommunityActivity(tx: UserTx, subAccountId: string, 
     .from(communityComments)
     .innerJoin(communityPosts, eq(communityPosts.id, communityComments.postId))
     .innerJoin(communities, eq(communities.id, communityPosts.communityId))
-    .where(eq(communityComments.subAccountId, subAccountId))
+    .where(and(eq(communityComments.subAccountId, subAccountId), sql`app.in_portal(${communities.portalId})`))
     .orderBy(desc(communityComments.createdAt))
     .limit(limit);
   return [...posts.map((p) => ({ kind: "post" as const, postId: p.id, ...p })), ...comments.map((c) => ({ kind: "comment" as const, title: null, ...c }))]

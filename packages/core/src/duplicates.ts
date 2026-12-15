@@ -132,6 +132,8 @@ export async function duplicateCourse(tx: UserTx, scope: Scope, courseId: string
       .insert(courses)
       .values({
         ...base,
+        // The copy stays in the original's portal (docs/MULTI-PORTAL.md).
+        portalId: orig.portalId,
         title: copyName(orig.title, names.map((n) => n.title)),
         description: orig.description,
         coverImageUrl: orig.coverImageUrl,

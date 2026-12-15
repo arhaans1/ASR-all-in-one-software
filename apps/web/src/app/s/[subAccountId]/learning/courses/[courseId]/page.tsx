@@ -1,4 +1,4 @@
-import { ASSIGNMENT_STATUS_LABELS, fileSizeLabel, canManage, courseProducts, groupCourseRuleText, formatMoney, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl } from "@asr/core";
+import { ASSIGNMENT_STATUS_LABELS, fileSizeLabel, canManage, courseProducts, groupCourseRuleText, formatMoney, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl, setPortalScope } from "@asr/core";
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle, Paperclip } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -10,9 +10,10 @@ import { MediaUrlInput } from "@/components/library-picker";
 import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
+import { learningPortals } from "@/lib/learning-portal";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseGroupAction } from "../../community/actions";
-import { deleteCommentAction, deleteCourseAction, duplicateCourseAction, enrollAction, makePrivateAction, replyCommentAction, reviewAssignmentAction, setBundleAction, setUnlockLevelAction, previewStudentAction, setEnrollmentAction, studentLinkAction, updateCourseAction } from "../actions";
+import { deleteCommentAction, deleteCourseAction, duplicateCourseAction, enrollAction, makePrivateAction, replyCommentAction, reviewAssignmentAction, setBundleAction, setUnlockLevelAction, previewStudentAction, setEnrollmentAction, studentLinkAction, updateCourseAction, moveCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 import { plural } from "@/lib/plural";
 import { zoneTime } from "@/lib/zone-time";
@@ -33,6 +34,8 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
       ? asUser(async (tx) => {
           const course = await getCourse(tx, subAccountId, courseId);
           if (!course) return null;
+          // Bundles and included groups stay within the course's own community (docs/MULTI-PORTAL.md).
+          await setPortalScope(tx, course.portalId);
           const [students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers] = await oneByOne(
             () => tab === "students" ? listStudents(tx, courseId) : [],
             () => tab === "progress" ? courseProgress(tx, courseId) : null,
@@ -54,6 +57,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   );
   const ctx = await requireModule(subAccountId, "courses");
   if (!validId) notFound();
+  const { portals } = tab === "settings" ? await learningPortals(subAccountId) : { portals: [] };
   const data = await loaded();
   if (!data) notFound();
   const { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers } = data;
@@ -363,7 +367,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             </Card>
             <Card>
               <CardHeader title="Student portal" description="Where students sign in: they enter their email and get a sign-in link. Preview in the list shows the portal as that student sees it." />
-              <CardBody><CopyLink url={await asUser(async (tx) => portalUrl(tx, subAccountId, await requestOrigin()))} qrName="Course portal" /></CardBody>
+              <CardBody><CopyLink url={await asUser(async (tx) => portalUrl(tx, course.portalId, await requestOrigin()))} qrName="Course portal" /></CardBody>
             </Card>
           </div>
         </div>
@@ -553,6 +557,27 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
               )}
             </CardBody>
           </Card>
+          {portals.length > 1 ? (
+            <Card id="community">
+              <CardHeader
+                title="Community"
+                description="The member portal this course is in. Moving it takes its group and its students with it: they become members of the other community. Links to groups and bundles in the old one are removed."
+              />
+              <CardBody>
+                <ActionForm action={moveCourseAction.bind(null, subAccountId, courseId)} className="flex max-w-lg flex-wrap items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Label htmlFor="course-portal">Community</Label>
+                    <Select id="course-portal" name="portalId" defaultValue={course.portalId} className="mt-1">
+                      {portals.filter((p) => p.status === "active" || p.id === course.portalId).map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}{p.status === "archived" ? " (archived)" : ""}</option>
+                      ))}
+                    </Select>
+                  </div>
+                  <SubmitButton variant="secondary" confirm="Move this course, its group and its students to that community?">Move</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader title="Delete course" description="Removes all modules, lessons, enrollments and progress. Its discussion group stays, unlinked." />
             <CardBody>

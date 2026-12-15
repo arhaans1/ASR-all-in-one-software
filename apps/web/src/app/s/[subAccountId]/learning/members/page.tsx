@@ -3,7 +3,8 @@ import { Download, Users } from "lucide-react";
 import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { FormDialog } from "@/components/form-dialog";
 import { Button, buttonClass, EmptyState, Input, Label, Select, Textarea } from "@/components/ui";
-import { asUser, startLoading } from "@/lib/session";
+import { asPortalUser } from "@/lib/learning-portal";
+import { startLoading } from "@/lib/session";
 import { requireLearning } from "../access";
 import { addPeopleAction } from "./actions";
 import { MembersTable } from "./members-table";
@@ -35,8 +36,10 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
   if (filters.sort) exportParams.set("sort", filters.sort);
   if (filters.dir) exportParams.set("dir", filters.dir);
   const exportQuery = exportParams.toString();
+  const ctx = await requireLearning(subAccountId);
+  // The community being worked on (docs/MULTI-PORTAL.md "In the CRM"): its members, courses and groups.
   const load = startLoading(
-    asUser((tx) =>
+    asPortalUser(ctx.portal.id, (tx) =>
       oneByOne(
         () => listPortalMembers(tx, subAccountId, filters),
         () => listCourses(tx, subAccountId).catch(() => []),
@@ -46,7 +49,6 @@ export default async function MembersPage({ params, searchParams }: { params: Pr
       ),
     ),
   );
-  const ctx = await requireLearning(subAccountId);
   const [list, courses, groups, canRemove, blocked] = await load();
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const base = `/s/${subAccountId}/learning/members`;

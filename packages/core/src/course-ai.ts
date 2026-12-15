@@ -12,7 +12,8 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import { prepareAiRequest, recordAiUsage, type BrandContext } from "./page-ai";
 
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
-type Scope = { agencyId: string; subAccountId: string; userId: string };
+/** `portalId`: the portal (community) the course goes in (docs/MULTI-PORTAL.md); left out, the account's first. */
+type Scope = { agencyId: string; subAccountId: string; userId: string; portalId?: string };
 export type CourseAiDeps = { ai?: (credential: AiCredential) => AiClient };
 
 export const COURSE_AI_MAX = { modules: 10, lessons: 50 };

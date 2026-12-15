@@ -11,13 +11,19 @@ export default async function LearningLayout({ children, params }: { children: R
     ...(ctx.courses ? [{ path: "/courses", label: "Courses" }] : []),
     ...(ctx.community ? [{ path: "/community", label: "Community" }] : []),
     { path: "/members", label: "Members & access" },
+    { path: "/communities", label: "Communities" },
     { path: "/analytics", label: "Analytics" },
     ...(ctx.manager ? [{ path: "/branding", label: "Branding" }, { path: "/domain", label: "Domain" }] : []),
     ...(ctx.manager && ctx.community ? [{ path: "/settings", label: "Settings" }] : []),
   ];
   return (
     <>
-      <LearningNav subAccountId={subAccountId} tabs={tabs} />
+      <LearningNav
+        subAccountId={subAccountId}
+        tabs={tabs}
+        portal={{ id: ctx.portal.id, name: ctx.portal.name }}
+        portals={ctx.portals.filter((p) => p.status === "active").map((p) => ({ id: p.id, name: p.name }))}
+      />
       {children}
     </>
   );

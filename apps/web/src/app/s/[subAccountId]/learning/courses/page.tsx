@@ -3,7 +3,8 @@ import { GraduationCap, Layers, PlayCircle, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field } from "@/components/ui";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { asPortalUser, learningPortals } from "@/lib/learning-portal";
+import { requireModule } from "@/lib/session";
 import { createCourseAction } from "./actions";
 import { BuildCourseWithAi } from "./build-with-ai";
 import { plural } from "@/lib/plural";
@@ -12,9 +13,10 @@ export const metadata = { title: "Courses · Courses & Community" };
 
 export default async function CoursesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
-  const courseList = startLoading(asUser((tx) => listCourses(tx, subAccountId)));
   const ctx = await requireModule(subAccountId, "courses");
-  const list = await courseList();
+  // The community being worked on (docs/MULTI-PORTAL.md "In the CRM").
+  const { portal } = await learningPortals(subAccountId);
+  const list = await asPortalUser(portal.id, (tx) => listCourses(tx, subAccountId));
   const create = canManage(ctx.level) ? (
     <div className="flex flex-wrap gap-2">
       <BuildCourseWithAi subAccountId={subAccountId} />

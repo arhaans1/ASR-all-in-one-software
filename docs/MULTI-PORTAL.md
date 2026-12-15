@@ -123,36 +123,66 @@ Not portal-scoped in this version (kept per account):
 - onboarding progress and the bell's "seen" marker (per contact on `member_profiles`);
 - removing and blocking a member (`contacts.portal_blocked_at`);
 - portal visits and the About page numbers;
+- the team's Analytics tab;
 - signed-out invite links (`portal_invite_join`): they join the invite's own community, but the visitor's sign-in link
   goes to the first portal.
 
 ## In the CRM
 
-Courses & Community gets a **Communities** list:
+Courses & Community has a **Communities** tab (`learning/communities`):
 
-- create, rename, archive and restore portals;
-- a switcher in the area's header to pick the one being worked on (remembered per account in a cookie).
+- account admins add, rename, archive and restore portals (`createMemberPortal`, `renameMemberPortal`,
+  `setMemberPortalStatus`; RLS `portals_write`). The first portal can't be archived (the `portal_guard` trigger, 1419);
+- anyone in the area picks the portal they work on ("Work on this", or the **Community** picker in the area's header
+  when there is more than one active portal). The pick is the `asr_cc_portal` cookie on `/s/<account>`
+  (`apps/web/src/lib/learning-portal.ts`); `requireLearning` returns it as `ctx.portal` (an active portal, else the
+  first).
 
-Branding, Domain, Settings, the About page and Onboarding are the selected portal's. The Courses, Community and
-Members lists show the selected portal's own. New courses and groups go into it. A course can be moved to another
-portal, and its group moves with it.
+The tabs are the picked portal's. Their reads run in `asPortalUser(portalId, fn)`: as the person (RLS), with
+`setPortalScope`, so the lists that filter with `app.in_portal(portal_id)` show that portal only: `listCourses`,
+`listCommunities`, `recentCommunityActivity`, `learningOverview`, `portalShareLinks`, `listPortalMembers` (and
+`app.portal_people` for the counts). Without a portal set (other team pages, MCP, jobs) they list the whole account as
+before.
+
+- **Overview, Courses, Community, Members & access:** the picked portal's numbers, link, share links, courses, groups
+  and members; "Send sign-in link" and "Add people" send links for it.
+- **New courses and groups** go into it (`createCourse` / `createCommunity` with `scope.portalId`); a duplicated course
+  stays in its original's portal; a course's group follows its course.
+- **Branding, Domain, Settings:** its `portal_settings` row, address name, portal domain, main community, member chat
+  and post approval. A course's or group's own page (About page, onboarding, invite links, preview, student portal
+  link) uses that course's or group's portal.
+- **Open member portal** and **View as** open the picked portal (`/s/<account>/open-portal?portal=<id>`).
+- **Moving a course** (course → Settings → Community, `moveCourseToPortal`): the course and its group move; its
+  students become members of the new portal. Included-course links between a group and a course in different portals,
+  and bundle items across portals, are removed. The area switches to the new portal.
 
 **Portal domains** use the existing Vercel flow (`addDomainToVercel`, `checkDomainOnVercel`), one per portal, for
 example `members.asrmediapro.com` for one and `vip.asrmediapro.com` for another.
 
+Archiving or restoring purges the proxy's cached answers for the portal's id, address name and domain.
+
+The **Analytics** tab still covers the whole account.
+
 ## MCP
+
+`apps/web/src/lib/mcp/tools-portals.ts`:
 
 - **New tools:**
   - `list_member_portals`;
-  - `create_member_portal`;
-  - `update_member_portal` (rename, archive, restore);
+  - `create_member_portal` (idempotent by name);
+  - `update_member_portal` (rename, archive, restore; purges the cached addresses like the app);
   - `move_course_to_portal`.
-- **Existing tools that gain an optional `portal_id`** (defaulting to the first portal):
-  - `set_portal_branding`, `get_portal_branding`, `set_portal_address`;
-  - `add_domain` (purpose `portal`);
-  - `create_course`, `create_community`;
-  - `list_courses`, `list_communities`;
-  - `list_portal_members`, `send_portal_link`, `list_portal_links`.
+- **`portalArg` / `usePortal(tx, sub, portalId)`**: an optional `portal_id`, checked against the account's portals
+  (RLS) and set as the transaction's portal scope, so `app.in_portal` lists and the `portal_or_first` SQL functions
+  answer for it. Left out: the first portal for single-portal tools, the whole account for lists.
+- **Existing tools that take `portal_id`:**
+  - `get_portal_branding`, `set_portal_branding`, `set_portal_address`, `list_portal_links`;
+  - `list_portal_members`, `get_portal_member`;
+  - `add_domain` (purpose `portal`; the domain's `portalId` is in the output);
+  - `create_course`, `create_community` (where the new one goes);
+  - `list_courses`, `list_communities` (filter; each row has its `portalId` and its own portal links).
+- **Follow the item's portal without a `portal_id`:** `send_portal_link`, `enroll_student`, `add_community_member`
+  and the invite-link tools use the course's or group's own portal for links and sign-in.
 
 ## Pull requests
 
@@ -162,6 +192,6 @@ example `members.asrmediapro.com` for one and `vip.asrmediapro.com` for another.
    - routes, tokens, cookies and the no-access page;
    - every `student_*` / `portal_*` / `community_*` function scoped to the portal;
    - sends.
-3. **CRM:** Communities list, switcher, per-portal settings, branding and domain, lists filtered by portal, moving a
-   course.
-4. **MCP tools.**
+3. **CRM and MCP** (migration 1419, `portal_guard`): Communities list, switcher, per-portal settings, branding and
+   domain, lists filtered by portal, moving a course, and the MCP tools above (one PR: the MCP coverage test wants
+   the new actions' functions in tools).

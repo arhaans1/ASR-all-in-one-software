@@ -83,6 +83,7 @@ import { emailPortalLink } from "@/lib/portal-link";
 import { purgePublicCache } from "@/lib/public-cache";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
+import { portalArg, usePortal } from "./tools-portals";
 
 /**
  * Community team posts and events (docs/COMMUNITY.md), as the connected person: RLS decides (Community module; events
@@ -483,15 +484,17 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       sort: z.enum(["recent", "newest", "name"]).default("recent"),
       limit: z.number().int().min(1).max(100).default(30),
       offset: z.number().int().min(0).max(100_000).default(0),
+      ...portalArg,
     },
-    async ({ sub_account_id, filter, query, sort, limit, offset }) => {
+    async ({ sub_account_id, filter, query, sort, limit, offset, portal_id }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
+        const portal = await usePortal(tx, sub, portal_id);
         const dir = await teamMemberDirectory(tx, sub, { q: query, filter: directoryFilter(filter), sort, limit, offset });
         const { community: _community, ...rest } = dir ?? { counts: { members: 0, admins: 0, team: 0, online: 0 }, total: 0, members: [], community: null };
         const members = rest.members.map(({ me: _me, ...m }) => m);
-        return { ...rest, members, has_more: offset + members.length < rest.total, portalUrl: `${await portalUrl(tx, sub, ctx.origin)}/members` };
+        return { ...rest, members, has_more: offset + members.length < rest.total, portalUrl: `${await portalUrl(tx, portal, ctx.origin)}/members` };
       });
     },
     { readOnly: true },
@@ -500,15 +503,16 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "get_portal_member",
     "One person's profile page in the member portal (docs/COMMUNITY.md \"Members tab\"), by contact_id from list_portal_members: their card (full name, @handle, role, photo, headline, bio, links, location, joined_at, last_active, online, level, points), the main community and groups they're in, their courses, their 10 latest posts (with community, likes and comments) and post_count, comment_count and likes_received. Members see only the groups and courses they share with the person; the team sees all. Null when they aren't on the Members tab.",
-    { ...subArg, contact_id: z.uuid() },
-    async ({ sub_account_id, contact_id }) => {
+    { ...subArg, contact_id: z.uuid(), ...portalArg },
+    async ({ sub_account_id, contact_id, portal_id }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
+        const portal = await usePortal(tx, sub, portal_id);
         const m = await teamMember(tx, sub, contact_id);
         if (!m) return { member: null };
         const { me: _me, ...member } = m;
-        return { member, portalUrl: `${await portalUrl(tx, sub, ctx.origin)}/members/${contact_id}` };
+        return { member, portalUrl: `${await portalUrl(tx, portal, ctx.origin)}/members/${contact_id}` };
       });
     },
     { readOnly: true },
@@ -521,12 +525,12 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, community_id, email, name, send_invite }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
-      const contactId = await ctx.as(async (tx) => {
-        await community(tx, sub, community_id);
-        return addMemberByEmail(tx, a.scope, community_id, { email, name });
+      const { contactId, portalId } = await ctx.as(async (tx) => {
+        const c = await community(tx, sub, community_id);
+        return { contactId: await addMemberByEmail(tx, a.scope, community_id, { email, name }), portalId: c.portalId };
       });
       const invite = send_invite ? await emailPortalLink(ctx.as, sub, email, { communityId: community_id }, { invite: true, origin: ctx.origin }) : null;
-      const link = invite?.portalUrl ?? (await ctx.as((tx) => portalUrl(tx, sub, ctx.origin)));
+      const link = invite?.portalUrl ?? (await ctx.as((tx) => portalUrl(tx, portalId, ctx.origin)));
       return { contactId, invite, portalUrl: link, url: `${adminUrl(sub, community_id)}?tab=members` };
     },
   );
@@ -722,8 +726,8 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
-        await community(tx, sub, community_id);
-        const portal = await portalUrl(tx, sub, ctx.origin);
+        const c = await community(tx, sub, community_id);
+        const portal = await portalUrl(tx, c.portalId, ctx.origin);
         const latest = await recentInviteJoins(tx, sub, community_id);
         return { links: (await listInvites(tx, sub, community_id)).map((i) => ({ ...inviteOut(i, portal), latest: latest[i.id] ?? [] })) };
       });
@@ -738,9 +742,9 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
-        await community(tx, sub, community_id);
+        const c = await community(tx, sub, community_id);
         const i = await createInvite(tx, sub, community_id, { label, expiresOn: expires_on, maxUses: max_uses });
-        return inviteOut(i, await portalUrl(tx, sub, ctx.origin));
+        return inviteOut(i, await portalUrl(tx, c.portalId, ctx.origin));
       });
     },
   );
@@ -898,44 +902,53 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_portal_branding",
-    "The member portal's branding (Courses & Community → Branding): portal name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, what members and the team are called, the welcome message, the About page for signed-out visitors (aboutPage, aboutText; aboutStats: its visits, joins and join requests in the last 30 days) and onboarding (welcomePopup, welcomeTitle, welcomeText, guidelines with guidelinesUpdatedAt, checklist). Empty fields fall back to the brand kit, then the agency.",
-    { ...subArg },
-    async ({ sub_account_id }) => {
+    "A community's member portal branding (Courses & Community → Branding; portal_id picks the community, the first one when left out): portal name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, what members and the team are called, the welcome message, the About page for signed-out visitors (aboutPage, aboutText; aboutStats: its visits, joins and join requests in the last 30 days) and onboarding (welcomePopup, welcomeTitle, welcomeText, guidelines with guidelinesUpdatedAt, checklist). Empty fields fall back to the brand kit, then the agency.",
+    { ...subArg, ...portalArg },
+    async ({ sub_account_id, portal_id }) => {
       const a = await portalAccount(sub_account_id);
       const sub = a.scope.subAccountId;
-      const [settings, portalAddress, link, aboutStatsNow] = await ctx.as(async (tx) => [await getPortalSettings(tx, sub), await portalSlug(tx, sub), await portalUrl(tx, sub, ctx.origin), await aboutStats(tx, sub)] as const);
-      return { settings, aboutStats: aboutStatsNow, portalAddress, portalUrl: link, adminUrl: `${ctx.origin}/s/${sub}/learning/branding` };
+      const [portal, settings, portalAddress, link, aboutStatsNow] = await ctx.as(async (tx) => {
+        const p = await usePortal(tx, sub, portal_id);
+        return [p, await getPortalSettings(tx, sub, p), await portalSlug(tx, p), await portalUrl(tx, p, ctx.origin), await aboutStats(tx, sub)] as const;
+      });
+      return { portalId: portal, settings, aboutStats: aboutStatsNow, portalAddress, portalUrl: link, adminUrl: `${ctx.origin}/s/${sub}/learning/branding` };
     },
   );
 
   tool(
     "list_portal_links",
-    "The member portal's share links (Courses & Community → Overview → Share links): the portal's own link, then one for each published course, live group and upcoming event (with its start time). Someone who opens one while signed out signs in first, then lands on that page. Good for emails, posts and QR codes.",
-    { ...subArg },
-    async ({ sub_account_id }) => {
+    "A community's member portal share links (Courses & Community → Overview → Share links; portal_id picks the community, the first one when left out): the portal's own link, then one for each published course, live group and upcoming event (with its start time). Someone who opens one while signed out signs in first, then lands on that page. Good for emails, posts and QR codes.",
+    { ...subArg, ...portalArg },
+    async ({ sub_account_id, portal_id }) => {
       const a = await portalAccount(sub_account_id);
       const sub = a.scope.subAccountId;
-      const [link, links] = await ctx.as(async (tx) => [await portalUrl(tx, sub, ctx.origin), await portalShareLinks(tx, sub)] as const);
+      const [link, links] = await ctx.as(async (tx) => {
+        const p = await usePortal(tx, sub, portal_id);
+        return [await portalUrl(tx, p, ctx.origin), await portalShareLinks(tx, sub)] as const;
+      });
       return { portalUrl: link, links: links.map((l) => ({ kind: l.kind, id: l.id, name: l.name, url: `${link}${l.path}`, note: l.note, startsAt: l.startsAt ?? null })) };
     },
   );
 
   tool(
     "set_portal_address",
-    "Set the member portal's address name (account admins; Courses & Community → Domain → Portal address): without its own domain the portal's link becomes <app address>/learn/<name> instead of a long code, and old links keep working. 3–32 lowercase letters, numbers and hyphens, unique across all accounts; \"\" goes back to the code. A live portal domain (add_domain with purpose portal) still comes first.",
-    { ...subArg, name: z.string().max(40) },
-    async ({ sub_account_id, name }) => {
+    "Set a community's member portal address name (account admins; portal_id picks the community, the first one when left out; Courses & Community → Domain → Portal address): without its own domain the portal's link becomes <app address>/learn/<name> instead of a long code, and old links keep working. 3–32 lowercase letters, numbers and hyphens, unique across all accounts; \"\" goes back to the code. A live portal domain (add_domain with purpose portal) still comes first.",
+    { ...subArg, name: z.string().max(40), ...portalArg },
+    async ({ sub_account_id, name, portal_id }) => {
       const a = await portalAccount(sub_account_id, "Only account admins can change the portal's address.");
       const sub = a.scope.subAccountId;
-      const { slug, old } = await ctx.as((tx) => setPortalSlug(tx, a.scope, name));
-      purgePublicCache([sub, ...(old ? [old] : []), ...(slug ? [slug] : [])].map(portalRouteTag));
-      return { portalAddress: slug, portalUrl: await ctx.as((tx) => portalUrl(tx, sub, ctx.origin)) };
+      const { portal, slug, old } = await ctx.as(async (tx) => {
+        const p = await usePortal(tx, sub, portal_id);
+        return { portal: p, ...(await setPortalSlug(tx, { ...a.scope, portalId: p }, name)) };
+      });
+      purgePublicCache([portal, ...(old ? [old] : []), ...(slug ? [slug] : [])].map(portalRouteTag));
+      return { portalId: portal, portalAddress: slug, portalUrl: await ctx.as((tx) => portalUrl(tx, portal, ctx.origin)) };
     },
   );
 
   tool(
     "set_portal_branding",
-    `Change the member portal's branding (account admins); pass only what changes, "" or null clears a field (it then falls back to the brand kit). Images are https addresses (upload_media or the Library give one); sizes: logo about 480×120, app icon 512×512 square, cover 1600×500, welcome banner 1680×600, sign-in background 1920×1080, link preview 1200×630. Colours are #rrggbb. theme: light, dark or system (the member's device). font: one of ${PORTAL_FONTS.join(", ")}, or "" for the app's own. welcome_message: {first_name} becomes the member's first name.`,
+    `Change a community's member portal branding (account admins; portal_id picks the community, the first one when left out); pass only what changes, "" or null clears a field (it then falls back to the brand kit). Images are https addresses (upload_media or the Library give one); sizes: logo about 480×120, app icon 512×512 square, cover 1600×500, welcome banner 1680×600, sign-in background 1920×1080, link preview 1200×630. Colours are #rrggbb. theme: light, dark or system (the member's device). font: one of ${PORTAL_FONTS.join(", ")}, or "" for the app's own. welcome_message: {first_name} becomes the member's first name.`,
     {
       ...subArg,
       portal_name: text(80),
@@ -961,11 +974,12 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       welcome_text: text(2000).describe("The welcome pop-up's text (empty: the welcome_message); {first_name} becomes the member's first name"),
       guidelines: text(4000).describe("Community guidelines every member accepts once before carrying on; changing the text asks everyone to accept again"),
       checklist: z.boolean().optional().describe("A first-week checklist on the portal's Community tab (accept the guidelines, finish your profile, introduce yourself, start your first course, join a live call)"),
+      ...portalArg,
     },
     async (args) => {
       const a = await portalAccount(args.sub_account_id, "Only account admins can change the portal's branding.");
-      const settings = await ctx.as((tx) =>
-        savePortalSettings(tx, a.scope, {
+      const settings = await ctx.as(async (tx) =>
+        savePortalSettings(tx, { ...a.scope, portalId: await usePortal(tx, a.scope.subAccountId, args.portal_id) }, {
           portalName: args.portal_name,
           tagline: args.tagline,
           logoUrl: args.logo_url,

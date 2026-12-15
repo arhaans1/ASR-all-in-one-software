@@ -1,6 +1,7 @@
 import "server-only";
-import { canManage, visibleModules } from "@asr/core";
+import { canManage, visibleModules, type MemberPortal } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
+import { learningPortals } from "@/lib/learning-portal";
 import { requireSubAccount, type SubAccountContext } from "@/lib/session";
 
 export type LearningAccess = SubAccountContext & {
@@ -10,6 +11,10 @@ export type LearningAccess = SubAccountContext & {
   community: boolean;
   /** An account admin: creates courses and groups and changes the area's settings. */
   manager: boolean;
+  /** The community (member portal) being worked on (docs/MULTI-PORTAL.md "In the CRM"): picked, else the first. */
+  portal: MemberPortal;
+  /** All of the account's communities, the first one first. */
+  portals: MemberPortal[];
 };
 
 /**
@@ -26,5 +31,6 @@ export async function requireLearning(subAccountId: string): Promise<LearningAcc
     if (ctx.features.community === "locked") redirect(`/s/${subAccountId}/upgrade?feature=community`);
     notFound();
   }
-  return { ...ctx, courses, community, manager: canManage(ctx.level) };
+  const { portal, portals } = await learningPortals(subAccountId);
+  return { ...ctx, courses, community, manager: canManage(ctx.level), portal, portals };
 }
