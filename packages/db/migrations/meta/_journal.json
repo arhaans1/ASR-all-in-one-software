@@ -4635,6 +4635,13 @@
       "when": 1797315974199,
       "tag": "1162_member_profile_about",
       "breakpoints": true
+    },
+    {
+      "idx": 664,
+      "version": "7",
+      "when": 1797317707327,
+      "tag": "1163_recurring_events",
+      "breakpoints": true
     }
   ]
 }

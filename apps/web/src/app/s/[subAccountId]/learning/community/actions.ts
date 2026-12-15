@@ -27,6 +27,9 @@ import {
   deleteComment,
   deleteCommunity,
   deleteCommunityEvent,
+  EVENT_REPEATS,
+  type EventRepeat,
+  setEventDateSkipped,
   deletePost,
   removeCommunityImage,
   removePostImage,
@@ -484,10 +487,22 @@ export async function saveEventAction(sub: string, communityId: string, eventId:
         location: formText(form, "location"),
         reminders: form.getAll("reminders").map(String).filter((v): v is "1d" | "1h" => v === "1d" || v === "1h"),
         origin,
+        // Repeating events (docs/COMMUNITY.md "Repeating events"); "" turns repeating off.
+        repeat: ((v) => (EVENT_REPEATS as readonly string[]).includes(v) ? (v as EventRepeat) : "")(formText(form, "repeat")),
+        repeatUntil: formText(form, "repeatUntil"),
       }),
     );
     revalidatePath(path(sub, communityId));
     return { message: eventId ? "Event saved." : "Event added. Members see it on the Calendar tab." };
+  });
+}
+
+/** Skips one date of a repeating event, or brings it back. */
+export async function skipEventDateAction(sub: string, communityId: string, eventId: string, date: string, skip: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => setEventDateSkipped(tx, sub, eventId, date, skip));
+    revalidatePath(path(sub, communityId));
   });
 }
 

@@ -7,6 +7,15 @@ import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { joinCommunityAction } from "../actions";
 import { fromPrice } from "./locked";
 
+/** How an event repeats, next to its date (docs/COMMUNITY.md "Repeating events"). */
+const REPEAT_SHORT: Record<NonNullable<PortalAbout["events"][number]["repeat"]>, string> = {
+  daily: "Every day",
+  weekdays: "Every weekday",
+  weekly: "Every week",
+  biweekly: "Every 2 weeks",
+  monthly: "Every month",
+};
+
 const input = "mt-1.5 w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-base outline-none focus:border-black/40";
 
 /**
@@ -99,7 +108,10 @@ export function AboutPage({ sub, about, brand, color, header, signIn }: { sub: s
                   <CalendarDays className="size-5 shrink-0 text-black/40" aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="font-medium">{e.title}</p>
-                    <p className="text-sm text-black/55">{when.format(new Date(e.startsAt))}</p>
+                    <p className="text-sm text-black/55">
+                      {when.format(new Date(e.startsAt))}
+                      {e.repeat ? <span data-about-repeat> · {REPEAT_SHORT[e.repeat]}</span> : null}
+                    </p>
                   </div>
                 </li>
               ))}

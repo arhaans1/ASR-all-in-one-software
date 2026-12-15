@@ -116,10 +116,20 @@ Live calls, Q&As and meet-ups, in the main community or a group.
 
 1. Open the space's **Events** tab and click **Add an event**.
 2. Enter the **Name**, when it **Starts** (on the account's clock), the **Length** (5 minutes to 24 hours), an optional **Meeting link or place** (a Zoom, Meet or webinar link, or an address) and a **Description**.
-3. Optionally tick **Email members a reminder**: **A day before** and/or **An hour before**.
-4. Click **Add event**.
+3. To make it a regular call, pick how it **Repeats**: **Every day**, **Every weekday (Monday to Friday)**, **Every week**, **Every 2 weeks** or **Every month** (the same date). Add an **Until** day if it should stop, or leave it empty to keep it going.
+4. Optionally tick **Email members a reminder**: **A day before** and/or **An hour before**.
+5. Click **Add event**.
 
 Members see events from every live space they can open on the portal's **Calendar** tab (up to 90 days ahead), with **Join** and **Add to calendar**, which offers Google Calendar, Apple Calendar, Outlook, or the Outlook app or another calendar. Reminders go from the account's own email to the space's members who haven't turned off announcement emails, once each. Moving an event to a new time sends reminders again for the new time.
+
+### Repeating events
+
+A repeating event is one event: edit it once and every date changes. On the **Events** tab it shows how it repeats ("Every week on Tuesday"), its next date and its **Next dates**.
+
+- **Skip a date** (a holiday, say): click **Skip** next to it under **Next dates**. Members don't see that date and get no reminder for it. **Bring back** undoes it.
+- **Members** see each date on the Calendar tab, with how it repeats under the time. **Add to calendar** adds the whole series (without skipped dates) to Google Calendar, Apple Calendar or another calendar app; **Outlook** (on the web) adds just that date.
+- **Reminders** go out before every date.
+- **To stop it**, set an **Until** day, or set **Repeats** back to **Doesn't repeat** (it becomes a single event on its first date).
 
 ## Member chat
 
@@ -252,6 +262,7 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - **"No members to email yet (they need an email address and announcement emails switched on)."**
 - **"Pick a time in the future."** / **"Pick a time within the next year."** for scheduled posts.
 - **Members don't get event reminders**: they need an email address and announcement emails on in their profile, and the space must be live.
+- **A repeating event is missing a date**: check **Next dates** on the Events tab for a skipped date, and the **Until** day.
 - **A member says "You can't rejoin this group here."** Your team removed them; add them back by hand from the **Members** tab.
 - **A link in a post isn't clickable in the feed.** Open the post: links work on its page (in the feed the whole card opens the post).
 - **A video link doesn't play under the post.** Only YouTube, Vimeo, Loom and Bunny links play, and only the first one in the post. Check the link opens the video itself, not a channel or playlist.

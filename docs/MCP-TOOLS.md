@@ -185,8 +185,8 @@ admin-only). Times are on the account's clock (`YYYY-MM-DDTHH:MM`).
 | `add_contacts_to_group` | Adds existing contacts (`contact_ids`, up to 500) to the main community or a group. No email. |
 | `give_course_to_contacts` | Gives a course to existing contacts (up to 500; needs Courses). No email; `send_portal_link` sends a sign-in link. |
 | `pin_community_post` | Pins or unpins a post. |
-| `list_community_events` | Upcoming (default) or past events. |
-| `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`). |
+| `list_community_events` | Upcoming (default) or past events; a repeating event once, with `repeat`, `repeatsLabel`, `repeatUntil`, `skippedDates` and `nextStartsAt` (past: ended series too). |
+| `save_community_event` | Adds an event, or changes one with `event_id` (send every field): `title`, `description`, `starts_at`, `duration_minutes`, `location` (a place or a link), `reminders` (`1d`, `1h`), `repeat` (`daily`, `weekdays`, `weekly`, `biweekly`, `monthly` or `none`; left out keeps it), `repeat_until` (last day) and `skipped_dates` (replaces the list) (docs/COMMUNITY.md "Repeating events"). |
 | `delete_community_event` | Deletes it. |
 | `list_community_waiting` | Members' posts held for approval and requests to join (with their answers), oldest first. |
 | `decide_community_post` | `community_id`, `pending_id`, `decision` (`approve` puts it in the feed as the member's post; `decline` deletes it). A post with a picture is declined in the app, so its picture is removed from Storage too. Admins and moderators. |

@@ -1,4 +1,4 @@
-import { FEED_PAGE_SIZE, feedView, type FeedSort, aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl, recentInviteJoins } from "@asr/core";
+import { FEED_PAGE_SIZE, feedView, type FeedSort, aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, eventDates, EVENT_REPEAT_LABELS, EVENT_REPEATS, repeatLabel, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl, recentInviteJoins } from "@asr/core";
 import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -15,7 +15,7 @@ import { BlockedMembersCard } from "@/components/blocked-members-card";
 import { RemoveMemberButton } from "@/components/remove-member-button";
 import { PostImageField } from "./post-image-field";
 import { MediaUrlInput } from "@/components/library-picker";
-import { aboutPageAction, addMemberAction, onboardingAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, createInviteAction, setInviteOffAction, deleteInviteAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
+import { aboutPageAction, addMemberAction, onboardingAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, createInviteAction, setInviteOffAction, deleteInviteAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, skipEventDateAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 import { LinkedText } from "@/components/linked-text";
 
@@ -45,7 +45,12 @@ export default async function CommunityPage({ params, searchParams }: { params: 
             () => settings ? productsForCommunity(tx, subAccountId, communityId) : [],
             () => settings ? listProducts(tx, subAccountId).catch(() => []) : [],
             () => tab === "events"
-              ? oneByOne(() => listCommunityEvents(tx, communityId), () => listCommunityEvents(tx, communityId, "past"), () => accountTimeZone(tx, subAccountId)).then(([upcoming, past, tz]) => ({ upcoming, past, tz }))
+              ? oneByOne(() => listCommunityEvents(tx, communityId), () => listCommunityEvents(tx, communityId, "past"), () => accountTimeZone(tx, subAccountId)).then(async ([upcoming, past, tz]) => {
+                  // A repeating event's next dates, to skip one (docs/COMMUNITY.md "Repeating events").
+                  const dates: Record<string, Awaited<ReturnType<typeof eventDates>>> = {};
+                  for (const e of upcoming) if (e.repeat) dates[e.id] = await eventDates(tx, e.id, 8);
+                  return { upcoming, past, tz, dates };
+                })
               : null,
             () => tab === "members" ? portalTarget(tx, subAccountId, { communityId }) : null,
             () => tab === "members" ? canRemoveMembers(tx, subAccountId) : false,
@@ -316,7 +321,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
           <div className="space-y-4">
             {events.upcoming.length === 0 ? <Card><CardBody><p className="text-sm text-muted">No upcoming events. Add a live call, a Q&amp;A or a meet-up; members who can open this {c.kind === "general" ? "community" : "group"} see it on the portal&apos;s Calendar tab.</p></CardBody></Card> : null}
-            {events.upcoming.map((e) => <EventCard key={e.id} subAccountId={subAccountId} communityId={communityId} event={e} tz={events.tz} canEdit={manager} />)}
+            {events.upcoming.map((e) => <EventCard key={e.id} subAccountId={subAccountId} communityId={communityId} event={e} tz={events.tz} canEdit={manager} dates={events.dates[e.id]} />)}
             {events.past.length ? (
               <details className="rounded-lg border border-line p-4">
                 <summary className="cursor-pointer text-sm font-medium text-ink">Past events ({events.past.length})</summary>
@@ -749,7 +754,8 @@ const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240];
 
 function eventWhen(e: CommunityEvent, tz: string) {
   const f = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tz });
-  return `${f.format(e.startsAt)} · ${e.durationMinutes} min`;
+  // A repeating event: its next date (or its first, once it has ended).
+  return `${f.format(e.nextStartsAt ?? e.startsAt)} · ${e.durationMinutes} min`;
 }
 
 function EventForm({ action, tz, event, submitLabel }: { action: (state: { error?: string; message?: string } | undefined, form: FormData) => Promise<{ error?: string; message?: string } | undefined>; tz: string; event?: CommunityEvent; submitLabel: string }) {
@@ -766,6 +772,20 @@ function EventForm({ action, tz, event, submitLabel }: { action: (state: { error
           </Select>
         </div>
       </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label htmlFor={`repeat-${event?.id ?? "new"}`}>Repeats</Label>
+          <Select id={`repeat-${event?.id ?? "new"}`} name="repeat" defaultValue={event?.repeat ?? ""}>
+            <option value="">Doesn&apos;t repeat</option>
+            {EVENT_REPEATS.map((r) => <option key={r} value={r}>{EVENT_REPEAT_LABELS[r]}</option>)}
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor={`until-${event?.id ?? "new"}`}>Until (optional)</Label>
+          <Input id={`until-${event?.id ?? "new"}`} type="date" name="repeatUntil" defaultValue={event?.repeatUntil ?? ""} />
+          <p className="mt-1 text-xs text-muted">The last day it can fall on. Leave empty to keep it going.</p>
+        </div>
+      </div>
       <Field label="Meeting link or place" name="location" defaultValue={event?.location ?? ""} hint="optional; a Zoom, Meet or webinar link, or an address" maxLength={500} />
       <div><Label htmlFor={`desc-${event?.id ?? "new"}`}>Description</Label><Textarea id={`desc-${event?.id ?? "new"}`} name="description" rows={3} defaultValue={event?.description ?? ""} maxLength={5000} /></div>
       <fieldset className="space-y-1.5">
@@ -779,14 +799,17 @@ function EventForm({ action, tz, event, submitLabel }: { action: (state: { error
   );
 }
 
-function EventCard({ subAccountId, communityId, event, tz, canEdit }: { subAccountId: string; communityId: string; event: CommunityEvent; tz: string; canEdit: boolean }) {
+function EventCard({ subAccountId, communityId, event, tz, canEdit, dates }: { subAccountId: string; communityId: string; event: CommunityEvent; tz: string; canEdit: boolean; dates?: { at: Date; date: string; skipped: boolean }[] }) {
+  const repeats = repeatLabel(event, tz);
+  const day = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: tz });
   return (
-    <Card>
+    <Card data-event-card={event.title}>
       <CardBody className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="font-medium text-ink">{event.title}</p>
-            <p className="text-xs text-muted">{eventWhen(event, tz)}</p>
+            <p className="text-xs text-muted">{repeats ? "Next: " : ""}{eventWhen(event, tz)}</p>
+            {repeats ? <p data-repeats className="text-xs text-muted">{repeats}</p> : null}
             {event.reminders.length ? <p className="text-xs text-muted">Reminder emails: {event.reminders.map((r) => (r === "1d" ? "a day before" : "an hour before")).join(" and ")}</p> : null}
           </div>
           {canEdit ? (
@@ -797,6 +820,24 @@ function EventCard({ subAccountId, communityId, event, tz, canEdit }: { subAccou
         </div>
         {event.location ? <p className="text-sm break-all text-muted">{event.location}</p> : null}
         {event.description ? <p className="text-sm whitespace-pre-wrap text-ink">{event.description}</p> : null}
+        {dates?.length ? (
+          <div data-testid="event-dates">
+            <p className="text-xs font-medium text-ink">Next dates</p>
+            <ul className="mt-1.5 flex flex-wrap gap-1.5">
+              {dates.map((d) => (
+                <li key={d.date} data-date={d.date} data-skipped={d.skipped ? "" : undefined} className={`inline-flex items-center gap-1 rounded-full py-0.5 pr-1 pl-2.5 text-xs ring-1 ${d.skipped ? "bg-surface text-muted line-through ring-line" : "bg-white text-ink ring-line"}`}>
+                  {day.format(d.at)}
+                  {canEdit ? (
+                    <ActionForm action={skipEventDateAction.bind(null, subAccountId, communityId, event.id, d.date, !d.skipped)} className="inline">
+                      <SubmitButton variant="ghost" size="sm" className="h-6 px-1.5 text-[11px] no-underline" aria-label={`${d.skipped ? "Bring back" : "Skip"} ${day.format(d.at)}`}>{d.skipped ? "Bring back" : "Skip"}</SubmitButton>
+                    </ActionForm>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs text-muted">Skipped days don&apos;t show on the portal and get no reminder emails.</p>
+          </div>
+        ) : null}
         {canEdit ? (
           <details>
             <summary className="cursor-pointer text-sm text-brand">Edit</summary>

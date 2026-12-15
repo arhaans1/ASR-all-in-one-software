@@ -462,6 +462,15 @@ export const communityEvents = pgTable(
     reminders: text("reminders").array().notNull().default(sql`'{}'::text[]`),
     /** The app's address when the event was saved, for the link in reminder emails. */
     origin: text("origin"),
+    /**
+     * Repeating events (docs/COMMUNITY.md "Repeating events"): 'daily', 'weekdays' (Monday to Friday), 'weekly',
+     * 'biweekly' (every 2 weeks) or 'monthly' (the same date), on the account's clock from `starts_at`; null: once.
+     */
+    repeat: text("repeat"),
+    /** The last day it can fall on (the account's clock); null: no end. */
+    repeatUntil: date("repeat_until"),
+    /** Days the series skips (the account's clock). */
+    skippedDates: date("skipped_dates").array().notNull().default(sql`'{}'::date[]`),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -475,6 +484,9 @@ export const communityEvents = pgTable(
     check("community_events_location_check", sql`${t.location} is null or char_length(${t.location}) <= 500`),
     check("community_events_reminders_check", sql`${t.reminders} <@ array['1d', '1h']::text[]`),
     check("community_events_origin_check", sql`${t.origin} is null or ${t.origin} ~ '^https?://[^/]+$'`),
+    check("community_events_repeat_check", sql`${t.repeat} is null or ${t.repeat} in ('daily', 'weekdays', 'weekly', 'biweekly', 'monthly')`),
+    check("community_events_repeat_until_check", sql`${t.repeatUntil} is null or ${t.repeat} is not null`),
+    check("community_events_skipped_check", sql`cardinality(${t.skippedDates}) <= 100`),
     index("community_events_community_idx").on(t.communityId, t.startsAt),
     index("community_events_sub_account_idx").on(t.subAccountId, t.startsAt),
   ],
@@ -493,6 +505,8 @@ export const communityEventReminders = pgTable(
       .references(() => contacts.id, { onDelete: "cascade" }),
     /** '1d' or '1h'. */
     kind: text("kind").notNull(),
+    /** The start it was sent for (a repeating event reminds again for each later one); null: its only start. */
+    occursAt: timestamp("occurs_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
