@@ -7,7 +7,7 @@ import { deliverMessage, type QueuedMessage } from "./conversations";
 import { ASSIGNMENT_ANSWER_MAX, ASSIGNMENT_FEEDBACK_MAX, ASSIGNMENT_MAX_FILES, assignmentSchema, type AssignmentFile, type AssignmentStatus, type StudentAssignment } from "./course-assignment";
 import { QUIZ_MAX_OPTIONS, QUIZ_MAX_QUESTIONS, quizSchema, type QuizResult, type StudentQuiz } from "./course-quiz";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
-import { memberPortalUrl, safePortalNext } from "./portal-address";
+import { memberPortalUrl, safePortalNext, setPortalScope } from "./portal-address";
 import type { MemberOnboarding } from "./portal-onboarding";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
@@ -478,20 +478,34 @@ export const INVITE_TTL = 7 * 24 * 3_600_000;
 /**
  * Emails a sign-in link (run withService). The public sign-in form ignores the result, so it doesn't reveal who is
  * enrolled. `invite`: the team just gave them access to this course or community (the team side and MCP, after the
- * person's own add went through RLS): a welcome email whose link works for 7 days.
+ * person's own add went through RLS): a welcome email whose link works for 7 days. `portalId`: which of the account's
+ * portals (docs/MULTI-PORTAL.md): the link and session are for that portal only, and only its members get one; left
+ * out, the account's first portal, and anyone with access anywhere in the account. `noAccess` (the portal's own sign-in
+ * form): someone in the account without access to this portal gets a short "no access yet" email instead of nothing.
  */
-export async function sendStudentLink(tx: UserTx, subAccountId: string, email: string, origin: string, deps: { transport?: TransportFactory } = {}, opts: { invite?: string; next?: string | null } = {}): Promise<PortalLinkResult> {
+export async function sendStudentLink(
+  tx: UserTx,
+  subAccountId: string,
+  email: string,
+  origin: string,
+  deps: { transport?: TransportFactory } = {},
+  opts: { invite?: string; next?: string | null; portalId?: string; noAccess?: boolean } = {},
+): Promise<PortalLinkResult> {
   const parsed = z.email().safeParse(email.trim().toLowerCase());
   if (!parsed.success) return "invalid";
+  const portalId = opts.portalId ?? subAccountId;
+  // Membership of this portal only (app.current_portal, docs/MULTI-PORTAL.md).
+  if (opts.portalId) await setPortalScope(tx, opts.portalId);
   const [student] = await tx.execute<{ contact_id: string; first_name: string | null; business_name: string }>(sql`select * from app.student_lookup(${subAccountId}, ${parsed.data})`);
-  if (!student) return "no_access";
-  const portal = await memberPortalUrl(tx, subAccountId, origin);
+  if (!student) return opts.noAccess && opts.portalId ? sendNoAccess(tx, subAccountId, parsed.data, origin, opts.portalId, deps) : "no_access";
+  const portal = await memberPortalUrl(tx, portalId, origin);
   // A share link they opened while signed out (docs/COURSES.md "Share links"): the email link takes them back there.
   const next = safePortalNext(opts.next);
-  const link = `${portal}/access/${signStudentToken(subAccountId, student.contact_id, opts.invite ? INVITE_TTL : LINK_TTL)}${next ? `?next=${encodeURIComponent(next)}` : ""}`;
+  const link = `${portal}/access/${signStudentToken(portalId, student.contact_id, opts.invite ? INVITE_TTL : LINK_TTL)}${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   const hi = `Hi ${student.first_name || "there"},`;
   const what = opts.invite?.trim().slice(0, 150);
-  const subject = what ? `You now have access to ${what}` : `Your sign-in link for ${student.business_name}`;
+  const name = opts.portalId ? ((await portalName(tx, subAccountId)) ?? student.business_name) : student.business_name;
+  const subject = what ? `You now have access to ${what}` : `Your sign-in link for ${name}`;
   const body = what
     ? `${hi}\n\n${student.business_name} has given you access to ${what}.\n\nOpen it here (this link signs you in and works for 7 days):\n${link}\n\nAfter that, sign in any time at ${portal} with this email address: we'll email you a new link.`
     : `${hi}\n\nUse this link to open your courses (it works for 24 hours):\n${link}\n\nIf you didn't ask for it, you can ignore this email.`;
@@ -502,25 +516,48 @@ export async function sendStudentLink(tx: UserTx, subAccountId: string, email: s
   return (await deliverMessage(tx, q, deps)) === "sent" ? "sent" : "failed";
 }
 
+/** The portal's own name (its Branding, then the brand kit, then the account), for the portal named in this transaction. */
+async function portalName(tx: UserTx, subAccountId: string): Promise<string | null> {
+  const [r] = await tx.execute<{ name: string | null }>(sql`select app.portal_look(${subAccountId}::uuid) ->> 'name' as name`);
+  return r?.name ?? null;
+}
+
+/**
+ * Someone in the account asked to sign in to a portal they aren't a member of (docs/MULTI-PORTAL.md "Addresses and sign-in"): a short
+ * email saying so, with the portal's address (its About page and prices, when the team turned them on). Answers
+ * "no_access" either way, so the team side's messages stay the same.
+ */
+async function sendNoAccess(tx: UserTx, subAccountId: string, email: string, origin: string, portalId: string, deps: { transport?: TransportFactory }): Promise<PortalLinkResult> {
+  const [who] = await tx.execute<{ contact_id: string; first_name: string | null }>(sql`select * from app.portal_no_access(${subAccountId}::uuid, ${email})`);
+  if (!who) return "no_access";
+  const portal = await memberPortalUrl(tx, portalId, origin);
+  const name = (await portalName(tx, subAccountId)) ?? "this community";
+  const subject = `You don't have access to ${name} yet`.slice(0, 200);
+  const body = `Hi ${who.first_name || "there"},\n\nYou asked to sign in to ${name} with this email address, but it isn't a member yet.\n\nIf you joined or paid with another email address, sign in with that one. To see what's inside and how to join: ${portal}\n\nIf you didn't ask for this, you can ignore this email.`;
+  const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${who.contact_id}, ${subject}, ${body}) as id`);
+  if (row?.id) await deliverMessage(tx, { messageId: row.id, subAccountId, channel: "email", to: email, subject, body, requested: true, portal: true }, deps);
+  return "no_access";
+}
+
 /**
  * The course or community someone was just added to, and why they can't use it in the portal yet (problem null:
  * nothing in the way). Read as the team member (RLS); null when it isn't there or they can't see it. A course or
  * community still in draft, or a course's group whose course is a draft, keeps members out (app.student_has_access).
  */
-export async function portalTarget(tx: UserTx, subAccountId: string, target: { courseId: string } | { communityId: string }): Promise<{ name: string; problem: string | null } | null> {
+export async function portalTarget(tx: UserTx, subAccountId: string, target: { courseId: string } | { communityId: string }): Promise<{ name: string; problem: string | null; portalId: string } | null> {
   if ("courseId" in target) {
-    const [c] = (await tx.execute(sql`select title, status from public.courses where id = ${target.courseId} and sub_account_id = ${subAccountId}`)) as unknown as { title: string; status: string }[];
+    const [c] = (await tx.execute(sql`select title, status, portal_id from public.courses where id = ${target.courseId} and sub_account_id = ${subAccountId}`)) as unknown as { title: string; status: string; portal_id: string }[];
     if (!c) return null;
-    return { name: c.title, problem: c.status === "published" ? null : `"${c.title}" is a draft, so students can't open it yet. Publish it, then send them a sign-in link.` };
+    return { name: c.title, portalId: c.portal_id, problem: c.status === "published" ? null : `"${c.title}" is a draft, so students can't open it yet. Publish it, then send them a sign-in link.` };
   }
   const [m] = (await tx.execute(sql`
-    select cm.name, cm.status, co.title as course_title, co.status as course_status
+    select cm.name, cm.status, cm.portal_id, co.title as course_title, co.status as course_status
     from public.communities cm left join public.courses co on co.id = cm.course_id
-    where cm.id = ${target.communityId} and cm.sub_account_id = ${subAccountId}`)) as unknown as { name: string; status: string; course_title: string | null; course_status: string | null }[];
+    where cm.id = ${target.communityId} and cm.sub_account_id = ${subAccountId}`)) as unknown as { name: string; status: string; portal_id: string; course_title: string | null; course_status: string | null }[];
   if (!m) return null;
-  if (m.status !== "published") return { name: m.name, problem: `"${m.name}" is a draft, so members can't open it yet. Publish it, then send them a sign-in link.` };
-  if (m.course_title && m.course_status !== "published") return { name: m.name, problem: `"${m.name}" is the group of the course "${m.course_title}", which is a draft, so members can't open it yet. Publish the course, then send them a sign-in link.` };
-  return { name: m.name, problem: null };
+  if (m.status !== "published") return { name: m.name, portalId: m.portal_id, problem: `"${m.name}" is a draft, so members can't open it yet. Publish it, then send them a sign-in link.` };
+  if (m.course_title && m.course_status !== "published") return { name: m.name, portalId: m.portal_id, problem: `"${m.name}" is the group of the course "${m.course_title}", which is a draft, so members can't open it yet. Publish the course, then send them a sign-in link.` };
+  return { name: m.name, portalId: m.portal_id, problem: null };
 }
 
 /** The team-side message after adding someone or sending a link (never repeats the email: the list shows it). */

@@ -17,7 +17,7 @@ import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
 import { DraftBadge } from "../../_ui/draft-badge";
-import { portalBase } from "@/lib/portal-base";
+import { portalBase, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
@@ -30,11 +30,12 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const { contactId, home, color, space } = portal;
   const [course, bundles] = await portalTx(async (tx) => [await studentCourse(tx, subAccountId, contactId, courseId), await studentBundles(tx, subAccountId)] as const);
   const info = space.courses.find((c) => c.id === courseId);
+  // Only this portal's courses (docs/MULTI-PORTAL.md): a course of the account's other portal isn't here.
+  if (!info) notFound();
   // A bundle's included courses (published only), as the portal lists them.
   const included = (bundles[courseId] ?? []).map((id) => space.courses.find((c) => c.id === id)).filter((c) => c !== undefined);
   if (!course) {
     // Not bought (or access ended): the course card with its price and a Pay button.
-    if (!info) notFound();
     // Lessons the team marked as a free preview: listed for everyone signed in, and one opens with ?l=.
     const sp = await searchParams;
     const [preview, levels] = await portalTx(async (tx) => [await studentCoursePreview(tx, subAccountId, contactId, courseId, sp.l), await studentLevelUnlocks(tx, subAccountId, contactId)] as const);
@@ -97,7 +98,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
             </nav>
           ) : null}
           {unlockAt && levels ? <LevelUnlock sub={subAccountId} courseId={courseId} at={unlockAt} level={levels.level} points={levels.points} color={color} /> : null}
-          {unlockAt && !info.offers.length ? null : <Locked sub={subAccountId} message={LOCKED_COURSE} offers={info.offers} from={`/learn/${subAccountId}/c/${courseId}`} color={color} business={home.business_name} />}
+          {unlockAt && !info.offers.length ? null : <Locked sub={subAccountId} message={LOCKED_COURSE} offers={info.offers} from={`/learn/${await portalIdOf(subAccountId)}/c/${courseId}`} color={color} business={home.business_name} />}
         </div>
       </PortalShell>
     );

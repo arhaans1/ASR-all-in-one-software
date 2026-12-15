@@ -1,4 +1,4 @@
-import { afterOrderOffers, appointmentAfter, confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, manageUrl, orderBooking, portalReturnPath, thankYouRef, withBookedTime, withThankYouRef } from "@asr/core";
+import { afterOrderOffers, appointmentAfter, confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, manageUrl, orderBooking, accountPortalReturnPath, thankYouRef, withBookedTime, withThankYouRef } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { CheckCircle2, Clock } from "lucide-react";
 import { headers } from "next/headers";
@@ -29,7 +29,7 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   if (!result) notFound();
   const paid = result.status === "paid" || result.status === "active" || result.status === "completed";
   // Bought from the member portal: straight back there, with access already granted.
-  const portal = paid ? portalReturnPath(query.back, result.subAccountId) : null;
+  const portal = paid ? await withService(getDatabase(), (tx) => accountPortalReturnPath(tx, query.back, result.subAccountId)) : null;
   if (portal) redirect(`${portal}?paid=1`);
   // A paid booking: booked on a funnel page, on to the funnel's next step (its thank-you page) with the booked time;
   // otherwise straight to the visitor's booking page (reschedule / cancel), now confirmed.

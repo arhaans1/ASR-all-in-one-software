@@ -30,6 +30,8 @@ export type SiteRoute = {
   light?: boolean;
   /** The account's member portal domain (docs/COURSES.md "Portal domain"): every visit goes to the portal. */
   portal?: boolean;
+  /** Which of the account's portals the domain serves (docs/MULTI-PORTAL.md); the first portal's id is the account's. */
+  portalId?: string;
 };
 
 const HOST = /^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/;
@@ -49,7 +51,7 @@ export function parseSiteRoute(value: unknown): SiteRoute | null {
     kind: id && slug ? kind : null,
     dynamic: v.dynamic === true,
     ...(v.light === true && kind === "sections" ? { light: true } : {}),
-    ...(v.portal === true && id ? { portal: true } : {}),
+    ...(v.portal === true && id ? { portal: true, portalId: typeof v.portalId === "string" && /^[0-9a-f-]{36}$/i.test(v.portalId) ? v.portalId : id } : {}),
   };
 }
 
@@ -87,17 +89,21 @@ export function cachedFormMode(search: URLSearchParams): "popup" | "embed" | nul
 /** A portal address name: 3–32 lowercase letters, numbers and hyphens (never an account id, which is 36 long). */
 export const PORTAL_SLUG = /^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/;
 const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** A /learn/<key> the proxy looks up: an account id or a portal address name. */
+/** A /learn/<key> the proxy looks up: a portal's id (an account's first portal has the account's id) or its address name. */
 export const isPortalKey = (key: string) => ACCOUNT_ID.test(key) || PORTAL_SLUG.test(key);
 /** The edge-cached answer for /learn/<key>, purged when an account's portal address changes. */
 export const portalRouteTag = (key: string) => `portal-route:${key}`;
 
-/** Which account /learn/<key> belongs to, and its portal address name (null: none). Both null: nobody's. */
-export type PortalRoute = { subAccountId: string | null; slug: string | null };
+/**
+ * Which account and which of its portals /learn/<key> belongs to (docs/MULTI-PORTAL.md), and the portal's address name
+ * (null: none). All null: nobody's. An answer without `portalId` (cached before portals) is the account's first portal.
+ */
+export type PortalRoute = { subAccountId: string | null; slug: string | null; portalId: string | null };
 
 export function parsePortalRoute(value: unknown): PortalRoute | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
   const id = typeof v.subAccountId === "string" && ACCOUNT_ID.test(v.subAccountId) ? v.subAccountId : null;
-  return { subAccountId: id, slug: id && typeof v.slug === "string" && PORTAL_SLUG.test(v.slug) ? v.slug : null };
+  const portalId = id ? (typeof v.portalId === "string" && ACCOUNT_ID.test(v.portalId) ? v.portalId : id) : null;
+  return { subAccountId: id, slug: id && typeof v.slug === "string" && PORTAL_SLUG.test(v.slug) ? v.slug : null, portalId };
 }

@@ -1,8 +1,7 @@
 import { SESSION_TTL, safePortalNext, signStudentToken, studentSignedIn, verifyStudentToken } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { NextResponse } from "next/server";
-import { LEARN_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
-import { portalBase, portalCookiePaths, portalHome } from "@/lib/portal-base";
+import { LEARN_COOKIE, LEARN_PREVIEW_COOKIE, portalService } from "@/lib/learn";
+import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 
@@ -17,12 +16,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   const next = safePortalNext(new URL(request.url).searchParams.get("next"));
   const home = new URL(portalHome(base), request.url);
   const landing = next ? new URL(`${base}${next}`, request.url) : home;
-  const contactId = verifyStudentToken(token, subAccountId);
+  // A link and its session are for one portal (docs/MULTI-PORTAL.md): this one.
+  const portalId = await portalIdOf(subAccountId);
+  const contactId = verifyStudentToken(token, portalId);
   if (!contactId) return NextResponse.redirect(new URL(portalHome(base, "?expired=1"), request.url));
   // "Signed in to the student portal" automations; a failure here never blocks the sign-in.
-  await withService(getDatabase(), (tx) => studentSignedIn(tx, subAccountId, contactId)).catch((e) => console.error("student sign-in automations", e));
+  await portalService((tx) => studentSignedIn(tx, subAccountId, contactId)).catch((e) => console.error("student sign-in automations", e));
   const res = NextResponse.redirect(landing);
-  res.cookies.set(LEARN_COOKIE, signStudentToken(subAccountId, contactId, SESSION_TTL), {
+  res.cookies.set(LEARN_COOKIE, signStudentToken(portalId, contactId, SESSION_TTL), {
     httpOnly: true,
     secure: home.protocol === "https:",
     sameSite: "lax",
@@ -30,6 +31,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
     maxAge: SESSION_TTL / 1000,
   });
   // Signing in for real ends a team member's preview in this browser.
-  for (const path of portalCookiePaths(subAccountId, base)) res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path });
+  for (const path of portalCookiePaths(portalId, base)) res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path });
   return res;
 }

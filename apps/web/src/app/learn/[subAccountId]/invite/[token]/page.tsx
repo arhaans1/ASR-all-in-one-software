@@ -1,11 +1,10 @@
 import { portalInvite } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Users } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { portalViewer } from "@/lib/learn";
+import { portalViewer, portalService } from "@/lib/learn";
 import { portalBase, portalHome } from "@/lib/portal-base";
 import { brandFor } from "../../_ui/load";
 import { brandColor, LegalLinks, PortalLogo } from "../../_ui/shell";
@@ -26,7 +25,7 @@ export default async function InvitePage({ params }: { params: Promise<{ subAcco
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
   const brand = await brandFor(subAccountId);
   if (!brand) notFound();
-  const invite = await withService(getDatabase(), (tx) => portalInvite(tx, subAccountId, token)).catch((error) => {
+  const invite = await portalService((tx) => portalInvite(tx, subAccountId, token)).catch((error) => {
     console.error("invite page failed", error);
     return null;
   });

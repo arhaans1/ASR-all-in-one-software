@@ -5,7 +5,7 @@ import { assertSendingReady } from "./broadcasts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { parsePollOptions } from "./community-polls";
 import { hasPgCode, isForeignKeyViolation, isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
-import { memberPortalUrl } from "./portal-address";
+import { memberPortalUrl, portalOf } from "./portal-address";
 import type { TransportFactory } from "./messaging-providers";
 import { descNullsLast } from "./sql-order";
 
@@ -44,17 +44,22 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
 }
 
 /**
- * Makes the sub-account's general community (the portal's Community tab) if it doesn't exist yet.
- * Runs as the signed-in admin (RLS); staff who can't manage the community just see what's there.
+ * Makes a portal's general community (the portal's Community tab) if it doesn't exist yet. `portalId`: which of the
+ * account's portals (docs/MULTI-PORTAL.md); left out, its first. Runs as the signed-in admin (RLS); staff who can't
+ * manage the community just see what's there.
  */
-export async function ensureGeneralCommunity(tx: UserTx, scope: Omit<Scope, "userId">) {
-  const [existing] = await tx.select({ id: communities.id }).from(communities).where(and(eq(communities.subAccountId, scope.subAccountId), eq(communities.kind, "general")));
+export async function ensureGeneralCommunity(tx: UserTx, scope: Omit<Scope, "userId"> & { portalId?: string }) {
+  const portalId = scope.portalId ?? scope.subAccountId;
+  const [existing] = await tx
+    .select({ id: communities.id })
+    .from(communities)
+    .where(and(eq(communities.subAccountId, scope.subAccountId), eq(communities.portalId, portalId), eq(communities.kind, "general")));
   if (existing) return existing.id;
   try {
     return await tx.transaction(async (inner) => {
-      const [row] = await inner.execute<{ id: string }>(sql`insert into public.communities (agency_id, sub_account_id, name, kind, status)
-        values (${scope.agencyId}, ${scope.subAccountId}, 'Community', 'general', 'published')
-        on conflict (sub_account_id) where kind = 'general' do nothing returning id`);
+      const [row] = await inner.execute<{ id: string }>(sql`insert into public.communities (agency_id, sub_account_id, portal_id, name, kind, status)
+        values (${scope.agencyId}, ${scope.subAccountId}, ${portalId}, 'Community', 'general', 'published')
+        on conflict (portal_id) where kind = 'general' do nothing returning id`);
       if (!row) return null;
       const t = { agencyId: scope.agencyId, subAccountId: scope.subAccountId };
       await inner.insert(communityChannels).values([
@@ -789,7 +794,8 @@ export async function sendReplyNotice(tx: UserTx, commentId: string, origin: str
     sql`app.community_reply_notice(${commentId}::uuid)`,
   );
   if (!n) return null;
-  const portal = await memberPortalUrl(tx, n.sub_account_id, origin);
+  // The post's own portal (docs/MULTI-PORTAL.md).
+  const portal = await memberPortalUrl(tx, (await portalOf(tx, { communityId: n.community_id })) ?? n.sub_account_id, origin);
   const reply = n.kind === "reply";
   const subject = reply ? `${n.by} replied to your comment` : `${n.by} replied to your post`;
   const what = reply ? `your comment "${(n.parent ?? "").trim()}" on "${n.post.trim()}"` : `your post "${n.post.trim()}"`;

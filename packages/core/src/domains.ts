@@ -66,19 +66,27 @@ function rethrow(error: unknown): never {
   if (isUniqueViolation(error)) {
     const e = error as { constraint_name?: string; message?: string; cause?: { constraint_name?: string; message?: string } };
     const name = e?.cause?.constraint_name ?? e?.constraint_name ?? String(e?.cause?.message ?? e?.message ?? "");
-    if (name.includes("domains_one_portal_idx")) throw new UserFacingError("This account already has a portal domain. Remove it first to use another one.");
+    if (name.includes("domains_portal_idx")) throw new UserFacingError("This community already has a portal domain. Remove it first to use another one.");
     throw new UserFacingError("That domain is already connected to an account.");
   }
   if (isPermissionDenied(error)) throw new UserFacingError("Only admins can manage domains.");
   throw error;
 }
 
-export async function addDomain(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: string, homePageId?: string | null, purpose: DomainPurpose = "site") {
+/** `scope.portalId`: for a portal domain, which of the account's portals it serves (docs/MULTI-PORTAL.md; default its first). */
+export async function addDomain(tx: UserTx, scope: { agencyId: string; subAccountId: string; portalId?: string }, input: string, homePageId?: string | null, purpose: DomainPurpose = "site") {
   const hostname = normalizeHostname(input);
   try {
     const [row] = await tx
       .insert(domains)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, hostname, homePageId: purpose === "portal" ? null : homePageId || null, purpose })
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        hostname,
+        homePageId: purpose === "portal" ? null : homePageId || null,
+        purpose,
+        portalId: purpose === "portal" ? (scope.portalId ?? scope.subAccountId) : null,
+      })
       .returning({ id: domains.id, hostname: domains.hostname });
     return row!;
   } catch (error) {
@@ -117,11 +125,16 @@ export async function removeDomain(tx: UserTx, subAccountId: string, domainId: s
   return row ?? null;
 }
 
-/** For visitors: run with withAnon(). `purpose` "portal": the domain serves the account's member portal. */
-export async function resolveDomain(tx: UserTx, hostname: string): Promise<{ subAccountId: string; homeSlug: string | null; purpose: DomainPurpose } | null> {
-  const rows = await tx.execute<{ sub_account_id: string; home_slug: string | null; purpose: string | null }>(sql`select * from app.resolve_domain(${hostname})`);
+/**
+ * For visitors: run with withAnon(). `purpose` "portal": the domain serves one of the account's member portals, `portalId`
+ * (docs/MULTI-PORTAL.md; the first portal's id is the account's).
+ */
+export async function resolveDomain(tx: UserTx, hostname: string): Promise<{ subAccountId: string; homeSlug: string | null; purpose: DomainPurpose; portalId: string | null } | null> {
+  const rows = await tx.execute<{ sub_account_id: string; home_slug: string | null; purpose: string | null; portal_id?: string | null }>(sql`select * from app.resolve_domain(${hostname})`);
   const r = rows[0];
-  return r ? { subAccountId: r.sub_account_id, homeSlug: r.home_slug, purpose: r.purpose === "portal" ? "portal" : "site" } : null;
+  if (!r) return null;
+  const portal = r.purpose === "portal";
+  return { subAccountId: r.sub_account_id, homeSlug: r.home_slug, purpose: portal ? "portal" : "site", portalId: portal ? (r.portal_id ?? r.sub_account_id) : null };
 }
 
 /** For visitors (withAnon): 'html' for a published website page, 'sections' for a built page, null when nothing is live there. */

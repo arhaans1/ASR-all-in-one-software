@@ -1,9 +1,10 @@
 import "server-only";
-import { studentTeamUser, verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
+import { setPortalScope, studentTeamUser, verifyStudentPreviewToken, verifyStudentToken } from "@asr/core";
 import { getDatabase, withService, withServiceRolledBack, type UserTx } from "@asr/db";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { cache } from "react";
-import { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/edge-routes";
+import { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, PORTAL_ID_HEADER } from "@/lib/edge-routes";
+import { portalIdOf } from "@/lib/portal-base";
 import { appUrl } from "@/lib/app-url";
 import { appUserId } from "@/lib/team-portal";
 
@@ -15,20 +16,21 @@ export { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE };
 
 const validSub = (sub: string) => /^[0-9a-f-]{36}$/i.test(sub);
 
-/** The student a team member is previewing the portal as, or null. */
+/** The student a team member is previewing this portal as, or null (a preview is for one portal, docs/MULTI-PORTAL.md). */
 export async function previewStudent(subAccountId: string): Promise<string | null> {
   if (!validSub(subAccountId)) return null;
-  return verifyStudentPreviewToken((await cookies()).get(LEARN_PREVIEW_COOKIE)?.value, subAccountId);
+  return verifyStudentPreviewToken((await cookies()).get(LEARN_PREVIEW_COOKIE)?.value, await portalIdOf(subAccountId));
 }
 
 /**
- * The signed-in student (contact id) for this client's portal, or null. Null during a preview, so nothing a team member
- * clicks there acts as the student: every portal action starts here.
+ * The signed-in student (contact id) for this portal, or null. A session is for one portal (docs/MULTI-PORTAL.md): signing
+ * in to another of the account's portals doesn't open this one. Null during a preview, so nothing a team member clicks
+ * there acts as the student: every portal action starts here.
  */
 export async function currentStudent(subAccountId: string): Promise<string | null> {
   if (!validSub(subAccountId)) return null;
   if (await previewStudent(subAccountId)) return null;
-  const contactId = verifyStudentToken((await cookies()).get(LEARN_COOKIE)?.value, subAccountId);
+  const contactId = verifyStudentToken((await cookies()).get(LEARN_COOKIE)?.value, await portalIdOf(subAccountId));
   return contactId && (await ownSession(subAccountId, contactId)) ? contactId : null;
 }
 
@@ -54,11 +56,35 @@ export async function portalViewer(subAccountId: string): Promise<{ contactId: s
 }
 
 /**
- * The portal pages' reads (app.student_*, withService after the signed session). In a preview they run in a
- * transaction that's rolled back, so the team member's look leaves nothing behind (last seen, notifications read).
+ * The portal this request is for, as the proxy named it (PORTAL_ID_HEADER, set on every visit to a portal). Without
+ * it (never through the proxy), no portal: the portal's reads then find nothing rather than the whole account's.
+ */
+async function requestPortal(): Promise<string> {
+  const id = (await headers()).get(PORTAL_ID_HEADER);
+  return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : "00000000-0000-0000-0000-000000000000";
+}
+
+/** Runs `fn` for this request's portal (app.current_portal, docs/MULTI-PORTAL.md). */
+const scoped =
+  <T>(fn: (tx: UserTx) => Promise<T>, portalId: string) =>
+  async (tx: UserTx) => {
+    await setPortalScope(tx, portalId);
+    return fn(tx);
+  };
+
+/**
+ * The portal pages' reads (app.student_*, withService after the signed session), kept to this request's portal. In a
+ * preview they run in a transaction that's rolled back, so the team member's look leaves nothing behind (last seen,
+ * notifications read).
  */
 export async function portalTx<T>(fn: (tx: UserTx) => Promise<T>): Promise<T> {
-  return (await cookies()).has(LEARN_PREVIEW_COOKIE) ? withServiceRolledBack(getDatabase(), fn) : withService(getDatabase(), fn);
+  const run = scoped(fn, await requestPortal());
+  return (await cookies()).has(LEARN_PREVIEW_COOKIE) ? withServiceRolledBack(getDatabase(), run) : withService(getDatabase(), run);
+}
+
+/** The portal's own writes and signed-out reads (withService, never rolled back), kept to this request's portal. */
+export async function portalService<T>(fn: (tx: UserTx) => Promise<T>): Promise<T> {
+  return withService(getDatabase(), scoped(fn, await requestPortal()));
 }
 
 /**

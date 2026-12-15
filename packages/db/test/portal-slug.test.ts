@@ -41,10 +41,11 @@ describe("portal address", () => {
   });
 
   it("finds the account by its slug or id, for visitors", async () => {
-    const route = (key: string) => withAnon(t.admin, async (tx) => [...(await tx.execute<{ sub_account_id: string; slug: string | null }>(sql`select * from app.portal_route(${key})`))]);
-    expect(await route("yoga-club")).toEqual([{ sub_account_id: subId, slug: "yoga-club" }]);
-    expect(await route(subId)).toEqual([{ sub_account_id: subId, slug: "yoga-club" }]);
-    expect(await route(otherSub)).toEqual([{ sub_account_id: otherSub, slug: null }]);
+    const route = (key: string) => withAnon(t.admin, async (tx) => [...(await tx.execute<{ sub_account_id: string; slug: string | null; portal_id: string }>(sql`select * from app.portal_route(${key})`))]);
+    // An account's first portal has the account's id (docs/MULTI-PORTAL.md).
+    expect(await route("yoga-club")).toEqual([{ sub_account_id: subId, slug: "yoga-club", portal_id: subId }]);
+    expect(await route(subId)).toEqual([{ sub_account_id: subId, slug: "yoga-club", portal_id: subId }]);
+    expect(await route(otherSub)).toEqual([{ sub_account_id: otherSub, slug: null, portal_id: otherSub }]);
     expect(await route("nobody-here")).toEqual([]);
     expect(await route("../x")).toEqual([]);
   });

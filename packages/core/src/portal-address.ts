@@ -6,37 +6,56 @@ import { PORTAL_SLUG } from "./public-cache";
 // The member portal's address (docs/COURSES.md "Portal address", Courses & Community Phase 4b).
 
 /** Joins app.portal_address's answer (a full address, or a path for the app's own address) to the app's address. */
-function portalAddress(address: string | null | undefined, subAccountId: string, appOrigin: string) {
+function portalAddress(address: string | null | undefined, portalId: string, appOrigin: string) {
   const origin = appOrigin.replace(/\/+$/, "");
-  if (!address) return `${origin}/learn/${subAccountId}`;
+  if (!address) return `${origin}/learn/${portalId}`;
   return address.startsWith("/") ? `${origin}${address}` : address.replace(/\/+$/, "");
 }
 
 /**
- * The member portal's address, for every link to it (docs/COURSES.md "Portal address"): the account's live portal domain
+ * A member portal's address, for every link to it (docs/COURSES.md "Portal address"): the portal's live portal domain
  * (the portal at its root), else a live site domain with /learn/<slug>, else the agency's own live app domain with
- * /learn/<slug>, else `appOrigin` (the app's address) with /learn/<slug>. <slug> is the account's id while it has none.
- * Read as the team member (Courses or Community); falls back to `appOrigin`/learn/<account> when that read is refused.
+ * /learn/<slug>, else `appOrigin` (the app's address) with /learn/<slug>. <slug> is the portal's id while it has none.
+ * `portalId`: which of the account's portals (docs/MULTI-PORTAL.md); an account's id is its first portal's.
+ * Read as the team member (Courses or Community); falls back to `appOrigin`/learn/<portal> when that read is refused.
  */
-export async function portalUrl(tx: UserTx, subAccountId: string, appOrigin: string): Promise<string> {
+export async function portalUrl(tx: UserTx, portalId: string, appOrigin: string): Promise<string> {
   try {
     // A savepoint, so a refused read never spoils the caller's transaction.
-    const [r] = await tx.transaction(async (sp) => (await sp.execute(sql`select app.portal_address(${subAccountId}::uuid) as a`)) as unknown as { a: string | null }[]);
-    return portalAddress(r?.a, subAccountId, appOrigin);
+    const [r] = await tx.transaction(async (sp) => (await sp.execute(sql`select app.portal_address(${portalId}::uuid) as a`)) as unknown as { a: string | null }[]);
+    return portalAddress(r?.a, portalId, appOrigin);
   } catch {
-    return portalAddress(null, subAccountId, appOrigin);
+    return portalAddress(null, portalId, appOrigin);
   }
 }
 
 /** The same for the server's own sends (run withService): sign-in links, reply and chat notices, event reminders. */
-export async function memberPortalUrl(tx: UserTx, subAccountId: string, appOrigin: string): Promise<string> {
-  const [r] = await tx.execute<{ a: string | null }>(sql`select app.portal_address_of(${subAccountId}::uuid) as a`);
-  return portalAddress(r?.a, subAccountId, appOrigin);
+export async function memberPortalUrl(tx: UserTx, portalId: string, appOrigin: string): Promise<string> {
+  const [r] = await tx.execute<{ a: string | null }>(sql`select app.portal_address_of(${portalId}::uuid) as a`);
+  return portalAddress(r?.a, portalId, appOrigin);
 }
 
-/** The account's portal address name (its /learn/<slug>), or null. Read as the team member (RLS). */
-export async function portalSlug(tx: UserTx, subAccountId: string): Promise<string | null> {
-  const [r] = (await tx.execute(sql`select slug from public.portal_settings where sub_account_id = ${subAccountId}`)) as unknown as { slug: string | null }[];
+/**
+ * Which portal a community, course or community event belongs to (docs/MULTI-PORTAL.md), for links in the server's own
+ * sends (run withService). Not found: null, and the caller links to the account's first portal.
+ */
+export async function portalOf(tx: UserTx, of: { communityId: string } | { courseId: string } | { eventId: string }): Promise<string | null> {
+  const [kind, id] = "communityId" in of ? ["community", of.communityId] : "courseId" in of ? ["course", of.courseId] : ["event", of.eventId];
+  const [r] = await tx.execute<{ p: string | null }>(sql`select app.portal_of(${kind}, ${id}::uuid) as p`);
+  return r?.p ?? null;
+}
+
+/**
+ * Names the portal a member-portal transaction is for (docs/MULTI-PORTAL.md): app.current_portal() then keeps the
+ * portal's functions to it (its courses, groups, members and settings). For the rest of the transaction only.
+ */
+export async function setPortalScope(tx: UserTx, portalId: string) {
+  await tx.execute(sql`select set_config('app.portal_id', ${portalId}, true)`);
+}
+
+/** A portal's address name (its /learn/<slug>), or null. Read as the team member (RLS). */
+export async function portalSlug(tx: UserTx, portalId: string): Promise<string | null> {
+  const [r] = (await tx.execute(sql`select slug from public.portal_settings where portal_id = ${portalId}`)) as unknown as { slug: string | null }[];
   return r?.slug ?? null;
 }
 
@@ -54,17 +73,19 @@ export function suggestPortalSlug(name: string): string {
 }
 
 /**
- * Sets (or with "" clears) the account's portal address name: /learn/<slug> instead of its id. Account admins with
- * Courses or Community (RLS). Answers the slugs whose cached routes to purge: the old one and the new one.
+ * Sets (or with "" clears) a portal's address name: /learn/<slug> instead of its id. `portalId`: which of the account's
+ * portals (docs/MULTI-PORTAL.md; default its first). Account admins with Courses or Community (RLS). Answers the slugs
+ * whose cached routes to purge: the old one and the new one.
  */
-export async function setPortalSlug(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: string): Promise<{ slug: string | null; old: string | null }> {
+export async function setPortalSlug(tx: UserTx, scope: { agencyId: string; subAccountId: string; portalId?: string }, input: string): Promise<{ slug: string | null; old: string | null }> {
   const slug = input.trim().toLowerCase() || null;
   if (slug && !PORTAL_SLUG.test(slug)) throw new UserFacingError("Use 3–32 lowercase letters, numbers and hyphens, starting and ending with a letter or number.");
-  const old = await portalSlug(tx, scope.subAccountId);
+  const portalId = scope.portalId ?? scope.subAccountId;
+  const old = await portalSlug(tx, portalId);
   try {
     const rows = (await tx.execute(sql`
-      insert into public.portal_settings (agency_id, sub_account_id, slug) values (${scope.agencyId}, ${scope.subAccountId}, ${slug})
-      on conflict (sub_account_id) do update set slug = excluded.slug
+      insert into public.portal_settings (agency_id, sub_account_id, portal_id, slug) values (${scope.agencyId}, ${scope.subAccountId}, ${portalId}, ${slug})
+      on conflict (portal_id) do update set slug = excluded.slug
       returning slug`)) as unknown as { slug: string | null }[];
     if (!rows.length) throw new UserFacingError("Only account admins can change the portal address.");
   } catch (error) {
@@ -76,10 +97,10 @@ export async function setPortalSlug(tx: UserTx, scope: { agencyId: string; subAc
   return { slug, old };
 }
 
-/** Which account a /learn/<slug or id> address belongs to, and its slug (run withAnon: public, as visiting it). */
-export async function portalRoute(tx: UserTx, key: string): Promise<{ subAccountId: string; slug: string | null } | null> {
-  const [r] = await tx.execute<{ sub_account_id: string; slug: string | null }>(sql`select * from app.portal_route(${key})`);
-  return r ? { subAccountId: r.sub_account_id, slug: r.slug } : null;
+/** Which account and portal a /learn/<slug or id> address belongs to, and its slug (run withAnon: public, as visiting it). */
+export async function portalRoute(tx: UserTx, key: string): Promise<{ subAccountId: string; slug: string | null; portalId: string } | null> {
+  const [r] = await tx.execute<{ sub_account_id: string; slug: string | null; portal_id: string | null }>(sql`select * from app.portal_route(${key})`);
+  return r ? { subAccountId: r.sub_account_id, slug: r.slug, portalId: r.portal_id ?? r.sub_account_id } : null;
 }
 
 /**

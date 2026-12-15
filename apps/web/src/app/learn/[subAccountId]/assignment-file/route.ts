@@ -1,7 +1,6 @@
 import { assignmentFileStore, findAssignmentFile, studentLesson } from "@asr/core";
-import { getDatabase, withService } from "@asr/db";
 import { NextResponse, type NextRequest } from "next/server";
-import { currentStudent } from "@/lib/learn";
+import { currentStudent, portalService } from "@/lib/learn";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +17,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ subA
   const path = req.nextUrl.searchParams.get("path") ?? "";
   const contactId = UUID.test(lessonId) ? await currentStudent(subAccountId) : null;
   if (!contactId) return new NextResponse("Not found", { status: 404 });
-  const lesson = await withService(getDatabase(), (tx) => studentLesson(tx, subAccountId, contactId, lessonId));
+  const lesson = await portalService((tx) => studentLesson(tx, subAccountId, contactId, lessonId));
   const file = findAssignmentFile(lesson?.assignment?.submission?.files, path);
   if (!file) return new NextResponse("Not found", { status: 404 });
   try {

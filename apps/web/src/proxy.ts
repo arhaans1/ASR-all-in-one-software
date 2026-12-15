@@ -6,7 +6,7 @@ import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isCdnRequest, markClientDomain } from "@/lib/cdn-internal";
-import { AB_COOKIE, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, PORTAL_HEADER, PORTAL_SLUG_HEADER } from "@/lib/edge-routes";
+import { AB_COOKIE, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, PORTAL_HEADER, PORTAL_ID_HEADER, PORTAL_SLUG_HEADER } from "@/lib/edge-routes";
 import { isAppHost, REQUEST_PATH_HEADER } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { getClaimsFast } from "@/lib/supabase/jwks";
@@ -74,7 +74,8 @@ async function siteRoute(host: string, slugKey: string): Promise<SiteRoute | nul
   routeCache.set(key, { value, expires: Date.now() + 30_000 });
   return value;
 }
-// Which account a /learn/<slug or id> address belongs to (docs/COURSES.md "Portal address"), from an edge-cached answer.
+// Which account and portal a /learn/<slug or id> address belongs to (docs/COURSES.md "Portal address",
+// docs/MULTI-PORTAL.md), from an edge-cached answer.
 const portalRouteCache = new Map<string, { value: PortalRoute; expires: number }>();
 async function portalRouteFor(key: string): Promise<PortalRoute | null> {
   const hit = portalRouteCache.get(key);
@@ -99,7 +100,7 @@ const pageNavigation = (request: NextRequest) =>
   (request.headers.get("accept") ?? "").includes("text/html");
 
 /**
- * An old /learn/<account>/… page visit for a portal that has an address name now: sent on to /learn/<slug>/…, with the
+ * An old /learn/<portal>/… page visit for a portal that has an address name now: sent on to /learn/<slug>/…, with the
  * visitor's portal session (and a team member's preview) carried to the new address, so nobody is signed out by it.
  * Temporary (307): the address name can change again.
  */
@@ -211,20 +212,30 @@ function moved(request: NextRequest, pathname: string) {
 const NOT_A_PAGE = /(^|\/)\.[^/]|\.(?:js|mjs|css|map|php\d?|aspx?|jsp|cgi|env|ini|cfg|conf|config|ya?ml|json|xml|txt|sql|bak|old|log|zip|gz|tar|rar|7z|sh|py|rb|pl)$/i;
 
 /**
- * A visit to an account's portal domain (docs/COURSES.md "Portal domain"): the member portal at the domain's root, "/" and
+ * A visit to a portal's own domain (docs/COURSES.md "Portal domain"): the member portal at the domain's root, "/" and
  * "/login" its home (the sign-in page when signed out), "/<path>" the portal's /learn/<account>/<path>. The pages are
- * told they're on the portal domain (PORTAL_HEADER), so their links stay on clean paths. The app's own API and build
- * files are left to the app (null).
+ * told which of the account's portals it is (PORTAL_ID_HEADER, docs/MULTI-PORTAL.md) and that they're on its domain
+ * (PORTAL_HEADER), so their links stay on clean paths. The app's own API and build files are left to the app (null).
  */
-function portalRewrite(request: NextRequest, subAccountId: string) {
+function portalRewrite(request: NextRequest, subAccountId: string, portalId: string) {
   const p = request.nextUrl.pathname;
   if (p.startsWith("/api/") || p.startsWith("/_next/")) return null;
   const url = request.nextUrl.clone();
   const rest = p.replace(/\/+$/, "");
   url.pathname = rest === "" || rest === "/login" ? `/learn/${subAccountId}` : `/learn/${subAccountId}${rest}`;
-  const headers = new Headers(request.headers);
-  headers.set(PORTAL_HEADER, subAccountId);
+  const headers = portalHeaders(request);
+  headers.set(PORTAL_HEADER, portalId);
+  headers.set(PORTAL_ID_HEADER, portalId);
   return NextResponse.rewrite(url, { request: { headers } });
+}
+
+/** The visit's headers without the portal headers the browser may have sent: only the proxy sets those. */
+function portalHeaders(request: NextRequest) {
+  const headers = new Headers(request.headers);
+  headers.delete(PORTAL_HEADER);
+  headers.delete(PORTAL_SLUG_HEADER);
+  headers.delete(PORTAL_ID_HEADER);
+  return headers;
 }
 
 const LEARN_PATH = /^\/learn\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/;
@@ -250,7 +261,7 @@ export async function proxy(request: NextRequest) {
       // Not a client's domain (an agency's own app address, say): the app answers, as below.
       if (route && !route.subAccountId) notClientDomain = true;
       if (route?.portal && route.subAccountId) {
-        const portal = portalRewrite(request, route.subAccountId);
+        const portal = portalRewrite(request, route.subAccountId, route.portalId ?? route.subAccountId);
         if (portal) return portal;
       }
       if (route?.subAccountId && route.kind && route.slug) {
@@ -271,7 +282,7 @@ export async function proxy(request: NextRequest) {
       }
     }
     const site = notClientDomain ? null : await lookupDomain(host);
-    const portal = site?.purpose === "portal" ? portalRewrite(request, site.subAccountId) : null;
+    const portal = site?.purpose === "portal" ? portalRewrite(request, site.subAccountId, site.portalId ?? site.subAccountId) : null;
     if (portal) return portal;
     if (site && site.purpose !== "portal") {
       const slug = path === "/" ? site.homeSlug : path.slice(1);
@@ -344,39 +355,51 @@ export async function proxy(request: NextRequest) {
       if (to) return moved(request, `/p/${pagePath[1]}/${to}`);
     }
   }
-  // The member portal's own address (/learn/<account>/…), on any host. On the account's portal domain (sign-in links and
-  // Google sign-in come back here) its pages are told so, as for the domain's clean paths; never from the browser.
+  // A member portal's own address (/learn/<portal>/…), on any host. The pages live at /learn/<account>/…: an account's
+  // first portal has the account's id, its other portals (docs/MULTI-PORTAL.md) are sent there. Either way the pages
+  // are told which portal it is (PORTAL_ID_HEADER), and on the portal's own domain (sign-in links and Google sign-in come
+  // back here) that they're on it, as for the domain's clean paths; never from the browser.
   const learnPath = LEARN_PATH.exec(p);
   if (learnPath) {
-    const headers = new Headers(request.headers);
-    headers.delete(PORTAL_HEADER);
-    headers.delete(PORTAL_SLUG_HEADER);
+    const key = learnPath[1]!;
+    const rest = p.slice(`/learn/${key}`.length);
+    const headers = portalHeaders(request);
+    const toAccount = (subAccountId: string) => {
+      if (subAccountId === key) return NextResponse.next({ request: { headers } });
+      const url = request.nextUrl.clone();
+      url.pathname = `/learn/${subAccountId}${rest}`;
+      return NextResponse.rewrite(url, { request: { headers } });
+    };
     if (!isAppHost(host)) {
       const site = await lookupDomain(host);
-      if (site?.purpose === "portal" && site.subAccountId === learnPath[1]) {
-        headers.set(PORTAL_HEADER, learnPath[1]!);
-        return NextResponse.next({ request: { headers } });
+      if (site?.purpose === "portal" && (site.portalId ?? site.subAccountId) === key) {
+        headers.set(PORTAL_HEADER, key);
+        headers.set(PORTAL_ID_HEADER, key);
+        return toAccount(site.subAccountId);
       }
     }
-    // An account with a portal address name (docs/COURSES.md "Portal address"): page visits go to /learn/<slug>/….
-    if (pageNavigation(request)) {
-      const route = await portalRouteFor(learnPath[1]!);
-      if (route && route.subAccountId === learnPath[1] && route.slug) return toPortalSlug(request, route.slug, p.slice(`/learn/${learnPath[1]}`.length));
+    const route = await portalRouteFor(key);
+    headers.set(PORTAL_ID_HEADER, key);
+    if (route?.subAccountId && route.portalId === key) {
+      // A portal with an address name (docs/COURSES.md "Portal address"): page visits go to /learn/<slug>/….
+      if (route.slug && pageNavigation(request)) return toPortalSlug(request, route.slug, rest);
+      return toAccount(route.subAccountId);
     }
+    // Not known (or the answer couldn't be had): the account's own address, as before portals.
     return NextResponse.next({ request: { headers } });
   }
-  // The portal at its address name, /learn/<slug>/…: the account's own /learn/<account>/… pages, told the name so their
-  // links keep it. An unknown name is left to the app (its "not found").
+  // A portal at its address name, /learn/<slug>/…: the account's own /learn/<account>/… pages, told the portal and the
+  // name so their links keep it. An unknown name is left to the app (its "not found").
   const learnSlug = LEARN_SLUG_PATH.exec(p);
   if (learnSlug && PORTAL_SLUG.test(learnSlug[1]!)) {
-    const headers = new Headers(request.headers);
-    headers.delete(PORTAL_HEADER);
-    headers.delete(PORTAL_SLUG_HEADER);
+    const headers = portalHeaders(request);
     const route = await portalRouteFor(learnSlug[1]!);
     if (route?.subAccountId && route.slug === learnSlug[1]) {
+      const portalId = route.portalId ?? route.subAccountId;
       const url = request.nextUrl.clone();
       url.pathname = `/learn/${route.subAccountId}${learnSlug[2] ?? ""}`;
-      headers.set(PORTAL_SLUG_HEADER, `${route.subAccountId} ${route.slug}`);
+      headers.set(PORTAL_SLUG_HEADER, `${portalId} ${route.slug}`);
+      headers.set(PORTAL_ID_HEADER, portalId);
       return NextResponse.rewrite(url, { request: { headers } });
     }
     return NextResponse.next({ request: { headers } });

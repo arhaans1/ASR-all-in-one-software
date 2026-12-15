@@ -49,13 +49,12 @@ app only archives.
 | Look, address, domain | The contact (one person) |
 | Main community, groups, feed, events, invites, join requests | The member profile: name, photo, bio, links |
 | Courses, and access to them | Orders, subscriptions and invoices |
-| Who is a member | |
-| Roles | |
-| Leaderboard and points | |
-| Member chat | |
-| Onboarding (welcome, guidelines, checklist) and the bell's "seen" marker | |
-| Removing or blocking a member | |
-| Visits and About page numbers | |
+| Who is a member | Member chat (for now) |
+| Roles | Onboarding progress and the bell's "seen" marker (for now) |
+| Leaderboard and points | Removing or blocking a member (for now) |
+| | Visits and About page numbers (for now) |
+
+"For now" items are kept per account in this first version and listed under *Later* below.
 
 ## Who is a member
 
@@ -94,13 +93,38 @@ Sign-in is scoped to one portal:
 - **Cookies:** the session cookie `asr_learn` is set on the portal's own path or domain, so two portals in one
   browser each have their own.
 - **Email links:** the sign-in email's link goes to the portal it was asked from.
-- **People who aren't members:** someone who asks to sign in to a portal they aren't a member of gets an email
-  saying so, with that portal's About page and offers (courses they can buy). The screen in the browser is the same
-  as for members, so nobody learns who is a member. Google sign-in, where we know who it is, shows a friendly "No
-  access to VIP" page with the same offers.
+- **People who aren't members:** a contact who asks to sign in to a portal they aren't a member of gets an email
+  saying "You don't have access to <portal> yet", with a link to the portal (`app.portal_no_access`, `sendNoAccess`).
+  The screen in the browser is the same as for members, so nobody learns who is a member. A course or group of
+  another portal is not found (404) in this one.
+
+**How the app knows the portal.** The proxy (`apps/web/src/proxy.ts`) works out the portal from the address (`/learn/<id
+or slug>` or the portal domain), rewrites other portals' addresses to the account's routes, and sets the trusted header
+`x-asr-portal-id` (`PORTAL_ID_HEADER`); it strips any portal headers the browser sent. The portal's server code reads
+it with `portalIdOf()` / `requestPortal()` and starts every portal transaction with `setPortalScope(tx, portalId)`,
+which sets the transaction setting `app.portal_id`. The SQL functions read it with `app.current_portal()`:
+
+- `app.in_portal(p)` is true when no portal is set (team pages and background jobs see the whole account) or `p` is it;
+- `app.portal_or_first(account)` is the set portal or the account's first one;
+- `app.portal_has_access(account, contact, portal)` is the membership rule above; `student_has_access` and
+  `has_member_access` keep their names and check the set portal.
+
+Server code without a request (reminders, notices, unlock emails) finds the portal of a community, course or event with
+`app.portal_of(kind, id)` and links with `app.portal_address_of(portal)`.
 
 Sends say where they are from and link to the right portal: sign-in links, reply and chat notices, event reminders,
 module unlock emails and announcements. `app.portal_address_of(portal)` resolves the address.
+
+### Later
+
+Not portal-scoped in this version (kept per account):
+
+- member chat (`member_chats` has no portal);
+- onboarding progress and the bell's "seen" marker (per contact on `member_profiles`);
+- removing and blocking a member (`contacts.portal_blocked_at`);
+- portal visits and the About page numbers;
+- signed-out invite links (`portal_invite_join`): they join the invite's own community, but the visitor's sign-in link
+  goes to the first portal.
 
 ## In the CRM
 

@@ -1,6 +1,6 @@
 import { appOrigin, googleSignInConfigured, safePortalNext, studentGoogleAuthUrl } from "@asr/core";
 import { NextResponse } from "next/server";
-import { portalBase, portalHome } from "@/lib/portal-base";
+import { portalBase, portalHome, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 
@@ -14,5 +14,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   const portal = `${proto}://${host}`;
   if (!googleSignInConfigured()) return NextResponse.redirect(new URL(portalHome(await portalBase(subAccountId), "?google=off"), portal));
   // Google sends everyone back to the main app address; the portal address rides along in the signed state.
-  return NextResponse.redirect(studentGoogleAuthUrl(subAccountId, portal, appOrigin() ?? portal, safePortalNext(url.searchParams.get("next"))));
+  return NextResponse.redirect(studentGoogleAuthUrl(subAccountId, portal, appOrigin() ?? portal, safePortalNext(url.searchParams.get("next")), await portalIdOf(subAccountId)));
 }
