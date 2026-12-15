@@ -279,7 +279,7 @@ The **Orders** card on a funnel's **Sales** tab lists the funnel's payments for 
 - orders by people who opened one of the funnel's pages before paying,
 - and the upsells and downsells taken after those.
 
-Each row shows when it was paid, the buyer (opens the contact), the product and the step it counts for, the amount after refunds, and **Came from**: the campaign and ad in the buyer's link. Click the date to open the order. The totals above count every order in the range, and **CSV** downloads them all. You need access to **Payments** to see orders.
+Each row shows when it was paid, the buyer (opens the contact), the product and the step it counts for, the amount after refunds, and **Came from**: the campaign and ad in the buyer's link. Click the date to open the order. The totals above count every order in the range, and **Export CSV** (next to the 7 / 30 / 90 days switch) downloads them all, up to 1000. It is there even before the first order, when the file has only the column names. You need access to **Payments** to see orders.
 
 ## A/B tests
 

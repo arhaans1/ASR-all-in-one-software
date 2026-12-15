@@ -4,7 +4,7 @@ import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, buttonClass, Card, CardBody, CardHeader, Input, Label, PageHeader, Select, table } from "@/components/ui";
+import { Badge, buttonClass, ButtonLink, Card, CardBody, CardHeader, Input, Label, PageHeader, Select, table } from "@/components/ui";
 import { RangeTabs } from "@/components/range-tabs";
 import { cn } from "@/components/ui/cn";
 import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
@@ -690,11 +690,9 @@ async function FunnelOrders({ subAccountId, funnelId, days, base, payments, time
         actions={
           <span className="flex items-center gap-3">
             <RangeTabs base={base} days={days} query="tab=sales" />
-            {s.orders.length ? (
-              <a href={`${base}/sales/export?days=${days}`} className="text-sm font-medium text-brand hover:underline" download>
-                CSV
-              </a>
-            ) : null}
+            <ButtonLink href={`${base}/sales/export?days=${days}`} variant="secondary" size="sm" prefetch={false} download data-sales-export>
+              Export CSV
+            </ButtonLink>
           </span>
         }
       />
