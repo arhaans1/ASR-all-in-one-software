@@ -52,6 +52,10 @@ describe("member portals in the CRM", () => {
   it("adds, renames, archives and restores portals; the first can't be archived", async () => {
     const vip = await as((tx) => createMemberPortal(tx, scope(), "  VIP  "));
     expect(vip).toMatchObject({ name: "VIP", status: "active", first: false });
+    // Its main community is made with it and takes its name; the first portal's is still "Community".
+    expect((await inPortal(vip.id, (tx) => listCommunities(tx, sub))).filter((c) => c.kind === "general").map((c) => c.name)).toEqual(["VIP"]);
+    await as((tx) => ensureGeneralCommunity(tx, { agencyId, subAccountId: sub }));
+    expect((await inPortal(sub, (tx) => listCommunities(tx, sub))).filter((c) => c.kind === "general").map((c) => c.name)).toEqual(["Community"]);
     const list = await as((tx) => listMemberPortals(tx, sub));
     expect(list.map((p) => [p.name === "VIP" ? "VIP" : "first", p.first])).toEqual([["first", true], ["VIP", false]]);
     expect((await as((tx) => renameMemberPortal(tx, sub, vip.id, "VIP Club"))).name).toBe("VIP Club");

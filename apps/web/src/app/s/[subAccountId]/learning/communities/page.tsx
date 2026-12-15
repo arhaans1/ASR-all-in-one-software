@@ -84,6 +84,8 @@ export default async function LearningCommunitiesPage({ params }: { params: Prom
                         {p.status === "active" ? "Archive" : "Restore"}
                       </SubmitButton>
                     </ActionForm>
+                  ) : ctx.manager ? (
+                    <p className="text-xs text-muted">Your first community can&apos;t be archived.</p>
                   ) : null}
                 </div>
               </li>
