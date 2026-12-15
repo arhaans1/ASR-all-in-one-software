@@ -1,7 +1,7 @@
 import { buildUsesPageTree, runBuildTurn, UserFacingError, type BuildTurnEvent } from "@asr/core";
 import { getDatabase, withUser } from "@asr/db";
 import { z } from "zod";
-import { buildTools } from "@/lib/ai-builder/tools";
+import { buildTools, startingGroups } from "@/lib/ai-builder/tools";
 import { pageBuilderOn } from "@/lib/page-builder-flag";
 import { originOf } from "@/lib/oauth-http";
 import { requireModule, requireUser } from "@/lib/session";
@@ -81,7 +81,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
           sessionId,
           input,
           pageTree,
-          makeTools: ({ mode, canPublish }) => buildTools({ claims, origin, subAccountId, mode, pageTree, canPublish }),
+          makeTools: ({ mode, canPublish, hints }) => buildTools({ claims, origin, subAccountId, mode, pageTree, canPublish, groups: startingGroups(hints) }),
           emit: send,
           deadline,
           signal: request.signal,

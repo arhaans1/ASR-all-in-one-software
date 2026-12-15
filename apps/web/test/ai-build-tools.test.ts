@@ -81,7 +81,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   };
 });
 
-const { BUILDER_TOOLS, buildTools } = await import("../src/lib/ai-builder/tools");
+const { BUILDER_TOOLS, buildTools, startingGroups } = await import("../src/lib/ai-builder/tools");
 
 const make = (canPublish = false) => buildTools({ claims: { sub: "u", imp: "imp-1" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "html", canPublish: () => canPublish });
 
@@ -125,6 +125,51 @@ describe("Build with AI tools", () => {
       buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree, canPublish: () => false }).tools.map((t) => t.name),
     );
     expect(BUILDER_TOOLS.filter((n) => !names.includes(n))).toEqual([]);
+  });
+
+  it("offers the core tools first and loads tool groups when the build needs them", async () => {
+    const b = buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree: true, canPublish: () => false, groups: [] });
+    const names = () => b.tools.map((t) => t.name);
+    for (const n of ["create_page", "insert_node", "update_node", "set_page_look", "create_funnel_from_template", "get_brand_kit", "load_tools"]) expect(names()).toContain(n);
+    for (const n of ["create_form", "embed_form", "create_calendar", "create_product", "set_tracking", "create_website"]) expect(names()).not.toContain(n);
+    const all = buildTools({ claims: { sub: "u" }, origin: "https://crm.example.test", subAccountId: SUB, mode: "blocks", pageTree: true, canPublish: () => false });
+    // Every step sends these definitions: the core set is well under half of all of them.
+    expect(JSON.stringify(b.tools).length).toBeLessThan(JSON.stringify(all.tools).length * 0.5);
+    expect(all.tools.map((t) => t.name)).not.toContain("load_tools");
+
+    const loadTool = b.tools.find((t) => t.name === "load_tools")!;
+    expect(loadTool.description).toMatch(/forms \(.*create_form_from_spec/);
+    expect((await b.execute({ id: "1", name: "load_tools", args: { groups: ["nope"] } })).isError).toBe(true);
+    const out = await b.execute({ id: "2", name: "load_tools", args: { groups: ["forms", "calendars"] } });
+    expect(out.isError).toBeFalsy();
+    expect(out.summary).toBe("Got the forms and calendars tools ready");
+    expect(out.content).toMatch(/create_form.*embed_calendar/);
+    for (const n of ["create_form", "embed_form", "create_calendar", "embed_calendar"]) expect(names()).toContain(n);
+    expect(names()).not.toContain("create_product");
+
+    // A tool of a group not loaded yet still runs (the model knew its name), and its group is on offer after that.
+    await b.execute({ id: "3", name: "get_tracking", args: {} });
+    expect(names()).toContain("set_tracking");
+    await b.execute({ id: "4", name: "load_tools", args: { groups: ["products", "websites"] } });
+    // With every group loaded, load_tools goes away.
+    expect(names()).not.toContain("load_tools");
+    expect(names().sort()).toEqual(all.tools.map((t) => t.name).sort());
+  });
+
+  it("starts a turn with the tool groups its message, earlier steps and target call for", () => {
+    const groups = (text: string, calls: { name: string; args: Record<string, unknown> }[] = [], targetKind: string | null = null) => [...startingGroups({ text, calls, targetKind })].sort();
+    expect(groups("Make the headline speak to working mothers and add a short FAQ")).toEqual([]);
+    expect(groups("Simple opt-in page for a free yoga guide, headline, 3 bullets, email form")).toEqual(["forms"]);
+    expect(groups("A webinar registration page with a ₹499 upsell")).toEqual(["forms", "products"]);
+    expect(groups("Add a section to book a discovery call")).toEqual(["calendars"]);
+    expect(groups("Add our Meta pixel")).toEqual(["tracking"]);
+    expect(groups("Change the colours", [], "website")).toEqual(["websites"]);
+    expect(
+      groups("Continue", [
+        { name: "create_product", args: {} },
+        { name: "load_tools", args: { groups: ["calendars", "bogus"] } },
+      ]),
+    ).toEqual(["calendars", "products"]);
   });
 
   it("offers the page builder's tree tools only to blocks builds on accounts that have it", () => {

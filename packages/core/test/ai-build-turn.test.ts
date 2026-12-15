@@ -26,6 +26,7 @@ import {
   type AiChatClient,
   type AiChatRequest,
   type AiChatResult,
+  type BuildToolHints,
   type BuildTurnEvent,
 } from "../src";
 
@@ -215,6 +216,47 @@ describe("runBuildTurn", () => {
     const s = (await as((tx) => getBuildSession(tx, subAccountId, session.id)))!;
     expect(s.status).toBe("error");
     expect(s.version).toBe(1);
+  });
+
+  it("tells the app what the turn is about and reads the tools again before every model call", async () => {
+    const session = await as((tx) => createBuildSession(tx, scope()));
+    const hints: BuildToolHints[] = [];
+    const makeTools = (o: Parameters<typeof runBuildTurn>[0]["makeTools"] extends (a: infer A) => unknown ? A : never) => {
+      hints.push(o.hints);
+      const base = fakeTools({})(o);
+      let more = false;
+      return {
+        ...base,
+        // Like a tool group the build loads: on offer from the step after the call.
+        get tools() {
+          return more ? [...base.tools, { name: "extra", description: "", parameters: { type: "object" } }] : base.tools;
+        },
+        async execute(call: { name: string; args: Record<string, unknown> }) {
+          more = true;
+          return base.execute(call);
+        },
+      };
+    };
+    const client = scripted([
+      { stop: "tool_use", message: { role: "assistant", text: "", toolCalls: [{ id: "h1", name: "make_page", args: { title: "Home" } }] } },
+      { stop: "end", message: { role: "assistant", text: "Done.", toolCalls: [] } },
+    ]);
+    await runBuildTurn({ as, scope: scope(), sessionId: session.id, input: { text: "A page with a form" }, makeTools, emit: () => {}, deadline: Date.now() + 60_000, client });
+    expect(client.seen.map((r) => r.tools.map((t) => t.name).includes("extra"))).toEqual([false, true]);
+    expect(hints[0]).toEqual({ text: "A page with a form", calls: [], targetKind: null });
+
+    await runBuildTurn({
+      as,
+      scope: scope(),
+      sessionId: session.id,
+      input: { continue: true },
+      makeTools,
+      emit: () => {},
+      deadline: Date.now() + 60_000,
+      client: scripted([{ stop: "end", message: { role: "assistant", text: "Nothing left.", toolCalls: [] } }]),
+    });
+    // The build's messages so far ("Continue" saves one too), so groups a message asked for stay on offer.
+    expect(hints[1]).toMatchObject({ text: "A page with a form\nContinue where you stopped.", calls: [{ name: "make_page", args: { title: "Home" } }], targetKind: "page" });
   });
 
   it("a website build is about its website: the target moves from the loose page to the site, whose pages it lists home first", async () => {

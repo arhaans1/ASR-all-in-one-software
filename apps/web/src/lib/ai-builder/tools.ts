@@ -121,6 +121,86 @@ export const BUILDER_TOOLS = [
   "embed_order_form",
 ] as const;
 
+type BuilderTool = (typeof BUILDER_TOOLS)[number];
+
+/**
+ * Tool groups a build loads when it needs them. Every model call sends the definition of every tool on offer (about
+ * 40k tokens for all of them, paid on every step from the account's own AI key), so a build that changes one headline
+ * doesn't carry the form, calendar and product schemas. A group is on offer from the first step when the person's
+ * message mentions it (words), the build used it before or its target is a website; otherwise the model loads it with
+ * load_tools. Tools in no group are always on offer.
+ */
+export const TOOL_GROUPS = {
+  forms: {
+    about: "forms: make, change and place forms and pop-ups on pages, contact custom fields",
+    words: /\b(forms?|opt-?ins?|sign ?ups?|leads?|regist\w*|subscrib\w*|pop-?ups?|enquir\w*|inquir\w*|newsletter|waitlist|custom fields?)\b/i,
+    tools: [
+      "list_forms",
+      "get_form",
+      "create_form",
+      "update_form",
+      "add_form_to_funnel",
+      "list_custom_fields",
+      "create_custom_field",
+      "create_form_from_spec",
+      "embed_form",
+      "set_page_popup",
+      "list_page_popups",
+      "set_page_popups",
+    ],
+  },
+  calendars: {
+    about: "booking calendars: make, change and place them on pages, free slots, booking form code",
+    words: /\b(book\w*|calendars?|appointments?|schedul\w*|consultations?|slots?|(discovery|strategy|sales|intro) calls?)\b/i,
+    tools: [
+      "list_calendars",
+      "get_calendar",
+      "create_calendar",
+      "update_calendar",
+      "set_calendar_booking_questions",
+      "create_calendar_quick",
+      "embed_calendar",
+      "get_calendar_slots",
+      "get_booking_form_snippet",
+    ],
+  },
+  products: {
+    about: "products, prices and order forms (checkout)",
+    words: /(\b(products?|pric\w*|checkout|orders?|buy\w*|purchas\w*|pay\w*|sell\w*|sales page|upsells?|downsells?|coupons?|inr|rs\.?)\b|₹)/i,
+    tools: ["list_products", "create_product", "update_product", "embed_order_form"],
+  },
+  tracking: {
+    about: "the account's tracking: Meta pixel and datasets, code on every page",
+    words: /\b(pixel|tracking|analytics|conversions? api|capi|datasets?|gtm|google tag)\b/i,
+    tools: ["get_tracking", "set_tracking", "list_meta_datasets"],
+  },
+  websites: {
+    about: "websites: a set of pages with a home page, menu, footer and domain",
+    words: /\b(websites?|site|menus?|navigation|nav ?bar|home ?page|footer|domain)\b/i,
+    tools: ["list_websites", "get_website", "create_website", "update_website", "add_page_to_website", "create_page_in_website", "set_page_in_menu", "publish_website"],
+  },
+} satisfies Record<string, { about: string; words: RegExp; tools: BuilderTool[] }>;
+
+export type ToolGroup = keyof typeof TOOL_GROUPS;
+const GROUP_NAMES = Object.keys(TOOL_GROUPS) as ToolGroup[];
+const GROUP_OF = new Map<string, ToolGroup>(GROUP_NAMES.flatMap((g) => TOOL_GROUPS[g].tools.map((t) => [t, g] as const)));
+
+/** The groups on offer from a turn's first step: what the build used before, its target, and what the message asks for. */
+export function startingGroups(hints: { text: string; calls: { name: string; args: Record<string, unknown> }[]; targetKind?: string | null }): Set<ToolGroup> {
+  const out = new Set<ToolGroup>();
+  for (const g of GROUP_NAMES) if (TOOL_GROUPS[g].words.test(hints.text)) out.add(g);
+  if (hints.targetKind === "website") out.add("websites");
+  for (const c of hints.calls) {
+    const g = GROUP_OF.get(c.name);
+    if (g) out.add(g);
+    if (c.name === LOAD_TOOLS) for (const n of asGroups(c.args.groups)) out.add(n);
+  }
+  return out;
+}
+
+const LOAD_TOOLS = "load_tools";
+const asGroups = (v: unknown): ToolGroup[] => (Array.isArray(v) ? v.filter((g): g is ToolGroup => typeof g === "string" && g in TOOL_GROUPS) : []);
+
 /** Page tree tools: only in blocks builds on accounts with the page builder. */
 const TREE_TOOLS = new Set(["list_element_types", "get_page_tree", "insert_node", "update_node", "move_node", "duplicate_node", "remove_node"]);
 
@@ -237,7 +317,16 @@ function errorMessage(error: unknown): string {
 const MAX_TOOL_JSON = 80_000;
 
 /** One build's tools: their definitions for the model and a runner that records what each call changed. */
-export function buildTools(opts: { claims: UserClaims; origin: string; subAccountId: string; mode: "html" | "blocks"; pageTree?: boolean; canPublish: () => boolean }) {
+export function buildTools(opts: {
+  claims: UserClaims;
+  origin: string;
+  subAccountId: string;
+  mode: "html" | "blocks";
+  pageTree?: boolean;
+  canPublish: () => boolean;
+  /** The tool groups on offer from the start, the rest loaded with load_tools (startingGroups); default: every tool. */
+  groups?: Iterable<ToolGroup>;
+}) {
   const ctx = builderCtx(opts.claims, opts.origin, opts.subAccountId);
   const sub = opts.subAccountId;
   const registered = collect(ctx);
@@ -250,7 +339,25 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
     if (t) registered.set(name, { ...t, shape: { ...t.shape, ...confirmArg } });
   }
 
-  const tools: AiChatTool[] = [...registered.values()].map((t) => ({ name: t.name, description: t.description, parameters: parameters(t.shape) }));
+  const defs: AiChatTool[] = [...registered.values()].map((t) => ({ name: t.name, description: t.description, parameters: parameters(t.shape) }));
+  const deferred = opts.groups !== undefined;
+  const loaded = new Set<ToolGroup>(opts.groups ?? GROUP_NAMES);
+  const groupsHere = GROUP_NAMES.filter((g) => TOOL_GROUPS[g].tools.some((t) => registered.has(t)));
+  const loadTool: AiChatTool = {
+    name: LOAD_TOOLS,
+    description: `More tools, loaded when this build needs them. If a tool you need isn't in your list, load its group first; loaded groups stay for the rest of the build. Groups: ${groupsHere
+      .map((g) => `${g} (${TOOL_GROUPS[g].about}: ${TOOL_GROUPS[g].tools.filter((t) => registered.has(t)).join(", ")})`)
+      .join("; ")}.`,
+    parameters: { type: "object", properties: { groups: { type: "array", items: { type: "string", enum: groupsHere } } }, required: ["groups"] },
+  };
+  /** The tools on offer now (read before every model call): the core tools, the loaded groups, and load_tools. */
+  const offered = (): AiChatTool[] => {
+    const list = defs.filter((t) => {
+      const g = GROUP_OF.get(t.name);
+      return !g || loaded.has(g);
+    });
+    return deferred && groupsHere.some((g) => !loaded.has(g)) ? [...list, loadTool] : list;
+  };
   const effects = newBuildEffects();
 
   const remember = async (pageIds: string[]) => {
@@ -272,8 +379,18 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
   };
 
   async function execute(call: { name: string; args: Record<string, unknown> }): Promise<ToolOutcome> {
+    if (call.name === LOAD_TOOLS && deferred) {
+      const asked = asGroups(call.args.groups).filter((g) => groupsHere.includes(g));
+      if (!asked.length) return { content: `Name one or more groups: ${groupsHere.join(", ")}.`, isError: true };
+      for (const g of asked) loaded.add(g);
+      const names = asked.flatMap((g) => TOOL_GROUPS[g].tools.filter((t) => registered.has(t)));
+      return { content: `Loaded: ${names.join(", ")}. They are in your list from your next step.`, summary: `Got the ${listWords(asked)} tools ready` };
+    }
     const t = registered.get(call.name);
     if (!t) return { content: `There is no tool named ${call.name}.`, isError: true };
+    // A tool of a group not loaded yet still runs (the model knew its name); its group is on offer from the next step.
+    const group = GROUP_OF.get(call.name);
+    if (group) loaded.add(group);
     madeInCall = [];
     try {
       const schema = t.strict ? z.strictObject(t.shape) : z.object(t.shape);
@@ -393,7 +510,20 @@ export function buildTools(opts: { claims: UserClaims; origin: string; subAccoun
     }
   }
 
-  return { tools, execute, effects, ctx };
+  return {
+    /** The tools on offer now: it grows as groups load, so read it before every model call. */
+    get tools() {
+      return offered();
+    },
+    execute,
+    effects,
+    ctx,
+  };
+}
+
+/** "forms", "forms and calendars", "forms, calendars and products". */
+function listWords(words: string[]): string {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
 
 /** set_page_look / set_funnel_look called with only the page or funnel: a read of the look, not a change. */
