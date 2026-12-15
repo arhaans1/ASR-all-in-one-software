@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { newWorkspace } from "./helpers";
+import { newWorkspace, openMemberPortal } from "./helpers";
 
 // Team in the portal (docs/COURSES.md): "Open member portal" signs the team member in to the account's member portal as
-// themselves, in a new tab; their Team contact isn't counted as a student.
+// themselves, in the same tab (signed in ahead when the pointer rests on it); their Team contact isn't counted as a student.
 test("Open member portal: the team member is signed in as themselves and isn't counted as a student", async ({ page, context }) => {
   const { subAccountId, email } = await newWorkspace(page, "TeamPortal");
   await page.goto(`/s/${subAccountId}/courses`);
@@ -11,9 +11,18 @@ test("Open member portal: the team member is signed in as themselves and isn't c
   await page.getByRole("dialog").getByRole("button", { name: "Create course" }).click();
   await page.waitForURL(/courses\/[0-9a-f-]{36}/);
 
-  await page.goto(`/s/${subAccountId}/community`);
-  const [portal] = await Promise.all([context.waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
+  // The pointer rests on it: the sign-in runs ahead; the click opens the portal in this tab, no new one.
+  const portal = await context.newPage();
+  await portal.goto(`/s/${subAccountId}/community`);
+  const tabs = context.pages().length;
+  const ahead = portal.waitForResponse((r) => r.url().endsWith(`/s/${subAccountId}/open-portal`) && r.request().method() === "POST");
+  await portal.getByTestId("open-member-portal").hover();
+  expect(await (await ahead).json()).toEqual({ home: `/learn/${subAccountId}` });
+  await portal.getByTestId("open-member-portal").click();
   await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
+  expect(context.pages()).toHaveLength(tabs);
+  // The sign-in ahead only answers the app's own pages (not a form or script on another site).
+  expect((await portal.request.post(`/s/${subAccountId}/open-portal`)).status()).toBe(403);
   await expect(portal.getByRole("button", { name: "Account menu" })).toBeVisible();
   await expect(portal.getByRole("button", { name: "Email me a sign-in link" })).toHaveCount(0);
 
@@ -24,7 +33,8 @@ test("Open member portal: the team member is signed in as themselves and isn't c
   await expect(page.getByRole("link", { name: /TeamPortal Owner/ }).first()).toBeVisible();
 
   // Opening it again from Courses uses the same session and contact.
-  const [again] = await Promise.all([context.waitForEvent("page"), page.goto(`/s/${subAccountId}/courses`).then(() => page.getByTestId("open-member-portal").click())]);
+  await page.goto(`/s/${subAccountId}/courses`);
+  const again = await openMemberPortal(page);
   await again.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await expect(again.getByRole("button", { name: "Account menu" })).toBeVisible();
   await page.goto(`/s/${subAccountId}/contacts`);

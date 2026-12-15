@@ -326,6 +326,26 @@ export function duplicateNodes(root: PageNode[], ids: readonly string[]): { root
   return { root: next, ids: map };
 }
 
+/**
+ * Moves several parts together (the builder's selection), keeping their page order, into `parentId` (null: the top of
+ * the page) at `index` among its other children (counted without the moved parts; default the end). A part inside
+ * another moved one goes with it. `wrap`: an element put at the top of the page or in a row gets a section or column
+ * around it, as a drop in the builder does (default: refused, like moveNode).
+ */
+export function moveNodes(root: PageNode[], ids: readonly string[], to: { parentId: string | null; index?: number }, opts: { wrap?: boolean } = {}): PageNode[] {
+  const top = topmostIds(root, ids);
+  if (!top.length) throw new TreeOpError("None of those parts are on the page.");
+  const nodes = top.map((id) => findNode(root, id)!);
+  if (to.parentId && nodes.some((n) => n.id === to.parentId || (n.children && locateNode(n.children, to.parentId!)))) throw new TreeOpError("A part can't move inside itself.");
+  let next = removeNodes(root, top);
+  let at = to.index === undefined ? childrenOf(next, to.parentId).list.length : Math.max(0, Math.trunc(to.index));
+  for (const node of nodes) {
+    next = insertNode(next, { parentId: to.parentId, index: at, node, wrap: opts.wrap === true }).root;
+    at += 1;
+  }
+  return next;
+}
+
 /** Puts a top-level block or element in a new section (with a row and column), where it was. */
 export function wrapInSection(root: PageNode[], id: string): { root: PageNode[]; id: string } {
   const next = clone(root);

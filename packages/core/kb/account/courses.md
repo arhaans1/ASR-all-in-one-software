@@ -293,7 +293,7 @@ Good to know:
 
 ## Open the portal as yourself
 
-Click **Open member portal** at the top of **Courses & Community** to open your portal in a new tab, signed in as you. Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
+Click **Open member portal** at the top of **Courses & Community** to open your portal right here, signed in as you (use your browser's Back button to return). Everyone on your team with Courses or Community in the account has their own portal profile there, tagged **Team** in Contacts, with every course (drafts too) and the whole community. It isn't a preview: what you post or complete is saved, as you.
 
 - **Draft courses** show in your portal with a **Draft** badge, so you can check a course before you publish it. Your students never see drafts.
 

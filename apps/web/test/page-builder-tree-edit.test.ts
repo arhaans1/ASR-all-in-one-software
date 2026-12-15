@@ -54,6 +54,26 @@ describe("page builder drops", () => {
     expect(findNode(res.root, "col")!.children).toEqual([]);
   });
 
+  it("moves several selected parts together, keeping their order", () => {
+    const root = [
+      { id: "s", type: "section", props: {}, children: [{ id: "c", type: "column", props: {}, children: ["a", "b", "x", "d"].map((id) => ({ id, type: "button", props: { label: id } })) }] },
+    ] as PageNode[];
+    const kids = (r: PageNode[]) => findNode(r, "c")!.children!.map((n) => n.id);
+    const group = (ids: string[]) => ({ kind: "move" as const, id: ids[0]!, type: "button", label: `${ids.length} parts`, ids });
+    // Dropped after "d" (index 4, counted where they are now): the grabbed one stays the one to select.
+    const res = dropItem(root, group(["b", "a"]), { parentId: "c", index: 4 })!;
+    expect(kids(res.root)).toEqual(["x", "d", "a", "b"]);
+    expect(res.id).toBe("b");
+    // Dropped just before "d".
+    expect(kids(dropItem(root, group(["a", "x"]), { parentId: "c", index: 3 })!.root)).toEqual(["b", "a", "x", "d"]);
+    // At the top of the page each gets a section, like one part dropped there.
+    const top = dropItem(root, group(["a", "d"]), { parentId: null, index: 0 })!.root;
+    expect(top.map((n) => n.type)).toEqual(["section", "section", "section"]);
+    expect(kids(top)).toEqual(["b", "x"]);
+    // Not into one of the moved parts.
+    expect(dropItem(root, group(["a", "s"]), { parentId: "c", index: 0 })).toBeNull();
+  });
+
   it("pastes after the selected part, or into the selected container, with new ids", () => {
     const root = [sectionWith({ id: "h1", type: "heading", props: { text: "One" } })];
     const copy = findNode(root, "h1")!;

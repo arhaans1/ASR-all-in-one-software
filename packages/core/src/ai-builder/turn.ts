@@ -64,6 +64,12 @@ const STOP_NOTES: Partial<Record<BuildStop, string>> = {
   max_tokens: "The reply hit its length limit.",
 };
 
+/**
+ * What the app needs to choose a turn's tools (only some tool groups go to the model from the first step, to keep
+ * every step's input small): the person's messages in this build, its tool calls so far and its target.
+ */
+export type BuildToolHints = { text: string; calls: AiChatToolCall[]; targetKind: string | null };
+
 export async function runBuildTurn(opts: {
   as: AsUser;
   scope: Scope;
@@ -72,7 +78,7 @@ export async function runBuildTurn(opts: {
   /** The build's tools (the app binds them to the person's claims); canPublish says whether this request may publish. */
   /** The account has the page builder (blocks builds make page trees). */
   pageTree?: boolean;
-  makeTools: (o: { mode: BuildMode; canPublish: () => boolean }) => { tools: AiChatTool[]; execute: (call: AiChatToolCall) => Promise<ToolOutcome>; effects: BuildEffects };
+  makeTools: (o: { mode: BuildMode; canPublish: () => boolean; hints: BuildToolHints }) => { tools: AiChatTool[]; execute: (call: AiChatToolCall) => Promise<ToolOutcome>; effects: BuildEffects };
   emit: (event: BuildTurnEvent) => void;
   deadline: number;
   signal?: AbortSignal;
@@ -119,7 +125,14 @@ export async function runBuildTurn(opts: {
 
   // Publishing only on a new message from the person after the assistant asked about going live.
   const canPublish = () => !input.continue && /\bpublish|\bgo live\b|\blive\b/i.test(start.previousAssistantText);
-  const { tools, execute, effects } = opts.makeTools({ mode: start.session.mode as BuildMode, canPublish });
+  const history = toChatMessages(start.thread);
+  const calls = history.flatMap((m) => (m.role === "assistant" ? m.toolCalls : []));
+  // The tools change as the build loads groups, so they're read again before every model call.
+  // Every message of the build (this one is in the thread already), so tool groups only ever grow through a build and
+  // the providers' prompt cache (tools first) keeps working from one turn to the next.
+  const said = start.thread.filter((m) => m.role === "user").map((m) => String((m.content as { text?: unknown }).text ?? ""));
+  const made = opts.makeTools({ mode: start.session.mode as BuildMode, canPublish, hints: { text: said.join("\n"), calls, targetKind: start.session.targetKind } });
+  const { execute, effects } = made;
   const client = opts.client ?? createChatClient(start.credential);
 
   let result: Awaited<ReturnType<typeof runBuildLoop>> | null = null;
@@ -128,8 +141,8 @@ export async function runBuildTurn(opts: {
     result = await runBuildLoop({
       client,
       system: buildSystemPrompt(start.session.mode as BuildMode, { pageTree: opts.pageTree }),
-      history: toChatMessages(start.thread),
-      tools,
+      history,
+      tools: () => made.tools,
       execute,
       save: (messages) => as((tx) => appendBuildMessages(tx, scope, sessionId, start.turn, messages as never)),
       emit,

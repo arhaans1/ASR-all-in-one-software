@@ -212,3 +212,15 @@ export async function chooseTrigger(page: Page, label: string) {
   await page.getByRole("dialog", { name: "Choose a trigger" }).getByRole("menuitem", { name: label, exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Choose a trigger" })).toBeHidden();
 }
+
+/**
+ * "Open member portal" (docs/COURSES.md "Team in the portal"), which opens the portal in the same tab: clicked in a new
+ * tab of the same browser showing `page`'s address, so `page` stays where it is. Returns the tab, on the portal.
+ */
+export async function openMemberPortal(page: Page) {
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await tab.getByTestId("open-member-portal").click();
+  await tab.waitForURL(/\/learn\//);
+  return tab;
+}

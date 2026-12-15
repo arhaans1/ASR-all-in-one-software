@@ -358,6 +358,11 @@ export function PageBuilder({
     (id: string) => (alsoIds.length && (id === selectedId || alsoIds.includes(id)) ? [...alsoIds, selectedId!] : [id]),
     [alsoIds, selectedId],
   );
+  /** What dragging a part moves: it, or the whole selection when it's one of several selected parts. */
+  const moveItem = (n: PageNode): DragItem => {
+    const ids = groupFor(n.id);
+    return ids.length > 1 ? { kind: "move", id: n.id, type: n.type, label: `${ids.length} parts`, ids } : { kind: "move", id: n.id, type: n.type, label: nodeLabel(n) };
+  };
   const removeSelected = useCallback(
     (id: string) => {
       const ids = groupFor(id);
@@ -599,13 +604,15 @@ export function PageBuilder({
         if (!commit || !d?.active || !d.target) return;
         let newId: string | null = null;
         const target = d.target;
+        const group = d.item.kind === "move" && d.item.ids && d.item.ids.length > 1 ? d.item.ids : null;
         change((r) => {
           const res = dropItem(r, d.item, target);
           if (!res) return r;
           newId = res.id;
           return res.root;
-        }, null, d.item.kind === "move" ? d.item.id : undefined);
-        if (newId) select(newId);
+        }, null, d.item.kind === "move" ? (group ?? d.item.id) : undefined);
+        // Several parts moved together stay selected.
+        if (newId && !group) select(newId);
       };
       const onUp = () => end(true);
       const onCancel = () => end(false);
@@ -1052,7 +1059,7 @@ export function PageBuilder({
                   select(id);
                   canvas.current?.scrollTo(id);
                 }}
-                onPointerDown={(n, e) => startDrag({ kind: "move", id: n.id, type: n.type, label: nodeLabel(n) }, e, false)}
+                onPointerDown={(n, e) => startDrag(moveItem(n), e, false)}
                 onHidden={(id, hidden) => change((r) => setNodeHidden(r, id, device, hidden), null, id)}
                 onRename={(id, name) => change((r) => renameNode(r, id, name), null)}
                 menuFor={partMenu}
@@ -1134,7 +1141,7 @@ export function PageBuilder({
             menuFor={partMenu}
             onStartMove={(id, e) => {
               const n = findNode(latest.current.root, id);
-              if (n) startDrag({ kind: "move", id, type: n.type, label: nodeLabel(n) }, e, true);
+              if (n) startDrag(moveItem(n), e, true);
             }}
             onDuplicate={duplicate}
             onRemove={removeSelected}
@@ -1155,7 +1162,9 @@ export function PageBuilder({
             {selected && alsoIds.length ? (
               <div className="space-y-2 border-b border-line bg-brand-soft p-3 text-sm" data-multi-select>
                 <p className="font-medium text-ink">{alsoIds.length + 1} parts selected</p>
-                <p className="text-xs text-muted">The settings below are {nodeLabel(selected)}&apos;s. Shift+click adds or removes a part; Esc keeps only this one.</p>
+                <p className="text-xs text-muted">
+                  Style changes apply to all {alsoIds.length + 1}. Content and Advanced are {nodeLabel(selected)}&apos;s own. Shift+click adds or removes a part; Esc keeps only {nodeLabel(selected)} selected.
+                </p>
                 <div className="flex flex-wrap gap-1.5">
                   <Button size="sm" variant="secondary" onClick={() => duplicate(selected.id)}>
                     Duplicate all
@@ -1182,8 +1191,16 @@ export function PageBuilder({
                 onTab={setInspectorTab}
                 swatches={brandColors}
                 onSelect={select}
-                onProps={(patch, opts) => change((r) => updateNodeProps(r, selected.id, patch, { device: opts.device }), `${selected.id}:${opts.device ?? "desktop"}:${opts.key}`, selected.id)}
-                onClearOverride={(key) => device !== "desktop" && change((r) => clearNodeOverride(r, selected.id, device, key), null, selected.id)}
+                onProps={(patch, opts) => {
+                  // A Style tab change goes to every selected part; content and other settings are this part's own.
+                  const ids = opts.key.startsWith("style.") ? groupFor(selected.id) : [selected.id];
+                  change((r) => ids.reduce((t, id) => updateNodeProps(t, id, patch, { device: opts.device }), r), `${ids.join(",")}:${opts.device ?? "desktop"}:${opts.key}`, ids);
+                }}
+                onClearOverride={(key) => {
+                  if (device === "desktop") return;
+                  const ids = key.startsWith("style.") ? groupFor(selected.id) : [selected.id];
+                  change((r) => ids.reduce((t, id) => clearNodeOverride(t, id, device, key), r), null, ids);
+                }}
                 onHidden={(d, hidden) => change((r) => setNodeHidden(r, selected.id, d, hidden), null, selected.id)}
                 onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
                 saved={saveFor(selected)}
@@ -1223,7 +1240,7 @@ export function PageBuilder({
                   <li>Ctrl/Cmd+Z undo, Shift+Z redo</li>
                   <li>Ctrl/Cmd+D duplicate, Delete removes</li>
                   <li>Ctrl/Cmd+C / V copy and paste, also between pages</li>
-                  <li>Esc selects the part around it</li>
+                  <li>Esc selects the part around it (with several selected: keeps only one)</li>
                   <li>Shift+click selects several parts</li>
                 </ul>
               </div>

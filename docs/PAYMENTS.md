@@ -130,7 +130,7 @@ How each one runs (`packages/core/src/payment-gateways.ts`, reached through `cre
    paid check, refund, key check and webhook parsing, with every host in one constant per mode. Dispatch to it from the
    five functions in `payment-providers.ts`; nothing else in the app talks to a gateway.
 3. Its input in `paymentAccountInput` (field checks, `mode` if its sandbox is on other hosts, which webhook secret it
-   uses), its card on Payments → Connect Gateway (`GATEWAY_SETUP` in `payments/gateway-setup.ts`, a mark in `gateway-logo.tsx`) and the Connect action, and the MCP tool's `NEEDS_KEY_ID`.
+   uses), its card on Payments → Connect Gateway (`GATEWAY_SETUP` in `payments/gateway-setup.ts`, its official logo in `public/brand/gateways/` and `gateway-logo.tsx`) and the Connect action, and the MCP tool's `NEEDS_KEY_ID`.
 4. A migration adding it to `payment_accounts_provider_check` and `products_provider_check` (and the Drizzle checks).
 5. Tests with mocked fetch, and a mock host in `apps/e2e/servers/mocks.ts` + `fetch-preload.mjs`.
 
@@ -350,7 +350,7 @@ UPI/card mandate with the provider; the provider charges the rest automatically.
 
 - **Webhooks are required.** Renewals are only confirmed by the provider's signed webhook, so a
   recurring product can't be bought until the account's webhook secret is saved (the checkout says
-  it isn't available, and the Payments page shows "Add the webhook secret"). Events to enable:
+  it isn't available, and Products shows one line linking to its Connect Gateway card). Events to enable:
   - Razorpay: `subscription.authenticated` (free trials), `subscription.activated`,
     `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`,
     `subscription.completed` (Razorpay Subscriptions must be switched on in the client's Razorpay
@@ -510,13 +510,16 @@ have their own rule: docs/HIERARCHY.md "SaaS mode" and "Agency billing" above.)
 
 The Payments page (`/s/<id>/payments`) has four tabs (`payments-tabs.tsx`, the shared `LinkTabs`):
 
-- **Products** (`/payments`): products, coupons, and subscriptions and instalments. With no gateway connected (admins),
-  a one-line banner (`data-no-gateway`) links to Connect Gateway; a product whose gateway isn't connected links to its card.
+- **Products** (`/payments`): products, coupons, and subscriptions and instalments. No gateway setup per product: admins
+  see at most one slim line (`data-no-gateway`) linking to Connect Gateway, the first that applies of: no gateway
+  connected; an active product's gateway isn't connected; a subscription or instalment product's gateway has no webhook
+  secret (the last two link to that gateway's card).
 - **Transactions** (`/payments/transactions`): below.
 - **Analytics** (`/payments/revenue`, the address kept): the revenue report below.
 - **Connect Gateway** (`/payments/gateways`): a responsive card grid (1 column on phones, 2 from `sm`, 3 from `xl`), one
   card per `PROVIDER_KEYS` gateway (`gateways/page.tsx`, texts in `gateway-setup.ts`, marks in `gateway-logo.tsx`):
-  logo, methods and region, a Connected / Not connected pill, Test mode / Live, and **Connect** (the keys dialog) or
+  logo (Razorpay and Stripe inline in `brand-logos.tsx`; PayU, Cashfree and Instamojo's official files in
+  `apps/web/public/brand/gateways/`, on a white tile in both themes), methods and region, a Connected / Not connected pill, Test mode / Live, and **Connect** (the keys dialog) or
   **Manage** (`gateway-manage.tsx`: webhook URL and events, Replace keys, Disconnect with a confirm). Admins only; others
   see a note. Each card has the anchor `#gateway-<provider>`.
 
