@@ -29,6 +29,8 @@ import {
   publishPage,
   recordEventId,
   registerForWebinar,
+  knownVisitorForRegistration,
+  webinarMetaPixel,
   KNOWN_VISITOR_KEY,
   pixelSnippet,
   relayBrowserEvent,
@@ -476,6 +478,17 @@ describe("queueing (database triggers)", () => {
     const auto = randomUUID();
     await t.admin.execute(sql`insert into public.webinar_registrations (id, agency_id, sub_account_id, webinar_id, contact_id, session_at, origin) values (${auto}, ${agencyId}, ${siteSub}, ${id}, ${c}, ${startsAt.toISOString()}::timestamptz, 'funnel')`);
     expect(await queued(auto)).toHaveLength(0);
+    // The registration page's Pixel: the site's dataset (the webinar isn't in a funnel) and the event's name; and the
+    // person just registered, for advanced matching (by the browser's event id, nobody else's).
+    expect(await webinarMetaPixel(run, id)).toEqual({ pixelId: "111111111111", event: "CompleteRegistration" });
+    const known = await knownVisitorForRegistration(run, id, "evt-reg-000001");
+    expect(known?.am.em).toMatch(/^[0-9a-f]{64}$/);
+    expect(known?.ak).toBeTruthy();
+    expect(await knownVisitorForRegistration(run, id, "evt-unknown")).toBeNull();
+    await as((tx) =>
+      updateWebinar(tx, siteSub, id, { title: "Free masterclass", description: "", kind: "live", status: "draft", videoUrl: "https://youtu.be/dQw4w9WgXcQ", joinUrl: "", durationMinutes: 60, timezone: "Asia/Kolkata", startsAt: startsAt.toISOString(), dailyTimes: [], replayHours: 24, tags: [] }),
+    );
+    expect(await webinarMetaPixel(run, id)).toBeNull(); // not published
   });
 
   it("website (HTML) page forms queue Lead with the page's event id", async () => {

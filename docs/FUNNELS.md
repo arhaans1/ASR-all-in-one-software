@@ -679,8 +679,17 @@ browser (Pixel) with the same event id, so Meta counts each once.
     starts (`trial:<id>`).
   - **CompleteRegistration** on a webinar registration by the visitor: the registration page and the
     tracked join link (`/w/join`, its email step). Registrations an automation makes after a form are
-    left out (the form already sent its Lead).
-  - **PageView** (always) and **ViewContent** (a switch, off until turned on) come from the Pixel only.
+    left out (the form already sent its Lead). The registration page (`/w/<webinar>`) loads the Pixel of the
+    dataset that gets it (`app.webinar_meta_pixel`, migration 1410: the webinar's funnel's, else the site's; only when
+    it can send) and, after a sign-up, fires the event (its name, renamed or not) with the registration's event id and
+    the person's hashes (`knownVisitorForRegistration`, `app.meta_registration_contact`). The join link opens the room
+    straight away, so its registrations have the server's copy only.
+  - **PageView** (always) and **ViewContent** (a switch, off until turned on): the Pixel fires each with its own event
+    id (`pixelSnippet` queues `[name, id, time]` on `window.asrPixelEvents`), and the page tracker sends the same ids
+    to `POST /api/track/event` (relayed to the Conversions API, source `browser_relay`) once the Pixel has set `_fbp`
+    and the visit is known (at most 3 seconds; at once if the visitor leaves first), each once. Only published pages
+    (they have a signed page token) send the server copy; known visitors get advanced matching on PageView from the
+    Pixel's init (below).
 - **How it's sent**: triggers on `form_submissions`, `appointments`, `orders`, `subscriptions` and
   `webinar_registrations` (and `app.submit_site_form`) put a row in `meta_event_queue` (migration 0170;
   readable by account admins, written only by the database). Queuing never fails the visitor's request.
@@ -725,7 +734,9 @@ browser (Pixel) with the same event id, so Meta counts each once.
 - **Datasets card** shows "Last event received" per dataset (the newest sent event from any source).
 - **Matching the person (Event Match Quality; tracking audit P1)**:
   - Every Conversions API event hashes email, phone, first and last name, city, state, PIN code, country and the
-    contact id (external_id), plus IP, browser, fbc and fbp as they are. Contacts have no address columns, so city,
+    contact id (external_id), plus IP, browser, fbc and fbp as they are. external_id also carries the browser's visitor
+    id (`_asr_vid`, from the record's or page's tracking; `metaExternalIds`), so an anonymous visitor's PageViews and
+    their later Lead are one person to Meta; before a form, a relayed PageView's external_id is the visitor id alone. Contacts have no address columns, so city,
     state, PIN code and country come from custom fields with the usual keys (`city`/`town`/`district`,
     `state`/`region`/`province`, `pincode`/`pin`/`zip`/`postal_code`/`postcode`, `country`/`country_code`). With no country,
     the phone's calling code names it (+91 is `in`; `countryFromPhone`; +1 and +7 name none).

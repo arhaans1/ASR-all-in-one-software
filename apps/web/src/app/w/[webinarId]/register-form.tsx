@@ -4,7 +4,7 @@ import { Loader2, Lock, Zap } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useViewerTimeZone } from "@/components/booking/viewer-time-zone";
 import { PhoneInput } from "@/components/forms/phone-input";
-import { browserTracking } from "@/lib/tracker-client";
+import { browserTracking, firePixelEvent, identifyVisitor } from "@/lib/tracker-client";
 
 type Session = { iso: string; kind: "instant" | "jit" | "scheduled" };
 
@@ -13,7 +13,7 @@ type Session = { iso: string; kind: "instant" | "jit" | "scheduled" };
  * first render in the browser) show the webinar's own zone, then the browser switches to the visitor's, so the two
  * renders match while hydrating.
  */
-export function RegisterForm({ webinarId, sessions, color, hasPassword, serverNow, timeZone }: { webinarId: string; sessions: Session[]; color: string; hasPassword: boolean; serverNow: number; timeZone: string }) {
+export function RegisterForm({ webinarId, sessions, color, hasPassword, serverNow, timeZone, metaEvent = null }: { webinarId: string; sessions: Session[]; color: string; hasPassword: boolean; serverNow: number; timeZone: string; metaEvent?: string | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const tz = useViewerTimeZone(timeZone);
@@ -42,9 +42,17 @@ export function RegisterForm({ webinarId, sessions, color, hasPassword, serverNo
     fd.set("timezone", tz);
     setBusy(true);
     setError(null);
-    const res = await fetch(`/api/webinars/${webinarId}/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...Object.fromEntries(fd), tracking: browserTracking() }) }).catch(() => null);
-    const body = (await res?.json().catch(() => ({}))) as { room?: string; error?: string } | undefined;
+    const tracking = browserTracking();
+    const res = await fetch(`/api/webinars/${webinarId}/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...Object.fromEntries(fd), tracking }) }).catch(() => null);
+    const body = (await res?.json().catch(() => ({}))) as { room?: string; error?: string; eventId?: string; am?: unknown; ak?: unknown } | undefined;
     if (res?.ok && body?.room) {
+      // The browser copy of the server's CompleteRegistration: the person (advanced matching) and the same event id, so
+      // Meta counts it once. A moment for the Pixel to send it before the room opens.
+      if (metaEvent) {
+        identifyVisitor(body.am, body.ak);
+        firePixelEvent(metaEvent, body.eventId ?? tracking.event_id);
+        await new Promise((r) => setTimeout(r, 300));
+      }
       window.location.href = body.room;
       return;
     }
