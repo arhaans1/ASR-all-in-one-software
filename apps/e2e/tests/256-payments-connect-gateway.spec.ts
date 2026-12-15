@@ -13,8 +13,8 @@ test("Payments → Connect Gateway: cards, deep links, connect, manage and disco
   await expect(page.locator("[data-gateways]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Connect Razorpay" })).toHaveCount(0);
   const banner = page.locator("[data-no-gateway]");
-  await expect(banner).toContainText("No payment gateway connected yet");
-  await banner.getByRole("link", { name: "Connect a gateway" }).click();
+  await expect(banner).toContainText("No gateway connected yet");
+  await banner.getByRole("link", { name: "Connect Gateway" }).click();
   await page.waitForURL(new RegExp(`${gateways}$`));
   const tabs = page.getByRole("navigation", { name: "Payments sections" });
   await expect(tabs.getByRole("link", { name: "Connect Gateway" })).toHaveAttribute("aria-current", "page");
@@ -34,6 +34,13 @@ test("Payments → Connect Gateway: cards, deep links, connect, manage and disco
     await expect(card).toContainText(methods);
     await expect(card.locator("[data-gateway-status]")).toHaveText("Not connected");
     await expect(card.getByRole("button", { name: `Connect ${name}` })).toBeVisible();
+  }
+
+  // PayU, Cashfree and Instamojo show their official logos (local files), loaded.
+  for (const [key, file] of [["payu", "payu.svg"], ["cashfree", "cashfree.svg"], ["instamojo", "instamojo.png"]] as const) {
+    const img = page.locator(`[data-gateway="${key}"] [data-logo="${key}"] img`);
+    await expect(img).toHaveAttribute("src", `/brand/gateways/${file}`);
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
   }
 
   // Desktop: cards side by side.
@@ -75,10 +82,27 @@ test("Payments → Connect Gateway: cards, deep links, connect, manage and disco
   const [saved] = await db`select encrypted_webhook_secret is not null as has_hook from payment_accounts where sub_account_id = ${subAccountId} and provider = 'razorpay'`;
   expect(saved).toMatchObject({ has_hook: true });
 
-  // Products: the banner is gone once a gateway is connected.
+  // Products: the line is gone once a gateway is connected.
   await page.goto(products);
   await expect(page.getByRole("button", { name: "New product" }).first()).toBeVisible();
   await expect(page.locator("[data-no-gateway]")).toHaveCount(0);
+
+  // A product on a gateway that isn't connected: no per-product gateway link, one slim line to its card instead.
+  await page.getByRole("button", { name: "New product" }).first().click();
+  const add = page.getByRole("dialog");
+  await add.getByLabel("Name", { exact: true }).fill("Stripe workshop");
+  await add.getByLabel("Price", { exact: true }).fill("500");
+  await add.getByLabel("Collect with").selectOption("stripe");
+  await add.getByRole("button", { name: "Create product" }).click();
+  await expect(add).toBeHidden();
+  const row = page.locator("tbody tr", { hasText: "Stripe workshop" });
+  await expect(row).toBeVisible();
+  await expect(row.getByText(/Connect (Razorpay|Stripe)/)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Connect (Razorpay|Stripe)/ })).toHaveCount(0);
+  const note = page.locator("[data-no-gateway]");
+  await expect(note).toHaveCount(1);
+  await expect(note).toContainText("Stripe isn't connected");
+  await expect(note.getByRole("link", { name: "Connect Gateway" })).toHaveAttribute("href", `${gateways}#gateway-stripe`);
 
   // Disconnect asks first, then the card is back to Not connected.
   await page.goto(gateways);
