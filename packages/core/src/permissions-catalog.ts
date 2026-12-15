@@ -195,6 +195,12 @@ export const SYSTEM_ROLES = [
 ] as const satisfies readonly { key: string; level: PermissionLevel; name: string; rank: number; permissions: readonly string[] }[];
 export type SystemRoleKey = (typeof SYSTEM_ROLES)[number]["key"];
 
+/**
+ * Keys the Agency owner role always keeps when an agency edits it (app.owner_role_locked_keys), so someone can always
+ * see the client accounts and manage roles and the team. docs/HIERARCHY.md "Editing system roles".
+ */
+export const AGENCY_OWNER_LOCKED_KEYS = ["sub_accounts.view", "team.manage"] as const;
+
 /** The keys a module grants to a "Team member" who has that module (the old per-module access): everything but sensitive keys. */
 export const moduleMemberKeys = (module: string) => subKeys.filter((x) => x.module === module && !x.sensitive).map((x) => x.key);
 

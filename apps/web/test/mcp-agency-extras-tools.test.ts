@@ -18,9 +18,9 @@ const OTHER = "aaaaaaaa-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
 let access: { role: string; permissions: string[]; agency: { id: string; name: string; slug: string; branding: Record<string, unknown> } } | null = null;
 const roles = [
-  { id: SYS, name: "Admin", level: "sub_account", isSystem: true, dataScope: "all", pushDefault: false, members: 3, permissions: ["contacts.view"] },
-  { id: ROLE, name: "Closer", level: "sub_account", isSystem: false, dataScope: null, pushDefault: false, members: 2, permissions: ["contacts.view", "contacts.edit"] },
-  { id: AROLE, name: "Account manager", level: "agency", isSystem: false, dataScope: null, pushDefault: false, members: 0, permissions: [] },
+  { id: SYS, name: "Admin", level: "sub_account", isSystem: true, dataScope: "all", pushDefault: false, members: 3, permissions: ["contacts.view"], edited: true, defaultPermissions: ["contacts.view", "contacts.edit"], newDefaults: ["contacts.export"] },
+  { id: ROLE, name: "Closer", level: "sub_account", isSystem: false, dataScope: null, pushDefault: false, members: 2, permissions: ["contacts.view", "contacts.edit"], edited: false, defaultPermissions: null, newDefaults: [] },
+  { id: AROLE, name: "Account manager", level: "agency", isSystem: false, dataScope: null, pushDefault: false, members: 0, permissions: [], edited: false, defaultPermissions: null, newDefaults: [] },
 ];
 
 vi.mock("@asr/core", async (importOriginal) => {
@@ -72,6 +72,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     renameRole: rec("rename"),
     setRolePermission: rec("perm"),
     deleteRole: rec("deleteRole"),
+    saveSystemRole: async (_tx: unknown, ...args: unknown[]) => (calls.push(["saveSystem", ...args]), 3),
+    resetSystemRole: async (_tx: unknown, ...args: unknown[]) => (calls.push(["resetSystem", ...args]), 3),
     setRoleDefault: async (_tx: unknown, ...args: unknown[]) => (calls.push(["default", ...args]), { created: 2, updated: 0 }),
     listAgencyStaffAccess: async () => [{ userId: OTHER, name: "Priya", agencyWide: null, assigned: [] }],
     assignStaff: rec("assign"),
@@ -221,6 +223,22 @@ describe("MCP agency extra tools", () => {
     await expect(t("set_agency_role_default")({ agency_id: AG, role_id: AROLE, on: true, overwrite: false })).rejects.toThrow(/Only client-account roles/);
     expect(await t("set_agency_role_default")({ agency_id: AG, role_id: ROLE, on: true, overwrite: false })).toEqual({ created: 2, updated: 0 });
     expect(await t("create_agency_role")({ agency_id: AG, name: "Copy", clone_from: SYS })).toEqual({ id: "r-new" });
+  });
+
+  it("edits a system role for this agency only, shows what's new and resets it to default", async () => {
+    const t = setup();
+    const listed = (await t("list_agency_roles")({ agency_id: AG })) as { roles: Record<string, unknown>[] };
+    expect(listed.roles[0]).toMatchObject({ id: SYS, system: true, edited: true, defaultPermissions: ["contacts.view", "contacts.edit"], newDefaults: ["contacts.export"] });
+    expect(listed.roles[1]).not.toHaveProperty("edited");
+    await t("update_agency_role")({ agency_id: AG, role_id: SYS, permissions: ["contacts.view", "contacts.export"] });
+    expect(calls).toEqual([["saveSystem", AG, SYS, { permissions: ["contacts.view", "contacts.export"], dismissNew: false }]]);
+    calls.length = 0;
+    await t("update_agency_role")({ agency_id: AG, role_id: SYS, dismiss_new: true });
+    expect(calls).toEqual([["saveSystem", AG, SYS, { permissions: ["contacts.view"], dismissNew: true }]]);
+    calls.length = 0;
+    await t("reset_agency_role")({ agency_id: AG, role_id: SYS });
+    expect(calls).toEqual([["resetSystem", AG, SYS]]);
+    await expect(t("reset_agency_role")({ agency_id: AG, role_id: ROLE })).rejects.toThrow(/Only system roles/);
   });
 
   it("sets staff access, never your own, and only for the agency's client accounts", async () => {

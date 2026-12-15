@@ -64,7 +64,7 @@ Only the **platform owner** can switch these on for an agency (`agency_superadmi
 | `sub_accounts.transfer` | Cross-agency transfer |
 | `tenant.export`, `tenant.hard_delete` | Export or permanently delete tenant data |
 
-## System roles (seeded; not deletable; agencies clone them into custom roles)
+## System roles (seeded; not deletable; agencies can change them for themselves or clone them into custom roles)
 
 | Role | Level | Grants |
 |---|---|---|
@@ -239,6 +239,7 @@ the contact, its deal and its conversations, not just the appointment. See docs/
 | `app.assign_staff(agency, user, sub, role\|null)` | Agency staff in assigned client accounts (Manager, Staff, custom agency roles) |
 | `app.set_agency_wide(agency, user, role\|null)` | Every client account, or assigned ones only |
 | `app.create_role` (clone), `app.update_role`, `app.set_role_permission`, `app.delete_role` (with a replacement when in use) | Agency custom roles; edits apply to everyone who holds the role. Client accounts' own roles: see "Client account roles" |
+| `app.save_system_role(agency, role, keys, dismiss_new)`, `app.reset_system_role(agency, role)` | The agency's own version of a system role, and Reset to default. See "Editing system roles" |
 | `app.set_agency_superadmin_key(agency, key, on)` | **Platform owner only** (`platform_admins.role = 'owner'`) |
 
 Rules enforced in the database:
@@ -247,7 +248,8 @@ Rules enforced in the database:
 - Never someone who outranks you, or a role above your own rank.
 - An allow (or a key in a custom role) only for a key you hold yourself.
 - Super-admin-only keys only after the platform owner switched them on for the agency.
-- System roles can't be edited.
+- System roles change only per agency (`app.save_system_role`); the built-in keys stay the same for everyone else.
+- The Agency owner role always keeps `sub_accounts.view` and `team.manage` (`app.owner_role_locked_keys()`).
 
 ### Screens
 
@@ -255,9 +257,31 @@ Rules enforced in the database:
 |---|---|
 | Client account → Team | **Invite** with a role (picking one fills the modules and records setting, still tweakable). **Permissions** per person: role, records they see, status, every module and key (role default / allow / deny), copy from someone. Assigned agency staff are listed too. |
 | Client account → Team → Roles | The account's own role templates (create, rename, edit, delete with a replacement), plus the agency's and the built-in ones to view or clone. See "Client account roles" below. |
-| Agency → Roles | System roles (view) and custom roles (clone, rename, edit the matrix, delete with a replacement, push client roles to every client account), plus the super-admin-only list (switchable by the platform owner only) |
+| Agency → Roles | System roles (edit for the agency, **Edited** badge, **Reset to default**, new built-in keys to add or keep off) and custom roles (clone, rename, edit the matrix, delete with a replacement, push client roles to every client account), plus the super-admin-only list (switchable by the platform owner only) |
 | Agency → Team | **Client accounts** per person: every account with one agency role, or only the accounts you choose, each with its own role |
 | Contact page | **Owner** picker |
+
+## Editing system roles
+
+An agency can change a system role's permissions for itself on Agency → Roles (or with the MCP tools
+`update_agency_role` and `reset_agency_role`). Other agencies keep the built-in version.
+
+| Piece | What |
+|---|---|
+| `agency_role_edits(agency_id, role_id, permissions, base_permissions)` | One row per system role an agency changed. `permissions` replace the role's `role_permissions` keys for that agency. No row: the built-in keys apply. Read by agency members (and people in its client accounts); written only by the functions below |
+| `app.role_keys(role, agency)`, `app.role_has(role, agency, key)` | A role's keys in an agency, edits first. Private helpers; `membership_grants`, `my_permissions`, `actor_holds_role`, `accept_invitation`, `create_role` / `create_sub_account_role` (cloning copies the agency's version), and the AI budget recipients read keys through them |
+| `app.save_system_role(agency, role, keys, dismiss_new)` | Saves the agency's version. Who: the platform owner, or `team.manage` in the agency for a role at or below their own rank. Keys must fit the role's level, new keys must be held by the editor, super-admin-only keys must be switched on for the agency. Saving exactly the built-in keys deletes the row (back to default) |
+| `app.reset_system_role(agency, role)` | Reset to default: deletes the row |
+| `app.system_role_editable(agency, role)` | Whether the signed-in person can change it (the Roles page uses it to show Edit or View) |
+
+No lockout: the Agency owner role always keeps `sub_accounts.view` and `team.manage` (`app.owner_role_locked_keys()`,
+`AGENCY_OWNER_LOCKED_KEYS` in the catalog), so someone can always manage roles and the team.
+
+Updates: an unedited role follows the built-in keys, so permissions added in later updates reach it. An edited role
+keeps its own list; `base_permissions` records the built-in keys the agency has seen. Built-in keys that are in neither
+list are "new" (`newDefaults` in `listRoles`): the Roles page marks them **New** with **Add them** (save them in) or
+**Keep them off** (`dismiss_new`: mark the current built-in keys as seen). Saving folds any built-in key the agency
+switched on into `base_permissions`.
 
 ## Client account roles
 

@@ -17,6 +17,8 @@ import {
   setPlanSnapshot,
   copyMembershipPermissions,
   createRole,
+  resetSystemRole,
+  saveSystemRole,
   createSubAccountRole,
   deleteClientPlan,
   saveClientPlan,
@@ -98,6 +100,26 @@ export async function setRolePermissionAction(agencyId: string, roleId: string, 
     await asUser((tx) => setRolePermission(tx, roleId, key, on));
     revalidatePath(`/agency/${agencyId}/roles`);
     return null;
+  });
+}
+
+/** Save this agency's version of a system role (the whole set of keys). Returns how many in the agency hold it. */
+export async function saveSystemRoleAction(agencyId: string, roleId: string, permissions: string[], dismissNew = false): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    const n = await asUser((tx) => saveSystemRole(tx, agencyId, roleId, { permissions, dismissNew }));
+    revalidatePath(`/agency/${agencyId}/roles`);
+    return n;
+  });
+}
+
+/** Reset to default: the agency goes back to the built-in keys of a system role. */
+export async function resetSystemRoleAction(agencyId: string, roleId: string): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    const n = await asUser((tx) => resetSystemRole(tx, agencyId, roleId));
+    revalidatePath(`/agency/${agencyId}/roles`);
+    return n;
   });
 }
 

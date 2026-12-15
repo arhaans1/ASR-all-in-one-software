@@ -19,8 +19,11 @@ const AGENCY_GROUPS: Record<string, string> = {
 };
 
 export type MatrixMode =
-  /** A role: each key on or off. */
-  | { kind: "role"; granted: Set<string>; onToggle: (key: string, on: boolean) => void }
+  /**
+   * A role: each key on or off. `keep`: keys that can't be switched off (the Agency owner role's); `fresh`: keys added
+   * to a built-in role by an update that this agency's version doesn't have yet (marked "New").
+   */
+  | { kind: "role"; granted: Set<string>; onToggle: (key: string, on: boolean) => void; keep?: Set<string>; fresh?: Set<string> }
   /** A person: the role's default, plus allow / deny overrides. */
   | { kind: "member"; roleGrants: Set<string>; overrides: Map<string, "allow" | "deny">; onOverride: (key: string, effect: "allow" | "deny" | null) => void };
 
@@ -67,7 +70,8 @@ function effective(mode: MatrixMode, key: string) {
 
 function ModuleGroup({ label, keys, mode, enabledSuperadmin, actorHolds, disabled }: { label: string; keys: PermissionDef[]; mode: MatrixMode; enabledSuperadmin: Set<string>; actorHolds: Set<string> | null; disabled?: boolean }) {
   const view = keys.find((k) => k.key.endsWith(".view"));
-  const [open, setOpen] = useState(false);
+  const freshHere = mode.kind === "role" && mode.fresh ? keys.filter((k) => mode.fresh!.has(k.key)).length : 0;
+  const [open, setOpen] = useState(freshHere > 0);
   const moduleOn = view ? effective(mode, view.key) : true;
   const onCount = keys.filter((k) => effective(mode, k.key)).length;
   return (
@@ -79,6 +83,7 @@ function ModuleGroup({ label, keys, mode, enabledSuperadmin, actorHolds, disable
           <span className="shrink-0 text-xs text-muted">
             {onCount}/{keys.length}
           </span>
+          {freshHere ? <NewTag /> : null}
         </button>
         {view ? <KeyControl def={view} mode={mode} enabledSuperadmin={enabledSuperadmin} actorHolds={actorHolds} disabled={disabled} compact /> : null}
       </div>
@@ -90,6 +95,7 @@ function ModuleGroup({ label, keys, mode, enabledSuperadmin, actorHolds, disable
               <li key={k.key} className={cn("flex items-center justify-between gap-3", view && !moduleOn && "opacity-50")}>
                 <span className="flex min-w-0 items-center gap-1.5 text-sm text-ink">
                   <span className="truncate">{k.label}</span>
+                  {mode.kind === "role" && mode.fresh?.has(k.key) ? <NewTag /> : null}
                   {k.superadminOnly ? <Lock className="size-3.5 shrink-0 text-warning" aria-label="Super-admin-only" /> : k.sensitive ? <ShieldAlert className="size-3.5 shrink-0 text-subtle" aria-label="Sensitive" /> : null}
                 </span>
                 <KeyControl def={k} mode={mode} enabledSuperadmin={enabledSuperadmin} actorHolds={actorHolds} disabled={disabled} />
@@ -104,9 +110,16 @@ function ModuleGroup({ label, keys, mode, enabledSuperadmin, actorHolds, disable
 function KeyControl({ def, mode, enabledSuperadmin, actorHolds, disabled, compact }: { def: PermissionDef; mode: MatrixMode; enabledSuperadmin: Set<string>; actorHolds: Set<string> | null; disabled?: boolean; compact?: boolean }) {
   const locked = def.superadminOnly && !enabledSuperadmin.has(def.key);
   const cantGive = actorHolds !== null && !actorHolds.has(def.key);
-  const title = locked ? "Only the platform owner can switch this on for your agency" : cantGive ? "You can only give permissions you have" : undefined;
   if (mode.kind === "role") {
     const on = mode.granted.has(def.key);
+    const kept = on && Boolean(mode.keep?.has(def.key));
+    const title = kept
+      ? "The Agency owner role always keeps this, so someone can manage roles and the team"
+      : locked
+        ? "Only the platform owner can switch this on for your agency"
+        : cantGive
+          ? "You can only give permissions you have"
+          : undefined;
     return (
       <input
         type="checkbox"
@@ -114,11 +127,12 @@ function KeyControl({ def, mode, enabledSuperadmin, actorHolds, disabled, compac
         aria-label={def.label}
         title={title}
         checked={on}
-        disabled={disabled || ((locked || cantGive) && !on)}
+        disabled={disabled || kept || ((locked || cantGive) && !on)}
         onChange={(e) => mode.onToggle(def.key, e.target.checked)}
       />
     );
   }
+  const title = locked ? "Only the platform owner can switch this on for your agency" : cantGive ? "You can only give permissions you have" : undefined;
   const o = mode.overrides.get(def.key) ?? null;
   const roleOn = mode.roleGrants.has(def.key);
   const options: { v: "allow" | "deny" | null; label: string }[] = [
@@ -151,4 +165,9 @@ function KeyControl({ def, mode, enabledSuperadmin, actorHolds, disabled, compac
       })}
     </div>
   );
+}
+
+/** Marks a key added to a built-in role by an update that this agency's edited version doesn't have yet. */
+function NewTag() {
+  return <span className="shrink-0 rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand">New</span>;
 }

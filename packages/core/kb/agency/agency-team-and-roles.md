@@ -30,7 +30,8 @@ Your agency plan limits how many team members you can have, and pending invitati
 
 ## The built-in roles
 
-System roles come with the app and can't be changed or deleted, but you can clone them.
+System roles come with the app and can't be deleted. You can change their permissions for your agency (see
+"Change a system role" below) or clone them into a custom role.
 
 **Agency roles (staff)**
 
@@ -127,7 +128,7 @@ On **Roles** you'll see two lists, **Agency roles (staff)** and **Client account
 
 ### Edit a role
 
-1. Click **Edit** next to a custom role (system roles only have **View**).
+1. Click **Edit** next to a custom role.
 2. Rename it with the name box and **Rename**.
 3. Switch permissions on or off in the grid. Each change saves straight away and applies to everyone with the role.
    Agency roles show agency permissions and client account permissions; client account roles show client account
@@ -136,6 +137,23 @@ On **Roles** you'll see two lists, **Agency roles (staff)** and **Client account
 Permissions marked **Sensitive** (deleting, exporting, refunds, billing, connecting integrations, managing the team)
 are off for staff unless you give them. You can only give permissions you hold yourself, and you can't make a role
 rank above your own.
+
+### Change a system role
+
+The agency owner (and anyone with "Invite and change agency staff") can change the built-in roles for your agency.
+Other agencies aren't affected.
+
+1. Click **Edit** next to a system role (you see **View** for roles above your own).
+2. Switch permissions on or off. Each change saves straight away for everyone with the role in your agency, and the
+   role shows an **Edited** badge.
+3. To undo your changes, click **Reset to default** and confirm. The role gets the built-in permissions back.
+
+The **Agency owner** role always keeps "See client accounts" and "Invite and change agency staff", so someone can
+always manage roles and the team.
+
+When an update adds permissions to a built-in role, roles you haven't changed get them automatically. A role you
+changed shows **New in an update** with the added permissions (marked **New** in the grid): click **Add them** to
+switch them on, or **Keep them off**.
 
 ### Make a client account role a default
 
