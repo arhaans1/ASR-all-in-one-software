@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, signUp, unique } from "./helpers";
+import { db, newWorkspace, signUp, unique, cleanUpPlatformAdmin } from "./helpers";
 
 // Client tickets (docs/SUPPORT.md "Who answers what"): a client account's own person raises a ticket from Help; it goes
 // to the agency (Agency › Client tickets and its support email), never to ASR. The agency answers in the app; the client
@@ -72,7 +72,7 @@ test("Client tickets: a client's ticket goes to its agency, which answers it; AS
       await expect(page.getByRole("heading", { name: "Support inbox" })).toBeVisible();
       await expect(page.getByRole("link", { name: subject })).toHaveCount(0);
     } finally {
-      await db`delete from platform_admins where user_id = ${me!.id}`;
+      await cleanUpPlatformAdmin(me!.id);
     }
 
     // The agency answers from Client tickets.
@@ -105,11 +105,11 @@ test("Help chat AI: staff see it, only an admin can change it", async ({ page })
     await expect(page.getByText("Only the platform owner or an admin can change this.")).toBeVisible();
     await expect(page.locator('input[name="api_key"]')).toHaveCount(0);
 
-    await db`update platform_admins set role = 'admin' where user_id = ${me!.id}`;
+    await cleanUpPlatformAdmin(me!.id, "admin");
     await page.reload();
     await expect(page.getByLabel("Provider", { exact: true })).toBeVisible();
     await expect(page.locator('input[name="api_key"]')).toHaveAttribute("type", "password");
   } finally {
-    await db`delete from platform_admins where user_id = ${me!.id}`;
+    await cleanUpPlatformAdmin(me!.id);
   }
 });

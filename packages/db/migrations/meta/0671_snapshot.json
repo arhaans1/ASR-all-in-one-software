@@ -1,5 +1,5 @@
 {
-  "id": "64c81c3e-4ef2-4e5b-82da-26fea833460e",
+  "id": "c3cfcfcb-6800-4599-a3fc-a693926d46a4",
   "prevId": "1afef1e6-b112-49cb-a2a4-15aa36c22389",
   "version": "7",
   "dialect": "postgresql",
@@ -984,6 +984,132 @@
         "invitations_data_scope_check": {
           "name": "invitations_data_scope_check",
           "value": "\"invitations\".\"data_scope\" is null or \"invitations\".\"data_scope\" in ('all', 'team', 'assigned')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.platform_admin_invites": {
+      "name": "platform_admin_invites",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invited_by": {
+          "name": "invited_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accepted_at": {
+          "name": "accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "accepted_by": {
+          "name": "accepted_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "platform_admin_invites_open_email_key": {
+          "name": "platform_admin_invites_open_email_key",
+          "columns": [
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"platform_admin_invites\".\"accepted_at\" is null and \"platform_admin_invites\".\"revoked_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "platform_admin_invites_invited_by_profiles_id_fk": {
+          "name": "platform_admin_invites_invited_by_profiles_id_fk",
+          "tableFrom": "platform_admin_invites",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "invited_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "platform_admin_invites_accepted_by_profiles_id_fk": {
+          "name": "platform_admin_invites_accepted_by_profiles_id_fk",
+          "tableFrom": "platform_admin_invites",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "accepted_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "platform_admin_invites_token_hash_unique": {
+          "name": "platform_admin_invites_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "platform_admin_invites_email_check": {
+          "name": "platform_admin_invites_email_check",
+          "value": "\"platform_admin_invites\".\"email\" = lower(btrim(\"platform_admin_invites\".\"email\")) and char_length(\"platform_admin_invites\".\"email\") between 3 and 320"
         }
       },
       "isRLSEnabled": false
@@ -5906,6 +6032,22 @@
         }
       },
       "indexes": {
+        "domains_one_portal_idx": {
+          "name": "domains_one_portal_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"domains\".\"purpose\" = 'portal'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "domains_portal_idx": {
           "name": "domains_portal_idx",
           "columns": [
@@ -18625,6 +18767,13 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "portal_settings_sub_account_key": {
+          "name": "portal_settings_sub_account_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "sub_account_id"
+          ]
+        },
         "portal_settings_portal_key": {
           "name": "portal_settings_portal_key",
           "nullsNotDistinct": false,
@@ -19210,6 +19359,22 @@
         }
       },
       "indexes": {
+        "communities_general_key": {
+          "name": "communities_general_key",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "kind = 'general'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "communities_portal_general_key": {
           "name": "communities_portal_general_key",
           "columns": [

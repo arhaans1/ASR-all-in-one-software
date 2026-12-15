@@ -206,6 +206,30 @@ export const platformAdmins = pgTable("platform_admins", {
 });
 
 /**
+ * An invitation to become a super admin (platform_admins role owner) for someone who has no account yet. Platform
+ * records, not tenant data: read and written only through the app.platform_* functions (owners only), and accepted
+ * through app.accept_platform_invite(), which checks the signed-in person's email. Only a hash of the token is kept.
+ */
+export const platformAdminInvites = pgTable(
+  "platform_admin_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: uuid("invited_by").references(() => profiles.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedBy: uuid("accepted_by").references(() => profiles.id, { onDelete: "set null" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("platform_admin_invites_email_check", sql`${t.email} = lower(btrim(${t.email})) and char_length(${t.email}) between 3 and 320`),
+    uniqueIndex("platform_admin_invites_open_email_key").on(t.email).where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
+  ],
+);
+
+/**
  * An invitation to join an agency team (sub_account_id null, agency_role set) or a client
  * sub-account (sub_account_id + sub_account_role set). Only a hash of the link token is stored;
  * invitations are accepted through app.accept_invitation(), which checks the invitee's email.

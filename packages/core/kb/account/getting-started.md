@@ -65,19 +65,24 @@ Admins of the account (people who can change its settings) see:
 
 People who aren't admins but have the **See the team** permission see only **Team** here, as a read-only list.
 
-## Switching accounts (the workspace switcher)
+## Switching accounts (the account switcher)
 
 The block at the top of the sidebar shows the account you're in: its logo (or first letter), its name, and under it your role (for example **Admin** or **Team member**). Agency staff also see the agency's name there.
 
 To switch:
 
-1. Click the account name at the top of the sidebar.
-2. Pick another account from the list. A tick marks the one you're in.
+1. Click the account name at the top of the sidebar. A panel opens with the search box ready.
+2. Type a few letters of the account's name or address (any case, any part of it), or scroll the list.
+3. Click the account, or use the arrow keys and press **Enter**. **Esc** closes the panel. A tick marks the account you're in.
 
-What the list shows depends on who you are:
+What the panel shows:
 
-- **People who work only in client accounts** see a plain list headed **Your account** or **Your accounts**, plus **All accounts** at the top when they have more than one. **All accounts** opens the full list of your accounts. With only one account, there's nothing to switch to.
-- **Agency staff** see **All workspaces**, then their **Agencies**, then client accounts grouped under each agency (the current agency first). A support visit by the platform's support team shows as "Support visit · ends [time]".
+- **Switch to Agency View** (agency staff): back to your agency. If you work in more than one agency, they're listed under **Agencies** instead. A support visit by the platform's support team shows as "Support visit · ends [time]".
+- **Recent:** the last three accounts you opened.
+- **All accounts:** every account you can open, with its address underneath when one is saved (Settings → Account). Click the pin next to an account to keep it at the top of the list; click it again to unpin. Your pins and recent accounts follow you to every device.
+- **All workspaces** (or **All accounts**) at the bottom opens the page that lists everything you can open.
+
+People who work only in client accounts see the same panel without any agency wording, headed **Your accounts**. With only one account, there's nothing to switch to.
 
 ## Your user menu and My profile
 
@@ -96,7 +101,7 @@ Your name and email are at the bottom of the sidebar. Click them to open your us
 - **Email**: your email signature, added under the emails you send from Conversations in every account, and the mailboxes connected in your accounts, with **Connect** or **Manage** next to each (a mailbox belongs to the business, so it's connected under Conversations → Channels).
 - **Calendar**: connect your own Google Calendar or Outlook once. Busy times block your booking slots, and bookings go into it. You can also connect Zoom here.
 - **Notifications**: phone and computer notifications for new messages assigned to you and team alerts.
-- **Sign-in & security**: set or change your password, turn on two-step sign-in (a code from an authenticator app on your phone after your password, Google or a sign-in link), and **Sign out other devices** if you lost a phone or used a shared computer.
+- **Sign-in & security**: change your sign-in email (confirmed by a link sent to the new address), set or change your password, turn on two-step sign-in (a code from an authenticator app on your phone after your password, Google or a sign-in link), and **Sign out other devices** if you lost a phone or used a shared computer.
 - **Connected AI apps**: AI assistants that support MCP (such as ChatGPT, Claude or Grok) you've allowed to work in the app as you. They can do only what your role allows. See [Connect AI apps (MCP)](/help/mcp-connector).
 
 Settings for the whole business (its sending domain, mailbox, WhatsApp, payments and team) stay in the account's **Settings**.

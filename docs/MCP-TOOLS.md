@@ -556,6 +556,11 @@ in the database, as in the app.
 | `assign_support_ticket` | Staff: `to` = `me`, `none` or a user id (a support staff member, or on a client ticket someone on the agency's team). |
 | `list_support_staff` | Staff: the support team. |
 | `set_support_staff` | Platform owner: add someone by `email` (`role` support or admin), or `remove_user_id`. |
+| `list_super_admins` | Super admins: the super admins (`platform_admins` role owner) and open invitations. |
+| `add_super_admin` | Super admins: add someone by `email`; with no team account yet, an emailed invitation (7 days) whose link comes back too. |
+| `resend_super_admin_invite` | Super admins: email an open invitation again with a new link (`invite_id`). |
+| `cancel_super_admin_invite` | Super admins: cancel an open invitation (`invite_id`). |
+| `remove_super_admin` | Super admins: remove one (`user_id`); the platform always keeps at least one. |
 | `ask_asr_about_client_ticket` | The agency's team, on a client's ticket (`ticket`): `question` opens a new ticket on ASR's desk about that client account, quoting the client's ticket. The client doesn't see it. |
 | `mark_support_notifications_read` | Staff: mark your support notifications read. |
 
@@ -1017,6 +1022,7 @@ never hand out keys they don't hold. Nobody changes their own access.
 
 | Tool | What it does |
 |---|---|
+| `rename_agency_member` | Agency owners change a team member's name (their sign-in email is theirs to change). |
 | `set_agency_member_role` | Agency owners make someone on the team an owner or staff (at least one owner stays). |
 | `remove_agency_member` | Agency owners remove someone else from the agency team. |
 | `reorder_custom_fields` | Puts custom fields in the order of the keys given; other fields keep their places. |
@@ -1127,6 +1133,8 @@ needs the browser, and your password and two-step sign-in are changed in the app
 | `get_my_profile` | Your name, sign-in email, phone, time zone and `theme`. Read-only. |
 | `update_my_profile` | Any of `full_name`, `phone`, `time_zone` (IANA, e.g. `Asia/Kolkata`; `""` clears phone or time zone). Only what's passed changes. |
 | `set_my_theme` | `light`, `dark` or `system`; follows you to every device. |
+| `list_account_switcher` | Your account switcher: `pinned` and `recent` client accounts (id, name, address, agency, link); with `search`, the accounts whose name, address or agency contains it (any case), pinned first (`limit`, default 50). Read-only. |
+| `pin_account` | `sub_account_id`, `pinned` (default true): pins a client account to the top of your switcher, or unpins it. Up to 100; only accounts you can open. |
 | `list_my_connections` | Your calendar (direct Google / Outlook, or Google through Composio) with account and error, Zoom, and the AI apps connected to your sign-in (`id`, name, last used). Read-only. |
 | `disconnect_my_calendar` | `which`: `google_or_outlook` (default) or `google_via_composio`. Refused when that one isn't connected. Ask first. |
 | `disconnect_my_zoom` | Disconnects your Zoom. Ask first. |
