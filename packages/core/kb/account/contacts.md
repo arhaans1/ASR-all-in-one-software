@@ -159,12 +159,14 @@ The page remembers which sections you opened.
 - **The composer**, with tabs **Note**, **WhatsApp**, **Email**, **Log call**, **Task** and **Meeting**. **Log call** records a call made on your own phone: outgoing or incoming, **How it went** (Connected, No answer, Left a voicemail, Busy, Wrong number), **Minutes (optional)**, **When** and **Notes**. Only the person who logged a call, or an admin, can delete it.
 - **The timeline**: everything that happened, newest first and grouped by day: messages, calls, notes, tasks, appointments, deals, payments, form submissions and automations. The chips (with counts) show one kind; admins also get **Changes**, every change to the contact, its notes and tasks. **Load older activity** shows more. Click a **Form submitted** item to see every question and answer just as they were sent, with **Open submission** for the full page; the **Forms** chip shows only submissions. Pin a note to keep it in the yellow **Pinned** card at the top ("Prefers WhatsApp").
 
-**The right column** has a card for each thing linked to them: **Deals** (with a bar showing the stage; **+** adds a deal), **Appointments** (**+** books one; past ones are folded), **Tasks**, **Courses & communities** (with progress; **Give course**, **Add to community**), **Payments** (what they've spent; a failed charge has **Send link** to email them the pay link again), **Automations** (see below), **Proposals & invoices**, **Reviews** and **Linked records & company**. Click a card's name to fold it. You only see the cards for modules you can use.
+**The right column** has a card for each thing linked to them: **Deals** (with a bar showing the stage; **+** adds a deal), **Appointments** (**+** books one; past ones are folded), **Tasks**, **Courses & communities** (with progress; **Give course**, **Add to community**), **Payments** (what they've spent; a failed charge has **Send link** to email them the pay link again), **Automations** (see below), **Proposals & invoices**, **Files** (see below), **Reviews** and **Linked records & company**. Click a card's name to fold it. You only see the cards for modules you can use.
 
 **Automations** (right column) shows the automations the contact is in. Running ones come first, with the next step and when it happens, for example "Step 2 of 4: Send WhatsApp template · 16 Dec, 10:00 am". **Paused** means the automation is switched off; the contact waits there until it's on again. Below are the last 10 that ended: **Finished**, **Failed** (with the reason) or **Stopped**. Click a name to open the automation.
 
 - **Add** starts an automation for this contact at its first step. Only automations that are switched on, and that the contact isn't already in, are listed. You need permission to edit automations.
 - **Stop** (admins) ends a running automation for this contact. Steps not done yet won't run, and you can add them again later.
+
+**Files** (right column) keeps documents on the contact: contracts, IDs, briefs, photos. Click **Upload**, or drop files on the card, to add up to 10 at a time, 25 MB each (images, PDF, Word, Excel, PowerPoint, text, CSV, zip, audio and MP4). Click a name to open it (images and PDFs open in a new tab, other files download), **Download** to save it, and **Remove** to delete it for good. Everyone with Contacts can see them; adding and removing need permission to edit contacts.
 
 **On a phone** the page has three tabs, **Activity**, **Details** and **Overview**, and a bar along the bottom with **Message**, **Call**, **WhatsApp**, **Note** and **More** (**More** has **Send an email**, booking, tasks, logging a call, blocking and deleting).
 
@@ -248,6 +250,7 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 - `get_contact_activity`: the contact's timeline (filter by kind, page back with `before`), with counts per kind.
 - `list_contact_automations`: the automations a contact is in, with each one's next step, and the ones you can add them to.
 - `log_contact_call`, `list_contact_calls`: log calls and read the call log.
+- `list_contact_files`, `get_contact_file`, `upload_contact_file`, `delete_contact_file`: the contact's files (a link to one lasts 10 minutes).
 - `set_contact_dnd`: turn Do not disturb on or off.
 - `list_custom_fields`, `create_custom_field`: read and add custom fields.
 - `list_tasks`, `create_task`, `update_task`, `delete_task`: work with tasks.

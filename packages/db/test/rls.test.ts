@@ -5647,6 +5647,90 @@ describe("contact call log", () => {
   });
 });
 
+describe("contact files", () => {
+  it("people with Contacts see a contact's files; adding and removing need Edit contacts, in their own name and the contact's folder", async () => {
+    const { contactFiles, contacts, memberships } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [c] = await t.admin.insert(contacts).values({ ...base, firstName: "Filer" }).returning();
+    const [dup] = await t.admin.insert(contacts).values({ ...base, firstName: "Filer dup" }).returning();
+    const folder = `${ids.subA1}/${c!.id}/`;
+    const file = (by: string, extra: Partial<typeof contactFiles.$inferInsert> = {}) => ({
+      ...base, contactId: c!.id, path: `${folder}${crypto.randomUUID()}/brief.pdf`, name: "brief.pdf", sizeBytes: 1200, mimeType: "application/pdf", uploadedBy: by, ...extra,
+    });
+
+    const [mine] = await as(ids.clientUser, (tx) => tx.insert(contactFiles).values(file(ids.clientUser)).returning());
+    // In someone else's name, outside the contact's folder, or climbing out of it: refused.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(contactFiles).values(file(ids.clientAdmin))))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(contactFiles).values(file(ids.clientUser, { path: `${ids.subA1}/${dup!.id}/x/brief.pdf` }))))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(contactFiles).values(file(ids.clientUser, { path: `${folder}../../x/brief.pdf` }))))).toBe("42501");
+    // The database checks the shape.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(contactFiles).values(file(ids.clientUser, { sizeBytes: 0 }))))).toBe("23514");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(contactFiles).values(file(ids.clientUser, { sizeBytes: 26214401 }))))).toBe("23514");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(contactFiles).values(file(ids.clientUser, { name: "" }))))).toBe("23514");
+    const [admins] = await as(ids.clientAdmin, (tx) => tx.insert(contactFiles).values(file(ids.clientAdmin)).returning());
+    expect(await as(ids.clientUser, (tx) => tx.select().from(contactFiles))).toHaveLength(2);
+    // Files can't be changed, only removed.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.update(contactFiles).set({ name: "x.pdf" }).where(eq(contactFiles.id, mine!.id))))).toBe("42501");
+
+    // The Storage rules' helpers: the folder's contact, and whether the person's own read lists the path.
+    const pathContact = (user: string, path: string) =>
+      as(user, async (tx) => (await tx.execute<{ c: string | null }>(sql`select app.contact_file_path_contact(${path}) as c`))[0]!.c);
+    const listed = (user: string, path: string) =>
+      as(user, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.contact_file_listed(${path}) as ok`))[0]!.ok);
+    expect(await pathContact(ids.clientUser, mine!.path)).toBe(c!.id);
+    expect(await pathContact(ids.clientUser, `${ids.subA2}/${c!.id}/x/a.pdf`)).toBeNull();
+    expect(await pathContact(ids.clientUser, `${ids.subA1}/not-a-uuid/a.pdf`)).toBeNull();
+    expect(await pathContact(ids.clientUser, "nothing")).toBeNull();
+    expect(await listed(ids.clientUser, mine!.path)).toBe(true);
+    expect(await listed(ids.ownerB, mine!.path)).toBe(false);
+
+    // Without Edit contacts: read-only.
+    const [m] = await t.admin.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.userId, ids.clientUser), eq(memberships.subAccountId, ids.subA1)));
+    const [before] = await t.admin.execute<{ effect: string }>(sql`select effect from public.membership_overrides where membership_id = ${m!.id} and permission_key = 'contacts.edit'`);
+    await t.admin.execute(sql`insert into public.membership_overrides (membership_id, permission_key, effect) values (${m!.id}, 'contacts.edit', 'deny')
+      on conflict (membership_id, permission_key) do update set effect = 'deny'`);
+    try {
+      expect(await as(ids.clientUser, (tx) => tx.select({ id: contactFiles.id }).from(contactFiles))).toHaveLength(2);
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(contactFiles).values(file(ids.clientUser))))).toBe("42501");
+      expect(await as(ids.clientUser, (tx) => tx.delete(contactFiles).where(eq(contactFiles.id, admins!.id)).returning())).toEqual([]);
+    } finally {
+      if (before) await t.admin.execute(sql`update public.membership_overrides set effect = ${before.effect} where membership_id = ${m!.id} and permission_key = 'contacts.edit'`);
+      else await t.admin.execute(sql`delete from public.membership_overrides where membership_id = ${m!.id} and permission_key = 'contacts.edit'`);
+    }
+
+    // Another agency, signed out, without the Contacts module: nothing.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(contactFiles))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(contactFiles).values(file(ids.ownerB))))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.delete(contactFiles).returning())).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(contactFiles)))).toBe("42501");
+    await t.admin.update(subAccountMembers).set({ modules: [] }).where(eq(subAccountMembers.userId, ids.clientUser));
+    try {
+      expect(await as(ids.clientUser, (tx) => tx.select().from(contactFiles))).toEqual([]);
+      expect(await pathContact(ids.clientUser, mine!.path)).toBeNull();
+    } finally {
+      await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(eq(subAccountMembers.userId, ids.clientUser));
+    }
+
+    // An editor removes anyone's file; audited.
+    expect(await as(ids.clientUser, (tx) => tx.delete(contactFiles).where(eq(contactFiles.id, admins!.id)).returning())).toHaveLength(1);
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "contact_files"), eq(auditLog.entityId, admins!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["delete", "insert"]);
+
+    // Merging keeps the duplicate's files on the contact that stays; they stay readable at their old path.
+    const [dupFile] = await t.admin.insert(contactFiles).values(file(ids.clientAdmin, { contactId: dup!.id, path: `${ids.subA1}/${dup!.id}/${crypto.randomUUID()}/id.png`, name: "id.png", mimeType: "image/png" })).returning();
+    await as(ids.clientAdmin, (tx) => tx.execute(sql`select app.merge_contacts(${c!.id}::uuid, ${dup!.id}::uuid)`));
+    const [moved] = await t.admin.select().from(contactFiles).where(eq(contactFiles.id, dupFile!.id));
+    expect(moved!.contactId).toBe(c!.id);
+    expect(await listed(ids.clientUser, dupFile!.path)).toBe(true);
+
+    // Deleting the contact deletes its files' rows (the jobs tick sweeps the Storage files).
+    await t.admin.delete(contacts).where(eq(contacts.id, c!.id));
+    expect(await t.admin.select().from(contactFiles).where(eq(contactFiles.contactId, c!.id))).toEqual([]);
+    const fn = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', 'app.orphan_storage_files(int)', 'execute') as ok`);
+    expect(fn[0]!.ok).toBe(false);
+  });
+});
+
 describe("goals", () => {
   it("everyone with Reporting reads them, only admins write, nobody else sees them; changes are audited", async () => {
     const { goals, opportunities, pipelines, pipelineStages, contacts } = await import("../src/schema");

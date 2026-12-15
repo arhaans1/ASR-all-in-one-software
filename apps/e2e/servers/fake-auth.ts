@@ -184,9 +184,14 @@ export function startFakeAuth(port: number, databaseUrl: string) {
       // One folder level, like Storage: files directly in it (with an id), sub-folders (id null).
       const { prefix = "", limit = 100 } = (await readBody(req)) as { prefix?: string; limit?: number };
       const base = `${key}/${prefix.replace(/\/$/, "")}/`.replace(/\/+/g, "/");
-      const names = new Map<string, boolean>();
-      for (const k of files.keys()) if (k.startsWith(base)) names.set(k.slice(base.length).split("/")[0]!, !k.slice(base.length).includes("/"));
-      return send(res, 200, [...names].slice(0, limit).map(([name, file]) => ({ name, id: file ? randomUUID() : null })));
+      // Files carry Storage's metadata (size, mimetype), which the app checks before recording an upload.
+      const names = new Map<string, { type: string; body: Buffer } | null>();
+      for (const [k, f] of files) if (k.startsWith(base)) names.set(k.slice(base.length).split("/")[0]!, k.slice(base.length).includes("/") ? null : f);
+      return send(
+        res,
+        200,
+        [...names].slice(0, limit).map(([name, f]) => (f ? { name, id: randomUUID(), metadata: { size: f.body.length, mimetype: f.type } } : { name, id: null })),
+      );
     }
     if ((req.method === "POST" || req.method === "PUT") && (key = m(/^\/object\/(.+)$/))) {
       key = decodeURIComponent(key);

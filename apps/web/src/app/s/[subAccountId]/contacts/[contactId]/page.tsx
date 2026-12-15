@@ -26,6 +26,7 @@ import {
   contactBilling,
   billingDetailsLink,
   contactAutomations,
+  listContactFiles,
   contactDocuments,
   canRemoveMembers,
   contactCourses,
@@ -63,6 +64,7 @@ import { BillingCard } from "./billing-card";
 import { contactHeaderLocation } from "./header-location";
 import { Composer } from "./composer";
 import { DocumentsCard } from "./documents-card";
+import { FilesCard } from "./files-card";
 import { AppointmentsCard, DealsCard, RecordsCard, TasksCard } from "./linked-cards";
 import { GlanceSkeleton, GlanceStrip, RecordHeader, StatusChip, WhatsAppGroupChip, type GlanceData } from "./record-header";
 import { MoreMenu, QuickActions, TagEditor, UnblockButton } from "./record-header-actions";
@@ -170,6 +172,7 @@ export default async function ContactPage({
         () => (canEdit ? objectRecordChoices(tx, subAccountId, contactId) : Promise.resolve([])),
         () => (has.deals && can("opportunities.create") ? listPipelinesWithStages(tx, subAccountId) : Promise.resolve([])),
         () => (has.automations ? contactAutomations(tx, subAccountId, contactId) : Promise.resolve(null)),
+        () => listContactFiles(tx, subAccountId, contactId),
       ),
     ),
   );
@@ -482,6 +485,7 @@ type CardsLoad = () => Promise<
     Awaited<ReturnType<typeof objectRecordChoices>>,
     Awaited<ReturnType<typeof listPipelinesWithStages>>,
     Awaited<ReturnType<typeof contactAutomations>> | null,
+    Awaited<ReturnType<typeof listContactFiles>>,
   ]
 >;
 type TaskItem = { status: string; dueAt: string | null };
@@ -545,7 +549,7 @@ async function LinkedColumn({
   tasks: Parameters<typeof TasksCard>[0]["tasks"];
   people: { value: string; label: string }[];
 }) {
-  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, failures, courseAccess, communityAccess, courseChoices, communityChoices, canRemove, records, recordChoices, pipelines, automations] =
+  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, failures, courseAccess, communityAccess, courseChoices, communityChoices, canRemove, records, recordChoices, pipelines, automations, files] =
     await load();
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   return (
@@ -615,6 +619,7 @@ async function LinkedColumn({
         />
       ) : null}
       {documents ? <DocumentsCard subAccountId={subAccountId} contactId={contactId} userId={userId} docs={documents} canCreate={canManagePayments} /> : null}
+      <FilesCard subAccountId={subAccountId} contactId={contactId} userId={userId} files={files} canEdit={canEdit} timeZone={tz} />
       {has.reviews ? (
         <ReviewsCard
           subAccountId={subAccountId}

@@ -9,6 +9,8 @@ export const NOT_IN_MCP: Record<string, string> = {
   ...because("A helper inside an action (parsing, checks, paths, pickers, labels), not an action of its own", [
     "aiPromptInput",
     "contactSortCookie",
+    "contactFileProblem",
+    "contactFileType",
     "parseContactSort",
     "blockRangeFromLocal",
     "canSeeAppointment",
@@ -41,6 +43,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     "mediaFileUrl",
     "mediaUploadPath",
     "mustBuildSession",
+    "isContactFilePath",
     "newAttachmentPath",
     "objectFieldDefs",
     "pageTreeStamp",
