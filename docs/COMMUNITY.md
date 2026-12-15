@@ -77,6 +77,8 @@ fill the screen, one under another:
   addresses; "instagram.com/me" gets https://, anything else is refused with its own message, repeats are dropped).
   `app.student_save_about` (`saveStudentAbout`) keeps only http(s) addresses up to 300 characters and also sets the old
   single `link` to the first; a profile saved before 1162 reads its `link` as its one link (`app.member_links`).
+- **Search** (`members/search.tsx`) filters as they type (after a 300 ms pause) or on Enter, keeping the chip and sort and going
+  back to page 1 (`?q=`); while searching, the page heading counts the matches.
 - Empty states: "No members yet", "No one is online right now", "No one matches "…"" with **Clear search**.
 - **Photos**: My profile → **Photo** → Upload / Change / Remove. Members have no Supabase session, so the server checks
   the signed session, then the file (images only, up to 5 MB), crops it to a 400px WebP square (`compressAvatarImage`)

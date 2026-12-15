@@ -211,6 +211,24 @@ test("Members tab: chips and counts, a Skool-like list, search, sort, filters, p
   await member.screenshot({ path: `${SHOTS}/1440-no-results.png` });
   await member.getByRole("link", { name: "Clear search" }).click();
   await expect(cards).toHaveCount(10);
+  const searchBox = member.getByRole("searchbox", { name: "Search members" });
+  await expect(searchBox).toHaveValue("");
+  // It filters as they type, without Enter; the heading counts the matches; typing carries on in the box.
+  await expect(member.getByTestId("members-heading")).toHaveText("Members (10)");
+  await searchBox.pressSequentially("chen", { delay: 40 });
+  await expect(member).toHaveURL(/[?&]q=chen(&|$)/);
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText("Sana Sheikh");
+  await expect(member.getByTestId("members-heading")).toHaveText("Members (1)");
+  await expect(searchBox).toBeFocused();
+  await searchBox.pressSequentially("nai", { delay: 40 });
+  await expect(member).toHaveURL(/[?&]q=chennai(&|$)/);
+  await expect(searchBox).toHaveValue("chennai");
+  await expect(cards).toHaveCount(1);
+  await searchBox.fill("");
+  await expect(member).not.toHaveURL(/[?&]q=/);
+  await expect(cards).toHaveCount(10);
+  await expect(member.getByTestId("members-heading")).toHaveText("Members (10)");
   await member.getByTestId("member-sort").selectOption("name");
   await expect(member).toHaveURL(/sort=name/);
   await expect(cards.first()).toContainText("Aarav Mehta");
