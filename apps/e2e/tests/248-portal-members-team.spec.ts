@@ -32,7 +32,7 @@ test("Members tab lists the team with its badge, and every count agrees", async 
   // The business calls its team "Coaches" (Branding → "What you call your team"): the badge says "Coach".
   await db`insert into portal_settings (agency_id, sub_account_id, team_alias)
            select agency_id, id, 'Coaches' from sub_accounts where id = ${subAccountId}
-           on conflict (sub_account_id) do update set team_alias = 'Coaches'`;
+           on conflict (portal_id) do update set team_alias = 'Coaches'`;
 
   // The team's Community tab: 1 member and 1 of the team, 2 in all.
   await page.goto(`/s/${subAccountId}/learning/community`);

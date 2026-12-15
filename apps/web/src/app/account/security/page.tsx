@@ -1,21 +1,23 @@
-import { KeyRound, MonitorSmartphone } from "lucide-react";
+import { KeyRound, Mail, MonitorSmartphone } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Field } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { SectionHeader } from "../section-header";
-import { changePasswordAction, signOutOtherDevicesAction } from "./actions";
+import { changeEmailAction, changePasswordAction, signOutOtherDevicesAction } from "./actions";
 import { Authenticators } from "./authenticators";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Sign-in & security" };
 
-/** My profile → Sign-in & security: password, two-step sign-in (authenticator apps) and signing out other devices. */
+/** My profile → Sign-in & security: sign-in email, password, two-step sign-in (authenticator apps) and signing out other devices. */
 export default async function SecurityPage() {
   const user = await requireUser();
   const viewingAs = !!user.imp;
   const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.mfa.listFactors();
+  const [{ data }, { data: auth }] = await Promise.all([supabase.auth.mfa.listFactors(), supabase.auth.getUser()]);
+  // An email change started here and not confirmed yet (Supabase keeps it as new_email).
+  const pendingEmail = !viewingAs ? (auth.user?.new_email ?? null) : null;
   const factors = (data?.totp ?? []).map((f) => ({ id: f.id, name: f.friendly_name || "Authenticator app", createdAt: f.created_at }));
   return (
     <>
@@ -25,6 +27,22 @@ export default async function SecurityPage() {
       ) : null}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="space-y-6">
+          <Card data-testid="email-card">
+            <CardHeader
+              title="Sign-in email"
+              description={pendingEmail ? `Waiting for you to confirm ${pendingEmail}. Until then you sign in with ${user.email}.` : `You sign in with ${user.email ?? "no email yet"}. Only you can change it.`}
+              actions={pendingEmail ? <Badge tone="warning">Waiting to confirm</Badge> : null}
+            />
+            <CardBody>
+              <ActionForm action={changeEmailAction} resetOnSuccess className="flex flex-wrap items-end gap-3">
+                <Field label="New email" name="email" type="email" autoComplete="email" required maxLength={320} className="min-w-64 flex-1" />
+                <SubmitButton disabled={viewingAs}>
+                  <Mail className="size-4" /> Change email
+                </SubmitButton>
+              </ActionForm>
+              <p className="mt-3 text-xs text-muted">We email a confirmation link to the new address (and to your current one). Nothing changes until you confirm.</p>
+            </CardBody>
+          </Card>
           <Card data-testid="password-card">
             <CardHeader title="Password" description="Set one even if you sign in with Google or an email link, so you always have a way in." />
             <CardBody>

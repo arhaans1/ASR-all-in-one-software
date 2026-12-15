@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newWorkspace, cleanUpPlatformAdmin } from "./helpers";
 
 // Support chat (docs/SUPPORT.md "Support chat"): the Help chat in the sidebar answers from the help articles (with no
 // AI key in tests it lists matching articles), "Talk to a person" hands it to the support inbox, staff answer there and
@@ -35,7 +35,7 @@ test("Support chat: ask the assistant, hand over to a person, staff answer in th
     await page.getByRole("button", { name: "Send" }).click();
     await expect(page.getByText("Open Contacts, then Import, and choose your CSV.")).toBeVisible();
   } finally {
-    await db`delete from platform_admins where user_id = ${me!.id}`;
+    await cleanUpPlatformAdmin(me!.id);
   }
 
   // Back in the account, the chat opens where it was, with the answer; the next message goes to the person.

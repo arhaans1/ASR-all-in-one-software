@@ -13,6 +13,7 @@ import {
   removeAgencyMember,
   removeCommunityImage,
   reorderCustomFields,
+  setAgencyMemberName,
   setAgencyMemberRole,
   UserFacingError,
 } from "@asr/core";
@@ -48,6 +49,17 @@ export function adminExtraTools(tool: ToolFn, ctx: McpCtx) {
       await member(agency_id, user_id);
       await ctx.as((tx) => setAgencyMemberRole(tx, agency_id, user_id, role));
       return (await ownerTeam(agency_id)).find((x) => x.userId === user_id) ?? { userId: user_id, role };
+    },
+  );
+
+  tool(
+    "rename_agency_member",
+    "Change the name of someone on the agency's team (shown everywhere in the app). Agency owners only. Their sign-in email can only be changed by them, on their own profile.",
+    { agency_id: z.uuid(), user_id: z.uuid(), name: z.string().trim().min(1).max(120) },
+    async ({ agency_id, user_id, name }) => {
+      await member(agency_id, user_id);
+      await ctx.as((tx) => setAgencyMemberName(tx, agency_id, user_id, name));
+      return (await ownerTeam(agency_id)).find((x) => x.userId === user_id) ?? { userId: user_id, name };
     },
   );
 

@@ -132,7 +132,7 @@ Not portal-scoped in this version (kept per account):
 Courses & Community has a **Communities** tab (`learning/communities`):
 
 - account admins add, rename, archive and restore portals (`createMemberPortal`, `renameMemberPortal`,
-  `setMemberPortalStatus`; RLS `portals_write`). The first portal can't be archived (the `portal_guard` trigger, 1417);
+  `setMemberPortalStatus`; RLS `portals_write`). The first portal can't be archived (the `portal_guard` trigger, 1419);
 - anyone in the area picks the portal they work on ("Work on this", or the **Community** picker in the area's header
   when there is more than one active portal). The pick is the `asr_cc_portal` cookie on `/s/<account>`
   (`apps/web/src/lib/learning-portal.ts`); `requireLearning` returns it as `ctx.portal` (an active portal, else the
@@ -192,6 +192,6 @@ The **Analytics** tab still covers the whole account.
    - routes, tokens, cookies and the no-access page;
    - every `student_*` / `portal_*` / `community_*` function scoped to the portal;
    - sends.
-3. **CRM and MCP** (migration 1417, `portal_guard`): Communities list, switcher, per-portal settings, branding and
+3. **CRM and MCP** (migration 1419, `portal_guard`): Communities list, switcher, per-portal settings, branding and
    domain, lists filtered by portal, moving a course, and the MCP tools above (one PR: the MCP coverage test wants
    the new actions' functions in tools).

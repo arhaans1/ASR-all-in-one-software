@@ -17,6 +17,8 @@ import {
   getMyZoomConnection,
   getPreferences,
   getTaxProfile,
+  getWorkspaces,
+  matchAccounts,
   listAiCredentials,
   listApiTokens,
   listIntakeQuestionFiles,
@@ -33,9 +35,11 @@ import {
   saveTaxProfile,
   sectionShown,
   setAiModel,
+  setAccountPin,
   setClientTaskDone,
   completeOnboarding,
   submitIntake,
+  switcherPrefs,
   syncIntakeSteps,
   UserFacingError,
   type IntakeField,
@@ -86,6 +90,37 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
     async ({ theme }) => {
       await ctx.as((tx) => savePreferences(tx, ctx.userId, { theme }));
       return { theme };
+    },
+  );
+
+  // ── The account switcher's pins and recents (docs/HIERARCHY.md "Account switcher") ──
+  tool(
+    "list_account_switcher",
+    "Your account switcher (top of the sidebar): the client accounts you pinned (shown first), the ones you opened last (newest first), and, with search, the accounts whose name, address or agency contains it (any case), pinned first. Pins and recents follow you to every device.",
+    { search: z.string().max(100).optional().describe("Part of a name, address or agency name; leave out to list pins and recents only"), limit: z.number().int().min(1).max(200).default(50) },
+    async ({ search, limit }) => {
+      const [ws, prefs] = await ctx.as((tx) => Promise.all([getWorkspaces(tx, ctx.userId), getPreferences(tx, ctx.userId)]));
+      const { pins, recent } = switcherPrefs(prefs);
+      const byId = new Map(ws.subAccounts.map((s) => [s.id, s]));
+      const row = (s: (typeof ws.subAccounts)[number]) => ({ id: s.id, name: s.name, address: s.line ?? null, agency: s.agencyName, agencyId: s.agencyId, pinned: pins.includes(s.id), url: `${ctx.origin}/s/${s.id}/dashboard` });
+      const hits = search !== undefined ? matchAccounts(ws.subAccounts, search, pins) : null;
+      return {
+        pinned: pins.flatMap((id) => byId.get(id) ?? []).map(row),
+        recent: recent.flatMap((id) => byId.get(id) ?? []).map(row),
+        ...(hits ? { matches: hits.slice(0, limit).map(row), totalMatches: hits.length } : {}),
+        totalAccounts: ws.subAccounts.length,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "pin_account",
+    "Pin a client account to the top of your account switcher, or unpin it (pinned: false). Up to 100 pins; only accounts you can open.",
+    { sub_account_id: z.uuid().describe("Client account id from list_workspaces"), pinned: z.boolean().default(true) },
+    async ({ sub_account_id, pinned }) => {
+      const pins = await ctx.as((tx) => setAccountPin(tx, ctx.userId, sub_account_id, pinned));
+      return { pinned: pins.includes(sub_account_id), pins };
     },
   );
 

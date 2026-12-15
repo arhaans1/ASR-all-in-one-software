@@ -106,7 +106,8 @@ export async function createSubAccount(tx: UserTx, input: z.input<typeof createS
 export type Workspaces = {
   /** role "support": platform staff on an open support grant or owner visit, until `visitEndsAt`. */
   agencies: { id: string; name: string; slug: string; role: "owner" | "staff" | "support"; visitEndsAt?: Date }[];
-  subAccounts: { id: string; name: string; agencyId: string; agencyName: string }[];
+  /** `line`: the business's address (Settings → Account), the switcher's second line; null when none is saved. */
+  subAccounts: { id: string; name: string; agencyId: string; agencyName: string; line?: string | null }[];
 };
 
 /** Everything the signed-in user can open. Row-level security does the filtering. One query. */
@@ -129,7 +130,7 @@ const workspaceColumns = (userId: string) => sql`
   coalesce((select json_agg(json_build_object('id', a.id, 'name', a.name, 'slug', a.slug, 'roleKey', r.key) order by a.name)
     from public.memberships m join public.agencies a on a.id = m.agency_id join public.roles r on r.id = m.role_id
     where m.user_id = ${userId} and m.sub_account_id is null and m.status = 'active' and a.deleted_at is null), '[]'::json) as my_agencies,
-  coalesce((select json_agg(json_build_object('id', s.id, 'name', s.name, 'agencyId', s.agency_id, 'agencyName', a.name) order by a.name, s.name)
+  coalesce((select json_agg(json_build_object('id', s.id, 'name', s.name, 'agencyId', s.agency_id, 'agencyName', a.name, 'line', nullif(btrim(s.business_address), '')) order by a.name, s.name)
     from public.sub_accounts s join public.agencies a on a.id = s.agency_id
     where s.deleted_at is null and a.deleted_at is null), '[]'::json) as subs,
   coalesce((select json_agg(json_build_object('id', a.id, 'name', a.name, 'slug', a.slug, 'expiresAt', g.expires_at) order by a.name)

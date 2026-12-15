@@ -5,7 +5,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge } from "@/components/team";
 import { Avatar, Field, PageHeader, SelectField, table } from "@/components/ui";
 import { asUser, requireAgency, startLoading } from "@/lib/session";
-import { inviteAgencyMemberAction, removeAgencyMemberAction, setAgencyRoleAction } from "../../../team-actions";
+import { inviteAgencyMemberAction, removeAgencyMemberAction, setAgencyMemberNameAction, setAgencyRoleAction } from "../../../team-actions";
 
 export const metadata = { title: "Agency team" };
 
@@ -26,6 +26,9 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
   const canManageTeam = ctx.role === "platform_admin" || ctx.permissions.includes("team.manage");
   const { team, invites, staff, roles, subs } = await data();
   const accessOf = (userId: string) => staff.find((p) => p.userId === userId);
+  // The agency always keeps an owner (the database refuses too): its only owner can't be demoted or removed.
+  const owners = team.filter((m) => m.role === "owner").length;
+  const soleOwner = (m: { role: string }) => m.role === "owner" && owners <= 1;
 
   return (
     <>
@@ -76,12 +79,27 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                       </p>
                       <p className="truncate text-xs text-muted">{m.email}</p>
                     </div>
+                    {isOwner ? (
+                      <FormDialog
+                        trigger="Rename"
+                        triggerVariant="ghost"
+                        triggerSize="sm"
+                        plusIcon={false}
+                        triggerLabel={`Rename ${m.name ?? m.email ?? "this person"}`}
+                        title={`Rename ${m.name ?? m.email ?? "this person"}`}
+                        description="Their name everywhere in the app. Only they can change their sign-in email, on their own profile."
+                        action={setAgencyMemberNameAction.bind(null, agencyId, m.userId)}
+                        submitLabel="Save name"
+                      >
+                        <Field label="Name" name="name" defaultValue={m.name ?? ""} required maxLength={120} autoFocus />
+                      </FormDialog>
+                    ) : null}
                   </div>
                 </td>
                 <td className={table.td}>
                   <div className="flex items-center gap-1.5">
                     <RoleBadge role={m.role} />
-                    {isOwner ? (
+                    {isOwner && !soleOwner(m) ? (
                       <FormDialog
                         trigger="Change"
                         triggerVariant="ghost"
@@ -118,6 +136,9 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                 </td>
                 {isOwner ? (
                   <td className={`${table.td} text-right`}>
+                    {soleOwner(m) ? (
+                      <span className="text-xs text-muted">The only owner</span>
+                    ) : m.userId === ctx.userId ? null : (
                     <ConfirmDialog
                       trigger="Remove"
                       triggerClassName="text-danger hover:text-danger"
@@ -127,6 +148,7 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                       confirmLabel="Remove"
                       successMessage="Removed from the agency."
                     />
+                    )}
                   </td>
                 ) : null}
               </tr>

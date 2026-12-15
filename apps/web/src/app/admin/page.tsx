@@ -48,6 +48,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               <Link href="/admin/gst" className={buttonClass("secondary")}>
                 GST invoices
               </Link>
+              <Link href="/admin/super-admins" className={buttonClass("secondary")}>
+                Super admins
+              </Link>
             </>
           ) : null}
           <ConfirmDialog

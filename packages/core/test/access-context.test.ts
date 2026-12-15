@@ -69,7 +69,7 @@ async function legacyWorkspaces(tx: UserTx, userId: string): Promise<Workspaces>
     .where(and(eq(memberships.userId, userId), isNull(memberships.subAccountId), eq(memberships.status, "active"), isNull(agencies.deletedAt)))
     .orderBy(asc(agencies.name));
   const subs = await tx
-    .select({ id: subAccounts.id, name: subAccounts.name, agencyId: subAccounts.agencyId, agencyName: agencies.name })
+    .select({ id: subAccounts.id, name: subAccounts.name, agencyId: subAccounts.agencyId, agencyName: agencies.name, line: sql<string | null>`nullif(btrim(${subAccounts.businessAddress}), '')` })
     .from(subAccounts)
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
     .where(and(isNull(subAccounts.deletedAt), isNull(agencies.deletedAt)))

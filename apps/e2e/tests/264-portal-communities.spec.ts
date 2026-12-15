@@ -66,9 +66,10 @@ test("two communities in one account: own address, look, courses and sign-in", a
   await expect(member.getByText("Main basics")).toHaveCount(0);
   await member.getByRole("link", { name: /VIP masterclass/ }).first().click();
   await member.waitForURL((u) => u.pathname === `/learn/${vip}/c/${vipCourse}`);
-  // The main community's course isn't here.
-  const other = await member.goto(`/learn/${vip}/c/${mainCourse}`);
-  expect(other?.status()).toBe(404);
+  // The main community's course isn't here (the page streams behind its loading screen, so the status stays 200).
+  await member.goto(`/learn/${vip}/c/${mainCourse}`);
+  await expect(member.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await expect(member.getByText("Main basics")).toHaveCount(0);
 
   // The same browser on the main community: not signed in there.
   await member.goto(`/learn/${subAccountId}`);
@@ -87,7 +88,9 @@ test("two communities in one account: own address, look, courses and sign-in", a
   await mainPage.goto(`/learn/${subAccountId}/learning`);
   await expect(mainPage.getByRole("link", { name: /Main basics/ }).first()).toBeVisible();
   await expect(mainPage.getByText("VIP masterclass")).toHaveCount(0);
-  expect((await mainPage.goto(`/learn/${subAccountId}/c/${vipCourse}`))?.status()).toBe(404);
+  await mainPage.goto(`/learn/${subAccountId}/c/${vipCourse}`);
+  await expect(mainPage.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await expect(mainPage.getByText("VIP masterclass")).toHaveCount(0);
   // Its session doesn't open VIP.
   await mainPage.goto(`/learn/${vip}`);
   await expect(mainPage.getByRole("heading", { name: "Sign in to VIP Club" })).toBeVisible();

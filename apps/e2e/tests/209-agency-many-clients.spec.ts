@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
 // An agency with many client accounts: the agency home shows 60 at a time with Previous / Next and a search box, and
-// the workspace switcher lists 30 of them (the open one always among them) with a link to search the rest.
-test("an agency with many clients: the home pages through them and searches; the switcher lists 30 and links to the rest", async ({ page }) => {
+// the account switcher lists them a page at a time and searches them.
+test("an agency with many clients: the home pages through them and searches; the switcher lists and searches them", async ({ page }) => {
   test.setTimeout(120_000);
   const { agencyId, subAccountId } = await newWorkspace(page, "ManyClients");
   // With "ManyClients Clinic" from newWorkspace, 70 accounts; it sorts last.
@@ -29,12 +29,16 @@ test("an agency with many clients: the home pages through them and searches; the
   await page.getByRole("searchbox", { name: "Search client accounts" }).fill("nobody here");
   await expect(page.getByText("No client account matches “nobody here”.")).toBeVisible();
 
-  // The switcher: 30 client accounts, the open one (last by name) included, and a way to the rest.
+  // The switcher lists them all (a page of rows at a time) and searches them as you type.
   await page.goto(`/s/${subAccountId}/contacts`);
   await page.getByRole("button", { name: /ManyClients Clinic/ }).first().click();
-  await expect(page.getByRole("menuitem", { name: /Bulk client \d\d|ManyClients Clinic/ })).toHaveCount(30);
-  await expect(page.getByRole("menuitem", { name: /ManyClients Clinic/ })).toBeVisible();
-  await page.getByRole("menuitem", { name: "Search all accounts (40 more)" }).click();
+  const panel = page.getByTestId("account-switcher");
+  await expect(panel.getByText("All accounts (70)")).toBeVisible();
+  await expect(panel.getByTestId("switcher-accounts").getByRole("option")).toHaveCount(60);
+  await panel.getByRole("combobox").fill("client 69");
+  await expect(panel.getByTestId("switcher-accounts").getByRole("option")).toHaveCount(1);
+  await expect(panel.getByRole("option", { name: /Bulk client 69/ })).toBeVisible();
+  await panel.getByRole("link", { name: "All workspaces" }).click();
   await page.waitForURL(/\/workspaces$/);
   await page.getByRole("searchbox").first().fill("client 69");
   await expect(page.getByText("Bulk client 69")).toBeVisible();
