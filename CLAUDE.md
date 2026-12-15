@@ -101,6 +101,8 @@ designs where usage (AI, sending) is billed to the client.
   everything changed since the last deploy is docs, tests, migrations, the e2e app, the worker or CI config, and when
   `main` has already moved past the commit (the newer deploy builds it too). Keep its skip list to
   files the web app never reads (`packages/core/kb/*.md` help articles are compiled into the app, so they still build).
+  Batch small fixes into one pull request instead of merging each one; put `[skip deploy]` in the merge's title for a
+  change that can wait for the next build. Vercel's build skips the type check (CI does it). See docs/VERCEL-BUILDS.md.
 
 ## Checks before committing
 ```bash

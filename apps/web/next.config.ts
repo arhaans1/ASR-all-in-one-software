@@ -182,6 +182,10 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return { beforeFiles: [...imageVariantRewrites(), ...fontRewrites(), ...clientDomainRewrites(process.env)], afterFiles: [], fallback: [] };
   },
+  // Vercel's build skips the type check (about half its build time, which is billed): CI's `pnpm typecheck` and its
+  // own `next build` check every pull request and every push to main. VERCEL_TYPECHECK=1 turns it back on
+  // (docs/VERCEL-BUILDS.md). Local and CI builds always check.
+  typescript: { ignoreBuildErrors: process.env.VERCEL === "1" && process.env.VERCEL_TYPECHECK !== "1" },
   experimental: {
     // Logo (1 MB) and conversation attachment (10 MB) uploads go through server actions.
     serverActions: { bodySizeLimit: "11mb" },

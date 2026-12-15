@@ -5,6 +5,15 @@
       "dependsOn": [
         "^build"
       ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!test/**",
+        "!migrations/**",
+        "!README.md",
+        "!AGENTS.md"
+      ],
       "outputs": [
         ".next/**",
         "!.next/cache/**",
@@ -25,6 +34,7 @@
         "SENTRY_AUTH_TOKEN",
         "VERCEL",
         "VERCEL_ENV",
+        "VERCEL_TYPECHECK",
         "VERCEL_GIT_COMMIT_SHA",
         "CI"
       ]
