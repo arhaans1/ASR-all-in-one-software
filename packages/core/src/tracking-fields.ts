@@ -19,6 +19,7 @@ export const TOUCH_KEYS = [
   "utm_ad",
   "utm_ad_id",
   "placement",
+  "site_source_name",
   "device",
   "fbclid",
   "gclid",
@@ -49,11 +50,40 @@ const TOUCH_LABELS: Record<TouchKey, string> = {
   utm_ad: "Ad",
   utm_ad_id: "Ad id",
   placement: "Placement",
+  site_source_name: "Site source",
   device: "Device",
   fbclid: "Facebook click id (fbclid)",
   gclid: "Google click id (gclid)",
   msclkid: "Microsoft click id (msclkid)",
 };
+
+/**
+ * Other names ad platforms use for the same touch keys (Meta's own URL parameter names). Read only when the touch key
+ * itself isn't in the address: `utm_campaign` beats `campaign_name`. Parameter names are matched ignoring case.
+ */
+export const TOUCH_ALIASES: Readonly<Record<string, TouchKey>> = {
+  campaign_id: "utm_campaign_id",
+  adset_id: "utm_adset_id",
+  ad_id: "utm_ad_id",
+  campaign_name: "utm_campaign",
+  adset_name: "utm_adset",
+  ad_name: "utm_ad",
+};
+
+/**
+ * Meta's standard UTMs carry the ad set's name in `utm_term` and the ad's in `utm_content` (the ad builder's default too).
+ * For a touch from Facebook or Instagram (its `utm_source`, or Meta's `site_source_name`) without `utm_adset` / `utm_ad`,
+ * those are filled from them, so the contact shows the ad set and ad either way. Returns a new touch.
+ */
+export const META_SOURCE = /^(facebook|instagram|fb|ig|meta|messenger|audience_network)(?:$|[^a-z])/i;
+export function fillMetaAdNames<T extends Partial<Record<TouchKey, string>>>(touch: T): T {
+  const meta = META_SOURCE.test(touch.utm_source ?? "") || /^(fb|ig|msg|an)$/i.test(touch.site_source_name ?? "");
+  if (!meta) return touch;
+  const out = { ...touch };
+  if (!out.utm_adset && out.utm_term) out.utm_adset = out.utm_term;
+  if (!out.utm_ad && out.utm_content) out.utm_ad = out.utm_content;
+  return out;
+}
 
 /** Longest value kept for a touch key (longer values are dropped as junk, never cut: ids must stay whole). */
 export const TOUCH_MAX = 300;
@@ -70,7 +100,7 @@ export const TRACKING_FIELDS: readonly TrackingField[] = [
   { key: "user_agent", label: "Browser (user agent)", type: "text", rule: "latest", max: 500 },
   { key: "ip_address", label: "IP address", type: "text", rule: "latest", max: 45 },
   { key: "event_id", label: "Last event id", type: "text", rule: "latest", max: 100 },
-  ...TOUCH_KEYS.map((k) => ({ key: `first_${k}`, label: `First ${TOUCH_LABELS[k].replace(/^(Campaign|Ad|Placement|Device)\b/, (w) => w.toLowerCase())}`, type: "text" as const, rule: "once" as const, max: TOUCH_MAX })),
+  ...TOUCH_KEYS.map((k) => ({ key: `first_${k}`, label: `First ${TOUCH_LABELS[k].replace(/^(Campaign|Ad|Placement|Site|Device)\b/, (w) => w.toLowerCase())}`, type: "text" as const, rule: "once" as const, max: TOUCH_MAX })),
   // Set by the database from the first visitor_id it gets (0848).
   { key: "first_visitor_id", label: "First visitor id", type: "text", rule: "once", max: 64 },
 ];

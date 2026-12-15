@@ -183,8 +183,16 @@ and the server checks again before saving and before creating).
   headline, description, call to action, website URL.
 - **URL parameters**: a UTM builder (`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` plus up to
   10 more) with Meta's macros (`{{campaign.name}}`, `{{adset.name}}`, `{{ad.name}}`, `{{campaign.id}}`, `{{adset.id}}`,
-  `{{ad.id}}`), written to the creative's `url_tags` (the link itself stays
+  `{{ad.id}}`, `{{placement}}`, `{{site_source_name}}`), written to the creative's `url_tags` (the link itself stays
   clean). The preview shows the final link.
+  - "Add the campaign, ad set and ad ids and names…" (on by default, `ad.utm.ids` through MCP; drafts saved before it
+    have it on) adds `utm_id` and `utm_campaign_id` = `{{campaign.id}}`, `utm_adset` / `utm_adset_id`, `utm_ad` /
+    `utm_ad_id`, `placement` and `site_source_name` (`META_ID_PARAMS`), the keys the tracker stores, so every lead's
+    Tracking details show its campaign, ad set and ad with their ids. An extra parameter with one of those keys wins.
+  - The same template for ads made in Ads Manager (Ad → Tracking → URL parameters):
+    `utm_source=facebook&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}&utm_id={{campaign.id}}&utm_campaign_id={{campaign.id}}&utm_adset={{adset.name}}&utm_adset_id={{adset.id}}&utm_ad={{ad.name}}&utm_ad_id={{ad.id}}&placement={{placement}}&site_source_name={{site_source_name}}`.
+    Meta's own names (`campaign_id`, `adset_id`, `ad_id`, `campaign_name`, `adset_name`, `ad_name`) work too
+    (docs/FORMS.md "Tracking").
 - **Advantage+ creative**: a master switch plus a checkbox for every documented
   `degrees_of_freedom_spec.creative_features_spec` feature that applies to the format. Meta turns several on by default,
   so every feature that's off is sent as an explicit `OPT_OUT` (and with the master switch off, all of them are).

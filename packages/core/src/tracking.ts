@@ -5,7 +5,7 @@
  * request. The page address is never changed.
  */
 import { STANDARD_META_EVENTS } from "./meta-event-names";
-import { firstKey, TOUCH_KEYS, TOUCH_MAX, trackingField, TRACKING_FIELDS, type TouchKey } from "./tracking-fields";
+import { fillMetaAdNames, firstKey, TOUCH_ALIASES, TOUCH_KEYS, TOUCH_MAX, trackingField, TRACKING_FIELDS, type TouchKey } from "./tracking-fields";
 
 export type Touch = Partial<Record<TouchKey, string>>;
 
@@ -64,18 +64,30 @@ function toUrl(url: string | URL): URL | null {
 }
 
 /**
- * The touch in a page address: the ad parameters it carries (utm_*, placement, device and click ids).
- * Null when it carries none (a direct or returning visit). Click ids keep their exact case.
+ * The touch in a page address: the ad parameters it carries (utm_*, placement, site source, device and click ids), with
+ * Meta's own names read too (`campaign_id` → `utm_campaign_id`…, TOUCH_ALIASES) and parameter names matched ignoring
+ * case. A Facebook / Instagram touch gets its ad set and ad from `utm_term` / `utm_content` when it has none
+ * (fillMetaAdNames). Null when it carries none (a direct or returning visit). Values keep their exact case.
  */
 export function parseTouch(url: string | URL): Touch | null {
   const u = toUrl(url);
   if (!u) return null;
+  // The first valid value of each name, names lowercased.
+  const params = new Map<string, string>();
+  u.searchParams.forEach((v, k) => {
+    const key = k.trim().toLowerCase();
+    if (!params.has(key) && isValidValue(v)) params.set(key, v.trim());
+  });
   const touch: Touch = {};
   for (const k of TOUCH_KEYS) {
-    const v = u.searchParams.get(k);
-    if (isValidValue(v)) touch[k] = v.trim();
+    const v = params.get(k);
+    if (v) touch[k] = v;
   }
-  return Object.keys(touch).length ? touch : null;
+  for (const [alias, k] of Object.entries(TOUCH_ALIASES)) {
+    const v = params.get(alias);
+    if (v && !touch[k]) touch[k] = v;
+  }
+  return Object.keys(touch).length ? fillMetaAdNames(touch) : null;
 }
 
 // ── Meta browser ids ────────────────────────────────────────────────────────────────────────
@@ -336,6 +348,18 @@ export function requestIp(headers: { get(name: string): string | null }): string
 
 export type CookieReader = (name: string) => string | undefined;
 
+/** fillMetaAdNames for a contact's latest and first touch (values from forms.js or older cookies have none yet). */
+export function withMetaAdNames(values: TrackingValues): TrackingValues {
+  const latest = fillMetaAdNames(Object.fromEntries(TOUCH_KEYS.flatMap((k) => (values[k] ? [[k, values[k]]] : []))) as Touch);
+  const first = fillMetaAdNames(Object.fromEntries(TOUCH_KEYS.flatMap((k) => (values[firstKey(k)] ? [[k, values[firstKey(k)]]] : []))) as Touch);
+  const out = { ...values };
+  for (const k of TOUCH_KEYS) {
+    if (latest[k] && !out[k]) out[k] = latest[k]!;
+    if (first[k] && !out[firstKey(k)]) out[firstKey(k)] = first[k]!;
+  }
+  return out;
+}
+
 /**
  * What a form submission stores: the cookies (the proxy's visit state and Meta ids), gaps filled
  * from the browser's values, then the request's IP and browser, the page and a per-submission
@@ -348,7 +372,7 @@ export function captureRequestTracking(input: { headers: { get(name: string): st
   const scoped = stateCookieFor(headers.get("referer"));
   const state = decodeState((scoped !== COOKIE.state ? cookie(scoped) : undefined) ?? cookie(COOKIE.state));
   const server = trackingToFields(state, { fbc: cookie(COOKIE.fbc), fbp: cookie(COOKIE.fbp), visitorId: cookie(COOKIE.visitor), sessionId: cookie(COOKIE.session) });
-  const out = fillFromBrowser(server, browser);
+  const out = withMetaAdNames(fillFromBrowser(server, browser));
   // An fbclid without an fbc: make one (we're the first to see it).
   if (!out.fbc && out.fbclid && /^[A-Za-z0-9_-]{1,390}$/.test(out.fbclid)) out.fbc = buildFbc(out.fbclid, nowMs);
   const ip = requestIp(headers);

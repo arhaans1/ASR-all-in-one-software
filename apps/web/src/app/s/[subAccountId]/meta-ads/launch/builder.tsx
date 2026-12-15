@@ -677,7 +677,7 @@ function MediaChooser({ data, format, value, subAccountId, onChange }: { data: B
 }
 
 function UtmBuilder({ value, url, onChange }: { value: Ad["utm"]; url: string; onChange: (v: NonNullable<Ad["utm"]>) => void }) {
-  const u = { source: "", medium: "", campaign: "", content: "", term: "", extra: [] as { key: string; value: string }[], ...(value ?? {}) };
+  const u = { source: "", medium: "", campaign: "", content: "", term: "", ids: true, extra: [] as { key: string; value: string }[], ...(value ?? {}) };
   const [focus, setFocus] = useState<"source" | "medium" | "campaign" | "content" | "term">("campaign");
   const tags = buildUrlTags(u);
   return (
@@ -700,6 +700,11 @@ function UtmBuilder({ value, url, onChange }: { value: Ad["utm"]; url: string; o
             </button>
           ))}
         </div>
+        <Checkbox
+          label="Add the campaign, ad set and ad ids and names, the placement and the app (Facebook, Instagram…)"
+          checked={u.ids !== false}
+          onChange={(e) => onChange({ ...u, ids: e.target.checked })}
+        />
         {u.extra.map((e, i) => (
           <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
             <Input aria-label="Parameter" placeholder="parameter" value={e.key} onChange={(ev) => onChange({ ...u, extra: u.extra.map((x, j) => (j === i ? { ...x, key: ev.target.value } : x)) })} />
