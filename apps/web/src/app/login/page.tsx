@@ -142,7 +142,7 @@ export default async function LoginPage({
             {signup ? "It takes less than a minute." : "Sign in to continue to your workspaces."}
           </p>
 
-          {next.startsWith("/invite/") ? (
+          {next.startsWith("/invite/") || next.startsWith("/admin/join/") ? (
             <div className="mt-6 flex gap-3 rounded-lg border border-brand/20 bg-brand-soft px-3 py-2.5 text-sm text-ink">
               <Mail className="mt-0.5 size-4 shrink-0 text-brand" />
               You've been invited. Sign in, or create an account with the email address the invitation was sent to.

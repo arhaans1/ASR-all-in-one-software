@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, unique } from "./helpers";
+import { db, newWorkspace, unique, cleanUpPlatformAdmin } from "./helpers";
 
 // The help center (docs/SUPPORT.md): support staff write articles in the super admin panel; everyone reads published
 // ones from Help in their agency or client account, with search; drafts stay hidden.
@@ -23,7 +23,7 @@ test("Help center: staff write and publish an article; agencies and client accou
   await expect(page.getByText("Draft", { exact: true }).first()).toBeVisible();
 
   // A draft isn't in the client account's help (for people who aren't support staff).
-  await db`delete from platform_admins where user_id = ${me!.id}`;
+  await cleanUpPlatformAdmin(me!.id);
   // (The built-in guides can match "refund" too; the draft itself must not be listed.)
   await page.goto(`/s/${subAccountId}/help?q=refund`);
   await expect(page.getByRole("searchbox", { name: "Search help" })).toBeVisible();
@@ -57,7 +57,7 @@ test("Help center: staff write and publish an article; agencies and client accou
   await expect(page.getByRole("link", { name: "Refund an order" })).toBeVisible();
 
   // Customers can't reach the editor.
-  await db`delete from platform_admins where user_id = ${me!.id}`;
+  await cleanUpPlatformAdmin(me!.id);
   await page.goto("/admin/help");
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
 });

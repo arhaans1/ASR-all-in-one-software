@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newWorkspace, cleanUpPlatformAdmin } from "./helpers";
 
 // Support tickets (docs/SUPPORT.md): an agency's owner raises a ticket from a client account's Help (it goes to ASR, as
 // they're on the agency's team), support staff answer it from the super admin panel's Support inbox (with a note the
@@ -37,7 +37,7 @@ test("Support tickets: raise from Help, answer from the support inbox, reply and
     await expect(page.getByText("Row 201 has a broken email. Fix it and import again.")).toBeVisible();
     await expect.poll(async () => (await db`select status, assigned_to from support_threads where id = ${ticket!.id}`)[0]).toEqual({ status: "pending", assigned_to: me!.id });
   } finally {
-    await db`delete from platform_admins where user_id = ${me!.id}`;
+    await cleanUpPlatformAdmin(me!.id);
   }
 
   // Both the copy of the new ticket and the staff reply wait for the email job; the note never does.

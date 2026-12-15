@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createAgency, createClientAccount, db, newWorkspace, signUp, unique } from "./helpers";
+import { createAgency, createClientAccount, db, newWorkspace, signUp, unique, cleanUpPlatformAdmin } from "./helpers";
 
 test("sign up, create an agency, then a client account", async ({ page, browser }) => {
   const email = `${unique("owner")}@e2e.test`;
@@ -104,5 +104,5 @@ test("each level lands in its own place: client account, agency dashboard, super
   await page.waitForURL(/\/admin$/);
   await page.goto("/workspaces");
   await expect(page.getByRole("link", { name: /Super admin/ }).first()).toBeVisible();
-  await db`delete from platform_admins where user_id = ${me!.id}`;
+  await cleanUpPlatformAdmin(me!.id);
 });

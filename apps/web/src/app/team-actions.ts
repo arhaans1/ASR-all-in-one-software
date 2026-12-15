@@ -15,6 +15,7 @@ import {
   revokeInvitation,
   saveTeam,
   sendPlatformEmail,
+  setAgencyMemberName,
   setAgencyMemberRole,
   updateSubAccountMember,
   UserFacingError,
@@ -80,6 +81,16 @@ export async function setAgencyRoleAction(agencyId: string, userId: string, _: A
     await asUser((tx) => setAgencyMemberRole(tx, agencyId, userId, role));
     revalidatePath(`/agency/${agencyId}/team`);
     return { message: "Saved." };
+  });
+}
+
+/** Agency owners: change a team member's name (their email is theirs to change, on their own profile). */
+export async function setAgencyMemberNameAction(agencyId: string, userId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireAgencyOwner(agencyId);
+    await asUser((tx) => setAgencyMemberName(tx, agencyId, userId, formText(form, "name")));
+    revalidatePath(`/agency/${agencyId}/team`);
+    return { message: "Name saved." };
   });
 }
 

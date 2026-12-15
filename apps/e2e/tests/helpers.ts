@@ -224,3 +224,15 @@ export async function openMemberPortal(page: Page) {
   await tab.waitForURL(/\/learn\//);
   return tab;
 }
+
+/**
+ * Test clean-up of platform staff rows, past the database's "keep at least one super admin" guard (another spec's
+ * owner may already be gone, leaving this one the last). Triggers are off for this one transaction only.
+ */
+export async function cleanUpPlatformAdmin(userId: string, demoteTo?: "admin" | "support") {
+  await db.begin(async (tx) => {
+    await tx`set local session_replication_role = replica`;
+    if (demoteTo) await tx`update platform_admins set role = ${demoteTo} where user_id = ${userId}`;
+    else await tx`delete from platform_admins where user_id = ${userId}`;
+  });
+}
