@@ -385,7 +385,7 @@ export function AccountSwitcher({ data }: { data: SwitcherData }) {
                     </span>
                     {isCurrent(`/agency/${oneAgency.id}`) ? <Check aria-label="(current)" className="size-4 shrink-0" /> : null}
                   </>,
-                  "justify-center border border-brand/30 bg-brand-soft text-brand aria-selected:bg-brand aria-selected:text-on-brand hover:bg-brand hover:text-on-brand",
+                  "justify-center border border-brand/30 bg-brand-soft text-brand aria-selected:bg-action aria-selected:text-on-action hover:bg-action hover:text-on-action",
                 )}
               </div>
             ) : null}
