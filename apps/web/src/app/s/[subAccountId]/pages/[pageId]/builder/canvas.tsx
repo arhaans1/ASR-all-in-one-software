@@ -73,6 +73,7 @@ export function Canvas({
   device,
   zoom,
   selectedId,
+  alsoSelected = [],
   dragging,
   drop,
   children,
@@ -92,12 +93,17 @@ export function Canvas({
   /** "fit" or a scale (0.25–1.5). */
   zoom: "fit" | number;
   selectedId: string | null;
+  /** Other parts selected with it (Shift / Ctrl / Cmd + click), outlined too. */
+  alsoSelected?: readonly string[];
   dragging: boolean;
   drop: DropIndicator | null;
   /** The page (PageRenderer), drawn inside the frame. */
   children: ReactNode;
-  /** A click on the page (`at`: where, in the frame's coordinates), or a breadcrumb / toolbar choice. */
-  onSelect: (id: string | null, at?: { x: number; y: number }) => void;
+  /**
+   * A click on the page (`at`: where, in the frame's coordinates), or a breadcrumb / toolbar choice. `how`: "add" for
+   * Shift / Ctrl / Cmd + click (adds the part to the selection or takes it out), "menu" for a right click.
+   */
+  onSelect: (id: string | null, at?: { x: number; y: number }, how?: "add" | "menu") => void;
   onStartMove: (id: string, e: PointerEvent) => void;
   onDuplicate: (id: string) => void;
   onRemove: (id: string) => void;
@@ -195,7 +201,8 @@ export function Canvas({
       // passes to its hidden radio isn't a selection.
       if (t?.closest?.("[data-tab-radio]")) return;
       const tabFor = t?.closest?.<HTMLElement>("[data-tab-for]")?.dataset.tabFor;
-      handlers.current.onSelect(tabFor ?? nodeOf(e.target)?.dataset.nodeId ?? null, { x: e.clientX, y: e.clientY });
+      const add = e.shiftKey || e.metaKey || e.ctrlKey;
+      handlers.current.onSelect(tabFor ?? nodeOf(e.target)?.dataset.nodeId ?? null, { x: e.clientX, y: e.clientY }, add ? "add" : undefined);
     };
     const onContextMenu = (e: MouseEvent) => {
       const t = e.target as Element | null;
@@ -203,9 +210,16 @@ export function Canvas({
       const id = nodeOf(e.target)?.dataset.nodeId;
       if (!id) return;
       e.preventDefault();
-      handlers.current.onSelect(id);
+      handlers.current.onSelect(id, undefined, "menu");
       const w = doc.defaultView!;
       setMenu({ x: e.clientX + w.scrollX, y: e.clientY + w.scrollY, id });
+    };
+    // Shift / Ctrl / Cmd + click adds a part to the selection: not a text selection (outside text being edited).
+    const onMouseDown = (e: MouseEvent) => {
+      if (!(e.shiftKey || e.metaKey || e.ctrlKey)) return;
+      const t = e.target as Element | null;
+      if (t?.closest?.("[data-builder-ui], [contenteditable=true], input, textarea")) return;
+      if (nodeOf(e.target)) e.preventDefault();
     };
     const onSubmit = (e: Event) => e.preventDefault();
     const onKey = (e: KeyboardEvent) => handlers.current.onFrameKey(e);
@@ -213,6 +227,7 @@ export function Canvas({
     doc.addEventListener("pointerleave", onLeave);
     doc.addEventListener("click", onClick, true);
     doc.addEventListener("submit", onSubmit, true);
+    doc.addEventListener("mousedown", onMouseDown, true);
     doc.addEventListener("keydown", onKey);
     doc.addEventListener("contextmenu", onContextMenu);
     return () => {
@@ -220,6 +235,7 @@ export function Canvas({
       doc.removeEventListener("pointerleave", onLeave);
       doc.removeEventListener("click", onClick, true);
       doc.removeEventListener("submit", onSubmit, true);
+      doc.removeEventListener("mousedown", onMouseDown, true);
       doc.removeEventListener("keydown", onKey);
       doc.removeEventListener("contextmenu", onContextMenu);
     };
@@ -316,6 +332,11 @@ export function Canvas({
             <>
               {children}
               <div data-builder-ui style={{ position: "absolute", left: 0, top: 0, width: 0, height: 0, zIndex: 2147483000, pointerEvents: "none" }}>
+                {alsoSelected.map((id) => {
+                  const el = dragging ? null : elOf(id);
+                  const n = el ? locateNode(root, id)?.node : null;
+                  return el && n ? <Outline key={id} ui={1 / scale} box={boxOf(el, win)} color={kindColor(n.type)} /> : null;
+                })}
                 {hoverEl && hoverNode ? <Outline ui={1 / scale} box={boxOf(hoverEl, win)} color={kindColor(hoverNode.type)} label={nodeLabel(hoverNode)} dashed /> : null}
                 {selectedEl && selectedNode && !dragging ? (
                   <>

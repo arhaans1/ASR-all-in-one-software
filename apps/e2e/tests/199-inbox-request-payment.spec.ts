@@ -16,7 +16,7 @@ test("Conversations: Request payment makes an invoice and puts its payment link 
   // No gateway yet: the form says the invoice can't be paid online and links to the gateways.
   await page.getByRole("button", { name: "Request payment" }).click();
   await expect(page.getByText("No payment gateway is connected, so this invoice can't be paid online")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Connect a gateway under Payments" })).toHaveAttribute("href", `/s/${subAccountId}/payments#gateways`);
+  await expect(page.getByRole("link", { name: "Connect a gateway under Payments" })).toHaveAttribute("href", `/s/${subAccountId}/payments/gateways`);
   await db`insert into payment_accounts (agency_id, sub_account_id, provider, public_key, encrypted_secret, key_hint) values (${agencyId}, ${subAccountId}, 'razorpay', 'rzp_test_x', 'x', '…x')`;
   await page.reload();
 

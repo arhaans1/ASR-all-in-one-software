@@ -19,7 +19,7 @@ import {
   withTree,
   wrapInSection,
 } from "../src/page-tree/ops";
-import { nodeLook, pasteNodeLook } from "../src/page-tree/ops";
+import { duplicateNodes, nodeLook, pasteNodeLook, removeNodes, topmostIds } from "../src/page-tree/ops";
 import { cleanInlineRichText, cleanRichText } from "../src/page-tree/rich-text";
 import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
 import { treeCss } from "../src/page-tree/style";
@@ -208,6 +208,48 @@ describe("ops", () => {
       expect(() => withTree(emptyPage(), root), item.key).not.toThrow();
     }
     expect(createNode({ type: "row", children: [{ type: "column" }] }).children![0]!.id).toMatch(/^[a-z0-9]{10}$/);
+  });
+});
+
+describe("Several parts selected", () => {
+  const tree = (): PageNode[] => [
+    {
+      id: "s",
+      type: "section",
+      props: {},
+      children: [
+        {
+          id: "c",
+          type: "column",
+          props: {},
+          children: [
+            { id: "h", type: "heading", props: { text: "Hi", level: 2 } },
+            { id: "p", type: "paragraph", props: { html: "<p>A</p>" } },
+            { id: "b", type: "button", props: { label: "Go", href: "" } },
+          ],
+        },
+      ],
+    },
+  ];
+
+  it("acts on the topmost parts, in page order", () => {
+    expect(topmostIds(tree(), ["b", "h", "nope"])).toEqual(["h", "b"]);
+    // A part inside another selected part goes with it.
+    expect(topmostIds(tree(), ["p", "c", "s"])).toEqual(["s"]);
+  });
+
+  it("removes several parts in one change", () => {
+    const r = removeNodes(tree(), ["h", "b", "c-missing"]);
+    expect(r[0]!.children![0]!.children!.map((n) => n.id)).toEqual(["p"]);
+    expect(removeNodes(tree(), ["c", "h"])[0]!.children).toEqual([]);
+    expect(() => removeNodes(tree(), ["nope"])).toThrow(/None of those parts/);
+  });
+
+  it("duplicates several parts, each right after itself", () => {
+    const { root, ids } = duplicateNodes(tree(), ["b", "h"]);
+    const kids = root[0]!.children![0]!.children!.map((n) => n.id);
+    expect(kids).toEqual(["h", ids.h, "p", "b", ids.b]);
+    expect(new Set(kids).size).toBe(5);
   });
 });
 

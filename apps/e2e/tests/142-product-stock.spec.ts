@@ -4,13 +4,14 @@ import { db, newWorkspace, unique } from "./helpers";
 test("limited stock: only N left, sold out after the last paid order, and raising the limit reopens it", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Cohort");
 
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Key id").fill("rzp_test_e2e123");
   await dialog.getByLabel("Key secret").fill("e2e_test_secret");
   await dialog.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByRole("button", { name: "Replace keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage Razorpay" })).toBeVisible();
+  await page.goto(`/s/${subAccountId}/payments`);
 
   // One seat, with "Only N left" on the checkout page.
   await page.getByRole("button", { name: "New product" }).first().click();

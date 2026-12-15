@@ -29,14 +29,15 @@ test("selling a client plan: a buyer pays in the agency's own workspace, gets a 
   await page.waitForURL(/\/s\/[0-9a-f-]{36}/);
   const hq = /\/s\/([0-9a-f-]{36})/.exec(page.url())![1]!;
 
-  await page.goto(`/s/${hq}/payments`);
+  await page.goto(`/s/${hq}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
   dialog = page.getByRole("dialog");
   // Live keys: test-mode orders never create accounts (docs/HIERARCHY.md). The mock stands in for Razorpay either way.
   await dialog.getByLabel("Key id").fill("rzp_live_e2e123");
   await dialog.getByLabel("Key secret").fill("e2e_test_secret");
   await dialog.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByRole("button", { name: "Replace keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage Razorpay" })).toBeVisible();
+  await page.goto(`/s/${hq}/payments`);
   await page.getByRole("button", { name: "New product" }).first().click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name", { exact: true }).fill("Growth plan");

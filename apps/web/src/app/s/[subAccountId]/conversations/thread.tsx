@@ -706,7 +706,7 @@ export function Thread({
             {paymentOnline ? null : (
               <p className="basis-full rounded-md border border-warning/40 bg-warning/10 px-2 py-1.5 text-ink" data-pay-offline>
                 No payment gateway is connected, so this invoice can&apos;t be paid online: it shows your bank details only.{" "}
-                <Link href={`/s/${subAccountId}/payments#gateways`} className="font-medium underline">
+                <Link href={`/s/${subAccountId}/payments/gateways`} className="font-medium underline">
                   Connect a gateway under Payments
                 </Link>
               </p>

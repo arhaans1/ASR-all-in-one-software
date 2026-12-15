@@ -30,7 +30,7 @@ test("payments: tabs, and every transaction with search, filters, pages, CSV and
   // Products is the first tab.
   await page.goto(`/s/${subAccountId}/payments`);
   const tabs = page.getByRole("navigation", { name: "Payments sections" });
-  await expect(tabs.getByRole("link")).toHaveText(["Products", "Transactions", "Analytics"]);
+  await expect(tabs.getByRole("link")).toHaveText(["Products", "Transactions", "Analytics", "Connect Gateway"]);
   await expect(tabs.getByRole("link", { name: "Products" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Recent orders" })).toHaveCount(0);
 

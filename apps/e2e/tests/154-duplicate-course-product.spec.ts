@@ -29,13 +29,14 @@ test("duplicate a course (a draft copy with the same lessons, no students), a pr
   await expect(page.getByText("Pregnancy yoga (copy)")).toBeVisible();
 
   // Products: Duplicate adds "(copy)" with the same price.
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
   await page.getByRole("dialog").getByLabel("Key id").fill("rzp_test_e2e154");
   await page.getByRole("dialog").getByLabel("Key secret").fill("e2e_test_secret");
   await page.getByRole("dialog").getByLabel("Webhook secret").fill("e2e_webhook_secret");
   await page.getByRole("dialog").getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByRole("button", { name: "Replace keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage Razorpay" })).toBeVisible();
+  await page.goto(`/s/${subAccountId}/payments`);
   await page.getByRole("button", { name: "New product" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name", { exact: true }).fill("Yoga workshop");
