@@ -638,7 +638,7 @@ describe("browser events relayed from pages", () => {
 describe("thank-you page", () => {
   it("fires Purchase with the order id for a fresh payment of the page's own client account; forged or foreign references get nothing", async () => {
     const o = await paidOrder(siteSub, await contact(siteSub, "ty@example.com"), 199900);
-    expect(await thankYouPixelEvent(run, thankYouRef("o", o), siteSub)).toEqual({ eventName: "Purchase", eventId: o, value: 1999, currency: "INR" });
+    expect(await thankYouPixelEvent(run, thankYouRef("o", o), siteSub)).toEqual({ eventName: "Purchase", eventId: o, value: 1999, currency: "INR", matching: expect.objectContaining({ em: sha("ty@example.com") }) });
     expect(await thankYouPixelEvent(run, thankYouRef("o", o), bareSub)).toBeNull();
     expect(await thankYouPixelEvent(run, `o.${o}.forgedsignature000000`, siteSub)).toBeNull();
     expect(await thankYouPixelEvent(run, thankYouRef("o", randomUUID()), siteSub)).toBeNull();

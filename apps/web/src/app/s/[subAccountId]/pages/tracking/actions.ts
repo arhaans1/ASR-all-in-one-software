@@ -2,12 +2,14 @@
 
 import {
   canManage,
+  checkMetaDatasetToken,
   deleteMetaDataset,
   saveFunnelTracking,
   saveMetaDataset,
   savePageTrackingCode,
   saveSiteTracking,
   sendMetaTestEvent,
+  setDefaultMetaDataset,
   setMetaDatasetEnabled,
   UserFacingError,
 } from "@asr/core";
@@ -92,6 +94,27 @@ export async function sendMetaTestEventAction(subAccountId: string, datasetId: s
         : `Meta received ${result.eventsReceived} event${result.eventsReceived === 1 ? "" : "s"}${trace}. Add a test event code to see test events under Events Manager → Test events.`,
     };
   }, "sendMetaTestEvent");
+}
+
+/** Asks Meta for the dataset with its token (no event, nothing saved): whether the token still works. */
+export async function checkMetaTokenAction(subAccountId: string, datasetId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await admin(subAccountId);
+    const db = getDatabase();
+    const result = await checkMetaDatasetToken({ user: (fn) => asUser((tx) => fn(tx)), service: (fn) => withService(db, fn) }, subAccountId, datasetId);
+    if (!result.ok) throw new UserFacingError(result.tokenRejected ? `Meta rejected the token: ${result.error} Generate a new one in Events Manager → Settings → Conversions API.` : `Couldn't check the token: ${result.error}`);
+    return { message: `The token works${result.datasetName ? ` (Meta calls this dataset "${result.datasetName}")` : ""}.` };
+  }, "checkMetaToken");
+}
+
+/** The default dataset for every published page (funnels with their own keep theirs). */
+export async function setDefaultMetaDatasetAction(subAccountId: string, datasetId: string | null, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await admin(subAccountId);
+    await asUser((tx) => setDefaultMetaDataset(tx, { agencyId: ctx.agency.id, subAccountId }, datasetId));
+    refresh(subAccountId);
+    return { message: datasetId ? "Default dataset set: every published page without a funnel dataset loads it." : "No default dataset." };
+  });
 }
 
 export async function saveSiteTrackingAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {

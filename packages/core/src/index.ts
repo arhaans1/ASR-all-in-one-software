@@ -237,6 +237,7 @@ export * from "./meta-capi";
 export * from "./meta-datasets";
 export * from "./meta-event-schema";
 export * from "./meta-events";
+export * from "./meta-health";
 export * from "./tracking-code";
 export * from "./meta-browser";
 export * from "./order-confirmation";

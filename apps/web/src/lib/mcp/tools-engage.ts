@@ -714,7 +714,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         const events = recent_events ? await listMetaEventLog(tx, a.scope.subAccountId, { limit: recent_events }).catch(() => []) : [];
         return {
           datasets: datasets.map((d) => ({ id: d.id, name: d.name, pixel_id: d.pixelId, has_token: d.hasToken, test_mode: Boolean(d.testEventCode), enabled: d.enabled, last_test_at: d.lastTestAt ? iso(d.lastTestAt) : null, last_test_status: d.lastTestStatus })),
-          recent_events: events.map((e) => ({ at: iso(e.createdAt), dataset_id: e.datasetId, event_name: e.eventName, status: e.status, test: e.test, source: e.source, match_keys: e.matchKeys, match_hints: e.status === "sent" ? metaMatchHints(e.matchKeys) : [], error: e.error, workflow_id: e.workflowId, contact_id: e.contactId })),
+          recent_events: events.map((e) => ({ at: iso(e.createdAt), dataset_id: e.datasetId, event_name: e.eventName, status: e.status, test: e.test, source: e.source, match_keys: e.matchKeys, match_hints: e.status === "sent" ? metaMatchHints(e.matchKeys) : [], error: e.error, error_code: e.errorCode, meta_messages: e.messages, workflow_id: e.workflowId, contact_id: e.contactId })),
           url: `${ctx.origin}/s/${a.scope.subAccountId}/pages/tracking`,
         };
       });

@@ -28,7 +28,7 @@ export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = nu
     loadPageCalendars(subAccountId, page.content, [], page.afterBooking ?? null),
     loadPageCheckouts(subAccountId, page.content),
     loadPageReviews(subAccountId, page.content),
-    appAddress ? NO_TRACKING : loadTracking(subAccountId, page.id, page.content, thankYou, cached),
+    loadTracking(subAccountId, page.id, page.content, thankYou, clientDomain),
     // The Order confirmation section (docs/FUNNELS.md): only a payment of this account, by its signed reference.
     thankYou && page.content.sections.some((s) => s.type === "orderConfirmation")
       ? thankYouOrder((fn) => withService(getDatabase(), fn), thankYou, subAccountId).catch(() => null)
@@ -51,22 +51,18 @@ export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = nu
 }
 
 /**
- * The Meta Pixel and head / body code run only on the client's own verified domain. On the app's
- * addresses (where people are signed in) built pages run no custom code: see docs/FUNNELS.md "Tracking".
- * A thank-you page reached after a payment (?asr_ty=<signed reference>) also fires the browser
- * Purchase / Subscribe / StartTrial with the server event's id, so Meta counts it once.
+ * The Meta Pixel loads on every published page with a dataset; head / body code only on the client's own domain. On the
+ * app's addresses (/p/…, where people are signed in) built pages run no custom code, only Meta's Pixel: see
+ * docs/FUNNELS.md "Tracking". A thank-you page reached after a payment (?asr_ty=<signed reference>) also fires the browser
+ * Purchase / Subscribe / StartTrial with the server event's id, so Meta counts it once, with the buyer for advanced matching.
  */
-const NO_TRACKING: { head: string; body: string; lead: boolean; names?: Record<string, string> } = { head: "", body: "", lead: true };
-async function loadTracking(subAccountId: string, pageId: string, content: { headCode?: string; bodyCode?: string }, thankYou: string | null, cached: boolean) {
-  const none = NO_TRACKING;
-  // A cached copy is on the client's own domain (/cdn/page), unless it's an app address's copy (`appAddress`, /cdn/p-page).
-  if (!cached && !onClientDomain(await headers(), subAccountId)) return none;
+async function loadTracking(subAccountId: string, pageId: string, content: { headCode?: string; bodyCode?: string }, thankYou: string | null, clientDomain: boolean) {
   const [t, paid] = await Promise.all([
     withAnon(getDatabase(), (tx) => publishedPageTracking(tx, pageId)).catch(() => null),
     thankYou ? thankYouPixelEvent((fn) => withService(getDatabase(), fn), thankYou, subAccountId).catch(() => null) : null,
   ]);
   const events: BrowserPixelEvent[] = paid ? [paid] : [];
-  return { ...buildTrackingParts(t, content, events), lead: t?.lead !== false, names: t?.names };
+  return { ...buildTrackingParts(t, content, events, { pixelOnly: !clientDomain }), lead: t?.lead !== false, names: t?.names };
 }
 
 /** Search and share details (docs/FUNNELS.md "Site settings"); on a client's domain the tab icon is the domain's favicon. */

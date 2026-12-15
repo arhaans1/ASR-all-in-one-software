@@ -356,12 +356,16 @@ Read-only; needs the Funnels module (the same as a funnel's Stats tab, docs/FUNN
 ## Meta tracking
 
 The Tracking page (Funnels → Tracking) and a funnel's Tracking tab. Reading needs the Funnels module; changes are
-admin-only. Head / body code also needs the custom-code permission and runs only on the client's own verified domain.
+admin-only. Head / body code also needs the custom-code permission and runs only on the client's own verified domain; the
+Meta Pixel loads on the app's `/p/…` addresses too.
 
 | Tool | What it does |
 |---|---|
 | `save_meta_dataset` | `pixel_id` (from Events Manager), optional `name`, `conversions_api_token`, `test_event_code` (null clears), `enabled`. The same pixel is updated (`created: false`). |
 | `send_meta_test_event` | `dataset_id`: a test PageView with the token and test event code (Events Manager → Test events). Returns `ok`, `events_received` or Meta's error. |
+| `get_tracking_health` | Admins: the Tracking health checklist (`checks`: default dataset, published funnels with a dataset, test event code off, token, events reaching Meta), `alerts` (rejected token, sends failing in a row), `funnels_without_dataset`, and per dataset `is_default`, `in_use`, `last_sent_at`, `last_failed_at`, `last_error`, `failures_since_sent`, `token_rejected`. Changes nothing. |
+| `check_meta_token` | `dataset_id`: asks Meta for the dataset with its token (no event sent, nothing saved). `ok` with Meta's `dataset_name`, or `token_rejected` and the `error`. |
+| `set_default_meta_dataset` | `dataset_id` (null: none): the default dataset for every published page (a funnel with its own keeps it). Changes only the default. |
 | `get_tracking` | The site's dataset, head / body code and automatic events; with `funnel_id`, the funnel's too (`uses_site_dataset` when it has none). |
 | `get_tracking_coverage` | `days` (1–90, default 14): per day (the account's time zone, newest first) and in total, the contacts added, `from_meta`, and how many carry `campaign`, `adset`, `ad`, `campaign_id`, `adset_id`, `ad_id`, `placement`, `fbc`, `fbp`, `email`, `phone` (docs/FORMS.md "Tracking"). Needs Contacts. |
 | `set_tracking` | Site-wide, or one funnel with `funnel_id`: `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |

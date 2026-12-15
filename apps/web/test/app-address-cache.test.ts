@@ -6,7 +6,7 @@ process.env.APP_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
 const SUB = "9616a0ab-dee7-4fc5-ab0a-eb29ac2af6c9";
 const db = vi.hoisted(() => ({ pages: new Map<string, unknown>(), ab: new Set<string>(), moved: new Map<string, string>(), tags: [] as string[][] }));
 vi.mock("server-only", () => ({}));
-// Every read "as a visitor"; the page's own tracking (Pixel, head code) exists, but must never reach an app address.
+// Every read "as a visitor"; the page's own tracking (Pixel, head code) exists: only Meta's Pixel reaches an app address, never custom code.
 vi.mock("@asr/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asr/db")>()),
   getDatabase: () => null,
@@ -47,7 +47,7 @@ afterEach(() => {
 });
 
 describe("a built page's app address from the edge cache", () => {
-  it("is static, light, tagged with its account, and runs no Meta Pixel or custom code", async () => {
+  it("is static, light, tagged with its account, and runs the Meta Pixel but no custom code", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 503 }))); // fonts: Google unreachable
     db.pages.set(`${SUB}/webinar`, page("11111111-1111-4111-8111-111111111111", text));
     expect(dynamic).toBe("force-static");
@@ -59,7 +59,9 @@ describe("a built page's app address from the edge cache", () => {
     // (The page's data for the script carries its settings as escaped JSON; the code never runs here.)
     expect(doc).not.toContain("<script>window.HEAD_CODE");
     expect(doc).not.toContain("<script>window.PAGE_CODE");
-    expect(doc).not.toContain("123456789012345");
+    // The Pixel (Meta's base code with the digits-only id, and PageView) loads on app addresses too.
+    expect(doc).toContain("fbq('init','123456789012345'");
+    expect(doc).toContain("PageView");
     expect(doc).not.toContain('<link rel="icon" href="/site-icon">'); // the app's own icon on its addresses
     expect(doc).not.toContain("_asr_ab");
     expect(res.headers.get("server-timing")).toMatch(/cached copy made/);

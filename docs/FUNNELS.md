@@ -548,7 +548,9 @@ Admins manage it under **Pages → Tracking** (site-wide) and on a funnel's **Tr
   `partner_agent: "asr-all-in-one"`; errors are reduced to Meta's message with tokens masked.
 - **Which dataset a page loads**: its funnel's (`funnelSettings.metaDatasetId`, if switched on), else
   the site default (`site_tracking_settings.meta_dataset_id`, same client account only, cleared when
-  the dataset is removed).
+  the dataset is removed). The default is chosen under **Every page → Default Meta dataset (all published
+  pages)** or with **Make default** on a dataset (`setDefaultMetaDataset`, MCP `set_default_meta_dataset`,
+  which changes only the default); the dataset then shows **Default for all pages**.
 - **Head / body code** at three levels, in this order after the Pixel: site
   (`site_tracking_settings.head_code/body_code`), funnel (`funnelSettings.headCode/bodyCode`) and page
   (`pages.content.headCode/bodyCode`, edited under the page's ⋯ → Tracking code, live once published).
@@ -557,9 +559,12 @@ Admins manage it under **Pages → Tracking** (site-wide) and on a funnel's **Tr
   saving other settings that leave the code unchanged doesn't.
 - **Where it runs** (security): the code runs in visitors' browsers, and the app's own addresses carry
   signed-in sessions. So:
-  - Built (section) pages add the Pixel and code **only on the client's own verified domain**
+  - Built (section) pages add the head / body code **only on the client's own verified domain**
     (`isOwnClientDomain`: not an app host, and `resolve_domain` maps it to the page's client account).
-    On `/p/…` at the app's address they're left out; the Tracking screens say so.
+    The **Meta Pixel** (Meta's fixed base code and a digits-only pixel id, with PageView) loads on the app's
+    `/p/…` addresses too (`buildTrackingParts(…, { pixelOnly: true })`, also the cached `/cdn/p-page` copy
+    and the lite `/site` route), never the code; the Tracking screens say so. Ads should still point at
+    the client's domain, where the Pixel's cookies belong to the client's site.
   - Website (HTML) pages (`/site/…`) always get the code injected into the document (before
     `</head>` / `</body>`), inside the CSP sandbox. On the client's own verified domain the sandbox adds
     `allow-same-origin` so tracking cookies work; on app hosts it stays opaque (`SITE_SANDBOX`).
@@ -607,19 +612,31 @@ An automation step that sends one Conversions API event (`meta_event` in `workfl
   contact entered the workflow (the trigger's time).
 - **Outcomes**: sent; *skipped* when the dataset is missing, off or has no token, the event is older
   than 7 days, or there isn't enough customer information (needs an email, a phone, or IP and browser);
-  *failed* on a 4xx (no retry) or a bad Purchase. A 5xx, rate limit (429 / throttling codes) or timeout
+  *failed* on a 4xx (no retry), a bad Purchase, or a reply that doesn't confirm the event (`events_received`
+  0 or missing: "Meta received 0 events" with Meta's message). A 5xx, rate limit (429 / throttling codes) or timeout
   (10 s) is retried 3 times, 1, 5 and 15 minutes later (the enrollment waits on the step), then given up.
+  Page events relayed from the browser are tried once more right away. A rejected token (401 / 403, code 190)
+  is also written to the server log.
   The workflow always carries on, and a step that was already sent isn't sent again.
 - **Delivery log** (`meta_event_log`, migration 0169): one line per attempt with the dataset, workflow,
   step, contact, run, source (`workflow`, `auto` or `browser_relay`, see below), event name and id,
   action source, status, test mode, HTTP status, events received, fbtrace id, error (up to 500
-  characters, tokens masked) and `match_keys` (which kinds of information matched, e.g. `em`, `fbc`;
+  characters, tokens masked), Meta's error code (`error_code`, migration 1403), Meta's warnings and messages from
+  its reply (`messages`, up to 10 of 300 characters, shown as "Meta said: …") and `match_keys` (which kinds of information matched, e.g. `em`, `fbc`;
   never the hashes, payload or token). Written only by `app.record_meta_event` (`withService`); read by
   account admins (RLS); audited; kept 90 days (`app.meta_event_log_prune` from the tick job). Shown under
   **Pages → Tracking → Recent events**, as "Meta events" under a contact's History, and in the
   workflow's activity ("Meta event: Lead: sent (test mode), matched on …").
-- **MCP**: `list_meta_datasets` (read-only: datasets without tokens, test mode, recent events), and
-  `get_workflow` lists the step types including `meta_event`.
+- **Tracking health** (Pages → Tracking, `metaTrackingHealth` in `meta-health.ts`, read as the admin from the
+  delivery log): a checklist (default dataset for all published pages; published funnels with no dataset of their
+  own and no default; a test event code still on for a dataset in use; the Conversions API token; the last event
+  Meta accepted) and a red banner when Meta rejected a token or 3 sends in a row failed since the last accepted one.
+  Each dataset shows its failures since then and the last error; **Check token** asks Meta for the dataset with
+  the token in the Authorization header (`GET /{pixel}?fields=id,name`: no event, nothing saved). It never changes
+  the test event code or the datasets.
+- **MCP**: `list_meta_datasets` (read-only: datasets without tokens, test mode, recent events with `error_code` and
+  `meta_messages`), `get_tracking_health`, `check_meta_token`, `set_default_meta_dataset`, and `get_workflow`
+  lists the step types including `meta_event`.
 
 ### Automatic Meta events (no automation needed)
 
@@ -649,18 +666,23 @@ browser (Pixel) with the same event id, so Meta counts each once.
   The tick job's `runMetaAutoEvents` claims due rows (`app.meta_auto_claim`, `withService`), builds the
   event like the workflow step (customer information and tracking from the record) and records it in the
   delivery log with source `auto`. 5xx, rate limits and timeouts retry 3 times (1, 5, 15 minutes).
+  Lead, Schedule and CompleteRegistration carry `custom_data.content_name`: the funnel's name when the form,
+  calendar or webinar is in one, else the form's, calendar's or webinar's own name (`app.meta_auto_context`,
+  migration 1403; website (HTML) page forms have none).
 - **Renaming**: each switch (except Lead, which uses the form's own "Meta event") has **Send … as**, the
   same event picker: any standard event or a custom name. Stored as `autoEvents.names` keyed by the
   default name (`{ "Schedule": "Booked_Call" }`); a funnel uses its own names, things outside funnels the
   site's. `app.meta_auto_event_name` applies it when queueing and on the thank-you page, and published
   pages pass it to the tracker (`asrTracking.name('Schedule')`), so the browser copy keeps the same name
   and Meta still counts it once.
-- **Browser side** (same event id, only where the Pixel runs, i.e. the client's own domain):
+- **Browser side** (same event id, wherever the Pixel runs: the client's own domain and the app's `/p/…` addresses):
   - Forms (section pages, popups, website pages) fire `Lead` (or the form's event name) after a
     successful submit with the submission's `event_id`; booking widgets fire `Schedule`.
   - After a payment, the product's thank-you address gets `?asr_ty=<signed reference>`. A page opened
     with it fires the Purchase / Subscribe / StartTrial with the server's event name, id and amount, only
-    for a payment of the page's own client account in the last two days (`app.meta_thankyou_event`).
+    for a payment of the page's own client account in the last two days (`app.meta_thankyou_event`), and
+    initialises the Pixel with the buyer's hashed details (advanced matching: the same person and `external_id`
+    as the server's event).
 - **Custom browser events**: `window.asrTracking.event(name, data)` on any published page fires the
   Pixel event (standard names with `track`, others with `trackCustom`) with a new event id and sends it
   to `POST /api/track/event`, which relays it to the Conversions API with the same id (source
@@ -690,8 +712,14 @@ browser (Pixel) with the same event id, so Meta counts each once.
     (`localStorage` `asr_am`, 90 days, the site's own origin) and initialises every Pixel on the page again with the
     hashes before the Lead fires, so the browser and server events carry the same person and external_id. In a pop-up or
     embed the frame passes them to the page around it (`asr:form:submitted`). The Pixel's own init reads the stored
-    hashes on later pages (`pixelSnippet`), so edge-cached pages stay the same for everyone. Website (HTML) pages run in
-    an opaque-origin sandbox without storage: their plain forms get no advanced matching.
+    hashes on later pages (`pixelSnippet`), so edge-cached pages stay the same for everyone. Website (HTML) pages at the
+    app's address run in an opaque-origin sandbox without storage, so nothing is kept there; on the client's own domain
+    the sandbox allows the site's origin and they keep it like any page. Plain website form posts (no script) get no
+    advanced matching.
+  - **Bookings** do the same: the booking reply (`/api/book/<calendar>`, booking widgets and booking.js) carries `am` and
+    `ak` for the contact of the booking just made (`knownVisitorForAppointment`, `app.meta_appointment_contact`: made in
+    the last 10 minutes), and the page calls `asrTracking.identify` before the Schedule fires. A **thank-you page** after a
+    payment initialises the Pixel with the buyer's hashes from the signed reference (`thankYouPixelEvent`).
   - **Relayed events** (`asrTracking.event`) send the stored visitor key (`ak`) and the time they fired (`at`). The
     server checks the key's signature and that it names a contact of the page's own account (`visitorIdentity`, through
     `app.contact_link_contact`), then sends that contact's email, phone, name and contact id. The event time is the
