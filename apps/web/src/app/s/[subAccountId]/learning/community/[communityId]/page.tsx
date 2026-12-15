@@ -17,6 +17,7 @@ import { PostImageField } from "./post-image-field";
 import { MediaUrlInput } from "@/components/library-picker";
 import { aboutPageAction, addMemberAction, onboardingAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, createInviteAction, setInviteOffAction, deleteInviteAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, memberLinkAction, previewMemberAction, pinAction, pollClosedAction, postScheduledNowAction, publishCommunityAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, setModeratorAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
+import { LinkedText } from "@/components/linked-text";
 
 export const metadata = { title: "Community" };
 
@@ -254,7 +255,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     {p.pinned ? <span className="inline-flex items-center gap-1 self-start text-xs font-medium text-brand"><Pin className="size-3" /> Pinned</span> : null}
                   </div>
                   {p.title ? <p className="font-semibold text-ink">{p.title}</p> : null}
-                  <p className="text-sm whitespace-pre-wrap text-ink">{p.body}</p>
+                  <LinkedText text={p.body} className="text-sm whitespace-pre-wrap break-words text-ink" linkClassName="text-brand underline underline-offset-2 [overflow-wrap:anywhere]" />
                   {p.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
                     <img src={p.imageUrl} alt="" loading="lazy" className="max-h-96 w-full rounded-md border border-line object-contain" />

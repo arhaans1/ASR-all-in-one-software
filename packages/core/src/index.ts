@@ -154,6 +154,7 @@ export * from "./email-html";
 export * from "./email-templates";
 export * from "./student-google";
 export * from "./course-video";
+export * from "./post-links";
 export * from "./drive-video";
 export * from "./course-quiz";
 export * from "./course-assignment";
