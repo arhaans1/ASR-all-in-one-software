@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { newWorkspace } from "./helpers";
+import { newWorkspace, openMemberPortal } from "./helpers";
 
 // Portal branding, Phase 3 (docs/COURSES.md "Portal branding"): the Branding tab's fields and live preview, one Save,
 // and the portal showing the look signed out (sign-in page, theme, link preview) and signed in (member and team names).
-test("Branding sets the portal's name, colours, theme, images and words", async ({ page, context, browser }) => {
+test("Branding sets the portal's name, colours, theme, images and words", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Brand");
   await page.goto(`/s/${subAccountId}/learning/branding`);
 
@@ -50,7 +50,7 @@ test("Branding sets the portal's name, colours, theme, images and words", async 
 
   // Signed in (the team's own portal): the members' name and the welcome message.
   await page.goto(`/s/${subAccountId}/learning`);
-  const [portal] = await Promise.all([context.waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
+  const portal = await openMemberPortal(page);
   await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await expect(portal.getByRole("link", { name: "Students" })).toBeVisible();
   await expect(portal.getByTestId("portal-welcome")).toContainText("Welcome, ");

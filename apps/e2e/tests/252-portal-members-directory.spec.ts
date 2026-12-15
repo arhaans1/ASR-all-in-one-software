@@ -1,6 +1,6 @@
 import { expect, test, type Browser } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { db, newWorkspace, studentSignIn, unique } from "./helpers";
+import { db, newWorkspace, studentSignIn, unique, openMemberPortal } from "./helpers";
 
 // The portal's Members tab as a directory, like Skool and GoKollab (docs/COMMUNITY.md "Members tab"): chips for Members,
 // Team and Online whose counts match the About card, search, sort, a card per person (role pill, @handle, bio, Online now
@@ -21,7 +21,7 @@ const PEOPLE = [
   ["Neha", "Kulkarni", "Learning slowly, enjoying every bowl that survives the kiln.", "Pune, Maharashtra", 3, 21],
 ] as const;
 
-async function seed(page: import("@playwright/test").Page, context: import("@playwright/test").BrowserContext) {
+async function seed(page: import("@playwright/test").Page) {
   const { subAccountId } = await newWorkspace(page, "Directory");
   await page.goto(`/s/${subAccountId}/learning/courses`);
   await page.getByRole("button", { name: "New course" }).first().click();
@@ -39,7 +39,7 @@ async function seed(page: import("@playwright/test").Page, context: import("@pla
 
   // The owner opens the member portal once: their own contact, the Owner pill.
   await page.goto(`/s/${subAccountId}/community`);
-  const [own] = await Promise.all([context.waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
+  const own = await openMemberPortal(page);
   await own.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await own.close();
 
@@ -90,9 +90,9 @@ async function signIn(browser: Browser, s: Awaited<ReturnType<typeof seed>>, wid
   return { ctx, member };
 }
 
-test("Members tab: chips and counts, cards, search, sort, filters, profile and Chat, at 1440 and 390", async ({ page, context, browser }) => {
+test("Members tab: chips and counts, cards, search, sort, filters, profile and Chat, at 1440 and 390", async ({ page, browser }) => {
   test.setTimeout(300_000);
-  const s = await seed(page, context);
+  const s = await seed(page);
   mkdirSync(SHOTS, { recursive: true });
 
   // ── Desktop, 1440 ──

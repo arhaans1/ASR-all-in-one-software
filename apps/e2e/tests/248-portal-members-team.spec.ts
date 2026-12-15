@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, studentSignIn, unique } from "./helpers";
+import { db, newWorkspace, studentSignIn, unique, openMemberPortal } from "./helpers";
 
 // The portal's Members tab lists the team too, like Skool (docs/COMMUNITY.md "Members tab"): the team's own portal access
 // shows with the badge in the portal's word for the team, and the tab's total, the About card and the team's Community
 // tab agree. The leaderboard stays students-only.
-test("Members tab lists the team with its badge, and every count agrees", async ({ page, context, browser }) => {
+test("Members tab lists the team with its badge, and every count agrees", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "MembersTeam");
 
   // A published course with one student.
@@ -24,7 +24,7 @@ test("Members tab lists the team with its badge, and every count agrees", async 
 
   // The owner opens the member portal: their own Team contact, with the team's access.
   await page.goto(`/s/${subAccountId}/community`);
-  const [own] = await Promise.all([context.waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
+  const own = await openMemberPortal(page);
   await own.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await own.close();
   const [team] = await db<{ id: string }[]>`select id from contacts where sub_account_id = ${subAccountId} and team_user_id is not null`;
