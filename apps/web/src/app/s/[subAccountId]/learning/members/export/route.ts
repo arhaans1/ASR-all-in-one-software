@@ -1,6 +1,6 @@
 import { listPortalMembers, PORTAL_MEMBERS_EXPORT_MAX, portalMemberFilters, toCsv } from "@asr/core";
 import type { NextRequest } from "next/server";
-import { asUser } from "@/lib/session";
+import { asPortalUser } from "@/lib/learning-portal";
 import { requireLearning } from "../../access";
 
 /**
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     sort: sp.get("sort") ?? undefined,
     dir: sp.get("dir") ?? undefined,
   });
-  const { members } = await asUser((tx) => listPortalMembers(tx, subAccountId, filters, new Date(), PORTAL_MEMBERS_EXPORT_MAX));
+  const { members } = await asPortalUser(ctx.portal.id, (tx) => listPortalMembers(tx, subAccountId, filters, new Date(), PORTAL_MEMBERS_EXPORT_MAX));
 
   // Days in the account's time zone (the server runs in UTC).
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: ctx.subAccount.timezone || "Asia/Kolkata" });

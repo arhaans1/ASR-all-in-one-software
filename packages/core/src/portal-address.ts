@@ -132,14 +132,14 @@ export async function portalShareLinks(tx: UserTx, subAccountId: string): Promis
   };
   const courses = await read<{ id: string; title: string; bundle: boolean }>(sql`
     select c.id, c.title, exists (select 1 from public.course_bundle_items b where b.bundle_id = c.id) as bundle
-    from public.courses c where c.sub_account_id = ${subAccountId} and c.status = 'published' order by c.created_at`);
+    from public.courses c where c.sub_account_id = ${subAccountId} and c.status = 'published' and app.in_portal(c.portal_id) order by c.created_at`);
   const groups = await read<{ id: string; name: string; join_mode: string; course_title: string | null }>(sql`
     select g.id, g.name, g.join_mode, (select co.title from public.courses co where co.id = g.course_id) as course_title
-    from public.communities g where g.sub_account_id = ${subAccountId} and g.kind = 'group' and g.status = 'published' order by g.position, g.created_at`);
+    from public.communities g where g.sub_account_id = ${subAccountId} and g.kind = 'group' and g.status = 'published' and app.in_portal(g.portal_id) order by g.position, g.created_at`);
   const events = await read<{ id: string; title: string; starts_at: string; community: string }>(sql`
     select e.id, e.title, e.starts_at::text, c.name as community
     from public.community_events e join public.communities c on c.id = e.community_id
-    where e.sub_account_id = ${subAccountId} and c.status = 'published'
+    where e.sub_account_id = ${subAccountId} and c.status = 'published' and app.in_portal(c.portal_id)
       and e.starts_at + make_interval(mins => e.duration_minutes) > now()
     order by e.starts_at limit 20`);
   const joinNote: Record<string, string> = { open: "Anyone can join", request: "People ask to join", closed: "Members only" };

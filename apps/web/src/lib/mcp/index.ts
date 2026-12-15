@@ -24,6 +24,7 @@ import { broadcastTools } from "./tools-broadcasts";
 import { engageTools } from "./tools-engage";
 import { listTools } from "./tools-lists";
 import { lmsTools } from "./tools-lms";
+import { portalTools } from "./tools-portals";
 import { funnelTypeTools } from "./tools-funnel-types";
 import { libraryTools } from "./tools-library";
 import { lifecycleTools } from "./tools-lifecycle";
@@ -133,6 +134,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   moreTools(tool, ctx);
   webinarManageTools(tool, ctx);
   lmsTools(tool, ctx);
+  portalTools(tool, ctx);
   productTools(tool, ctx);
   paymentOptionTools(tool, ctx);
   paymentManageTools(tool, ctx);

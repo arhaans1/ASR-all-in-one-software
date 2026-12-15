@@ -7,7 +7,7 @@ import { Card, CardHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { plural } from "@/lib/plural";
-import { asUser, startLoading } from "@/lib/session";
+import { asPortalUser } from "@/lib/learning-portal";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { requireLearning } from "./access";
 import { ShareLinks, type ShareRow } from "./share-links";
@@ -18,11 +18,9 @@ export const metadata = { title: "Courses & Community" };
 export default async function LearningOverviewPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const origin = await requestOrigin();
-  const load = startLoading(
-    asUser(async (tx) => [await learningOverview(tx, subAccountId), await portalUrl(tx, subAccountId, origin), await portalShareLinks(tx, subAccountId)] as const),
-  );
   const ctx = await requireLearning(subAccountId);
-  const [o, portal, links] = await load();
+  // The community being worked on (docs/MULTI-PORTAL.md "In the CRM"): its numbers, link and share links.
+  const [o, portal, links] = await asPortalUser(ctx.portal.id, async (tx) => [await learningOverview(tx, subAccountId), await portalUrl(tx, ctx.portal.id, origin), await portalShareLinks(tx, subAccountId)] as const);
   const shareRows: ShareRow[] = links.map((l) => ({
     kind: l.kind,
     id: l.id,
@@ -62,7 +60,7 @@ export default async function LearningOverviewPage({ params }: { params: Promise
         <div className="flex items-center gap-3 sm:w-56 sm:shrink-0">
           <span className="grid size-9 place-items-center rounded-lg bg-brand/10 text-brand"><Globe className="size-4" aria-hidden /></span>
           <div>
-            <p className="text-sm font-medium text-ink">Member portal</p>
+            <p className="text-sm font-medium text-ink">{ctx.portals.length > 1 ? ctx.portal.name : "Member portal"}</p>
             <p className="text-xs text-muted">Where members sign in</p>
           </div>
         </div>

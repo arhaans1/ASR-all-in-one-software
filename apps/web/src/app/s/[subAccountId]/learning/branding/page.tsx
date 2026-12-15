@@ -1,4 +1,4 @@
-import { getPortalSettings, portalLook } from "@asr/core";
+import { getPortalSettings, portalLook, setPortalScope } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { notFound } from "next/navigation";
 import { asUser } from "@/lib/session";
@@ -15,9 +15,14 @@ export default async function LearningBrandingPage({ params }: { params: Promise
   const { subAccountId } = await params;
   const ctx = await requireLearning(subAccountId);
   if (!ctx.manager) notFound();
-  const settings = await asUser((tx) => getPortalSettings(tx, subAccountId));
+  // The community being worked on (docs/MULTI-PORTAL.md "In the CRM").
+  const portalId = ctx.portal.id;
+  const settings = await asUser((tx) => getPortalSettings(tx, subAccountId, portalId));
   // What each empty field falls back to (brand kit, then agency), for the preview: read only, after the checks above.
-  const fallback = await withService(getDatabase(), (tx) => portalLook(tx, subAccountId, true)).catch(() => null);
+  const fallback = await withService(getDatabase(), async (tx) => {
+    await setPortalScope(tx, portalId);
+    return portalLook(tx, subAccountId, true);
+  }).catch(() => null);
   return (
     <BrandingForm
       subAccountId={subAccountId}

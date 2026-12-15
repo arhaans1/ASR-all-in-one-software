@@ -40,9 +40,10 @@ export async function emailPortalLink(
  * someone with any access in the portal. The address comes from the contact, read as the team member (RLS), so they
  * must be able to see the person; the link goes out the way the portal's own sign-in form sends it.
  */
-export async function emailPortalSignIn(subAccountId: string, email: string, origin: string): Promise<PortalLinkResult> {
+export async function emailPortalSignIn(subAccountId: string, email: string, origin: string, portalId: string = subAccountId): Promise<PortalLinkResult> {
   try {
-    return await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin));
+    // A portal other than the first (docs/MULTI-PORTAL.md): its address, scoped to it (sendStudentLink sets the scope).
+    return await withService(getDatabase(), (tx) => sendStudentLink(tx, subAccountId, email, origin, {}, portalId === subAccountId ? {} : { portalId }));
   } catch (error) {
     console.error("portal link failed", error);
     return "failed";

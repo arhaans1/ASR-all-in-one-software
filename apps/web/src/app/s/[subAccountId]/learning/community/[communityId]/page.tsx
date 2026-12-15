@@ -1,4 +1,4 @@
-import { FEED_PAGE_SIZE, feedView, type FeedSort, aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, eventDates, EVENT_REPEAT_LABELS, EVENT_REPEATS, repeatLabel, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl, recentInviteJoins } from "@asr/core";
+import { FEED_PAGE_SIZE, feedView, type FeedSort, aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, eventDates, EVENT_REPEAT_LABELS, EVENT_REPEATS, repeatLabel, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl, recentInviteJoins, setPortalScope } from "@asr/core";
 import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -34,6 +34,8 @@ export default async function CommunityPage({ params, searchParams }: { params: 
       ? asUser(async (tx) => {
           const c = await getCommunity(tx, subAccountId, communityId);
           if (!c) return null;
+          // Lists (courses to include, share links) stay within the community's own portal (docs/MULTI-PORTAL.md).
+          await setPortalScope(tx, c.portalId);
           const settings = tab === "settings";
           const [posts, scheduled, pending, members, requests, courses, grants, products, events, portal, canRemove, blocked, groupCourses, roles, teamCount] = await oneByOne(
             () => tab === "feed" ? listPosts(tx, communityId, channelId, { sort: view.sort, offset: (view.page - 1) * FEED_PAGE_SIZE, limit: FEED_PAGE_SIZE + 1 }) : [],
@@ -61,11 +63,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           );
           // The main community: the portal's About page, where signed-out visitors join it (docs/COURSES.md "About page").
           const about = settings && c.kind === "general"
-            ? await oneByOne(() => getPortalSettings(tx, subAccountId), () => aboutStats(tx, subAccountId)).then(([p, stats]) => ({ enabled: p.aboutPage, text: p.aboutText, stats, settings: p }))
+            ? await oneByOne(() => getPortalSettings(tx, subAccountId, c.portalId), () => aboutStats(tx, subAccountId)).then(([p, stats]) => ({ enabled: p.aboutPage, text: p.aboutText, stats, settings: p }))
             : null;
           // Invite links (docs/COURSES.md "Invite links"): the main community and groups without a course.
           const invites = settings && !c.courseId
-            ? await oneByOne(() => listInvites(tx, subAccountId, communityId), () => recentInviteJoins(tx, subAccountId, communityId), async () => portalUrl(tx, subAccountId, await requestOrigin())).then(([list, recent, home]) => ({ list, recent, home }))
+            ? await oneByOne(() => listInvites(tx, subAccountId, communityId), () => recentInviteJoins(tx, subAccountId, communityId), async () => portalUrl(tx, c.portalId, await requestOrigin())).then(([list, recent, home]) => ({ list, recent, home }))
             : null;
           return { c, posts, scheduled, pending, members, requests, courses, grants, products, events, canRemove, blocked, groupCourses, roles, teamCount, about, invites, portalProblem: portal?.problem ?? null };
         })
@@ -452,7 +454,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 </ActionForm>
               </CardBody>
             </Card>
-            <Card><CardHeader title="Where members sign in" description="Preview in the list shows the portal as that member sees it." /><CardBody><CopyLink url={await asUser(async (tx) => portalUrl(tx, subAccountId, await requestOrigin()))} /></CardBody></Card>
+            <Card><CardHeader title="Where members sign in" description="Preview in the list shows the portal as that member sees it." /><CardBody><CopyLink url={await asUser(async (tx) => portalUrl(tx, c.portalId, await requestOrigin()))} /></CardBody></Card>
           </div>
         </div>
       ) : null}

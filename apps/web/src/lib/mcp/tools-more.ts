@@ -72,19 +72,24 @@ import {
   revokeInvitation,
   removeSubAccountMember,
   portalUrl,
+  coursePortalId,
 } from "@asr/core";
 import { z } from "zod";
 import { emailPortalLink } from "@/lib/portal-link";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 import { adAccountArg } from "./tools-meta-ads";
+import { portalArg, usePortal } from "./tools-portals";
 
 /** Courses, webinars, payments, Meta ads, settings and reports. */
 export function moreTools(tool: ToolFn, ctx: McpCtx) {
   // ── Courses ──
-  tool("list_courses", "Courses with lesson and student counts.", { ...subArg }, async ({ sub_account_id }) => {
+  tool("list_courses", "Courses with lesson and student counts, and the community (portalId) each is in. portal_id: only that community's (list_member_portals).", { ...subArg, ...portalArg }, async ({ sub_account_id, portal_id }) => {
     const a = await ctx.account(sub_account_id);
-    return ctx.as((tx) => listCourses(tx, a.scope.subAccountId));
+    return ctx.as(async (tx) => {
+      if (portal_id) await usePortal(tx, a.scope.subAccountId, portal_id);
+      return listCourses(tx, a.scope.subAccountId);
+    });
   }, { readOnly: true });
 
   tool("get_course", "A course's modules, lessons and students.", { ...subArg, course_id: z.uuid() }, async ({ sub_account_id, course_id }) => {
@@ -101,7 +106,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => enrollByEmail(tx, a.scope, course_id, { email, name }));
     const invite = send_invite ? await emailPortalLink(ctx.as, a.scope.subAccountId, email, { courseId: course_id }, { invite: true, origin: ctx.origin }) : null;
     const sub = a.scope.subAccountId;
-    const link = invite?.portalUrl ?? (await ctx.as((tx) => portalUrl(tx, sub, ctx.origin)));
+    const link = invite?.portalUrl ?? (await ctx.as(async (tx) => portalUrl(tx, (await coursePortalId(tx, sub, course_id)) ?? sub, ctx.origin)));
     return { ok: true, invite, portalUrl: link };
   });
 
