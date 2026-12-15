@@ -3,9 +3,10 @@ import { mkdirSync } from "node:fs";
 import { db, newWorkspace, studentSignIn, unique } from "./helpers";
 
 // The portal's Members tab as a directory, like Skool and GoKollab (docs/COMMUNITY.md "Members tab"): chips for Members,
-// Team and Online whose counts match the About card, search, sort, a card per person (role pill, @handle, bio, Online now
-// / Active 2h ago, Joined, location, Chat), their profile page, empty states, and dark mode. Screenshots at 1440 and 390
-// go to test-results/portal-shots/members for review next to the reference apps.
+// Admins and Online whose counts match the About card (titled like the header), search, sort, a grid of cards (photo,
+// full name, role pill, @handle, one-line bio, Online now / Active 2h ago, Joined, location, Chat and View profile), the
+// profile page (Chat, numbers, recent posts, shared groups and courses), Chat when member chat is off, My profile's
+// photo, empty states, and dark mode. Screenshots at 1440 and 390 go to test-results/portal-shots/members.
 const SHOTS = `${process.env.PORTAL_SHOTS ?? "test-results/portal-shots"}/members`;
 const IMG = "https://img.e2e.test";
 
@@ -64,6 +65,8 @@ async function seed(page: import("@playwright/test").Page, context: import("@pla
              values (${t.agency_id}, ${subAccountId}, ${k!.id}, ${bio}, ${location}, ${mins === null ? null : db`now() - make_interval(mins => ${mins})`})`;
     people[first] = k!.id;
   }
+  // Priya has a photo (1161).
+  await db`update member_profiles set avatar_url = ${`${IMG}/Priya-400-400-30.svg`} where contact_id = ${people.Priya!}`;
   // Sana moderates; points give levels.
   await db`insert into community_roles ${db({ ...t, community_id: ids!.general, contact_id: people.Sana!, role: "moderator" })}`;
   const [ch] = await db<{ id: string }[]>`select id from community_channels where community_id = ${ids!.general} order by position limit 1`;
@@ -90,7 +93,7 @@ async function signIn(browser: Browser, s: Awaited<ReturnType<typeof seed>>, wid
   return { ctx, member };
 }
 
-test("Members tab: chips and counts, cards, search, sort, filters, profile and Chat, at 1440 and 390", async ({ page, context, browser }) => {
+test("Members tab: chips and counts, card grid, search, sort, filters, profile and Chat, at 1440 and 390", async ({ page, context, browser }) => {
   test.setTimeout(300_000);
   const s = await seed(page, context);
   mkdirSync(SHOTS, { recursive: true });
@@ -98,40 +101,57 @@ test("Members tab: chips and counts, cards, search, sort, filters, profile and C
   // ── Desktop, 1440 ──
   const { ctx, member } = await signIn(browser, s, 1440);
   await member.goto(`/learn/${s.subAccountId}/members`);
-  const chips = { all: member.locator('[data-chip="all"]'), team: member.locator('[data-chip="team"]'), online: member.locator('[data-chip="online"]') };
-  // 10 people: Riya, the owner and 8 more; the team is the owner and Sana (moderator); online: Riya (now), Aarav, Priya and Neha.
+  const chips = { all: member.locator('[data-chip="all"]'), admins: member.locator('[data-chip="admins"]'), online: member.locator('[data-chip="online"]') };
+  // 10 people: Riya, the owner and 8 more; admins: the owner and Sana (moderator); online: Riya (now), Aarav, Priya and Neha.
   await expect(chips.all).toHaveText(/Members\s*10/);
   await expect(chips.all).toHaveAttribute("aria-current", "page");
-  await expect(chips.team).toHaveText(/Team\s*2/);
+  await expect(chips.admins).toHaveText(/Admins\s*2/);
   await expect(chips.online).toHaveText(/Online\s*4/);
   const about = member.getByRole("region", { name: "About this community" });
   await expect(about.getByTestId("about-members")).toContainText("10");
   await expect(about.getByTestId("about-online")).toContainText("4");
-  await expect(about.getByTestId("about-team")).toContainText("2");
+  await expect(about.getByTestId("about-admins")).toContainText("2");
+  await expect(about.getByTestId("about-admins")).toContainText("Admins");
+  // The About card's name is the header's, with the portal's address under it.
+  const business = ((await member.locator("[data-portal-header]").getByRole("link").first().getAttribute("aria-label")) ?? "").replace(/ home$/, "");
+  expect(business.length).toBeGreaterThan(0);
+  await expect(about.getByTestId("about-title")).toHaveText(business);
+  await expect(about.getByTestId("about-address")).toContainText(`/learn/${s.subAccountId}`);
   const cards = member.locator("li[data-member]");
   await expect(cards).toHaveCount(10);
-  // Recently active first: Riya (this page load), then Priya (1m), Aarav (2m), Neha (3m)…; Vikram (never) last.
-  await expect(cards.first()).toContainText("Riya D");
-  await expect(cards.nth(1)).toContainText("Priya N");
-  await expect(cards.last()).toContainText("Vikram R");
-  // A card: the role pill, @handle, bio, Online now, joined date, location and Chat.
+  // Recently active first: Riya (this page load), then Priya (1m), Aarav (2m), Neha (3m)…; Vikram (never) last. Full names.
+  await expect(cards.first()).toContainText("Riya Das");
+  await expect(cards.nth(1)).toContainText("Priya Nair");
+  await expect(cards.last()).toContainText("Vikram Rao");
+  // Three cards to a row on a wide screen, using the page's width.
+  const boxes = await Promise.all([0, 1, 2, 3].map(async (i) => (await cards.nth(i).boundingBox())!));
+  expect(Math.abs(boxes[0]!.y - boxes[2]!.y)).toBeLessThan(2);
+  expect(boxes[3]!.y).toBeGreaterThan(boxes[0]!.y + 40);
+  expect(boxes[2]!.x + boxes[2]!.width - boxes[0]!.x).toBeGreaterThan(820);
+  // A card: the role pill, @handle, one-line bio, Online now, joined date, location, Chat and View profile.
   const sana = member.locator(`li[data-member="${s.people.Sana}"]`);
   await expect(sana.locator('[data-role="moderator"]')).toHaveText("Moderator");
-  await expect(sana).toContainText(/@sana-s-[0-9a-f]{4}/);
-  await expect(sana).toContainText("Glaze nerd");
+  await expect(sana).toContainText(/@sana-sheikh-[0-9a-f]{4}/);
+  await expect(sana.locator("[data-bio]")).toContainText("Glaze nerd");
+  expect((await sana.locator("[data-bio]").boundingBox())!.height).toBeLessThan(26);
   await expect(sana.locator('[data-meta="active"]')).toHaveText("Active 8h ago");
   await expect(sana.locator('[data-meta="joined"]')).toContainText("Joined");
   await expect(sana.locator('[data-meta="location"]')).toHaveText("Chennai, Tamil Nadu");
-  await expect(sana.getByRole("link", { name: "Chat with Sana S" })).toBeVisible();
+  await expect(sana.getByRole("link", { name: "Chat with Sana Sheikh" })).toBeVisible();
+  await expect(sana.getByRole("link", { name: "View Sana Sheikh's profile" })).toBeVisible();
   const aarav = member.locator(`li[data-member="${s.people.Aarav}"]`);
   await expect(aarav.locator('[data-meta="active"]')).toHaveText("Online now");
   await expect(aarav.locator("[data-online-dot]")).toBeVisible();
+  // A photo when they have one, initials otherwise.
+  await expect(member.locator(`li[data-member="${s.people.Priya}"] [data-avatar-photo]`)).toBeVisible();
+  await expect(aarav.locator("[data-avatar-photo]")).toHaveCount(0);
   await expect(member.locator(`li[data-member="${s.owner}"] [data-role="owner"]`)).toHaveText("Owner");
-  // Your own card: (you), no Chat.
+  // Your own card: (you), Edit profile instead of Chat.
   const me = member.locator(`li[data-member="${s.riya}"]`);
   await expect(me).toContainText("(you)");
   await expect(me.locator("[data-chat-button]")).toHaveCount(0);
-  // The Chat button is a real button on desktop: a label and at least 36px tall.
+  await expect(me.locator("[data-edit-profile]")).toBeVisible();
+  // The buttons are real buttons: at least 36px tall.
   const chat = (await sana.locator("[data-chat-button]").boundingBox())!;
   expect(chat.height).toBeGreaterThanOrEqual(36);
   await member.screenshot({ path: `${SHOTS}/1440-members.png`, fullPage: true });
@@ -140,15 +160,19 @@ test("Members tab: chips and counts, cards, search, sort, filters, profile and C
   await chips.online.click();
   await expect(chips.online).toHaveAttribute("aria-current", "page");
   await expect(cards).toHaveCount(4);
-  await chips.team.click();
+  await chips.admins.click();
+  await expect(member).toHaveURL(/f=admins/);
   await expect(cards).toHaveCount(2);
-  await expect(cards.first()).toContainText("Directory O");
+  await expect(cards.first()).toContainText("Directory Owner");
+  // Older links with ?f=team land on the same chip.
+  await member.goto(`/learn/${s.subAccountId}/members?f=team`);
+  await expect(chips.admins).toHaveAttribute("aria-current", "page");
   await chips.all.click();
   await expect(cards).toHaveCount(10);
   await member.getByRole("searchbox", { name: "Search members" }).fill("chennai");
   await member.getByRole("searchbox", { name: "Search members" }).press("Enter");
   await expect(cards).toHaveCount(1);
-  await expect(cards.first()).toContainText("Sana S");
+  await expect(cards.first()).toContainText("Sana Sheikh");
   await member.getByRole("searchbox", { name: "Search members" }).fill("zzz-nobody");
   await member.getByRole("searchbox", { name: "Search members" }).press("Enter");
   await expect(member.getByText("No one matches “zzz-nobody”")).toBeVisible();
@@ -157,40 +181,74 @@ test("Members tab: chips and counts, cards, search, sort, filters, profile and C
   await expect(cards).toHaveCount(10);
   await member.getByTestId("member-sort").selectOption("name");
   await expect(member).toHaveURL(/sort=name/);
-  await expect(cards.first()).toContainText("Aarav M");
+  await expect(cards.first()).toContainText("Aarav Mehta");
   await member.getByTestId("member-sort").selectOption("newest");
   await expect(member).toHaveURL(/sort=newest/);
-  await expect(cards.first()).toContainText(/Riya D|Directory O|Rohan D/);
+  await expect(cards.first()).toContainText(/Riya Das|Directory Owner|Rohan Das/);
 
-  // A profile: large avatar, name and role, bio, joined, location, Message.
+  // A profile: photo, full name and role, Chat, bio, joined, location, numbers, posts, groups and courses.
   await member.goto(`/learn/${s.subAccountId}/members`);
   // The whole card opens the profile (its name link stretches over it).
-  await sana.click({ position: { x: 300, y: 70 } });
+  await sana.click({ position: { x: 200, y: 20 } });
   await member.waitForURL(new RegExp(`/members/${s.people.Sana}$`));
   const profile = member.locator(`[data-member-profile="${s.people.Sana}"]`);
-  await expect(profile.getByRole("heading", { level: 1 })).toContainText("Sana S");
+  await expect(profile.getByRole("heading", { level: 1 })).toContainText("Sana Sheikh");
   await expect(profile.locator('[data-role="moderator"]')).toBeVisible();
+  await expect(profile.locator("[data-bio]")).toContainText("I keep a notebook of every firing");
   await expect(profile).toContainText("Chennai, Tamil Nadu");
-  await expect(profile.getByRole("link", { name: "Message" })).toHaveAttribute("href", new RegExp(`/chats/${s.people.Sana}$`));
+  await expect(profile.locator('[data-meta="joined"]')).toContainText("Joined");
+  await expect(profile.getByRole("link", { name: "Chat with Sana Sheikh" })).toHaveAttribute("href", new RegExp(`/chats/${s.people.Sana}$`));
+  await expect(member.getByTestId("member-courses")).toContainText("Wheel throwing from scratch");
+  await expect(member.getByTestId("member-communities").getByRole("link")).not.toHaveCount(0);
+  await expect(member.locator('[data-empty-state="member-posts"]')).toContainText("Sana hasn't posted");
   await member.screenshot({ path: `${SHOTS}/1440-profile.png`, fullPage: true });
-  // Your own profile has Edit profile, not Message.
+  // Someone who posted: their recent posts and likes received, each opening the post.
+  await member.goto(`/learn/${s.subAccountId}/members/${s.people.Ishita}`);
+  await expect(member.locator("[data-member-post]")).toHaveCount(1);
+  await expect(member.locator("[data-member-post]")).toContainText("Market day");
+  await expect(member.locator('[data-stat="posts"]')).toContainText("1");
+  await expect(member.locator('[data-stat="likes"]')).toContainText("5");
+  await member.locator("[data-member-post] a").click();
+  await member.waitForURL(/\/community\/[0-9a-f-]{36}\/p\/[0-9a-f-]{36}/);
+  // Your own profile has Edit profile, not Chat.
   await member.goto(`/learn/${s.subAccountId}/members/${s.riya}`);
-  await expect(member.getByRole("link", { name: "Edit profile" })).toBeVisible();
-  await expect(member.getByRole("link", { name: "Message" })).toHaveCount(0);
+  await expect(member.locator("[data-member-profile]").getByRole("link", { name: "Edit profile" })).toBeVisible();
+  await expect(member.locator("[data-chat-button]")).toHaveCount(0);
   // Someone who isn't a member: not found.
   await member.goto(`/learn/${s.subAccountId}/members/00000000-0000-4000-8000-000000000000`);
   await expect(member.locator("[data-member-profile]")).toHaveCount(0);
-  // Location on My profile.
+  // My profile: Photo (upload goes through the server's checks; this test server has no Storage key) and Location.
   await member.goto(`/learn/${s.subAccountId}/account`);
+  await expect(member.getByRole("region", { name: "Photo" }).getByRole("button", { name: "Upload photo" })).toBeVisible();
+  await member.locator("[data-photo-input]").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") });
+  await expect(member.getByRole("region", { name: "Photo" }).getByRole("alert")).toContainText(/isn't an image|aren't set up/);
   await expect(member.getByLabel("Location")).toHaveValue("Pune, India");
   await member.getByLabel("Location").fill("Nashik, Maharashtra");
-  await member.getByRole("button", { name: "Save" }).first().click();
+  await member.getByRole("button", { name: "Save", exact: true }).first().click();
   await expect(member.getByText("Saved.")).toBeVisible();
   await member.goto(`/learn/${s.subAccountId}/members?q=nashik`);
   await expect(cards).toHaveCount(1);
+  // The account menu shows the whole email (it wraps rather than being cut off).
+  await member.getByRole("button", { name: "Account menu" }).click();
+  const email = member.locator("[data-account-email]");
+  await expect(email).toHaveText(s.email);
+  expect(await email.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await member.keyboard.press("Escape");
   await ctx.close();
 
-  // ── Dark mode: the Chat button stays clearly a button ──
+  // ── Member chat off: Chat still shows, and says so ──
+  await db`update communities set member_chat = false where sub_account_id = ${s.subAccountId} and kind = 'general'`;
+  const off = await signIn(browser, s, 1440);
+  await off.member.goto(`/learn/${s.subAccountId}/members`);
+  const offChat = off.member.locator(`li[data-member="${s.people.Sana}"] [data-chat-button="off"]`);
+  await expect(offChat).toBeVisible();
+  await offChat.click();
+  await expect(off.member.getByRole("status").filter({ hasText: "Chat isn't turned on in this community yet." })).toBeVisible();
+  await off.member.screenshot({ path: `${SHOTS}/1440-chat-off.png` });
+  await off.ctx.close();
+  await db`update communities set member_chat = true where sub_account_id = ${s.subAccountId} and kind = 'general'`;
+
+  // ── Dark mode: the buttons stay clearly buttons ──
   const dark = await signIn(browser, s, 1440, "dark");
   await dark.member.goto(`/learn/${s.subAccountId}/members`);
   await expect(dark.member.locator("[data-portal-theme]").first()).toHaveAttribute("data-portal-theme", "dark");
@@ -205,22 +263,26 @@ test("Members tab: chips and counts, cards, search, sort, filters, profile and C
   const m = phone.member;
   await m.goto(`/learn/${s.subAccountId}/members`);
   await expect(m.locator("li[data-member]")).toHaveCount(10);
-  // No About card on phones; nothing wider than the screen.
+  // No About card on phones; nothing wider than the screen; one card under another.
   await expect(m.getByRole("region", { name: "About this community" })).toBeHidden();
   expect(await m.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  // The @handle sits on the name's line; Chat is a round 44px icon button.
+  await m.waitForLoadState("networkidle");
   const card = m.locator(`li[data-member="${s.people.Priya}"]`);
-  const name = (await card.getByRole("link", { name: "Priya N", exact: true }).boundingBox())!;
-  const handle = (await card.getByText(/^@priya-n-/).boundingBox())!;
-  expect(Math.abs(handle.y - name.y)).toBeLessThan(6);
-  const round = (await card.locator("[data-chat-button]").boundingBox())!;
-  expect(Math.round(round.width)).toBeGreaterThanOrEqual(44);
-  expect(Math.round(round.height)).toBeGreaterThanOrEqual(44);
+  const next = m.locator("li[data-member]").nth(2);
+  await expect(card).toBeVisible();
+  await expect(next).toBeVisible();
+  expect((await next.boundingBox())!.y).toBeGreaterThan((await card.boundingBox())!.y + 60);
+  // The @handle sits under the name; Chat and View profile are both 44px tall.
+  const name = (await card.locator("[data-member-name]").boundingBox())!;
+  const handle = (await card.getByText(/^@priya-nair-/).boundingBox())!;
+  expect(handle.y).toBeGreaterThan(name.y);
+  for (const b of [card.locator("[data-chat-button]"), card.locator("[data-view-profile]")]) expect(Math.round((await b.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
   await m.screenshot({ path: `${SHOTS}/390-members.png`, fullPage: true });
   // The search box keeps its room next to the sort button.
   expect((await m.getByRole("searchbox", { name: "Search members" }).boundingBox())!.width).toBeGreaterThan(250);
   await m.goto(`/learn/${s.subAccountId}/members/${s.people.Ishita}`);
   await expect(m.locator("[data-member-profile]")).toBeVisible();
+  expect(await m.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await m.screenshot({ path: `${SHOTS}/390-profile.png`, fullPage: true });
   await m.goto(`/learn/${s.subAccountId}/members?f=online&q=zzz`);
   await expect(m.locator('[data-empty-state="members-empty"]')).toBeVisible();

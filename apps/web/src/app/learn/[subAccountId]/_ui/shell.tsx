@@ -22,7 +22,20 @@ export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
  * tabs (Community, Groups, Learning, Calendar, Members, Chats when member chat is on, Leaderboard) in a row that scrolls
  * sideways on phones with a swipe hint. Header and tabs stay at the top; both pad for the notch and the home bar.
  */
-export async function PortalShell({ sub, tab, home, children, wide = false }: { sub: string; tab: PortalTab; home: StudentHome; children: ReactNode; wide?: boolean }) {
+export async function PortalShell({
+  sub,
+  tab,
+  home,
+  children,
+  wide = false,
+}: {
+  sub: string;
+  tab: PortalTab;
+  home: StudentHome;
+  children: ReactNode;
+  /** true: a course's wider pages; "xl": the Members tab's card grid. */
+  wide?: boolean | "xl";
+}) {
   const base = await portalBase(sub);
   const color = brandColor(home);
   const tabs: { key: PortalTab; label: string; href: string; icon: typeof BookOpen; badge?: number }[] = [
@@ -35,7 +48,7 @@ export async function PortalShell({ sub, tab, home, children, wide = false }: { 
     ...(home.unread_chats != null ? [{ key: "chats" as const, label: "Chats", href: `${base}/chats`, icon: MessageCircle, badge: home.unread_chats }] : []),
     { key: "leaderboard", label: "Leaderboard", href: `${base}/leaderboard`, icon: Trophy },
   ];
-  const width = wide ? "max-w-6xl" : "max-w-5xl";
+  const width = wide === "xl" ? "max-w-7xl" : wide ? "max-w-6xl" : "max-w-5xl";
   const sides = "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(0.25rem,env(safe-area-inset-right))] sm:pl-6 sm:pr-4";
   // Their full name in the account menu; the team's own from their app login (1160).
   const name = (home.student?.name ?? home.student?.first_name)?.trim() ?? "";

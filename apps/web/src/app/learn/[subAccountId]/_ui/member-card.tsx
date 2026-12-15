@@ -19,7 +19,7 @@ export const joinedLabel = (iso: string | null) => (iso ? `Joined ${JOINED.forma
 
 /**
  * The role pill next to a name: Owner, Admin or the team's own word (filled in the brand colour), Moderator (outlined).
- * Members have none.
+ * Members have none. On the Members tab the team is "Admin" (like Skool) unless the account named its team.
  */
 export function RolePill({ role, color, teamLabel }: { role: MemberRole | null; color: string; teamLabel: string }) {
   if (!role) return null;
@@ -31,16 +31,24 @@ export function RolePill({ role, color, teamLabel }: { role: MemberRole | null; 
   );
 }
 
-/** Their initials with a green dot when they're online, and their level (members only: the team earns no points). */
-export function MemberAvatar({ m, color, size = "md" }: { m: Pick<DirectoryMember, "name" | "level" | "team" | "online" | "role">; color: string; size?: "md" | "lg" }) {
+/** Their photo (or initials) with a green dot when they're online, and their level (members only: the team earns no points). */
+export function MemberAvatar({
+  m,
+  color,
+  size = "md",
+}: {
+  m: Pick<DirectoryMember, "name" | "level" | "team" | "online" | "role" | "avatar_url">;
+  color: string;
+  size?: "md" | "lg" | "xl";
+}) {
   const staff = m.team || m.role === "owner" || m.role === "admin";
   return (
     <span className="relative inline-flex shrink-0">
-      <Avatar name={m.name} level={staff ? undefined : m.level} color={color} team={m.team} size={size} />
+      <Avatar name={m.name} level={staff ? undefined : m.level} color={color} team={m.team} size={size} src={m.avatar_url} />
       {m.online ? (
         <span
           data-online-dot
-          className={`absolute top-0 right-0 rounded-full bg-emerald-500 ring-2 ring-white ${size === "lg" ? "size-4" : "size-3"}`}
+          className={`absolute rounded-full bg-emerald-500 ring-2 ring-white ${size === "xl" ? "top-1 right-1 size-5" : size === "lg" ? "top-0 right-0 size-4" : "top-0 right-0 size-3"}`}
           title="Online now"
           aria-label="Online now"
           role="img"
@@ -70,4 +78,13 @@ export function MemberMeta({ m, stacked = false }: { m: Pick<DirectoryMember, "o
       ))}
     </ul>
   );
+}
+
+/**
+ * What the Members tab calls the team: the account's own word for it (Branding → "What you call your team"), else
+ * "Admins" and "Admin", like Skool.
+ */
+export function adminWords(branding?: { teamAlias?: string | null } | null, teamBadge = "Team") {
+  const own = branding?.teamAlias?.trim();
+  return { Admins: own || "Admins", Admin: own ? teamBadge : "Admin" };
 }

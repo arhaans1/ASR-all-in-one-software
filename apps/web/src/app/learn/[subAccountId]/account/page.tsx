@@ -8,7 +8,8 @@ import { card } from "../_ui/ui";
 import { PortalShell } from "../_ui/shell";
 import { CancelSubscriptionButton } from "./cancel-button";
 import { ChangePlan } from "./change-plan";
-import { saveProfileAction } from "../actions";
+import { saveAvatarAction, saveProfileAction } from "../actions";
+import { PhotoForm } from "./photo-form";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 import { InstallAppCard } from "../_ui/install-app";
@@ -52,16 +53,26 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
     <PortalShell sub={subAccountId} tab="profile" home={home}>
       <div className="mx-auto max-w-3xl px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
         <div className={`flex items-center gap-4 p-5 ${card}`}>
-          <Avatar name={profile?.name ?? home.student.first_name ?? "?"} level={lv.level} color={color} size="lg" />
+          <Avatar name={profile?.full_name ?? profile?.name ?? home.student.first_name ?? "?"} level={lv.level} color={color} size="lg" src={profile?.avatar_url} />
           <div className="min-w-0">
-            <h1 className="truncate text-[22px] leading-tight font-bold tracking-tight">{profile?.name ?? home.student.first_name ?? "My account"}</h1>
-            <p className="truncate text-sm text-black/60">{home.student.email}</p>
+            <h1 className="truncate text-[22px] leading-tight font-bold tracking-tight">{profile?.full_name ?? profile?.name ?? home.student.first_name ?? "My account"}</h1>
+            <p className="text-sm break-all text-black/60">{home.student.email}</p>
             <Link href={`${base}/leaderboard`} className="mt-1 inline-flex h-7 items-center rounded-full px-2.5 text-[13px] font-semibold" style={{ color, backgroundColor: `${color}14` }}>
               Level {lv.level} · {profile?.points ?? 0} points
             </Link>
           </div>
         </div>
 
+        {profile ? (
+          <section aria-label="Photo" className={`mt-4 flex items-center gap-4 p-5 ${card}`}>
+            <Avatar name={profile.full_name ?? profile.name} color={color} src={profile.avatar_url} />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[15px] font-semibold">Photo</h2>
+              <p className="text-xs text-black/50">Shown on the Members tab and your profile. JPG, PNG or WebP, up to 5 MB.</p>
+            </div>
+            <PhotoForm action={saveAvatarAction.bind(null, subAccountId)} hasPhoto={Boolean(profile.avatar_url)} color={color} />
+          </section>
+        ) : null}
         {profile ? (
           <ActionForm action={saveProfileAction.bind(null, subAccountId)} className="mt-4 space-y-4 rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
             <h2 className="text-[15px] font-semibold">Profile</h2>
@@ -89,7 +100,7 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                 <input type="checkbox" name="notifyUnlocks" defaultChecked={profile.notify_unlocks ?? true} className="size-5 shrink-0 rounded" style={{ accentColor: color }} /> a new module of my course opens
               </label>
             </fieldset>
-            <p className="text-xs text-black/50">Other {portalWords(home.branding).members} see your first name, last initial, level, and what you write here. Never your email.</p>
+            <p className="text-xs text-black/50">Other {portalWords(home.branding).members} see your name and photo on the Members tab, your level, and what you write here. Never your email.</p>
             <SubmitButton>Save</SubmitButton>
           </ActionForm>
         ) : null}

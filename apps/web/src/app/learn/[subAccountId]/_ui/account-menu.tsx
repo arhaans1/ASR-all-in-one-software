@@ -78,8 +78,15 @@ export function AccountMenu({
                 {initial}
               </span>
               <span className="min-w-0">
-                <span className="block truncate font-semibold">{name || email}</span>
-                {name && email ? <span className="block truncate text-[13px] text-black/50">{email}</span> : null}
+                {/* The email wraps rather than being cut off (and says itself in full on hover). */}
+                <span className={`block font-semibold ${name ? "truncate" : "break-all"}`} title={name || email || undefined}>
+                  {name || email}
+                </span>
+                {name && email ? (
+                  <span data-account-email className="block text-[13px] leading-snug break-all text-black/50" title={email}>
+                    {email}
+                  </span>
+                ) : null}
               </span>
             </div>
             <Menu.Separator className="mx-1.5 mb-1 h-px bg-black/[0.07]" />
