@@ -25,7 +25,7 @@ The app has three levels:
   Some pages need a specific permission (for example **Support access** needs "Invite and change agency staff", and
   **AI settings** needs "AI settings and keys"); the built-in Agency admin role has both.
 - **Team members you only assign to some client accounts** don't see the agency pages at all. They open their
-  assigned client accounts from the workspace switcher.
+  assigned client accounts from the account switcher.
 
 The label under your agency's name at the top of the sidebar shows your level: "Agency owner", "Agency admin" or
 "Super admin". See [Agency team and roles](/help/agency-team-and-roles) for the details.
@@ -72,12 +72,13 @@ The sidebar in your agency has these items:
 
 - **Open a client account:** on **Client accounts**, click the client's card. You go to that account's own menu
   (Dashboard, Contacts, and so on).
-- **Use the workspace switcher:** click your agency's or account's name at the top of the sidebar. The menu lists
-  **Agencies** (yours) and your **Client accounts**, grouped by agency. Pick one to go there. A check mark shows where
-  you are now.
+- **Use the account switcher:** click your agency's or account's name at the top of the sidebar. Type a few letters of a
+  client's name or address to find it, or pick one from **Recent** or **All accounts** (arrow keys and Enter work too).
+  Pin the clients you open most so they stay at the top. A check mark shows where you are now.
 - **All workspaces:** if you belong to more than one agency, the switcher and your user menu (bottom of the sidebar)
   have **All workspaces**, a page that lists every agency and client account you can open.
-- **Back to the agency:** open the switcher inside a client account and pick your agency under **Agencies**.
+- **Back to the agency:** open the switcher inside a client account and click **Switch to Agency View** (or pick your
+  agency under **Agencies** if you work in several).
 
 Inside a client account your agency name and role show under the account name, so you always know you're working as
 agency staff. The client's own team sees only their account, with your agency's branding and without any agency wording.

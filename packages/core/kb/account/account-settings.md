@@ -111,6 +111,7 @@ What happens: "Nobody can open it, its pages, forms and booking links stop worki
   model, remove a key or turn off a connection link (admins). Keys are pasted in the app and never shown.
 - `list_my_alerts` and `dismiss_my_alert`: your alerts at the top of the page.
 - `get_my_profile`, `update_my_profile` and `set_my_theme`: your own name, phone, time zone and light or dark theme.
+- `list_account_switcher` and `pin_account`: the accounts you pinned and opened last in the account switcher, a search across your accounts, and pinning or unpinning one.
 - `list_my_connections`, `disconnect_my_calendar`, `disconnect_my_zoom` and `disconnect_my_ai_app`: see and disconnect
   your own calendar, Zoom and AI apps. Connecting them happens in the app.
 
