@@ -366,7 +366,8 @@ admin-only. Head / body code also needs the custom-code permission and runs only
 | `set_tracking` | Site-wide, or one funnel with `funnel_id`: `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |
 
 The Conversions API token is write-only: it's stored encrypted (like the app's form) and never appears in a reply,
-log or error; replies say only `has_token`. `list_meta_datasets` (unchanged) also lists recent events.
+log or error; replies say only `has_token`. `list_meta_datasets` also lists recent events with `match_keys` and, for
+sent ones, `match_hints` (event match quality: what's missing and how to add it; docs/FUNNELS.md "Matching the person").
 
 ## Domains
 

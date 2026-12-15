@@ -10,6 +10,7 @@ type AsrTracking = {
   track?: (name: string, data?: Record<string, unknown>, eventId?: string) => void;
   lead?: (name: string, eventId?: string) => void;
   name?: (defaultName: string) => string;
+  identify?: (am: unknown, ak: unknown) => void;
 };
 const tracker = () => (typeof window === "undefined" ? undefined : (window as unknown as { asrTracking?: AsrTracking }).asrTracking);
 
@@ -76,6 +77,18 @@ export function firePixelEvent(name: string, eventId: string | undefined, kind: 
     const t = tracker();
     if (kind === "lead") t?.lead?.(name, eventId);
     else t?.track?.(name, {}, eventId);
+  } catch {
+    // tracking never breaks a form
+  }
+}
+
+/**
+ * After a submission: the person's hashed details for the page's Pixel (advanced matching) and the signed visitor key
+ * later relayed events carry (docs/FUNNELS.md "Meta events"). Does nothing without the page tracker; never throws.
+ */
+export function identifyVisitor(am: unknown, ak: unknown) {
+  try {
+    if (am && typeof am === "object") tracker()?.identify?.(am, ak);
   } catch {
     // tracking never breaks a form
   }

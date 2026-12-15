@@ -312,13 +312,13 @@ describe("the runner", () => {
 
     const [log] = await logOf(wf);
     expect(log).toMatchObject({ source: "workflow", status: "sent", test: true, datasetId, contactId: c, stepId: "m1", eventName: "Lead", httpStatus: 200, eventsReceived: 1, fbtraceId: "traceOK", error: null });
-    expect(log!.matchKeys).toEqual(["client_ip_address", "client_user_agent", "ct", "em", "external_id", "fbc", "fbp", "fn", "ph"]);
+    expect(log!.matchKeys).toEqual(["client_ip_address", "client_user_agent", "country", "ct", "em", "external_id", "fbc", "fbp", "fn", "ph"]);
     const raw = JSON.stringify(log);
     expect(raw).not.toContain(TOKEN);
     expect(raw).not.toMatch(/[0-9a-f]{64}/);
     expect(await tagsOf(c)).toContain("sent-ok");
     const progress = await as((tx) => workflowProgress(tx, wf));
-    expect(progress.recent.map((r) => r.detail)).toContain("Meta event: Lead: sent (test mode), matched on client_ip_address, client_user_agent, ct, em, external_id, fbc, fbp, fn, ph");
+    expect(progress.recent.map((r) => r.detail)).toContain("Meta event: Lead: sent (test mode), matched on client_ip_address, client_user_agent, country, ct, em, external_id, fbc, fbp, fn, ph");
     // Admins see it on the dataset and the contact.
     expect((await as((tx) => listMetaEventLog(tx, subAccountId, { datasetId })))[0]).toMatchObject({ status: "sent", test: true, contactId: c });
     expect(await as((tx) => listMetaEventLog(tx, subAccountId, { contactId: c }))).toHaveLength(1);

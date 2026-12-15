@@ -1,5 +1,5 @@
-import { submitSiteForm, UserFacingError } from "@asr/core";
-import { getDatabase, withAnon } from "@asr/db";
+import { knownVisitorForPage, submitSiteForm, UserFacingError } from "@asr/core";
+import { getDatabase, withAnon, withService } from "@asr/db";
 import { siteHeaders } from "@/lib/site-html";
 import { requestTracking } from "@/lib/tracker";
 
@@ -82,7 +82,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ pag
   try {
     // The page's tracking inputs (added automatically), the cookies and the request's IP and browser.
     const tracking = requestTracking(request, raw);
-    await withAnon(getDatabase(), (tx) => submitSiteForm(tx, pageId, raw, tracking));
+    const contactId = await withAnon(getDatabase(), (tx) => submitSiteForm(tx, pageId, raw, tracking));
+    // Script-sent forms also get the person for the page's Pixel (am: hashes only) and the signed visitor key (ak), for
+    // asrTracking.identify(am, ak) (docs/FUNNELS.md "Meta events").
+    if (wantsJson) {
+      const known = await knownVisitorForPage((fn) => withService(getDatabase(), fn), pageId, contactId).catch(() => null);
+      return Response.json({ ok: true, message: "We've got your details and will be in touch soon.", ...(known ?? {}) }, { headers: CORS });
+    }
     return reply(200, "We've got your details and will be in touch soon.", redirect);
   } catch (error) {
     if (error instanceof UserFacingError) return reply(400, error.message);
