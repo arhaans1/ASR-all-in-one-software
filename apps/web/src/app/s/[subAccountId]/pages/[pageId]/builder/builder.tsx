@@ -1236,8 +1236,16 @@ export function PageBuilder({
                 swatches={brandColors}
                 onSelect={select}
                 onProps={(patch, opts) => {
-                  // A Style tab change goes to every selected part; content and other settings are this part's own.
-                  const ids = opts.key.startsWith("style.") ? groupFor(selected.id) : [selected.id];
+                  // A Style tab change goes to every selected part (a setting kept outside `style`, like a block's background
+                  // preset, only to those that have it); content and other settings are this part's own.
+                  const ids = opts.key.startsWith("style.")
+                    ? groupFor(selected.id)
+                    : opts.group
+                      ? groupFor(selected.id).filter((id) => {
+                          const n = findNode(root, id);
+                          return !!n && (opts.key === "tone" ? isBlockType(n.type) : n.type === "section" || n.type === "row" || n.type === "column");
+                        })
+                      : [selected.id];
                   change((r) => ids.reduce((t, id) => updateNodeProps(t, id, patch, { device: opts.device }), r), `${ids.join(",")}:${opts.device ?? "desktop"}:${opts.key}`, ids);
                 }}
                 onClearOverride={(key) => {

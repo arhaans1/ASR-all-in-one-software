@@ -1417,6 +1417,26 @@ test("page builder: with several parts selected, Style changes, the toolbar and 
   await expect(page.locator('[data-layer-id][aria-selected="true"]')).toHaveCount(0);
 });
 
+test("page builder: with two ready-made sections selected, Style's background preset goes to both", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderMultiTone");
+  const pageId = await newPage(page, subAccountId, "Multi tone", "multi-tone", [
+    { id: "t1", type: "text", heading: "Welcome in", body: "Hello there." },
+    { id: "c1", type: "cta", heading: "Book now", subheading: null, ctaLabel: "Call us", ctaHref: "tel:+919833778712" },
+  ]);
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await page.locator('[data-layer-id="t1"]').click();
+  await page.locator('[data-layer-id="c1"]').click({ modifiers: ["Shift"] });
+  await expect(page.locator("[data-multi-select]")).toContainText("Style changes apply to all 2");
+  await page.getByRole("tab", { name: "style" }).click();
+  await page.locator("#f-c1-tone").selectOption("soft");
+  const tone = async (id: string) => find((await storedRoot(pageId)).root ?? [], (n) => n.id === id)?.props.tone;
+  await eventually(async () => (await tone("t1")) === "soft" && (await tone("c1")) === "soft", "the preset saved on both sections");
+  // One undo takes it off both.
+  await page.keyboard.press("Control+z");
+  await eventually(async () => (await tone("t1")) == null && (await tone("c1")) == null, "undone on both");
+});
+
 test("page builder: arrow keys select the next part, Shift+arrows select more, Alt+arrows move the selection", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderKeys");
   const pageId = await newPage(page, subAccountId, "Keys page", "keys-page", []);
