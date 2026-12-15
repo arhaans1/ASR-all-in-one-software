@@ -3,6 +3,7 @@ import {
   canManage,
   contactDisplayName,
   contactLifecycle,
+  contactTouchDates,
   fieldSections,
   formatCustomValue,
   listCustomFieldGroups,
@@ -38,6 +39,7 @@ import {
   CALL_DIRECTIONS,
   CALL_OUTCOMES,
 } from "@asr/core";
+import { TRACKING_KEYS, touchLine, touchSummary } from "@asr/core/tracking-fields";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ActivityFeed } from "@/components/activity-feed";
@@ -52,7 +54,7 @@ import { zoneTime } from "@/lib/zone-time";
 import { openConversationAction, turnOffWhatsAppGroupAction } from "../../conversations/actions";
 import { createOpportunityAction } from "../../opportunities/actions";
 import { deleteContactAction, updateContactCustomFieldsAction } from "../actions";
-import { AboutColumn, AboutFieldSections, AboutRow, AboutSection, DndSwitches, InlineField, LeadScoreField } from "./about-column";
+import { AboutColumn, AboutFieldSections, AboutRow, AboutSection, DndSwitches, InlineField, LeadScoreField, ViewTrackingLink } from "./about-column";
 import { AccessCard, PaymentsCard } from "./access-cards";
 import { AiSummaryCard } from "./ai-summary-card";
 import { BillingCard } from "./billing-card";
@@ -62,6 +64,7 @@ import { DocumentsCard } from "./documents-card";
 import { AppointmentsCard, DealsCard, RecordsCard, TasksCard } from "./linked-cards";
 import { GlanceSkeleton, GlanceStrip, RecordHeader, StatusChip, WhatsAppGroupChip, type GlanceData } from "./record-header";
 import { MoreMenu, QuickActions, TagEditor, UnblockButton } from "./record-header-actions";
+import { sendBlocker, type SendBlockers } from "./send-blockers";
 import { RecordNav } from "./record-nav";
 import type { RecordTab } from "./record-events";
 import { CopyButton, MobileActionBar, RecordZones } from "./record-shell";
@@ -105,7 +108,7 @@ export default async function ContactPage({
       : asUser(async (tx) => {
           const contact = await getContact(tx, subAccountId, contactId);
           if (!contact) return null;
-          const [notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch] = await oneByOne(
+          const [notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates] = await oneByOne(
             () => listNotes(tx, subAccountId, contactId),
             () => listContactTasks(tx, subAccountId, contactId),
             () => listCustomFields(tx, subAccountId),
@@ -115,8 +118,9 @@ export default async function ContactPage({
             () => contactActivityCounts(tx, subAccountId, contactId),
             () => contactActivity(tx, subAccountId, contactId, { kinds: timelineKinds(asked), limit: TIMELINE_PAGE + 1 }),
             () => contactActivity(tx, subAccountId, contactId, { kinds: ["message", "call"], limit: 1 }),
+            () => contactTouchDates(tx, subAccountId, contactId),
           );
-          return { contact, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch };
+          return { contact, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates };
         }),
   );
   const ctx = await requireModule(subAccountId, "contacts");
@@ -181,7 +185,7 @@ export default async function ContactPage({
     ),
   ]);
   if (!base) notFound();
-  const { contact: c, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch } = base;
+  const { contact: c, notes, tasks, fields, groups, billing, lifecycle, counts, items, lastTouch, touchDates } = base;
   const [people, channels, history, metaEvents] = extra;
   const filter = parseTimelineFilter(activityParam, isAdmin);
   const name = contactDisplayName(c);
@@ -191,8 +195,22 @@ export default async function ContactPage({
   const display = Object.fromEntries(fields.map((f) => [f.key, formatCustomValue(f, values[f.key])]));
   const isTeamMember = Boolean(c.teamUserId);
   const messageAction = has.conversations ? openConversationAction.bind(null, subAccountId, contactId) : null;
-  const canMessage = canSend && !isTeamMember;
+  // A teammate's own portal contact can be messaged, but not blocked (docs/CONVERSATIONS.md).
+  const canMessage = canSend;
+  const canBlock = canSend && !isTeamMember;
   const whatsapp = channels.includes("whatsapp") ? "whatsapp" : channels.includes("whatsapp_qr") ? "whatsapp_qr" : null;
+  // First and latest touch in plain words (Lead & source, Tracking details); the first visit falls back to when they were added.
+  const firstTouch = touchSummary(values, "first");
+  const latestTouch = touchSummary(values, "latest");
+  const hasTracking = TRACKING_KEYS.some((k) => typeof values[k] === "string" && values[k] !== "");
+  const touchDateText = {
+    first: firstTouch ? formatDate(touchDates.first ?? c.createdAt) : null,
+    latest: latestTouch && touchDates.latest ? formatDate(touchDates.latest) : null,
+  };
+  const sendBlockers: SendBlockers = {
+    email: sendBlocker("email", { can: canMessage, channel: channels.includes("email"), to: c.email, dnd: c.dndChannels, blocked: Boolean(c.messagesBlockedAt) }),
+    whatsapp: sendBlocker("whatsapp", { can: canMessage, channel: Boolean(whatsapp), to: c.phone, dnd: c.dndChannels, blocked: Boolean(c.messagesBlockedAt) }),
+  };
   const pinned = notes
     .filter((n) => n.pinnedAt)
     .map((n) => ({ id: n.id, body: n.body, author: n.authorName ?? n.authorEmail ?? "Someone", at: n.createdAt }));
@@ -268,6 +286,9 @@ export default async function ContactPage({
         <InlineField subAccountId={subAccountId} contactId={contactId} field="source" label="Source" value={c.source ?? ""} disabled={!canEdit} />
         <AboutRow label="Added" value={formatDate(c.createdAt)} text={formatDate(c.createdAt)} />
         <AboutRow label="Last contacted" value={lastContacted ?? "Never"} text={lastContacted} />
+        {firstTouch ? <AboutRow label="First touch" value={touchLine(firstTouch)} /> : null}
+        {latestTouch ? <AboutRow label="Latest touch" value={touchLine(latestTouch)} /> : null}
+        {firstTouch || latestTouch || hasTracking ? <ViewTrackingLink /> : null}
       </AboutSection>
       <AboutSection id="messaging" userId={ctx.userId} title="Messaging preferences">
         <DndSwitches subAccountId={subAccountId} contactId={contactId} channels={c.dndChannels} disabled={!canEdit} />
@@ -275,7 +296,7 @@ export default async function ContactPage({
           <AboutRow label="Messages" text="Blocked">
             <span className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-danger">Blocked</span>
-              {has.conversations && canSend && !isTeamMember ? <UnblockButton subAccountId={subAccountId} contactId={contactId} name={name} /> : null}
+              {canBlock ? <UnblockButton subAccountId={subAccountId} contactId={contactId} name={name} /> : null}
             </span>
           </AboutRow>
         ) : null}
@@ -296,6 +317,7 @@ export default async function ContactPage({
         subAccountId={subAccountId}
         action={updateContactCustomFieldsAction.bind(null, subAccountId, contactId)}
         firstFilledOpen
+        touchDates={touchDateText}
       />
       {billing ? (
         <AboutSection id="billing" userId={ctx.userId} title="Billing details" defaultOpen={false}>
@@ -401,14 +423,15 @@ export default async function ContactPage({
         actions={
           <QuickActions
             messageAction={messageAction}
-            can={{ message: canMessage, book: canBook }}
+            can={{ book: canBook }}
+            send={sendBlockers}
             more={
               <MoreMenu
                 subAccountId={subAccountId}
                 contactId={contactId}
                 name={name}
                 blocked={Boolean(c.messagesBlockedAt)}
-                canBlock={canMessage}
+                canBlock={canBlock}
                 canMerge={can("contacts.edit") && can("contacts.delete")}
                 canExport={can("contacts.export")}
                 deleteAction={isAdmin ? deleteContactAction.bind(null, subAccountId, contactId) : null}
@@ -426,7 +449,8 @@ export default async function ContactPage({
       <MobileActionBar
         messageAction={messageAction}
         phone={c.phone}
-        can={{ whatsapp: canMessage && Boolean(whatsapp), email: canMessage, book: canBook, block: canMessage, blocked: Boolean(c.messagesBlockedAt), remove: isAdmin }}
+        send={sendBlockers}
+        can={{ book: canBook, block: canBlock, blocked: Boolean(c.messagesBlockedAt), remove: isAdmin }}
       />
     </div>
   );

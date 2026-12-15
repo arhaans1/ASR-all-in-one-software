@@ -4,6 +4,7 @@ import {
   pagePopups,
   popupHref,
   getPageVersion,
+  comparePageVersions,
   listPageVersions,
   restorePageVersion,
   addPopupForm,
@@ -506,6 +507,25 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     if (!v) throw new UserFacingError("No version with that id.");
     return { id: v.id, pageId: v.pageId, kind: v.kind, title: v.title, savedAt: v.savedAt.toISOString(), content: v.content };
   }, { readOnly: true });
+
+  tool(
+    "compare_page_versions",
+    'What changed between two versions of a page, like "What changed" in Version history: parts added, removed, moved (from and to) and changed (which settings, per device, and the words before and after), and the page\'s own settings (title, look, SEO, custom CSS, pop-ups). from and to: version ids from list_page_versions, "draft" (the page now) or "live" (its published copy); default to "draft". Website (HTML) pages are compared as a whole.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      from: z.union([z.uuid(), z.enum(["draft", "live"])]).describe('A version id, "draft" or "live" (the older side)'),
+      to: z.union([z.uuid(), z.enum(["draft", "live"])]).optional().describe('A version id, "draft" (default) or "live"'),
+    },
+    async ({ sub_account_id, page_id, from, to }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "funnels");
+      const r = await ctx.as((tx) => comparePageVersions(tx, a.scope.subAccountId, page_id, from, to ?? "draft"));
+      const side = (s: typeof r.from) => ({ ref: s.ref, kind: s.kind, title: s.title, at: s.at?.toISOString() ?? null });
+      return { from: side(r.from), to: side(r.to), ...r.diff, historyUrl: `${ctx.origin}/s/${a.scope.subAccountId}/pages/${page_id}/history?from=${r.from.ref}&to=${r.to.ref}` };
+    },
+    { readOnly: true },
+  );
 
   tool(
     "restore_page_version",

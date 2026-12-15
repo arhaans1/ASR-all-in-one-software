@@ -1,6 +1,8 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { contactLinkPerson } from "./contact-links";
+import { buildUserData, type CapiIdentity } from "./meta-capi";
 import type { BrowserPixelEvent } from "./tracking-code";
 
 /**
@@ -72,3 +74,71 @@ export async function thankYouPixelEvent(run: Runner, ref: unknown, pageSubAccou
   if (!e || e.sub_account_id !== pageSubAccountId) return null;
   return { eventName: e.event_name, eventId: e.event_id, value: typeof e.amount === "number" ? e.amount / 100 : null, currency: e.currency };
 }
+
+// ── Known visitors: Pixel advanced matching and relayed events (docs/FUNNELS.md "Meta events") ─────
+
+/** How long a browser keeps a visitor's key and hashed details after a form. */
+export const VISITOR_KEY_DAYS = 90;
+
+/**
+ * The key a browser keeps after a form so its later relayed events (asrTracking.event) carry the same person as the
+ * server's: `<account id>.<contact id>.<expiry, base 36 seconds>.<signature>`. It names no details; the server looks
+ * the contact up, and only for the page's own account.
+ */
+export function visitorKey(contactId: string, subAccountId: string, now = Date.now()): string {
+  const exp = Math.floor(now / 1000 + VISITOR_KEY_DAYS * 86_400).toString(36);
+  const body = `${subAccountId.toLowerCase()}.${contactId.toLowerCase()}.${exp}`;
+  return `${body}.${mac("meta-visitor", body)}`;
+}
+
+export function verifyVisitorKey(token: unknown, now = Date.now()): { subAccountId: string; contactId: string } | null {
+  if (typeof token !== "string" || token.length > 160) return null;
+  const [sub, id, exp, sig, ...rest] = token.split(".");
+  if (!sub || !id || !exp || !sig || rest.length || !UUID.test(sub) || !UUID.test(id) || !/^[0-9a-z]{1,10}$/.test(exp)) return null;
+  if (parseInt(exp, 36) * 1000 < now) return null;
+  return same(sig, mac("meta-visitor", `${sub}.${id}.${exp}`)) ? { subAccountId: sub.toLowerCase(), contactId: id.toLowerCase() } : null;
+}
+
+/** Advanced matching for the browser Pixel: SHA-256 hashes only (and the two-letter country), never the details. */
+export type BrowserMatching = Partial<Record<"em" | "ph" | "fn" | "ln" | "ct" | "st" | "zp" | "country" | "external_id", string>>;
+const MATCH_KEYS = ["em", "ph", "fn", "ln", "ct", "st", "zp", "country", "external_id"] as const;
+
+/** The browser's copy of the user_data the server sends: the same normalised hashes (one value each), external_id included. */
+export function browserMatchingFrom(userData: Record<string, unknown>): BrowserMatching {
+  const out: BrowserMatching = {};
+  for (const k of MATCH_KEYS) {
+    const v = userData[k];
+    const one = Array.isArray(v) ? v[0] : v;
+    if (typeof one === "string" && /^[0-9a-f]{64}$/.test(one)) out[k] = one;
+  }
+  return out;
+}
+
+/**
+ * After a form: the hashed details for the page's Pixel (advanced matching) and the visitor's key, for the contact the
+ * submission saved (withService: app.contact_link_contact, the account's own contact only). Null when there's none.
+ */
+export async function knownVisitor(run: Runner, contactId: string | null, subAccountId: string | null): Promise<{ am: BrowserMatching; ak: string } | null> {
+  if (!contactId || !subAccountId || !UUID.test(contactId) || !UUID.test(subAccountId)) return null;
+  const person = await run((tx) => contactLinkPerson(tx, contactId, subAccountId));
+  if (!person) return null;
+  const { userData } = buildUserData({ email: person.email, phone: person.phone, firstName: person.firstName, lastName: person.lastName, externalId: contactId.toLowerCase() });
+  return { am: browserMatchingFrom(userData), ak: visitorKey(contactId, subAccountId) };
+}
+
+/** The person a relayed event is about, from the browser's visitor key: only a contact of the page's own account. */
+export async function visitorIdentity(run: Runner, key: unknown, pageSubAccountId: string): Promise<CapiIdentity | null> {
+  const v = verifyVisitorKey(key);
+  if (!v || v.subAccountId !== pageSubAccountId.toLowerCase()) return null;
+  const person = await run((tx) => contactLinkPerson(tx, v.contactId, v.subAccountId)).catch(() => null);
+  if (!person) return null;
+  return { email: person.email, phone: person.phone, firstName: person.firstName, lastName: person.lastName, externalId: v.contactId };
+}
+
+/** knownVisitor for a website page's form: only when the page sends Meta events (it has a dataset, so a Pixel). */
+export async function knownVisitorForPage(run: Runner, pageId: string, contactId: string | null): Promise<{ am: BrowserMatching; ak: string } | null> {
+  if (!contactId || !UUID.test(pageId)) return null;
+  const [row] = await run((tx) => tx.execute<{ t: { sub_account_id: string; dataset_id: string | null } | null }>(sql`select app.meta_relay_target(${pageId}::uuid) as t`));
+  return row?.t?.dataset_id ? knownVisitor(run, contactId, row.t.sub_account_id) : null;
+}
+

@@ -677,6 +677,29 @@ browser (Pixel) with the same event id, so Meta counts each once.
   second copy is *skipped* and shows in the Events log as "already sent by …". The step's builder warns
   when its trigger overlaps an automatic event; nothing is suppressed silently.
 - **Datasets card** shows "Last event received" per dataset (the newest sent event from any source).
+- **Matching the person (Event Match Quality; tracking audit P1)**:
+  - Every Conversions API event hashes email, phone, first and last name, city, state, PIN code, country and the
+    contact id (external_id), plus IP, browser, fbc and fbp as they are. Contacts have no address columns, so city,
+    state, PIN code and country come from custom fields with the usual keys (`city`/`town`/`district`,
+    `state`/`region`/`province`, `pincode`/`pin`/`zip`/`postal_code`/`postcode`, `country`/`country_code`). With no country,
+    the phone's calling code names it (+91 is `in`; `countryFromPhone`; +1 and +7 name none).
+  - **Pixel advanced matching**: after a form (hosted forms, pop-ups, embeds, headless forms, and website forms sent by
+    script) the reply carries `am` (the same SHA-256 hashes the server sends, one value each: em, ph, fn, ln, country,
+    external_id = the hashed contact id; never the details) and `ak`, a signed visitor key (`visitorKey`: account,
+    contact and a 90-day expiry; no details). `asrTracking.identify(am, ak)` keeps both in this browser
+    (`localStorage` `asr_am`, 90 days, the site's own origin) and initialises every Pixel on the page again with the
+    hashes before the Lead fires, so the browser and server events carry the same person and external_id. In a pop-up or
+    embed the frame passes them to the page around it (`asr:form:submitted`). The Pixel's own init reads the stored
+    hashes on later pages (`pixelSnippet`), so edge-cached pages stay the same for everyone. Website (HTML) pages run in
+    an opaque-origin sandbox without storage: their plain forms get no advanced matching.
+  - **Relayed events** (`asrTracking.event`) send the stored visitor key (`ak`) and the time they fired (`at`). The
+    server checks the key's signature and that it names a contact of the page's own account (`visitorIdentity`, through
+    `app.contact_link_contact`), then sends that contact's email, phone, name and contact id. The event time is the
+    browser's when it's within the last 10 minutes (`relayEventTime`), else now.
+  - **Missing fbc**: an event sent without fbc for a contact who came from a Facebook / Instagram ad (`cameFromMetaAd`:
+    their first or latest source, or site source fb/ig/msg/an) keeps a note in the delivery log (and the server logs a
+    warning). The contact's Meta events list shows **Event match quality hints** for its newest sent event
+    (`metaMatchHints`: what's missing and how to add it); `list_meta_datasets` returns them as `match_hints`.
 
 ## Gallery, logos, map, header menu and footer sections
 
@@ -1153,6 +1176,22 @@ In the editor: **More → Version history** lists them newest first (when, kind,
 **Restore** (`restorePageVersion`, page-versions.ts) copies a version into the draft; the live page changes only when
 it's published. The page's own tracking code is left as it is (it's edited separately and needs the custom code
 permission). MCP: `list_page_versions`, `get_page_version` (with the content) and `restore_page_version`.
+
+**What changed** compares two versions (`comparePageVersions` in page-versions.ts, `diffPages` in
+`page-tree/diff.ts`). Each version has **What changed** (from the version before it to it) and **Compare with the draft**,
+and a From / To picker above the list compares any two, the live page or the current draft too (the history's address
+takes `?from=&to=`: version ids, `draft` or `live`). It lists:
+
+- **Page**: the page's own settings that changed: title, look (each theme setting), SEO, custom CSS, pop-ups, tracking code.
+- **Added** and **Removed**: parts, with their words (only the outermost: a section added with everything in it is one line).
+- **Moved**: to another section, row or column, or to another place among the same neighbours (only the parts that
+  actually moved, not the ones that shifted along).
+- **Changed**: which settings (`style.color`, `mobile: style.fontSize`, `hidden on tablet`, `name`, a block's `heading`…)
+  and its words before and after.
+
+Parts are matched by id, which every version of a page keeps; older section pages are read as a tree first, as the builder
+opens them. Website (HTML) pages are compared as a whole (whether the HTML changed, and its size). MCP:
+`compare_page_versions`.
 
 ## A/B tests
 

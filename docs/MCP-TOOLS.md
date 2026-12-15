@@ -294,6 +294,7 @@ without it; subscriptions and instalments need the webhook secret.
 |---|---|
 | `list_page_versions` | `page_id`: the page's earlier versions, newest first (id, kind `save` / `publish` / `restore`, when, who, a short summary). The newest 50 are kept. |
 | `get_page_version` | `version_id`: one version with its full content (sections or HTML), to compare with `get_page`. |
+| `compare_page_versions` | `page_id`, `from`, `to` (version ids, `draft` (default for `to`) or `live`): what changed between them, like Version history's What changed: `added`, `removed`, `moved` (with `from` / `to`), `changed` (`keys`: settings, per device; `before` / `after`: the words), `page` (title, look, SEO, custom CSS, pop-ups), `same`; HTML pages as a whole (`html` sizes). Returns `historyUrl`, the same comparison in the app. Read-only. |
 | `restore_page_version` | `page_id`, `version_id`: copies the version into the draft (the current draft is kept in the history, so it can be undone). Goes live only with `publish_page`. Tracking code isn't changed. |
 
 ## Funnels: settings and publishing
@@ -365,7 +366,8 @@ admin-only. Head / body code also needs the custom-code permission and runs only
 | `set_tracking` | Site-wide, or one funnel with `funnel_id`: `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |
 
 The Conversions API token is write-only: it's stored encrypted (like the app's form) and never appears in a reply,
-log or error; replies say only `has_token`. `list_meta_datasets` (unchanged) also lists recent events.
+log or error; replies say only `has_token`. `list_meta_datasets` also lists recent events with `match_keys` and, for
+sent ones, `match_hints` (event match quality: what's missing and how to add it; docs/FUNNELS.md "Matching the person").
 
 ## Domains
 

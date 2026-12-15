@@ -1,6 +1,6 @@
 import { funnels, metaEventLog, metaEventQueue, withAnon, withService, withUser, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -27,7 +27,10 @@ import {
   publishPage,
   recordEventId,
   registerForWebinar,
+  KNOWN_VISITOR_KEY,
+  pixelSnippet,
   relayBrowserEvent,
+  visitorKey,
   runDueWorkflows,
   runMetaAutoEvents,
   saveFunnelTracking,
@@ -64,7 +67,7 @@ const as = <T>(fn: (tx: UserTx) => Promise<T>, sub = owner) => withUser(t.admin,
 const run = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
 const scope = (subAccountId = siteSub) => ({ agencyId, subAccountId, userId: owner });
 
-type Call = { url: string; body: { test_event_code?: string; data: { event_name: string; event_id: string; action_source: string; event_source_url?: string; user_data: Record<string, unknown>; custom_data?: Record<string, unknown> }[] } };
+type Call = { url: string; body: { test_event_code?: string; data: { event_name: string; event_id: string; event_time?: number; action_source: string; event_source_url?: string; user_data: Record<string, unknown>; custom_data?: Record<string, unknown> }[] } };
 function fakeMeta(reply: (n: number) => { status: number; json: unknown } = () => ({ status: 200, json: { events_received: 1, fbtrace_id: "traceAuto" } })) {
   const calls: Call[] = [];
   const f = (async (url: string | URL, init?: RequestInit) => {
@@ -75,6 +78,7 @@ function fakeMeta(reply: (n: number) => { status: number; json: unknown } = () =
   return { fetch: f, calls };
 }
 
+const sha = (v: string) => createHash("sha256").update(v).digest("hex");
 const TRACKED = { fbp: "fb.1.1764579600000.1234567890", ip_address: "203.0.113.9", user_agent: "Mozilla/5.0 (Android 14) Chrome/131", event_source_url: "https://lc.example.com/optin" };
 
 async function contact(sub: string, email: string) {
@@ -248,18 +252,57 @@ describe("Meta event pickers and parameters", () => {
 });
 
 describe("window.asrTracking", () => {
-  function runTracker(code: string) {
+  function runTracker(code: string, store: Map<string, string> = new Map(), pixels: string[] = []) {
     const fbq: unknown[][] = [];
     const beacons: { url: string; body: string }[] = [];
-    const w: Record<string, unknown> = { fbq: (...a: unknown[]) => fbq.push(a) };
+    const w: Record<string, unknown> = { fbq: (...a: unknown[]) => fbq.push(a), asrPixels: pixels };
+    const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     class FakeBlob {
       constructor(public parts: string[]) {}
     }
     const navigator = { sendBeacon: (url: string, b: FakeBlob) => (beacons.push({ url, body: b.parts.join("") }), true) };
     const document = { forms: [], readyState: "complete", addEventListener() {} };
-    new Function("window", "document", "navigator", "location", "Blob", "fetch", code)(w, document, navigator, { href: "https://lc.example.com/p" }, FakeBlob, () => Promise.resolve());
-    return { t: w.asrTracking as { track: (n: string, d?: object, e?: string) => void; event: (n: string, d?: object) => string | null; lead: (n: string, e: string) => void }, fbq, beacons };
+    new Function("window", "document", "navigator", "location", "Blob", "fetch", "localStorage", code)(w, document, navigator, { href: "https://lc.example.com/p" }, FakeBlob, () => Promise.resolve(), localStorage);
+    return {
+      t: w.asrTracking as { track: (n: string, d?: object, e?: string) => void; event: (n: string, d?: object) => string | null; lead: (n: string, e: string) => void; identify: (am: unknown, ak?: unknown) => void },
+      fbq,
+      beacons,
+      store,
+    };
   }
+
+  it("identify: keeps only hashes, re-initialises every Pixel with them, and later relayed events carry the visitor key", () => {
+    const token = pageEventToken(randomUUID());
+    const h = sha("riya@example.com");
+    const ak = visitorKey(randomUUID(), randomUUID());
+    const { t: tr, fbq, beacons, store } = runTracker(trackerCode({}, { pageToken: token }), new Map(), ["111111111111", "222222222222"]);
+    tr.identify({ em: h, ph: "9876543210", fn: "riya", external_id: sha("x"), evil: h }, ak);
+    expect(fbq).toEqual([
+      ["init", "111111111111", { em: h, external_id: sha("x") }],
+      ["init", "222222222222", { em: h, external_id: sha("x") }],
+    ]);
+    expect(JSON.parse(store.get(KNOWN_VISITOR_KEY)!)).toMatchObject({ am: { em: h, external_id: sha("x") }, ak });
+    tr.identify({ em: "not a hash" }, ak); // nothing usable: nothing kept or sent
+    expect(fbq).toHaveLength(2);
+
+    // A later page in the same browser: the key goes with relayed events (with the time they fired); the hashes don't.
+    const later = runTracker(trackerCode({}, { pageToken: token }), store);
+    const before = Date.now();
+    later.t.event("BookCallClick");
+    const sent = JSON.parse(later.beacons[0]!.body);
+    expect(sent.ak).toBe(ak);
+    expect(sent.at).toBeGreaterThanOrEqual(before);
+    expect(later.beacons[0]!.body).not.toContain(h);
+    expect(beacons).toHaveLength(0);
+
+    // The Pixel's own init reads the same hashes (old or junk entries give none).
+    const init = pixelSnippet("111111111111").match(/fbq\('init','111111111111',(\(function[\s\S]*?\}\)\(\))\)/)![1]!;
+    const read = (v: string | null) => new Function("localStorage", "window", `return ${init}`)({ getItem: () => v }, {});
+    expect(read(store.get(KNOWN_VISITOR_KEY)!)).toEqual({ em: h, external_id: sha("x") });
+    expect(read(JSON.stringify({ am: { em: h }, at: Date.now() - 91 * 86_400_000 }))).toEqual({});
+    expect(read(JSON.stringify({ am: { em: "x');alert(1)//" }, at: Date.now() }))).toEqual({});
+    expect(read("{bad json")).toEqual({});
+  });
 
   it("track: Pixel only; event: Pixel plus the relay with the same event id and the signed token; lead respects the switch", () => {
     const token = pageEventToken(randomUUID());
@@ -556,6 +599,27 @@ describe("browser events relayed from pages", () => {
     expect(await relayBrowserEvent(run, input, { fetch: meta.fetch })).toMatchObject({ status: "skipped" });
     expect(meta.calls).toHaveLength(1);
     expect((await autoLog("evt-relay-000001")).map((l) => [l.source, l.status])).toEqual([["browser_relay", "sent"]]);
+  });
+
+  it("a visitor key from an earlier form makes the event about that contact (the page's own account only)", async () => {
+    const c = (await as((tx) => createContact(tx, scope(siteSub), { firstName: "Asha", email: "asha.relay@example.com", phone: "+91 98765 11111" }))).id;
+    const meta = fakeMeta();
+    const base = { pageId, eventName: "BookCallClick", tracking: { ...TRACKED } };
+    const firedAt = Date.now() - 120_000;
+    await relayBrowserEvent(run, { ...base, eventId: "evt-relay-known01", visitorKey: visitorKey(c, siteSub), firedAtMs: firedAt }, { fetch: meta.fetch });
+    const ev = meta.calls[0]!.body.data[0]!;
+    expect(ev.user_data).toMatchObject({ em: [sha("asha.relay@example.com")], ph: [sha("919876511111")], fn: sha("asha"), country: sha("in"), external_id: [sha(c)] });
+    expect(ev.event_time).toBe(Math.floor(firedAt / 1000));
+    expect((await autoLog("evt-relay-known01"))[0]!.matchKeys).toEqual(expect.arrayContaining(["em", "ph", "fn", "country", "external_id"]));
+
+    // Someone else's account, a forged key, or no key: only the visit's own ids.
+    for (const [i, key] of [visitorKey(c, bareSub), `${siteSub}.${c}.zzzzzz.forgedsig`, undefined].entries()) {
+      await relayBrowserEvent(run, { ...base, eventId: `evt-relay-anon0${i}`, visitorKey: key, firedAtMs: Date.now() - 3_600_000 }, { fetch: meta.fetch });
+      const e = meta.calls.at(-1)!.body.data[0]!;
+      expect(e.user_data.em).toBeUndefined();
+      expect(e.user_data.external_id).toBeUndefined();
+      expect(Math.abs(e.event_time! - Date.now() / 1000)).toBeLessThan(60); // an hour old is too old: now
+    }
   });
 
   it("ignores bad names and ids, unpublished pages and pages without a dataset (nothing sent)", async () => {

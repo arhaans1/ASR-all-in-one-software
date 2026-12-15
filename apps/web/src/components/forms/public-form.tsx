@@ -11,7 +11,7 @@ import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { browserTracking, firePixelEvent, parentReferrer, sendFormEvent, syncParentTracking } from "@/lib/tracker-client";
+import { browserTracking, firePixelEvent, identifyVisitor, parentReferrer, sendFormEvent, syncParentTracking } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
 import { CountryPicker, useVisitorCountry } from "./phone-input";
 import { SignaturePad } from "./signature-pad";
@@ -216,12 +216,14 @@ export function PublicForm({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ values, meta: captureMeta(parent ? tracking.event_source_url : undefined, parent ? parentReferrer() : undefined), tracking, hp }),
       });
-      const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null };
+      const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null; am?: unknown; ak?: unknown };
       if (res.ok) {
         sendFormEvent(form.id, "submit");
         onSuccess?.();
+        // The person for the Pixel (advanced matching, hashes only) before its Lead, here or on the page around the frame.
+        if (!preview) identifyVisitor(body.am, body.ak);
         if (parent && window.parent !== window) {
-          window.parent.postMessage({ type: "asr:form:submitted", formId: form.id, eventId: tracking.event_id, metaEvent: form.settings.metaEvent || "Lead", redirectUrl: body.redirectUrl ?? null, successMessage: body.successMessage ?? null }, "*");
+          window.parent.postMessage({ type: "asr:form:submitted", formId: form.id, eventId: tracking.event_id, metaEvent: form.settings.metaEvent || "Lead", redirectUrl: body.redirectUrl ?? null, successMessage: body.successMessage ?? null, ...(preview ? {} : { am: body.am, ak: body.ak }) }, "*");
           setMessage(body.redirectUrl ? "Thank you! Taking you to the next page…" : body.successMessage || "Thank you!");
           return;
         }

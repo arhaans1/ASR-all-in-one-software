@@ -118,7 +118,8 @@ describe("Conversions API client", () => {
 describe("tracking code on pages", () => {
   it("builds the Pixel only from a numeric dataset id", () => {
     const s = pixelSnippet("123456789012");
-    expect(s).toContain("fbq('init','123456789012')");
+    expect(s).toContain("fbq('init','123456789012',(function(){");
+    expect(s).toContain("(window.asrPixels=window.asrPixels||[]).push('123456789012')");
     expect(s).toContain("fbq('track','PageView')");
     expect(s).toContain("https://connect.facebook.net/en_US/fbevents.js");
     expect(pixelSnippet("123');alert(1);//")).toBe("");

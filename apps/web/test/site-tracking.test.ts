@@ -76,7 +76,7 @@ describe("website pages: sandbox and tracking by host", () => {
   it("adds the Pixel and site/page head code before </head> and body code before </body>", async () => {
     const html = await (await get("client.example.com")).text();
     const head = html.slice(0, html.indexOf("</head>"));
-    expect(head).toContain("fbq('init','123456789012')");
+    expect(head).toContain("fbq('init','123456789012',(function(){");
     expect(head.indexOf("fbevents.js")).toBeLessThan(head.indexOf("<!--site head-->"));
     expect(head.indexOf("<!--site head-->")).toBeLessThan(head.indexOf("<!--page head-->"));
     const tail = html.slice(html.indexOf("<h1>Hi</h1>"), html.indexOf("</body>"));

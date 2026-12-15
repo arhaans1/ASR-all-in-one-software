@@ -1,4 +1,4 @@
-import { formMailboxChecker, HeadlessValidationError, submitHeadlessForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
+import { formMailboxChecker, HeadlessValidationError, knownVisitor, submitHeadlessForm, UserFacingError, withCheckoutHandoff } from "@asr/core";
 import { linkForRequest } from "@/lib/hosts";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { siteHeaders } from "@/lib/site-html";
@@ -91,9 +91,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
     const mailbox = await withService(getDatabase(), (tx) => formMailboxChecker(tx, formId)).catch(() => null);
     // The visitor's cookies (same-site only), gaps from what the page sent, IP and browser from the headers.
     const t = requestTracking(request, tracking);
-    const { contactId, ...result } = await withAnon(getDatabase(), (tx) => submitHeadlessForm(tx, formId, fields, meta, { mailbox }, t));
+    const { contactId, subAccountId, ...result } = await withAnon(getDatabase(), (tx) => submitHeadlessForm(tx, formId, fields, meta, { mailbox }, t));
     if (result.redirectUrl) result.redirectUrl = withCheckoutHandoff(await linkForRequest(result.redirectUrl, request.headers), contactId);
-    return reply(200, { ok: true, ...result, eventId: t.event_id });
+    // am / ak: for asrTracking.identify(am, ak), the page's Pixel advanced matching (hashes only; docs/FUNNELS.md "Meta events").
+    const known = await knownVisitor((fn) => withService(getDatabase(), fn), contactId, subAccountId).catch(() => null);
+    return reply(200, { ok: true, ...result, eventId: t.event_id, ...(known ?? {}) });
   } catch (error) {
     if (error instanceof HeadlessValidationError) return reply(422, { error: error.message, errors: error.fieldErrors });
     if (error instanceof UserFacingError) return reply(400, { error: error.message });

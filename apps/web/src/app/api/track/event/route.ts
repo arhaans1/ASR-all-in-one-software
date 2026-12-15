@@ -18,7 +18,8 @@ export function OPTIONS() {
  * Custom browser events from window.asrTracking.event(name, data) (docs/FUNNELS.md "Meta events"): relayed to
  * the Conversions API with the browser's event id, so Meta counts the Pixel and server copies once. The
  * dataset comes from the page's signed token; a forged or missing token, an unknown name, an oversized
- * body or a flood are dropped quietly. Always answers 204, whatever happened.
+ * body or a flood are dropped quietly. A visitor who sent a form earlier also sends their signed visitor key (`ak`), so
+ * the event carries that contact (only one of the page's own account). Always answers 204, whatever happened.
  */
 export async function POST(request: Request) {
   const length = Number(request.headers.get("content-length") ?? 0);
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
     return done();
   }
   if (!text || text.length > MAX_EVENT_BYTES) return done();
-  let body: { t?: unknown; name?: unknown; data?: unknown; event_id?: unknown; tracking?: unknown };
+  let body: { t?: unknown; name?: unknown; data?: unknown; event_id?: unknown; tracking?: unknown; ak?: unknown; at?: unknown };
   try {
     body = JSON.parse(text);
   } catch {
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
   if (tooManyEvents(`ip:${ip}`, 30) || tooManyEvents(`page:${pageId}`, 300)) return done();
   const tracking = requestTracking(request, body.tracking && typeof body.tracking === "object" ? body.tracking : {});
   tracking.event_id = body.event_id;
-  await relayBrowserEvent((fn) => withService(getDatabase(), fn), { pageId, eventName: body.name, data: body.data, eventId: body.event_id, tracking }).catch((e) =>
+  await relayBrowserEvent((fn) => withService(getDatabase(), fn), { pageId, eventName: body.name, data: body.data, eventId: body.event_id, tracking, visitorKey: body.ak, firedAtMs: body.at }).catch((e) =>
     console.warn("meta relay failed", e instanceof Error ? e.message : "error"),
   );
   return done();

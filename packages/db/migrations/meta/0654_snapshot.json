@@ -1,5 +1,5 @@
 {
-  "id": "f19d3427-bac9-49af-ab69-a6b3edba435e",
+  "id": "57305bfe-7b33-4acd-b599-14a06e04056b",
   "prevId": "54b9600a-8d95-4cc9-b0e2-2c14d346de2b",
   "version": "7",
   "dialect": "postgresql",
@@ -21935,18 +21935,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "headline": {
-          "name": "headline",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "links": {
-          "name": "links",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "last_active_at": {
           "name": "last_active_at",
           "type": "timestamp with time zone",
@@ -22009,14 +21997,6 @@
         "member_profiles_location_check": {
           "name": "member_profiles_location_check",
           "value": "length(\"member_profiles\".\"location\") <= 80"
-        },
-        "member_profiles_headline_check": {
-          "name": "member_profiles_headline_check",
-          "value": "\"member_profiles\".\"headline\" is null or char_length(\"member_profiles\".\"headline\") <= 80"
-        },
-        "member_profiles_links_check": {
-          "name": "member_profiles_links_check",
-          "value": "\"member_profiles\".\"links\" is null or (jsonb_typeof(\"member_profiles\".\"links\") = 'array' and jsonb_array_length(\"member_profiles\".\"links\") <= 5)"
         },
         "member_profiles_avatar_check": {
           "name": "member_profiles_avatar_check",
