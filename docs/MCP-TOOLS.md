@@ -556,6 +556,11 @@ in the database, as in the app.
 | `assign_support_ticket` | Staff: `to` = `me`, `none` or a user id (a support staff member, or on a client ticket someone on the agency's team). |
 | `list_support_staff` | Staff: the support team. |
 | `set_support_staff` | Platform owner: add someone by `email` (`role` support or admin), or `remove_user_id`. |
+| `list_super_admins` | Super admins: the super admins (`platform_admins` role owner) and open invitations. |
+| `add_super_admin` | Super admins: add someone by `email`; with no team account yet, an emailed invitation (7 days) whose link comes back too. |
+| `resend_super_admin_invite` | Super admins: email an open invitation again with a new link (`invite_id`). |
+| `cancel_super_admin_invite` | Super admins: cancel an open invitation (`invite_id`). |
+| `remove_super_admin` | Super admins: remove one (`user_id`); the platform always keeps at least one. |
 | `ask_asr_about_client_ticket` | The agency's team, on a client's ticket (`ticket`): `question` opens a new ticket on ASR's desk about that client account, quoting the client's ticket. The client doesn't see it. |
 | `mark_support_notifications_read` | Staff: mark your support notifications read. |
 
@@ -1017,6 +1022,7 @@ never hand out keys they don't hold. Nobody changes their own access.
 
 | Tool | What it does |
 |---|---|
+| `rename_agency_member` | Agency owners change a team member's name (their sign-in email is theirs to change). |
 | `set_agency_member_role` | Agency owners make someone on the team an owner or staff (at least one owner stays). |
 | `remove_agency_member` | Agency owners remove someone else from the agency team. |
 | `reorder_custom_fields` | Puts custom fields in the order of the keys given; other fields keep their places. |

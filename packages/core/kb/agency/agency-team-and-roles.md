@@ -17,7 +17,9 @@ Every person has:
 
 ## Who can use it
 
-- **Invite, change Owner/Admin, remove:** agency owners only.
+- **Invite, rename, change Owner/Admin, remove:** agency owners only. Admins can't, because changing roles would let
+  them make themselves an owner. Everyone on the team can see pending invitations.
+- **Change someone's sign-in email:** nobody but that person, on their own profile (see below).
 - **Change where someone works (the Client accounts button):** people with "Invite and change agency staff" (agency
   owners and admins by default). Never for yourself.
 - **Create and edit custom roles:** people with "Invite and change agency staff".
@@ -68,10 +70,17 @@ Pending invitations are listed under **Pending invitations** with their expiry d
 - **Copy new link**: makes a new link to send yourself. The old link stops working.
 - **Cancel invite**: the link stops working. You can invite them again later.
 
+## Rename someone
+
+On **Team**, click **Rename** next to the person's name, type the new name and click **Save name**. It changes their
+name everywhere in the app. Their sign-in email isn't changed here: only they can change it, on **My profile → Sign-in
+& security** (see "Change your sign-in email" below).
+
 ## Change someone's agency role
 
-On **Team**, use the **Role** dropdown on the person's row to switch between **Owner** and **Admin**. It saves straight
-away. An agency must always keep at least one owner.
+On **Team**, click **Change** next to the person's role, pick **Owner** or **Admin** and click **Change role**. An agency
+must always keep at least one owner: while there's only one, their row shows **The only owner** and has no **Change** or
+**Remove** button. Make someone else an owner first.
 
 ## Choose which client accounts someone works in
 
@@ -89,7 +98,19 @@ Tip from the screen: Agency staff get module access only; Agency manager can als
 ## Remove someone
 
 On **Team**, click **Remove** on their row and confirm. They lose access to the agency and every client account it
-covers straight away. You can invite them again later.
+covers straight away. You can invite them again later. You can't remove yourself (ask another owner), and the only
+owner can't be removed.
+
+## Change your sign-in email
+
+Each person changes their own sign-in email; an owner can't change someone else's.
+
+1. Open **My profile → Sign-in & security**.
+2. Under **Sign-in email**, type the **New email** and click **Change email**.
+3. Open the confirmation link sent to the new address (a link also goes to your current address; confirm both if you
+   get both). The card shows **Waiting to confirm** until then, and you keep signing in with the old email.
+
+Once confirmed, the new email shows on the Team page and everywhere else.
 
 ## Custom roles
 
@@ -191,6 +212,8 @@ staff are listed as well. See [Account team](/help/account-team).
 - `list_agency_roles`, `create_agency_role`, `update_agency_role`, `delete_agency_role`: the agency's roles.
 - `set_agency_role_default`: copy a client-account role into every client account.
 - `list_agency_staff_access`, `set_staff_access`: which client accounts each team member works in.
+- `rename_agency_member`, `set_agency_member_role`, `remove_agency_member`: rename someone, make them an owner or
+  admin, or remove them. Agency owners only; the agency always keeps an owner.
 - `list_roles`, `create_role`, `invite_team_member`, `list_team`: roles and team inside one client account (see
   [Account team](/help/account-team)).
 
@@ -199,6 +222,8 @@ staff are listed as well. See [Account team](/help/account-team).
 - **"Only agency owners can manage the agency team."** Admins can't invite, change Owner/Admin or remove people. Ask an
   owner.
 - **"An agency must keep at least one owner."** Make someone else an owner before changing or removing the last one.
+- **"Another account already uses that email."** The new sign-in email belongs to another account. Use a different
+  address, or ask support.
 - **"Your … plan allows … team members (including pending invitations). Ask your platform admin to upgrade."** Cancel
   invitations you don't need or remove people, or ask for a bigger plan.
 - **"This invitation was sent to a different email address."** The person signed in with another email. They need to
