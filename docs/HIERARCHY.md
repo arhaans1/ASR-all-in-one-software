@@ -101,9 +101,30 @@ all (`/workspaces` sends them back into it). With several, `/workspaces` is a pl
 and client accounts grouped by agency. The wording comes from `homeLevel` / `homeLink`, worked out once in `AppShell`
 (`sections="home"` for pages outside a workspace).
 
-Agencies with hundreds of clients: the switcher lists 30 client accounts (the open one always among them) and then
-"Search all accounts (N more)", which opens `/workspaces` and its search. The agency home (`/agency/<id>`) shows 60
-client cards a page, with Previous / Next and a search box (`pageSubAccounts`). Every page doesn't carry every name.
+### Account switcher
+
+The block at the top of the sidebar (`AccountSwitcher`, `components/shell/account-switcher.tsx`) opens a panel built
+for agencies with hundreds of clients, like GoHighLevel's:
+
+- **Search** at the top, focused when it opens ("Search for a sub-account"; "Search your accounts" for client-account
+  people). It matches part of the name, the business address (Settings → Account) or the agency name, in any case
+  (`matchAccounts` in `@asr/core/account-match`, shared by the browser and the server). Arrow keys move, Enter opens,
+  Escape closes (and gives focus back); a click outside or leaving the page closes it too. "No accounts match" when
+  nothing does.
+- **Switch to Agency View** for agency people (their agency, or the one being visited); with several agencies, an
+  **Agencies** list instead (a support visit shows "Support visit · ends <time>").
+- **Recent:** the last three client accounts the person opened (once they have more than three), the open one checked.
+  Opening a client account records it (`recordRecentAccount`, from the account frame; no write when it's already first).
+- **All accounts:** every account with its first letter, name and address on one line (or the agency's name when they
+  work in several agencies), pinned ones first in pin order, then by name. The pin button pins or unpins
+  (`setAccountPin`, up to 100, only accounts the person can open). Rows are drawn 60 at a time as the list scrolls.
+
+Pins and recents are the person's own preferences (`user_preferences.prefs.accountPins` / `recentAccounts`; RLS: only
+their row), so they follow them to every device and to the MCP connector (`list_account_switcher`, `pin_account`).
+Every page carries only the first 30 accounts plus the open, pinned and recent ones; the full list (up to 1,000, the
+person's own RLS read) loads when the switcher opens (`switcherAccountsAction`), and with more than that the search
+runs on the server as they type. The agency home (`/agency/<id>`) shows 60 client cards a page, with Previous / Next
+and a search box (`pageSubAccounts`).
 
 ## Memberships
 

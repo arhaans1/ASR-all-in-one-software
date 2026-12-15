@@ -1,9 +1,10 @@
-import { brandTones, homeLevel, homeLink, resolveBranding } from "@asr/core";
+import { brandTones, homeLevel, homeLink, resolveBranding, switcherPrefs } from "@asr/core";
 import { parseTheme } from "@/lib/theme";
 import type { ReactNode } from "react";
 import { getShellData } from "@/lib/session";
 import type { NavSection } from "./icons";
-import { UserMenu, WorkspaceSwitcher } from "./menus";
+import { AccountSwitcher } from "./account-switcher";
+import { UserMenu } from "./menus";
 import { ThemeSync } from "./theme-menu";
 import { Sidebar } from "./sidebar";
 import { homeSections } from "./home-sections";
@@ -53,6 +54,9 @@ export async function AppShell({
   const title = sections === "home" && superAdmin ? { ...current, subtitle: "Super admin" } : current;
   // An agency or client account's frame: remembered so My profile can lead back to it.
   const workspaceHref = currentHref && /^\/(s|agency)\/[0-9a-f-]{36}$/i.test(currentHref) ? currentHref : null;
+  // The client account open now, remembered for the switcher's Recent list unless it's already the latest there.
+  const { pins, recent } = switcherPrefs(prefs);
+  const openAccount = currentHref?.match(/^\/s\/([0-9a-f-]{36})$/i)?.[1] ?? null;
   const helpHref = support?.helpBase ?? (currentHref && /^\/(s|agency)\/[^/]+$/.test(currentHref) ? `${currentHref}/help` : homeHelp(workspaces));
 
   return (
@@ -63,14 +67,17 @@ export async function AppShell({
       <Sidebar
         sections={sections === "home" ? homeSections(level, home, { owner: platformOwner, back }) : sections}
         top={
-          <WorkspaceSwitcher
+          <AccountSwitcher
             data={{
               current: { ...title, logoUrl: brand.logoUrl, logoUrlDark: brand.logoUrlDark },
               currentHref,
               home,
               accountOnly: level === "account",
               agencies: workspaces.agencies,
-              ...switcherAccounts(workspaces.subAccounts, currentHref),
+              accounts: switcherAccounts(workspaces.subAccounts, [openAccount, ...pins, ...recent.slice(0, 3)]),
+              total: workspaces.subAccounts.length,
+              pins,
+              recent,
             }}
           />
         }
@@ -82,7 +89,7 @@ export async function AppShell({
         }
       />
       {support ? <SupportChat agencyId={support.agencyId} subAccountId={support.subAccountId} helpBase={support.helpBase} who={support.who} /> : null}
-      {workspaceHref ? <RememberWorkspace href={workspaceHref} /> : null}
+      {workspaceHref ? <RememberWorkspace href={workspaceHref} accountId={openAccount && recent[0] !== openAccount ? openAccount : null} /> : null}
       <div className="lg:pl-64 print:pl-0!">
         <main data-safe-area="main" className="mx-auto w-full max-w-7xl px-4 py-6 has-[[data-wide]]:max-w-none sm:px-6 lg:px-8 lg:py-8 print:max-w-none print:p-0! print:[print-color-adjust:exact]">{children}</main>
       </div>
@@ -99,15 +106,14 @@ function homeHelp(ws: { agencies: { id: string; role: string }[]; subAccounts: {
 }
 
 /**
- * The switcher lists at most this many client accounts (the open one always among them); the rest are a search away
- * on the "All workspaces" page. An agency with hundreds of clients doesn't send every name with every page.
+ * The client accounts sent with the page for the switcher: the first ones by name and the open, pinned and recent ones
+ * (so those show at once). The rest load when it opens: an agency with hundreds of clients doesn't send every name with
+ * every page.
  */
-const SWITCHER_MAX = 30;
+const SWITCHER_FIRST = 30;
 
-function switcherAccounts<T extends { id: string }>(subs: T[], currentHref?: string): { subAccounts: T[]; moreAccounts: number } {
-  if (subs.length <= SWITCHER_MAX) return { subAccounts: subs, moreAccounts: 0 };
-  const open = subs.find((s) => currentHref === `/s/${s.id}`);
-  const keep = new Set(subs.filter((s) => s !== open).slice(0, open ? SWITCHER_MAX - 1 : SWITCHER_MAX));
-  if (open) keep.add(open);
-  return { subAccounts: subs.filter((s) => keep.has(s)), moreAccounts: subs.length - keep.size };
+function switcherAccounts<T extends { id: string }>(subs: T[], keep: (string | null)[]): T[] {
+  if (subs.length <= SWITCHER_FIRST) return subs;
+  const want = new Set(keep.filter((id): id is string => !!id));
+  return subs.filter((s, i) => i < SWITCHER_FIRST || want.has(s.id));
 }
