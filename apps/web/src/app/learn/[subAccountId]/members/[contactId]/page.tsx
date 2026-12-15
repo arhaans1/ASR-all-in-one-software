@@ -7,7 +7,7 @@ import { ChatButton } from "../../_ui/member-actions";
 import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../../_ui/member-card";
 import { PortalShell } from "../../_ui/shell";
 import { card } from "../../_ui/ui";
-import { portalTx } from "@/lib/learn";
+import { chatSettingsHref, portalTx } from "@/lib/learn";
 import { portalBase, portalHome } from "@/lib/portal-base";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
@@ -19,7 +19,8 @@ const DAY = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day:
 
 /**
  * A member's profile (docs/COMMUNITY.md "Members tab"), like Skool's: photo, full name and role, @handle, Chat (or Edit
- * profile on your own), bio, when they were last active, joined date, location and link, their numbers, recent posts,
+ * profile on your own), headline, when they were last active, joined date and location, their numbers, an About section
+ * (bio and links, shown only when filled), recent posts,
  * and the groups and courses you're both in.
  */
 export default async function MemberProfilePage({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
@@ -32,7 +33,8 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
   const words = portalWords(portal.home.branding);
   const admins = adminWords(portal.home.branding, words.TeamBadge);
   const chatOn = portal.home.unread_chats != null;
-  const link = m.link ? safeHref(m.link) : null;
+  const settingsHref = chatOn ? null : await chatSettingsHref(sub, portal, base);
+  const links = (m.links ?? (m.link ? [m.link] : [])).map((l) => safeHref(l)).filter((l): l is string => Boolean(l && /^https?:\/\//i.test(l)));
   const color = portal.color;
   const staff = m.team || m.role === "owner" || m.role === "admin";
   const communities = m.communities ?? [];
@@ -67,7 +69,7 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
                         <Pencil className="size-4" aria-hidden="true" /> Edit profile
                       </Link>
                     ) : (
-                      <ChatButton href={`${base}/chats/${m.contact_id}`} name={m.name} on={chatOn} filled color={color} />
+                      <ChatButton href={`${base}/chats/${m.contact_id}`} name={m.name} on={chatOn} filled color={color} settingsHref={settingsHref} />
                     )}
                   </div>
                 </div>
@@ -77,28 +79,12 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
                   {m.me ? <span className="text-sm font-normal text-black/45">(you)</span> : null}
                 </h1>
                 <p className="mt-0.5 text-sm text-black/50">@{m.handle}</p>
-                {m.bio ? (
-                  <p data-bio className="mt-3 text-[15px] leading-relaxed whitespace-pre-line text-black/80">
-                    {m.bio}
-                  </p>
-                ) : m.me ? (
-                  <p className="mt-3 text-sm text-black/50">
-                    Add a photo, bio and location on{" "}
-                    <Link href={`${base}/account`} className="font-semibold underline" style={{ color }}>
-                      My profile
-                    </Link>
-                    .
+                {m.headline ? (
+                  <p data-headline className="mt-2 text-[15px] font-medium text-black/80">
+                    {m.headline}
                   </p>
                 ) : null}
                 <MemberMeta m={m} stacked />
-                {link ? (
-                  <p className="mt-1.5 flex min-w-0 items-center gap-2 text-[13px] text-black/60">
-                    <Link2 className="size-4 shrink-0 text-black/45" aria-hidden="true" />
-                    <a href={link} target="_blank" rel="noopener noreferrer nofollow ugc" className="truncate font-medium hover:underline" style={{ color }}>
-                      {link.replace(/^https?:\/\//, "").replace(/\/$/, "")}
-                    </a>
-                  </p>
-                ) : null}
                 <dl className="mt-4 grid divide-x divide-black/5 rounded-xl bg-black/[0.03] py-2.5 text-center" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
                   {stats.map((s) => (
                     <div key={s.key} data-stat={s.key}>
@@ -110,6 +96,49 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
                 </dl>
               </div>
             </article>
+
+            {m.bio || links.length ? (
+              <section data-testid="member-about" aria-labelledby="member-about" className={`${card} p-4 sm:p-5`}>
+                <h2 id="member-about" className="text-[15px] font-semibold">
+                  About
+                </h2>
+                {m.bio ? (
+                  <p data-bio className="mt-2 text-[15px] leading-relaxed whitespace-pre-line text-black/80">
+                    {m.bio}
+                  </p>
+                ) : null}
+                {links.length ? (
+                  <ul aria-label="Links" className={`flex flex-col gap-1 ${m.bio ? "mt-3 border-t border-black/[0.06] pt-3" : "mt-2"}`}>
+                    {links.map((href) => (
+                      <li key={href} className="min-w-0">
+                        <a
+                          href={href}
+                          data-member-link
+                          target="_blank"
+                          rel="noopener noreferrer nofollow ugc"
+                          className="-mx-2 flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2 text-sm font-medium hover:bg-black/[0.03]"
+                          style={{ color }}
+                        >
+                          <Link2 className="size-4 shrink-0 text-black/45" aria-hidden="true" />
+                          <span className="truncate">{linkLabel(href)}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </section>
+            ) : m.me ? (
+              <section data-testid="member-about" data-empty-state="member-about" className={`${card} p-4 sm:p-5`}>
+                <h2 className="text-[15px] font-semibold">About</h2>
+                <p className="mt-1 text-sm text-black/50">
+                  Add a headline, a few lines about you and your links on{" "}
+                  <Link href={`${base}/account`} className="font-semibold underline" style={{ color }}>
+                    My profile
+                  </Link>
+                  . Only what you fill in shows here.
+                </p>
+              </section>
+            ) : null}
 
             <section aria-labelledby="recent-posts" className={`${card} p-4 sm:p-5`}>
               <h2 id="recent-posts" className="text-[15px] font-semibold">
@@ -176,6 +205,9 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
     </PortalShell>
   );
 }
+
+/** "instagram.com/name" for https://www.instagram.com/name/. */
+const linkLabel = (href: string) => href.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
 
 /** A short list on the right of a profile (Communities, Courses). */
 function ProfileList({
