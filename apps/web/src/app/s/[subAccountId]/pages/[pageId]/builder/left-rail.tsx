@@ -86,6 +86,7 @@ export function AddPanel({ onPointerDown, onAdd }: { onPointerDown: (item: Catal
 export function LayersPanel({
   root,
   selectedId,
+  alsoSelected = [],
   device,
   drop,
   onSelect,
@@ -96,10 +97,13 @@ export function LayersPanel({
 }: {
   root: PageNode[];
   selectedId: string | null;
+  /** Other parts selected with it (Shift / Ctrl / Cmd + click). */
+  alsoSelected?: readonly string[];
   device: Device;
   /** The drop line while dragging over Layers: before / after / inside a row. */
   drop: { id: string; where: "before" | "after" | "inside" } | null;
-  onSelect: (id: string) => void;
+  /** `how`: "add" for Shift / Ctrl / Cmd + click (adds to the selection or takes out), "menu" for a right click. */
+  onSelect: (id: string, how?: "add" | "menu") => void;
   onPointerDown: (node: PageNode, e: React.PointerEvent) => void;
   onHidden: (id: string, hidden: boolean) => void;
   onRename: (id: string, name: string) => void;
@@ -135,7 +139,7 @@ export function LayersPanel({
         <div
           key={n.id}
           role="treeitem"
-          aria-selected={selectedId === n.id}
+          aria-selected={selectedId === n.id || alsoSelected.includes(n.id)}
           aria-expanded={container ? open : undefined}
           data-layer-id={n.id}
           data-layer-depth={depth}
@@ -143,12 +147,12 @@ export function LayersPanel({
             if ((e.target as HTMLElement).closest("button, input")) return;
             onPointerDown(n, e);
           }}
-          onClick={() => onSelect(n.id)}
+          onClick={(e) => onSelect(n.id, e.shiftKey || e.metaKey || e.ctrlKey ? "add" : undefined)}
           onContextMenu={
             menuFor
               ? (e) => {
                   e.preventDefault();
-                  onSelect(n.id);
+                  onSelect(n.id, "menu");
                   setMenu({ x: e.clientX, y: e.clientY, id: n.id });
                 }
               : undefined
@@ -156,7 +160,7 @@ export function LayersPanel({
           onDoubleClick={() => setRenaming(n.id)}
           className={cn(
             "group relative flex h-7 cursor-pointer touch-none items-center gap-1 rounded pr-1 text-xs select-none hover:bg-surface-muted",
-            selectedId === n.id && "bg-brand-soft text-ink",
+            (selectedId === n.id || alsoSelected.includes(n.id)) && "bg-brand-soft text-ink",
             hidden && "opacity-50",
             mark === "inside" && "ring-2 ring-[#7c3aed] ring-inset",
           )}

@@ -5,7 +5,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { cleanPageTokens, PAGE_TOKEN_COLORS, PAGE_TOKEN_SIZES, type PageTokens } from "@asr/core/page-tokens";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
-import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, findNode, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, duplicateNodes, findNode, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, removeNodes, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { customCssProblem } from "@asr/core/page-tree/custom-css";
@@ -143,6 +143,8 @@ export function PageBuilder({
   const latest = useRef(content);
   const root = content.root;
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Other parts selected with it (Shift / Ctrl / Cmd + click); `selectedId` is the one the Inspector shows.
+  const [alsoIds, setAlsoIds] = useState<string[]>([]);
   // The paragraph or formatted headline being edited in place on the canvas (a click on it once it's selected).
   const [richEdit, setRichEdit] = useState<{ id: string; at?: { x: number; y: number } } | null>(null);
   const [device, setDevice] = useState<Device>("desktop");
@@ -296,11 +298,11 @@ export function PageBuilder({
   );
   /** Applies a change to the tree; a refused change (a part that can't go there) shows why. */
   const change = useCallback(
-    (fn: (root: PageNode[]) => PageNode[], key: string | null, touched?: string) => {
+    (fn: (root: PageNode[]) => PageNode[], key: string | null, touched?: string | readonly string[]) => {
       try {
         const nextRoot = fn(latest.current.root);
-        if (touched) {
-          const n = findNode(nextRoot, touched) ?? findNode(latest.current.root, touched);
+        for (const t of typeof touched === "string" ? [touched] : (touched ?? [])) {
+          const n = findNode(nextRoot, t) ?? findNode(latest.current.root, t);
           if (n?.globalId) editedGlobals.current.add(n.globalId);
         }
         changeContent({ ...latest.current, root: nextRoot, sections: sectionsOf(nextRoot) }, key);
@@ -321,6 +323,7 @@ export function PageBuilder({
       for (const s of res.value.sections) if (s.globalId) editedGlobals.current.add(s.globalId);
       apply(res.value);
       if (selectedId && !findNode(res.value.root, selectedId)) setSelectedId(null);
+      setAlsoIds((ids) => ids.filter((id) => findNode(res.value.root, id)));
     },
     [apply, selectedId],
   );
@@ -328,19 +331,63 @@ export function PageBuilder({
   // ---- Node actions ------------------------------------------------------------------------------------------------
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
+    setAlsoIds([]);
     setRichEdit((cur) => (cur?.id === id ? cur : null));
     if (id) setInspectorOpen(true);
   }, []);
+  /** Shift / Ctrl / Cmd + click: adds a part to the selection, or takes it out (docs/FUNNELS.md "Selecting several parts"). */
+  const toggleSelect = useCallback(
+    (id: string) => {
+      setRichEdit(null);
+      if (!selectedId) return select(id);
+      if (id === selectedId) {
+        // Out of the selection: the part selected before it is the one the Inspector shows.
+        if (!alsoIds.length) return;
+        setSelectedId(alsoIds[alsoIds.length - 1]!);
+        setAlsoIds(alsoIds.slice(0, -1));
+      } else if (alsoIds.includes(id)) setAlsoIds(alsoIds.filter((x) => x !== id));
+      else {
+        setAlsoIds([...alsoIds, selectedId]);
+        setSelectedId(id);
+      }
+    },
+    [selectedId, alsoIds, select],
+  );
+  /** The parts an action on `id` applies to: the whole selection when `id` is one of several selected, else just it. */
+  const groupFor = useCallback(
+    (id: string) => (alsoIds.length && (id === selectedId || alsoIds.includes(id)) ? [...alsoIds, selectedId!] : [id]),
+    [alsoIds, selectedId],
+  );
   const removeSelected = useCallback(
     (id: string) => {
+      const ids = groupFor(id);
+      if (ids.length > 1) {
+        if (change((r) => removeNodes(r, ids), null, ids)) select(null);
+        return;
+      }
       const found = locateNode(latest.current.root, id);
       if (!found) return;
       if (change((r) => removeNode(r, id), null)) select(found.parent?.id ?? null);
     },
-    [change, select],
+    [change, select, groupFor],
   );
   const duplicate = useCallback(
     (id: string) => {
+      const ids = groupFor(id);
+      if (ids.length > 1) {
+        const made: string[] = [];
+        change((r) => {
+          const res = duplicateNodes(r, ids);
+          made.push(...Object.values(res.ids));
+          return res.root;
+        }, null);
+        // The copies become the selection.
+        if (made.length) {
+          select(made[made.length - 1]!);
+          setAlsoIds(made.slice(0, -1));
+        }
+        return;
+      }
       let newId: string | null = null;
       change((r) => {
         const res = duplicateNode(r, id);
@@ -349,7 +396,12 @@ export function PageBuilder({
       }, null);
       if (newId) select(newId);
     },
-    [change, select],
+    [change, select, groupFor],
+  );
+  /** Hides (or shows) the selected parts on the device being edited. */
+  const hideParts = useCallback(
+    (ids: readonly string[], hidden: boolean) => change((r) => ids.reduce((acc, id) => setNodeHidden(acc, id, device, hidden), r), null, ids),
+    [change, device],
   );
   /** Adds a tab to Tabs, or an item to an Accordion, at the end, and selects it. */
   const addPanel = useCallback(
@@ -417,10 +469,11 @@ export function PageBuilder({
     (id: string) => {
       const look = styleClipboard();
       if (!look) return false;
-      change((r) => pasteNodeLook(r, id, look), null, id);
+      const ids = groupFor(id);
+      change((r) => ids.reduce((acc, x) => pasteNodeLook(acc, x, look), r), null, ids);
       return true;
     },
-    [change],
+    [change, groupFor],
   );
   // Moves a part one place up or down among its neighbours (Alt+↑ / Alt+↓, the right-click menu).
   const moveBy = useCallback(
@@ -459,7 +512,7 @@ export function PageBuilder({
         if (!copyStyle(selectedId)) return;
       } else if (mod && e.altKey && e.code === "KeyV" && selectedId) {
         if (!pasteStyle(selectedId)) return;
-      } else if (e.altKey && !mod && (k === "arrowup" || k === "arrowdown") && selectedId) {
+      } else if (e.altKey && !mod && (k === "arrowup" || k === "arrowdown") && selectedId && !alsoIds.length) {
         if (!moveBy(selectedId, k === "arrowup" ? -1 : 1)) return;
       } else if (k === "enter" && !mod && !e.shiftKey && !onControl && selectedId) {
         if (!editText(selectedId)) return;
@@ -472,11 +525,12 @@ export function PageBuilder({
       } else if (mod && k === "v") {
         if (!paste()) return;
       } else if ((k === "delete" || k === "backspace") && selectedId && !mod) removeSelected(selectedId);
+      else if (k === "escape" && alsoIds.length) setAlsoIds([]);
       else if (k === "escape" && selectedId) select(locateNode(latest.current.root, selectedId)?.parent?.id ?? null);
       else return;
       e.preventDefault();
     },
-    [step, flush, selectedId, duplicate, copySelected, paste, removeSelected, select, copyStyle, pasteStyle, editText, moveBy],
+    [step, flush, selectedId, alsoIds, duplicate, copySelected, paste, removeSelected, select, copyStyle, pasteStyle, editText, moveBy],
   );
   useEffect(() => {
     window.addEventListener("keydown", onKey);
@@ -790,6 +844,17 @@ export function PageBuilder({
 
   /** The right-click menu of a part, on the canvas and in Layers. */
   const partMenu = (id: string): CanvasMenuItem[] => {
+    const group = groupFor(id);
+    if (group.length > 1) {
+      const count = `${group.length} parts`;
+      return [
+        { label: `Duplicate ${count}`, shortcut: "Ctrl+D", run: () => duplicate(id) },
+        { label: `Paste style onto ${count}`, shortcut: "Ctrl+Alt+V", run: () => pasteStyle(id), disabled: !styleClipboard() },
+        { label: `Hide ${count} on ${DEVICE_LABELS[device].toLowerCase()}`, run: () => hideParts(group, true) },
+        { label: "Select only this part", run: () => select(id) },
+        { label: `Delete ${count}`, shortcut: "Del", run: () => removeSelected(id), danger: true },
+      ];
+    }
     const n = findNode(latest.current.root, id);
     const items: CanvasMenuItem[] = [];
     if (n && richOnCanvas(n)) items.push({ label: "Edit text", shortcut: "Enter", run: () => editText(id) });
@@ -977,9 +1042,13 @@ export function PageBuilder({
               <LayersPanel
                 root={root}
                 selectedId={selectedId}
+                alsoSelected={alsoIds}
                 device={device}
                 drop={drag?.layer ?? null}
-                onSelect={(id) => {
+                onSelect={(id, how) => {
+                  if (how === "add") return toggleSelect(id);
+                  // A right click on one of several selected parts keeps them all (its menu acts on all of them).
+                  if (how === "menu" && groupFor(id).length > 1) return;
                   select(id);
                   canvas.current?.scrollTo(id);
                 }}
@@ -1053,9 +1122,12 @@ export function PageBuilder({
             selectedId={selectedId}
             dragging={drag !== null}
             drop={drag?.indicator ?? null}
-            onSelect={(id, at) => {
+            alsoSelected={alsoIds}
+            onSelect={(id, at, how) => {
+              if (how === "add" && id && richEdit?.id !== id) return toggleSelect(id);
+              if (how === "menu" && id && groupFor(id).length > 1) return;
               // A click (not a right click) on the selected paragraph or headline edits it in place.
-              if (!(at && id && id === selectedId && editText(id, at))) select(id);
+              if (!(at && id && id === selectedId && !alsoIds.length && editText(id, at))) select(id);
             }}
             canEditText={richOnCanvas}
             onEditText={(id) => editText(id)}
@@ -1080,6 +1152,26 @@ export function PageBuilder({
         {/* Right panel */}
         {inspectorOpen ? (
           <aside className="hidden w-80 shrink-0 border-l border-line bg-surface md:block" aria-label="Settings">
+            {selected && alsoIds.length ? (
+              <div className="space-y-2 border-b border-line bg-brand-soft p-3 text-sm" data-multi-select>
+                <p className="font-medium text-ink">{alsoIds.length + 1} parts selected</p>
+                <p className="text-xs text-muted">The settings below are {nodeLabel(selected)}&apos;s. Shift+click adds or removes a part; Esc keeps only this one.</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button size="sm" variant="secondary" onClick={() => duplicate(selected.id)}>
+                    Duplicate all
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => hideParts([...alsoIds, selected.id], true)}>
+                    Hide on {DEVICE_LABELS[device].toLowerCase()}
+                  </Button>
+                  <Button size="sm" variant="secondary" disabled={!styleClipboard()} onClick={() => pasteStyle(selected.id)}>
+                    Paste style
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => removeSelected(selected.id)}>
+                    Delete all
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             {selected ? (
               <Inspector
                 key={selected.id}
@@ -1132,6 +1224,7 @@ export function PageBuilder({
                   <li>Ctrl/Cmd+D duplicate, Delete removes</li>
                   <li>Ctrl/Cmd+C / V copy and paste, also between pages</li>
                   <li>Esc selects the part around it</li>
+                  <li>Shift+click selects several parts</li>
                 </ul>
               </div>
             )}

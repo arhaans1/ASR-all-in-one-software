@@ -287,6 +287,45 @@ export function removeNode(root: PageNode[], id: string): PageNode[] {
   return next;
 }
 
+/**
+ * Of several selected parts, those not inside another selected part, in page order: deleting or duplicating a selection
+ * acts on these (a part inside one already goes with it). Ids not on the page are left out.
+ */
+export function topmostIds(root: readonly PageNode[], ids: readonly string[]): string[] {
+  const want = new Set(ids);
+  const out: string[] = [];
+  const visit = (nodes: readonly PageNode[], inside: boolean) => {
+    for (const n of nodes) {
+      const hit = want.has(n.id);
+      if (hit && !inside) out.push(n.id);
+      if (n.children?.length) visit(n.children, inside || hit);
+    }
+  };
+  visit(root, false);
+  return out;
+}
+
+/** Removes several parts at once (one change); a part inside another removed one goes with it. */
+export function removeNodes(root: PageNode[], ids: readonly string[]): PageNode[] {
+  const top = topmostIds(root, ids);
+  if (!top.length) throw new TreeOpError("None of those parts are on the page.");
+  return top.reduce((r, id) => removeNode(r, id), root);
+}
+
+/** Copies several parts at once, each right after itself; `ids` maps each copied part's id to its copy's. */
+export function duplicateNodes(root: PageNode[], ids: readonly string[]): { root: PageNode[]; ids: Record<string, string> } {
+  const top = topmostIds(root, ids);
+  if (!top.length) throw new TreeOpError("None of those parts are on the page.");
+  const map: Record<string, string> = {};
+  let next = root;
+  for (const id of top) {
+    const res = duplicateNode(next, id);
+    next = res.root;
+    map[id] = res.id;
+  }
+  return { root: next, ids: map };
+}
+
 /** Puts a top-level block or element in a new section (with a row and column), where it was. */
 export function wrapInSection(root: PageNode[], id: string): { root: PageNode[]; id: string } {
   const next = clone(root);
