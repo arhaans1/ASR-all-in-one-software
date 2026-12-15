@@ -37,7 +37,7 @@ Checkouts nobody paid for are left out; pick **Pending** under **Status** to see
 
 - The account's plan must include the **Payments** module.
 - **Open payments** (payments.view) lets someone see products, coupons, orders and subscriptions.
-- **Products and payment settings** (payments.manage) lets someone create and archive coupons, cancel, pause or change subscriptions, and issue invoices and credit notes.
+- **Products and payment settings** (payments.manage) lets someone create, edit and archive coupons, cancel, pause or change subscriptions, and issue invoices and credit notes.
 - **Refund payments** (payments.refund) shows the **Refund** button. It is a sensitive permission: account owners and admins, and agency owners, admins and managers have it by default. Custom roles only get it when it is ticked.
 - Connecting Razorpay or Stripe and adding or changing products is for admins (account owners and admins, and your agency's team).
 
@@ -140,13 +140,18 @@ Use **Limited stock** when creating a product, or **Settings** › **Stock** on 
 2. Enter the **Code**: 3 to 30 letters, numbers, `-` or `_` (for example DIWALI20). Codes are matched without case and must be unique in the account.
 3. Pick **Discount**: **% off** (1 to 100) or **Amount off**, and the **Value**. The **Currency** only matters for an amount off; that coupon then works only on products in that currency.
 4. Under **Works on**, tick the products it discounts. With none ticked, it discounts the whole order.
-5. Optionally set **Max uses** and **Valid until** (it works through the end of that day in the account's time zone).
-6. Click **Create coupon**.
+5. Optionally set **Starts on** (it works from the start of that day) and **Valid until** (through the end of that day), both in the account's time zone, and **Max uses** (in all).
+6. Tick **Once per customer** to allow one paid order per email address with the code.
+7. Click **Create coupon**.
+
+To change a coupon later, click **Edit** on its row. You can change everything, including the code. Orders already paid keep the discount they got; checkouts from then on use the new terms.
 
 Good to know:
 
 - A coupon tied to products discounts only those products' lines. A code for the main product takes nothing off the bump, and a code for the bump product only works once the bump is ticked (otherwise the buyer sees "That code is for the add-on: tick it to use the code.").
 - **Max uses** counts paid orders. Fully refunded orders stop counting.
+- **Once per customer** goes by the buyer's email (any capitals). A buyer who already paid with the code sees "You've already used that code." when they pay. Refunded orders don't count.
+- Before its **Starts on** day, a coupon shows **Scheduled** in the table and buyers see "That code isn't active yet."; the coupon box doesn't count it until then.
 - A coupon that takes the whole order off makes it free: the button reads "Get it free", and the order completes without the provider (no GST invoice). Otherwise a coupon can't leave less than 1 in the main unit (₹1, $1) to pay; that is refused at checkout with "That code can't be used on this order".
 - Share a link that fills the code in: add `?coupon=CODE` to the checkout link. The code is still checked.
 - The coupon box only shows when an active coupon could apply to the product or its bump, or the link carries a code.
@@ -268,4 +273,4 @@ With the [MCP connector](/help/mcp-connector), an AI app can:
 - **"Refund failed: ..."** under an order: the provider refused or couldn't be reached. If it couldn't be reached, check your provider dashboard before trying again.
 - **"Nothing is left to refund on this order."** The order is already refunded in full.
 - **No GST on invoices**: the business profile needs GSTIN, legal name and address, and the product needs **GST applicable** ticked.
-- **"You already have a coupon with that code."** Codes are unique in the account (ignoring case). Pick another code or restore the archived one.
+- **"You already have a coupon with that code."** Codes are unique in the account (ignoring case). Pick another code, or restore and edit the archived one.

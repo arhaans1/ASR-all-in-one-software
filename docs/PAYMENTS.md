@@ -277,7 +277,10 @@ Payments → Coupons → New coupon.
 | Discount | % off (1–100) or an amount off in one currency (that coupon works only on products in that currency) |
 | Works on | Some products, or every product when none is ticked |
 | Max uses | Counts **paid** orders. Checkouts already started when the limit is reached still complete, so a few can go over in a busy launch |
+| Once per customer | `once_per_customer`: one paid order per buyer email (any case). `app.coupon_used_by` refuses it in `startCheckout` before the provider is asked, and `create_checkout_order` checks again ("You've already used that code."). Refunded orders don't count |
+| Starts on | `starts_at`, from the start of that day in the account's time zone. Before it, `price_checkout` refuses the code ("That code isn't active yet.") and `get_checkout_extras` doesn't count it for the coupon box; the table shows **Scheduled** |
 | Valid until | Through the end of that day in the account's time zone |
+| Edit | The row's **Edit** (`updateCoupon`, `coupon-fields.tsx` shared with New coupon) changes every setting, code included. Paid orders keep the discount they recorded; new checkouts use the new terms |
 | Archive | Stops it working straight away; restore any time |
 
 - A coupon with no products ticked discounts the whole order (product plus bump). A coupon tied to

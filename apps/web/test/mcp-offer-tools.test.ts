@@ -35,8 +35,12 @@ vi.mock("@asr/core", async (importOriginal) => {
     listCoupons: async () => coupons,
     createCoupon: async (_tx: unknown, _scope: unknown, input: Record<string, unknown>) => {
       calls.push(["coupon", input]);
-      coupons.push({ id: "c-new", code: (input.code as string).toUpperCase(), kind: input.kind, value: input.kind === "percent" ? input.value : (input.value as number) * 100, currency: input.currency, productIds: input.productIds, maxRedemptions: input.maxRedemptions, expiresAt: input.expiresAt, status: "active", redemptions: 0 });
+      coupons.push({ id: "c-new", code: (input.code as string).toUpperCase(), kind: input.kind, value: input.kind === "percent" ? input.value : (input.value as number) * 100, currency: input.currency, productIds: input.productIds, maxRedemptions: input.maxRedemptions, startsAt: input.startsAt, expiresAt: input.expiresAt, oncePerCustomer: input.oncePerCustomer, status: "active", redemptions: 0 });
       return "c-new";
+    },
+    updateCoupon: async (_tx: unknown, _s: string, id: string, input: Record<string, unknown>) => {
+      calls.push(["couponEdit", id, input]);
+      coupons = coupons.map((c) => (c.id === id ? { ...c, ...input, code: (input.code as string).toUpperCase(), value: input.kind === "percent" ? input.value : (input.value as number) * 100 } : c));
     },
     setCouponStatus: async (_tx: unknown, _s: string, id: string, status: string) => {
       calls.push(["couponStatus", id, status]);
@@ -96,12 +100,30 @@ describe("MCP funnel offers and coupons", () => {
   it("creates a coupon once (idempotent by code), with the last day ending in the account's time zone, and archives it", async () => {
     const run = setup("user");
     const out = (await run("create_coupon")({ code: "launch20", kind: "percent", value: 20, product_ids: [MAIN], max_redemptions: 50, expires_on: "2026-12-31" })) as Record<string, unknown>;
-    expect(calls[0]).toEqual(["coupon", { code: "launch20", kind: "percent", value: 20, currency: null, productIds: [MAIN], maxRedemptions: 50, expiresAt: new Date("2026-12-31T18:29:59.999Z") }]);
+    expect(calls[0]).toEqual(["coupon", { code: "launch20", kind: "percent", value: 20, currency: null, productIds: [MAIN], maxRedemptions: 50, expiresAt: new Date("2026-12-31T18:29:59.999Z"), startsAt: null, oncePerCustomer: false }]);
     expect(out).toMatchObject({ created: true, id: "c-new", code: "LAUNCH20", discount: "20% off", status: "active" });
     expect(await run("create_coupon")({ code: "LAUNCH20", kind: "fixed", value: 100 })).toMatchObject({ created: false, id: "c-new", kind: "percent" });
     expect(calls).toHaveLength(1);
     expect(await run("update_coupon")({ coupon_id: "c-new", status: "archived" })).toMatchObject({ id: "c-new", status: "archived" });
     expect(await run("list_coupons")({})).toMatchObject({ coupons: [{ code: "LAUNCH20", status: "archived" }], url: `https://crm.example.test/s/${SUB}/payments` });
+  });
+
+  it("update_coupon edits only what's passed: start day, once per customer, a cleared limit", async () => {
+    const run = setup("user");
+    await run("create_coupon")({ code: "early", kind: "percent", value: 15, max_redemptions: 20, expires_on: "2026-12-31" });
+    calls.length = 0;
+    const out = await run("update_coupon")({ coupon_id: "c-new", starts_on: "2026-12-20", once_per_customer: true, max_redemptions: null });
+    expect(calls).toEqual([
+      ["couponEdit", "c-new", {
+        code: "EARLY", kind: "percent", value: 15, currency: null, productIds: [], maxRedemptions: null,
+        expiresAt: new Date("2026-12-31T18:29:59.999Z"), startsAt: new Date("2026-12-19T18:30:00.000Z"), oncePerCustomer: true,
+      }],
+    ]);
+    expect(out).toMatchObject({ code: "EARLY", oncePerCustomer: true, maxRedemptions: null, status: "active" });
+    // Status alone doesn't rewrite the coupon.
+    calls.length = 0;
+    await run("update_coupon")({ coupon_id: "c-new", status: "archived" });
+    expect(calls).toEqual([["couponStatus", "c-new", "archived"]]);
   });
 
   it("a fixed coupon is in rupees and defaults to INR; without Payments, no coupons", async () => {

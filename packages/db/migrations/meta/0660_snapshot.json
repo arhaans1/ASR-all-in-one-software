@@ -1,5 +1,5 @@
 {
-  "id": "e9e69fb1-c607-48aa-aca4-92d4b6af4a96",
+  "id": "b4131d07-8c81-4556-b599-8858ea665353",
   "prevId": "db3bc289-ded0-404c-aeaa-c17f62528ef2",
   "version": "7",
   "dialect": "postgresql",
@@ -9798,11 +9798,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "expires_at": {
           "name": "expires_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "once_per_customer": {
+          "name": "once_per_customer",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "status": {
           "name": "status",
@@ -21955,18 +21968,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "headline": {
-          "name": "headline",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "links": {
-          "name": "links",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "last_active_at": {
           "name": "last_active_at",
           "type": "timestamp with time zone",
@@ -22029,14 +22030,6 @@
         "member_profiles_location_check": {
           "name": "member_profiles_location_check",
           "value": "length(\"member_profiles\".\"location\") <= 80"
-        },
-        "member_profiles_headline_check": {
-          "name": "member_profiles_headline_check",
-          "value": "\"member_profiles\".\"headline\" is null or char_length(\"member_profiles\".\"headline\") <= 80"
-        },
-        "member_profiles_links_check": {
-          "name": "member_profiles_links_check",
-          "value": "\"member_profiles\".\"links\" is null or (jsonb_typeof(\"member_profiles\".\"links\") = 'array' and jsonb_array_length(\"member_profiles\".\"links\") <= 5)"
         },
         "member_profiles_avatar_check": {
           "name": "member_profiles_avatar_check",

@@ -267,8 +267,8 @@ With the Payments module; adding and archiving needs the payments permission (`p
 
 | Tool | What it does |
 |---|---|
-| `create_coupon` | `code` (3–30 letters, numbers, - or _; stored in capitals), `kind` percent (`value` 1–100) or fixed (`value` in rupees, `currency` default INR), optional `product_ids` (only those products' lines are discounted, so a code for the course takes nothing off the bump; without products, the whole order), `max_redemptions`, `expires_on` (last day, in the account's time zone). If the code exists it's returned unchanged (`created: false`). |
-| `update_coupon` | `coupon_id`, `status` archived (stops working at checkout) or active. Coupons can't be edited: archive and make a new code. |
+| `create_coupon` | `code` (3–30 letters, numbers, - or _; stored in capitals), `kind` percent (`value` 1–100) or fixed (`value` in rupees, `currency` default INR), optional `product_ids` (only those products' lines are discounted, so a code for the course takes nothing off the bump; without products, the whole order), `max_redemptions`, `once_per_customer`, `starts_on` (first day) and `expires_on` (last day), in the account's time zone. If the code exists it's returned unchanged (`created: false`). |
+| `update_coupon` | `coupon_id`, optional `status` archived (stops working at checkout) or active, and any of `code`, `kind`, `value`, `currency`, `product_ids` (`[]` for all), `max_redemptions`, `once_per_customer`, `starts_on`, `expires_on` (null clears a limit or date). Only what's passed changes; paid orders keep their discount. |
 | `list_coupons` | Codes with discount, products, limits, status and paid orders that used them. |
 
 ## Payment gateway

@@ -4611,7 +4611,21 @@
     {
       "idx": 660,
       "version": "7",
-      "when": 1797311300442,
+      "when": 1797312234394,
+      "tag": "1408_coupon_start_once",
+      "breakpoints": true
+    },
+    {
+      "idx": 661,
+      "version": "7",
+      "when": 1797312248370,
+      "tag": "1409_coupon_start_once_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 662,
+      "version": "7",
+      "when": 1797314439848,
       "tag": "1162_member_profile_about",
       "breakpoints": true
     }
