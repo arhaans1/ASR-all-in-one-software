@@ -63,7 +63,7 @@ workspace. See [Plans and features](/help/plans-and-features).
 ## Open a client account
 
 - Click the account's card on **Client accounts**, or
-- Pick it from the workspace switcher at the top of the sidebar.
+- Pick it from the account switcher at the top of the sidebar.
 
 Inside, you see the account's own menu. As agency staff you keep access even if the account is paused for its client.
 

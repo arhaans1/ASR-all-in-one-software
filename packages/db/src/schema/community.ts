@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { broadcasts } from "./broadcasts";
 import { contacts } from "./crm";
-import { courses } from "./courses";
+import { courses, portals } from "./courses";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -11,8 +11,8 @@ const tenantColumns = {
 };
 
 /**
- * A sub-account's community space. The portal has one "general" space (the Community tab, open to
- * everyone with any access) and any number of groups. A course's group (course_id) follows the
+ * A community space in a member portal (docs/MULTI-PORTAL.md). Each portal has one "general" space (the Community
+ * tab, open to everyone with any access to that portal) and any number of groups. A course's group (course_id) follows the
  * course: enrolling gives the group too, revoking takes it away (database triggers).
  */
 export const communities = pgTable(
@@ -44,6 +44,11 @@ export const communities = pgTable(
     joinMode: text("join_mode").notNull().default("closed"),
     /** Up to 3 questions people answer when they ask to join. */
     joinQuestions: text("join_questions").array().notNull().default(sql`'{}'::text[]`),
+    /**
+     * The portal it belongs to (docs/MULTI-PORTAL.md). Filled with the account's first portal when left out (the
+     * portal_default trigger); a course's group is always in its course's portal.
+     */
+    portalId: uuid("portal_id").notNull().default(sql`null`),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -60,6 +65,10 @@ export const communities = pgTable(
     check("communities_join_questions_check", sql`cardinality(${t.joinQuestions}) <= 3`),
     check("communities_icon_url_check", sql`${t.iconUrl} is null or (${t.iconUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.iconUrl}) <= 1000)`),
     uniqueIndex("communities_general_key").on(t.subAccountId).where(sql`kind = 'general'`),
+    // One main community per portal.
+    uniqueIndex("communities_portal_general_key").on(t.portalId).where(sql`kind = 'general'`),
+    index("communities_portal_idx").on(t.portalId),
+    foreignKey({ name: "communities_portal_fk", columns: [t.portalId, t.subAccountId], foreignColumns: [portals.id, portals.subAccountId] }).onDelete("cascade"),
     uniqueIndex("communities_course_key").on(t.courseId).where(sql`course_id is not null`),
   ],
 );

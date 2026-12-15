@@ -1133,6 +1133,8 @@ needs the browser, and your password and two-step sign-in are changed in the app
 | `get_my_profile` | Your name, sign-in email, phone, time zone and `theme`. Read-only. |
 | `update_my_profile` | Any of `full_name`, `phone`, `time_zone` (IANA, e.g. `Asia/Kolkata`; `""` clears phone or time zone). Only what's passed changes. |
 | `set_my_theme` | `light`, `dark` or `system`; follows you to every device. |
+| `list_account_switcher` | Your account switcher: `pinned` and `recent` client accounts (id, name, address, agency, link); with `search`, the accounts whose name, address or agency contains it (any case), pinned first (`limit`, default 50). Read-only. |
+| `pin_account` | `sub_account_id`, `pinned` (default true): pins a client account to the top of your switcher, or unpins it. Up to 100; only accounts you can open. |
 | `list_my_connections` | Your calendar (direct Google / Outlook, or Google through Composio) with account and error, Zoom, and the AI apps connected to your sign-in (`id`, name, last used). Read-only. |
 | `disconnect_my_calendar` | `which`: `google_or_outlook` (default) or `google_via_composio`. Refused when that one isn't connected. Ask first. |
 | `disconnect_my_zoom` | Disconnects your Zoom. Ask first. |

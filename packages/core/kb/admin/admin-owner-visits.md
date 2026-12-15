@@ -49,7 +49,7 @@ client accounts. If a visit already covers the account, the button reads **Go to
 
 - A visit lasts **4 hours** from when you open it, then ends on its own.
 - Opening again (after it ends, or for another place) starts a new, separately logged visit.
-- While it's open, the agency appears in your workspace switcher as "Support visit · ends <time>".
+- While it's open, the agency appears in your account switcher as "Support visit · ends <time>".
 
 ## Your open visits
 

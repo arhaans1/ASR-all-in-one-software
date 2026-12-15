@@ -7286,6 +7286,72 @@ describe("portal branding (portal_settings, docs/COURSES.md \"Portal branding\")
   });
 });
 
+describe("member portals (portals, docs/MULTI-PORTAL.md)", () => {
+  it("each account's first portal has its id; Courses or Community reads, admins write; rows without a portal are the first portal's", async () => {
+    const { portals, courses, communities, domains } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const sam = subAccountMembers;
+    try {
+      // Every account has its first portal, with the account's own id.
+      const first = await t.admin.select().from(portals).where(eq(portals.subAccountId, ids.subA1));
+      expect(first.map((p) => [p.id, p.name, p.status])).toEqual([[ids.subA1, "Main community", "active"]]);
+      // The admin adds a second; bad names and statuses never land.
+      const [vip] = await as(ids.clientAdmin, (tx) => tx.insert(portals).values({ ...base, name: "VIP" }).returning());
+      for (const bad of [{ name: " " }, { name: "x".repeat(81) }, { status: "deleted" }]) {
+        expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(portals).set(bad).where(eq(portals.id, vip!.id))))).toBe("23514");
+      }
+      // A member with neither module sees nothing; with Courses reads but can't write.
+      expect(await as(ids.clientUser, (tx) => tx.select().from(portals))).toEqual([]);
+      await t.admin.update(sam).set({ modules: ["contacts", "courses"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      expect((await as(ids.clientUser, (tx) => tx.select().from(portals))).map((p) => p.name).sort()).toEqual(["Main community", "VIP"]);
+      expect(await as(ids.clientUser, (tx) => tx.update(portals).set({ name: "Mine" }).where(eq(portals.id, vip!.id)).returning())).toEqual([]);
+      expect(await pgError(as(ids.clientUser, (tx) => tx.insert(portals).values({ ...base, name: "Sneaky" })))).toBe("42501");
+      // Another agency and visitors: nothing, and no writes into this account.
+      expect(await as(ids.ownerB, (tx) => tx.select().from(portals).where(eq(portals.subAccountId, ids.subA1)))).toEqual([]);
+      expect(await pgError(as(ids.ownerB, (tx) => tx.insert(portals).values({ ...base, name: "x" })))).toBe("42501");
+      expect(await withAnon(t.admin, (tx) => tx.select().from(portals)).catch(() => [])).toEqual([]);
+
+      // Rows that leave the portal out are the first portal's; they can be put in another of the same account only.
+      const [plain] = await t.admin.insert(courses).values({ ...base, title: "Plain course" }).returning();
+      expect(plain!.portalId).toBe(ids.subA1);
+      const [vipCourse] = await t.admin.insert(courses).values({ ...base, title: "VIP course", portalId: vip!.id }).returning();
+      expect(vipCourse!.portalId).toBe(vip!.id);
+      expect(await pgError(t.admin.insert(courses).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, title: "Elsewhere", portalId: vip!.id }))).toBe("23503");
+      // A course's group is in its course's portal, whatever the insert says.
+      const [group] = await t.admin.select().from(communities).where(eq(communities.courseId, vipCourse!.id));
+      expect(group!.portalId).toBe(vip!.id);
+      const [moved] = await t.admin.update(communities).set({ portalId: ids.subA1 }).where(eq(communities.id, group!.id)).returning();
+      expect(moved!.portalId).toBe(vip!.id);
+      const [loose] = await t.admin.insert(communities).values({ ...base, name: "Loose group" }).returning();
+      expect(loose!.portalId).toBe(ids.subA1);
+      // A portal domain belongs to a portal; a site domain to none.
+      const [pd] = await t.admin.insert(domains).values({ ...base, hostname: "members.portals-test.example.com", purpose: "portal" }).returning();
+      expect(pd!.portalId).toBe(ids.subA1);
+      const [sd] = await t.admin.insert(domains).values({ ...base, hostname: "www.portals-test.example.com", portalId: vip!.id }).returning();
+      expect(sd!.portalId).toBeNull();
+      await t.admin.update(domains).set({ purpose: "site" }).where(eq(domains.id, pd!.id));
+      expect((await t.admin.select().from(domains).where(eq(domains.id, pd!.id)))[0]!.portalId).toBeNull();
+      await t.admin.delete(domains).where(sql`id in (${pd!.id}, ${sd!.id})`);
+
+      // A new account gets its first portal as it is added.
+      const [acct] = await t.admin.execute<{ id: string }>(sql`insert into sub_accounts (agency_id, name) values (${ids.agencyA}, 'Portal test account') returning id`);
+      expect((await t.admin.select().from(portals).where(eq(portals.subAccountId, acct!.id))).map((p) => p.id)).toEqual([acct!.id]);
+      await t.admin.execute(sql`delete from sub_accounts where id = ${acct!.id}`);
+      expect(await t.admin.select().from(portals).where(eq(portals.subAccountId, acct!.id))).toEqual([]);
+
+      // Removing a portal removes what is in it.
+      await t.admin.delete(portals).where(eq(portals.id, vip!.id));
+      expect(await t.admin.select().from(courses).where(eq(courses.id, vipCourse!.id))).toEqual([]);
+      await t.admin.delete(communities).where(eq(communities.courseId, plain!.id));
+      await t.admin.delete(courses).where(eq(courses.id, plain!.id));
+      await t.admin.delete(communities).where(eq(communities.id, loose!.id));
+    } finally {
+      await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+      await t.admin.delete(portals).where(sql`sub_account_id = ${ids.subA1} and id <> ${ids.subA1}`);
+    }
+  });
+});
+
 describe("watch time and portal visits (lesson_watch_stats, portal_visits; docs/COURSES.md \"Watch time\", \"Portal visits\")", () => {
   it("only the portal's server functions write them; Courses (and Community, for visits) read; other agencies and visitors see nothing", async () => {
     const { lessonWatchStats, portalVisits } = await import("../src/schema");
