@@ -192,16 +192,56 @@ export function fillInput(el: HTMLInputElement | HTMLTextAreaElement | null, val
 
 /**
  * A link box (image or video address) with "Add from Library" beside it, for plain form fields. Takes every <input>
- * prop (`name`, `defaultValue` or `value` + `onChange`, `placeholder`, `id`, …).
+ * prop (`name`, `defaultValue` or `value` + `onChange`, `placeholder`, `id`, …). Images can show a `preview` under the
+ * box that follows what's in it, so an upload or a pick shows straight away, before the form is saved.
  */
-export function MediaUrlInput({ kind = "image", pickerLabel, upload, className, ...props }: ComponentProps<"input"> & { kind?: LibraryPickKind; pickerLabel?: string; /** Images: also an Upload button, saving into this Library folder. */ upload?: MediaFolder }) {
+export function MediaUrlInput({
+  kind = "image",
+  pickerLabel,
+  upload,
+  preview,
+  className,
+  ...props
+}: ComponentProps<"input"> & {
+  kind?: LibraryPickKind;
+  pickerLabel?: string;
+  /** Images: also an Upload button, saving into this Library folder. */
+  upload?: MediaFolder;
+  /** Images: a preview of the address in the box (its size and shape, and a name for screen readers). */
+  preview?: { className: string; label: string };
+}) {
   const ref = useRef<HTMLInputElement>(null);
   const editable = !(props.disabled || props.readOnly);
+  const [typed, setTyped] = useState(String(props.defaultValue ?? ""));
+  const current = (props.value !== undefined ? String(props.value) : typed).trim();
+  const onChange: ComponentProps<"input">["onChange"] = (e) => {
+    setTyped(e.target.value);
+    props.onChange?.(e);
+  };
+  // A form reset puts the box back without a change event; read it again once the reset is done.
+  useEffect(() => {
+    const form = ref.current?.form;
+    if (!form) return;
+    const onReset = () => setTimeout(() => setTyped(ref.current?.value ?? ""));
+    form.addEventListener("reset", onReset);
+    return () => form.removeEventListener("reset", onReset);
+  }, []);
   return (
-    <div className={cn("flex flex-wrap items-center gap-2", className)}>
-      <Input ref={ref} type="url" {...props} className="min-w-0 flex-1 basis-48" />
-      {editable && upload && kind === "image" ? <ImageUploadButton folder={upload} onUploaded={(url) => fillInput(ref.current, url)} /> : null}
-      {editable ? <LibraryPicker kind={kind} label={pickerLabel} onPick={(f) => fillInput(ref.current, f.url)} /> : null}
-    </div>
+    <>
+      <div className={cn("flex flex-wrap items-center gap-2", className)}>
+        <Input ref={ref} type="url" {...props} onChange={onChange} className="min-w-0 flex-1 basis-48" />
+        {editable && upload && kind === "image" ? <ImageUploadButton folder={upload} onUploaded={(url) => fillInput(ref.current, url)} /> : null}
+        {editable ? <LibraryPicker kind={kind} label={pickerLabel} onPick={(f) => fillInput(ref.current, f.url)} /> : null}
+      </div>
+      {preview && kind === "image" && /^https?:\/\//i.test(current) ? (
+        <div
+          className={cn("mt-2 border border-line bg-cover bg-center", preview.className)}
+          style={{ backgroundImage: `url(${JSON.stringify(current)})` }}
+          role="img"
+          aria-label={preview.label}
+          data-media-preview={current}
+        />
+      ) : null}
+    </>
   );
 }

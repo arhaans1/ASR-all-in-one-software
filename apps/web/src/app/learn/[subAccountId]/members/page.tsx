@@ -8,6 +8,7 @@ import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../_ui/member-ca
 import { ScrollRow } from "../_ui/scroll-row";
 import { PortalShell } from "../_ui/shell";
 import { EmptyState } from "../_ui/ui";
+import { MemberSearch } from "./search";
 import { MemberSort } from "./sort";
 import { chatSettingsHref, portalTx } from "@/lib/learn";
 import { portalAddress, portalBase } from "@/lib/portal-base";
@@ -71,8 +72,9 @@ export default async function Members({ params, searchParams }: { params: Promis
       {/* Like Skool: one column of member rows (about 60% of the page) with the About card on the right. */}
       <div data-members-page className="mx-auto grid max-w-[1100px] gap-4 px-4 pt-4 pb-6 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-3">
-          <h1 className="sr-only">
-            {words.Members} ({counts.members})
+          {/* While searching, the count is how many match. */}
+          <h1 className="sr-only" data-testid="members-heading">
+            {words.Members} ({NUM.format(q ? total : counts.members)})
           </h1>
           <ScrollRow label={`${words.Members} filters`} what="filters" outerClassName="-mx-4 sm:mx-0" className="flex gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] sm:px-0.5">
             {chips.map((c) => {
@@ -95,19 +97,7 @@ export default async function Members({ params, searchParams }: { params: Promis
             })}
           </ScrollRow>
           <div className="flex gap-2">
-            <form className="relative min-w-0 flex-1" role="search" action={`${base}/members`}>
-              {filter !== "all" ? <input type="hidden" name="f" value={filter} /> : null}
-              {sort !== "recent" ? <input type="hidden" name="sort" value={sort} /> : null}
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-black/40" aria-hidden="true" />
-              <input
-                name="q"
-                type="search"
-                defaultValue={q}
-                placeholder={`Search ${words.members}`}
-                aria-label={`Search ${words.members}`}
-                className="h-11 w-full rounded-xl bg-white pr-3 pl-10 text-base ring-1 ring-black/10 outline-none focus:ring-black/30 sm:text-sm"
-              />
-            </form>
+            <MemberSearch value={q} placeholder={`Search ${words.members}`} />
             <MemberSort value={sort} />
           </div>
 

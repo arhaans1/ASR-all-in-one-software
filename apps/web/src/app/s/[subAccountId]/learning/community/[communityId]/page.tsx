@@ -487,13 +487,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 <div><Label htmlFor="desc">Description</Label><Textarea id="desc" name="description" rows={2} defaultValue={c.description ?? ""} /></div>
                 <div>
                   <Label htmlFor="community-cover" hint={c.kind === "general" ? "optional: shown on the About card beside the feed and across the top of the community in the member portal. Recommended 1600 × 900 (16:9); keep the main subject in the middle, as the top banner shows the middle band." : "optional: shown across the top of the group in the member portal. Recommended 1600 × 900 (16:9); keep the main subject in the middle, as the banner shows the middle band."}>Cover image</Label>
-                  <MediaUrlInput kind="image" upload="lms_banners" id="community-cover" name="coverImageUrl" defaultValue={c.coverImageUrl ?? ""} placeholder="https://…" />
-                  {c.coverImageUrl ? <div className="mt-2 aspect-video max-w-xs rounded-lg border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(c.coverImageUrl)})` }} role="img" aria-label="Current cover image" /> : null}
+                  <MediaUrlInput kind="image" upload="lms_banners" id="community-cover" name="coverImageUrl" defaultValue={c.coverImageUrl ?? ""} placeholder="https://…" preview={{ className: "aspect-video max-w-xs rounded-lg", label: "Current cover image" }} />
                 </div>
                 <div>
                   <Label htmlFor="community-icon" hint="optional: a square image beside the name in the member portal. 280 × 280 works best.">Icon</Label>
-                  <MediaUrlInput kind="image" upload="lms_banners" id="community-icon" name="iconUrl" defaultValue={c.iconUrl ?? ""} placeholder="https://…" />
-                  {c.iconUrl ? <div className="mt-2 size-14 rounded-xl border border-line bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(c.iconUrl)})` }} role="img" aria-label="Current icon" /> : null}
+                  <MediaUrlInput kind="image" upload="lms_banners" id="community-icon" name="iconUrl" defaultValue={c.iconUrl ?? ""} placeholder="https://…" preview={{ className: "size-14 rounded-xl", label: "Current icon" }} />
                 </div>
                 <p className="text-xs text-muted">{c.status === "published" ? "Live: members see it in the portal. Unpublish at the top of the page hides it." : "Draft: members can't see it yet. Click Publish at the top of the page when it's ready."}</p>
                 <SubmitButton>Save details</SubmitButton>

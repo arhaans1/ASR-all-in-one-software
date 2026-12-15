@@ -73,8 +73,7 @@ test("a group's uploaded banner and a lesson's thumbnail show in the member port
   await page.getByLabel(/^Cover image/).fill(bannerUrl);
   await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.getByRole("img", { name: "Current cover image" })).toBeVisible();
-  const [group] = await db`select cover_image_url from communities where id = ${groupId}`;
-  expect(group!.cover_image_url).toBe(bannerUrl);
+  await expect.poll(async () => (await db`select cover_image_url from communities where id = ${groupId}`)[0]?.cover_image_url).toBe(bannerUrl);
   await main.getByRole("link", { name: "Members" }).click();
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Name").fill("Asha Nair");

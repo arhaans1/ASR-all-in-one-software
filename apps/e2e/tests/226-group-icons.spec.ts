@@ -22,8 +22,7 @@ test("a group's icon and a channel's emoji show in the member portal", async ({ 
   await page.getByLabel(/^Icon/).fill("https://cdn.example.com/sun-icon.png");
   await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.getByRole("img", { name: "Current icon" })).toBeVisible();
-  const [g] = await db`select icon_url from communities where id = ${groupId}`;
-  expect(g!.icon_url).toBe("https://cdn.example.com/sun-icon.png");
+  await expect.poll(async () => (await db`select icon_url from communities where id = ${groupId}`)[0]?.icon_url).toBe("https://cdn.example.com/sun-icon.png");
 
   // A channel's emoji: one emoji only.
   const wins = page.getByLabel("Emoji for Wins");
