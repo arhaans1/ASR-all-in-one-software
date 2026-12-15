@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { setThemeAction } from "@/app/theme-actions";
@@ -13,10 +14,18 @@ const OPTIONS: { key: ThemeChoice; label: string; icon: typeof Sun }[] = [
   { key: "system", label: "Match device", icon: Monitor },
 ];
 
-/** Light / Dark / Match device, in the account menu. `saved` is the choice stored in the person's preferences. */
+/** The theme the page is drawn in now (data-theme on <html>; none is "Match device"). */
+const shownTheme = (): ThemeChoice => parseTheme(document.documentElement.dataset.theme);
+
+/**
+ * Light / Dark / Match device, in the account menu. `saved` is the choice stored in the person's preferences. The check
+ * mark follows the page itself: the menu is drawn afresh each time it opens, and `saved` can be an older copy of the
+ * layout (it used to show the previous choice after a switch, or after coming back from the member portal).
+ */
 export function ThemeMenuItems({ saved }: { saved: ThemeChoice }) {
-  const [choice, setChoice] = useState<ThemeChoice>(saved);
-  useEffect(() => setChoice(saved), [saved]);
+  const router = useRouter();
+  const [choice, setChoice] = useState<ThemeChoice>(() => (typeof document === "undefined" ? saved : shownTheme()));
+  useEffect(() => setChoice(shownTheme()), [saved]);
   const pick = async (t: ThemeChoice) => {
     const before = choice;
     setChoice(t);
@@ -26,7 +35,10 @@ export function ThemeMenuItems({ saved }: { saved: ThemeChoice }) {
       setChoice(before);
       applyTheme(before);
       toast.error(r.error);
+      return;
     }
+    // Fresh copies of the pages, so no older one puts the previous theme back (ThemeSync) when it's shown again.
+    router.refresh();
   };
   return (
     <>

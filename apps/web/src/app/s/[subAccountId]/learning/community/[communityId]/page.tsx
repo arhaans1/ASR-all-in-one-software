@@ -761,8 +761,9 @@ function eventWhen(e: CommunityEvent, tz: string) {
 function EventForm({ action, tz, event, submitLabel }: { action: (state: { error?: string; message?: string } | undefined, form: FormData) => Promise<{ error?: string; message?: string } | undefined>; tz: string; event?: CommunityEvent; submitLabel: string }) {
   const durations = event && !DURATIONS.includes(event.durationMinutes) ? [...DURATIONS, event.durationMinutes].sort((a, b) => a - b) : DURATIONS;
   return (
-    <ActionForm action={action} className="space-y-3">
-      <Field label="Name" name="title" defaultValue={event?.title ?? ""} required maxLength={200} placeholder="Weekly live Q&A" />
+    // A new event's form empties once it's added, so a second click doesn't add it twice.
+    <ActionForm action={action} className="space-y-3" resetOnSuccess={!event}>
+      <Field id={`title-${event?.id ?? "new"}`} label="Name" name="title" defaultValue={event?.title ?? ""} required maxLength={200} placeholder="Weekly live Q&A" />
       <div className="grid gap-3 sm:grid-cols-2">
         <div><Label htmlFor={`start-${event?.id ?? "new"}`}>Starts</Label><Input id={`start-${event?.id ?? "new"}`} type="datetime-local" name="startsAt" required defaultValue={event ? eventInputValue(event.startsAt, tz) : ""} /></div>
         <div>
@@ -786,7 +787,7 @@ function EventForm({ action, tz, event, submitLabel }: { action: (state: { error
           <p className="mt-1 text-xs text-muted">The last day it can fall on. Leave empty to keep it going.</p>
         </div>
       </div>
-      <Field label="Meeting link or place" name="location" defaultValue={event?.location ?? ""} hint="optional; a Zoom, Meet or webinar link, or an address" maxLength={500} />
+      <Field id={`location-${event?.id ?? "new"}`} label="Meeting link or place" name="location" defaultValue={event?.location ?? ""} hint="optional; a Zoom, Meet or webinar link, or an address" maxLength={500} />
       <div><Label htmlFor={`desc-${event?.id ?? "new"}`}>Description</Label><Textarea id={`desc-${event?.id ?? "new"}`} name="description" rows={3} defaultValue={event?.description ?? ""} maxLength={5000} /></div>
       <fieldset className="space-y-1.5">
         <legend className="text-sm font-medium text-ink">Email members a reminder</legend>
@@ -825,7 +826,7 @@ function EventCard({ subAccountId, communityId, event, tz, canEdit, dates }: { s
             <p className="text-xs font-medium text-ink">Next dates</p>
             <ul className="mt-1.5 flex flex-wrap gap-1.5">
               {dates.map((d) => (
-                <li key={d.date} data-date={d.date} data-skipped={d.skipped ? "" : undefined} className={`inline-flex items-center gap-1 rounded-full py-0.5 pr-1 pl-2.5 text-xs ring-1 ${d.skipped ? "bg-surface text-muted line-through ring-line" : "bg-white text-ink ring-line"}`}>
+                <li key={d.date} data-date={d.date} data-skipped={d.skipped ? "" : undefined} className={`inline-flex items-center gap-1 rounded-full py-0.5 pr-1 pl-2.5 text-xs ring-1 ${d.skipped ? "bg-surface text-muted line-through ring-line" : "bg-surface text-ink ring-line-strong"}`}>
                   {day.format(d.at)}
                   {canEdit ? (
                     <ActionForm action={skipEventDateAction.bind(null, subAccountId, communityId, event.id, d.date, !d.skipped)} className="inline">

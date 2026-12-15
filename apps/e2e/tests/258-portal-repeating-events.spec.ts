@@ -17,6 +17,37 @@ async function settle(page: Page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
+/** Contrast of an element's text against the colour behind it (its first painted background, layered up to the page). */
+async function contrast(page: Page, selector: string) {
+  return page.locator(selector).first().evaluate((el) => {
+    // Chromium reports some colours as oklab(); a canvas turns any CSS colour into sRGB.
+    const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const rgba = (c: string) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return [r!, g!, b!, a! / 255];
+    };
+    const layers: number[][] = [];
+    for (let n: Element | null = el; n; n = n.parentElement) {
+      const [r, g, b, a = 1] = rgba(getComputedStyle(n).backgroundColor);
+      if (a > 0) layers.push([r!, g!, b!, a]);
+      if (a >= 1) break;
+    }
+    let bg = [255, 255, 255];
+    for (const [r, g, b, a] of layers.reverse()) bg = [r! * a! + bg[0]! * (1 - a!), g! * a! + bg[1]! * (1 - a!), b! * a! + bg[2]! * (1 - a!)];
+    const [fr, fg, fb, fa = 1] = rgba(getComputedStyle(el).color);
+    const fgc = [fr! * fa + bg[0]! * (1 - fa), fg! * fa + bg[1]! * (1 - fa), fb! * fa + bg[2]! * (1 - fa)];
+    const lum = (c: number[]) => {
+      const [R, G, B] = c.map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * R! + 0.7152 * G! + 0.0722 * B!;
+    };
+    const [hi, lo] = [lum(fgc), lum(bg)].sort((x, y) => y - x);
+    return (hi! + 0.05) / (lo! + 0.05);
+  });
+}
+
 test("a weekly event: the team repeats it and skips a date; members see each date and add the series", async ({ page, browser }) => {
   const DAY = 86_400_000;
   const { subAccountId } = await newWorkspace(page, "Repeat");
@@ -49,6 +80,10 @@ test("a weekly event: the team repeats it and skips a date; members see each dat
   await form.getByLabel("Meeting link or place").fill("https://meet.example.com/glaze");
   await form.getByRole("button", { name: "Add event" }).click();
   await expect(page.getByText("Event added.")).toBeVisible();
+  // The form empties once it's added, so a second click doesn't add it twice.
+  await expect(form.getByLabel("Name")).toHaveValue("");
+  await expect(form.getByLabel("Starts")).toHaveValue("");
+  await expect(form.getByLabel("Repeats")).toHaveValue("");
 
   const card = page.locator("[data-event-card='Weekly glaze clinic']");
   const weekday = new Intl.DateTimeFormat("en-IN", { weekday: "long", timeZone: tz }).format(first);
@@ -69,6 +104,24 @@ test("a weekly event: the team repeats it and skips a date; members see each dat
   expect(row!.skipped).toEqual([skippedDate]);
   await settle(page);
   await card.screenshot({ path: `${shots}/1440-team-card.png` });
+  // Dark mode: the dates, the skipped one and Skip / Bring back read clearly on the card (theme colours, not white).
+  // (Reloaded after each switch: buttons fade between colours, and a page opened in dark mode is dark from the start.)
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.reload();
+  const active = `[data-event-card='Weekly glaze clinic'] li[data-date]:not([data-skipped])`;
+  const skipped = `[data-event-card='Weekly glaze clinic'] li[data-skipped]`;
+  for (const dark of [true, false]) {
+    if (!dark) {
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.reload();
+    }
+    await expect(page.locator(skipped)).toBeVisible();
+    expect(await contrast(page, active)).toBeGreaterThanOrEqual(4.5);
+    expect(await contrast(page, `${active} button`)).toBeGreaterThanOrEqual(4.5);
+    expect(await contrast(page, skipped)).toBeGreaterThanOrEqual(4.5);
+    expect(await contrast(page, `${skipped} button`)).toBeGreaterThanOrEqual(4.5);
+    if (dark) await card.screenshot({ path: `${shots}/1440-team-card-dark.png` });
+  }
 
   // The edit form keeps the rule.
   await card.getByText("Edit", { exact: true }).click();
@@ -90,6 +143,24 @@ test("a weekly event: the team repeats it and skips a date; members see each dat
   await expect(member.locator(`#event-${event!.id}`)).toHaveCount(1);
   await settle(member);
   await member.screenshot({ path: `${shots}/1440-portal-calendar.png` });
+  // Each date's day, weekday, time and repeats line read clearly in the portal's Light and Dark themes.
+  const tile = `article[data-event='${event!.id}'] [data-date-tile]`;
+  const readable = async () => {
+    for (const sel of [`${tile} [data-day]`, `${tile} [data-weekday]`, `article[data-event='${event!.id}'] [data-time]`, `article[data-event='${event!.id}'] [data-repeats]`]) {
+      expect(await contrast(member, sel), sel).toBeGreaterThanOrEqual(4.5);
+    }
+  };
+  await readable();
+  await member.getByRole("button", { name: "Account menu" }).click();
+  await member.getByRole("menuitemradio", { name: "Dark" }).click();
+  await member.keyboard.press("Escape");
+  await expect(member.locator("[data-portal-theme='dark']").first()).toBeAttached();
+  await readable();
+  await settle(member);
+  await member.screenshot({ path: `${shots}/1440-portal-calendar-dark.png` });
+  await member.getByRole("button", { name: "Account menu" }).click();
+  await member.getByRole("menuitemradio", { name: "Light" }).click();
+  await member.keyboard.press("Escape");
 
   // Add to calendar: the series.
   await entries.first().getByRole("button", { name: "Add to calendar" }).click();
