@@ -2,7 +2,7 @@ import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { listCustomFields } from "./custom-fields";
 import { UserFacingError } from "./errors";
-import { CONTACT_FIELD_KINDS, FIELD_KINDS, NEW_FORM_SETTINGS, OPTION_KINDS, RATING_SCALES, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
+import { CONTACT_FIELD_KINDS, FIELD_KINDS, FORM_PURPOSE_EVENTS, FORM_PURPOSES, NEW_FORM_SETTINGS, OPTION_KINDS, RATING_SCALES, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
 import { FORM_FILE_TYPES } from "./form-file";
 import { formThemeInputSchema, mergeFormTheme } from "./form-theme";
 import { mergePopupHeader, popupHeaderInputSchema } from "./popup-header";
@@ -48,6 +48,8 @@ export const formSpecSettingsSchema = z
     redirectUrl: z.string().trim().max(500).nullable(),
     tags: z.array(z.string().trim().min(1).max(50)).max(20),
     metaEvent: z.string().trim().max(40),
+    /** What the form is for; without metaEvent it also sets the Meta event to that purpose's usual one (FORM_PURPOSE_EVENTS). */
+    purpose: z.enum(FORM_PURPOSES),
     layout: z.enum(["steps", "one_per_screen"]),
     /** Ignored: every form saves its answers on the contact. Kept so older callers still validate. */
     saveAnswers: z.boolean(),
@@ -194,6 +196,8 @@ function mergeSettings(current: FormSettings, patch: FormSpecSettings | undefine
   const { scoring, disqualify, theme, popup, ...p } = formSpecSettingsSchema.parse(patch ?? {});
   const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
   const next = { ...current, ...defined(p), ...(p.redirectUrl === "" ? { redirectUrl: null } : {}) } as FormSettings;
+  // A purpose without an event: the purpose's usual event (Other keeps the event as it is).
+  if (p.purpose && p.metaEvent === undefined) next.metaEvent = FORM_PURPOSE_EVENTS[p.purpose] ?? next.metaEvent;
   if (scoring) {
     const { outcomes, ...rest } = scoring;
     next.scoring = {

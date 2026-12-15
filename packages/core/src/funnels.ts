@@ -10,6 +10,7 @@ import { isGoogleDriveLink } from "./course-video";
 import { assertNoNewDriveVideo } from "./drive-video";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { createForm, deleteForm, setFormStatus } from "./forms";
+import { FORM_PURPOSE_EVENTS } from "./form-schema";
 import { newInboundKey } from "./inbound-webhook";
 import { TEMPLATES } from "./funnel-templates";
 import type { ChecklistItem, FunnelTemplate, TemplateContext, TemplateIds } from "./funnel-templates/types";
@@ -231,6 +232,8 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
           successMessage: f.successMessage,
           tags: f.tags,
           ...(f.saveFirstStep ? { saveFirstStep: true } : {}),
+          // Assessments and applications send SubmitApplication, so the opt-in before them stays the one Lead.
+          ...(f.purpose ? { purpose: f.purpose, metaEvent: FORM_PURPOSE_EVENTS[f.purpose] ?? "Lead" } : {}),
           // Template forms take the look of the funnel page they're on (pop-ups and embeds included).
           theme: { preset: "light", matchPage: true },
         },

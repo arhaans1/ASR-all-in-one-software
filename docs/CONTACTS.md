@@ -196,7 +196,10 @@ middle, and everything linked to them on the right.
   `utm_source / utm_medium`, else the ad network of a click id (fbclid → "Facebook / Instagram ad", gclid, msclkid),
   else the referrer's site, else "Direct" (`touchSummary` in `packages/core/src/tracking-fields.ts`, dates from
   `contactTouchDates`). Raw values (click ids, visitor and session ids, user agent, IP address, fbc / fbp) sit behind
-  **Show technical details**; searching fields opens them. MCP `get_contact` returns the same as `touches`.
+  **Show technical details**; searching fields opens them. Each value shows once: what the cards already show (UTM
+  source, medium, campaign, ad, landing and last page, referrer) isn't repeated there, and empty fields are left out.
+  The other UTMs and ids are first and latest touch side by side when there's room, else stacked label / value rows (a
+  container query, so phones and the narrow About column stack). MCP `get_contact` returns the same as `touches`.
 - **Centre**: the **Catch-up** strip (Summarise with AI, see below), the **composer** with tabs Note · WhatsApp ·
   Email · Log call · Task · Meeting (WhatsApp and Email need Conversations' Send permission and a connected channel;
   Meeting needs Calendars → Book), and the **timeline** (see "Activity"): filter chips with counts, the pinned notes
@@ -204,8 +207,8 @@ middle, and everything linked to them on the right.
 - **Right**: a card per linked thing, each with a count, **+** where you can add one, and a chevron to fold it (the
   choice is remembered): Deals (stage bar per deal, **+** adds one for this contact), Appointments (upcoming with a
   date block; past ones folded), Tasks, Courses & communities (progress bars), Payments ("₹X spent"; a failed charge
-  in amber with **Send link**, which emails the pay link again), Proposals & invoices, Reviews, and Linked records &
-  company. A card whose module is off isn't there. Cards with nothing in them start folded where that helps (Reviews,
+  in amber with **Send link**, which emails the pay link again), **Automations** (see "Automations"), Proposals &
+  invoices, Reviews, and Linked records & company. A card whose module is off isn't there. Cards with nothing in them start folded where that helps (Reviews,
   Proposals & invoices, Linked records).
 - **Phones and tablets** (narrower than 1024 px): tabs **Activity / Details / Overview** (`?tab=activity|details|
   overview`) instead of columns, the glance strip as a 2×3 grid, and a bar fixed to the bottom with **Message**,
@@ -222,9 +225,34 @@ middle, and everything linked to them on the right.
   permissions (e.g. Delete contact for admins, Export for Contacts → Export).
 
 Code: `apps/web/src/app/s/[subAccountId]/contacts/[contactId]/` (`page.tsx`, `record-header.tsx`, `about-column.tsx`,
-`composer.tsx`, `timeline.tsx`, `linked-cards.tsx`, `record-shell.tsx`, `record-nav.tsx`), `../list-context.ts` and
+`composer.tsx`, `timeline.tsx`, `linked-cards.tsx`, `automations-card.tsx`, `record-shell.tsx`, `record-nav.tsx`), `../list-context.ts` and
 `(list)/remember-list.tsx`, `AutoSaveFields` in `components/contact-field-sections.tsx`, `updateContactField`, `contactIdsPage` and
 `contactActivityCounts` and `contactTouchDates` in `packages/core`.
+
+## Automations
+
+The **Automations** card on the right of a contact's page (after Tasks) shows the automations the contact is in, like
+GoHighLevel's "Active workflows":
+
+- Every **running** run first, each with the automation's name (a link to it), **Running** (or **Paused** when the
+  automation is switched off; the run waits and goes on once it's on again), and its next step and when: "Step 2 of 4:
+  Send WhatsApp template · 16 Dec, 10:00 am" (in the account's time zone; "now" when it's due, "Finishing" past the
+  last step). The step and count are over every step, branches included; the next step follows the jumps at the end of
+  an If / else branch (`nextStepOf` on the compiled program).
+- Then the last 10 runs that ended: **Finished**, **Failed** (with the error in red) or **Stopped**, with when they were
+  added and when they ended.
+- **Add** (Automations → Edit) picks one of the automations that are switched on and that the contact isn't in now, and
+  starts it at the first step: the same as "Add to automation" on the contacts list (`app.enroll_contacts_manually`, so
+  the same checks: a switched-off automation is refused, someone already in it is skipped).
+- **Stop** (admins, on a running run; confirmed) cancels that run (`app.cancel_enrollment`): steps not done yet don't
+  run. They can be added again later.
+- The card isn't there without the Automations module. Everything is read as the person (RLS on
+  `workflow_enrollments` and `workflows`); no new tables.
+
+Code: `contactAutomations` in `packages/core/src/contact-automations.ts`, `automations-card.tsx`,
+`automation-actions.ts` and `automation-buttons.tsx` in the contact page's folder. MCP: `list_contact_automations`
+(runs with `next`, `step` / `total` and the `id` that `stop_workflow_run` takes, plus `choices` for
+`add_contacts_to_automation`).
 
 ## Summarise with AI
 

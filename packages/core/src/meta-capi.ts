@@ -35,7 +35,13 @@ export type CapiServerEvent = {
 
 export type CapiResult =
   | { ok: true; status: number; eventsReceived: number; fbtraceId: string | null; messages: string[] }
-  | { ok: false; status: number; error: string; code: number | null; subcode: number | null; fbtraceId: string | null; retryable: boolean };
+  | { ok: false; status: number; error: string; code: number | null; subcode: number | null; fbtraceId: string | null; retryable: boolean; messages?: string[] };
+
+/** Meta's code when the token is invalid, expired or revoked (OAuthException); also any 401 / 403. */
+export const META_TOKEN_ERROR_CODES = [190, 102, 463, 467] as const;
+export function isTokenRejected(r: { status?: number | null; code?: number | null }): boolean {
+  return r.status === 401 || r.status === 403 || (r.code !== null && r.code !== undefined && (META_TOKEN_ERROR_CODES as readonly number[]).includes(r.code));
+}
 
 export type CapiDeps = { fetch?: typeof fetch; timeoutMs?: number; env?: Record<string, string | undefined> };
 
@@ -63,18 +69,24 @@ export async function sendCapiEvent(
   try {
     const res = await doFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: controller.signal, redirect: "error" });
     const text = await res.text().catch(() => "");
-    let json: { events_received?: number; messages?: string[]; fbtrace_id?: string; error?: { message?: string; code?: number; error_subcode?: number; fbtrace_id?: string; error_user_msg?: string } } = {};
+    let json: { events_received?: unknown; messages?: unknown[]; fbtrace_id?: string; error?: { message?: string; code?: number; error_subcode?: number; fbtrace_id?: string; error_user_msg?: string } } = {};
     try {
       json = text ? JSON.parse(text) : {};
     } catch {
       json = {};
     }
+    const messages = (Array.isArray(json.messages) ? json.messages : []).slice(0, 10).map((m) => maskSecrets(typeof m === "string" ? m : JSON.stringify(m), input.token));
     if (res.ok && !json.error) {
-      return { ok: true, status: res.status, eventsReceived: Number(json.events_received ?? 0), fbtraceId: json.fbtrace_id ?? null, messages: (json.messages ?? []).map((m) => maskSecrets(String(m), input.token)) };
+      const received = typeof json.events_received === "number" ? json.events_received : null;
+      // Meta answered 200 but took nothing (or didn't say): not sent. Its messages say why.
+      if (!received) {
+        return { ok: false, status: res.status, error: received === 0 ? "Meta received 0 events" + (messages[0] ? `: ${messages[0]}` : ".") : "Meta's reply didn't confirm the event (no events_received).", code: null, subcode: null, fbtraceId: json.fbtrace_id ?? null, retryable: false, messages };
+      }
+      return { ok: true, status: res.status, eventsReceived: received, fbtraceId: json.fbtrace_id ?? null, messages };
     }
     const e = json.error ?? {};
     const message = maskSecrets(e.error_user_msg || e.message || `Meta answered ${res.status}`, input.token);
-    return { ok: false, status: res.status, error: message, code: e.code ?? null, subcode: e.error_subcode ?? null, fbtraceId: e.fbtrace_id ?? json.fbtrace_id ?? null, retryable: res.status >= 500 || res.status === 429 || e.code === 1 || e.code === 2 || e.code === 4 || e.code === 17 || e.code === 613 };
+    return { ok: false, status: res.status, error: message, code: e.code ?? null, subcode: e.error_subcode ?? null, fbtraceId: e.fbtrace_id ?? json.fbtrace_id ?? null, retryable: res.status >= 500 || res.status === 429 || e.code === 1 || e.code === 2 || e.code === 4 || e.code === 17 || e.code === 613, messages };
   } catch (error) {
     const aborted = (error as { name?: string }).name === "AbortError";
     return { ok: false, status: 0, error: aborted ? "Meta didn't answer within 10 seconds." : "Couldn't reach Meta.", code: null, subcode: null, fbtraceId: null, retryable: true };

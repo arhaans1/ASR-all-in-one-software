@@ -1,9 +1,9 @@
-import { canEditCustomCode, canManage, getSiteTracking, listDomains, listMetaDatasets, listMetaEventLog, metaDatasetLastEvents } from "@asr/core";
+import { canEditCustomCode, canManage, getSiteTracking, listDomains, listMetaDatasets, listMetaEventLog, metaTrackingHealth } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
-import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
+import { MetaDatasetsCard, TrackingAlerts, TrackingCodeForm, TrackingDomainNote, TrackingHealthCard } from "@/components/tracking/tracking-forms";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { saveSiteTrackingAction } from "./actions";
@@ -21,12 +21,12 @@ export default async function TrackingPage({ params }: { params: Promise<{ subAc
       canCode: await canEditCustomCode(tx, subAccountId),
       domains: await listDomains(tx, subAccountId),
       events: await listMetaEventLog(tx, subAccountId, { limit: 30 }),
-      lastEvents: await metaDatasetLastEvents(tx, subAccountId),
+      health: await metaTrackingHealth(tx, subAccountId),
     })),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!canManage(ctx.level)) notFound();
-  const { datasets, site, canCode, domains, events, lastEvents } = await load();
+  const { datasets, site, canCode, domains, events, health } = await load();
   return (
     <>
       <Link href={`/s/${subAccountId}/pages`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
@@ -34,8 +34,10 @@ export default async function TrackingPage({ params }: { params: Promise<{ subAc
       </Link>
       <PageHeader title="Tracking" description="Meta datasets (Pixel and Conversions API) and code for every published page, like Microsoft Clarity or a Google tag." />
       <div className="max-w-3xl space-y-6">
+        <TrackingAlerts alerts={health.alerts} />
+        <TrackingHealthCard health={health} />
+        <MetaDatasetsCard subAccountId={subAccountId} datasets={datasets} health={health} />
         <TrackingDomainNote subAccountId={subAccountId} hasDomain={domains.some((d) => d.status === "active")} />
-        <MetaDatasetsCard subAccountId={subAccountId} datasets={datasets} lastEvents={lastEvents} />
         {datasets.length ? (
           <Card>
             <CardHeader title="Recent events" description="Conversions API events (automatic, from automations and from page events): sent, skipped or failed, and why. Kept for 90 days." />
