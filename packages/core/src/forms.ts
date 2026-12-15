@@ -551,15 +551,15 @@ export async function submitForm(
   const link = async (url: string | null) => (form.settings.contactLink ? withContactLink(tx, url, contactId, form.subAccountId) : url);
   if (disqualified) {
     const d = form.settings.disqualify;
-    return { disqualified, successMessage: d.message, redirectUrl: await link(d.redirectUrl ? safeHref(d.redirectUrl) : null), contactId };
+    return { disqualified, successMessage: d.message, redirectUrl: await link(d.redirectUrl ? safeHref(d.redirectUrl) : null), contactId, subAccountId: form.subAccountId };
   }
   if (score !== null) {
     const label = outcome?.label ?? "";
     // {{score}} and {{outcome}} in the redirect pass them on, e.g. to a booking page (?assess_score={{score}}&assess_tier={{outcome}}).
     const redirect = outcome?.redirectUrl || form.settings.redirectUrl;
-    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: await link(redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null), score, outcome: outcome?.label ?? null, contactId };
+    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: await link(redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null), score, outcome: outcome?.label ?? null, contactId, subAccountId: form.subAccountId };
   }
-  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: await link(form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null), contactId };
+  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: await link(form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null), contactId, subAccountId: form.subAccountId };
 }
 
 export const newFieldId = () => randomUUID().slice(0, 8);

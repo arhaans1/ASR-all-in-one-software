@@ -5,6 +5,7 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import { autoMetaSettingsSchema, cleanAutoEventNames, cleanAutoMetaSettings, isStandardMetaEvent } from "./meta-event-schema";
 import { trackingCodeSchema } from "./page-schema";
 import { CUSTOM_CODE_DENIED } from "./pages";
+import { KNOWN_VISITOR_DAYS, KNOWN_VISITOR_KEY } from "./tracking";
 
 /**
  * Tracking on published pages: the Meta Pixel of the chosen dataset and head / body code (Clarity,
@@ -113,6 +114,11 @@ export function pixelEventCall(e: BrowserPixelEvent): string {
   return `fbq('${isStandardMetaEvent(e.eventName) ? "track" : "trackCustom"}',${JSON.stringify(e.eventName)},${JSON.stringify(data)}${opts});`;
 }
 
+/** The stored advanced-matching hashes (tracking.ts KNOWN_VISITOR_KEY), checked again: 64-character hashes only, at most 90 days old. */
+const KNOWN_VISITOR_READ =
+  `(function(){try{var o=JSON.parse(localStorage.getItem('${KNOWN_VISITOR_KEY}')||'null'),r={};if(!o||!o.am||Date.now()-o.at>${KNOWN_VISITOR_DAYS * 86_400_000})return {};` +
+  "for(var k in o.am)if(/^(em|ph|fn|ln|ct|st|zp|country|external_id)$/.test(k)&&/^[0-9a-f]{64}$/.test(o.am[k]))r[k]=o.am[k];return r}catch(e){return {}}})()";
+
 /** The Meta Pixel base code for a dataset, with a PageView (and ViewContent / extra events when asked). Only digits get through as the id. */
 export function pixelSnippet(pixelId: string, options: { viewContent?: boolean; events?: BrowserPixelEvent[] } = {}): string {
   if (!/^[0-9]{5,20}$/.test(pixelId)) return "";
@@ -123,7 +129,9 @@ export function pixelSnippet(pixelId: string, options: { viewContent?: boolean; 
     "!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};",
     "if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;",
     "t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');",
-    `fbq('init','${pixelId}');fbq('track','PageView');${extra}`,
+    // Advanced matching for a visitor who sent a form on this site (asrTracking.identify kept the hashes in this
+    // browser): the same person and external_id as the server's events. Read here, so edge-cached pages stay the same.
+    `(window.asrPixels=window.asrPixels||[]).push('${pixelId}');fbq('init','${pixelId}',${KNOWN_VISITOR_READ});fbq('track','PageView');${extra}`,
     "</script>",
     `<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=${pixelId}&amp;ev=PageView&amp;noscript=1"/></noscript>`,
     "<!-- End Meta Pixel -->",

@@ -276,6 +276,8 @@ w.addEventListener('message',function(e){
     if(m.type==='asr:form:close'&&open&&open.frame===fr.el)close();
     if(m.type==='asr:form:submitted'){
       if(fr.pre)fr.pre.done=1;
+      // The person for the page's Pixel (hashes only), before its Lead: the page tracker checks and keeps them.
+      try{var at=w.asrTracking;if(m.am&&at&&typeof at.identify==='function')at.identify(m.am,m.ak)}catch(e){}
       pixel(m.metaEvent,m.eventId);
       emit(fr.el,'asr:submitted',{formId:fr.id,eventId:m.eventId,redirectUrl:m.redirectUrl||null});
       if(m.redirectUrl)go(m.redirectUrl);
