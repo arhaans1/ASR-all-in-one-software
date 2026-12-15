@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_SECTION_TYPES, aiSectionSchema, blankSection, evergreenMinutes, timeLeft, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
+import { AI_SECTION_TYPES, aiPageSchema, aiSectionSchema, blankSection, evergreenMinutes, timeLeft, mapLinks, parsePageContent, safeImageUrl, SECTION_LABELS, sectionSchema, SOCIAL_NETWORKS } from "../src/page-schema";
 import { countdownRedirect } from "../src/page-links";
 
 describe("gallery and logos sections", () => {
@@ -38,6 +38,16 @@ describe("gallery and logos sections", () => {
     expect(aiSectionSchema.safeParse({ section: blankSection("gallery") }).success).toBe(false);
     expect(aiSectionSchema.safeParse({ section: blankSection("logos") }).success).toBe(false);
     expect(aiSectionSchema.safeParse({ section: blankSection("faq") }).success).toBe(true);
+  });
+
+  it("works with strict structured outputs (OpenAI, Grok, OpenRouter): every field required, optional extras left out", async () => {
+    const { zodResponseFormat } = await import("openai/helpers/zod");
+    expect(() => zodResponseFormat(aiPageSchema, "page")).not.toThrow();
+    expect(() => zodResponseFormat(aiSectionSchema, "section")).not.toThrow();
+    // A countdown from the AI has no onExpire; the stored one still takes it.
+    const countdown = { ...blankSection("countdown") } as Record<string, unknown>;
+    expect(aiSectionSchema.parse({ section: { ...countdown, onExpire: "hide" } }).section).not.toHaveProperty("onExpire");
+    expect(sectionSchema.parse({ ...countdown, onExpire: "hide" })).toMatchObject({ onExpire: "hide" });
   });
 
   it("header menu and footer: blank versions pass and aren't offered to the AI", () => {

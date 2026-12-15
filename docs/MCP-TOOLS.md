@@ -60,7 +60,7 @@ Admin-only, with the Calendars module (the same as the calendar settings page).
 | `get_calendar` | Every setting, the team and the messages (anyone with Calendars). |
 | `set_calendar_booking_questions`, `set_calendar_date_hours`, `set_calendar_seats` | The single-setting tools, unchanged. |
 
-Settings: `description`, `duration_minutes`, `slot_interval_minutes`, `buffer_minutes`, `min_notice_minutes`,
+Settings: `description`, `duration_minutes`, `slot_interval_minutes`, `buffer_minutes` (the gap after each appointment), `buffer_before_minutes` (the gap before; `null` = the same as after), `min_notice_minutes`,
 `max_days_ahead`, `timezone` (IANA), `weekly_hours` (`{"mon":[{"start":"10:00","end":"13:00"}, …]}`; a day left out
 is closed), `blocked_dates`, `date_hours`, `booking_questions`, `location`, `confirmation_message` (shown after
 booking), `redirect_url` (free bookings: an https page visitors go to once booked, e.g. a funnel's thank-you page;
@@ -351,6 +351,7 @@ Read-only; needs the Funnels module (the same as a funnel's Stats tab, docs/FUNN
 | Tool | What it does |
 |---|---|
 | `get_funnel_stats` | `funnel_id`, `days` 7, 30 (default) or 90. Each step in order with `views`, `uniques`, `optIns` and `optInRate` (null for steps that aren't pages), `sales` and `revenue` (rupees per currency, after refunds; for checkout steps, paid orders of the funnel's product), and the Stats tab's `url`. |
+| `list_funnel_sales` | `funnel_id`, `days` 7, 30 (default) or 90, `limit` (default 100, up to 500). The funnel's orders, newest first (docs/FUNNELS.md "Sales"): `orderId`, `paidAt`, `status`, `productName`, `offerStep` (upsell / downsell), `amount` and `refunded` (rupees), `currency`, the buyer (`contactId`, `buyerName`, `buyerEmail`), `via` (`product`, `page` or `offer`), `stepName`, and `source`, `campaign`, `ad` from the order's tracking. `totals` (`orders`, `refunds`, `net` per currency after refunds) covers every order in the range; `more` when there are more than `limit`. Needs Payments. |
 | `get_form_stats` | `form_id`, `days` 7, 30 (default) or 90. People who saw the form (`visitors`, and `views`), `starts`, `submissions`, `conversion` (submissions out of people who saw it), `byDay`, and for multi-step forms `steps` (people who reached each step, with its title); the Analytics page's `url` (docs/FORMS.md "Analytics"). |
 
 ## Meta tracking
@@ -619,6 +620,7 @@ it is admin-only).
 | `merge_contacts` | `keep_id` and up to 10 `merge_ids`: everything moves to the kept contact and the others are deleted (needs "Edit contacts" and "Delete contacts"; can't be undone). |
 | `search_contacts` | Also takes `smart_list_id`: the list's filters, narrowed by any other filters given, and `stages` (lifecycle stages: lead, prospect, customer, past_customer; set automatically from payments and deals, docs/CONTACTS.md "Lifecycle stage"). Each contact comes with `lifecycleStage`. |
 | `get_contact` | Also returns `lifecycle`: the stage and why (`basis`: payment, invoice, deal_won or deal_open, with `basisAt`; `amount` in paise, `currency` and `label` only with the Payments / Opportunities module). |
+| `get_contact` (touches) | `touches.first` / `touches.latest`: `channel`, `source`, `medium`, `campaign`, `adset`, `adName` (`ad`: the ad name, else the ad set), `campaignId` (`utm_campaign_id`, else `utm_id`), `adsetId`, `adId`, `placement`, `page`, `referrer` and `at`; null fields were not tracked. |
 | `list_trigger_links` | Links with `mergeTag` (e.g. `{{trigger_link.webinar}}`), destination, `clicks` and `people`. |
 | `create_trigger_link` | `name`, `destination_url` (https) and optional `slug`; returns the `mergeTag` to put in emails and WhatsApp messages. Links can't be edited. |
 | `delete_trigger_link` | Deletes it; links already sent stop working. |
@@ -1409,3 +1411,13 @@ are emailed (docs/ONBOARDING-REVAMP.md "Intake submitted alert").
 | `get_agency_alert_emails` | An agency's alert emails (`emails`), who always gets them too (`alwaysSentTo`: the support email, else the owners), the limit and the settings page. |
 | `set_agency_alert_emails` | Agency owners: `emails` replaces the list, `add` / `remove` change single addresses (at most 10; trimmed, lower-cased, repeats dropped, invalid addresses refused). |
 | `list_my_alerts` | Shows the `intake_submitted` alert ("… submitted their onboarding form", linking to the responses) to the people it was for. |
+
+## Forms filled in from the link
+
+A form's link can carry answers (docs/FORMS.md "Fill in from the link"), like GoHighLevel's query-string prefill:
+`/f/<id>?first_name=Asha&email=asha@example.com` opens with them typed in, on the hosted link, on pages, in pop-ups
+and embeds (which take the parameters of the page they are on). `packages/core/src/form-prefill.ts`.
+
+| Tool | What it does |
+|---|---|
+| `get_form_prefill_link` | `link`: the form's link with the contact's merge tags (`{{contact.first_name}}`, `{{contact.email}}`, `{{contact.<custom field key>}}`) for every field the contact has a value for, to paste in an email, WhatsApp message, broadcast or automation. `fields`: each question's `param` (the link parameter that fills it; null for consent, signature, file, hidden and text blocks) and `merge_tag`. With `values` (`{param: value}`, arrays for multiple choice), also `filled_link` (those values, URL-encoded), `filled` (what the form takes) and `ignored` (values that don't fit a field: a choice it doesn't have, a date not YYYY-MM-DD, an unknown parameter). Read-only. |

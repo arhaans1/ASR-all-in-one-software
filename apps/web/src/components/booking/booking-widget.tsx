@@ -97,6 +97,39 @@ function goTo(url: string) {
 }
 
 /**
+ * Shown in a frame on another page (`/book/<id>?embed=1`): asks the page around it (booking.js on our pages) and waits
+ * at most `ms` for its answer, which comes back with the same type. Null when it isn't framed or doesn't answer.
+ */
+function askPage(message: { type: string } & Record<string, unknown>, ms: number): Promise<Record<string, unknown> | null> {
+  if (typeof window === "undefined" || window.parent === window) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = (v: Record<string, unknown> | null) => {
+      window.removeEventListener("message", onMessage);
+      if (timer) clearTimeout(timer);
+      resolve(v);
+    };
+    const onMessage = (e: MessageEvent) => {
+      const m = e.data as unknown;
+      if (e.source === window.parent && m && typeof m === "object" && (m as { type?: unknown }).type === message.type) done(m as Record<string, unknown>);
+    };
+    window.addEventListener("message", onMessage);
+    timer = setTimeout(() => done(null), ms);
+    try {
+      window.parent.postMessage(message, "*");
+    } catch {
+      done(null);
+    }
+  });
+}
+
+/** The page's tracking as the page around the frame sent it: short text values only (the server cleans them again). */
+function pageTracking(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object") return {};
+  return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([k, v]) => /^[a-z_]{1,40}$/.test(k) && k !== "event_id" && typeof v === "string" && v.length <= 1000)) as Record<string, string>;
+}
+
+/**
  * A filled button in the page's theme (docs/FUNNELS.md "Funnel theme"): the page's button gradient, text colour and
  * corners when it sets them, otherwise the calendar's colour with white text.
  */
@@ -277,6 +310,10 @@ export function BookingWidget({
     setError(null);
     try {
       const tracking = browserTracking();
+      // In a frame on one of our pages: the page's own visit (its ad click, Meta cookies and address) is the one that counts.
+      // A page that doesn't answer (another site, no booking.js) is asked nothing more.
+      const fromPage = nextStep || reschedule ? null : await askPage({ type: "asr:book:trk" }, 600);
+      if (fromPage) Object.assign(tracking, pageTracking(fromPage.trk), { event_id: tracking.event_id });
       const res = await fetch(`/api/book/${calendar.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -295,6 +332,12 @@ export function BookingWidget({
         firePixelEvent(autoEventName("Schedule"), tracking.event_id);
         window.location.href = body.checkoutUrl; // the slot is held while they pay
         return;
+      }
+      // In a frame on a funnel step: the page sends the Pixel event (this event id, like the server's Schedule) and goes
+      // on to the funnel's next step with the booked time (booking.js; docs/CALENDARS.md "Booking calendar in a funnel").
+      if (res.ok && fromPage) {
+        const page = await askPage({ type: "asr:book:done", eventId: tracking.event_id, start: slot.toISOString(), end: endOf(calendar, slot).toISOString(), name: calendar.name }, 1500);
+        if (page?.go === true) return;
       }
       // A funnel's next step (e.g. its thank-you page), else the calendar's own page after booking.
       const after = reschedule ? null : (nextStep ?? (calendar.redirectUrl?.startsWith("https://") ? calendar.redirectUrl : null));

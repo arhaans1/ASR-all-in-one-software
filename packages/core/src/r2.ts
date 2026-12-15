@@ -127,6 +127,69 @@ export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
       }
     },
 
+    // Multipart uploads (docs/R2.md "Big files in parts"): a big video goes up in parts straight from the browser, each
+    // part on its own one-time address, so a dropped connection costs one part, not the whole file.
+
+    /** Starts a multipart upload; the object gets these headers once it's complete. Returns the upload id. */
+    async startMultipart(kind: R2Kind, key: string, headers: R2UploadHeaders): Promise<string> {
+      const res = await send(`${objectUrl(kind, key)}?uploads`, { method: "POST", headers: { ...headers }, body: new Uint8Array(0) });
+      const xml = await res.text();
+      const id = /<UploadId>([^<]+)<\/UploadId>/.exec(xml)?.[1];
+      if (!res.ok || !id) throw new Error(`R2 multipart start failed (${res.status})`);
+      return xmlText(id);
+    },
+
+    /** A one-time address for one part (PUT the part's bytes, no headers needed). */
+    async presignPart(kind: R2Kind, key: string, uploadId: string, partNumber: number, seconds = 3600): Promise<string> {
+      if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS) throw new Error("Bad part number");
+      const u = new URL(objectUrl(kind, key));
+      u.searchParams.set("partNumber", String(partNumber));
+      u.searchParams.set("uploadId", uploadId);
+      return presign(u.toString(), "PUT", seconds);
+    },
+
+    /** The parts that arrived so far (number, ETag, size), in order. Null when the upload isn't there (done or gone). */
+    async listParts(kind: R2Kind, key: string, uploadId: string): Promise<R2Part[] | null> {
+      const parts: R2Part[] = [];
+      let marker = 0;
+      for (;;) {
+        const u = new URL(objectUrl(kind, key));
+        u.searchParams.set("uploadId", uploadId);
+        u.searchParams.set("max-parts", "1000");
+        if (marker) u.searchParams.set("part-number-marker", String(marker));
+        const res = await send(u.toString(), { method: "GET" });
+        const xml = await res.text();
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error(`R2 list parts failed (${res.status})`);
+        const page = parseParts(xml);
+        parts.push(...page.parts);
+        if (!page.next || page.next <= marker) break;
+        marker = page.next;
+      }
+      return parts.sort((a, b) => a.partNumber - b.partNumber);
+    },
+
+    /** Joins the parts into the file. */
+    async completeMultipart(kind: R2Kind, key: string, uploadId: string, parts: R2Part[]) {
+      const u = new URL(objectUrl(kind, key));
+      u.searchParams.set("uploadId", uploadId);
+      const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const body = `<CompleteMultipartUpload>${parts.map((p) => `<Part><PartNumber>${p.partNumber}</PartNumber><ETag>${esc(p.etag)}</ETag></Part>`).join("")}</CompleteMultipartUpload>`;
+      const res = await send(u.toString(), { method: "POST", headers: { "content-type": "application/xml" }, body: new TextEncoder().encode(body) as Uint8Array<ArrayBuffer>, timeout: 120_000 });
+      const xml = await res.text();
+      // S3 can answer 200 and still fail, with an <Error> in the body.
+      if (!res.ok || /<Error>/.test(xml)) throw new Error(`R2 multipart complete failed (${res.status})`);
+    },
+
+    /** Drops an unfinished upload and its parts (missing ones are fine). */
+    async abortMultipart(kind: R2Kind, key: string, uploadId: string) {
+      const u = new URL(objectUrl(kind, key));
+      u.searchParams.set("uploadId", uploadId);
+      const res = await send(u.toString(), { method: "DELETE" });
+      await res.body?.cancel().catch(() => undefined);
+      if (!res.ok && res.status !== 404) throw new Error(`R2 multipart abort failed (${res.status})`);
+    },
+
     /**
      * One page of a bucket's listing: with `delimiter`, the top folders (`prefixes`); otherwise the files under
      * `prefix`. `next` continues the listing.
@@ -143,6 +206,24 @@ export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
       return parseListing(await res.text());
     },
   };
+}
+
+/** S3's most parts in one upload. */
+export const MAX_PARTS = 10_000;
+
+/** A part of a multipart upload that arrived. */
+export type R2Part = { partNumber: number; etag: string; size: number };
+
+/** An S3 ListParts answer: the parts and where the next page starts (null: the last page). */
+export function parseParts(xml: string): { parts: R2Part[]; next: number | null } {
+  const parts = [...xml.matchAll(/<Part>([\s\S]*?)<\/Part>/g)].map((m) => ({
+    partNumber: Number(/<PartNumber>(\d+)<\/PartNumber>/.exec(m[1]!)?.[1] ?? 0),
+    etag: xmlText(/<ETag>([\s\S]*?)<\/ETag>/.exec(m[1]!)?.[1] ?? ""),
+    size: Number(/<Size>(\d+)<\/Size>/.exec(m[1]!)?.[1] ?? 0),
+  }));
+  const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
+  const next = truncated ? Number(/<NextPartNumberMarker>(\d+)<\/NextPartNumberMarker>/.exec(xml)?.[1] ?? 0) || null : null;
+  return { parts: parts.filter((p) => p.partNumber > 0 && p.etag), next };
 }
 
 /** `attachment; filename=…` with a plain fallback and the UTF-8 name. */

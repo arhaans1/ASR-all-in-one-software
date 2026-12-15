@@ -38,6 +38,7 @@ import { webinarJoinPath } from "./webinars";
 import { deletePages } from "./websites";
 import { createWebinar } from "./webinars";
 import { REMINDER_KINDS } from "./webinar-interactions";
+import { pageShowsCalendar } from "./page-calendar";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
@@ -379,8 +380,11 @@ async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelT
     const tf = templateForms.get(key);
     const patch: Record<string, unknown> = {};
     const at = shownAt(formId);
-    const next = at >= 0 ? nextAfter(at) : null;
-    if (next) patch.redirectUrl = next;
+    // On a page with a booking calendar the form only saves their details: the calendar goes on once they've booked.
+    const booking = at >= 0 && pageShowsCalendar(steps[at]!.content);
+    const next = at >= 0 && !booking ? nextAfter(at) : null;
+    if (booking) patch.redirectUrl = null;
+    else if (next) patch.redirectUrl = next;
     else if (tf?.redirectSetting) patch.redirectUrl = settings[tf.redirectSetting] || pagePath(tf.redirectStep);
     else if (tf?.redirectStep) patch.redirectUrl = pagePath(tf.redirectStep);
     if (tf?.disqualifyStep) {
@@ -391,14 +395,16 @@ async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelT
     if (Object.keys(patch).length) await tx.update(forms).set({ settings: sql`${forms.settings} || ${JSON.stringify(patch)}::jsonb` }).where(eq(forms.id, formId));
   }
   // Other forms a step's page shows (written into a custom page's HTML, or added later) also go on to the next step,
-  // unless someone chose another page: only an empty redirect, or one to a page of this funnel, is replaced.
+  // unless someone chose another page: only an empty redirect, or one to a page of this funnel, is replaced. On a page
+  // with a booking calendar they stay on the page instead (a redirect to a page of this funnel is cleared).
   const own = new Set(Object.values(formsByKey));
   const stepUrls = new Set(steps.map((s) => full(s.slug)).filter((u): u is string => !!u));
   const done = new Set<string>();
   for (const [i, s] of steps.entries()) {
     if (s.kind !== "page" || !s.content) continue;
-    const next = nextAfter(i);
-    if (!next) continue;
+    const booking = pageShowsCalendar(s.content);
+    const next = booking ? null : nextAfter(i);
+    if (!next && !booking) continue;
     for (const formId of shownFormIds(s.content)) {
       if (own.has(formId) || done.has(formId)) continue;
       done.add(formId);

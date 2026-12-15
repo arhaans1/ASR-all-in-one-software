@@ -316,6 +316,27 @@ A funnel's **Stats** tab shows each step's numbers for the last 7, 30 or 90 days
 
 Code: `funnelStats` in `packages/core/src/funnel-stats.ts`. MCP: `get_funnel_stats` (docs/MCP-TOOLS.md).
 
+## Sales
+
+The **Sales** tab shows the funnel's product, its checkout and offer steps, each step's sales for 30 days, and
+**Orders**: GoHighLevel's funnel sales list. For 7, 30 or 90 days (the account's time zone), newest first, an order is
+the funnel's when it was paid (or later refunded) in the range and:
+
+- it is for one of the funnel's products (`product`): a checkout step's product (else the funnel's offer product) or
+  the funnel's `assets.productId`; it counts for that checkout step, or
+- the buyer opened one of the funnel's pages before paying (`page`, the Stats tab's rule: the visitor id on the order's
+  contact, views from a day before the range); it counts for the first of those pages, or
+- it is an upsell or downsell (`parent_order_id`) taken after one of those (`offer`).
+
+Each row has the paid time, the buyer (the order's contact, else the checkout's name and email), product (and
+Upsell / Downsell), amount after refunds, the step, and **Came from**: the order's own tracking (`utm_campaign`, and
+`utm_ad`, else `utm_adset`; else `utm_source`). Totals count every order in the range: orders, refunds and revenue
+after refunds per currency. The page lists the newest 200; **CSV** (`/s/<account>/funnels/<id>/sales/export?days=`)
+has up to 1000, with the order id. Orders are read as the person (RLS): without the Payments module the card says so
+and the CSV is empty.
+
+Code: `funnelSales`, `funnelSalesCsv` in `packages/core/src/funnel-sales.ts`. MCP: `list_funnel_sales`.
+
 ## Template format (`funnel-templates/types.ts`)
 
 ```ts

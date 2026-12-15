@@ -2,6 +2,7 @@
 
 import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/core/form-steps";
 import type { FormField, FormLayout } from "@asr/core/form-schema";
+import { pageParams, prefillFromParams } from "@asr/core/form-prefill";
 import type { PopupHeader } from "@asr/core/popup-header";
 import { googleFontFamily, googleFontHref } from "@asr/core/fonts";
 import { FormFontLinks } from "./font-links";
@@ -91,6 +92,26 @@ export function PublicForm({
     }
     return init;
   });
+  // Answers from the link (docs/FORMS.md "Fill in from the link"): after hydration, so the server's empty inputs are
+  // redrawn with them. In a pop-up or embed the page around the frame's parameters count (pageParams); hidden fields
+  // the frame's own address left empty take them too. Never over an answer already typed.
+  useEffect(() => {
+    if (preview) return;
+    const params = pageParams(window.location);
+    const filled = prefillFromParams(form.fields, params, form.customDefs);
+    for (const f of form.fields) if (f.kind === "hidden" && f.param && params.get(f.param)) filled[f.id] = params.get(f.param)!;
+    if (!Object.keys(filled).length) return;
+    setValues((s) => {
+      const next = { ...s };
+      for (const [id, v] of Object.entries(filled)) {
+        const cur = next[id];
+        if (cur == null || cur === "" || (Array.isArray(cur) && !cur.length)) next[id] = v;
+      }
+      return next;
+    });
+    // Once, for the form as it loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.id, preview]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);

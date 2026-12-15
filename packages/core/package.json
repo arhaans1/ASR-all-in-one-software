@@ -76,6 +76,7 @@
     "./form-steps": "./src/form-steps.ts",
     "./form-signature": "./src/form-signature.ts",
     "./form-file": "./src/form-file.ts",
+    "./form-prefill": "./src/form-prefill.ts",
     "./document-math": "./src/document-math.ts",
     "./contact-filter": "./src/contact-filter.ts",
     "./availability": "./src/availability.ts",

@@ -1,5 +1,5 @@
 {
-  "id": "fc916294-2ca2-460e-b057-b1a3a5d4d03d",
+  "id": "2976ebdf-8b1a-47c0-b507-f36715f7190a",
   "prevId": "34d3979c-02a2-4ef0-8795-aeb25745e6d1",
   "version": "7",
   "dialect": "postgresql",
@@ -8902,6 +8902,12 @@
           "notNull": true,
           "default": 0
         },
+        "buffer_before_minutes": {
+          "name": "buffer_before_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "min_notice_minutes": {
           "name": "min_notice_minutes",
           "type": "integer",
@@ -9218,6 +9224,10 @@
         "calendars_host_check": {
           "name": "calendars_host_check",
           "value": "(\"calendars\".\"host_name\" is null or char_length(\"calendars\".\"host_name\") <= 120) and (\"calendars\".\"host_photo_url\" is null or (\"calendars\".\"host_photo_url\" ~* '^https://' and char_length(\"calendars\".\"host_photo_url\") <= 1000))"
+        },
+        "calendars_buffer_before_check": {
+          "name": "calendars_buffer_before_check",
+          "value": "\"calendars\".\"buffer_before_minutes\" is null or \"calendars\".\"buffer_before_minutes\" between 0 and 240"
         },
         "calendars_meeting_link_check": {
           "name": "calendars_meeting_link_check",
@@ -21945,18 +21955,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "headline": {
-          "name": "headline",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "links": {
-          "name": "links",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "last_active_at": {
           "name": "last_active_at",
           "type": "timestamp with time zone",
@@ -22019,14 +22017,6 @@
         "member_profiles_location_check": {
           "name": "member_profiles_location_check",
           "value": "length(\"member_profiles\".\"location\") <= 80"
-        },
-        "member_profiles_headline_check": {
-          "name": "member_profiles_headline_check",
-          "value": "\"member_profiles\".\"headline\" is null or char_length(\"member_profiles\".\"headline\") <= 80"
-        },
-        "member_profiles_links_check": {
-          "name": "member_profiles_links_check",
-          "value": "\"member_profiles\".\"links\" is null or (jsonb_typeof(\"member_profiles\".\"links\") = 'array' and jsonb_array_length(\"member_profiles\".\"links\") <= 5)"
         },
         "member_profiles_avatar_check": {
           "name": "member_profiles_avatar_check",

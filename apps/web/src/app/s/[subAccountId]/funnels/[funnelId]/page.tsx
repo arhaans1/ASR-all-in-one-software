@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type FunnelDetail, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type FunnelDetail, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -410,6 +410,16 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
       ) : null}
 
       {tab === "sales" ? <FunnelSalesByStep subAccountId={subAccountId} funnelId={f.id} /> : null}
+      {tab === "sales" ? (
+        <FunnelOrders
+          subAccountId={subAccountId}
+          funnelId={f.id}
+          days={reportDays(q.days)}
+          base={`${base}/funnels/${f.id}`}
+          payments={admin || visibleModules(ctx.level, ctx.modules).some((m) => m.key === "payments")}
+          timeZone={ctx.subAccount.timezone || "Asia/Kolkata"}
+        />
+      ) : null}
 
       {tab === "ab" ? <FunnelAbTests subAccountId={subAccountId} funnelId={f.id} admin={admin} /> : null}
 
@@ -647,6 +657,121 @@ async function FunnelSalesByStep({ subAccountId, funnelId }: { subAccountId: str
             ))}
           </tbody>
         </table>
+      </CardBody>
+    </Card>
+  );
+}
+
+const VIA: Record<string, string> = { product: "Funnel product", page: "Visited the funnel", offer: "Upsell / downsell" };
+
+/**
+ * Sales tab: the funnel's orders (GoHighLevel's funnel Sales list; docs/FUNNELS.md "Sales"): its products' orders,
+ * orders by people who opened its pages first, and the upsells after them, newest first, with where the buyer came from.
+ */
+async function FunnelOrders({ subAccountId, funnelId, days, base, payments, timeZone }: { subAccountId: string; funnelId: string; days: ReportDays; base: string; payments: boolean; timeZone: string }) {
+  if (!payments) {
+    return (
+      <Card className="mt-6 max-w-5xl">
+        <CardHeader title="Orders" />
+        <CardBody>
+          <p className="text-sm text-muted">Orders need access to Payments. Ask an admin of this account for it.</p>
+        </CardBody>
+      </Card>
+    );
+  }
+  const s = await asUser((tx) => funnelSales(tx, subAccountId, funnelId, days));
+  const when = new Intl.DateTimeFormat("en-IN", { timeZone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const pay = `/s/${subAccountId}/payments/transactions`;
+  return (
+    <Card className="mt-6 max-w-5xl" data-funnel-orders>
+      <CardHeader
+        title={`Orders · ${days} days`}
+        description="Payments for the funnel's products, by people who opened its pages first, and the upsells after them. Came from: the ad or campaign in the buyer's link."
+        actions={
+          <span className="flex items-center gap-3">
+            <RangeTabs base={base} days={days} query="tab=sales" />
+            {s.orders.length ? (
+              <a href={`${base}/sales/export?days=${days}`} className="text-sm font-medium text-brand hover:underline" download>
+                CSV
+              </a>
+            ) : null}
+          </span>
+        }
+      />
+      <CardBody className="p-0">
+        <p className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line px-5 py-3 text-sm" data-funnel-orders-totals>
+          <span>
+            <span className="text-muted">Orders</span> <span className="font-semibold tabular-nums text-ink">{num(s.totals.orders)}</span>
+          </span>
+          <span>
+            <span className="text-muted">Revenue after refunds</span> <span className="font-semibold tabular-nums text-ink">{money(s.totals.net)}</span>
+          </span>
+          {s.totals.refunds ? (
+            <span>
+              <span className="text-muted">Refunded</span> <span className="font-semibold tabular-nums text-ink">{num(s.totals.refunds)}</span>
+            </span>
+          ) : null}
+        </p>
+        {s.orders.length ? (
+          <div className="overflow-x-auto">
+            <table className={table.table}>
+              <thead className={table.head}>
+                <tr>
+                  <th className={table.th}>Paid</th>
+                  <th className={table.th}>Buyer</th>
+                  <th className={table.th}>Product</th>
+                  <th className={`${table.th} text-right`}>Amount</th>
+                  <th className={table.th}>Came from</th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.orders.map((o) => (
+                  <tr key={o.orderId} className={table.row} data-order={o.orderId}>
+                    <td className={`${table.td} whitespace-nowrap text-muted`}>
+                      <Link href={`${pay}/${o.orderId}`} className="hover:text-ink hover:underline">
+                        {when.format(new Date(o.paidAt))}
+                      </Link>
+                    </td>
+                    <td className={table.td}>
+                      {o.contactId ? (
+                        <Link href={`/s/${subAccountId}/contacts/${o.contactId}`} className="font-medium text-ink hover:underline">
+                          {o.buyerName || o.buyerEmail || "Contact"}
+                        </Link>
+                      ) : (
+                        <span className="text-ink">{o.buyerName || o.buyerEmail || "—"}</span>
+                      )}
+                      {o.buyerName && o.buyerEmail ? <span className="block text-xs text-muted">{o.buyerEmail}</span> : null}
+                    </td>
+                    <td className={table.td}>
+                      <span className="text-ink">{o.productName}</span>
+                      <span className="block text-xs text-muted">
+                        {o.offerStep ? (o.offerStep === "upsell" ? "Upsell" : "Downsell") : VIA[o.via]}
+                        {o.stepName ? ` · ${o.stepName}` : ""}
+                      </span>
+                    </td>
+                    <td className={`${table.td} text-right whitespace-nowrap tabular-nums`}>
+                      {formatMoney(o.amount - o.refunded, o.currency)}
+                      {o.refunded ? <span className="block text-xs text-muted">{o.refunded >= o.amount ? "Refunded" : `${formatMoney(o.refunded, o.currency)} refunded`}</span> : null}
+                    </td>
+                    <td className={`${table.td} text-muted`}>
+                      {o.campaign || o.ad || o.source ? (
+                        <>
+                          <span className="text-ink">{o.campaign ?? o.source}</span>
+                          {o.ad ? <span className="block text-xs">{o.ad}</span> : null}
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {s.more ? <p className="px-5 py-3 text-xs text-muted">The newest {s.orders.length} are listed; the CSV has them all.</p> : null}
+          </div>
+        ) : (
+          <p className="px-5 py-6 text-sm text-muted">No orders in the last {days} days.</p>
+        )}
       </CardBody>
     </Card>
   );

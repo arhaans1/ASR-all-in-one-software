@@ -190,11 +190,13 @@ middle, and everything linked to them on the right.
   details** starts closed. Which sections are open is remembered per person in this browser.
 - **Tracking details** (the system group of tracking fields, read-only) always starts closed. Lead & source shows one
   line each for **First touch** and **Latest touch** ("google / cpc / Diwali sale") with **View all UTMs**, which opens
-  the group with its technical details and scrolls to it. Inside, two cards: **First touch** (source, campaign, ad, landing page, referrer, and
+  the group with its technical details and scrolls to it. Inside, two cards: **First touch** (Source, Medium, Campaign,
+  Ad set, Ad, Campaign ID, Ad set ID, Ad ID and Placement, always listed with "—" when empty, so a missing ad set or id
+  shows; then the landing page, referrer, and
   the date of the first tracked form, booking, order, subscription or webinar sign-up, else the day the contact was
   added) and **Latest touch** (the same with the last page, dated by the newest of those). The source is
   `utm_source / utm_medium`, else the ad network of a click id (fbclid → "Facebook / Instagram ad", gclid, msclkid),
-  else the referrer's site, else "Direct" (`touchSummary` in `packages/core/src/tracking-fields.ts`, dates from
+  else the referrer's site, else "Direct"; the Campaign ID is `utm_campaign_id`, else `utm_id` (`touchSummary` in `packages/core/src/tracking-fields.ts`, dates from
   `contactTouchDates`). Raw values (click ids, visitor and session ids, user agent, IP address, fbc / fbp) sit behind
   **Show technical details**; searching fields opens them. Each value shows once: what the cards already show (UTM
   source, medium, campaign, ad, landing and last page, referrer) isn't repeated there, and empty fields are left out.

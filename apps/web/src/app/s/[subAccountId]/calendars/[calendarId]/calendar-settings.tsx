@@ -22,6 +22,8 @@ type Settings = {
   durationMinutes: number;
   slotIntervalMinutes: number;
   bufferMinutes: number;
+  /** The gap before each appointment (the page passes the gap after when none is set). */
+  bufferBeforeMinutes: number;
   minNoticeMinutes: number;
   maxDaysAhead: number;
   timezone: string;
@@ -106,7 +108,7 @@ export function CalendarSettings({
   };
   const newQuestionId = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
   const dateLabel = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
-  const num = (k: "durationMinutes" | "slotIntervalMinutes" | "bufferMinutes" | "minNoticeMinutes" | "maxDaysAhead" | "seatsPerSlot", label: string, hint?: string) => (
+  const num = (k: "durationMinutes" | "slotIntervalMinutes" | "bufferMinutes" | "bufferBeforeMinutes" | "minNoticeMinutes" | "maxDaysAhead" | "seatsPerSlot", label: string, hint?: string) => (
     <div>
       <Label htmlFor={k} hint={hint}>{label}</Label>
       <Input id={k} type="number" min={0} value={s[k]} onChange={(e) => set(k, Number(e.target.value))} />
@@ -168,11 +170,11 @@ export function CalendarSettings({
                     <div className="flex-1 space-y-2">
                       {ranges.length === 0 ? <p className="pt-1.5 text-sm text-muted">Closed</p> : null}
                       {ranges.map((r, i) => (
-                        <div key={i} className="flex items-center gap-2">
-                          <Input type="time" value={r.start} aria-label={`${DAY_LABEL[day]} from`} onChange={(e) => setDay(day, ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} className="w-36 shrink-0" />
+                        <div key={i} className="flex items-center gap-1.5 sm:gap-2">
+                          <Input type="time" value={r.start} aria-label={`${DAY_LABEL[day]} from`} onChange={(e) => setDay(day, ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} className="min-w-0 flex-1 px-2 sm:w-36 sm:flex-none sm:px-3" />
                           <span className="text-muted">–</span>
-                          <Input type="time" value={r.end} aria-label={`${DAY_LABEL[day]} until`} onChange={(e) => setDay(day, ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="w-36 shrink-0" />
-                          <button type="button" aria-label="Remove time range" onClick={() => setDay(day, ranges.filter((_, j) => j !== i))} className="rounded p-1 text-muted hover:text-danger">
+                          <Input type="time" value={r.end} aria-label={`${DAY_LABEL[day]} until`} onChange={(e) => setDay(day, ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="min-w-0 flex-1 px-2 sm:w-36 sm:flex-none sm:px-3" />
+                          <button type="button" aria-label="Remove time range" className="shrink-0 rounded p-1 text-muted hover:text-danger" onClick={() => setDay(day, ranges.filter((_, j) => j !== i))}>
                             <X className="size-4" />
                           </button>
                         </div>
@@ -207,11 +209,11 @@ export function CalendarSettings({
                   <div className="flex-1 space-y-2">
                     {ranges.length === 0 ? <p className="pt-1.5 text-sm text-muted">Closed</p> : null}
                     {ranges.map((r, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        <Input type="time" value={r.start} aria-label={`${dateLabel(ymd)} from`} onChange={(e) => setDate(ymd, ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} className="w-36 shrink-0" />
+                      <div key={i} className="flex items-center gap-1.5 sm:gap-2">
+                        <Input type="time" value={r.start} aria-label={`${dateLabel(ymd)} from`} onChange={(e) => setDate(ymd, ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} className="min-w-0 flex-1 px-2 sm:w-36 sm:flex-none sm:px-3" />
                         <span className="text-muted">–</span>
-                        <Input type="time" value={r.end} aria-label={`${dateLabel(ymd)} until`} onChange={(e) => setDate(ymd, ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="w-36 shrink-0" />
-                        <button type="button" aria-label="Remove time range" onClick={() => setDate(ymd, ranges.filter((_, j) => j !== i))} className="rounded p-1 text-muted hover:text-danger">
+                        <Input type="time" value={r.end} aria-label={`${dateLabel(ymd)} until`} onChange={(e) => setDate(ymd, ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="min-w-0 flex-1 px-2 sm:w-36 sm:flex-none sm:px-3" />
+                        <button type="button" aria-label="Remove time range" className="shrink-0 rounded p-1 text-muted hover:text-danger" onClick={() => setDate(ymd, ranges.filter((_, j) => j !== i))}>
                           <X className="size-4" />
                         </button>
                       </div>
@@ -252,7 +254,8 @@ export function CalendarSettings({
             <CardBody className="grid gap-4 sm:grid-cols-2">
               {num("durationMinutes", "Appointment length", "minutes")}
               {num("slotIntervalMinutes", "Start times every", "minutes")}
-              {num("bufferMinutes", "Gap between appointments", "minutes")}
+              {num("bufferBeforeMinutes", "Gap before each appointment", "minutes kept free")}
+              {num("bufferMinutes", "Gap after each appointment", "minutes kept free")}
               {num("minNoticeMinutes", "Minimum notice", "minutes")}
               {num("maxDaysAhead", "Bookable up to", "days ahead")}
               <div>
@@ -360,7 +363,7 @@ export function CalendarSettings({
                     <Input id="host-name" maxLength={120} value={s.hostName ?? ""} onChange={(e) => set("hostName", e.target.value || null)} placeholder="Dr. Priya Sharma" />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Input id="host-photo" type="url" inputMode="url" aria-label="Host photo link" className="min-w-0 flex-1" value={s.hostPhotoUrl ?? ""} onChange={(e) => set("hostPhotoUrl", e.target.value.trim() || null)} placeholder="https://… photo link" />
+                    <Input id="host-photo" type="url" inputMode="url" aria-label="Host photo link" className="min-w-0 flex-1 basis-48" value={s.hostPhotoUrl ?? ""} onChange={(e) => set("hostPhotoUrl", e.target.value.trim() || null)} placeholder="https://… photo link" />
                     <MediaPicker onPick={(url) => set("hostPhotoUrl", url)} />
                     {s.hostPhotoUrl ? (
                       <Button type="button" size="sm" variant="ghost" onClick={() => set("hostPhotoUrl", null)}>
