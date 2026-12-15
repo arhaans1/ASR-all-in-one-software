@@ -16,6 +16,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   return {
     ...real,
     vercelDomainsConfigured: () => true,
+    setPortalScope: async () => {},
     listDomains: async () => domains,
     addDomain: async (_tx: unknown, _scope: unknown, host: string, home: string | null, purpose = "site") => {
       calls.push(["add", host, home, ...(purpose === "site" ? [] : [purpose])]);

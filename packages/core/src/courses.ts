@@ -28,6 +28,8 @@ export async function listCourses(tx: UserTx, subAccountId: string) {
       title: courses.title,
       status: courses.status,
       coverImageUrl: courses.coverImageUrl,
+      /** The community (member portal) it's in (docs/MULTI-PORTAL.md). */
+      portalId: courses.portalId,
       lessons: sql<number>`(select count(*)::int from ${courseLessons} l where l.course_id = courses.id)`,
       students: sql<number>`(select count(*)::int from ${courseEnrollments} e where e.course_id = courses.id and e.status = 'active' and e.source <> 'team')`,
       /** Average share of lessons students with access have done (0-1); null without students or lessons. */
@@ -39,7 +41,8 @@ export async function listCourses(tx: UserTx, subAccountId: string) {
       bundleCourses: sql<number>`(select count(*)::int from ${courseBundleItems} b where b.bundle_id = courses.id)`,
     })
     .from(courses)
-    .where(eq(courses.subAccountId, subAccountId))
+    // A team page for one portal (setPortalScope, docs/MULTI-PORTAL.md "In the CRM") lists that portal's; else all.
+    .where(and(eq(courses.subAccountId, subAccountId), sql`app.in_portal(${courses.portalId})`))
     .orderBy(desc(courses.updatedAt));
 }
 
@@ -65,11 +68,12 @@ export async function getCourse(tx: UserTx, subAccountId: string, courseId: stri
   };
 }
 
-export async function createCourse(tx: UserTx, scope: Scope, title: string) {
+/** `scope.portalId`: the portal (community) it goes in (docs/MULTI-PORTAL.md); left out, the account's first. */
+export async function createCourse(tx: UserTx, scope: Scope & { portalId?: string }, title: string) {
   try {
     const [row] = await tx
       .insert(courses)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, title: z.string().trim().min(1, "Name the course").max(200).parse(title), createdBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId: scope.portalId ?? scope.subAccountId, title: z.string().trim().min(1, "Name the course").max(200).parse(title), createdBy: scope.userId })
       .returning({ id: courses.id });
     await tx.insert(courseModules).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, courseId: row!.id, title: "Module 1" });
     return row!.id;

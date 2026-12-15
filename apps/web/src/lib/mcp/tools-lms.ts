@@ -47,6 +47,7 @@ import {
 import { isImageUrl } from "@asr/core/lesson-images";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
+import { portalArg, usePortal } from "./tools-portals";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -127,11 +128,12 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
   async function courseOut(tx: UserTx, sub: string, courseId: string) {
     const c = await getCourse(tx, sub, courseId);
     if (!c) throw new UserFacingError("No course with that id in this client account.");
-    // Portal links at the portal's own address, like the emails (docs/COURSES.md "Portal address").
-    const portal = await portalUrl(tx, sub, ctx.origin);
+    // Portal links at the course's own portal's address, like the emails (docs/COURSES.md "Portal address", docs/MULTI-PORTAL.md).
+    const portal = await portalUrl(tx, c.portalId, ctx.origin);
     return {
       id: c.id,
       title: c.title,
+      portalId: c.portalId,
       status: c.status,
       coverImageUrl: c.coverImageUrl,
       adminUrl: `${ctx.origin}/s/${sub}/learning/courses/${c.id}`,
@@ -222,14 +224,15 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_course",
-    "Create a course in one call: details, cover image, modules (with drip days) and lessons (text, video link, images, attachments, quiz, assignment), and publish it. Idempotent: a course with the same title is updated instead (created: false); modules and lessons are matched by title, added if missing and updated if there. Returns course, module and lesson ids, and the admin and student portal links.",
-    { ...subArg, title: z.string().trim().min(1).max(200), ...courseShape },
-    async ({ sub_account_id, ...args }) => {
+    "Create a course in one call: details, cover image, modules (with drip days) and lessons (text, video link, images, attachments, quiz, assignment), and publish it. portal_id: the community (member portal) it goes in (list_member_portals; default the first). Idempotent: a course with the same title (in that community, when portal_id is given) is updated instead (created: false); modules and lessons are matched by title, added if missing and updated if there. Returns course, module and lesson ids, and the admin and student portal links.",
+    { ...subArg, ...portalArg, title: z.string().trim().min(1).max(200), ...courseShape },
+    async ({ sub_account_id, portal_id, ...args }) => {
       const a = await admin(sub_account_id, "courses");
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
+        const portalId = portal_id ? await usePortal(tx, sub, portal_id) : sub;
         const existing = (await listCourses(tx, sub)).find((c) => same(c.title, args.title));
-        const id = existing?.id ?? (await createCourse(tx, a.scope, args.title));
+        const id = existing?.id ?? (await createCourse(tx, { ...a.scope, portalId }, args.title));
         await applyCourse(tx, a, id, args, !existing);
         return { created: !existing, ...(await courseOut(tx, sub, id)) };
       });
@@ -265,10 +268,11 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
   async function communityOut(tx: UserTx, sub: string, id: string) {
     const c = await getCommunity(tx, sub, id);
     if (!c) throw new UserFacingError("No community with that id in this client account.");
-    const portal = await portalUrl(tx, sub, ctx.origin);
+    const portal = await portalUrl(tx, c.portalId, ctx.origin);
     return {
       id: c.id,
       name: c.name,
+      portalId: c.portalId,
       kind: c.kind,
       status: c.status,
       coverImageUrl: c.coverImageUrl,
@@ -316,14 +320,15 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_community",
-    "Create a community group with its channels, optionally as a course's group (its students join), and publish it. Idempotent: a community with the same name is updated instead (created: false). Returns the id, channel ids and the admin and portal links. To sell access, link it to a product with set_product_access.",
-    { ...subArg, name: z.string().trim().min(1).max(120), ...communityShape },
-    async ({ sub_account_id, name, ...args }) => {
+    "Create a community group with its channels, optionally as a course's group (its students join), and publish it. portal_id: the community (member portal) it goes in (list_member_portals; default the first; a course's group is always in its course's). Idempotent: a group with the same name (in that community, when portal_id is given) is updated instead (created: false). Returns the id, channel ids and the admin and portal links. To sell access, link it to a product with set_product_access.",
+    { ...subArg, ...portalArg, name: z.string().trim().min(1).max(120), ...communityShape },
+    async ({ sub_account_id, portal_id, name, ...args }) => {
       const a = await admin(sub_account_id, "community");
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
+        const portalId = portal_id ? await usePortal(tx, sub, portal_id) : sub;
         const existing = (await listCommunities(tx, sub)).find((c) => same(c.name, name));
-        const id = existing?.id ?? (await createCommunity(tx, a.scope, name));
+        const id = existing?.id ?? (await createCommunity(tx, { ...a.scope, portalId }, name));
         await applyCommunity(tx, a, id, args);
         return { created: !existing, ...(await communityOut(tx, sub, id)) };
       });
@@ -345,14 +350,19 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_communities",
-    "Communities and course groups with member and post counts, and their portal links.",
-    { ...subArg },
-    async ({ sub_account_id }) => {
+    "Main communities and groups with member and post counts, the community (member portal, portalId) each is in, and their portal links. portal_id: only that community's (list_member_portals).",
+    { ...subArg, ...portalArg },
+    async ({ sub_account_id, portal_id }) => {
       const a = await ctx.account(sub_account_id);
       requireModuleAccess(a, "community");
       const sub = a.scope.subAccountId;
-      const [list, portal] = await ctx.as(async (tx) => [await listCommunities(tx, sub), await portalUrl(tx, sub, ctx.origin)] as const);
-      return list.map((c) => ({ ...c, portalUrl: `${portal}/community/${c.id}` }));
+      return ctx.as(async (tx) => {
+        if (portal_id) await usePortal(tx, sub, portal_id);
+        const list = await listCommunities(tx, sub);
+        const links = new Map<string, string>();
+        for (const id of new Set(list.map((c) => c.portalId))) links.set(id, await portalUrl(tx, id, ctx.origin));
+        return list.map((c) => ({ ...c, portalUrl: `${links.get(c.portalId)}/community/${c.id}` }));
+      });
     },
     { readOnly: true },
   );

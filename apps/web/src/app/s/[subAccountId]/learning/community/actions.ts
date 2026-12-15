@@ -45,6 +45,7 @@ import {
   setCommunityStatus,
   updateCommunity,
   UserFacingError,
+  communityPortalId,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
@@ -52,12 +53,15 @@ import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
 import { startPortalPreview } from "@/lib/learn-preview";
 import { emailPortalLink } from "@/lib/portal-link";
+import { learningPortals } from "@/lib/learning-portal";
 import { asUser, requireModule } from "@/lib/session";
 
 const path = (sub: string, id?: string) => `/s/${sub}/learning/community${id ? `/${id}` : ""}`;
 async function scope(sub: string) {
   const ctx = await requireModule(sub, "community");
-  return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
+  // New groups go in the community being worked on (docs/MULTI-PORTAL.md "In the CRM").
+  const { portal } = await learningPortals(sub);
+  return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId, portalId: portal.id };
 }
 
 export async function createCommunityAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
@@ -279,7 +283,9 @@ export async function addMemberAction(sub: string, id: string, _: ActionState, f
 export async function previewMemberAction(sub: string, id: string, contactId: string): Promise<void> {
   await scope(sub);
   const origin = await requestOrigin();
-  redirect(await startPortalPreview(sub, contactId, `/community/${id}`, `${path(sub, id)}?tab=members`, origin.startsWith("https:")));
+  // In the community's own portal (docs/MULTI-PORTAL.md).
+  const portalId = (await asUser((tx) => communityPortalId(tx, sub, id))) ?? sub;
+  redirect(await startPortalPreview(sub, contactId, `/community/${id}`, `${path(sub, id)}?tab=members`, origin.startsWith("https:"), portalId));
 }
 
 /** "Send sign-in link" in the members list: a fresh 24-hour link, the same one the portal's sign-in form sends. */
@@ -413,7 +419,8 @@ export async function approveJoinAction(sub: string, id: string, requestId: stri
 /** The portal's About page for signed-out visitors (docs/COURSES.md "About page"): on or off, and its text. */
 export async function aboutPageAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
-    const s = await scope(sub);
+    // The main community's own portal (docs/MULTI-PORTAL.md).
+    const s = { ...(await scope(sub)), portalId: (await asUser((tx) => communityPortalId(tx, sub, id))) ?? sub };
     const on = form.get("aboutPage") === "on";
     await asUser((tx) => savePortalSettings(tx, s, { aboutPage: on, aboutText: String(form.get("aboutText") ?? "") }));
     revalidatePath(path(sub, id));
@@ -424,8 +431,9 @@ export async function aboutPageAction(sub: string, id: string, _: ActionState, f
 /** Onboarding in the portal (docs/COURSES.md "Onboarding"): the welcome pop-up, the guidelines and the first-week checklist. */
 export async function onboardingAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
-    const s = await scope(sub);
-    const before = await asUser((tx) => getPortalSettings(tx, sub));
+    // The main community's own portal (docs/MULTI-PORTAL.md).
+    const s = { ...(await scope(sub)), portalId: (await asUser((tx) => communityPortalId(tx, sub, id))) ?? sub };
+    const before = await asUser((tx) => getPortalSettings(tx, sub, s.portalId));
     const guidelines = String(form.get("guidelines") ?? "");
     const saved = await asUser((tx) =>
       savePortalSettings(tx, s, {

@@ -6,7 +6,8 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardHeader, EmptyState, Field } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { plural } from "@/lib/plural";
-import { asUser, requireModule, startLoading } from "@/lib/session";
+import { asPortalUser, learningPortals } from "@/lib/learning-portal";
+import { requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { createCommunityAction, moderateAction } from "./actions";
 
@@ -16,14 +17,16 @@ export const metadata = { title: "Community · Courses & Community" };
 export default async function CommunityList({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   // Recent activity loads while the access check runs (RLS applies), next to the list below.
-  const recent = startLoading(asUser((tx) => recentCommunityActivity(tx, subAccountId, 15)));
   const ctx = await requireModule(subAccountId, "community");
+  // The community being worked on (docs/MULTI-PORTAL.md "In the CRM"): its main community, groups and activity.
+  const { portal } = await learningPortals(subAccountId);
+  const recent = startLoading(asPortalUser(portal.id, (tx) => recentCommunityActivity(tx, subAccountId, 15)));
   const manager = canManage(ctx.level);
   const moderator = manager || ctx.permissions.includes("community.moderate");
   const [list, activity] = await Promise.all([
-    asUser(async (tx) => {
+    asPortalUser(portal.id, async (tx) => {
       // The main community (the portal's Community tab) is made the first time an admin opens this page.
-      if (manager) await ensureGeneralCommunity(tx, { agencyId: ctx.agency.id, subAccountId });
+      if (manager) await ensureGeneralCommunity(tx, { agencyId: ctx.agency.id, subAccountId, portalId: portal.id });
       return listCommunities(tx, subAccountId);
     }),
     recent(),

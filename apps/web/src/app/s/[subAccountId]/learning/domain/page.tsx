@@ -38,8 +38,10 @@ export default async function LearningDomainPage({ params }: { params: Promise<{
   const ctx = await requireLearning(subAccountId);
   if (!ctx.manager) notFound();
   const origin = await requestOrigin();
-  const [domains, link, slug] = await asUser(async (tx) => [await listDomains(tx, subAccountId), await portalUrl(tx, subAccountId, origin), await portalSlug(tx, subAccountId)] as const);
-  const d = domains.find((x) => x.purpose === "portal") ?? null;
+  // The community being worked on (docs/MULTI-PORTAL.md "In the CRM"): its link, address name and domain.
+  const portalId = ctx.portal.id;
+  const [domains, link, slug] = await asUser(async (tx) => [await listDomains(tx, subAccountId), await portalUrl(tx, portalId, origin), await portalSlug(tx, portalId)] as const);
+  const d = domains.find((x) => x.purpose === "portal" && x.portalId === portalId) ?? null;
   const status = d ? (STATUS[d.status as keyof typeof STATUS] ?? STATUS.pending) : null;
   const records = d && d.status !== "active" ? dnsRecordsFor(d.hostname, (d.verification as DnsRecord[] | null) ?? []) : [];
 
@@ -63,7 +65,7 @@ export default async function LearningDomainPage({ params }: { params: Promise<{
               <Field
                 label="Address name"
                 name="slug"
-                defaultValue={slug ?? suggestPortalSlug(ctx.subAccount.name)}
+                defaultValue={slug ?? suggestPortalSlug(ctx.portal.first ? ctx.subAccount.name : `${ctx.subAccount.name} ${ctx.portal.name}`)}
                 pattern="[a-z0-9][a-z0-9\-]{1,30}[a-z0-9]|"
                 maxLength={32}
                 autoComplete="off"
