@@ -12,6 +12,39 @@ const timestamps = {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 };
 
+/**
+ * A member portal ("community" in the app, docs/MULTI-PORTAL.md): its own address, domain, look, groups, courses and
+ * members. A client account can have several (for example India and US, or VIP and General). Each account's first
+ * portal has the account's own id, so /learn/<account id>, its sign-in links and sessions are that portal's.
+ */
+export const portals = pgTable(
+  "portals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    /** The team's name for it (the Communities list); the portal shows portal_settings.portal_name. */
+    name: text("name").notNull(),
+    /** archived: its address and sign-in are closed; its content stays and it can be restored. */
+    status: text("status").notNull().default("active"),
+    position: integer("position").notNull().default(0),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "portals_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("portals_id_sub_account_key").on(t.id, t.subAccountId),
+    check("portals_name_check", sql`length(btrim(${t.name})) between 1 and 80`),
+    check("portals_status_check", sql`${t.status} in ('active', 'archived')`),
+    index("portals_sub_account_idx").on(t.subAccountId),
+  ],
+);
+
+/**
+ * A row's portal: NOT NULL in the database, filled with the account's first portal (whose id is the account's) by the
+ * portal_default trigger when an insert leaves it out, so code written before portals keeps working.
+ */
+const portalColumn = () => uuid("portal_id").notNull().default(sql`null`);
+
 /** A file a student attached to an assignment answer (docs/COURSES.md "Assignments"). */
 export type AssignmentFile = { path: string; name: string; size: number; type: string };
 
@@ -47,6 +80,8 @@ export const courses = pgTable(
      * coverage in lesson_watch_stats, so skipping ahead doesn't count (docs/COURSES.md "Watch time").
      */
     completeAtPercent: integer("complete_at_percent"),
+    /** The portal it belongs to (docs/MULTI-PORTAL.md); its group and members are that portal's. */
+    portalId: portalColumn(),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -58,6 +93,8 @@ export const courses = pgTable(
     check("courses_video_completion_check", sql`${t.videoCompletion} in ('manual', 'auto', 'required')`),
     check("courses_complete_at_percent_check", sql`${t.completeAtPercent} is null or ${t.completeAtPercent} between 50 and 100`),
     index("courses_sub_account_idx").on(t.subAccountId),
+    foreignKey({ name: "courses_portal_fk", columns: [t.portalId, t.subAccountId], foreignColumns: [portals.id, portals.subAccountId] }).onDelete("cascade"),
+    index("courses_portal_idx").on(t.portalId),
   ],
 );
 
@@ -432,7 +469,7 @@ const httpsImage = (col: unknown) => sql`${col} is null or (${col} ~ '^https://[
 export const PORTAL_FONTS = ["Inter", "Poppins", "Montserrat", "Lato", "Open Sans", "Roboto", "Nunito", "DM Sans", "Playfair Display", "Merriweather"] as const;
 
 /**
- * The member portal's look (docs/COURSES.md "Portal branding", Courses & Community Phase 3): one row per client account.
+ * A member portal's look (docs/COURSES.md "Portal branding", Courses & Community Phase 3): one row per portal.
  * Every field is optional and falls back to the brand kit, then the agency (app.portal_look). Read with Courses or
  * Community, written by account admins.
  */
@@ -441,6 +478,8 @@ export const portalSettings = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     ...tenantColumns,
+    /** The portal this look is for (docs/MULTI-PORTAL.md): one row per portal. */
+    portalId: portalColumn(),
     portalName: text("portal_name"),
     tagline: text("tagline"),
     logoUrl: text("logo_url"),
@@ -484,6 +523,8 @@ export const portalSettings = pgTable(
   },
   (t) => [
     unique("portal_settings_sub_account_key").on(t.subAccountId),
+    unique("portal_settings_portal_key").on(t.portalId),
+    foreignKey({ name: "portal_settings_portal_fk", columns: [t.portalId, t.subAccountId], foreignColumns: [portals.id, portals.subAccountId] }).onDelete("cascade"),
     uniqueIndex("portal_settings_slug_key").on(t.slug),
     check("portal_settings_slug_check", sql`${t.slug} is null or ${t.slug} ~ '^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$'`),
     foreignKey({ name: "portal_settings_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
