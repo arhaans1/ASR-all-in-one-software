@@ -135,7 +135,7 @@ Click a contact to open their page. It has a header across the top, then three c
 
 **Keyboard shortcuts** (on a computer, when you're not typing in a field): **J** next contact, **K** previous, **N** note, **T** task, **C** log a call, **M** message, **/** search fields, **G** then **L** back to the list, **Esc** to leave the composer, and **?** for the list of shortcuts.
 
-**The header** shows their name, lifecycle stage and lead score, job title, company and city (when known), email and phone (each with a copy button), when they were last contacted, where they came from and when they were added. Under that are their tags (**+ Tag** adds one, × removes it) and chips such as **Messages blocked**, **DND: Email** or **WhatsApp group on** (with **Turn off**). **Owner** on the right sets who the contact belongs to.
+**The header** shows their name, lifecycle stage and lead score, job title, company and city (only when the contact gave it: a City or Town field, filled in by you, an import or a form they sent; it's never guessed from their internet connection), email and phone (each with a copy button), when they were last contacted, where they came from and when they were added. Under that are their tags (**+ Tag** adds one, × removes it) and chips such as **Messages blocked**, **DND: Email** or **WhatsApp group on** (with **Turn off**). **Owner** on the right sets who the contact belongs to.
 
 The buttons: **Message** opens their conversation; **Call**, **Email**, **WhatsApp**, **Note** and **Task** open that tab in the composer below; **Book** books an appointment. **⋯** has **Block messages** (or **Unblock messages**), **Merge duplicates**, **Export as CSV**, **Copy link** and **Delete contact** (admins).
 

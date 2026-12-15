@@ -56,6 +56,7 @@ import { AboutColumn, AboutFieldSections, AboutRow, AboutSection, DndSwitches, I
 import { AccessCard, PaymentsCard } from "./access-cards";
 import { AiSummaryCard } from "./ai-summary-card";
 import { BillingCard } from "./billing-card";
+import { contactHeaderLocation } from "./header-location";
 import { Composer } from "./composer";
 import { DocumentsCard } from "./documents-card";
 import { AppointmentsCard, DealsCard, RecordsCard, TasksCard } from "./linked-cards";
@@ -215,7 +216,9 @@ export default async function ContactPage({
     }
     return null;
   };
-  const sublineParts = [customText(["job_title", "title", "designation"]), company, customText(["city"]), tz.split("/").pop()?.replace(/_/g, " ")].filter(Boolean);
+  // Only places the contact gave us (a city / town field, typed, imported or from a form). Never the account's time
+  // zone, an IP or browser guess, or anything about the person viewing the page.
+  const sublineParts = [customText(["job_title", "title", "designation"]), company, contactHeaderLocation(values, fields)].filter(Boolean);
 
   const status = (
     <>
