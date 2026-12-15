@@ -14,6 +14,7 @@ import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 import { ScrollRow } from "./scroll-row";
 import { EmptyState } from "./ui";
+import { PostVideoPreview } from "./post-video";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -210,7 +211,9 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
               {p.image_url ? (
                 // eslint-disable-next-line @next/next/no-img-element -- an https image chosen by the team, or a member's upload
                 <img src={p.image_url} alt="" loading="lazy" className="mt-3 max-h-96 w-full rounded-xl object-cover" />
-              ) : null}
+              ) : (
+                <PostVideoPreview body={p.body} />
+              )}
             </Link>
             {polls.get(p.id) ? <PortalPoll sub={sub} communityId={communityId} poll={polls.get(p.id)!} color={color} /> : null}
             <div className="mt-2 -mb-2 -ml-3 flex items-center gap-1 text-sm text-black/55">

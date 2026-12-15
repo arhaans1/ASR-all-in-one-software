@@ -280,6 +280,25 @@ Members fix their own posts and comments in the portal (GHL / Skool "edit post")
   `app.community_post` also returns `can_edit` for the post page. The team edits nothing of members' (moderators can
   still delete).
 
+## Links and videos in posts
+
+Web addresses that members and the team write become links (GHL / Skool "links in posts"), and a post's video link
+plays right under it.
+
+- `http://`, `https://` and `www.` addresses in posts, comments and replies, lesson comments, member chat and event
+  descriptions open in a new tab. `www.` addresses get `https://`. Sentence punctuation after an address (a full stop,
+  comma, closing quote, or a bracket the address didn't open) stays outside the link. Other schemes (`mailto:`,
+  `javascript:`) and hosts without a dot stay plain text. Links carry `rel="noopener noreferrer nofollow ugc"`.
+- The text is stored exactly as written; links are drawn when the page shows it (`textParts` in
+  `packages/core/src/post-links.ts`, `LinkedText` in `apps/web/src/components/linked-text.tsx`). Nothing is fetched
+  from the linked site (no link previews), so posting a link sends no request anywhere.
+- **Videos:** the first YouTube, Vimeo, Loom or Bunny link in a post plays under it on the post's page, in the same
+  player as course lessons (`firstVideoLink`, `PostVideo`). In the feed the card shows YouTube's thumbnail (a dark
+  frame for the others) with a play button; the card opens the post. A post with an image shows the image in the feed
+  instead. Video files and Google Drive links stay plain links.
+- In the feed, a post's text stays plain (the whole card is a link to the post); its links work on the post's page.
+  The team's feed and post page show links too.
+
 ## Likes on comments
 
 Members like comments as well as posts (GHL / Skool "like a comment"). Under each comment on a post's page there's a
