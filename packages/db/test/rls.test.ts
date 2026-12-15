@@ -379,7 +379,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_full_days", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_booking_menu", "get_public_calendar", "get_public_form",
-      "get_published_page", "page_ab_running", "page_ab_variant", "page_image_variants", "page_site_chrome", "page_slug_redirect", "portal_route", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "library_short_link", "page_ab_running", "page_ab_variant", "page_image_variants", "page_site_chrome", "page_slug_redirect", "portal_route", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
   });
@@ -3229,6 +3229,41 @@ describe("media library (AI generators PR C)", () => {
     expect(await as(ids.clientUser, (tx) => tx.select().from(mediaAssets))).toEqual([]);
     // The folder list is fixed.
     expect(await pgError(as(ids.ownerA, (tx) => tx.insert(mediaAssets).values({ ...row("odd"), folder: "random", createdBy: ids.ownerA })))).toBe("23514");
+  });
+
+  it("short links: made by people who see the file, for a live file in its own account; read signed out only through app.library_short_link", async () => {
+    const { mediaAssets, mediaShortLinks } = await import("../src/schema");
+    const [doc] = await t.admin.insert(mediaAssets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Price list", bucket: "library", path: `${ids.subA1}/docs/prices.pdf`, mime: "application/pdf", sizeBytes: 10 }).returning({ id: mediaAssets.id });
+    const [old] = await t.admin.insert(mediaAssets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Old", bucket: "library", path: `${ids.subA1}/docs/old.pdf`, mime: "application/pdf", sizeBytes: 10, deletedAt: new Date() }).returning({ id: mediaAssets.id });
+    const link = (userId: string, code: string, extra: Record<string, unknown> = {}) =>
+      as(userId, (tx) => tx.insert(mediaShortLinks).values({ code, mediaAssetId: doc!.id, agencyId: ids.agencyA, subAccountId: ids.subA1, createdBy: userId, ...extra }).returning({ code: mediaShortLinks.code }));
+    // Not by another agency, someone with Contacts only, in another person's name, for an archived file or into another account.
+    expect(await pgError(link(ids.ownerB, "bbbbbbbb"))).toBe("42501");
+    expect(await pgError(link(ids.clientUser, "cccccccc"))).toBe("42501");
+    expect(await pgError(link(ids.ownerA, "dddddddd", { createdBy: ids.ownerB }))).toBe("42501");
+    expect(await pgError(link(ids.ownerA, "eeeeeeee", { mediaAssetId: old!.id }))).toBe("42501");
+    expect(await pgError(link(ids.ownerA, "ffffffff", { subAccountId: ids.subA2 }))).toBe("42501");
+    expect(await pgError(link(ids.ownerA, "Bad-Code"))).toBe("23514");
+    expect(await link(ids.ownerA, "a2345678")).toEqual([{ code: "a2345678" }]);
+    expect(await pgError(link(ids.ownerA, "a2345679"))).toBe("23505"); // one per file
+    expect(await as(ids.ownerA, (tx) => tx.select({ code: mediaShortLinks.code }).from(mediaShortLinks))).toEqual([{ code: "a2345678" }]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(mediaShortLinks))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(mediaShortLinks))).toEqual([]);
+    // Nobody changes or removes a code; it goes with the file.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(mediaShortLinks).set({ code: "z2345678" }).where(eq(mediaShortLinks.code, "a2345678"))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(mediaShortLinks).where(eq(mediaShortLinks.code, "a2345678"))))).toBe("42501");
+    // Signed out: never the table, only the live file through the function.
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(mediaShortLinks)))).toBe("42501");
+    const open = (code: string) => withAnon(t.admin, (tx) => tx.execute<{ path: string }>(sql`select path from app.library_short_link(${code})`)).then((r) => r.map((x) => x.path));
+    expect(await open("a2345678")).toEqual([`${ids.subA1}/docs/prices.pdf`]);
+    expect(await open("A2345678")).toEqual([]);
+    await t.admin.update(mediaAssets).set({ deletedAt: new Date() }).where(eq(mediaAssets.id, doc!.id));
+    expect(await open("a2345678")).toEqual([]);
+    await t.admin.update(mediaAssets).set({ deletedAt: null }).where(eq(mediaAssets.id, doc!.id));
+    await t.admin.execute(sql`update public.agencies set deleted_at = now() where id = ${ids.agencyA}`);
+    expect(await open("a2345678")).toEqual([]);
+    await t.admin.execute(sql`update public.agencies set deleted_at = null where id = ${ids.agencyA}`);
+    expect(await open("a2345678")).toEqual([`${ids.subA1}/docs/prices.pdf`]);
   });
 });
 

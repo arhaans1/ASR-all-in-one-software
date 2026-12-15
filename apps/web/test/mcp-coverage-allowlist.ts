@@ -132,6 +132,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     addContactToCommunity: "add_community_member",
     createForm: "create_form",
     createLibraryFolder: "create_library_folder",
+    libraryShortCode: "get_library_file (a link to the file: public for images and videos, signed for documents)",
     enrollContact: "enroll_student",
     importStudioDocuments: "get_doc + create_studio_document",
     moveCustomField: "move_custom_fields / reorder_custom_fields",

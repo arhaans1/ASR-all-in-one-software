@@ -381,6 +381,14 @@ export async function proxy(request: NextRequest) {
     }
     return NextResponse.next({ request: { headers } });
   }
+  // A Library file's short link (docs/ONBOARDING-REVAMP.md §4 "Short links"): 8 characters, so never a form's id.
+  const fileCode = /^\/f\/([0-9a-z]{8})$/.exec(p);
+  if (fileCode) {
+    const url = request.nextUrl.clone();
+    url.pathname = `/api/file-links/${fileCode[1]}`;
+    url.search = "";
+    return NextResponse.rewrite(url);
+  }
   // Pop-ups and embeds from forms.js (the visitor's tracking after #): the form comes from the edge cache.
   const formPath = /^\/f\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(p);
   const formMode = formPath && (request.method === "GET" || request.method === "HEAD") ? cachedFormMode(request.nextUrl.searchParams) : null;

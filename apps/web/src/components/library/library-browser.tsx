@@ -54,6 +54,7 @@ import {
   finishDocUploadAction,
   moveFilesAction,
   renameFileAction,
+  shortLinkAction,
   startDocUploadAction,
   updateFolderAction,
 } from "@/app/library-actions";
@@ -893,14 +894,16 @@ function FileItem({
       if (!failed(res)) window.location.assign(res.data.url);
       return res;
     });
-  // Public files (the media bucket) have a lasting link; private Library files get a signed one that works for 10 minutes.
-  const copyLink = () => {
-    if (item.url) return void copyText(item.url, "Link copied");
-    run(async () => {
-      const res = await fileLinkAction(subAccountId, item.id, false);
-      if (!failed(res)) await copyText(res.data.url, "Link copied. It works for 10 minutes.");
-      return res;
-    });
+  // A short link on this address (/f/<code>), the same one every time, that opens the file without signing in
+  // (docs/ONBOARDING-REVAMP.md §4 "Short links"). The clipboard gets it while the code is still coming, so Safari allows it.
+  const copyLink = async () => {
+    const res = shortLinkAction(subAccountId, item.id).catch((): Result<{ code: string }> => ({ error: "Couldn't make the link. Try again." }));
+    await copyText(
+      res.then((r) => (failed(r) ? Promise.reject(new Error(r.error)) : `${window.location.origin}/f/${r.data.code}`)),
+      "Link copied",
+    );
+    const r = await res;
+    if (failed(r)) toast.error(r.error);
   };
   const menu = (
     <DropdownMenu
@@ -916,9 +919,11 @@ function FileItem({
       <DropdownItem onSelect={download}>
         <Download /> Download
       </DropdownItem>
-      <DropdownItem onSelect={copyLink}>
-        <Link2 /> Copy link
-      </DropdownItem>
+      {!item.archived && (
+        <DropdownItem onSelect={copyLink}>
+          <Link2 /> Copy link
+        </DropdownItem>
+      )}
       <DropdownSeparator />
       {item.archived ? (
         <DropdownItem onSelect={() => run(() => archiveFileAction(subAccountId, item.id, false), "File restored")}>
@@ -1146,12 +1151,24 @@ function NameDialog({
   );
 }
 
-/** Puts a link on the clipboard and says so (or says it couldn't, e.g. when the browser blocks the clipboard). */
-async function copyText(text: string, done: string) {
+/**
+ * Puts a link on the clipboard and says so (or says it couldn't, e.g. when the browser blocks the clipboard). A link that
+ * is still coming goes in as a ClipboardItem promise where the browser has one: Safari refuses a write made after the
+ * click's await.
+ */
+async function copyText(text: string | Promise<string>, done: string) {
+  let link: string | undefined;
+  const value = Promise.resolve(text).then((t) => (link = t));
   try {
-    await navigator.clipboard.writeText(text);
+    if (typeof text !== "string" && typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": value.then((t) => new Blob([t], { type: "text/plain" })) })]);
+    } else {
+      await navigator.clipboard.writeText(await value);
+    }
     toast.success(done);
   } catch {
+    // The link itself failed: the caller says why.
+    if (typeof text !== "string" && link === undefined) return;
     toast.error("Couldn't copy the link: the browser blocked the clipboard.");
   }
 }

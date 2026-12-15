@@ -304,3 +304,30 @@ export const mediaAssets = pgTable(
     index("media_assets_live_folder_idx").on(t.subAccountId, t.folderId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()).where(sql`${t.deletedAt} is null`),
   ],
 );
+
+/**
+ * Short links to Library files (docs/ONBOARDING-REVAMP.md §4 "Short links"): /f/<code> opens the file without signing in.
+ * One code per file, made the first time someone who can read the file copies its link, and kept for good (the file's
+ * row going removes it). The code is 8 random characters (lowercase letters and digits), never a sequence.
+ */
+export const mediaShortLinks = pgTable(
+  "media_short_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    code: text("code").notNull(),
+    mediaAssetId: uuid("media_asset_id")
+      .notNull()
+      .references(() => mediaAssets.id, { onDelete: "cascade" }),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "media_short_links_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("media_short_links_code_key").on(t.code),
+    unique("media_short_links_asset_key").on(t.mediaAssetId),
+    index("media_short_links_sub_account_idx").on(t.subAccountId),
+    check("media_short_links_code_check", sql`${t.code} ~ '^[0-9a-z]{8}$'`),
+  ],
+);

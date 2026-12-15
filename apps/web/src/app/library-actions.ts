@@ -11,6 +11,7 @@ import {
   limitLabel,
   LIBRARY_DOC_MIMES,
   libraryDocPath,
+  libraryShortCode,
   moveLibraryFiles,
   registerLibraryDocument,
   renameLibraryFile,
@@ -137,6 +138,19 @@ export async function finishDocUploadAction(sub: string, input: { path: string; 
     refresh(sub);
     return { id };
   }, "finishLibraryDocUpload");
+}
+
+/**
+ * The short link of a file (docs/ONBOARDING-REVAMP.md §4 "Short links"): its code, made now as the person (row-level
+ * security) if it has none. The page adds its own address, so a white-label domain gives links on that domain.
+ */
+export async function shortLinkAction(sub: string, id: string): Promise<DataResult<{ code: string }>> {
+  return runDataAction(async () => {
+    const s = await scope(sub);
+    const code = await asUser((tx) => libraryShortCode(tx, sub, id, s.userId));
+    if (!code) throw new UserFacingError("That file isn't in this Library.");
+    return { code };
+  }, "libraryShortLink");
 }
 
 /** A link to open or download a file: the public address for images and videos, a 10-minute signed link for documents. */

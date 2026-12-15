@@ -125,6 +125,28 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
   const [banner] = await db`select folder, folder_id, bucket, width from media_assets where sub_account_id = ${subAccountId} and name = 'banner.png'`;
   expect(banner).toMatchObject({ folder: "brand", folder_id: logos!.id, bucket: "media", width: 120 });
 
+  // Copy link: a short link on the app's own address (/f/<8 characters>), the same one every time.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const origin = new URL(page.url()).origin;
+  const copyLink = async (name: string) => {
+    await page.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Copy link" }).click();
+    await expect(page.getByText("Link copied", { exact: true }).last()).toBeVisible();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(new RegExp(`^${origin}/f/[0-9a-z]{8}$`));
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    await page.evaluate(() => navigator.clipboard.writeText(""));
+    return link;
+  };
+
+  // Signed out, an image's short link goes on to its public address.
+  const bannerLink = await copyLink("banner.png");
+  const opened = await fetch(bannerLink, { redirect: "manual" });
+  expect(opened.status).toBe(302);
+  expect(opened.headers.get("referrer-policy")).toBe("no-referrer");
+  const image = await fetch(opened.headers.get("location")!);
+  expect(image.ok).toBe(true);
+  expect(Buffer.from(await image.arrayBuffer()).subarray(1, 4).toString()).toBe("PNG");
+
   // A custom folder inside the fixed one; documents go to the private bucket after their bytes are checked.
   await page.getByRole("button", { name: "New folder" }).click();
   await page.getByLabel("Folder name").fill("2025 shoot");
@@ -162,12 +184,18 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
   await expect(preview.getByRole("link", { name: "Download" })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // Copy link: a private Library file gets a signed link (10 minutes) on the clipboard.
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.getByRole("button", { name: "Actions for brief.pdf" }).click();
-  await page.getByRole("menuitem", { name: "Copy link" }).click();
-  await expect(page.getByText("Link copied. It works for 10 minutes.")).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^https?:\/\/\S+$/);
+  // A document: the same short link every time, one per file.
+  const briefLink = await copyLink("brief.pdf");
+  expect(await copyLink("brief.pdf")).toBe(briefLink);
+  const [briefRow] = await db`select l.code from media_short_links l join media_assets a on a.id = l.media_asset_id where a.sub_account_id = ${subAccountId} and a.name = 'brief.pdf'`;
+  expect(`${origin}/f/${briefRow!.code}`).toBe(briefLink);
+  const aLink = await copyLink("a.pdf");
+  expect(aLink).not.toBe(briefLink);
+  // Signed out, a code that never was: the friendly page, 404, nothing cached.
+  const missing = await fetch(`${origin}/f/zzzzzzzz`, { redirect: "manual" });
+  expect(missing.status).toBe(404);
+  expect(missing.headers.get("cache-control")).toContain("no-store");
+  expect(await missing.text()).toContain("This file is no longer available");
 
   // Rename and move a file.
   await page.getByRole("button", { name: "Actions for brief.pdf" }).click();
@@ -195,6 +223,10 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
     await page.getByRole("menuitem", { name: "Delete" }).click();
     await expect(page.getByRole("button", { name: `Preview ${name}` })).toHaveCount(0);
   }
+  // A deleted (archived) file's short link: the friendly page with a 404.
+  const deleted = await fetch(aLink, { redirect: "manual" });
+  expect(deleted.status).toBe(404);
+  expect(await deleted.text()).toContain("This file is no longer available");
   await path.getByRole("link", { name: "Logos" }).click();
   await page.getByRole("button", { name: "Actions for folder 2025 shoot" }).click();
   await page.getByRole("menuitem", { name: "Delete folder" }).click();
