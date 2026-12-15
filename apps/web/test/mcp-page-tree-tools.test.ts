@@ -324,6 +324,32 @@ describe("MCP page tree tools", () => {
     await expect(setup(outsider)("copy_node_style", { page_id: page, from_node_id: src.nodeId, to_node_ids: [a.nodeId] })).rejects.toThrow();
   });
 
+  it("duplicates and removes several parts at once, like the builder's selection", async () => {
+    const call = setup(owner);
+    const as = <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+    const page = (await as((tx) => createPage(tx, { agencyId, subAccountId, userId: owner }, { title: "Several parts", content: emptyPage() }))).id;
+    const section = await call("insert_node", { page_id: page, element: "section" });
+    const col = (section.inside as { id: string; type: string }[]).find((x) => x.type === "column")!.id;
+    const ids: string[] = [];
+    for (const label of ["One", "Two", "Three"]) ids.push((await call("insert_node", { page_id: page, parent_id: col, element: "button", props: { label } })).nodeId as string);
+    const kids = async () => (await call("get_page_tree", { page_id: page, outline: true })).outline as { id: string; depth: number; type: string }[];
+
+    const dup = await call("duplicate_node", { page_id: page, node_ids: [ids[2], ids[0]] });
+    const copies = dup.copies as Record<string, string>;
+    expect(Object.keys(copies).sort()).toEqual([ids[0], ids[2]].sort());
+    expect((await kids()).filter((n) => n.type === "button").map((n) => n.id)).toEqual([ids[0], copies[ids[0]!], ids[1], ids[2], copies[ids[2]!]]);
+
+    // The column and a button inside it: the column goes, with everything in it.
+    await call("remove_node", { page_id: page, node_ids: [ids[1], copies[ids[0]!]] });
+    expect((await kids()).filter((n) => n.type === "button").map((n) => n.id)).toEqual([ids[0], ids[2], copies[ids[2]!]]);
+    await call("remove_node", { page_id: page, node_ids: [col, ids[0]] });
+    expect((await kids()).some((n) => n.type === "button")).toBe(false);
+
+    await expect(call("remove_node", { page_id: page })).rejects.toThrow(/node_id or node_ids/);
+    await expect(call("duplicate_node", { page_id: page, node_id: "x", node_ids: ["y"] })).rejects.toThrow(/node_id or node_ids/);
+    await expect(call("remove_node", { page_id: page, node_ids: ["nope"] })).rejects.toThrow(/None of those parts/);
+  });
+
   it("explains bad changes, and needs the funnels module and access to the page", async () => {
     const call = setup(owner);
     await expect(call("insert_node", { page_id: pageId, parent_id: "nope", element: "button" })).rejects.toThrow(/no node "nope"/);

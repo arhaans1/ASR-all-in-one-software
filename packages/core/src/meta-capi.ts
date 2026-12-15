@@ -147,6 +147,25 @@ export function normalizeCountry(v: string): string | null {
   return COUNTRY_NAMES[t] ?? null;
 }
 
+/**
+ * Calling codes that name one country, longest first ("1" is shared by the US and Canada and "7" by Russia and
+ * Kazakhstan, so they name none).
+ */
+const CALLING_CODES: [string, string][] = (
+  [
+    ["971", "ae"], ["966", "sa"], ["974", "qa"], ["968", "om"], ["965", "kw"], ["973", "bh"], ["977", "np"], ["880", "bd"],
+    ["960", "mv"], ["975", "bt"], ["234", "ng"], ["254", "ke"], ["27", "za"], ["44", "gb"], ["61", "au"], ["64", "nz"],
+    ["65", "sg"], ["60", "my"], ["62", "id"], ["63", "ph"], ["66", "th"], ["94", "lk"], ["92", "pk"], ["49", "de"],
+    ["33", "fr"], ["31", "nl"], ["39", "it"], ["34", "es"], ["81", "jp"], ["82", "kr"], ["86", "cn"], ["91", "in"],
+  ] as [string, string][]
+).sort((a, b) => b[0].length - a[0].length);
+
+/** The country of a phone number in Meta's form (digits with the calling code, from normalizeCapiPhone): +91… is "in". */
+export function countryFromPhone(normalized: string | null | undefined): string | null {
+  if (!normalized || !/^\d{8,15}$/.test(normalized)) return null;
+  return CALLING_CODES.find(([code]) => normalized.startsWith(code))?.[1] ?? null;
+}
+
 type Many = string | string[] | null | undefined;
 const list = (v: Many) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => String(x)).filter((x) => x.trim());
 
@@ -181,13 +200,15 @@ export function buildUserData(id: CapiIdentity, defaultCountry = "91"): { userDa
     if (value) u[key] = hashOnce(value);
   };
   many("em", list(id.email).map((e) => (HASHED.test(e.trim()) ? e.trim() : normalizeCapiEmail(e))));
-  many("ph", list(id.phone).map((p) => (HASHED.test(p.trim()) ? p.trim() : normalizeCapiPhone(p, defaultCountry))));
+  const phones = list(id.phone).map((p) => (HASHED.test(p.trim()) ? p.trim() : normalizeCapiPhone(p, defaultCountry)));
+  many("ph", phones);
   one("fn", id.firstName ? normalizeText(id.firstName) : null);
   one("ln", id.lastName ? normalizeText(id.lastName) : null);
   one("ct", id.city ? normalizeText(id.city) : null);
   one("st", id.state ? normalizeText(id.state) : null);
   one("zp", id.zip ? normalizeZip(id.zip) : null);
-  one("country", id.country ? normalizeCountry(id.country) : null);
+  // No country given: the first phone's calling code names it (+91 is India), so Meta still gets one.
+  one("country", (id.country ? normalizeCountry(id.country) : null) ?? phones.map((p) => (p && !HASHED.test(p) ? countryFromPhone(p) : null)).find(Boolean) ?? null);
   many("external_id", list(id.externalId).map((x) => x.trim().toLowerCase().slice(0, 200)));
   // Sent as they are (Meta's rule): IP, browser, fbc, fbp.
   if (id.ip && isValidIp(id.ip.trim())) u.client_ip_address = id.ip.trim();

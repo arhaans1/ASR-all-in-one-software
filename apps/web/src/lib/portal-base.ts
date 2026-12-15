@@ -15,6 +15,13 @@ export async function portalBase(subAccountId: string): Promise<string> {
   return `/learn/${subAccountId}`;
 }
 
+/** The portal's address as people see it ("learn.example.com" or "app.example.com/learn/acme"), like Skool's About card. */
+export async function portalAddress(subAccountId: string): Promise<string> {
+  const h = await headers();
+  const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "").split(",")[0]!.trim().replace(/^www\./, "");
+  return `${host}${await portalBase(subAccountId)}`;
+}
+
 /** The portal's home ("/" on its domain), with an optional query string ("?signedout=1"). */
 export const portalHome = (base: string, query = "") => `${base || "/"}${query}`;
 

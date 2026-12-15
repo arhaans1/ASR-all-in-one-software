@@ -135,9 +135,9 @@ Click a contact to open their page. It has a header across the top, then three c
 
 **Keyboard shortcuts** (on a computer, when you're not typing in a field): **J** next contact, **K** previous, **N** note, **T** task, **C** log a call, **M** message, **/** search fields, **G** then **L** back to the list, **Esc** to leave the composer, and **?** for the list of shortcuts.
 
-**The header** shows their name, lifecycle stage and lead score, job title, company and city (when known), email and phone (each with a copy button), when they were last contacted, where they came from and when they were added. Under that are their tags (**+ Tag** adds one, × removes it) and chips such as **Messages blocked**, **DND: Email** or **WhatsApp group on** (with **Turn off**). **Owner** on the right sets who the contact belongs to.
+**The header** shows their name, lifecycle stage and lead score, job title, company and city (only when the contact gave it: a City or Town field, filled in by you, an import or a form they sent; it's never guessed from their internet connection), email and phone (each with a copy button), when they were last contacted, where they came from and when they were added. Under that are their tags (**+ Tag** adds one, × removes it) and chips such as **Messages blocked**, **DND: Email** or **WhatsApp group on** (with **Turn off**). **Owner** on the right sets who the contact belongs to.
 
-The buttons: **Message** opens their conversation; **Call**, **Email**, **WhatsApp**, **Note** and **Task** open that tab in the composer below; **Book** books an appointment. **⋯** has **Block messages** (or **Unblock messages**), **Merge duplicates**, **Export as CSV**, **Copy link** and **Delete contact** (admins).
+The buttons: **Message** opens their conversation; **Call**, **Email**, **WhatsApp**, **Note** and **Task** open that tab in the composer below; **Book** books an appointment. **⋯** has **Block messages** (or **Unblock messages**), **Merge duplicates**, **Export as CSV**, **Copy link** and **Delete contact** (admins). If **Email** or **WhatsApp** is faded, point at it (or click it) to see why, for example "No WhatsApp number is connected. Connect one under Conversations → Channels.", no email or phone saved on the contact, or Do not disturb on.
 
 **At a glance**, under the header: lifetime value, open deals, the next appointment, open tasks (overdue in red), course progress and payments (amber when a charge failed). Cells for modules you can't see aren't shown.
 
@@ -149,6 +149,7 @@ The buttons: **Message** opens their conversation; **Call**, **Email**, **WhatsA
 - **Messaging preferences**: a **Do not disturb** switch for **Email** and for **WhatsApp**. Nothing is sent on a channel that's on: your messages, automations, broadcasts, reminders and confirmations alike. A reply of STOP (or UNSUBSCRIBE, OPT OUT) turns it on by itself; START or UNSTOP turns it off. Each change leaves a note. A blocked contact shows **Unblock contact** here.
 - Your **custom field** groups, then **Other details**. Form answers are here too: each form saves its questions in a group named after the form (or in **Qualifying details**). The first group with something in it starts open; click a group's name to open or close it. These save by themselves too: a list, tick box or date as soon as you change it, a typed answer when you press Enter or click away. The message that says so has **Undo**.
 - **Billing details**: their billing name, GSTIN and address for proposals and invoices, with **Request billing details** to send them a form.
+- **Tracking details** (closed at first): where they came from. **Lead & source** shows a one-line **First touch** and **Latest touch**; **View all UTMs** opens the group with everything in it. There, **First touch** and **Latest touch** each show the source (for example "google / cpc" or "Facebook / Instagram ad"), campaign, ad, the page they landed on and the site that sent them, with a date. Click ids, visitor ids, the browser (user agent) and IP address are under **Show technical details**. These fields are filled in by tracking and can't be edited.
 
 The page remembers which sections you opened.
 
@@ -160,7 +161,7 @@ The page remembers which sections you opened.
 
 **The right column** has a card for each thing linked to them: **Deals** (with a bar showing the stage; **+** adds a deal), **Appointments** (**+** books one; past ones are folded), **Tasks**, **Courses & communities** (with progress; **Give course**, **Add to community**), **Payments** (what they've spent; a failed charge has **Send link** to email them the pay link again), **Proposals & invoices**, **Reviews** and **Linked records & company**. Click a card's name to fold it. You only see the cards for modules you can use.
 
-**On a phone** the page has three tabs, **Activity**, **Details** and **Overview**, and a bar along the bottom with **Message**, **Call**, **WhatsApp**, **Note** and **More**.
+**On a phone** the page has three tabs, **Activity**, **Details** and **Overview**, and a bar along the bottom with **Message**, **Call**, **WhatsApp**, **Note** and **More** (**More** has **Send an email**, booking, tasks, logging a call, blocking and deleting).
 
 ### Lifecycle stage
 
@@ -232,7 +233,7 @@ When contacts merge, everything moves to the kept contact: notes, deals, appoint
 
 - `search_contacts`: find contacts by name, email or phone, by tag, by lifecycle stage (`stages`), or by field conditions. Each result has its `lifecycleStage`.
 - `export_csv` with `kind: "contacts"`: the same CSV as **Export** (every custom field as a column), for a search, a tag, a smart list or ticked `contact_ids`. Needs Export contacts. Big exports come in slices of up to 5,000 rows.
-- `get_contact`: a contact's details, notes and deals, and `lifecycle` (their stage and why).
+- `get_contact`: a contact's details, notes and deals, `lifecycle` (their stage and why) and `touches` (first and latest touch: source, campaign, ad, page and date).
 - `import_contacts`: import rows from a spreadsheet (up to 500 per call), skipping or updating contacts with the same email.
 - `fix_contact_phones`: preview or fix phone numbers saved without a country code (admins).
 - `create_contact`, `update_contact`, `delete_contact`: add, change or delete a contact.

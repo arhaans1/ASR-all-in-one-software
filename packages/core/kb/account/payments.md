@@ -7,11 +7,12 @@ position: 160
 
 Payments lets a client account take money straight into **its own** Razorpay or Stripe account. Your agency and the app never hold the money: the keys you save are checked, stored encrypted and used only to create checkouts and confirm payments. Every sale creates or updates the buyer as a contact, so tags, courses, communities and automations follow on their own.
 
-Open it from **Payments** in the account's menu. It has three tabs:
+Open it from **Payments** in the account's menu. It has four tabs:
 
-- **Products**: the payment gateway cards (where you connect your keys), **Products** with each product's price, sales and checkout link, **Coupons**, and **Subscriptions and instalments** (shown once you have any).
+- **Products**: **Products** with each product's price, sales and checkout link, **Coupons**, and **Subscriptions and instalments** (shown once you have any). While no gateway is connected, a one-line note at the top links to **Connect Gateway**.
 - **Transactions**: every sale, subscription or instalment payment, refund and failed payment, with search, filters and a CSV download. Click **Details** on a row for the order, its refunds, GST invoice and credit notes, and the **Refund** button. See [Transactions](#transactions).
 - **Analytics**: the revenue report. See [Revenue report](#revenue-report).
+- **Connect Gateway**: a card for each payment gateway (Razorpay, Stripe, PayU, Cashfree and Instamojo) with its payment methods and region, **Connected** or **Not connected**, and a **Connect** or **Manage** button. See [Connect Razorpay or Stripe](#connect-razorpay-or-stripe).
 
 **Proposals & invoices** is a button at the top (see [Proposals, estimates, contracts and invoices](/help/documents-and-invoices)).
 
@@ -44,20 +45,20 @@ Checkouts nobody paid for are left out; pick **Pending** under **Status** to see
 
 You need at least one connected provider before anyone can pay.
 
-1. Go to **Payments**.
-2. On the **Razorpay** card (UPI, cards and netbanking in India) or the **Stripe** card (cards worldwide), click **Connect Razorpay** or **Connect Stripe**.
+1. Go to **Payments → Connect Gateway**.
+2. On the **Razorpay** card (UPI, cards and netbanking in India) or the **Stripe** card (cards worldwide), click **Connect**.
 3. Fill in the keys:
    - Razorpay: **Key id** (starts with `rzp_test_` or `rzp_live_`) and **Key secret**. Find them in the Razorpay dashboard under Account & Settings, API keys.
    - Stripe: **Secret key** (starts with `sk_test_`, `sk_live_` or `rk_` for a restricted key). Find it under Developers, API keys.
 4. Add the **Webhook secret** (recommended, and required for subscriptions and instalments).
 5. Click **Check and save**. The keys are checked with the provider before they are saved.
 
-Once connected, the card shows "Connected · key ending ...", a **Test mode** or **Live** badge, the **Webhook URL** to copy and the list of events to send. Add that URL in your Razorpay or Stripe dashboard so payments are confirmed even if the buyer closes the tab:
+Once connected, the card shows **Connected**, a **Test mode** or **Live** badge and "Key ending ...". Click **Manage** for the **Webhook URL** to copy and the list of events to send. Add that URL in your Razorpay or Stripe dashboard so payments are confirmed even if the buyer closes the tab:
 
 - Razorpay events: payment_link.paid, refund.processed, refund.failed, subscription.authenticated, subscription.activated, subscription.charged, subscription.pending, subscription.halted, subscription.cancelled, subscription.completed.
 - Stripe events: checkout.session.completed, checkout.session.async_payment_succeeded, refund.updated, refund.failed, invoice.paid, invoice.payment_failed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted.
 
-Use **Replace keys** to change keys (for example to go from test to live) and **Disconnect** to remove them. Test keys work for trying things out.
+In **Manage**, use **Replace keys** to change keys (for example to go from test to live) and **Disconnect** to remove them (it asks first). Test keys work for trying things out.
 
 ## Create a product
 

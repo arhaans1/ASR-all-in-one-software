@@ -39,7 +39,9 @@ The status of the page builder workstream, for whoever picks it up next. The fea
 | Move a part up or down among its neighbours: Alt+↑ / Alt+↓ and the right-click menu | #804 | merged |
 | `content.popups` on W4's page-popups schema; older pages read pop-up by pop-up | #806 | merged |
 | MCP `copy_node_style`: Copy style / Paste style over MCP, on one page or from another | #809 | merged |
-| The right-click menu on Layers rows too (one `partMenu` for the canvas and Layers) | (this PR) | open |
+| The right-click menu on Layers rows too (one `partMenu` for the canvas and Layers) | #812 | merged |
+| Select several parts (Shift / Ctrl / Cmd + click on the canvas and in Layers); delete, duplicate, paste style, hide on a device act on all; MCP `remove_node` / `duplicate_node` `node_ids` | #838 | merged |
+| Version history: What changed between two versions (parts added, removed, moved, changed; page settings), any two or the live page and draft; MCP `compare_page_versions` | (this PR) | open |
 
 ### Where things are
 - **Tree model and ops:** `packages/core/src/page-tree/*`.

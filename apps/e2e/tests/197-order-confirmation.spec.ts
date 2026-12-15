@@ -43,14 +43,15 @@ test("pages: Order confirmation section shows the buyer's order on the thank-you
   await visitor.close();
 
   // Razorpay test keys and a product that returns buyers to the thank-you page.
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
   let keys = page.getByRole("dialog");
   await keys.getByLabel("Key id").fill("rzp_test_e2e123");
   await keys.getByLabel("Key secret").fill("e2e_test_secret");
   await keys.getByLabel("Webhook secret").fill("e2e_webhook_secret");
   await keys.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByRole("button", { name: "Replace keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage Razorpay" })).toBeVisible();
+  await page.goto(`/s/${subAccountId}/payments`);
   await page.getByRole("button", { name: "New product" }).first().click();
   keys = page.getByRole("dialog");
   await keys.getByLabel("Name", { exact: true }).fill("Fertility starter course");

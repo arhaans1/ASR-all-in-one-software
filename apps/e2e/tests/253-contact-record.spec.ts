@@ -85,17 +85,17 @@ test("contact record: header, glance, quick actions, auto-save, tags, cards and 
   // On a phone: three tabs, the bottom bar, and nothing wider than the screen.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/s/${subAccountId}/contacts/${c!.id}`);
-  const sections = page.getByRole("tablist", { name: "Contact sections" });
+  const sections = page.getByRole("radiogroup", { name: "Contact sections" });
   await expect(sections).toBeVisible();
   const bar = page.getByTestId("contact-action-bar");
   await expect(bar).toBeVisible();
   await expect(page.locator('[data-zone="activity"]')).toBeVisible();
   await expect(page.locator('[data-zone="about"]')).toBeHidden();
-  await sections.getByRole("tab", { name: "Details" }).click();
+  await sections.getByText("Details", { exact: true }).click();
   await expect(page.locator('[data-zone="about"]')).toBeVisible();
   await expect(page.locator('[data-zone="activity"]')).toBeHidden();
   await expect(page).toHaveURL(/[?&]tab=details/);
-  await sections.getByRole("tab", { name: "Overview" }).click();
+  await sections.getByText("Overview", { exact: true }).click();
   await expect(page.locator('[data-zone="linked"]')).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -104,7 +104,7 @@ test("contact record: header, glance, quick actions, auto-save, tags, cards and 
   // More → Log a call goes back to Activity with the composer on Log call.
   await bar.getByRole("button", { name: "More" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Log a call" }).click();
-  await expect(sections.getByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
+  await expect(sections.getByRole("radio", { name: "Activity" })).toBeChecked();
   await expect(page.getByTestId("composer").getByRole("tab", { name: "Log call" })).toHaveAttribute("aria-selected", "true");
   // The page's bottom isn't hidden under the bar.
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));

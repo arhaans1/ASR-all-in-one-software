@@ -42,6 +42,7 @@ import {
   DEAL_STATUSES,
   LIFECYCLE_STAGES,
   contactLifecycle,
+  contactTouchDates,
   contactStages,
   FIELD_OPS,
   setContactDnd,
@@ -95,6 +96,7 @@ import {
   importObjectRecords,
   OBJECT_IMPORT_MAX_ROWS,
 } from "@asr/core";
+import { touchSummary } from "@asr/core/tracking-fields";
 import { CUSTOM_FIELD_TYPE_KEYS } from "@asr/core/field-types";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
@@ -164,7 +166,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_contact",
-    "A contact's details with their notes and deals. `details` lists their custom fields by group (e.g. Qualifying details, Tracking details). `lifecycle` is their lifecycle stage (lead, prospect, customer, past_customer; set automatically from payments and deals) and why: the newest payment, paid invoice or won deal, else the newest open deal (amounts and deal names only with the Payments / Opportunities module).",
+    "A contact's details with their notes and deals. `details` lists their custom fields by group (e.g. Qualifying details, Tracking details). `lifecycle` is their lifecycle stage (lead, prospect, customer, past_customer; set automatically from payments and deals) and why: the newest payment, paid invoice or won deal, else the newest open deal (amounts and deal names only with the Payments / Opportunities module). `touches` is the first and latest touch in plain words (channel such as \"fb / cpc\" or \"Google ad\", campaign, ad, landing / last page, referrer, and the date of that tracked visit), or null when nothing was tracked; the raw UTMs and ids are in `details` under Tracking details.",
     { ...subArg, contact_id: z.uuid() },
     async ({ sub_account_id, contact_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -172,12 +174,13 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const c = await getContact(tx, sub, contact_id);
         if (!c) throw new UserFacingError("No contact with that id.");
-        const [notes, deals, defs, groups, lifecycle] = await Promise.all([
+        const [notes, deals, defs, groups, lifecycle, dates] = await Promise.all([
           listNotes(tx, sub, contact_id).catch(() => []),
           listContactOpportunities(tx, sub, contact_id).catch(() => []),
           listCustomFields(tx, sub),
           listCustomFieldGroups(tx, sub),
           contactLifecycle(tx, contact_id),
+          contactTouchDates(tx, sub, contact_id),
         ]);
         const values = (c.customFields ?? {}) as Record<string, unknown>;
         const details = fieldSections(defs, groups)
@@ -186,7 +189,16 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
             fields: s.fields.filter((f) => values[f.key] !== undefined && values[f.key] !== "").map((f) => ({ key: f.key, label: f.label, value: formatCustomValue(f, values[f.key]), readOnly: f.readOnly })),
           }))
           .filter((s) => s.fields.length);
-        return { ...c, url: contactUrl(sub, contact_id), lifecycle, details, notes, deals };
+        const first = touchSummary(values, "first");
+        const latest = touchSummary(values, "latest");
+        const touches =
+          first || latest
+            ? {
+                first: first ? { ...first, at: (dates.first ?? c.createdAt).toISOString() } : null,
+                latest: latest ? { ...latest, at: dates.latest?.toISOString() ?? null } : null,
+              }
+            : null;
+        return { ...c, url: contactUrl(sub, contact_id), lifecycle, touches, details, notes, deals };
       });
     },
     { readOnly: true },

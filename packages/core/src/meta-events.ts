@@ -1,9 +1,11 @@
 import { metaEventLog, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { buildCapiEvent, type CapiIdentity, sendCapiEvent, workflowEventId } from "./meta-capi";
+import { visitorIdentity } from "./meta-browser";
 import { getMetaDatasetSecret } from "./meta-datasets";
 import { isValidMetaEventName, type MetaActionSource } from "./meta-event-schema";
 import { isValidEventId } from "./tracking";
+import { META_SOURCE } from "./tracking-fields";
 import { metaActionSource, type SimpleStep } from "./workflow-schema";
 import { descNullsLast } from "./sql-order";
 
@@ -77,6 +79,38 @@ export type MetaEventLogEntry = {
   matchKeys: string[];
   createdAt: Date;
 };
+
+/** Whether the contact came from a Facebook / Instagram ad (their first or latest visit's source, or Meta's site source). */
+export function cameFromMetaAd(customFields: Record<string, unknown> | null | undefined): boolean {
+  const cf = customFields ?? {};
+  const s = (k: string) => (typeof cf[k] === "string" ? (cf[k] as string) : "");
+  return META_SOURCE.test(s("first_utm_source")) || META_SOURCE.test(s("utm_source")) || /^(fb|ig|msg|an)$/i.test(s("first_site_source_name") || s("site_source_name"));
+}
+
+/** The note a sent event keeps (and the server logs) when it went without fbc for a contact who came from a Meta ad. */
+export function missingAdClickNote(customFields: Record<string, unknown> | null | undefined, matchKeys: string[]): string | null {
+  return !matchKeys.includes("fbc") && cameFromMetaAd(customFields)
+    ? "Sent without fbc, but this contact came from a Facebook / Instagram ad: the ad click id (fbclid or the _fbc cookie) didn't reach this event."
+    : null;
+}
+
+/**
+ * Event match quality hints from the keys an event carried (the contact's Meta events): what's missing and how to add it.
+ * Meta scores matching on these; email, phone, fbc and fbp matter most.
+ */
+export function metaMatchHints(matchKeys: string[], opts: { fromMetaAd?: boolean } = {}): string[] {
+  const has = (k: string) => matchKeys.includes(k);
+  const out: string[] = [];
+  if (!has("fbc")) out.push(opts.fromMetaAd ? "No fbc although they came from a Meta ad: keep fbclid on the ad's link (Meta adds it) and send them to a page with the tracker." : "No fbc (Meta's ad click id): only events after an ad click carry it.");
+  if (!has("fbp")) out.push("No fbp: the page they visited had no Meta Pixel (connect a dataset on the funnel or site's Tracking tab).");
+  if (!has("em") && !has("ph")) out.push("No email or phone: Meta matches best on these.");
+  else if (!has("em") || !has("ph")) out.push(`No ${has("em") ? "phone" : "email"}: ask for both on the form.`);
+  if (!has("fn") || !has("ln")) out.push("Ask for the full name (first and last) to match better.");
+  if (!has("ct") && !has("st") && !has("zp")) out.push("No city, state or PIN code: add those questions to the form (custom fields city, state, pincode).");
+  if (!has("external_id")) out.push("No contact id (external_id): the event wasn't tied to a contact.");
+  if (!has("client_ip_address") || !has("client_user_agent")) out.push("No IP address or browser: the visit's details weren't captured.");
+  return out;
+}
 
 /** Recent log lines for a dataset or a contact (admins; RLS). */
 export async function listMetaEventLog(tx: UserTx, subAccountId: string, filter: { datasetId?: string; contactId?: string; limit?: number } = {}): Promise<MetaEventLogEntry[]> {
@@ -192,10 +226,11 @@ export function autoIdentity(contact: MetaContact | null, contactId: string | nu
     phone: contact?.phone ?? null,
     firstName: contact?.first_name ?? null,
     lastName: contact?.last_name ?? null,
-    city: first(cf.city),
-    state: first(cf.state),
-    zip: first(cf.zip, cf.pincode, cf.pin_code, cf.postal_code, cf.zip_code),
-    country: first(cf.country),
+    // Custom fields by their usual keys (contacts have no address columns); the country falls back to the phone's.
+    city: first(cf.city, cf.town, cf.city_name, cf.district),
+    state: first(cf.state, cf.state_name, cf.region, cf.province),
+    zip: first(cf.zip, cf.pincode, cf.pin_code, cf.pin, cf.postal_code, cf.postcode, cf.zip_code),
+    country: first(cf.country, cf.country_code, cf.country_name),
     externalId: contactId,
     ...trackingIdentity(contact, record, at),
   };
@@ -333,7 +368,9 @@ export async function runMetaEventStep(run: Runner, enrollmentId: string, step: 
   const common = { ...base, datasetId: ds.id, actionSource, eventId, test, matchKeys: built.matchKeys, httpStatus: res.status || null, fbtraceId: res.fbtraceId };
   const mode = test ? " (test mode)" : "";
   if (res.ok) {
-    await run((tx) => recordMetaEvent(tx, { ...common, status: "sent", eventsReceived: res.eventsReceived }));
+    const note = missingAdClickNote(ctx.contact?.custom_fields, built.matchKeys);
+    if (note) console.warn("meta event without fbc", { eventId, contactId: ctx.contact_id });
+    await run((tx) => recordMetaEvent(tx, { ...common, status: "sent", eventsReceived: res.eventsReceived, ...(note ? { error: note } : {}) }));
     return { kind: "step", detail: `${label}: sent${mode}, matched on ${built.matchKeys.join(", ")}` };
   }
   const again = res.retryable && ctx.failures < META_RETRY_MINUTES.length;
@@ -441,7 +478,9 @@ async function sendAutoEvent(run: Runner, ctx: AutoContext, deps: MetaStepDeps):
   const res = await sendCapiEvent({ pixelId: ds.pixelId, token: ds.token, event: built.event, testEventCode: ds.testEventCode }, { fetch: deps.fetch, timeoutMs: deps.timeoutMs, env: deps.env });
   const common = { ...base, datasetId: ds.id, eventId, test, matchKeys: built.matchKeys, httpStatus: res.status || null, fbtraceId: res.fbtraceId };
   if (res.ok) {
-    await run((tx) => recordMetaEvent(tx, { ...common, status: "sent", eventsReceived: res.eventsReceived }));
+    const note = missingAdClickNote(ctx.contact?.custom_fields, built.matchKeys);
+    if (note) console.warn("meta event without fbc", { eventId, contactId: ctx.contact_id });
+    await run((tx) => recordMetaEvent(tx, { ...common, status: "sent", eventsReceived: res.eventsReceived, ...(note ? { error: note } : {}) }));
     await finish(null);
     return "sent";
   }
@@ -466,6 +505,10 @@ export type RelayInput = {
   eventId: string;
   /** The visitor's tracking (cookies, IP and browser from the request headers). */
   tracking: Record<string, string | undefined>;
+  /** The browser's signed visitor key from an earlier form (meta-browser.ts): the event then carries that contact. */
+  visitorKey?: unknown;
+  /** When the browser fired it (ms); used when it's within the last 10 minutes, else now. */
+  firedAtMs?: unknown;
 };
 export type RelayResult = { ok: boolean; status: "sent" | "skipped" | "failed" | "ignored"; reason?: string };
 
@@ -501,6 +544,12 @@ export function cleanRelayData(raw: unknown): { custom: Record<string, string>; 
  * event id the Pixel used, so Meta counts it once. The dataset comes from the page (its funnel's, else
  * the site's). Pages without a dataset are ignored quietly; each send is logged (source browser_relay).
  */
+/** When a relayed event happened: the browser's time when it's within the last 10 minutes (a queued or slow beacon), else now. */
+export function relayEventTime(firedAtMs: unknown, now: Date): Date {
+  const ms = typeof firedAtMs === "number" ? firedAtMs : typeof firedAtMs === "string" && /^\d{13}$/.test(firedAtMs) ? Number(firedAtMs) : NaN;
+  return Number.isFinite(ms) && ms <= now.getTime() + 60_000 && ms >= now.getTime() - 600_000 ? new Date(Math.min(ms, now.getTime())) : now;
+}
+
 export async function relayBrowserEvent(run: Runner, input: RelayInput, deps: MetaStepDeps = {}): Promise<RelayResult> {
   const now = deps.now?.() ?? new Date();
   if (!isValidMetaEventName(input.eventName)) return { ok: false, status: "ignored", reason: "invalid event name" };
@@ -516,14 +565,17 @@ export async function relayBrowserEvent(run: Runner, input: RelayInput, deps: Me
 
   const t = input.tracking;
   const { custom, value, currency } = cleanRelayData(input.data);
+  // A visitor who sent a form earlier carries their key: the event is about that contact (email, phone, name, contact id).
+  const person = input.visitorKey ? await visitorIdentity(run, input.visitorKey, target.sub_account_id) : null;
+  const fired = relayEventTime(input.firedAtMs, now);
   const built = buildCapiEvent({
     eventName: input.eventName,
-    eventTime: now,
+    eventTime: fired,
     now,
     actionSource: "website",
     eventId: input.eventId,
     eventSourceUrl: t.event_source_url ?? null,
-    identity: { fbc: t.fbc, fbp: t.fbp, fbclid: t.fbclid, fbclidSeenMs: null, ip: t.ip_address, userAgent: t.user_agent },
+    identity: { ...(person ?? {}), fbc: t.fbc, fbp: t.fbp, fbclid: t.fbclid, fbclidSeenMs: null, ip: t.ip_address, userAgent: t.user_agent },
     value,
     currency,
     customData: custom,

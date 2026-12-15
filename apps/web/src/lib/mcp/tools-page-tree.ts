@@ -7,6 +7,7 @@ import {
   createFromCatalog,
   createNode,
   duplicateNode,
+  duplicateNodes,
   findNode,
   insertNode,
   locateNode,
@@ -14,6 +15,7 @@ import {
   nodeLook,
   pasteNodeLook,
   removeNode,
+  removeNodes,
   renameNode,
   setNodeHidden,
   updateNodeProps,
@@ -315,11 +317,21 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "duplicate_node",
-    "Copy a node (and everything inside it) right after itself, with new ids. A copy of a global section is the page's own (not linked). Returns the copy's id.",
-    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64) },
-    async ({ sub_account_id, page_id, node_id }) => {
+    "Copy a node (and everything inside it) right after itself, with new ids. A copy of a global section is the page's own (not linked). Returns the copy's id. node_ids instead: copy several at once, like the builder's selection (one change; a part inside another listed one is copied with it); copies maps each id to its copy's.",
+    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64).optional(), node_ids: z.array(z.string().min(1).max(64)).min(1).max(50).optional() },
+    async ({ sub_account_id, page_id, node_id, node_ids }) => {
       const sub = await writable(sub_account_id);
-      const { root, result, editorUrl } = await change(sub, page_id, (r) => duplicateNode(r, node_id));
+      if (!node_id === !node_ids) throw new UserFacingError("Give node_id or node_ids.");
+      if (node_ids) {
+        let copies: Record<string, string> = {};
+        const { root, editorUrl } = await change(sub, page_id, (r) => {
+          const res = duplicateNodes(r, node_ids);
+          copies = res.ids;
+          return res.root;
+        });
+        return { ok: true, copies, outline: treeOutline(root), editorUrl };
+      }
+      const { root, result, editorUrl } = await change(sub, page_id, (r) => duplicateNode(r, node_id!));
       return { ok: true, nodeId: result.id, outline: treeOutline(root), editorUrl };
     },
   );
@@ -361,11 +373,12 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "remove_node",
-    "Remove a node (and everything inside it) from a section page's draft. Version history keeps the page before the change (restore_page_version).",
-    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64) },
-    async ({ sub_account_id, page_id, node_id }) => {
+    "Remove a node (and everything inside it) from a section page's draft; node_ids instead removes several at once (one change, like deleting the builder's selection). Version history keeps the page before the change (restore_page_version).",
+    { ...subArg, page_id: z.uuid(), node_id: z.string().min(1).max(64).optional(), node_ids: z.array(z.string().min(1).max(64)).min(1).max(50).optional() },
+    async ({ sub_account_id, page_id, node_id, node_ids }) => {
       const sub = await writable(sub_account_id);
-      const { root, editorUrl } = await change(sub, page_id, (r) => removeNode(r, node_id));
+      if (!node_id === !node_ids) throw new UserFacingError("Give node_id or node_ids.");
+      const { root, editorUrl } = await change(sub, page_id, (r) => (node_ids ? removeNodes(r, node_ids) : removeNode(r, node_id!)));
       return { ok: true, outline: treeOutline(root), editorUrl };
     },
     { destructive: true },

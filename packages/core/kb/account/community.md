@@ -145,17 +145,19 @@ Members can install the portal as an app on their phone or computer: **Install a
 
 The magnifying glass at the top of every portal page searches everything at once: posts, comments, members, courses and lessons. Members only find what they could open anyway: posts and comments in their own communities and groups, members by the name the portal shows, your published courses (with "Not in your courses yet" for ones they don't have) and the lessons of their own courses.
 
-Members click **Write something…** to open the post box, then post (with one image up to 5 MB), comment, like and mention others with `@Name`. Team posts show the account's colour and a **Team** mark. Other members see their first name and last initial, level and what they write, never their email.
+Members click **Write something…** to open the post box, then post (with one image up to 5 MB), comment, like and mention others with `@Name`. Team posts show the account's colour and a **Team** mark. In posts and comments other members see their first name and last initial (the Members tab shows full names and photos), level and what they write, never their email.
 
 Above the posts, **Sort** chooses the order: **New** (newest first), **Active** (posts with the latest comments first, with "Last comment" and its time) or **Top** (most likes first). Pinned posts stay at the top in New and Active. A feed shows 30 posts at a time; **Older posts** (or **More posts**) at the bottom opens the next page, and the channel and sort stay as chosen. Your team's **Feed** tab in **Courses & Community** has the same **Sort** and pages.
 
 ### The Members tab
 
-Above the list, chips show **Members** (everyone, the same number as the About card), **Team** (your owners, admins, moderators and team, in your own word for the team) and **Online** (anyone with the portal open in the last few minutes). Tap one to filter; on phones they scroll sideways. **Search members** finds a name, @handle or place, and **Sort** chooses **Recently active** (the default), **Newest** or **A–Z**. 30 people show at a time, with **Next** and **Previous**.
+Above the cards, chips show **Members** (everyone, the same number as the About card), **Admins** (your owners, admins, moderators and team, or your own word for the team if you set one under Branding) and **Online** (anyone with the portal open in the last few minutes). Tap one to filter; on phones they scroll sideways. **Search members** finds a name, @handle or place, and **Sort** chooses **Recently active** (the default), **Newest** or **A–Z**. 30 people show at a time, with **Next** and **Previous**.
 
-Each person is a card: initials with a green dot when they're online and their level, their name with a role pill (**Owner**, **Admin**, **Moderator** or your team's word), their @handle, a short bio, then **Online now** or **Active 2h ago**, the date they joined and their location. With member chat on, **Chat** opens a conversation (a round chat button on phones). On wide screens the community's About card sits on the right with Members, Online and Team.
+People show as cards, two or three to a row on a computer and one under another on phones. Each card has their photo (or initials) with a green dot when they're online and their level, their full name with a role pill (**Owner**, **Admin** or **Moderator**), their @handle, a one-line bio, then **Online now** or **Active 2h ago**, the date they joined and their location. Every card has **Chat** and **View profile** (**Edit profile** on your own). With member chat off, **Chat** says it isn't turned on yet; turn on **Let members message each other** in the main community's Settings to open conversations. On wide screens the About card sits on the right with your portal's name (the same as at the top of the page), its address, and Members, Online and Admins.
 
-Tapping a card opens that person's profile: large avatar, name and role, bio, last active, joined date, location, their link, level and points, and **Message**. Members add their **Location** (and bio and link) under **My profile**.
+Tapping a card opens that person's profile: photo, full name and role, **Chat**, bio, last active, joined date, location and link, their level, points, posts, comments and likes, their recent posts, and the groups and courses they're in. Members only see the groups and courses they share with that person, and posts in communities they can open.
+
+Members add a **Photo** (JPG, PNG or WebP up to 5 MB, cropped to a square), **Location**, bio and link under **My profile**.
 
 ### Points and levels
 
@@ -226,7 +228,8 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - `list_communities`: communities and course groups with member and post counts and their portal links.
 - `create_community`: create a group with its channels, optionally as a course's group, and publish it.
 - `update_community`: change a community's name, description, banner image (`cover_image_url`), status, channels and course link.
-- `list_portal_members`: the portal's Members tab as members see it: the Members, Team and Online counts, filtered, searched and sorted, with each person's role, @handle, location, joined date and when they were last active.
+- `list_portal_members`: the portal's Members tab as members see it: the Members, Admins and Online counts, filtered, searched and sorted, with each person's full name, role, @handle, photo, location, joined date and when they were last active.
+- `get_portal_member`: one person's portal profile: their card, groups, courses, recent posts and post, comment and like counts.
 - `list_community_roles`, `set_community_role`: see who moderates a community or group, and make contacts moderators (or take it away).
 - `create_community_post`, `reschedule_community_post`, `post_scheduled_community_post_now`, `delete_scheduled_community_post`: post as the team now or later, move a scheduled post, post it now or delete it.
 - `email_community_post`: **Email members** for a live post (admins, once per post).

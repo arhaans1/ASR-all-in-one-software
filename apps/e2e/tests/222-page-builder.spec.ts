@@ -1245,6 +1245,86 @@ test("page builder: Alt+arrow keys and the right-click menu move a part up and d
   await expect(layersMenu).toBeHidden();
 });
 
+test("page builder: Shift+click selects several parts; delete, duplicate and undo act on all of them", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "BuilderMulti");
+  const pageId = await newPage(page, subAccountId, "Multi page", "multi-page", []);
+  await db`update pages set content = ${db.json({
+    version: 2,
+    theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
+    seo: { title: "Multi page", description: "" },
+    root: [
+      {
+        id: "s1",
+        type: "section",
+        props: {},
+        children: [
+          {
+            id: "r1",
+            type: "row",
+            props: {},
+            children: [
+              {
+                id: "c1",
+                type: "column",
+                props: {},
+                children: [
+                  { id: "hd", type: "heading", props: { text: "Headline", level: 2 } },
+                  { id: "pa", type: "paragraph", props: { html: "<p>Paragraph A</p>" } },
+                  { id: "pb", type: "paragraph", props: { html: "<p>Paragraph B</p>" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    sections: [],
+  } as never)} where id = ${pageId}`;
+  await page.goto(`/s/${subAccountId}/pages/${pageId}?builder=new`);
+  const canvas = page.frameLocator('iframe[title="Page canvas"]');
+  const order = () => canvas.locator(".n-c1 [data-node-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-node-id")));
+  const stored = async () => (find((await storedRoot(pageId)).root!, (n) => n.id === "c1")!.children ?? []).map((n) => n.id).join(",");
+  const bar = page.locator("[data-multi-select]");
+
+  // On the canvas: click one, Shift+click another.
+  await canvas.locator(".n-pa").click();
+  await canvas.locator(".n-pb").click({ modifiers: ["Shift"] });
+  await expect(bar).toContainText("2 parts selected");
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await expect(page.locator('[data-layer-id="pa"]')).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-layer-id="pb"]')).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-layer-id="hd"]')).toHaveAttribute("aria-selected", "false");
+
+  // Delete removes both in one step; one undo brings both back.
+  await canvas.locator(".n-pb").press("Delete");
+  await expect.poll(order).toEqual(["hd"]);
+  await eventually(async () => (await stored()) === "hd", "both paragraphs removed");
+  await page.keyboard.press("Control+z");
+  await expect.poll(order).toEqual(["hd", "pa", "pb"]);
+
+  // In Layers: click, Shift+click, then the right-click menu acts on both.
+  await page.locator('[data-layer-id="hd"]').click();
+  await page.locator('[data-layer-id="pa"]').click({ modifiers: ["Shift"] });
+  await expect(bar).toContainText("2 parts selected");
+  await page.locator('[data-layer-id="pa"]').click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Part actions" });
+  await expect(menu.getByRole("menuitem", { name: "Move up" })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "Duplicate 2 parts" }).click();
+  await expect.poll(async () => (await order()).length).toBe(5);
+  const after = await order();
+  expect([after[0], after[2], after[4]]).toEqual(["hd", "pa", "pb"]);
+  // The copies are the new selection; Shift+click takes one out, Esc keeps only the last one.
+  await expect(bar).toContainText("2 parts selected");
+  await page.locator(`[data-layer-id="${after[1]}"]`).click({ modifiers: ["Shift"] });
+  await expect(bar).toBeHidden();
+  await page.locator('[data-layer-id="hd"]').click({ modifiers: ["Shift"] });
+  await expect(bar).toContainText("2 parts selected");
+  await page.keyboard.press("Escape");
+  await expect(bar).toBeHidden();
+  await expect(page.locator('[data-layer-id="hd"]')).toHaveAttribute("aria-selected", "true");
+  await eventually(async () => (await stored()).split(",").length === 5, "the copies saved");
+});
+
 test("page builder: a page with today's effects doesn't scroll sideways on a 390 px phone", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "BuilderPhone");
   const pageId = await newPage(page, subAccountId, "Phone page", "phone-page", []);

@@ -2,7 +2,7 @@
 
 import { Ban, CalendarDays, CheckSquare, Download, Link2, Mail, MessageCircle, MessagesSquare, MoreHorizontal, Phone, Plus, ShieldCheck, StickyNote, Trash2, Users, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { FormDialog } from "@/components/form-dialog";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -13,21 +13,26 @@ import type { ActionState } from "@/lib/actions";
 import { setContactBlockedAction } from "../../conversations/actions";
 import { setContactTagAction } from "./record-actions";
 import { emitRecord, useRecordEvent } from "./record-events";
+import type { SendBlockers } from "./send-blockers";
 
 const BLOCK_EXPLAINER =
   "Nothing more is sent to them (your messages, automations and broadcasts), and anything they send lands in Blocked instead of the inbox. Unblock them any time.";
 
 /**
  * The header's quick actions (docs/CONTACTS.md "Contact page"): Message opens their conversation; Call, Email,
- * WhatsApp, Note and Task open that tab of the composer; Book opens the booking dialog; ⋯ holds the rest.
+ * WhatsApp, Note and Task open that tab of the composer; Book opens the booking dialog; ⋯ holds the rest. Email and
+ * WhatsApp are always there: when they can't be used (not connected, no address, Do not disturb…) they're greyed out
+ * and say why on hover, focus or tap.
  */
 export function QuickActions({
   messageAction,
   can,
+  send,
   more,
 }: {
   messageAction: (() => Promise<void>) | null;
-  can: { message: boolean; book: boolean };
+  can: { book: boolean };
+  send: SendBlockers;
   more: React.ReactNode;
 }) {
   const btn = buttonClass("secondary", "md", "h-9 px-3");
@@ -43,16 +48,12 @@ export function QuickActions({
       <button type="button" className={btn} onClick={() => emitRecord({ type: "compose", tab: "call" })}>
         <Phone /> Call
       </button>
-      {can.message ? (
-        <>
-          <button type="button" className={btn} onClick={() => emitRecord({ type: "compose", tab: "email" })}>
-            <Mail /> Email
-          </button>
-          <button type="button" className={btn} onClick={() => emitRecord({ type: "compose", tab: "whatsapp" })}>
-            <MessageCircle /> WhatsApp
-          </button>
-        </>
-      ) : null}
+      <BlockedButton why={send.email} className={btn} onClick={() => emitRecord({ type: "compose", tab: "email" })}>
+        <Mail /> Email
+      </BlockedButton>
+      <BlockedButton why={send.whatsapp} className={btn} onClick={() => emitRecord({ type: "compose", tab: "whatsapp" })}>
+        <MessageCircle /> WhatsApp
+      </BlockedButton>
       {can.book ? (
         <button type="button" className={btn} onClick={() => emitRecord({ type: "book" })}>
           <CalendarDays /> Book
@@ -66,6 +67,41 @@ export function QuickActions({
       </button>
       {more}
     </div>
+  );
+}
+
+/**
+ * A button that may be unavailable: then it stays focusable (aria-disabled, not disabled) so its reason shows as a
+ * tooltip on hover or focus, and a tap or click says it in a toast (phones have no hover).
+ */
+export function BlockedButton({ why, className, onClick, children }: { why: string | null; className?: string; onClick: () => void; children: ReactNode }) {
+  const tip = useId();
+  if (!why)
+    return (
+      <button type="button" className={className} onClick={onClick}>
+        {children}
+      </button>
+    );
+  return (
+    <span className="group/why relative inline-flex">
+      <button
+        type="button"
+        aria-disabled="true"
+        aria-describedby={tip}
+        data-blocked=""
+        onClick={() => toast.info(why)}
+        className={className}
+      >
+        {children}
+      </button>
+      <span
+        id={tip}
+        role="tooltip"
+        className="pointer-events-none absolute top-full right-0 z-40 mt-1.5 hidden w-60 rounded-md border border-line bg-surface p-2 text-xs leading-relaxed font-normal text-ink shadow-lg group-hover/why:block group-has-[:focus-visible]/why:block"
+      >
+        {why}
+      </span>
+    </span>
   );
 }
 

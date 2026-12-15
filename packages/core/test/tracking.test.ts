@@ -40,10 +40,10 @@ const jar = (c: Record<string, string>) => (name: string) => c[name];
 const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 describe("tracking fields catalog", () => {
-  it("has the brief's keys exactly: 16 touch keys, their first_ copies, Meta ids, page/visit and event id", () => {
-    expect(TOUCH_KEYS).toEqual(["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "utm_id", "utm_campaign_id", "utm_adset", "utm_adset_id", "utm_ad", "utm_ad_id", "placement", "device", "fbclid", "gclid", "msclkid"]);
-    expect(TRACKING_KEYS).toHaveLength(43);
-    expect(new Set(TRACKING_KEYS).size).toBe(43);
+  it("has the brief's keys exactly: 17 touch keys, their first_ copies, Meta ids, page/visit and event id", () => {
+    expect(TOUCH_KEYS).toEqual(["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "utm_id", "utm_campaign_id", "utm_adset", "utm_adset_id", "utm_ad", "utm_ad_id", "placement", "site_source_name", "device", "fbclid", "gclid", "msclkid"]);
+    expect(TRACKING_KEYS).toHaveLength(45);
+    expect(new Set(TRACKING_KEYS).size).toBe(45);
     for (const k of TOUCH_KEYS) expect(TRACKING_KEYS).toContain(`first_${k}`);
     for (const k of ["fbc", "fbp", "landing_page_url", "event_source_url", "initial_referrer", "visitor_id", "session_id", "user_agent", "ip_address", "event_id"]) expect(TRACKING_KEYS).toContain(k);
     expect(TRACKING_FIELDS.filter((f) => f.type === "url").map((f) => f.key)).toEqual(["landing_page_url", "event_source_url", "initial_referrer"]);
@@ -63,6 +63,21 @@ describe("parseTouch", () => {
     ["click ids keep their case", "https://x.in/p?fbclid=AbCdEf&gclid=Cj0KCQ&msclkid=XyZ", { fbclid: "AbCdEf", gclid: "Cj0KCQ", msclkid: "XyZ" }],
     ["control characters are junk", "https://x.in/p?utm_source=a%0Ab", null],
     ["a broken address", "not a url", null],
+    // Meta's own parameter names and any letter case (the audit's P0: campaign / ad set / ad ids were dropped).
+    ["Meta's names for the ids", "https://x.in/p?campaign_id=120211&adset_id=120222&ad_id=120233&site_source_name=ig", { utm_campaign_id: "120211", utm_adset_id: "120222", utm_ad_id: "120233", site_source_name: "ig" }],
+    ["Meta's names for the names", "https://x.in/p?campaign_name=Diwali&adset_name=Women%2025-40&ad_name=Reel%201", { utm_campaign: "Diwali", utm_adset: "Women 25-40", utm_ad: "Reel 1" }],
+    ["our key beats Meta's name", "https://x.in/p?utm_campaign=Ours&campaign_name=Theirs&utm_campaign_id=1&campaign_id=2", { utm_campaign: "Ours", utm_campaign_id: "1" }],
+    ["names in any case; values keep theirs", "https://x.in/p?UTM_Source=Google&Utm_Campaign=Brand&GCLID=Cj0KCQ", { utm_source: "Google", utm_campaign: "Brand", gclid: "Cj0KCQ" }],
+    ["an unrendered Meta macro is still junk", "https://x.in/p?ad_id={{ad.id}}&site_source_name={{site_source_name}}", null],
+    [
+      "a Facebook ad with only the standard five: ad set and ad from utm_term / utm_content",
+      "https://x.in/p?utm_source=facebook&utm_medium=paid_social&utm_campaign=Diwali&utm_content=Reel%201&utm_term=Women%2025-40",
+      { utm_source: "facebook", utm_medium: "paid_social", utm_campaign: "Diwali", utm_content: "Reel 1", utm_term: "Women 25-40", utm_adset: "Women 25-40", utm_ad: "Reel 1" },
+    ],
+    ["Instagram too, and an explicit ad set wins", "https://x.in/p?utm_source=ig&utm_term=t&utm_content=c&utm_adset=Real", { utm_source: "ig", utm_term: "t", utm_content: "c", utm_adset: "Real", utm_ad: "c" }],
+    ["Meta's site source marks it as Meta", "https://x.in/p?utm_source=meta_ads&utm_term=t&site_source_name=fb", { utm_source: "meta_ads", utm_term: "t", utm_adset: "t", site_source_name: "fb" }],
+    ["not for Google", "https://x.in/p?utm_source=google&utm_term=shoes&utm_content=ad1", { utm_source: "google", utm_term: "shoes", utm_content: "ad1" }],
+    ["not for a source that only starts with the letters", "https://x.in/p?utm_source=fbrandom&utm_term=t", { utm_source: "fbrandom", utm_term: "t" }],
   ];
   it.each(cases)("%s", (_name, url, want) => {
     expect(parseTouch(url)).toEqual(want);
@@ -278,6 +293,20 @@ describe("submissions: what the server stores", () => {
     const fresh = captureRequestTracking({ headers: headers({ "x-real-ip": "203.0.113.7" }), cookie: jar({}), body: {}, nowMs: NOW });
     expect(fresh.ip_address).toBe("203.0.113.7");
     expect(fresh.event_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("a Facebook lead from forms.js or an older cookie gets its ad set and ad from utm_term / utm_content", () => {
+    // An older cookie (latest touch) and forms.js's values (first touch, since the server has none).
+    const state = encodeState({ l: { utm_source: "facebook", utm_term: "Women 25-40", utm_content: "Reel 1" } });
+    const t = captureRequestTracking({
+      headers: headers({}),
+      cookie: jar({ [COOKIE.state]: state }),
+      body: { first_utm_source: "ig", first_utm_term: "Broad", first_utm_content: "Static 2", first_utm_ad: "Named" },
+      nowMs: NOW,
+    });
+    expect([t.utm_adset, t.utm_ad, t.first_utm_adset, t.first_utm_ad]).toEqual(["Women 25-40", "Reel 1", "Broad", "Named"]);
+    const google = captureRequestTracking({ headers: headers({}), cookie: jar({ [COOKIE.state]: encodeState({ l: { utm_source: "google", utm_term: "shoes" } }) }), body: {}, nowMs: NOW });
+    expect(google.utm_adset).toBeUndefined();
   });
 
   it("only real IP addresses count", () => {

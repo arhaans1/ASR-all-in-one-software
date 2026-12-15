@@ -51,7 +51,8 @@ test("Members tab lists the team with its badge, and every count agrees", async 
   await member.goto(`/learn/${subAccountId}/members`);
   await expect(member.getByRole("heading", { level: 1 })).toContainText("2");
   await expect(member.locator('[data-chip="all"]')).toContainText("2");
-  await expect(member.locator('[data-chip="team"]')).toHaveText(/Coaches\s*1/);
+  // The team chip is "Admins" (1161), or the account's own word for its team.
+  await expect(member.locator('[data-chip="admins"]')).toHaveText(/Coaches\s*1/);
   const cards = member.locator("li[data-member]");
   await expect(cards).toHaveCount(2);
   const owner = member.locator(`li[data-member="${team!.id}"]`);

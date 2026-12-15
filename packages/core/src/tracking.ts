@@ -5,7 +5,7 @@
  * request. The page address is never changed.
  */
 import { STANDARD_META_EVENTS } from "./meta-event-names";
-import { firstKey, TOUCH_KEYS, TOUCH_MAX, trackingField, TRACKING_FIELDS, type TouchKey } from "./tracking-fields";
+import { fillMetaAdNames, firstKey, TOUCH_ALIASES, TOUCH_KEYS, TOUCH_MAX, trackingField, TRACKING_FIELDS, type TouchKey } from "./tracking-fields";
 
 export type Touch = Partial<Record<TouchKey, string>>;
 
@@ -64,18 +64,30 @@ function toUrl(url: string | URL): URL | null {
 }
 
 /**
- * The touch in a page address: the ad parameters it carries (utm_*, placement, device and click ids).
- * Null when it carries none (a direct or returning visit). Click ids keep their exact case.
+ * The touch in a page address: the ad parameters it carries (utm_*, placement, site source, device and click ids), with
+ * Meta's own names read too (`campaign_id` → `utm_campaign_id`…, TOUCH_ALIASES) and parameter names matched ignoring
+ * case. A Facebook / Instagram touch gets its ad set and ad from `utm_term` / `utm_content` when it has none
+ * (fillMetaAdNames). Null when it carries none (a direct or returning visit). Values keep their exact case.
  */
 export function parseTouch(url: string | URL): Touch | null {
   const u = toUrl(url);
   if (!u) return null;
+  // The first valid value of each name, names lowercased.
+  const params = new Map<string, string>();
+  u.searchParams.forEach((v, k) => {
+    const key = k.trim().toLowerCase();
+    if (!params.has(key) && isValidValue(v)) params.set(key, v.trim());
+  });
   const touch: Touch = {};
   for (const k of TOUCH_KEYS) {
-    const v = u.searchParams.get(k);
-    if (isValidValue(v)) touch[k] = v.trim();
+    const v = params.get(k);
+    if (v) touch[k] = v;
   }
-  return Object.keys(touch).length ? touch : null;
+  for (const [alias, k] of Object.entries(TOUCH_ALIASES)) {
+    const v = params.get(alias);
+    if (v && !touch[k]) touch[k] = v;
+  }
+  return Object.keys(touch).length ? fillMetaAdNames(touch) : null;
 }
 
 // ── Meta browser ids ────────────────────────────────────────────────────────────────────────
@@ -336,6 +348,18 @@ export function requestIp(headers: { get(name: string): string | null }): string
 
 export type CookieReader = (name: string) => string | undefined;
 
+/** fillMetaAdNames for a contact's latest and first touch (values from forms.js or older cookies have none yet). */
+export function withMetaAdNames(values: TrackingValues): TrackingValues {
+  const latest = fillMetaAdNames(Object.fromEntries(TOUCH_KEYS.flatMap((k) => (values[k] ? [[k, values[k]]] : []))) as Touch);
+  const first = fillMetaAdNames(Object.fromEntries(TOUCH_KEYS.flatMap((k) => (values[firstKey(k)] ? [[k, values[firstKey(k)]]] : []))) as Touch);
+  const out = { ...values };
+  for (const k of TOUCH_KEYS) {
+    if (latest[k] && !out[k]) out[k] = latest[k]!;
+    if (first[k] && !out[firstKey(k)]) out[firstKey(k)] = first[k]!;
+  }
+  return out;
+}
+
 /**
  * What a form submission stores: the cookies (the proxy's visit state and Meta ids), gaps filled
  * from the browser's values, then the request's IP and browser, the page and a per-submission
@@ -348,7 +372,7 @@ export function captureRequestTracking(input: { headers: { get(name: string): st
   const scoped = stateCookieFor(headers.get("referer"));
   const state = decodeState((scoped !== COOKIE.state ? cookie(scoped) : undefined) ?? cookie(COOKIE.state));
   const server = trackingToFields(state, { fbc: cookie(COOKIE.fbc), fbp: cookie(COOKIE.fbp), visitorId: cookie(COOKIE.visitor), sessionId: cookie(COOKIE.session) });
-  const out = fillFromBrowser(server, browser);
+  const out = withMetaAdNames(fillFromBrowser(server, browser));
   // An fbclid without an fbc: make one (we're the first to see it).
   if (!out.fbc && out.fbclid && /^[A-Za-z0-9_-]{1,390}$/.test(out.fbclid)) out.fbc = buildFbc(out.fbclid, nowMs);
   const ip = requestIp(headers);
@@ -504,6 +528,13 @@ export function trackerScript(fields: TrackingValues, options: TrackerOptions = 
  */
 export type TrackerOptions = { autofill?: boolean; pageToken?: string | null; lead?: boolean; names?: Record<string, string> };
 
+/**
+ * Where a browser keeps a known visitor's hashed details and signed visitor key after a form (localStorage, this site
+ * only), and for how long: `asrTracking.identify`, read by the Pixel's init (tracking-code.ts) and by relayed events.
+ */
+export const KNOWN_VISITOR_KEY = "asr_am";
+export const KNOWN_VISITOR_DAYS = 90;
+
 /** Where `asrTracking.event` relays custom events (public, rate limited). */
 export const TRACK_EVENT_PATH = "/api/track/event";
 
@@ -533,7 +564,7 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
   const token = typeof options.pageToken === "string" && /^[A-Za-z0-9._-]{10,120}$/.test(options.pageToken) ? options.pageToken : "";
   const names: Record<string, string> = {};
   for (const [d, n] of Object.entries(options.names ?? {})) if (/^[A-Za-z]{1,40}$/.test(d) && typeof n === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n)) names[d] = n;
-  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, o: TRACK_POPUP_PATH, V: TRACK_VISIT_PATH, l: options.lead !== false, n: names, K: PAGE_KEYS, C: PAGE_VISIT_COOKIE };
+  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, o: TRACK_POPUP_PATH, V: TRACK_VISIT_PATH, l: options.lead !== false, n: names, K: PAGE_KEYS, C: PAGE_VISIT_COOKIE, A: KNOWN_VISITOR_KEY, D: KNOWN_VISITOR_DAYS * 86_400_000 };
   const core =
     // A page from the edge cache has no visit inside: it's in the proxy's short-lived cookie. A form in a pop-up or embed
     // (forms.js) takes the page around it's tracking from #asr_trk: that's the visit that counts.
@@ -546,14 +577,22 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
     "function here(){try{var u=new URL(location.href),q=u.searchParams;if(q.has('asr_parent'))q.delete('embed');['asr_trk','asr_style','asr_parent','asr_popup'].forEach(function(k){q.delete(k)});if(/(^#|&)asr_trk=/.test(u.hash))u.hash='';return u.href}catch(x){return String(location.href)}}" +
     "function id(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}}" +
     "var N=/^[A-Za-z][A-Za-z0-9_]{0,39}$/;" +
+    // A visitor who sent a form here in the last 90 days (identify below).
+    "function known(){try{var o=JSON.parse(localStorage.getItem(c.A)||'null');return o&&typeof o==='object'&&o.am&&Date.now()-o.at<c.D?o:null}catch(x){return null}}" +
     "function send(u,b){try{if(!(navigator.sendBeacon&&navigator.sendBeacon(u,new Blob([b],{type:'text/plain'}))))fetch(u,{method:'POST',body:b,keepalive:true,credentials:'omit',headers:{'content-type':'text/plain'}}).catch(function(){})}catch(x){}}" +
     "var t=w.asrTracking={data:data,get:function(){var o={};for(var k in data)o[k]=data[k];o.event_source_url=String(P||here()).slice(0,1000);o.event_id=id();return o}," +
     "track:function(n,v,e){if(typeof n!=='string'||!N.test(n)||typeof w.fbq!=='function')return;try{w.fbq(c.s.indexOf(n)>=0?'track':'trackCustom',n,v&&typeof v==='object'?v:{},e?{eventID:String(e)}:{})}catch(x){}}," +
     "lead:function(n,e){if(c.l&&e)t.track(n||'Lead',{},e)}," +
     "name:function(x){var v=c.n&&c.n[x];return typeof v==='string'&&N.test(v)?v:x}," +
     "event:function(n,v){if(typeof n!=='string'||!N.test(n))return null;var e=id();v=v&&typeof v==='object'?v:{};t.track(n,v,e);if(!c.k)return e;" +
-    "var b=JSON.stringify({t:c.k,name:n,data:v,event_id:e,tracking:t.get()});" +
-    "send(c.u,b);return e}};" +
+    "var M=known(),b=JSON.stringify({t:c.k,name:n,data:v,event_id:e,tracking:t.get(),ak:M&&M.ak||undefined,at:Date.now()});" +
+    "send(c.u,b);return e}," +
+    // After a form: the person's hashed details (advanced matching) and signed visitor key, kept in this browser for
+    // later pages and events. Every Pixel on the page is initialised again with them, so its events carry the same
+    // person (and external_id) as the server's.
+    "identify:function(am,ak){var o={};if(!am||typeof am!=='object')return;for(var k in am)if(/^(em|ph|fn|ln|ct|st|zp|country|external_id)$/.test(k)&&typeof am[k]==='string'&&/^[0-9a-f]{64}$/.test(am[k]))o[k]=am[k];" +
+    "if(!Object.keys(o).length)return;var r={am:o,ak:typeof ak==='string'&&/^[A-Za-z0-9._-]{20,160}$/.test(ak)?ak:'',at:Date.now()};try{localStorage.setItem(c.A,JSON.stringify(r))}catch(x){}" +
+    "if(typeof w.fbq==='function'){var ids=w.asrPixels||[];for(var i=0;i<ids.length;i++)try{w.fbq('init',ids[i],o)}catch(x){}}}};" +
     // A published page's pop-ups: 'open' when one opens, 'convert' when its form is sent or a call booked in it.
     "t.popup=function(i,e){if(c.k&&c.o&&typeof i==='string'&&/^(main|pp-[a-z0-9]{4,20})$/.test(i)&&(e==='open'||e==='convert')&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.visitor_id||''))send(c.o,JSON.stringify({t:c.k,v:data.visitor_id,p:i,e:e}))};" +
     // In a pop-up or embed the page around the frame may get its visit later (an edge-cached page asks the server after

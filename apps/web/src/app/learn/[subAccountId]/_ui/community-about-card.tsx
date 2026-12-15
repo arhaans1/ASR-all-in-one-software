@@ -4,7 +4,8 @@ import { card } from "./ui";
 
 /**
  * The main community's About card on the right (Community and Members tabs), like Skool's: its cover image at 16:9 (the
- * brand gradient without one), name, description, a row of numbers and, on the Community tab, "See members".
+ * brand gradient without one), the portal's name as in the header with its address below, the description, a row of
+ * numbers and, on the Community tab, "See members".
  */
 export function CommunityAboutCard({
   community,
@@ -12,6 +13,8 @@ export function CommunityAboutCard({
   stats,
   heading = "h1",
   action,
+  title,
+  address,
 }: {
   community: { name: string; description: string | null; cover_image_url?: string | null };
   color: string;
@@ -19,18 +22,30 @@ export function CommunityAboutCard({
   /** h1 on the Community tab (its page title), h2 elsewhere. */
   heading?: "h1" | "h2";
   action?: { href: string; label: string } | null;
+  /** The name the header shows (the business), so the two agree; the community's own name without it. */
+  title?: string;
+  /** The portal's address under the name, like "skool.com/admins". */
+  address?: string | null;
 }): ReactNode {
   const Heading = heading;
+  const name = title?.trim() || community.name;
   return (
     <section className={`overflow-hidden ${card}`} aria-label="About this community">
       {community.cover_image_url?.startsWith("https://") ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={community.cover_image_url} alt={`${community.name} cover image`} data-testid="about-cover" decoding="async" className="aspect-video w-full bg-black/[0.04] object-cover" />
+        <img src={community.cover_image_url} alt={`${name} cover image`} data-testid="about-cover" decoding="async" className="aspect-video w-full bg-black/[0.04] object-cover" />
       ) : (
         <div data-testid="about-cover-fallback" className="h-20" style={{ background: `linear-gradient(135deg, ${color}, ${color}99)` }} />
       )}
       <div className="p-4">
-        <Heading className="text-lg leading-snug font-bold">{community.name}</Heading>
+        <Heading data-testid="about-title" className="text-lg leading-snug font-bold">
+          {name}
+        </Heading>
+        {address ? (
+          <p data-testid="about-address" className="truncate text-[13px] text-black/50">
+            {address}
+          </p>
+        ) : null}
         {community.description ? <p className="mt-1 text-sm whitespace-pre-wrap text-black/60">{community.description}</p> : null}
         <dl className="mt-4 grid divide-x divide-black/5 rounded-xl bg-black/[0.03] py-2.5 text-center" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
           {stats.map((s) => (

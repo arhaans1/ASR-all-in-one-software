@@ -15,6 +15,14 @@ vi.mock("@asr/core", async (importOriginal) => {
     listPageVersions: async () => [{ id: V1, kind: "publish", title: "Home", savedAt: at, createdAt: at, by: "Asha", summary: "2 sections: hero, form" }],
     getPageVersion: async (_tx: unknown, _s: string, id: string) => (id === V1 ? { id, pageId: PAGE, kind: "publish", title: "Home", savedAt: at, content: { sections: [{ type: "hero" }] } } : null),
     restorePageVersion: async (_tx: unknown, s: string, page: string, v: string) => (calls.push(["restore", s, page, v]), { restored: v, savedAt: at, kind: "publish" }),
+    comparePageVersions: async (_tx: unknown, s: string, page: string, from: string, to: string) => (
+      calls.push(["compare", s, page, from, to]),
+      {
+        from: { ref: from, kind: "publish", title: "Home", at },
+        to: { ref: to, kind: "draft", title: "Home", at: null },
+        diff: { kind: "tree", same: false, added: [], removed: [], moved: [], changed: [{ id: "hd", type: "heading", label: "Headline", keys: ["text"], before: "Hi", after: "Hello" }], page: [] },
+      }
+    ),
   };
 });
 
@@ -43,6 +51,15 @@ describe("MCP page version history", () => {
     expect(await run("get_page_version")({ sub_account_id: SUB, version_id: V1 })).toMatchObject({ pageId: PAGE, content: { sections: [{ type: "hero" }] } });
     expect(await run("restore_page_version")({ sub_account_id: SUB, page_id: PAGE, version_id: V1 })).toMatchObject({ ok: true, restored: V1 });
     expect(calls).toEqual([["restore", SUB, PAGE, V1]]);
+  });
+
+  it("compares a version with the draft by default, with a link to the same comparison in the app", async () => {
+    const run = setup();
+    const r = (await run("compare_page_versions")({ sub_account_id: SUB, page_id: PAGE, from: V1 })) as Record<string, unknown>;
+    expect(r).toMatchObject({ from: { ref: V1, kind: "publish", at: at.toISOString() }, to: { ref: "draft", at: null }, changed: [{ id: "hd", before: "Hi", after: "Hello" }] });
+    expect(r.historyUrl).toBe(`https://crm.example.test/s/${SUB}/pages/${PAGE}/history?from=${V1}&to=draft`);
+    expect(calls.at(-1)).toEqual(["compare", SUB, PAGE, V1, "draft"]);
+    await expect(setup(["contacts"])("compare_page_versions")({ sub_account_id: SUB, page_id: PAGE, from: V1 })).rejects.toThrow();
   });
 
   it("refuses unknown pages and versions", async () => {

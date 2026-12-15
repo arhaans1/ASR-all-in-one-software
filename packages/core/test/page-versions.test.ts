@@ -2,7 +2,7 @@ import { agencySuperadminKeys, pages, pageVersions, withUser, type UserTx } from
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createPage, createSubAccount, emptyPage, getPage, listPageVersions, publishPage, restorePageVersion, savePageContent, savePageTrackingCode } from "../src";
+import { comparePageVersions, createAgency, createPage, createSubAccount, emptyPage, getPage, listPageVersions, publishPage, restorePageVersion, savePageContent, savePageTrackingCode } from "../src";
 
 let t: TestDb;
 let owner: string;
@@ -78,5 +78,31 @@ describe("page version history", () => {
     await expect(as((tx) => tx.delete(pageVersions).where(eq(pageVersions.id, one.id)))).rejects.toThrow();
     await expect(as((tx) => tx.update(pageVersions).set({ title: "x" }).where(eq(pageVersions.id, one.id)))).rejects.toThrow();
     expect((await t.admin.select({ title: pageVersions.title }).from(pageVersions).where(eq(pageVersions.id, one.id)))[0]!.title).toBe("Home");
+  });
+});
+
+describe("what changed between versions", () => {
+  it("compares a version with the draft, the live copy or another version, as the person", async () => {
+    const pageId = (await as((tx) => createPage(tx, scope(), { title: "Compare", slug: "compare", content: withHeading("One") as never }))).id;
+    await expect(as((tx) => comparePageVersions(tx, subAccountId, pageId, "draft", "live"))).rejects.toThrow(/isn't live/);
+    await as((tx) => savePageContent(tx, subAccountId, pageId, withHeading("Two")));
+    const [first] = await as((tx) => listPageVersions(tx, subAccountId, pageId));
+
+    const toDraft = await as((tx) => comparePageVersions(tx, subAccountId, pageId, first!.id, "draft"));
+    expect(toDraft.from).toMatchObject({ ref: first!.id, kind: "save", title: "Compare" });
+    expect(toDraft.to.kind).toBe("draft");
+    expect(toDraft.diff.changed).toMatchObject([{ id: "s1", keys: ["heading"], before: "One", after: "Two" }]);
+
+    await as((tx) => publishPage(tx, subAccountId, pageId));
+    expect((await as((tx) => comparePageVersions(tx, subAccountId, pageId, "live", "draft"))).diff.same).toBe(true);
+    await later(pageId);
+    await as((tx) => savePageContent(tx, subAccountId, pageId, withHeading("Three")));
+    const versions = await as((tx) => listPageVersions(tx, subAccountId, pageId));
+    // Two saved versions: what changed from the older to the newer.
+    const between = await as((tx) => comparePageVersions(tx, subAccountId, pageId, versions.at(-1)!.id, versions[0]!.id));
+    expect(between.diff.changed[0]).toMatchObject({ before: "One", after: "Two" });
+
+    await expect(as((tx) => comparePageVersions(tx, subAccountId, pageId, "00000000-0000-0000-0000-000000000000", "draft"))).rejects.toThrow(/no longer exists/);
+    await expect(as((tx) => comparePageVersions(tx, subAccountId, pageId, first!.id, "draft"), outsider)).rejects.toThrow(/no longer exists/);
   });
 });

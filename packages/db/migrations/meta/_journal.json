@@ -4558,6 +4558,20 @@
       "when": 1797264519083,
       "tag": "1160_portal_team_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 653,
+      "version": "7",
+      "when": 1797301080889,
+      "tag": "1161_member_profile_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 654,
+      "version": "7",
+      "when": 1797302504649,
+      "tag": "1402_site_source_name",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Dialog } from "@/components/ui/overlay";
 import { cn } from "@/components/ui/cn";
 import { emitRecord, readStore, useRecordEvent, writeStore, type RecordAction, type RecordTab } from "./record-events";
+import type { SendBlockers } from "./send-blockers";
 
 const TABS: { key: RecordTab; label: string }[] = [
   { key: "activity", label: "Activity" },
@@ -14,63 +15,98 @@ const TABS: { key: RecordTab; label: string }[] = [
 ];
 const TAB_KEY = "asr:contact-tab";
 
+/** The phone tabs' radio ids (one contact page at a time). */
+const radioId = (key: RecordTab) => `contact-tab-${key}`;
+
 /**
  * The three parts of the contact page: About (left), Activity (centre) and Linked (right). From 1360px wide they
  * sit side by side; from 1024px About and Linked share the left column; on a phone one shows at a time under the
  * Activity / Details / Overview tabs (`?tab=`, remembered). Each part is in the page once (never copied per size).
+ *
+ * The phone tabs are a radio group and CSS shows the chosen part, so a tap works the moment the page is painted,
+ * before (and without) its JavaScript; arrow keys move between them. React only follows along: it remembers the
+ * choice, puts it in the address and switches to Activity when something opens the composer.
  */
 export function RecordZones({ about, activity, linked, initialTab }: { about: ReactNode; activity: ReactNode; linked: ReactNode; initialTab: RecordTab | null }) {
   const [tab, setTab] = useState<RecordTab>(initialTab ?? "activity");
+  // A tap before the page's JavaScript ran already moved the radio: start from what's checked, else the remembered tab.
   useEffect(() => {
+    const checked = TABS.find((t) => (document.getElementById(radioId(t.key)) as HTMLInputElement | null)?.checked)?.key;
+    if (checked && checked !== (initialTab ?? "activity")) return void follow(checked);
     if (initialTab) return;
     const saved = readStore<RecordTab | null>(TAB_KEY, null);
-    if (saved && TABS.some((t) => t.key === saved)) setTab(saved);
+    if (saved && TABS.some((t) => t.key === saved)) choose(saved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
-  const choose = (next: RecordTab) => {
+  /** The radio moved (a tap or an arrow key): remember it and put it in the address, after the paint. */
+  const follow = (next: RecordTab) => {
     setTab(next);
     writeStore(TAB_KEY, next);
-    const url = new URL(window.location.href);
-    url.searchParams.set("tab", next);
-    window.history.replaceState(window.history.state, "", url);
+    requestAnimationFrame(() => {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", next);
+      window.history.replaceState(window.history.state, "", url);
+    });
+  };
+  /** Switch from code (the composer, the "/" key): check the radio, then follow it. */
+  const choose = (next: RecordTab) => {
+    const radio = document.getElementById(radioId(next)) as HTMLInputElement | null;
+    if (radio) radio.checked = true;
+    follow(next);
   };
   useRecordEvent((a: RecordAction) => {
     if (a.type === "compose") choose("activity");
     if (a.type === "tab") choose(a.tab);
   });
-  const id = useId();
+  const show = {
+    activity: "max-lg:group-has-[#contact-tab-activity:checked]/zones:block",
+    details: "max-lg:group-has-[#contact-tab-details:checked]/zones:block",
+    overview: "max-lg:group-has-[#contact-tab-overview:checked]/zones:block",
+  } satisfies Record<RecordTab, string>;
   return (
-    <>
-      <div role="tablist" aria-label="Contact sections" className="sticky top-14 z-20 -mx-4 mb-4 flex border-b border-line bg-canvas/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:hidden">
+    <div className="group/zones">
+      <div
+        role="radiogroup"
+        aria-label="Contact sections"
+        data-testid="contact-tabs"
+        className="sticky top-14 z-20 -mx-4 mb-4 flex border-b border-line bg-canvas px-4 sm:-mx-6 sm:px-6 lg:hidden"
+      >
         {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            id={`${id}-${t.key}`}
-            aria-selected={tab === t.key}
-            aria-controls={`${id}-panel-${t.key}`}
-            onClick={() => choose(t.key)}
-            className={cn(
-              "relative h-11 flex-1 text-sm font-medium transition-colors",
-              tab === t.key ? "text-ink after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-ink" : "text-muted hover:text-ink",
-            )}
-          >
-            {t.label}
-          </button>
+          <div key={t.key} className="relative flex flex-1">
+            <input
+              type="radio"
+              name="contact-tab"
+              id={radioId(t.key)}
+              value={t.key}
+              defaultChecked={(initialTab ?? "activity") === t.key}
+              onChange={(e) => e.target.checked && follow(t.key)}
+              className="peer sr-only"
+            />
+            <label
+              htmlFor={radioId(t.key)}
+              data-tab={t.key}
+              className="relative flex h-11 flex-1 cursor-pointer touch-manipulation items-center justify-center text-sm font-medium text-muted select-none peer-checked:text-ink peer-checked:after:absolute peer-checked:after:inset-x-3 peer-checked:after:bottom-0 peer-checked:after:h-0.5 peer-checked:after:rounded-full peer-checked:after:bg-ink peer-focus-visible:rounded-md peer-focus-visible:ring-2 peer-focus-visible:ring-brand hover:text-ink [-webkit-tap-highlight-color:transparent]"
+            >
+              {t.label}
+            </label>
+          </div>
         ))}
       </div>
-      <div className="grid items-start gap-4 lg:max-[1359px]:grid-cols-[296px_minmax(0,1fr)] lg:max-[1359px]:[grid-template-areas:'about_activity'_'linked_activity'] min-[1360px]:grid-cols-[296px_minmax(0,1fr)_312px] min-[1360px]:[grid-template-areas:'about_activity_linked'] 2xl:grid-cols-[320px_minmax(0,1fr)_340px]">
-        <div id={`${id}-panel-details`} data-zone="about" className={cn("min-w-0 space-y-3 lg:[grid-area:about]", tab !== "details" && "max-lg:hidden")}>
+      <div
+        data-tab={tab}
+        className="grid items-start gap-4 lg:max-[1359px]:grid-cols-[296px_minmax(0,1fr)] lg:max-[1359px]:[grid-template-areas:'about_activity'_'linked_activity'] min-[1360px]:grid-cols-[296px_minmax(0,1fr)_312px] min-[1360px]:[grid-template-areas:'about_activity_linked'] 2xl:grid-cols-[320px_minmax(0,1fr)_340px]"
+      >
+        <div data-zone="about" className={cn("min-w-0 space-y-3 max-lg:hidden lg:[grid-area:about]", show.details)}>
           {about}
         </div>
-        <div id={`${id}-panel-activity`} data-zone="activity" className={cn("min-w-0 space-y-3 lg:[grid-area:activity] lg:max-[1359px]:row-span-2", tab !== "activity" && "max-lg:hidden")}>
+        <div data-zone="activity" className={cn("min-w-0 space-y-3 max-lg:hidden lg:[grid-area:activity] lg:max-[1359px]:row-span-2", show.activity)}>
           {activity}
         </div>
-        <div id={`${id}-panel-overview`} data-zone="linked" className={cn("min-w-0 space-y-3 lg:[grid-area:linked]", tab !== "overview" && "max-lg:hidden")}>
+        <div data-zone="linked" className={cn("min-w-0 space-y-3 max-lg:hidden lg:[grid-area:linked]", show.overview)}>
           {linked}
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -164,30 +200,47 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 
 /**
  * The phone's action bar, fixed to the bottom edge above the home indicator: Message, Call, WhatsApp, Note and More
- * (Email, Book, Task, Block, Delete). The page leaves room under its content so the bar never covers it.
+ * (Email, Book, Task, Log a call, Block, Delete). Email and WhatsApp are always offered; when one can't be used it's
+ * greyed out and a tap says why. The page leaves room under its content so the bar never covers it.
  */
 export function MobileActionBar({
   messageAction,
   phone,
+  send,
   can,
 }: {
   /** Opens the conversation (a server action), when the person has Conversations. */
   messageAction: (() => Promise<void>) | null;
   phone: string | null;
-  can: { whatsapp: boolean; email: boolean; book: boolean; block: boolean; blocked: boolean; remove: boolean };
+  send: SendBlockers;
+  can: { book: boolean; block: boolean; blocked: boolean; remove: boolean };
 }) {
   const [more, setMore] = useState(false);
-  const item = "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-medium [&_svg]:size-5";
+  const item = "flex min-h-12 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-medium select-none [&_svg]:size-5";
   const run = (a: RecordAction) => {
     setMore(false);
     emitRecord(a);
+  };
+  const sendItem = (kind: "email" | "whatsapp") => {
+    const why = send[kind];
+    return (
+      <button
+        type="button"
+        aria-disabled={why ? true : undefined}
+        title={why ?? undefined}
+        className={cn(item, "border border-line text-ink aria-disabled:opacity-50")}
+        onClick={() => (why ? toast.info(why) : run({ type: "compose", tab: kind }))}
+      >
+        {kind === "email" ? <Mail /> : <MessageCircle />} {kind === "email" ? "Email" : "WhatsApp"}
+      </button>
+    );
   };
   return (
     <>
       <nav
         aria-label="Contact actions"
         data-testid="contact-action-bar"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1.5 border-t border-line bg-surface/95 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden print:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-1.5 border-t border-line bg-surface px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden print:hidden"
       >
         {messageAction ? (
           <form action={messageAction} className="contents">
@@ -209,17 +262,13 @@ export function MobileActionBar({
             <Phone /> Call
           </button>
         )}
-        <button type="button" disabled={!can.whatsapp} className={cn(item, "border border-line text-ink disabled:opacity-50")} onClick={() => run({ type: "compose", tab: "whatsapp" })}>
-          <MessageCircle /> WhatsApp
-        </button>
+        {sendItem("whatsapp")}
         {messageAction ? (
           <button type="button" className={cn(item, "border border-line text-ink")} onClick={() => run({ type: "compose", tab: "note" })}>
             <StickyNote /> Note
           </button>
         ) : (
-          <button type="button" disabled={!can.email} className={cn(item, "border border-line text-ink disabled:opacity-50")} onClick={() => run({ type: "compose", tab: "email" })}>
-            <Mail /> Email
-          </button>
+          sendItem("email")
         )}
         <button type="button" className={cn(item, "border border-line text-ink")} onClick={() => setMore(true)} aria-haspopup="dialog">
           <MoreHorizontal /> More
@@ -227,7 +276,9 @@ export function MobileActionBar({
       </nav>
       <Dialog open={more} onOpenChange={setMore} title="More actions">
         <div className="grid gap-1">
-          {can.email ? <SheetButton onClick={() => run({ type: "compose", tab: "email" })}>Send an email</SheetButton> : null}
+          <SheetButton onClick={() => run({ type: "compose", tab: "email" })} why={send.email}>
+            Send an email
+          </SheetButton>
           {can.book ? <SheetButton onClick={() => run({ type: "book" })}>Book a meeting</SheetButton> : null}
           <SheetButton onClick={() => run({ type: "compose", tab: "task" })}>Create a task</SheetButton>
           <SheetButton onClick={() => run({ type: "compose", tab: "call" })}>Log a call</SheetButton>
@@ -243,10 +294,20 @@ export function MobileActionBar({
   );
 }
 
-function SheetButton({ children, onClick, danger }: { children: ReactNode; onClick: () => void; danger?: boolean }) {
+/** A row of the phone's More sheet; with `why` it's greyed out and says why under its label. */
+function SheetButton({ children, onClick, danger, why }: { children: ReactNode; onClick: () => void; danger?: boolean; why?: string | null }) {
   return (
-    <button type="button" onClick={onClick} className={cn("flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-medium hover:bg-surface-muted", danger ? "text-danger" : "text-ink")}>
-      {children}
+    <button
+      type="button"
+      aria-disabled={why ? true : undefined}
+      onClick={why ? undefined : onClick}
+      className={cn(
+        "flex min-h-11 touch-manipulation flex-col items-start justify-center rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-muted aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent",
+        danger ? "text-danger" : "text-ink",
+      )}
+    >
+      <span className={cn(why && "opacity-55")}>{children}</span>
+      {why ? <span className="mt-0.5 text-xs font-normal text-muted">{why}</span> : null}
     </button>
   );
 }

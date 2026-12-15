@@ -4,13 +4,14 @@ import { db, newWorkspace, unique } from "./helpers";
 test("payment options: the checkout offers pay in full or a deposit plan, and the buyer pays for the one picked", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Options");
 
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Key id").fill("rzp_test_e2e123");
   await dialog.getByLabel("Key secret").fill("e2e_test_secret");
   await dialog.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByRole("button", { name: "Replace keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage Razorpay" })).toBeVisible();
+  await page.goto(`/s/${subAccountId}/payments`);
 
   for (const [name, price] of [["Mastery programme", "9999"], ["Mastery deposit", "2999"]] as const) {
     await page.getByRole("button", { name: "New product" }).first().click();
