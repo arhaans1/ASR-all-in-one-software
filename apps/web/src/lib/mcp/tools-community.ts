@@ -25,6 +25,8 @@ import {
   deleteCommunityEvent,
   deleteScheduledPost,
   eventInputValue,
+  EVENT_REPEATS,
+  repeatLabel,
   getCommunity,
   getPost,
   listComments,
@@ -309,7 +311,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_community_events",
-    "A community's events (live calls, meet-ups) on the portal's Calendar tab: upcoming (default) or past, with start times on the account's clock.",
+    "A community's events (live calls, meet-ups) on the portal's Calendar tab: upcoming (default) or past, with start times on the account's clock. A repeating event is listed once: repeat (daily, weekdays, weekly, biweekly, monthly), repeatsLabel, repeatUntil, skippedDates and nextStartsAt (its next date; \"past\" lists repeating events that have ended).",
     { ...subArg, community_id: z.uuid(), when: z.enum(["upcoming", "past"]).default("upcoming") },
     async ({ sub_account_id, community_id, when }) => {
       const a = await account(sub_account_id);
@@ -319,7 +321,20 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
         const [events, tz] = await Promise.all([listCommunityEvents(tx, community_id, when), accountTimeZone(tx, sub)]);
         return {
           timeZone: tz,
-          events: events.map((e) => ({ id: e.id, title: e.title, description: e.description, startsAt: eventInputValue(e.startsAt, tz), durationMinutes: e.durationMinutes, location: e.location, reminders: e.reminders })),
+          events: events.map((e) => ({
+            id: e.id,
+            title: e.title,
+            description: e.description,
+            startsAt: eventInputValue(e.startsAt, tz),
+            nextStartsAt: e.nextStartsAt ? eventInputValue(e.nextStartsAt, tz) : null,
+            durationMinutes: e.durationMinutes,
+            location: e.location,
+            reminders: e.reminders,
+            repeat: e.repeat,
+            repeatsLabel: repeatLabel(e, tz),
+            repeatUntil: e.repeatUntil,
+            skippedDates: e.skippedDates,
+          })),
           url: adminUrl(sub, community_id),
         };
       });
@@ -329,7 +344,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "save_community_event",
-    'Add an event to a community, or change one (event_id; send every field again). Needs "Moderate the community". starts_at is on the account\'s clock (YYYY-MM-DDTHH:MM); location is a place or a link (e.g. a Zoom or Meet link); reminders "1d" / "1h" email members a day / an hour before.',
+    'Add an event to a community, or change one (event_id; send every field again). Needs "Moderate the community". starts_at is on the account\'s clock (YYYY-MM-DDTHH:MM); location is a place or a link (e.g. a Zoom or Meet link); reminders "1d" / "1h" email members a day / an hour before (each date of a repeating event). repeat makes it repeat on the account\'s clock from starts_at: daily, weekdays (Monday to Friday), weekly, biweekly (every 2 weeks), monthly (the same date) or "none"; repeat_until is the last day (YYYY-MM-DD, null for no end); skipped_dates are days it skips (YYYY-MM-DD, replaces the list). Leave repeat out to keep how it repeats.',
     {
       ...subArg,
       community_id: z.uuid(),
@@ -340,8 +355,11 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
       duration_minutes: z.number().int().min(5).max(1440),
       location: z.string().max(500).optional(),
       reminders: z.array(z.enum(["1d", "1h"])).max(2).optional(),
+      repeat: z.enum([...EVENT_REPEATS, "none"]).optional(),
+      repeat_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      skipped_dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(100).optional(),
     },
-    async ({ sub_account_id, community_id, event_id, title, description, starts_at, duration_minutes, location, reminders }) => {
+    async ({ sub_account_id, community_id, event_id, title, description, starts_at, duration_minutes, location, reminders, repeat, repeat_until, skipped_dates }) => {
       const a = await account(sub_account_id);
       const sub = a.scope.subAccountId;
       const id = await ctx.as(async (tx) => {
@@ -355,6 +373,8 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
           location: location ?? "",
           reminders,
           origin: new URL(ctx.origin).origin,
+          ...(repeat === undefined ? {} : { repeat: repeat === "none" ? "" : repeat, repeatUntil: repeat_until ?? "" }),
+          ...(skipped_dates === undefined ? {} : { skippedDates: skipped_dates }),
         });
       });
       return { id, url: adminUrl(sub, community_id) };

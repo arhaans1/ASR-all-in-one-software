@@ -495,14 +495,48 @@ with "Moderate the community" add, edit and delete them; everyone with the commu
 
 - An event has a name, a start (entered on the account's clock, `sub_accounts.timezone`), a length (5 minutes to 24
   hours), an optional meeting link or place, and a description.
-- Members see the events of every live space they can open, from those still running to 90 days ahead (up to 50), on the
+- Members see the events of every live space they can open, from those still running to 90 days ahead (up to 100 dates; a repeating event once per date), on the
   portal's **Calendar** tab. A link opens straight from the event; a place is shown as text. Draft spaces hide their
   events. Past events stay on the team's Events tab.
 - **Reminder emails** (optional, per event): "A day before" and / or "An hour before". See "Event reminders" below.
+- **Repeats** (optional): every day, every weekday, every week, every 2 weeks or every month. See "Repeating events".
 
 How it works: `community_events` (tenant table, audited, `updated_at`; RLS: read with the community module, write with
 `community.moderate`). The portal reads `app.student_events` (withService), which returns the account's time zone and
 the events, gated by `app.community_is_member`.
+
+### Repeating events
+
+A weekly live call is one event with a repeat rule (GHL recurring community events), not a copy per week:
+
+- **Repeats**: "Doesn't repeat", **Every day**, **Every weekday (Monday to Friday)**, **Every week**, **Every 2 weeks** or
+  **Every month** (the same date; the 31st falls on the month's last day), counted from its start on the account's clock,
+  so a 7 pm call stays at 7 pm through daylight-saving changes. **Until** (optional) is the last day it can fall on.
+- **Skipped days**: the event card on the team's Events tab lists its **Next dates** (8) with **Skip** / **Bring back**
+  (with "Moderate the community"). Skipped days are left out everywhere (portal, reminders, calendar files); days more
+  than a day past are dropped from the list when another is skipped, and at most 100 are kept.
+- **Editing** changes every date. Setting "Doesn't repeat" turns it back into its first date (and clears skipped days).
+- **The team's Events tab** lists a repeating event once, by its next date ("Next: …" and "Every week on Tuesday,
+  until 31 Mar 2027"); it moves to **Past events** once its last date is over.
+- **Members**: the portal's Calendar lists each date (up to 100 dates across all events, 90 days ahead) with the rule
+  under the time; the event's share link (`?e=<event>`) highlights its next date. The About page shows the next date
+  with "Every week". The bell's "new event" notice stays on its first date.
+- **Add to calendar** adds the series from that date: the calendar file has `RRULE` (and `EXDATE` for skipped days;
+  UTC times in zones without daylight saving such as India, else `TZID` wall-clock times), Google Calendar gets `recur`
+  and `ctz` (skipped days aren't left out there). Outlook on the web has no repeat option, so it adds that date only.
+- **Reminders**: each date is reminded once per member and kind (`community_event_reminders.occurs_at` keeps the date
+  it was sent for; a later date is due again). "A day before" a daily event goes out soon after the previous call.
+- **AI connector**: `save_community_event` takes `repeat`, `repeat_until` and `skipped_dates`; `list_community_events`
+  returns them with `nextStartsAt` and `repeatsLabel`.
+
+How it works (migration 1163): `community_events.repeat` (`daily`, `weekdays`, `weekly`, `biweekly`, `monthly`),
+`repeat_until` (date) and `skipped_dates` (date[]). Nothing is stored per date: `app.event_occurrences(starts_at,
+duration, repeat, until, skipped, tz, from, to)` works out the starts still running at `from` or starting before `to`
+(at most 1,000 a call) and is used by `app.student_events`, `app.community_event_reminders_due` (its next start within a
+day), `app.portal_about` and the team's list (`listCommunityEvents`, `eventDates`). `app.community_event_mark_reminder`
+has a 4-argument form that records the date (withService only; the 3-argument one stays for single events).
+`setEventDateSkipped` and the Events tab's **Skip** / **Bring back** go through RLS like other edits. Core:
+`packages/core/src/community-events.ts` (`repeatLabel`, `eventRecurrence`). e2e: `apps/e2e/tests/258-portal-repeating-events.spec.ts`.
 
 ### Add to calendar
 

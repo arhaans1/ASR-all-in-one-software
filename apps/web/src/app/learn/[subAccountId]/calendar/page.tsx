@@ -1,6 +1,6 @@
-import { googleCalendarLink, isEventLink, outlookCalendarLink, studentEvents } from "@asr/core";
+import { googleCalendarLink, isEventLink, outlookCalendarLink, repeatLabel, studentEvents } from "@asr/core";
 import type { CSSProperties } from "react";
-import { CalendarDays, MapPin, Video } from "lucide-react";
+import { CalendarDays, MapPin, Repeat, Video } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
 import { AddToCalendar } from "../_ui/add-to-calendar";
@@ -12,8 +12,9 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Calendar", robots: { index: false } };
 
 /**
- * Calendar tab: upcoming live events from the community and every group the member can open. `?e=<event>` is an event's
- * share link (docs/COURSES.md "Share links"): that event is highlighted.
+ * Calendar tab: upcoming live events from the community and every group the member can open, a repeating event once per
+ * date (docs/COMMUNITY.md "Repeating events"). `?e=<event>` is an event's share link (docs/COURSES.md "Share links"):
+ * that event (a repeating one at its next date) is highlighted.
  */
 export default async function Calendar({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ e?: string }> }) {
   const { subAccountId: sub } = await params;
@@ -29,6 +30,11 @@ export default async function Calendar({ params, searchParams }: { params: Promi
   const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: timezone });
   const zone = new Intl.DateTimeFormat("en-IN", { timeZoneName: "short", timeZone: timezone }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? timezone;
   const now = Date.now();
+  // A repeating event's first date here carries its anchor (share links, ?e=) and its highlight.
+  const first = new Set<string>();
+  const firstOf = new Map<string, string>();
+  for (const e of events) if (!firstOf.has(e.id)) firstOf.set(e.id, e.starts_at);
+  for (const [id, at] of firstOf) first.add(`${id}:${at}`);
   // Group by the day on the account's clock.
   const days: { label: string; items: typeof events }[] = [];
   for (const e of events) {
@@ -60,13 +66,18 @@ export default async function Calendar({ params, searchParams }: { params: Promi
               const live = start.getTime() <= now && now < end.getTime();
               const soon = !live && start.getTime() - now < 15 * 60_000;
               const link = isEventLink(e.location);
+              const anchor = first.has(`${e.id}:${e.starts_at}`);
+              const highlight = anchor && e.id === shared;
+              const repeats = repeatLabel({ repeat: e.repeat ?? null, startsAt: e.series_starts_at ?? e.starts_at, repeatUntil: e.repeat_until }, timezone);
               return (
                 <article
-                  key={e.id}
-                  id={`event-${e.id}`}
-                  data-shared-event={e.id === shared ? "" : undefined}
-                  className={`scroll-mt-32 rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5 ${e.id === shared ? "ring-2" : "ring-1 ring-black/[0.06]"}`}
-                  style={e.id === shared ? ({ "--tw-ring-color": color } as CSSProperties) : undefined}
+                  key={`${e.id}:${e.starts_at}`}
+                  id={anchor ? `event-${e.id}` : undefined}
+                  data-event={e.id}
+                  data-starts-at={e.starts_at}
+                  data-shared-event={highlight ? "" : undefined}
+                  className={`scroll-mt-32 rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5 ${highlight ? "ring-2" : "ring-1 ring-black/[0.06]"}`}
+                  style={highlight ? ({ "--tw-ring-color": color } as CSSProperties) : undefined}
                 >
                   <div className="flex items-start gap-3.5">
                     <div aria-hidden="true" className="flex w-12 shrink-0 flex-col items-center rounded-xl py-1.5 leading-none" style={{ backgroundColor: `${color}14` }}>
@@ -84,6 +95,12 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                         <span aria-hidden="true">·</span>
                         <span>{e.kind === "general" ? "Community" : e.community_name}</span>
                       </p>
+                      {repeats ? (
+                        <p data-repeats className="mt-1 flex items-center gap-1.5 text-[13px] text-black/55">
+                          <Repeat className="size-3.5 shrink-0 text-black/40" aria-hidden="true" />
+                          {repeats}
+                        </p>
+                      ) : null}
                       {e.description ? <p className="mt-2 text-sm whitespace-pre-wrap text-black/70">{e.description}</p> : null}
                       {e.location && !link ? <p className="mt-2 flex items-start gap-1.5 text-sm text-black/70"><MapPin className="mt-0.5 size-4 shrink-0 text-black/45" aria-hidden="true" />{e.location}</p> : null}
                       <div className="mt-3 grid gap-2 text-sm sm:flex sm:flex-wrap sm:items-center">
@@ -92,7 +109,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                             <Video className="size-4" aria-hidden="true" /> {live || soon ? "Join now" : "Meeting link"}
                           </a>
                         ) : null}
-                        <AddToCalendar google={googleCalendarLink(e)} outlook={outlookCalendarLink(e)} file={`${base}/calendar/${e.id}/ics`} color={color} />
+                        <AddToCalendar google={googleCalendarLink(e, timezone)} outlook={outlookCalendarLink(e)} file={`${base}/calendar/${e.id}/ics`} color={color} />
                       </div>
                     </div>
                   </div>

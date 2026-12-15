@@ -4586,6 +4586,13 @@
       "when": 1797305157721,
       "tag": "1404_calendar_event_title_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 657,
+      "version": "7",
+      "when": 1797307022946,
+      "tag": "1163_recurring_events",
+      "breakpoints": true
     }
   ]
 }
