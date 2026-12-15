@@ -80,6 +80,7 @@
     "./contact-filter": "./src/contact-filter.ts",
     "./availability": "./src/availability.ts",
     "./appointment-view": "./src/appointment-view.ts",
+    "./calendar-event-title": "./src/calendar-event-title.ts",
     "./calendar-notifications": "./src/calendar-notifications.ts",
     "./workflow-schema": "./src/workflow-schema.ts",
     "./lead-scoring-events": "./src/lead-scoring-events.ts",

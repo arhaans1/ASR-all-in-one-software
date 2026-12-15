@@ -71,6 +71,7 @@ const settings = {
   host_name: z.string().max(120).nullable().optional().describe("The person shown on the booking page (\"Your host\"); null removes it"),
   host_photo_url: z.string().max(1000).nullable().optional().describe("https link to the host's photo on the booking page (e.g. from upload_media); null removes it"),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe("The calendar's colour in the Calendar view, like \"#4f46e5\"; null = the next colour in the palette"),
+  event_title: z.string().max(200).nullable().optional().describe("Title of the event made in the host's connected Google or Outlook calendar and of the Zoom meeting, with fields {{contact.name}}, {{contact.first_name}}, {{contact.last_name}}, {{contact.email}}, {{contact.phone}}, {{calendar.name}}; null or \"\" = \"<calendar name>: <contact name>\""),
   status: z.enum(["active", "paused"]).optional(),
   team: z
     .object({
@@ -158,6 +159,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       hostName: c.hostName,
       hostPhotoUrl: c.hostPhotoUrl,
       color: c.color,
+      eventTitle: c.eventTitle,
       kind: c.kind,
       distribution: c.distribution,
       visitorsPickHost: c.visitorPicksHost,
@@ -216,6 +218,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       hostName: s.host_name,
       hostPhotoUrl: s.host_photo_url,
       color: s.color,
+      eventTitle: s.event_title,
     });
     if (Object.keys(main).length) {
       // The app always saves the whole form: start from what's stored, then the changes.

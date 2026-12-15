@@ -1,5 +1,5 @@
 {
-  "id": "be904381-3f42-4610-93d4-d2d69fb29546",
+  "id": "077d4923-5571-4a46-9c9a-a1e9a04c13da",
   "prevId": "57305bfe-7b33-4acd-b599-14a06e04056b",
   "version": "7",
   "dialect": "postgresql",
@@ -9057,6 +9057,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "event_title": {
+          "name": "event_title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "duration_options": {
           "name": "duration_options",
           "type": "integer[]",
@@ -9192,6 +9198,10 @@
         "calendars_look_busy_check": {
           "name": "calendars_look_busy_check",
           "value": "\"calendars\".\"look_busy_percent\" between 0 and 50"
+        },
+        "calendars_event_title_check": {
+          "name": "calendars_event_title_check",
+          "value": "\"calendars\".\"event_title\" is null or char_length(\"calendars\".\"event_title\") between 1 and 200"
         },
         "calendars_color_check": {
           "name": "calendars_color_check",
@@ -21935,18 +21945,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "headline": {
-          "name": "headline",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "links": {
-          "name": "links",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "last_active_at": {
           "name": "last_active_at",
           "type": "timestamp with time zone",
@@ -22009,14 +22007,6 @@
         "member_profiles_location_check": {
           "name": "member_profiles_location_check",
           "value": "length(\"member_profiles\".\"location\") <= 80"
-        },
-        "member_profiles_headline_check": {
-          "name": "member_profiles_headline_check",
-          "value": "\"member_profiles\".\"headline\" is null or char_length(\"member_profiles\".\"headline\") <= 80"
-        },
-        "member_profiles_links_check": {
-          "name": "member_profiles_links_check",
-          "value": "\"member_profiles\".\"links\" is null or (jsonb_typeof(\"member_profiles\".\"links\") = 'array' and jsonb_array_length(\"member_profiles\".\"links\") <= 5)"
         },
         "member_profiles_avatar_check": {
           "name": "member_profiles_avatar_check",

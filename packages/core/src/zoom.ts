@@ -11,6 +11,7 @@
 import { userMeetingConnections, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { composio as composioCall, composioFailureReason, ComposioError, composioUserId, managedAuthConfigId, resetComposioAuthConfigCache, type Fetch } from "./composio";
+import { eventTitle, type EventTitleBooking } from "./calendar-event-title";
 import { UserFacingError } from "./errors";
 
 const OFF = "Zoom isn't switched on yet.";
@@ -105,13 +106,11 @@ async function runZoom(conn: ZoomConn, slug: string, args: Record<string, unknow
 
 const zoomTime = (d: string | Date) => new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-export type ZoomSyncAppt = {
+export type ZoomSyncAppt = EventTitleBooking & {
   id: string;
   status: string;
   starts_at: string | Date;
   ends_at: string | Date;
-  calendar_name: string;
-  contact_name: string | null;
   timezone: string;
   host_user_id: string | null;
   meeting_link: string;
@@ -151,7 +150,7 @@ export async function syncZoomMeeting(tx: UserTx, a: ZoomSyncAppt, moved: boolea
       "ZOOM_CREATE_A_MEETING",
       {
         type: 2,
-        topic: `${a.calendar_name}${a.contact_name ? `: ${a.contact_name}` : ""}`.slice(0, 200),
+        topic: eventTitle(a),
         start_time: zoomTime(a.starts_at),
         duration: minutes,
         timezone: a.timezone,
