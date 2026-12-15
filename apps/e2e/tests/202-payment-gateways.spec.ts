@@ -10,7 +10,7 @@ const CF_SECRET = "cfsk_ma_test_e2esecret01";
 test("Cashfree (test mode): connect, a one-time product, checkout to the payment link, and the signed webhook marks it paid", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Gateways");
 
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Cashfree" }).click();
   let dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Mode")).toHaveValue("test");
@@ -18,13 +18,15 @@ test("Cashfree (test mode): connect, a one-time product, checkout to the payment
   await dialog.getByLabel("Secret key").fill(CF_SECRET);
   await dialog.getByRole("button", { name: "Check and save" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("Test mode").first()).toBeVisible();
+  await expect(page.locator('[data-gateway="cashfree"]').getByText("Test mode")).toBeVisible();
+  await expect(page.locator('[data-gateway="cashfree"] [data-gateway-status]')).toHaveText("Connected");
   const [account] = await db`select provider, public_key, test_mode, key_hint, encrypted_webhook_secret is not null as has_hook from payment_accounts where sub_account_id = ${subAccountId}`;
   expect(account).toMatchObject({ provider: "cashfree", public_key: "TEST_e2e_app_01", test_mode: 1, key_hint: "et01", has_hook: true });
   // The keys were checked against Cashfree's sandbox (the mock).
   expect((await sentTo("cashfree")).some((r) => r.method === "GET" && r.path.startsWith("/pg/links/"))).toBe(true);
 
   // Subscriptions can't pick Cashfree; a one-time product can.
+  await page.goto(`/s/${subAccountId}/payments`);
   await page.getByRole("button", { name: "New product" }).first().click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Name", { exact: true }).fill("Breathwork class");
@@ -81,7 +83,7 @@ test("Cashfree (test mode): connect, a one-time product, checkout to the payment
 
 test("PayU (test mode): the start page posts a correctly signed form to PayU's test host", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "PayU");
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect PayU" }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Merchant key").fill("e2eKey1");
@@ -89,6 +91,8 @@ test("PayU (test mode): the start page posts a correctly signed form to PayU's t
   await dialog.getByRole("button", { name: "Check and save" }).click();
   await expect(dialog).toBeHidden();
   expect((await sentTo("payu")).some((r) => String(r.body).includes("command=verify_payment"))).toBe(true);
+  await expect(page.getByRole("button", { name: "Manage PayU" })).toBeVisible();
+  await page.goto(`/s/${subAccountId}/payments`);
 
   await page.getByRole("button", { name: "New product" }).first().click();
   dialog = page.getByRole("dialog");

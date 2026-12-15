@@ -14,17 +14,16 @@ import {
   PAYMENT_PROVIDERS,
   PROVIDER_KEYS,
   priceLabel,
-  type ProviderKey,
   SALES_ROLES,
   SUBSCRIPTION_STATUSES,
   subscriptionPlanOptions,
   type PlanOption,
   oneByOne,
 } from "@asr/core";
-import { CreditCard, FileText, TicketPercent } from "lucide-react";
+import { ArrowRight, CreditCard, FileText, TicketPercent } from "lucide-react";
+import { redirect } from "next/navigation";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
@@ -34,10 +33,8 @@ import {
   cancelSubscriptionAction,
   pauseSubscriptionAction,
   changePlanAction,
-  connectAccountAction,
   createCouponAction,
   createProductAction,
-  disconnectAccountAction,
   setCouponStatusAction,
   setOrderBumpAction,
   setProductOffersAction,
@@ -53,60 +50,36 @@ import {
 import { BillingFields } from "./billing-fields";
 import { GstFields } from "./gst-fields";
 import { CheckoutLinkCell } from "./checkout-link-cell";
+import { GatewaysHashRedirect } from "./gateways-hash-redirect";
 import { PaymentsTabs } from "./payments-tabs";
 import { ProductDialogs, type ProductChoice } from "./row-dialogs";
 
 export const metadata = { title: "Payments" };
 
-/** What each gateway's card and Connect dialog say (docs/PAYMENTS.md has the full setup). */
-const GATEWAY_SETUP: Record<ProviderKey, { blurb: string; help: string; events: string; keyLabel: string | null; keyPlaceholder?: string; secretLabel: string; secretPlaceholder?: string }> = {
-  razorpay: {
-    blurb: "UPI, cards and netbanking (India).",
-    help: "Razorpay dashboard → Account & Settings → API keys. Test keys work for trying it out.",
-    events:
-      "Events to send: payment_link.paid, refund.processed, refund.failed, subscription.authenticated, subscription.activated, subscription.charged, subscription.pending, subscription.halted, subscription.cancelled, subscription.completed (refund events keep refunds made in your dashboard in step; subscription events record renewals).",
-    keyLabel: "Key id",
-    keyPlaceholder: "rzp_live_…",
-    secretLabel: "Key secret",
-  },
-  stripe: {
-    blurb: "Cards worldwide.",
-    help: "Stripe dashboard → Developers → API keys. Use a restricted key with Checkout Sessions write access if you prefer.",
-    events:
-      "Events to send: checkout.session.completed, checkout.session.async_payment_succeeded, refund.updated, refund.failed, invoice.paid, invoice.payment_failed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted (refund events keep refunds made in your dashboard in step; subscription events record renewals).",
-    keyLabel: null,
-    secretLabel: "Secret key",
-    secretPlaceholder: "sk_live_…",
-  },
-  payu: {
-    blurb: "UPI, cards, netbanking and wallets (India). One-time payments.",
-    help: "PayU dashboard → Developers (or Payment Gateway → Key & Salt): the merchant key and salt. Pick Test for keys from test.payu.in.",
-    events: "In PayU's dashboard → Webhooks, add this URL for successful payments. Payments also confirm when the buyer comes back.",
-    keyLabel: "Merchant key",
-    secretLabel: "Salt",
-  },
-  cashfree: {
-    blurb: "UPI, cards, netbanking and wallets (India). One-time payments.",
-    help: "Cashfree dashboard → Developers → API keys (Payment Gateway): the App ID and secret key. Pick Test for sandbox keys.",
-    events: "Sent with every payment link, so payments confirm on their own. For refunds made in Cashfree's dashboard, add this URL under Developers → Webhooks (refund events).",
-    keyLabel: "App ID",
-    keyPlaceholder: "TEST… or your live App ID",
-    secretLabel: "Secret key",
-    secretPlaceholder: "cfsk_ma_…",
-  },
-  instamojo: {
-    blurb: "UPI, cards and netbanking (India). One-time payments in INR.",
-    help: "Instamojo dashboard → API & Plugins: the client ID, client secret and private salt. Pick Test for keys from test.instamojo.com.",
-    events: "Sent with every payment request, so payments confirm on their own. Refunds made in Instamojo's dashboard aren't seen here: refund from Transactions instead.",
-    keyLabel: "Client ID",
-    secretLabel: "Client secret",
-  },
-};
 const DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
 const SUB_TONE = { pending: "neutral", active: "success", past_due: "danger", cancelled: "neutral", completed: "success" } as const;
 
-export default async function PaymentsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+/** `?tab=` deep links to the other tabs (e.g. `?tab=gateways`), which are their own addresses. */
+const TAB_PATHS: Record<string, string> = {
+  gateways: "/gateways",
+  gateway: "/gateways",
+  "connect-gateway": "/gateways",
+  transactions: "/transactions",
+  analytics: "/revenue",
+  revenue: "/revenue",
+};
+
+export default async function PaymentsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ subAccountId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { subAccountId } = await params;
+  const tab = (await searchParams).tab;
+  const tabPath = typeof tab === "string" ? TAB_PATHS[tab.toLowerCase()] : undefined;
+  if (tabPath) redirect(`/s/${subAccountId}/payments${tabPath}`);
   // Products, orders and the rest load while the access check runs (RLS applies), in two transactions
   // side by side.
   const catalog = startLoading(
@@ -144,6 +117,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
       : [],
   );
   const profileHref = `/s/${subAccountId}/profile`;
+  const gatewaysHref = `/s/${subAccountId}/payments/gateways`;
   const gstNeedsProfile = items.some((p) => p.gstApplicable && p.status === "active") && !tax.complete;
   const canCancel = perms.includes("payments.manage");
   const connected = new Set(accounts.map((a) => a.provider));
@@ -250,6 +224,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         }
       />
       <PaymentsTabs subAccountId={subAccountId} current="" />
+      <GatewaysHashRedirect href={gatewaysHref} />
       {gstNeedsProfile ? (
         <div role="status" className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink">
           Some products have GST turned on, but the business profile isn&apos;t complete, so no GST is added and no invoices are issued.{" "}
@@ -257,73 +232,13 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         </div>
       ) : null}
 
-      {manager ? (
-        <Card id="gateways" className="mb-6">
-          <CardHeader
-            title="Payment gateways"
-            description={accounts.length ? `${accounts.length} connected. Money goes straight to your own account.` : "Connect one to start selling. Money goes straight to your own account."}
-          />
-          <ul className="divide-y divide-line" data-gateways>
-            {PROVIDER_KEYS.map((p) => {
-              const acc = accounts.find((a) => a.provider === p);
-              const g = GATEWAY_SETUP[p];
-              const hosted = p !== "razorpay" && p !== "stripe";
-              return (
-                <li key={p} className="px-5 py-4" data-gateway={p}>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-                    <div className="min-w-0 flex-1 basis-60">
-                      <p className="flex items-center gap-2 text-sm font-semibold text-ink">
-                        {PAYMENT_PROVIDERS[p]}
-                        {acc ? <Badge tone={acc.testMode ? "warning" : "success"}>{acc.testMode ? "Test mode" : "Live"}</Badge> : null}
-                      </p>
-                      <p className="mt-0.5 text-sm text-muted">{acc ? `Connected · key ending ${acc.keyHint}` : g.blurb}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {acc ? (
-                        <ActionForm action={disconnectAccountAction.bind(null, subAccountId, p)}>
-                          <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
-                        </ActionForm>
-                      ) : null}
-                      <FormDialog
-                        trigger={acc ? "Replace keys" : `Connect ${PAYMENT_PROVIDERS[p]}`}
-                        triggerVariant="secondary"
-                        title={`Connect ${PAYMENT_PROVIDERS[p]}`}
-                        description={g.help}
-                        action={connectAccountAction.bind(null, subAccountId, p)}
-                        submitLabel="Check and save"
-                      >
-                        {hosted ? (
-                          <SelectField label="Mode" name="mode" defaultValue={acc && !acc.testMode ? "live" : "test"}>
-                            <option value="test">Test (sandbox: no real money)</option>
-                            <option value="live">Live</option>
-                          </SelectField>
-                        ) : null}
-                        {g.keyLabel ? <Field label={g.keyLabel} name="publicKey" required placeholder={g.keyPlaceholder} autoComplete="off" /> : null}
-                        <Field label={g.secretLabel} name="secret" type="password" required autoComplete="off" placeholder={g.secretPlaceholder} />
-                        {p === "instamojo" ? <Field label="Private salt" name="webhookSecret" type="password" required autoComplete="off" /> : null}
-                        {hosted ? null : <Field label="Webhook secret" name="webhookSecret" type="password" hint="recommended" autoComplete="off" />}
-                        <p className="text-xs text-muted">
-                          Keys are encrypted and only used to create checkouts and confirm payments. Money goes straight to your account.
-                          {hosted ? ` ${PAYMENT_PROVIDERS[p]} takes one-time payments here; use Razorpay or Stripe for subscriptions and instalments.` : null}
-                        </p>
-                      </FormDialog>
-                    </div>
-                  </div>
-                  {acc ? (
-                    <div className="mt-3 space-y-2 rounded-lg bg-surface-muted/60 p-3 text-sm">
-                      <p className="text-muted">Webhook URL (add it in your {PAYMENT_PROVIDERS[p]} dashboard so payments confirm even if the buyer closes the tab):</p>
-                      <CopyLink url={`${origin}/api/payments/webhook/${p}/${subAccountId}`} />
-                      <p className="text-xs text-muted">
-                        {g.events}
-                        {acc.hasWebhookSecret || hosted ? null : <span className="mt-1 block text-warning">No webhook secret saved: subscriptions and instalments can&apos;t be sold until you add one (Replace keys).</span>}
-                      </p>
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+      {manager && accounts.length === 0 ? (
+        <div role="status" data-no-gateway className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-surface-muted/60 px-4 py-2.5 text-sm text-ink">
+          <span className="min-w-0 flex-1">No payment gateway connected yet, so nobody can pay.</span>
+          <Link href={gatewaysHref} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
+            Connect a gateway <ArrowRight className="size-3.5" />
+          </Link>
+        </div>
       ) : null}
 
       <Card className="mb-6">
@@ -356,7 +271,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {p.bumpProductId ? <span className="block text-xs text-muted">Order bump: {productName.get(p.bumpProductId) ?? "another product"}</span> : null}
                     {p.upsellProductId ? <span className="block text-xs text-muted">Upsell: {productName.get(p.upsellProductId) ?? "another product"}{p.downsellProductId ? `, downsell: ${productName.get(p.downsellProductId) ?? "another product"}` : ""}</span> : null}
                     {p.status === "archived" ? <Badge className="ml-2">Archived</Badge> : null}
-                    {!connected.has(p.provider as "razorpay") && manager ? <Badge tone="warning" className="ml-2">Connect {PAYMENT_PROVIDERS[p.provider as "razorpay"]}</Badge> : null}
+                    {!connected.has(p.provider as "razorpay") && manager ? (
+                      <Link href={`${gatewaysHref}#gateway-${p.provider}`} className="ml-2 inline-flex">
+                        <Badge tone="warning">Connect {PAYMENT_PROVIDERS[p.provider as "razorpay"]}</Badge>
+                      </Link>
+                    ) : null}
                     {p.billing !== "one_time" && connected.has(p.provider as "razorpay") && !withWebhook.has(p.provider as "razorpay") && manager ? (
                       <Badge tone="warning" className="ml-2">Add the webhook secret</Badge>
                     ) : null}

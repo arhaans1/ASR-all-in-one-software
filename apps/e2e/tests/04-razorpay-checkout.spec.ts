@@ -14,7 +14,7 @@ test("checkout with Razorpay (test mode): order paid, tags, and a GST invoice fo
   await expect(page.getByText(/saved/i).first()).toBeVisible();
 
   // Razorpay test keys: checked against Razorpay (the mock) before they're saved.
-  await page.goto(`/s/${subAccountId}/payments`);
+  await page.goto(`/s/${subAccountId}/payments/gateways`);
   await page.getByRole("button", { name: "Connect Razorpay" }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Key id").fill("rzp_test_e2e123");
@@ -24,7 +24,8 @@ test("checkout with Razorpay (test mode): order paid, tags, and a GST invoice fo
   await dialog.getByLabel("Key secret").fill("e2e_test_secret");
   await dialog.getByLabel("Webhook secret").fill("e2e_webhook_secret");
   await dialog.getByRole("button", { name: "Check and save" }).click();
-  await expect(page.getByRole("button", { name: "Replace keys" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage Razorpay" })).toBeVisible();
+  await page.goto(`/s/${subAccountId}/payments`);
 
   // A product with GST added on top of the price (₹1,000 + 18%).
   await page.getByRole("button", { name: "New product" }).first().click();
