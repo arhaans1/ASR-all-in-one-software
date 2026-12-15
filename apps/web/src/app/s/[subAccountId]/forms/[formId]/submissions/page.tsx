@@ -1,6 +1,6 @@
-import { answerText, formAnswerFiles, formFileSize, getForm, isSignatureValue, listSubmissions, oneByOne } from "@asr/core";
+import { answerText, canManage, cleanSubmissionFilter, findSubmissions, formAnswerFiles, formFileSize, getForm, isSignatureValue, oneByOne, SUBMISSIONS_PAGE_SIZE } from "@asr/core";
 import { FormTabs } from "../form-tabs";
-import { ArrowLeft, Download, Inbox, Paperclip } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, Inbox, Paperclip, Search } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
@@ -8,27 +8,56 @@ import { buttonClass } from "@/components/ui/button";
 import { SignatureImage } from "@/components/forms/signature-image";
 import { TrackingSnapshot, trackingSource } from "@/components/tracking-snapshot";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { SubmissionsSelectionBar } from "./delete-submissions";
 import { zoneTime } from "@/lib/zone-time";
 
 export const metadata = { title: "Submissions" };
 
-export default async function SubmissionsPage({ params }: { params: Promise<{ subAccountId: string; formId: string }> }) {
+const field = "h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20";
+
+type Search = { q?: string; from?: string; to?: string; dq?: string; page?: string };
+
+export default async function SubmissionsPage({ params, searchParams }: { params: Promise<{ subAccountId: string; formId: string }>; searchParams: Promise<Search> }) {
   const { subAccountId, formId } = await params;
+  const sp = await searchParams;
+  // docs/FORMS.md "Find and delete submissions": search, dates (the account's time zone), Disqualified only, pages.
+  const filter = cleanSubmissionFilter({ q: sp.q, from: sp.from, to: sp.to, disqualified: sp.dq });
+  const filtered = !!(filter.q || filter.from || filter.to || filter.disqualified);
+  const pageNo = Math.max(1, Math.min(Number.parseInt(sp.page ?? "1", 10) || 1, 10_000));
   const validId = /^[0-9a-f-]{36}$/i.test(formId);
-  // The form and its submissions load while the access check runs (RLS applies).
-  const loaded = startLoading(
+  // The form and its submissions (RLS applies). Without dates they load while the access check runs; dates need the
+  // account's time zone first.
+  const load = (timeZone: string | null) =>
     validId
       ? asUser(async (tx) => {
-          const [form, rows] = await oneByOne(() => getForm(tx, subAccountId, formId), () => listSubmissions(tx, subAccountId, formId, 200));
-          return form ? { form, rows } : null;
+          const [form, found] = await oneByOne(
+            () => getForm(tx, subAccountId, formId),
+            () => findSubmissions(tx, subAccountId, formId, filter, { limit: SUBMISSIONS_PAGE_SIZE, offset: (pageNo - 1) * SUBMISSIONS_PAGE_SIZE, timeZone }),
+          );
+          return form ? { form, ...found } : null;
         })
-      : Promise.resolve(null),
-  );
+      : Promise.resolve(null);
+  const early = filter.from || filter.to ? null : startLoading(load(null));
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
-  const data = await loaded();
+  const data = early ? await early() : await load(ctx.subAccount.timezone);
   if (!data) notFound();
-  const { form, rows } = data;
+  const { form, rows, total } = data;
+  const admin = canManage(ctx.level);
+  const query = (extra: Record<string, string | number | null>) => {
+    const q = new URLSearchParams();
+    if (filter.q) q.set("q", filter.q);
+    if (filter.from) q.set("from", filter.from);
+    if (filter.to) q.set("to", filter.to);
+    if (filter.disqualified) q.set("dq", "1");
+    for (const [k, v] of Object.entries(extra)) if (v != null) q.set(k, String(v));
+    const out = q.toString();
+    return out ? `?${out}` : "";
+  };
+  const here = `/s/${subAccountId}/forms/${formId}/submissions`;
+  const first = total ? (pageNo - 1) * SUBMISSIONS_PAGE_SIZE + 1 : 0;
+  const last = (pageNo - 1) * SUBMISSIONS_PAGE_SIZE + rows.length;
+  const pages = Math.max(1, Math.ceil(total / SUBMISSIONS_PAGE_SIZE));
   const labels = [...new Set(rows.flatMap((r) => r.answers.map((a) => a.label)))].slice(0, 6);
 
   return (
@@ -38,24 +67,67 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
       </Link>
       <PageHeader
         title="Submissions"
-        description={`Latest ${rows.length} responses to “${form.name}”. Each one is also saved on the contact.`}
+        description={`Responses to “${form.name}”. Each one is also saved on the contact.`}
         actions={
-          rows.length ? (
-            // A plain link: the route answers with the file (every submission, not just the latest shown here).
-            <a href={`/s/${subAccountId}/forms/${formId}/submissions/export`} className={buttonClass("secondary")} download>
-              <Download className="size-4" /> Export CSV
+          total ? (
+            // A plain link: the route answers with the file (every matching submission, not just this page).
+            <a href={`${here}/export${query({})}`} className={buttonClass("secondary")} download>
+              <Download className="size-4" /> {filtered ? "Export these" : "Export CSV"}
             </a>
           ) : null
         }
       />
       <FormTabs subAccountId={subAccountId} formId={formId} current="/submissions" />
+      <form method="get" action={here} role="search" aria-label="Find submissions" className="mb-4 flex flex-wrap items-end gap-3 text-sm">
+        <label className="flex min-w-56 flex-1 flex-col gap-1">
+          <span className="text-xs font-medium text-muted">Search answers</span>
+          <span className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" aria-hidden />
+            <input name="q" type="search" defaultValue={filter.q ?? ""} placeholder="Name, email, phone or an answer" className={`${field} w-full pl-8`} />
+          </span>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted">From</span>
+          <input name="from" type="date" defaultValue={filter.from ?? ""} className={field} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted">To</span>
+          <input name="to" type="date" defaultValue={filter.to ?? ""} className={field} />
+        </label>
+        <label className="flex h-9 items-center gap-2">
+          <input name="dq" type="checkbox" value="1" defaultChecked={!!filter.disqualified} className="size-4 accent-[var(--color-brand)]" /> Disqualified only
+        </label>
+        <button type="submit" className={buttonClass("secondary")}>Apply</button>
+        {filtered ? (
+          <Link href={here} className="h-9 content-center text-sm font-medium text-brand hover:underline">
+            Clear
+          </Link>
+        ) : null}
+      </form>
       {rows.length === 0 ? (
-        <EmptyState icon={Inbox} title="No submissions yet">Share the form or add it to a page to start collecting leads.</EmptyState>
+        filtered ? (
+          <EmptyState icon={Search} title="No responses match">
+            Try other words or dates, or <Link href={here} className="font-medium text-brand hover:underline">clear the filters</Link>.
+          </EmptyState>
+        ) : (
+          <EmptyState icon={Inbox} title="No submissions yet">Share the form or add it to a page to start collecting leads.</EmptyState>
+        )
       ) : (
+        <div id="submissions-list">
+        {admin ? <SubmissionsSelectionBar subAccountId={subAccountId} formId={formId} containerId="submissions-list" /> : null}
+        <p className="mb-2 text-xs text-muted" aria-live="polite">
+          {total <= rows.length && pageNo === 1 ? `${total} ${total === 1 ? "response" : "responses"}` : `${first}–${last} of ${total}`}
+          {filtered ? " matching" : ""}
+        </p>
         <div className={`${table.wrap} overflow-x-auto`}>
           <table className={table.table}>
             <thead className={table.head}>
               <tr>
+                {admin ? (
+                  <th className={`${table.th} w-10`}>
+                    <input type="checkbox" data-sub-all aria-label="Select every response on this page" className="size-4 accent-[var(--color-brand)]" />
+                  </th>
+                ) : null}
                 <th className={table.th}>When</th>
                 {labels.map((l) => (
                   <th key={l} className={table.th}>{l}</th>
@@ -68,8 +140,13 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} className={table.row}>
+                  {admin ? (
+                    <td className={`${table.td} w-10`}>
+                      <input type="checkbox" data-sub-check value={r.id} aria-label={`Select the response from ${zoneTime(r.createdAt, ctx.subAccount.timezone)}`} className="size-4 accent-[var(--color-brand)]" />
+                    </td>
+                  ) : null}
                   <td className={`${table.td} whitespace-nowrap text-muted`}>
-                    {zoneTime(r.createdAt, ctx.subAccount.timezone)}
+                    <Link href={`${here}/${r.id}`} className="font-medium text-ink hover:underline">{zoneTime(r.createdAt, ctx.subAccount.timezone)}</Link>
                     {r.disqualified ? <Badge tone="warning" className="ml-2">Disqualified</Badge> : null}
                   </td>
                   {labels.map((l) => {
@@ -116,6 +193,26 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
               ))}
             </tbody>
           </table>
+        </div>
+        {pages > 1 ? (
+          <nav aria-label="Pages" className="mt-3 flex items-center justify-between text-sm">
+            {pageNo > 1 ? (
+              <Link href={`${here}${query({ page: pageNo - 1 > 1 ? pageNo - 1 : null })}`} className={buttonClass("secondary")} rel="prev">
+                <ChevronLeft className="size-4" /> Newer
+              </Link>
+            ) : (
+              <span />
+            )}
+            <span className="text-muted">Page {Math.min(pageNo, pages)} of {pages}</span>
+            {pageNo < pages ? (
+              <Link href={`${here}${query({ page: pageNo + 1 })}`} className={buttonClass("secondary")} rel="next">
+                Older <ChevronRight className="size-4" />
+              </Link>
+            ) : (
+              <span />
+            )}
+          </nav>
+        ) : null}
         </div>
       )}
     </>

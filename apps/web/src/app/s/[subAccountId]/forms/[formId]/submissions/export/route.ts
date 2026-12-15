@@ -1,16 +1,22 @@
-import { exportSubmissions, getForm, submissionsCsvRows, toCsv } from "@asr/core";
+import { cleanSubmissionFilter, exportSubmissions, getForm, submissionsCsvRows, toCsv } from "@asr/core";
 import { notFound } from "next/navigation";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
-/** docs/FORMS.md "Export submissions": every submission of the form as a CSV file (opens in Excel / Google Sheets). */
-export async function GET(_: Request, { params }: { params: Promise<{ subAccountId: string; formId: string }> }) {
+/**
+ * docs/FORMS.md "Export submissions": every submission of the form as a CSV file (opens in Excel / Google Sheets); with
+ * the Submissions page's search, dates or Disqualified in the address, only the ones it shows.
+ */
+export async function GET(request: Request, { params }: { params: Promise<{ subAccountId: string; formId: string }> }) {
   const { subAccountId, formId } = await params;
   const ctx = await requireModule(subAccountId, "funnels");
   if (!/^[0-9a-f-]{36}$/i.test(formId)) notFound();
+  const sp = new URL(request.url).searchParams;
+  const filter = cleanSubmissionFilter({ q: sp.get("q"), from: sp.get("from"), to: sp.get("to"), disqualified: sp.get("dq") });
+  const filtered = !!(filter.q || filter.from || filter.to || filter.disqualified);
   const data = await asUser(async (tx) => {
     const form = await getForm(tx, subAccountId, formId);
-    return form ? { form, rows: await exportSubmissions(tx, subAccountId, formId) } : null;
+    return form ? { form, rows: await exportSubmissions(tx, subAccountId, formId, filtered ? filter : undefined, ctx.subAccount.timezone) } : null;
   });
   if (!data) notFound();
 

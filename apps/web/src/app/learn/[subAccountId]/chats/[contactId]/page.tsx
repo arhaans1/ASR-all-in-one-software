@@ -10,6 +10,7 @@ import { requirePortal } from "../../_ui/load";
 import { PortalShell } from "../../_ui/shell";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
+import { LinkedText } from "@/components/linked-text";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Chat", robots: { index: false } };
@@ -52,12 +53,11 @@ export default async function Chat({ params }: { params: Promise<{ subAccountId:
           {!chat.messages.length ? <li className="m-auto text-sm text-black/50">Say hello to {chat.other.name}.</li> : null}
           {chat.messages.map((m) => (
             <li key={m.id} data-chat-message={m.mine ? "mine" : "theirs"} className={`flex max-w-[85%] flex-col ${m.mine ? "self-end items-end" : "self-start items-start"}`}>
-              <p
+              <LinkedText
+                text={m.body}
                 className={`rounded-2xl px-3 py-2 text-[15px] whitespace-pre-wrap break-words ${m.mine ? "text-white" : "bg-black/5 text-black"}`}
                 style={m.mine ? { backgroundColor: portal.color } : undefined}
-              >
-                {m.body}
-              </p>
+              />
               <span className="mt-0.5 text-[11px] text-black/40">{WHEN.format(new Date(m.at))}</span>
             </li>
           ))}
