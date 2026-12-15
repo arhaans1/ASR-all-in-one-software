@@ -346,6 +346,30 @@ export function moveNodes(root: PageNode[], ids: readonly string[], to: { parent
   return next;
 }
 
+/**
+ * Moves selected parts one place up (-1) or down (1) among their neighbours, each in its own parent (the builder's
+ * Alt+↑ / Alt+↓ with several selected). Selected neighbours move as a block; a part already first (or last) stays where
+ * it is. A part inside another selected one goes with it. Null when none of them can move.
+ */
+export function nudgeNodes(root: PageNode[], ids: readonly string[], dir: -1 | 1): PageNode[] | null {
+  const top = new Set(topmostIds(root, ids));
+  if (!top.size) throw new TreeOpError("None of those parts are on the page.");
+  const next = clone(root);
+  let moved = false;
+  const visit = (list: PageNode[]) => {
+    for (let k = 0; k < list.length; k++) {
+      const i = dir < 0 ? k : list.length - 1 - k;
+      const j = i + dir;
+      if (j < 0 || j >= list.length || !top.has(list[i]!.id) || top.has(list[j]!.id)) continue;
+      [list[i], list[j]] = [list[j]!, list[i]!];
+      moved = true;
+    }
+    for (const n of list) if (n.children && !top.has(n.id)) visit(n.children);
+  };
+  visit(next);
+  return moved ? next : null;
+}
+
 /** Puts a top-level block or element in a new section (with a row and column), where it was. */
 export function wrapInSection(root: PageNode[], id: string): { root: PageNode[]; id: string } {
   const next = clone(root);

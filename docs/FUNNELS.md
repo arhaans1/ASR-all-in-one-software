@@ -1446,8 +1446,12 @@ builder for one visit either way (the e2e run sets `off`, so the older specs kee
   Ctrl/Cmd+C / V copy and paste (also between pages: the copy is kept in the browser), Ctrl/Cmd+Alt+C / V copy and paste
   a part's style (`nodeLook` / `pasteNodeLook` in `page-tree/ops.ts`: its style and each device's style change replace
   the other part's; content, links, anchor and other settings stay; also between pages), Alt+↑ / Alt+↓ move the selected
-  part one place up or down among its neighbours (`moveNode`), Enter edits the selected
-  paragraph or headline in place, Esc selects the part around it, Ctrl/Cmd+S saves.
+  part one place up or down among its neighbours (`moveNode`; with several selected, each of them, selected neighbours
+  as a block, a part already first or last staying put: `nudgeNodes`), Enter edits the selected
+  paragraph or headline in place, Esc selects the part around it, Ctrl/Cmd+S saves. With a part selected (and not
+  typing), ↑ / ↓ select the part before or after it among its neighbours, ← the part around it, → the first part inside
+  it, and Shift+↑ / ↓ add the next one to the selection; the canvas scrolls to it. The arrows stay a control's own on
+  radios, tabs, menus and sliders.
 - **Right-click menu:** a right click on a part on the canvas, or on its row in Layers, selects it and opens its menu: Edit text (paragraphs and
   headlines; also a button on the part's toolbar), Copy, Paste, Duplicate, Copy style, Paste style (off until a style
   is copied), Move up, Move down (off at either end), Select the part around it, Ask AI, Delete. Arrow keys move through it; Escape or a click elsewhere closes
