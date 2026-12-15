@@ -11,6 +11,7 @@ import { isTrackingKey } from "./tracking-fields";
 import { checkEmailTypo } from "./lead-check";
 import { cleanPopupImage } from "./popup-header";
 import { popupCalendarIds } from "./page-popup-links";
+import { HTML_BOOKING_FORM, HTML_BOOKING_FRAME } from "./page-calendar";
 import { isFontName } from "./form-theme";
 import { createForm } from "./forms";
 import { syncHtmlForms } from "./html-form-sync";
@@ -343,9 +344,6 @@ type PageValues = {
  * For visitors: run with withAnon(). Returns null unless the page is published. `valuesPageId`: fill
  * {{funnel.*}} (and find the next step) from another page's funnel (a split test's variant B shown at page A's address).
  */
-/** A custom page's own booking form (docs/CUSTOM-PAGES.md "Booking from your own design"). */
-const HTML_BOOKING_FORM = /\bdata-asr-booking\s*=/i;
-
 export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: string, options: { valuesPageId?: string } = {}): Promise<PublishedPage | null> {
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId) || !pageSlugSchema.safeParse(slug).success) return null;
   const rows = await tx.execute<{
@@ -365,8 +363,9 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   // (HTML pages are served as written; their booking forms still get the funnel's next step.)
   const json = isHtmlPage(content) ? "" : JSON.stringify(content);
   const merges = json.includes("{{");
-  // Typed booking sections and pop-ups, or a custom page's own booking form (booking.js reads the next step from the page).
-  const booking = json ? content.sections.some((s) => s.type === "booking" && s.calendarId) || popupCalendarIds(content).length > 0 : isHtmlPage(content) && HTML_BOOKING_FORM.test(content.html ?? "");
+  // Typed booking sections and pop-ups, or a custom page's own booking form or booking page in a frame (booking.js
+  // reads the next step from the page, and takes over from the frame once it's booked).
+  const booking = json ? content.sections.some((s) => s.type === "booking" && s.calendarId) || popupCalendarIds(content).length > 0 : isHtmlPage(content) && (HTML_BOOKING_FORM.test(content.html ?? "") || HTML_BOOKING_FRAME.test(content.html ?? ""));
   if (merges || booking) {
     const [v] = await tx.execute<{ v: PageValues | null }>(sql`select app.published_page_values(${options.valuesPageId ?? r.id}::uuid) as v`);
     const values = v?.v;

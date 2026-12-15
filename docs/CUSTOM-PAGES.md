@@ -300,7 +300,10 @@ corners and shadow, read from the button that opened it or the page's first soli
 `<div data-asr-embed="FORM_ID"></div>` puts the built-in form in the page in a frame that grows and shrinks with the
 form, with the page's tracking and the same redirect and Pixel handling as pop-ups. The old iframe embed code
 (`/f/FORM_ID?embed=1`) still works; it doesn't carry the parent page's tracking or look. The booking page embed
-(`/book/CALENDAR_ID?embed=1`) is transparent too and never in dark mode; give its iframe a height (about 640px).
+(`/book/CALENDAR_ID?embed=1`) is transparent too and never in dark mode; give its iframe a height (about 640px). On a
+funnel step the page takes over once they've booked: the Pixel's Schedule event and the funnel's next step
+(docs/CALENDARS.md "Booking calendar in a funnel"). A form on the same page only saves their details: it shows its
+thank-you message and never skips the booking.
 
 ## 4. Custom code sections
 
