@@ -52,6 +52,8 @@ export async function listDomains(tx: UserTx, subAccountId: string) {
       homePageId: domains.homePageId,
       homePageTitle: pages.title,
       purpose: domains.purpose,
+      /** A portal domain's portal (docs/MULTI-PORTAL.md); null for site domains. */
+      portalId: domains.portalId,
     })
     .from(domains)
     .leftJoin(pages, eq(pages.id, domains.homePageId))

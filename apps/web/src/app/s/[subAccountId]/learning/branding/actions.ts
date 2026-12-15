@@ -20,8 +20,10 @@ export async function savePortalBrandingAction(sub: string, _: ActionState, form
     // A colour box always has a value: only use it when "Use my own colour" is ticked.
     if (form.get("useBrandColor") !== "on") input.brandColor = "";
     if (form.get("useAccentColor") !== "on") input.accentColor = "";
-    await asUser((tx) => savePortalSettings(tx, { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId }, input as PortalSettingsInput));
+    // The community being worked on (docs/MULTI-PORTAL.md "In the CRM").
+    await asUser((tx) => savePortalSettings(tx, { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId, portalId: ctx.portal.id }, input as PortalSettingsInput));
     revalidatePath(`/s/${sub}/learning/branding`);
+    // Every portal's pages are served from the account's route (the proxy rewrites other portals' addresses there).
     revalidatePath(`/learn/${sub}`, "layout");
     return { message: "Saved. The portal shows your branding now." };
   });

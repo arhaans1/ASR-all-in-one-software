@@ -18,6 +18,7 @@ async function admin(subAccountId: string) {
 }
 
 async function portalDomain(subAccountId: string, domainId: string) {
+  // A portal domain of any of the account's communities (each has at most one; docs/MULTI-PORTAL.md).
   const d = (await asUser((tx) => listDomains(tx, subAccountId))).find((x) => x.id === domainId && x.purpose === "portal");
   return d ?? null;
 }
@@ -25,7 +26,8 @@ async function portalDomain(subAccountId: string, domainId: string) {
 export async function addPortalDomainAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await admin(subAccountId);
-    const added = await asUser((tx) => addDomain(tx, { agencyId: ctx.agency.id, subAccountId }, formText(form, "hostname"), null, "portal"));
+    // For the community being worked on (docs/MULTI-PORTAL.md "In the CRM").
+    const added = await asUser((tx) => addDomain(tx, { agencyId: ctx.agency.id, subAccountId, portalId: ctx.portal.id }, formText(form, "hostname"), null, "portal"));
     // Registered with the host for automatic HTTPS, outside the database transaction (as Pages → Domains does).
     const check = await addDomainToVercel(added.hostname);
     if (check) await asUser((tx) => setDomainStatus(tx, subAccountId, added.id, check));
@@ -66,8 +68,9 @@ export async function removePortalDomainAction(subAccountId: string, domainId: s
 export async function setPortalSlugAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await admin(subAccountId);
-    const { slug, old } = await asUser((tx) => setPortalSlug(tx, { agencyId: ctx.agency.id, subAccountId }, formText(form, "slug")));
-    purgePublicCache([subAccountId, ...(old ? [old] : []), ...(slug ? [slug] : [])].map(portalRouteTag));
+    const portalId = ctx.portal.id;
+    const { slug, old } = await asUser((tx) => setPortalSlug(tx, { agencyId: ctx.agency.id, subAccountId, portalId }, formText(form, "slug")));
+    purgePublicCache([portalId, ...(old ? [old] : []), ...(slug ? [slug] : [])].map(portalRouteTag));
     revalidatePath(path(subAccountId));
     revalidatePath(`/s/${subAccountId}/learning`);
     return { message: slug ? `Saved. Your portal's link now ends with /learn/${slug}; old links keep working.` : "Saved. Your portal's link uses its code again." };

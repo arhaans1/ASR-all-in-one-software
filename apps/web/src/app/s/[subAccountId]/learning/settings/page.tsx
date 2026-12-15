@@ -3,7 +3,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader } from "@/components/ui";
-import { asUser } from "@/lib/session";
+import { asPortalUser } from "@/lib/learning-portal";
 import { requireLearning } from "../access";
 import { memberChatAction, postApprovalAction } from "../community/actions";
 
@@ -17,8 +17,9 @@ export default async function LearningSettingsPage({ params }: { params: Promise
   const { subAccountId } = await params;
   const ctx = await requireLearning(subAccountId);
   if (!ctx.manager || !ctx.community) notFound();
-  const list = await asUser(async (tx) => {
-    await ensureGeneralCommunity(tx, { agencyId: ctx.agency.id, subAccountId });
+  // The community being worked on (docs/MULTI-PORTAL.md "In the CRM").
+  const list = await asPortalUser(ctx.portal.id, async (tx) => {
+    await ensureGeneralCommunity(tx, { agencyId: ctx.agency.id, subAccountId, portalId: ctx.portal.id });
     return listCommunities(tx, subAccountId);
   });
   const main = list.find((c) => c.kind === "general");

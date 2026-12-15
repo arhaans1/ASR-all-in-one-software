@@ -31,19 +31,26 @@ import {
   updateLesson,
   updateModule,
   UserFacingError,
+  canManage,
+  coursePortalId,
+  moveCourseToPortal,
 } from "@asr/core";
 import { vimeoThumbnail, youtubeThumbnail } from "@asr/core/course-video";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { startPortalPreview } from "@/lib/learn-preview";
 import { emailPortalLink } from "@/lib/portal-link";
+import { learningPortals, portalPickCookie } from "@/lib/learning-portal";
 import { asUser, requireModule } from "@/lib/session";
 
 const path = (sub: string, id?: string) => `/s/${sub}/learning/courses${id ? `/${id}` : ""}`;
 async function scope(sub: string) {
   const ctx = await requireModule(sub, "courses");
-  return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
+  // New courses go in the community being worked on (docs/MULTI-PORTAL.md "In the CRM").
+  const { portal } = await learningPortals(sub);
+  return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId, portalId: portal.id };
 }
 
 /**
@@ -195,7 +202,9 @@ export async function enrollAction(sub: string, courseId: string, _: ActionState
 export async function previewStudentAction(sub: string, courseId: string, contactId: string): Promise<void> {
   await scope(sub);
   const origin = await requestOrigin();
-  redirect(await startPortalPreview(sub, contactId, `/c/${courseId}`, `${path(sub, courseId)}?tab=students`, origin.startsWith("https:")));
+  // In the course's own community (docs/MULTI-PORTAL.md).
+  const portalId = (await asUser((tx) => coursePortalId(tx, sub, courseId))) ?? sub;
+  redirect(await startPortalPreview(sub, contactId, `/c/${courseId}`, `${path(sub, courseId)}?tab=students`, origin.startsWith("https:"), portalId));
 }
 
 /** "Send sign-in link" in the students list: a fresh 24-hour link, the same one the portal's sign-in form sends. */
@@ -281,5 +290,22 @@ export async function buildCourseWithAiAction(sub: string, input: { description:
     const out = await buildCourseWithAi(asUser, s, input);
     revalidatePath(path(sub));
     return out;
+  });
+}
+
+/**
+ * Moves the course, with its group and its students, to another community (docs/MULTI-PORTAL.md "In the CRM"), and
+ * switches the area to it so the course stays in view.
+ */
+export async function moveCourseAction(sub: string, courseId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(sub, "courses");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only account admins can move courses.");
+    const portalId = formText(form, "portalId");
+    const { moved } = await asUser((tx) => moveCourseToPortal(tx, { agencyId: ctx.agency.id, subAccountId: sub }, courseId, portalId));
+    if (!moved) return { message: "It's already in that community." };
+    (await cookies()).set(portalPickCookie(sub, portalId));
+    revalidatePath(`/s/${sub}/learning`, "layout");
+    return { message: "Moved. Its group and students are in that community now." };
   });
 }

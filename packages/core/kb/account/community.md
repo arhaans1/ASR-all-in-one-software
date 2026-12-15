@@ -7,6 +7,8 @@ position: 210
 
 Community is your members' space in the member portal (the same portal as your courses). It has one **main community** that everyone with access can open, plus any number of **groups**. Each course automatically gets its own group, so students who buy a course also get a place to talk.
 
+An account can have several communities, each its own member portal (for example VIP and General): see [Several communities](/help/communities).
+
 Open it from **Courses & Community** in the account's menu, then the **Community** tab (see [Courses](/help/courses) for the whole area: Overview, Members & access and Settings). The tab lists the main community and every group (with **Live** or **Draft**, members and posts), and **Recent activity**: the latest 15 posts and comments across every space, each linking to its post.
 
 ## Who can use it
