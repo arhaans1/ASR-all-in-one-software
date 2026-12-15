@@ -1,5 +1,5 @@
 import "server-only";
-import { assignManualAction, bulkEnroll, deleteCall, deleteCustomField, getWorkflow, listCustomFields, pinNote, updateCustomField, UserFacingError } from "@asr/core";
+import { assignManualAction, bulkEnroll, contactAutomations, deleteCall, getContact, deleteCustomField, getWorkflow, listCustomFields, pinNote, updateCustomField, UserFacingError } from "@asr/core";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
 import { subArg, type McpCtx, type ToolFn } from "./context";
@@ -93,6 +93,37 @@ export function contactExtraTools(tool: ToolFn, ctx: McpCtx) {
       const ids = [...new Set(contact_ids)];
       const added = await ctx.as((tx) => bulkEnroll(tx, workflow_id, ids));
       return { added, skipped: ids.length - added, automation: wf.name };
+    },
+  );
+
+  tool(
+    "list_contact_automations",
+    "The automations a contact is in (the contact page's Automations card): every running one with its next step (`next.label`, `next.at`) and its place (`step` of `total`), then the last 10 that finished, failed or were stopped. Each run's `id` is the enrollment_id for stop_workflow_run. Also `choices`: switched-on automations they aren't in now, for add_contacts_to_automation.",
+    { ...subArg, contact_id: z.uuid() },
+    async ({ sub_account_id, contact_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "automations");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (!(await getContact(tx, sub, contact_id))) throw new UserFacingError("No contact with that id.");
+        const { runs, choices } = await contactAutomations(tx, sub, contact_id);
+        return {
+          runs: runs.map((r) => ({
+            id: r.id,
+            workflow_id: r.workflowId,
+            name: r.name,
+            status: r.status,
+            automation_status: r.workflowStatus,
+            enrolled_at: r.enrolledAt,
+            ended_at: r.endedAt,
+            next: r.next,
+            ...(r.stepOf ? { step: r.stepOf.step, total: r.stepOf.total } : {}),
+            ...(r.error ? { error: r.error } : {}),
+            url: `${ctx.origin}/s/${sub}/automations/${r.workflowId}`,
+          })),
+          choices,
+        };
+      });
     },
   );
 

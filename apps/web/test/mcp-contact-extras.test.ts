@@ -32,6 +32,15 @@ vi.mock("@asr/core", async (importOriginal) => {
     deleteCustomField: rec("deleteCustomField"),
     getWorkflow: async (_tx: unknown, _s: string, id: string) => (id === WF ? { id: WF, name: "Welcome" } : null),
     bulkEnroll: rec("bulkEnroll", 1),
+    contactAutomations: async (_tx: unknown, _s: string, id: string) => {
+      calls.push({ name: "contactAutomations", args: [_s, id] });
+      return {
+        runs: [
+          { id: ACT, workflowId: WF, name: "Welcome", workflowStatus: "active", status: "active", enrolledAt: new Date("2026-12-01T10:00:00Z"), endedAt: null, next: { label: "Wait 1 day", at: new Date("2026-12-16T10:00:00Z") }, stepOf: { step: 2, total: 3 }, error: null },
+        ],
+        choices: [{ id: FIELD, name: "Nurture" }],
+      };
+    },
     assignManualAction: rec("assignManualAction"),
     getContact: async (_tx: unknown, _s: string, id: string) => (id === C1 ? { id: C1, firstName: "Asha", lastName: null, email: null, phone: null, companyName: null, source: null, tags: [] } : null),
     updateContact: rec("updateContact"),
@@ -85,6 +94,15 @@ describe("MCP contact extras", () => {
   it("deletes a field by key", async () => {
     expect(await setup()("delete_custom_field")({ object: "contact", field_key: "budget" })).toEqual({ ok: true, key: "budget" });
     expect(called("deleteCustomField")[0]!.args.slice(1)).toEqual([SUB, FIELD]);
+  });
+
+  it("lists a contact's automation runs with their next step, and the ones they can be added to", async () => {
+    const out = (await setup()("list_contact_automations")({ contact_id: C1 })) as { runs: Record<string, unknown>[]; choices: unknown[] };
+    expect(called("contactAutomations")[0]!.args).toEqual([SUB, C1]);
+    expect(out.runs[0]).toMatchObject({ id: ACT, workflow_id: WF, name: "Welcome", status: "active", step: 2, total: 3, next: { label: "Wait 1 day" }, url: `https://crm.example.test/s/${SUB}/automations/${WF}` });
+    expect(out.choices).toEqual([{ id: FIELD, name: "Nurture" }]);
+    await expect(setup()("list_contact_automations")({ contact_id: C2 })).rejects.toThrow(/No contact/);
+    await expect(setup(["contacts"])("list_contact_automations")({ contact_id: C1 })).rejects.toThrow();
   });
 
   it("adds contacts to an automation of this account once each", async () => {
