@@ -48,10 +48,11 @@ const fakeAction = (tag: string) => Object.assign(async () => ({ ok: true }), { 
 const actionsFor = (id: string) => ({
   bump: fakeAction(`bump:${id}`), offers: fakeAction(`offers:${id}`), access: fakeAction(`access:${id}`),
   gst: fakeAction(`gst:${id}`), salesRole: fakeAction(`role:${id}`), planGroup: fakeAction(`group:${id}`), stock: fakeAction(`stock:${id}`),
-  options: fakeAction(`options:${id}`),
+  options: fakeAction(`options:${id}`), details: fakeAction(`details:${id}`),
 });
+const details = { gateways: (["razorpay", "stripe", "payu", "cashfree", "instamojo"] as const).map((k) => ({ key: k, label: PAYMENT_PROVIDERS[k], connected: k === "razorpay" })), currencies: ["INR", "USD"] };
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
-const LATER = ["stock", "options"];
+const LATER = ["stock", "options", "details"];
 const laterDialog = (tag: string, id: string) => new RegExp(`<section data-props="[^"]*" data-action="${tag}:${id}">.*?</section>`, "s");
 const withoutLater = (out: string, id: string) => LATER.reduce((s, t) => s.replace(laterDialog(t, id), ""), out);
 
@@ -60,7 +61,7 @@ const choices = (list: typeof items) => list.map((p) => ({ id: p.id, name: p.nam
 const rowOf = (p: (typeof items)[number], list: typeof items) => {
   const c = choices(list).find((x) => x.id === p.id)!;
   const { bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup } = p;
-  return { ...c, bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup, stockLimit: null, showStockLeft: false, stockSold: null, quantityMax: null, paymentOptions: null };
+  return { ...c, bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup, stockLimit: null, showStockLeft: false, stockSold: null, quantityMax: null, paymentOptions: null, price: p.amount / 100, description: null, tags: [], successMessage: null, redirectUrl: null, sales: 0 };
 };
 
 describe("Payments page per-row dialogs (row-dialogs.tsx)", () => {
@@ -81,10 +82,11 @@ describe("Payments page per-row dialogs (row-dialogs.tsx)", () => {
             communities: communities.map((c) => ({ id: c.id, label: communityLabel(c) })),
             salesRoles: Object.entries(SALES_ROLES),
             gst: { profileHref: "/s/x/profile", registered: tax.complete, rate: tax.gstRate },
+            details,
             actions: a,
           }),
         );
-        // The dialogs that came later (Stock, options) are checked on their own; everything else must be as before.
+        // The dialogs that came later (Stock, options, Edit details) are checked on their own; everything else must be as before.
         let rest = after;
         for (const later of LATER) {
           const re = laterDialog(later, p.id);
@@ -99,11 +101,31 @@ describe("Payments page per-row dialogs (row-dialogs.tsx)", () => {
   }
 
   it("lists the same offers (and keeps an archived one that is already chosen)", () => {
-    const one = withoutLater(html(createElement(Fragment, null, createElement(ProductDialogs, { p: rowOf(items[0]!, items), products: choices(items), courses: [], communities: [], salesRoles: [], gst: { profileHref: "", registered: true, rate: 18 }, actions: actionsFor("p1") }))), "p1");
+    const one = withoutLater(html(createElement(Fragment, null, createElement(ProductDialogs, { p: rowOf(items[0]!, items), products: choices(items), courses: [], communities: [], salesRoles: [], gst: { profileHref: "", registered: true, rate: 18 }, details, actions: actionsFor("p1") }))), "p1");
     expect(one).toContain(`value="p6"`); // archived, but p1's downsell
     expect(one).not.toContain(`value="p7"`); // another currency and provider
     expect(one).not.toContain(`value="p9"`); // another provider
     expect(one).not.toContain(`value="p4"`); // a subscription
+  });
+
+  it("Edit details starts from the product and offers its allowed gateways", () => {
+    const render = (p: (typeof items)[number]) =>
+      html(createElement(ProductDialogs, { p: { ...rowOf(p, items), description: "Two lines", tags: ["vip", "smile"], successMessage: "Thanks!", redirectUrl: null }, products: choices(items), courses: [], communities: [], salesRoles: [], gst: { profileHref: "", registered: true, rate: 18 }, details, actions: actionsFor(p.id) }));
+    const one = render(items[0]!).match(laterDialog("details", "p1"))![0];
+    expect(one).toContain(`value="Whitening"`);
+    expect(one).toContain(`value="4999"`);
+    expect(one).toContain(`value="vip, smile"`);
+    expect(one).toContain("Two lines");
+    expect(one).toContain(`value="Thanks!"`);
+    // Razorpay (connected) and Stripe (connect later); PayU, Cashfree and Instamojo aren't connected.
+    expect(one).toContain(`value="razorpay"`);
+    expect(one).toContain(`value="stripe"`);
+    expect(one).not.toContain(`value="payu"`);
+    // A subscription stays on Razorpay or Stripe, and says running ones keep their price.
+    const sub = render(items[3]!).match(laterDialog("details", "p4"))![0];
+    expect(sub).toContain("Price (each charge)");
+    expect(sub).toContain("keep charging what they started with");
+    expect(sub).not.toContain(`value="payu"`);
   });
 
   it("each refund dialog is the same", () => {
