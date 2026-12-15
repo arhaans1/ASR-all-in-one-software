@@ -55,6 +55,7 @@ test("account switcher: search 500+ accounts by name or address, keyboard, Recen
 
   // Arrow keys move through the list; a search picks its first match, and Enter opens it.
   await openSwitcher(page, /Switcher Clinic/);
+  await expect(panel(page).getByRole("combobox")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(panel(page).getByRole("option", { name: /Switch to Agency View/ })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowDown");

@@ -200,7 +200,7 @@ export function AccountSwitcher({ data }: { data: SwitcherData }) {
       setActive(next);
     } else if (e.key === "Enter") {
       const item = items[active];
-      if (!item) return;
+      if (!item || (e.target as HTMLElement).closest("button")) return;
       e.preventDefault();
       go(item.href);
     }
@@ -301,7 +301,7 @@ export function AccountSwitcher({ data }: { data: SwitcherData }) {
   const nothing = needle && !accounts.length && !agencyRows.length && !searchingServer;
 
   return (
-    <div ref={wrap} className="relative" onBlur={(e) => open && !wrap.current?.contains(e.relatedTarget as Node | null) && e.relatedTarget && setOpen(false)}>
+    <div ref={wrap} className="relative" onKeyDown={open ? onKeyDown : undefined} onBlur={(e) => open && !wrap.current?.contains(e.relatedTarget as Node | null) && e.relatedTarget && setOpen(false)}>
       <button
         ref={trigger}
         type="button"
@@ -335,7 +335,6 @@ export function AccountSwitcher({ data }: { data: SwitcherData }) {
           role="dialog"
           aria-label={data.accountOnly ? "Switch account" : "Switch workspace"}
           data-testid="account-switcher"
-          onKeyDown={onKeyDown}
           className="absolute top-full left-0 z-50 mt-1.5 flex max-h-[min(36rem,calc(100dvh-5rem))] w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-lg animate-in"
         >
           {searchable ? (
@@ -419,7 +418,7 @@ export function AccountSwitcher({ data }: { data: SwitcherData }) {
 
               {accountRows.length ? (
                 <div role="group" aria-labelledby={`${uid}-accounts`} data-testid="switcher-accounts">
-                  {heading("accounts", needle ? `${accounts.length.toLocaleString("en-IN")} ${accounts.length === 1 ? "match" : "matches"}` : `${accountsLabel} (${total.toLocaleString("en-IN")})`)}
+                  {heading("accounts", needle ? `${accounts.length.toLocaleString("en-IN")} ${accounts.length === 1 ? "match" : "matches"}` : total > 1 ? `${accountsLabel} (${total.toLocaleString("en-IN")})` : accountsLabel)}
                   {accountRows.map((a) => accountRow(a, "account"))}
                   {more ? <div ref={sentinel} aria-hidden className="h-6" /> : null}
                 </div>
