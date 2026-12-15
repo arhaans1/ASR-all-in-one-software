@@ -68,6 +68,7 @@ On that date these hours replace the weekly hours. Up to 4 ranges per date and 2
 - **Host on the booking page** (optional): the name and photo of the person they'll meet (paste an https:// photo link or click **Library**). It shows as "Your host" beside the description.
 - **Location**: an address, phone number or a fixed video link.
 - **Video meeting**: **No automatic meeting link**, **Google Meet link for every booking** or **Zoom link for every booking** (see "Google Meet and Zoom links" below).
+- **Event title in connected calendars** (optional): the title of the event in the host's Google or Outlook calendar and of the Zoom meeting, such as `{{contact.name}} - Strategy call`. Click the buttons under the box to add the contact's name, first or last name, email or phone, or the calendar's name. Empty gives "Calendar name: contact's name". It applies to events made from then on.
 - **Payment**: **Free: no payment**, or pick an active one-time product from Payments to charge for bookings (see "Paid bookings").
 - **Message after booking** (optional): shown on the confirmation, for example "Please arrive 10 minutes early."
 - **Page after booking** (optional): a full https:// link, such as your own thank-you page. Free bookings from the calendar's booking link go straight there instead of seeing the confirmation. Paid bookings from the booking link ignore it (they go to the payment page, then their booking's page). On a funnel page you don't need it: the booking goes on to the funnel's next step (see below).

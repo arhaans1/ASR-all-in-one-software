@@ -143,6 +143,25 @@ Each calendar's bookings have a colour in the Calendar view (GoHighLevel's "even
 **Database:** `calendars.color` (null or `#rrggbb` in lower case, `calendars_color_check`). Tests:
 `packages/core/test/calendar-color.test.ts`.
 
+## Event title
+
+The title of the event made for each booking in a connected Google or Outlook calendar, and of its Zoom meeting
+(GoHighLevel's "meeting invite title"): calendar → Settings → **Details** → **Event title in connected calendars**.
+Empty (the default) gives "Calendar name: contact's name", as before.
+
+- Fields: `{{contact.name}}`, `{{contact.first_name}}`, `{{contact.last_name}}`, `{{contact.email}}`,
+  `{{contact.phone}}` and `{{calendar.name}}`; the buttons under the box add them. Up to 200 characters.
+- A field with no value is left out, along with a separator it leaves at either end ("Call - {{contact.phone}}" →
+  "Call"); a title that ends up empty uses the default. Other `{{…}}` are left out.
+- It's set when the event or Zoom meeting is made. Changing it doesn't rename events already made; a booking moved to
+  another person gets a new event with the current title.
+- MCP: `create_calendar` / `update_calendar` `event_title` (`null` = the default); `get_calendar` returns it.
+
+**Database:** `calendars.event_title` (null or 1 to 200 characters, `calendars_event_title_check`);
+`app.get_appointment_for_sync` returns it with the contact's first and last name (migration
+`1404_calendar_event_title_fns`). Code: `packages/core/src/calendar-event-title.ts`. Tests:
+`packages/core/test/calendar-event-title.test.ts`, `calendar-sync.test.ts`.
+
 ## Look busy
 
 A calendar can hide a share of its open times so it looks in demand (GoHighLevel's "Look busy"): calendar → Settings →

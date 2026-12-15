@@ -123,6 +123,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Block off time | Block a calendar or a user's time so it can't be booked | Same: **Block off time** on the Calendar tab, for a team member (every calendar they're on) or one calendar, a time range or whole days; booking pages leave it out like connected-calendar busy times, team calendars book someone else, the team can still book over it (docs/CALENDARS.md "Blocking off time") |
 | Daily booking limit | Maximum bookings per day on a calendar | Same: **Most bookings a day** (1 to 100) per calendar; full days leave the booking page and the database refuses more from visitors, while the team can still book over it (docs/CALENDARS.md "Most bookings a day") |
 | Calendar colours | Event colour per calendar in the calendar view | Same: **Colour in the Calendar view** per calendar (12 colours, any other, or automatic), used when the view is coloured by calendar, also over MCP (docs/CALENDARS.md "Calendar colours") |
+| Meeting invite title | Custom title for the calendar event, with contact fields | Same: **Event title in connected calendars** per calendar with contact and calendar fields, used for the Google or Outlook event and the Zoom meeting, also over MCP (docs/CALENDARS.md "Event title") |
 | Look busy | Hide a share of open slots so the calendar looks busy | Same: **Look busy** (0 to 50 %) hides that share of each day's open times, always the same ones, at least one left; display only (docs/CALENDARS.md "Look busy") |
 
 ## Documents, estimates and invoices

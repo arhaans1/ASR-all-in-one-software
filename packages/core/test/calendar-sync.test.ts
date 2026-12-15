@@ -151,6 +151,24 @@ describe("calendar sync", () => {
     expect(await as(owner, (tx) => appointmentStatus(tx, subAccountId, other))).toBe("booked");
   });
 
+  it("titles the event with the calendar's event title", async () => {
+    const cal = (await visitor((tx) => getPublicCalendar(tx, calendarId)))!;
+    const g = fakeGoogle([]);
+    const stored = (await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!;
+    await as(owner, (tx) => updateCalendar(tx, subAccountId, calendarId, { ...stored, eventTitle: "  {{contact.first_name}}   <> Dr Mehta - {{contact.phone}} " }));
+    expect((await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!.eventTitle).toBe("{{contact.first_name}} <> Dr Mehta - {{contact.phone}}");
+    const { appointmentId } = await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: bookingPageSlots(cal, [], [])[16]!.toISOString(), name: "Kiran Rao", email: "kiran@example.com", phone: "", notes: "" }));
+    expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("created");
+    expect(JSON.parse(g.calls.find((c) => c.url.endsWith("/events") && c.method === "POST")!.body)).toMatchObject({ summary: "Kiran <> Dr Mehta" });
+    expect(await as(owner, (tx) => deleteAppointment(tx, subAccountId, appointmentId))).toBe(true); // not left for the tests below
+    // Too long is refused; empty goes back to the default.
+    await expect(as(owner, (tx) => updateCalendar(tx, subAccountId, calendarId, { ...stored, eventTitle: "x".repeat(201) }))).rejects.toThrow("under 200 characters");
+    await as(owner, (tx) => updateCalendar(tx, subAccountId, calendarId, { ...stored, eventTitle: "" }));
+    expect((await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!.eventTitle).toBeNull();
+    // The database refuses an empty title too.
+    await expect(t.admin.execute(sql`update calendars set event_title = '' where id = ${calendarId}`)).rejects.toMatchObject({ cause: { constraint_name: "calendars_event_title_check" } });
+  });
+
   it("records errors instead of breaking booking, and can be disconnected", async () => {
     const broken = (async () => new Response("nope", { status: 500 })) as unknown as typeof fetch;
     await t.admin.execute(`update calendar_connections set access_expires_at = now() - interval '1 hour'` as never);

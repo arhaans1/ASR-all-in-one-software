@@ -66,7 +66,7 @@ is closed), `blocked_dates`, `date_hours`, `booking_questions`, `location`, `con
 booking), `redirect_url` (free bookings: an https page visitors go to once booked, e.g. a funnel's thank-you page;
 `null` turns it off), `tags`, `blocked_tags`, `meeting_link` (none / google_meet / zoom), `product_id` (paid bookings: an
 active one-time product), `seats_per_slot`, `max_per_day` (most bookings a day, 1 to 100; `null` = no limit), `look_busy_percent` (look busy: the share of each day's open times, 0 to 50 %, the booking page hides; 0 = off), `duration_options` (lengths to choose from: up to 4 other lengths in minutes visitors can pick, e.g. `[60, 90]`; `[]` / `null` = only `duration_minutes`; not for group calendars), `host_name` and `host_photo_url` (the person and https photo shown as "Your
-host" on the booking page; `null` removes them), `color` (the calendar's colour in the Calendar view, `"#rrggbb"`; `null` = automatic), `status` (active / paused), and:
+host" on the booking page; `null` removes them), `color` (the calendar's colour in the Calendar view, `"#rrggbb"`; `null` = automatic), `event_title` (the title of the event in the host's connected calendar and of the Zoom meeting, with `{{contact.name}}`, `{{contact.first_name}}`, `{{contact.last_name}}`, `{{contact.email}}`, `{{contact.phone}}`, `{{calendar.name}}`; `null` = "calendar name: contact name"), `status` (active / paused), and:
 
 - `team`: `kind` single (one `host`), round_robin or collective (everyone attends), with `members` given by user
   id or email (client or agency team), `priority` 1–3 and their own `weekly_hours`; `distribution`,

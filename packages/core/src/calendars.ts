@@ -130,6 +130,13 @@ export const calendarInput = z.object({
   color: z
     .preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() || null : v), z.string().regex(/^#[0-9a-f]{6}$/, "Pick a colour like #4f46e5").nullable())
     .optional(),
+  /**
+   * The title of the event made in a connected calendar and of the Zoom meeting, with fields like {{contact.name}}
+   * (empty = "<calendar name>: <contact name>"). Left out = unchanged.
+   */
+  eventTitle: z
+    .preprocess((v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() || null : v), z.string().max(200, "Keep the event title under 200 characters").nullable())
+    .optional(),
   /** "Look busy": the share of each day's open times (0 to 50 %) the booking page hides. Left out = unchanged. */
   lookBusyPercent: z.preprocess((v) => (v === "" ? 0 : v), z.coerce.number().int("Use a whole number").min(0, "From 0 %").max(50, "Hide at most 50 % of the times")).optional(),
   /**

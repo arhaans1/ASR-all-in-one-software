@@ -1,0 +1,2 @@
+ALTER TABLE "calendars" ADD COLUMN "event_title" text;--> statement-breakpoint
+ALTER TABLE "calendars" ADD CONSTRAINT "calendars_event_title_check" CHECK ("calendars"."event_title" is null or char_length("calendars"."event_title") between 1 and 200);
