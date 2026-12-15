@@ -144,6 +144,25 @@ export const scoringOutcomeSchema = z.object({
   redirectUrl: z.string().trim().max(500).nullable(),
 });
 export type ScoringOutcome = z.infer<typeof scoringOutcomeSchema>;
+/** What a form is for, and the Meta event each sends by default (docs/FORMS.md "Meta event"). */
+export const FORM_PURPOSES = ["optin", "application", "registration", "contact", "other"] as const;
+export type FormPurpose = (typeof FORM_PURPOSES)[number];
+export const FORM_PURPOSE_EVENTS: Record<FormPurpose, string | null> = {
+  optin: "Lead",
+  application: "SubmitApplication",
+  registration: "CompleteRegistration",
+  contact: "Contact",
+  // Other: the event stays as it is (pick any standard or custom name).
+  other: null,
+};
+export const FORM_PURPOSE_LABELS: Record<FormPurpose, string> = {
+  optin: "Opt-in (lead magnet, free class, sign-up)",
+  application: "Application, assessment or survey",
+  registration: "Registration",
+  contact: "Contact or enquiry",
+  other: "Other",
+};
+
 export const scoringSchema = z.object({
   enabled: z.boolean(),
   /** Field id → answer → points (choice questions; renaming an answer drops its points). */
@@ -218,6 +237,11 @@ export const formSettingsSchema = z.object({
    * event id and the automatic server event uses the same name, so Meta counts it once.
    */
   metaEvent: z.string().trim().max(40).refine(isValidMetaEventName, "Use a standard event or letters, digits and _ (start with a letter)").catch("Lead").default("Lead"),
+  /**
+   * What the form is for (docs/FORMS.md "Meta event"): picking one in the builder sets the Meta event to
+   * its usual name (FORM_PURPOSE_EVENTS). Only a default: metaEvent is what's sent.
+   */
+  purpose: z.enum(FORM_PURPOSES).catch("optin").default("optin"),
   /** "steps": one screen per "New step" break (all on one screen without breaks); "one_per_screen": one question at a time. */
   layout: z.enum(FORM_LAYOUTS).catch("steps").default("steps"),
   /** The form's own CSS (docs/FORMS.md "Design"), applied to the built-in form; selectors start with .asr-form. */
@@ -264,6 +288,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   saveAnswers: true,
   answersGroup: "form",
   metaEvent: "Lead",
+  purpose: "optin",
   layout: "steps",
   customCss: "",
   scoring: DEFAULT_SCORING,

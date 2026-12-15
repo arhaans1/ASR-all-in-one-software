@@ -10,6 +10,8 @@ import {
   cleanAutoMetaSettings,
   cleanRelayData,
   createAgency,
+  FORM_PURPOSE_EVENTS,
+  metaFormEvent,
   createCalendar,
   createContact,
   createForm,
@@ -347,9 +349,10 @@ describe("queueing (database triggers)", () => {
 
     // Site switch off: nothing; back on: queued.
     await as((tx) => saveSiteTracking(tx, { agencyId, subAccountId: siteSub }, { metaDatasetId: siteDs, autoEvents: { lead: false } }));
-    expect(await queued(await submit(siteSub, formId, c, "evt-lead-000004"))).toHaveLength(0);
+    // (Someone new each time: a person's repeat Lead on the same form sends nothing; see below.)
+    expect(await queued(await submit(siteSub, formId, await contact(siteSub, "lead4@example.com"), "evt-lead-000004"))).toHaveLength(0);
     await as((tx) => saveSiteTracking(tx, { agencyId, subAccountId: siteSub }, { metaDatasetId: siteDs, autoEvents: { lead: true } }));
-    expect(await queued(await submit(siteSub, formId, c, "evt-lead-000005"))).toHaveLength(1);
+    expect(await queued(await submit(siteSub, formId, await contact(siteSub, "lead5@example.com"), "evt-lead-000005"))).toHaveLength(1);
     // A save without switches (an older form) keeps them.
     await as((tx) => saveSiteTracking(tx, { agencyId, subAccountId: siteSub }, { metaDatasetId: siteDs }));
     expect((await t.admin.execute<{ a: unknown }>(sql`select auto_events as a from public.site_tracking_settings where sub_account_id = ${siteSub}`))[0]!.a).toEqual({ lead: true });
@@ -361,15 +364,51 @@ describe("queueing (database triggers)", () => {
     const formId = (row!.assets as { formIds: string[] }).formIds[0]!;
     const funnelDs = await as((tx) => saveMetaDataset(tx, scope(), { name: "Funnel pixel", pixelId: "222222222222", token: TOKEN }));
     await as((tx) => saveFunnelTracking(tx, siteSub, f.id, { metaDatasetId: funnelDs }));
-    const c = await contact(siteSub, "funnel@example.com");
-    expect((await queued(await submit(siteSub, formId, c, "evt-fun-000001")))[0]!.datasetId).toBe(funnelDs);
+    const c = (n: number) => contact(siteSub, `funnel${n}@example.com`);
+    expect((await queued(await submit(siteSub, formId, await c(1), "evt-fun-000001")))[0]!.datasetId).toBe(funnelDs);
     // No funnel dataset: the site's.
     await as((tx) => saveFunnelTracking(tx, siteSub, f.id, { metaDatasetId: "" }));
-    expect((await queued(await submit(siteSub, formId, c, "evt-fun-000002")))[0]!.datasetId).toBe(siteDs);
+    expect((await queued(await submit(siteSub, formId, await c(2), "evt-fun-000002")))[0]!.datasetId).toBe(siteDs);
     // The funnel's switch off: nothing, though the site's is on.
     await as((tx) => saveFunnelTracking(tx, siteSub, f.id, { metaDatasetId: funnelDs, autoEvents: { lead: false } }));
-    expect(await queued(await submit(siteSub, formId, c, "evt-fun-000003"))).toHaveLength(0);
+    expect(await queued(await submit(siteSub, formId, await c(3), "evt-fun-000003"))).toHaveLength(0);
     await as((tx) => saveFunnelTracking(tx, siteSub, f.id, { metaDatasetId: funnelDs, autoEvents: {} }));
+  });
+
+  it("one Lead per person in a funnel: a second Lead form after the opt-in sends nothing, an assessment sends SubmitApplication, and the browser gets the same", async () => {
+    const f = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "free_webinar", name: "Lead once", settings: { eventStart: new Date(Date.now() + 5 * 86_400_000).toISOString() } }));
+    const [row] = await t.admin.select({ assets: funnels.assets }).from(funnels).where(eq(funnels.id, f.id));
+    const optin = (row!.assets as { formIds: string[] }).formIds[0]!;
+    const second = await as((tx) => createForm(tx, scope(), "Second opt-in"));
+    const assess = await as((tx) => createForm(tx, scope(), "Assessment"));
+    await t.admin.execute(sql`update public.forms set settings = settings || ${JSON.stringify({ metaEvent: FORM_PURPOSE_EVENTS.application, purpose: "application" })}::jsonb where id = ${assess}`);
+    await t.admin.execute(sql`update public.funnels set assets = jsonb_set(assets, '{formIds}', (assets -> 'formIds') || ${JSON.stringify([second, assess])}::jsonb) where id = ${f.id}`);
+    const c = await contact(siteSub, "once@example.com");
+
+    const s1 = await submit(siteSub, optin, c, "evt-once-0000001");
+    expect(await queued(s1)).toMatchObject([{ eventName: "Lead" }]);
+    // The same person's next Lead form in the funnel, or the opt-in again: nothing.
+    expect(await queued(await submit(siteSub, second, c, "evt-once-0000002"))).toHaveLength(0);
+    expect(await queued(await submit(siteSub, optin, c, "evt-once-0000003"))).toHaveLength(0);
+    // The assessment: its own event, always.
+    expect(await queued(await submit(siteSub, assess, c, "evt-once-0000004"))).toMatchObject([{ eventName: "SubmitApplication" }]);
+
+    // The form's reply tells the browser the same, by the submission's event id (undefined: not found, keep the form's).
+    expect(await metaFormEvent(run, optin, "evt-once-0000001")).toBe("Lead");
+    expect(await metaFormEvent(run, second, "evt-once-0000002")).toBeNull();
+    expect(await metaFormEvent(run, assess, "evt-once-0000004")).toBe("SubmitApplication");
+    expect(await metaFormEvent(run, optin, "evt-once-unknown")).toBeUndefined();
+    expect(await metaFormEvent(run, assess, "evt-once-0000001")).toBeUndefined();
+    // Server only: visitors and signed-in people can't ask.
+    await expect(withAnon(t.admin, (tx) => tx.execute(sql`select app.meta_form_event(${optin}::uuid, 'evt-once-0000001')`))).rejects.toThrow();
+    await expect(as((tx) => tx.execute(sql`select app.meta_form_event_name(${s1}::uuid)`))).rejects.toThrow();
+
+    // Someone else, and the same person on a form outside the funnel: Lead.
+    expect(await queued(await submit(siteSub, second, await contact(siteSub, "once-b@example.com"), "evt-once-0000005"))).toMatchObject([{ eventName: "Lead" }]);
+    expect(await queued(await submit(siteSub, await as((tx) => createForm(tx, scope(), "Outside")), c, "evt-once-0000006"))).toMatchObject([{ eventName: "Lead" }]);
+    // A day later their next opt-in in the funnel counts again.
+    await t.admin.execute(sql`update public.form_submissions set created_at = created_at - interval '25 hours' where contact_id = ${c}`);
+    expect(await queued(await submit(siteSub, second, c, "evt-once-0000007"))).toMatchObject([{ eventName: "Lead" }]);
   });
 
   it("bookings by visitors queue Schedule; ones the team adds don't", async () => {

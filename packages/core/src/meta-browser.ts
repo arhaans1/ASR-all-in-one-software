@@ -139,6 +139,17 @@ export async function visitorIdentity(run: Runner, key: unknown, pageSubAccountI
   return { email: person.email, phone: person.phone, firstName: person.firstName, lastName: person.lastName, externalId: v.contactId };
 }
 
+/**
+ * The Meta event a form submission's Pixel fires (docs/FORMS.md "Meta event"), the same as the server's automatic
+ * event: the form's own event, or null for the person's repeat Lead in the same funnel (app.meta_form_event_name).
+ * undefined when the submission isn't found (the caller keeps the form's setting).
+ */
+export async function metaFormEvent(run: Runner, formId: string, eventId: string | undefined): Promise<string | null | undefined> {
+  if (!UUID.test(formId) || !eventId) return undefined;
+  const [row] = await run((tx) => tx.execute<{ e: { event: string | null } | null }>(sql`select app.meta_form_event(${formId}::uuid, ${eventId}) as e`));
+  return row?.e ? row.e.event : undefined;
+}
+
 /** knownVisitor for a booking the visitor just made (the booking page's reply): its contact, made in the last 10 minutes. */
 export async function knownVisitorForAppointment(run: Runner, appointmentId: string): Promise<{ am: BrowserMatching; ak: string } | null> {
   if (!UUID.test(appointmentId)) return null;

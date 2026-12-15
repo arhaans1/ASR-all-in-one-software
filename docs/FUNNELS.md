@@ -669,6 +669,9 @@ browser (Pixel) with the same event id, so Meta counts each once.
   Lead, Schedule and CompleteRegistration carry `custom_data.content_name`: the funnel's name when the form,
   calendar or webinar is in one, else the form's, calendar's or webinar's own name (`app.meta_auto_context`,
   migration 1403; website (HTML) page forms have none).
+- **One Lead per person in a funnel**: only a person's first Lead form in a funnel sends Lead (server and
+  Pixel); their next one there within 24 hours sends nothing, and an assessment or application form sends
+  SubmitApplication (docs/FORMS.md "Meta event": form type, `app.meta_form_event_name`).
 - **Renaming**: each switch (except Lead, which uses the form's own "Meta event") has **Send … as**, the
   same event picker: any standard event or a custom name. Stored as `autoEvents.names` keyed by the
   default name (`{ "Schedule": "Booked_Call" }`); a funnel uses its own names, things outside funnels the

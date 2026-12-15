@@ -1,6 +1,7 @@
 import "server-only";
 import {
   deleteConversationMessage,
+  FORM_PURPOSES,
   deleteConversations,
   listMessageBlockedContacts,
   setContactMessagesBlocked,
@@ -808,7 +809,8 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       success_message: z.string().max(1000).optional().describe("Shown after sending when there's no redirect"),
       redirect_url: z.string().max(500).optional().describe("Full https:// link of the thank-you page to go to after sending (empty string: none)"),
       tags: z.array(z.string().min(1).max(50)).max(20).optional().describe("Tags added to the contact (tags can start automations)"),
-      meta_event: z.string().max(40).optional().describe("The Meta event a submission counts as (default Lead)"),
+      meta_event: z.string().max(40).optional().describe("The Meta event a submission counts as: Lead, SubmitApplication, CompleteRegistration, Contact or any standard or custom name (default Lead). In a funnel only the person's first opt-in in 24 hours sends Lead."),
+      purpose: z.enum(FORM_PURPOSES).optional().describe("What the form is for: optin (Lead), application (assessment or survey: SubmitApplication), registration (CompleteRegistration), contact (Contact) or other. Without meta_event it sets the Meta event to that default."),
       layout: z.enum(["steps", "one_per_screen"]).optional().describe("steps: one screen per page_break; one_per_screen: one question at a time"),
       save_answers: z.boolean().optional().describe("Ignored: every form now saves each answer in its own contact custom field. Use answers_group to pick where they show."),
       answers_group: z.enum(["form", "qualifying"]).optional().describe("Where the answers show on the contact's page: form (a field group named after the form, the default) or qualifying (Qualifying details)"),
@@ -864,6 +866,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       redirectUrl: s.redirect_url === undefined ? undefined : s.redirect_url || null,
       tags: s.tags,
       metaEvent: s.meta_event,
+      purpose: s.purpose,
       layout: s.layout,
       saveAnswers: s.save_answers,
       answersGroup: s.answers_group,
@@ -930,6 +933,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       redirect_url: f.settings.redirectUrl,
       tags: f.settings.tags,
       meta_event: f.settings.metaEvent,
+      purpose: f.settings.purpose,
       layout: f.settings.layout,
       answers_group: f.settings.answersGroup,
       save_first_step: f.settings.saveFirstStep,

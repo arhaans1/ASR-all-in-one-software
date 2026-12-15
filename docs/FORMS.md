@@ -472,10 +472,26 @@ the form builder shows a locked row "Tracking fields are captured automatically"
 ## Meta event
 
 Each form has a **Meta event** setting in the form builder (default `Lead`; a standard event or a
-custom name). After a successful submit on the client's own domain the page fires that Pixel event with
-the submission's `event_id`, and the server sends the same event (automatic Meta events, see
-`docs/FUNNELS.md` "Automatic Meta events"), so Meta counts it once. The site's or funnel's "Lead on form
-submit" switch turns both off.
+custom name). After a successful submit the page fires that Pixel event with the submission's `event_id`,
+and the server sends the same event (automatic Meta events, see `docs/FUNNELS.md` "Automatic Meta events"),
+so Meta counts it once. The site's or funnel's "Lead on form submit" switch turns both off.
+
+- **Form type** (`settings.purpose`, next to the picker): `optin` (the default), `application` (an
+  assessment, application or survey), `registration`, `contact` (an enquiry) or `other`. Picking one sets
+  the event to its usual name (`FORM_PURPOSE_EVENTS` in `packages/core/src/form-schema.ts`): Lead,
+  SubmitApplication, CompleteRegistration, Contact; Other keeps the event as it is. The event can still be
+  changed afterwards. Over MCP, `create_form` / `update_form` take `purpose` (and set `meta_event` from it
+  when no `meta_event` is given).
+- **One Lead per person in a funnel**: a Lead goes only for the person's first Lead form in a funnel; their
+  next Lead form in the same funnel (or the same form again) within 24 hours sends nothing, from the server
+  or the browser, so an opt-in followed by a second Lead form doesn't count them twice. Other events
+  (SubmitApplication, Contact, …) always go. Outside funnels the same holds for the same form.
+  `app.meta_form_event_name(submission)` (migration 1403) decides it; the submission trigger queues nothing
+  for null, and the form's reply (`/api/forms/<id>/submit` and `/headless`) carries the same answer as
+  `metaEvent` (`app.meta_form_event`, found by the submission's event id), `null` meaning no Pixel event.
+  `public-form.tsx` and forms.js fire the reply's event, so the two stay one event with one id.
+- Funnel templates' assessment (CAM) and application (call booking) forms are `application` forms
+  (SubmitApplication); migration 1403 moved existing ones still on Lead.
 ## Pop-up header
 
 When a button opens a form in a pop-up, a header can sit above it, in the order of our GHL sales page pop-up: the

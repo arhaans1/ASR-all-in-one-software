@@ -137,3 +137,77 @@ $$;
 REVOKE ALL ON FUNCTION app.meta_appointment_contact(uuid) FROM PUBLIC, anon, authenticated;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.meta_appointment_contact(uuid) TO app_service;
+--> statement-breakpoint
+
+-- The Meta event a form submission sends (docs/FORMS.md "Meta event"): the form's own event (settings.metaEvent,
+-- default Lead), but only the person's first Lead in a funnel: null when the same contact already sent a Lead form
+-- in the same funnel (or this same form) in the 24 hours before, so an opt-in and the assessment after it don't
+-- count them twice. Other events (SubmitApplication, Contact…) always go. The trigger below and the browser's
+-- Pixel (meta_form_event) both use it, so the two stay the same event with the same id.
+CREATE FUNCTION app.meta_form_event_name(p_submission uuid) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE s record; v_name text; v_funnel uuid;
+BEGIN
+  SELECT x.id, x.sub_account_id, x.form_id, x.contact_id, x.created_at INTO s FROM public.form_submissions x WHERE x.id = p_submission;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT nullif(trim(f.settings ->> 'metaEvent'), '') INTO v_name FROM public.forms f WHERE f.id = s.form_id;
+  v_name := CASE WHEN v_name ~ '^[A-Za-z][A-Za-z0-9_]{0,39}$' THEN v_name ELSE 'Lead' END;
+  IF v_name <> 'Lead' OR s.contact_id IS NULL THEN RETURN v_name; END IF;
+  -- Cheap first: any earlier response from this person in the last day at all.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.form_submissions p
+    WHERE p.contact_id = s.contact_id AND p.sub_account_id = s.sub_account_id AND p.id <> s.id
+      AND p.created_at > s.created_at - interval '24 hours' AND p.created_at <= s.created_at
+  ) THEN RETURN v_name; END IF;
+  v_funnel := app.meta_record_funnel(s.sub_account_id, 'form', s.form_id);
+  IF EXISTS (
+    SELECT 1 FROM public.form_submissions p JOIN public.forms pf ON pf.id = p.form_id
+    WHERE p.contact_id = s.contact_id AND p.sub_account_id = s.sub_account_id AND p.id <> s.id
+      AND p.created_at > s.created_at - interval '24 hours' AND (p.created_at, p.id) < (s.created_at, s.id)
+      AND coalesce(nullif(trim(pf.settings ->> 'metaEvent'), ''), 'Lead') = 'Lead'
+      AND (p.form_id = s.form_id OR (v_funnel IS NOT NULL AND app.meta_record_funnel(s.sub_account_id, 'form', p.form_id) = v_funnel))
+  ) THEN RETURN NULL; END IF;
+  RETURN v_name;
+END; $$;
+--> statement-breakpoint
+
+-- Form submissions: the form's event (above); nothing for a repeat Lead in the same funnel.
+CREATE OR REPLACE FUNCTION app.meta_auto_on_submission() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_name text;
+BEGIN
+  v_name := app.meta_form_event_name(NEW.id);
+  IF v_name IS NULL THEN RETURN NULL; END IF;
+  PERFORM app.queue_meta_auto_event(NEW.sub_account_id, 'lead', v_name, 'form', NEW.id, NEW.contact_id, NULL, NEW.created_at, 'form', NEW.form_id);
+  RETURN NULL;
+EXCEPTION WHEN others THEN
+  RAISE WARNING 'meta auto event not queued: %', SQLERRM;
+  RETURN NULL;
+END; $$;
+--> statement-breakpoint
+
+-- For the form's reply to the browser (server only, right after the submission): the event its Pixel fires, found by
+-- the submission's event id (made in the last 10 minutes). {"event": null} for a repeat Lead; null when not found.
+CREATE FUNCTION app.meta_form_event(p_form uuid, p_event_id text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT jsonb_build_object('event', app.meta_form_event_name(x.id))
+  FROM public.form_submissions x
+  WHERE x.form_id = p_form AND p_event_id IS NOT NULL AND x.tracking ->> 'event_id' = left(p_event_id, 200)
+    AND x.created_at > now() - interval '10 minutes'
+  ORDER BY x.created_at DESC LIMIT 1;
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.meta_form_event_name(uuid), app.meta_form_event(uuid, text) FROM PUBLIC, anon, authenticated;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.meta_form_event(uuid, text) TO app_service;
+--> statement-breakpoint
+
+-- Funnel templates' assessments and applications send SubmitApplication (not a second Lead after the opt-in).
+UPDATE public.forms f
+SET settings = f.settings || '{"metaEvent": "SubmitApplication", "purpose": "application"}'::jsonb
+WHERE coalesce(nullif(trim(f.settings ->> 'metaEvent'), ''), 'Lead') = 'Lead'
+  AND EXISTS (
+    SELECT 1 FROM public.funnels fu
+    WHERE fu.sub_account_id = f.sub_account_id
+      AND (fu.assets -> 'forms' ->> 'assessment' = f.id::text OR fu.assets -> 'forms' ->> 'application' = f.id::text)
+  );
