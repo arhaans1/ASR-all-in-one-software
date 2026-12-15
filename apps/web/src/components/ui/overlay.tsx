@@ -3,7 +3,8 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useCallback, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "./cn";
 
 /** Centered modal dialog. Pass a trigger element, or control with open/onOpenChange. */
@@ -147,22 +148,109 @@ export function DropdownItem({
   onSelect,
   danger,
   asChild,
+  disabled,
 }: {
   children: ReactNode;
   onSelect?: () => void;
   danger?: boolean;
   asChild?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <Menu.Item
       asChild={asChild}
       onSelect={onSelect}
+      disabled={disabled}
       className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none select-none data-[highlighted]:bg-surface-muted [&_svg]:size-4 [&_svg]:text-muted",
+        "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none select-none data-[disabled]:cursor-default data-[disabled]:opacity-50 data-[highlighted]:bg-surface-muted [&_svg]:size-4 [&_svg]:text-muted",
         danger ? "text-danger" : "text-ink",
       )}
     >
       {children}
     </Menu.Item>
+  );
+}
+
+/** Where a right-click menu opens: the pointer, in the viewport's coordinates. */
+export type MenuPoint = { x: number; y: number };
+
+/** Text fields keep the browser's own menu (copy, paste, spelling). */
+export function keepsBrowserMenu(target: EventTarget | null) {
+  return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+}
+
+/**
+ * A right-click menu: `onContextMenu` on the element opens `<ContextMenu at={at} onClose={close}>` at the pointer, in
+ * place of the browser's menu. The Menu key or Shift+F10 on a focused element opens it at that element. Focus goes back
+ * to where it was when the menu closes.
+ */
+export function useContextMenu() {
+  const [at, setAt] = useState<MenuPoint | null>(null);
+  const back = useRef<HTMLElement | null>(null);
+  const onContextMenu = useCallback((e: ReactMouseEvent<HTMLElement>) => {
+    if (keepsBrowserMenu(e.target)) return;
+    // Events from portals (an open menu, a dialog) reach their React parent too: only a right-click on the element
+    // itself opens the menu. Inside an open menu there's no menu at all.
+    if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) {
+      e.stopPropagation();
+      if (e.target instanceof Element && e.target.closest('[role="menu"]')) e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const active = document.activeElement;
+    back.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    // From the keyboard there's no pointer: open at the focused element (or the one right-clicked).
+    if (!e.clientX && !e.clientY) {
+      const el = e.target instanceof Element ? e.target : e.currentTarget;
+      const r = el.getBoundingClientRect();
+      setAt({ x: r.left, y: r.bottom });
+    } else setAt({ x: e.clientX, y: e.clientY });
+  }, []);
+  const close = useCallback(() => {
+    setAt(null);
+    const el = back.current;
+    back.current = null;
+    if (el?.isConnected) el.focus({ preventScroll: true });
+  }, []);
+  return { at, onContextMenu, close };
+}
+
+/**
+ * The menu itself: the same items as a DropdownMenu (DropdownItem, DropdownSeparator), opened at a point. It stays in the
+ * viewport (it flips and shifts at the edges), arrow keys and Enter work, and Escape or a click outside closes it.
+ */
+export function ContextMenu({ at, onClose, label, children, className }: { at: MenuPoint | null; onClose: () => void; label?: string; children: ReactNode; className?: string }) {
+  // The right-click that opened the menu ends with a button release, often over the menu (at the window's edge the menu
+  // moves under the pointer). That release isn't a choice: only a press that starts inside the menu picks an item.
+  const pressedIn = useRef<MenuPoint | null>(null);
+  if (!at) return null;
+  return createPortal(
+    <Menu.Root open modal={false} onOpenChange={(o) => !o && onClose()}>
+      <Menu.Trigger asChild>
+        <span aria-hidden tabIndex={-1} style={{ position: "fixed", left: at.x, top: at.y, width: 0, height: 0 }} />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content
+          align="start"
+          side="bottom"
+          sideOffset={2}
+          collisionPadding={8}
+          aria-label={label}
+          data-testid="context-menu"
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          onPointerDownCapture={() => (pressedIn.current = at)}
+          onPointerUpCapture={(e) => {
+            if (pressedIn.current === at) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          className={cn("z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-lg animate-in", className)}
+        >
+          {children}
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>,
+    document.body,
   );
 }
