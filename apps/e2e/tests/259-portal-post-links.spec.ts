@@ -56,4 +56,9 @@ test("links in posts and comments are clickable, and a YouTube link plays under 
   // The team's feed shows the links too.
   await page.goto(groupUrl);
   await expect(main.getByRole("link", { name: "www.example.com/notes", exact: true })).toHaveAttribute("href", "https://www.example.com/notes");
+  // The team's post page plays the video under the post too (live test: it showed only the link).
+  await main.locator("[data-post]").filter({ hasText: "My notes are at" }).getByRole("link", { name: "1 comment" }).click();
+  await page.waitForURL(/\/p\/[0-9a-f-]{36}/);
+  await expect(main.locator('[data-post-video="YouTube"]')).toBeVisible();
+  await expect(main.getByRole("link", { name: "https://youtu.be/dQw4w9WgXcQ", exact: true })).toBeVisible();
 });

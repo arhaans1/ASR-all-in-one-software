@@ -14,7 +14,7 @@ import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 import { ScrollRow } from "./scroll-row";
 import { EmptyState } from "./ui";
-import { PostVideoPreview } from "./post-video";
+import { PostVideoPreview } from "@/components/post-video";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 

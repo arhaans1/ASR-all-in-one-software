@@ -9,6 +9,7 @@ import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { deleteCommentAction, deletePostAction, removePostImageAction, teamCommentAction } from "../../../actions";
 import { plural } from "@/lib/plural";
 import { LinkedText } from "@/components/linked-text";
+import { PostVideo } from "@/components/post-video";
 
 export const metadata = { title: "Post" };
 
@@ -44,6 +45,7 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
           <p className="text-xs text-muted">{zoneTime(post.createdAt, ctx.subAccount.timezone, SHORT_TIME)}{post.editedAt ? " · Edited" : ""} · {plural(post.likeCount, "like")} · {plural(followers, "member")} following</p>
           {post.title ? <p className="text-lg font-semibold text-ink">{post.title}</p> : null}
           <LinkedText text={post.body} className="text-sm whitespace-pre-wrap break-words text-ink" linkClassName="text-brand underline underline-offset-2 [overflow-wrap:anywhere]" />
+          <PostVideo body={post.body} title={post.title} />
           {post.imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- an https image chosen by the team, or a member's upload
             <img src={post.imageUrl} alt="" className="max-h-[32rem] w-full rounded-md border border-line object-contain" />

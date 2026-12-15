@@ -15,7 +15,7 @@ export const PORTAL_IMAGES = [
   { key: "logoDarkUrl", label: "Logo for dark mode", size: "Same size as the logo, light coloured" },
   { key: "iconUrl", label: "App icon", size: "Square, 512×512: the browser tab and the installed app" },
   { key: "coverUrl", label: "Cover", size: "1600×500: on the sign-in page and above the courses" },
-  { key: "welcomeBannerUrl", label: "Welcome banner", size: "1680×600, at the top of the Community tab" },
+  { key: "welcomeBannerUrl", label: "Welcome banner", size: "Shown whole at the top of the Community tab; 1680×600 suits it best" },
   { key: "loginBackgroundUrl", label: "Sign-in background", size: "1920×1080, behind the sign-in box" },
   { key: "ogImageUrl", label: "Link preview image", size: "1200×630, shown when the portal link is shared" },
 ] as const;

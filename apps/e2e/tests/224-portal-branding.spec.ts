@@ -21,6 +21,7 @@ test("Branding sets the portal's name, colours, theme, images and words", async 
   await page.getByLabel("What you call members").fill("Students");
   await page.getByLabel("What you call your team").fill("Coaches");
   await page.getByLabel("Welcome message").fill("Welcome, {first_name}!");
+  await page.locator("#brand-welcomeBannerUrl").fill("https://images.example.com/welcome.png");
   await page.getByRole("button", { name: "Save branding" }).click();
   await expect(page.getByText("Saved. The portal shows your branding now.")).toBeVisible();
 
@@ -54,6 +55,11 @@ test("Branding sets the portal's name, colours, theme, images and words", async 
   await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await expect(portal.getByRole("link", { name: "Students" })).toBeVisible();
   await expect(portal.getByTestId("portal-welcome")).toContainText("Welcome, ");
+  // The welcome banner is shown whole, never cropped to a fixed shape (live test: a 16:9 image lost its corner labels).
+  const banner = portal.getByTestId("portal-welcome-banner");
+  await expect(banner).toHaveAttribute("src", "https://images.example.com/welcome.png");
+  await expect(banner).toHaveCSS("object-fit", "contain");
+  await expect(banner).toHaveCSS("aspect-ratio", "auto");
   // The words are used across the portal: the members page and its search.
   await portal.getByRole("link", { name: "Students" }).first().click();
   await expect(portal.getByRole("heading", { level: 1 })).toContainText("Students");
