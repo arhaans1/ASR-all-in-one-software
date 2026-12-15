@@ -30,7 +30,7 @@ export function GatewayLogo({ provider }: { provider: ProviderKey }) {
   return (
     <span aria-hidden className={TILE} data-logo={provider}>
       {src ? (
-        <img src={src} alt="" width={32} height={32} decoding="async" className={provider === "payu" ? "h-auto w-8" : "size-7 object-contain"} />
+        <img src={src} alt="" width={32} height={32} decoding="async" className={provider === "payu" ? "h-auto w-8" : provider === "cashfree" ? "h-auto w-7" : "size-7 object-contain"} />
       ) : (
         <span className="text-[13px] font-semibold text-neutral-700">{provider.slice(0, 2).toUpperCase()}</span>
       )}

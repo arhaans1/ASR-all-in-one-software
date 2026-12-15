@@ -130,7 +130,7 @@ export default async function PaymentsPage({
   const gatewayNote = !manager
     ? null
     : accounts.length === 0
-      ? { text: "No payment gateway connected yet.", href: gatewaysHref }
+      ? { text: "No gateway connected yet.", href: gatewaysHref }
       : unconnected
         ? { text: `${PAYMENT_PROVIDERS[unconnected.provider as ProviderKey]} isn't connected, so its products can't be bought.`, href: `${gatewaysHref}#gateway-${unconnected.provider}` }
         : hookless

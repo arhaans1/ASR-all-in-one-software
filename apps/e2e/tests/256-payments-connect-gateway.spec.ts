@@ -13,7 +13,7 @@ test("Payments → Connect Gateway: cards, deep links, connect, manage and disco
   await expect(page.locator("[data-gateways]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Connect Razorpay" })).toHaveCount(0);
   const banner = page.locator("[data-no-gateway]");
-  await expect(banner).toContainText("No payment gateway connected yet");
+  await expect(banner).toContainText("No gateway connected yet");
   await banner.getByRole("link", { name: "Connect Gateway" }).click();
   await page.waitForURL(new RegExp(`${gateways}$`));
   const tabs = page.getByRole("navigation", { name: "Payments sections" });
