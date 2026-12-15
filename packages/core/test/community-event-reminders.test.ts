@@ -14,6 +14,7 @@ import {
   getCourse,
   runCommunityEventReminders,
   saveCommunityEvent,
+  setEventDateSkipped,
   updateCourse,
   type MailMessage,
   type TransportFactory,
@@ -104,7 +105,7 @@ describe("community event reminders", () => {
   });
 
   it("are for the jobs runner only, and the team can read who was reminded", async () => {
-    for (const q of [sql`select * from app.community_event_reminders_due(10)`, sql`select app.community_event_mark_reminder(gen_random_uuid(), gen_random_uuid(), '1h')`]) {
+    for (const q of [sql`select * from app.community_event_reminders_due(10)`, sql`select app.community_event_mark_reminder(gen_random_uuid(), gen_random_uuid(), '1h')`, sql`select app.community_event_mark_reminder(gen_random_uuid(), gen_random_uuid(), '1h', now())`]) {
       await expect(as((tx) => tx.execute(q))).rejects.toMatchObject({ cause: { code: "42501" } });
     }
     const seen = await as((tx) => tx.execute<{ kind: string }>(sql`select kind from community_event_reminders order by kind`));
@@ -121,5 +122,38 @@ describe("community event reminders", () => {
     const linked = eventReminderEmail({ ...base, kind: "1h", event_id: "e1" }, "https://learn.example.com");
     expect(linked.body).toContain("Add it to your calendar, or see it on the community calendar: https://learn.example.com/calendar?e=e1");
     expect(linked.body).not.toMatch(/\.ics|ics\b/i);
+  });
+});
+
+describe("repeating event reminders", () => {
+  it("remind once per date, and not on skipped days", async () => {
+    // Every day at this time + 30 minutes, from yesterday: today's date is due for "an hour before".
+    const daily = await as((tx) => saveCommunityEvent(tx, scope(), groupId, { title: "Daily standup", startsAt: inMinutes(-1440 + 30), durationMinutes: 15, repeat: "daily", reminders: ["1h"] }));
+    const mine = async () => (await due()).filter((r) => r.event_id === daily);
+    const [r] = await mine();
+    expect([r!.contact_id, r!.kind]).toEqual([priya, "1h"]);
+    const at = new Date((r as unknown as { starts_at: string | Date }).starts_at);
+    expect(at.getTime() - Date.now()).toBeGreaterThan(25 * 60_000);
+    expect(at.getTime() - Date.now()).toBeLessThanOrEqual(30 * 60_000);
+
+    const before = mails.length;
+    expect(await runCommunityEventReminders(server, { transport })).toEqual({ due: 1, sent: 1 });
+    expect(mails.slice(before).map((m) => m.subject)).toEqual(["Starting soon: Daily standup"]);
+    expect(await mine()).toEqual([]);
+    const [sent] = await t.admin.execute<{ occurs_at: Date }>(sql`select occurs_at from community_event_reminders where event_id = ${daily}`);
+    expect(new Date(sent!.occurs_at).getTime()).toBe(at.getTime());
+
+    // A reminder for an earlier date doesn't count for today's; marking is once per date.
+    await t.admin.execute(sql`update community_event_reminders set occurs_at = occurs_at - interval '1 day' where event_id = ${daily}`);
+    expect(await mine()).toHaveLength(1);
+    const mark = (when: Date) => server((tx) => tx.execute<{ ok: boolean }>(sql`select app.community_event_mark_reminder(${daily}, ${priya}, '1h', ${when.toISOString()}::timestamptz) as ok`));
+    expect(await mark(new Date(at.getTime() - 2 * 86_400_000))).toEqual([{ ok: false }]);
+    expect(await mark(at)).toEqual([{ ok: true }]);
+    expect(await mark(at)).toEqual([{ ok: false }]);
+
+    // Skipping today: nothing is due for it.
+    await t.admin.execute(sql`delete from community_event_reminders where event_id = ${daily}`);
+    await as((tx) => setEventDateSkipped(tx, subAccountId, daily, eventInputValue(at, "Asia/Kolkata").slice(0, 10), true));
+    expect(await mine()).toEqual([]);
   });
 });

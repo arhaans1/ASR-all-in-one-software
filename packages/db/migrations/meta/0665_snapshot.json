@@ -1,6 +1,6 @@
 {
-  "id": "1471364b-9414-4548-87d8-b8da65200cfe",
-  "prevId": "17b3b620-c98f-4cbd-b76d-8d996fb4db2f",
+  "id": "17b3b620-c98f-4cbd-b76d-8d996fb4db2f",
+  "prevId": "8b7a8478-5043-4fac-811e-54261ca4de28",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9162,6 +9162,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "occurs_at": {
+          "name": "occurs_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sent_at": {
           "name": "sent_at",
           "type": "timestamp with time zone",
@@ -9307,6 +9313,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "repeat": {
+          "name": "repeat",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "repeat_until": {
+          "name": "repeat_until",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "skipped_dates": {
+          "name": "skipped_dates",
+          "type": "date[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::date[]"
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -9444,6 +9469,18 @@
         "community_events_origin_check": {
           "name": "community_events_origin_check",
           "value": "\"community_events\".\"origin\" is null or \"community_events\".\"origin\" ~ '^https?://[^/]+$'"
+        },
+        "community_events_repeat_check": {
+          "name": "community_events_repeat_check",
+          "value": "\"community_events\".\"repeat\" is null or \"community_events\".\"repeat\" in ('daily', 'weekdays', 'weekly', 'biweekly', 'monthly')"
+        },
+        "community_events_repeat_until_check": {
+          "name": "community_events_repeat_until_check",
+          "value": "\"community_events\".\"repeat_until\" is null or \"community_events\".\"repeat\" is not null"
+        },
+        "community_events_skipped_check": {
+          "name": "community_events_skipped_check",
+          "value": "cardinality(\"community_events\".\"skipped_dates\") <= 100"
         }
       },
       "isRLSEnabled": false

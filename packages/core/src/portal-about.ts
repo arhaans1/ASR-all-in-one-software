@@ -3,6 +3,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AccessOffer as AboutOffer } from "./community";
 import { hasPgCode, UserFacingError } from "./errors";
+import type { EventRepeat } from "./community-events";
 
 // The portal's public About page (docs/COURSES.md "About page"): what a signed-out visitor sees with Branding → About
 // page on, joining the main community from it, and the visits and joins it brings. The portal reads run withService
@@ -16,7 +17,8 @@ export type PortalAbout = {
   questions: string[];
   courses: { id: string; title: string; description: string | null; coverUrl: string | null; lessons: number; offers: AboutOffer[] }[];
   groups: { id: string; name: string; description: string | null; iconUrl: string | null; coverUrl: string | null }[];
-  events: { title: string; startsAt: string; durationMinutes: number }[];
+  /** The next 5 events, a repeating one once at its next date, with how it repeats (docs/COMMUNITY.md "Repeating events"). */
+  events: { title: string; startsAt: string; durationMinutes: number; repeat: EventRepeat | null }[];
 };
 
 type Raw = {
@@ -26,7 +28,7 @@ type Raw = {
   questions: string[];
   courses: { id: string; title: string; description: string | null; cover_url: string | null; lessons: number; offers: AboutOffer[] }[];
   groups: { id: string; name: string; description: string | null; icon_url: string | null; cover_url: string | null }[];
-  events: { title: string; starts_at: string; duration_minutes: number }[];
+  events: { title: string; starts_at: string; duration_minutes: number; repeat?: EventRepeat | null }[];
 };
 
 /** What the About page shows, or null when it's off (run withService). */
@@ -41,7 +43,7 @@ export async function portalAbout(tx: UserTx, subAccountId: string): Promise<Por
     questions: a.questions ?? [],
     courses: (a.courses ?? []).map((c) => ({ id: c.id, title: c.title, description: c.description, coverUrl: c.cover_url, lessons: Number(c.lessons) || 0, offers: c.offers ?? [] })),
     groups: (a.groups ?? []).map((g) => ({ id: g.id, name: g.name, description: g.description, iconUrl: g.icon_url, coverUrl: g.cover_url })),
-    events: (a.events ?? []).map((e) => ({ title: e.title, startsAt: e.starts_at, durationMinutes: e.duration_minutes })),
+    events: (a.events ?? []).map((e) => ({ title: e.title, startsAt: e.starts_at, durationMinutes: e.duration_minutes, repeat: e.repeat ?? null })),
   };
 }
 

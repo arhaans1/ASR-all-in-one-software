@@ -143,6 +143,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     saveForm: "update_form",
     setCourseUnlockLevel: "update_course (unlock_level)",
     setCommunityStatus: "update_community (status)",
+    setEventDateSkipped: "save_community_event (skipped_dates)",
     setFunnelBookDelay: "update_paid_vsl_funnel",
     setProductGst: "update_product",
     setProductPlanGroup: "update_product",

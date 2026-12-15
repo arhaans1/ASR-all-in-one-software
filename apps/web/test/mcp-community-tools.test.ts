@@ -18,7 +18,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     accountTimeZone: async () => "Asia/Kolkata",
     createTeamPost: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["post", community, input]), "new-post"),
     scheduleTeamPost: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["schedule", community, input]), { id: "sched", publishAt: new Date("2026-12-20T04:30:00Z") }),
-    listCommunityEvents: async () => [{ id: EVT, title: "Live Q&A", description: null, startsAt: new Date("2026-12-21T13:30:00Z"), durationMinutes: 60, location: "https://meet.example/x", reminders: ["1h"] }],
+    listCommunityEvents: async () => [{ id: EVT, title: "Live Q&A", description: null, startsAt: new Date("2026-12-21T13:30:00Z"), nextStartsAt: new Date("2026-12-28T13:30:00Z"), durationMinutes: 60, location: "https://meet.example/x", reminders: ["1h"], repeat: "weekly", repeatUntil: null, skippedDates: ["2027-01-04"] }],
     saveCommunityEvent: async (_tx: unknown, _scope: unknown, community: string, input: unknown) => (calls.push(["event", community, input]), EVT),
     deleteCommunityEvent: async (_tx: unknown, _sub: string, id: string) => void calls.push(["deleteEvent", id]),
     listMembers: async () => [
@@ -110,6 +110,20 @@ describe("MCP community tools", () => {
     expect(calls[0]).toEqual(["event", COM, { id: undefined, title: "Live Q&A", description: "", startsAt: "2026-12-21T19:00", durationMinutes: 60, location: "", reminders: ["1d", "1h"], origin: "https://crm.example.test" }]);
     await setup()("delete_community_event")({ event_id: EVT });
     expect(calls[1]).toEqual(["deleteEvent", EVT]);
+  });
+
+  it("repeats events (docs/COMMUNITY.md \"Repeating events\")", async () => {
+    const out = (await setup()("list_community_events")({ community_id: COM, when: "upcoming" })) as { events: Record<string, unknown>[] };
+    expect(out.events[0]).toMatchObject({ startsAt: "2026-12-21T19:00", nextStartsAt: "2026-12-28T19:00", repeat: "weekly", repeatsLabel: "Every week on Monday", repeatUntil: null, skippedDates: ["2027-01-04"] });
+    const base = { community_id: COM, title: "Weekly call", starts_at: "2026-12-21T19:00", duration_minutes: 60 };
+    await setup()("save_community_event")({ ...base, repeat: "weekly", repeat_until: "2027-03-29", skipped_dates: ["2027-01-04"] });
+    expect(calls[0]).toEqual(["event", COM, expect.objectContaining({ repeat: "weekly", repeatUntil: "2027-03-29", skippedDates: ["2027-01-04"] })]);
+    await setup()("save_community_event")({ ...base, repeat: "none" });
+    expect(calls[1]).toEqual(["event", COM, expect.objectContaining({ repeat: "", repeatUntil: "" })]);
+    // Left out: how it repeats is kept.
+    await setup()("save_community_event")(base);
+    expect(calls[2]![2]).not.toHaveProperty("repeat");
+    expect(calls[2]![2]).not.toHaveProperty("skippedDates");
   });
 
   it("lists waiting posts and join requests, and decides them", async () => {
