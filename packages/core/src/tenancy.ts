@@ -180,7 +180,8 @@ export function landingPath(ws: Workspaces, superAdmin: boolean): string | null 
 
 /**
  * Their one agency, when they work in exactly one and aren't platform staff (docs/HIERARCHY.md "Where people land"):
- * they land on its dashboard, /workspaces sends them there, and the sidebar and user menu show no "Workspaces" link.
+ * they land on its dashboard, /workspaces sends them there, and the sidebar, user menu and account switcher show no
+ * "Workspaces" / "All workspaces" link.
  */
 export function soleAgency(ws: Workspaces, superAdmin: boolean): { id: string; name: string } | null {
   if (homeLevel(ws, superAdmin) !== "agency") return null;
@@ -190,8 +191,8 @@ export function soleAgency(ws: Workspaces, superAdmin: boolean): { id: string; n
 
 /**
  * The "all workspaces" link in the switcher, user menu and home sidebar, worded for their level. None for someone
- * with a single client account (they never see a chooser) or nothing at all. The sidebar and user menu also leave it
- * out for someone in a single agency (`soleAgency`); the switcher keeps it.
+ * with a single client account (they never see a chooser) or nothing at all. The sidebar, user menu and switcher also
+ * leave it out for someone in a single agency (`soleAgency`).
  */
 export function homeLink(ws: Workspaces, superAdmin: boolean): { href: string; label: string } | null {
   const level = homeLevel(ws, superAdmin);

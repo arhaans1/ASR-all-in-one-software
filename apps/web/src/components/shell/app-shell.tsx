@@ -50,7 +50,7 @@ export async function AppShell({
   const name = profile?.fullName ?? "";
   const level = homeLevel(workspaces, superAdmin);
   const home = homeLink(workspaces, superAdmin);
-  // One agency and not platform staff: no "Workspaces" in the sidebar or user menu (the switcher keeps its link).
+  // One agency and not platform staff: no "Workspaces" / "All workspaces" in the sidebar, user menu or switcher.
   const sole = soleAgency(workspaces, superAdmin);
   const navHome = sole ? null : home;
   // Super admins keep one title on every page outside a workspace (super admin, support, My profile, workspaces).
@@ -74,7 +74,7 @@ export async function AppShell({
             data={{
               current: { ...title, logoUrl: brand.logoUrl, logoUrlDark: brand.logoUrlDark },
               currentHref,
-              home,
+              home: navHome,
               accountOnly: level === "account",
               agencies: workspaces.agencies,
               accounts: switcherAccounts(workspaces.subAccounts, [openAccount, ...pins, ...recent.slice(0, 3)]),
