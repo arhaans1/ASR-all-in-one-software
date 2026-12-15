@@ -52,8 +52,11 @@ beforeAll(async () => {
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", () => {
       seen.push({ method: req.method!, length: req.headers["content-length"], chunked: /chunked/i.test(req.headers["transfer-encoding"] ?? ""), bytes: Buffer.concat(chunks).byteLength });
-      res.statusCode = req.method === "PUT" && !req.headers["content-length"] ? 411 : 200;
-      res.end();
+      res.statusCode = (req.method === "PUT" || req.method === "POST") && !req.headers["content-length"] ? 411 : 200;
+      // Multipart starts and joins answer in XML.
+      res.end(
+        req.method === "POST" ? (req.url!.endsWith("?uploads") ? "<InitiateMultipartUploadResult><UploadId>u1</UploadId></InitiateMultipartUploadResult>" : "<CompleteMultipartUploadResult/>") : "",
+      );
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -70,6 +73,20 @@ describe("R2 uploads through Next.js's fetch", () => {
     const jpg = new Uint8Array(153_659).fill(9);
     await workAsyncStorage.run(workStore(), () => c.put("media", `${SUB}/09 Onboarding/banner.jpg`, jpg, "image/jpeg"));
     expect(seen).toEqual([{ method: "PUT", length: "153659", chunked: false, bytes: 153_659 }]);
+  });
+
+  it('starts and joins uploads in parts with a length too (docs/R2.md "Big files in parts")', async () => {
+    seen.length = 0;
+    const c = r2Client(r2Config({ ...ENV, R2_ENDPOINT: endpoint })!, nextFetch());
+    const key = `${SUB}/other/11111111-2222-4333-8444-555555555555.mp4`;
+    const id = await workAsyncStorage.run(workStore(), () => c.startMultipart("media", key, { "content-type": "video/mp4", "cache-control": "public, max-age=31536000, immutable" }));
+    expect(id).toBe("u1");
+    await workAsyncStorage.run(workStore(), () => c.completeMultipart("media", key, id, [{ partNumber: 1, etag: '"e1"', size: 5 }]));
+    expect(seen.map((r) => ({ method: r.method, length: r.length, chunked: r.chunked }))).toEqual([
+      { method: "POST", length: "0", chunked: false },
+      { method: "POST", length: String(seen[1]!.bytes), chunked: false },
+    ]);
+    expect(seen[1]!.bytes).toBeGreaterThan(50);
   });
 
   it("reproduces the 14 Dec failure: a signed Request through the same fetch goes out chunked and gets 411", async () => {

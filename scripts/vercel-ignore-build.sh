@@ -4,7 +4,9 @@
 #   - Production (main): skipped when every file changed since the last production deploy is docs, tests,
 #     migrations, the e2e app, the WhatsApp worker, CI config or other files the web app never reads; and skipped
 #     when main has already moved past this commit, because the newer commit's deploy builds these changes too
-#     (several merges in a row then cost one build, not one each).
+#     (several merges in a row then cost one build, not one each). A merge whose commit title carries
+#     "[skip deploy]" is not built either: the next built commit on main deploys it (the diff is always taken from
+#     the last production deploy that was built, so nothing is lost). Every other change to app code builds.
 #   - Previews: only for preview/* branches. Vercel makes no deployment for other branches at all
 #     (vercel.json "git.deploymentEnabled"). The "preview" label on a pull request pushes its head to
 #     preview/pr-<number> (.github/workflows/preview-branch.yml). Bots' commits and branches that differ from main
@@ -20,7 +22,10 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 skip=(
   ':(exclude)docs/**'
   ':(exclude,glob)*.md'
-  ':(exclude)apps/*/README.md'
+  ':(exclude,glob)**/README.md'
+  ':(exclude,glob)**/AGENTS.md'
+  ':(exclude,glob)**/CLAUDE.md'
+  ':(exclude,glob)**/*.spec.ts'
   ':(exclude)deploy/**'
   ':(exclude)apps/e2e/**'
   ':(exclude)apps/worker/**'
@@ -84,6 +89,11 @@ fi
 prev="${VERCEL_GIT_PREVIOUS_SHA:-}"
 if [ -z "$prev" ]; then echo "Building: no previous production deploy to compare with."; exit 1; fi
 if [ "$prev" = "$head" ]; then echo "Building: a redeploy of the same commit."; exit 1; fi
+
+title=$(printf '%s\n' "${VERCEL_GIT_COMMIT_MESSAGE:-}" | head -1)
+case "$title" in
+  *"[skip deploy]"*) echo "Skipping: the commit title asks for no deploy ([skip deploy]); the next built commit deploys it."; exit 0 ;;
+esac
 
 tip=$(main_tip)
 if [ -z "$tip" ]; then

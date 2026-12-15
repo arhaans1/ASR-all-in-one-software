@@ -1,0 +1,2 @@
+ALTER TABLE "calendars" ADD COLUMN "buffer_before_minutes" integer;--> statement-breakpoint
+ALTER TABLE "calendars" ADD CONSTRAINT "calendars_buffer_before_check" CHECK ("calendars"."buffer_before_minutes" is null or "calendars"."buffer_before_minutes" between 0 and 240);

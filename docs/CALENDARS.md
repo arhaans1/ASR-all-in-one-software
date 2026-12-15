@@ -162,6 +162,27 @@ Empty (the default) gives "Calendar name: contact's name", as before.
 `1404_calendar_event_title_fns`). Code: `packages/core/src/calendar-event-title.ts`. Tests:
 `packages/core/test/calendar-event-title.test.ts`, `calendar-sync.test.ts`.
 
+## Gaps before and after
+
+A calendar keeps time free around each appointment (GoHighLevel's pre- and post-buffer): calendar → Settings →
+**Booking rules** → **Gap before each appointment** and **Gap after each appointment**, 0 to 240 minutes each.
+
+- A time is offered only when the gap before its start and the gap after its end are free too: no booking, blocked
+  time or connected-calendar busy time there. With 15 minutes before and 30 after, a 10:00–10:30 call needs 9:45 to
+  11:00 free. The same rule holds for team members on round robin and collective calendars.
+- The database checks it again when a visitor books or moves a booking (`app.book_appointment`,
+  `app.reschedule_appointment_public`, `app.pick_calendar_member`, `app.collective_busy`). The team can still book over
+  it from the calendar.
+- Before the two were split there was one "Gap between appointments", kept on both sides. It is now the gap after, and
+  a calendar with no gap before set uses the same for both, so it works exactly as it did. Saving the settings stores
+  the gap before as shown.
+- MCP: `create_calendar` / `update_calendar` `buffer_minutes` (after) and `buffer_before_minutes` (before; `null` =
+  the same as after); `get_calendar` returns both.
+
+**Database:** `calendars.buffer_minutes` (after, 0 to 240) and `calendars.buffer_before_minutes` (null or 0 to 240,
+`calendars_buffer_before_check`). `app.get_public_calendar` returns the gap before in use (`buffer_before_minutes`).
+Slots: `availableSlots` in `packages/core/src/availability.ts`. Tests: `packages/core/test/calendar-buffers.test.ts`.
+
 ## Look busy
 
 A calendar can hide a share of its open times so it looks in demand (GoHighLevel's "Look busy"): calendar → Settings →
@@ -396,6 +417,22 @@ connector: reorder or add steps and the booking follows; publish the thank-you p
   addresses and checkout / link steps' links, migration 0899) only when the page has a booking section, works out the
   link with `firstNextStep` (`packages/core/src/funnel-next-step.ts`) and returns it as `afterBooking`; the page's
   calendars carry it as `nextStepUrl`. Step and page changes mark the account's edge cache, so cached pages follow.
+- **A custom page with the booking page in a frame** (`<iframe src=".../book/<id>?embed=1">`, e.g. built by the AI
+  connector) counts as a booking page too (`HTML_BOOKING_FRAME`, `packages/core/src/page-calendar.ts`): the page gets
+  `<meta name="asr-next-step">` and booking.js. Before booking, the frame asks the page for its tracking (the page's
+  visit, ad click and Meta cookies count, not the frame's); once booked it hands over (`asr:book:done` message, only
+  from a frame of the page that shows a booking page, from that frame's own origin, or none on the app's own address,
+  where an HTML page is sandboxed and the frame in it too): the page sends the Pixel's Schedule event with the
+  booking's event id (the Conversions API sends the same one) and goes to the next step with the booked time. A page that doesn't answer (another site) is asked nothing more; the frame then goes to the
+  calendar's page after booking or shows Confirmed, as before.
+- **Forms on a booking step only save the details.** A form on a page with a calendar on it (a Booking section, a
+  booking form or the booking page in a frame; not a "Book a call" pop-up) doesn't go to the funnel's next step, or it
+  would skip the booking (live test, 15 Dec: no appointment, no Schedule event). The funnel leaves its redirect empty
+  (`syncFormRedirects`, and a form made for the page with "next step" shows its message, with a note), and if a
+  redirect still points where the calendar goes, `submitForm` drops it when the form was sent from that page (forms.js
+  and the form page alike; `formSkipsBooking`, `packages/core/src/booking-step.ts`: the page found by its address,
+  `/p/` or `/site/` on the app or the client's domain, through the anon functions). The form then shows its thank-you message (`data-asr-success`), and the
+  calendar takes the visitor on once they've booked.
 
 ## Paid bookings
 

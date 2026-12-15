@@ -2,7 +2,7 @@ import { handoffMatches, type CheckoutHandoff } from "./checkout-handoff";
 import { communities, coupons, courses, funnels, orders, paymentAccounts, products, refunds, subscriptions, type UserTx } from "@asr/db";
 import { saveConversionTracking } from "./conversion-tracking";
 import type { TrackingValues } from "./tracking";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
@@ -706,8 +706,13 @@ export const couponInput = z
     productIds: z.array(z.uuid()).max(100).default([]),
     maxRedemptions: z.preprocess((v) => (v === "" || v === null || v === undefined ? null : v), z.coerce.number().int().min(1).max(1_000_000).nullable()).optional(),
     expiresAt: z.preprocess((v) => (v === "" || v === null || v === undefined ? null : v), z.coerce.date().nullable()).optional(),
+    /** Works from this moment (null: straight away). */
+    startsAt: z.preprocess((v) => (v === "" || v === null || v === undefined ? null : v), z.coerce.date().nullable()).optional(),
+    /** One paid order per buyer email with this code. */
+    oncePerCustomer: z.boolean().optional(),
   })
   .superRefine((d, ctx) => {
+    if (d.startsAt && d.expiresAt && d.startsAt >= d.expiresAt) ctx.addIssue({ code: "custom", path: ["startsAt"], message: "The start date must be before the last day" });
     if (d.kind === "percent" && (d.value > 100 || !Number.isInteger(d.value))) ctx.addIssue({ code: "custom", path: ["value"], message: "A percentage from 1 to 100" });
     if (d.kind === "fixed" && !d.currency) ctx.addIssue({ code: "custom", path: ["currency"], message: "Pick the currency" });
     if (d.kind === "fixed" && d.value < 1) ctx.addIssue({ code: "custom", path: ["value"], message: "At least 1" });
@@ -723,7 +728,9 @@ export async function listCoupons(tx: UserTx, subAccountId: string) {
       currency: coupons.currency,
       productIds: coupons.productIds,
       maxRedemptions: coupons.maxRedemptions,
+      startsAt: coupons.startsAt,
       expiresAt: coupons.expiresAt,
+      oncePerCustomer: coupons.oncePerCustomer,
       status: coupons.status,
       redemptions: sql<number>`used.redemptions`,
       discounted: sql<number>`used.discounted`,
@@ -756,13 +763,51 @@ export async function createCoupon(tx: UserTx, scope: { agencyId: string; subAcc
         currency: d.kind === "fixed" ? d.currency : null,
         productIds: d.productIds,
         maxRedemptions: d.maxRedemptions ?? null,
+        startsAt: d.startsAt ?? null,
         expiresAt: d.expiresAt ?? null,
+        oncePerCustomer: d.oncePerCustomer ?? false,
         createdBy: scope.userId,
       })
       .returning({ id: coupons.id });
     return row!.id;
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("Only people who manage payments can add coupons.");
+    if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("You already have a coupon with that code.");
+    throw error;
+  }
+}
+
+/**
+ * Change a coupon (docs/PAYMENTS.md "Coupons"): its code, discount, products, use limit, start and last day, and once per
+ * customer. Orders already paid keep the discount they got; checkouts started from now use the new terms. Runs as the
+ * person (RLS: payments managers only).
+ */
+export async function updateCoupon(tx: UserTx, subAccountId: string, couponId: string, input: z.input<typeof couponInput>) {
+  const d = couponInput.parse(input);
+  if (d.productIds.length) {
+    const found = await tx.select({ id: products.id }).from(products).where(and(eq(products.subAccountId, subAccountId), inArray(products.id, d.productIds)));
+    if (found.length !== new Set(d.productIds).size) throw new UserFacingError("Some of those products aren't in this account.");
+  }
+  try {
+    const rows = await tx
+      .update(coupons)
+      .set({
+        code: d.code.toUpperCase(),
+        kind: d.kind,
+        value: d.kind === "percent" ? d.value : Math.round(d.value * 100),
+        currency: d.kind === "fixed" ? d.currency : null,
+        productIds: d.productIds,
+        maxRedemptions: d.maxRedemptions ?? null,
+        startsAt: d.startsAt ?? null,
+        expiresAt: d.expiresAt ?? null,
+        oncePerCustomer: d.oncePerCustomer ?? false,
+      })
+      .where(and(eq(coupons.subAccountId, subAccountId), eq(coupons.id, couponId)))
+      .returning({ id: coupons.id });
+    if (!rows.length) throw new UserFacingError("Coupon not found.");
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error;
+    if (isPermissionDenied(error)) throw new UserFacingError("Only people who manage payments can change coupons.");
     if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("You already have a coupon with that code.");
     throw error;
   }
@@ -1009,6 +1054,8 @@ export type CheckoutQuote = {
   amount: number;
   currency: string;
   couponCode: string | null;
+  /** The coupon that applied (null: none, or it was refused). */
+  couponId: string | null;
   couponError: string | null;
   /** GST added on top of exclusive prices (already inside `amount`). */
   tax: number;
@@ -1036,6 +1083,7 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
     amount: q.amount,
     currency: q.currency,
     couponCode: q.coupon_code,
+    couponId: q.coupon_id,
     couponError: q.coupon_error,
     tax: q.amount - (q.subtotal - q.discount),
     quantity,
@@ -1076,6 +1124,11 @@ export async function startCheckout(
   const quote = await quoteCheckout(tx, productId, extras);
   if (!quote) throw new UserFacingError("This product can't be bought right now.");
   if (quote.couponError) throw new UserFacingError(quote.couponError);
+  // Once per customer: refused before the provider is asked (create_checkout_order checks it again).
+  if (quote.couponId) {
+    const [used] = await tx.execute<{ used: boolean }>(sql`select app.coupon_used_by(${quote.couponId}::uuid, ${customer.email}) as used`);
+    if (used?.used) throw new UserFacingError("You've already used that code.");
+  }
   let bumpName: string | null = null;
   if (quote.bumpAmount > 0) {
     const [x] = await tx.execute<{ bump_name: string | null }>(sql`select bump_name from app.get_checkout_extras(${productId})`);

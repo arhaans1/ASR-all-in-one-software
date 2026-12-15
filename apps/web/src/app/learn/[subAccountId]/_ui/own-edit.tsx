@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import type { ActionState } from "@/lib/actions";
+import { LinkedText } from "@/components/linked-text";
 
 type Save = (state: ActionState, form: FormData) => Promise<ActionState>;
 const field = "w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-base outline-none focus:border-black/25";
@@ -29,7 +30,7 @@ export function OwnPost({ title, body, save }: { title: string | null; body: str
   return (
     <>
       {title ? <h1 className="mt-4 text-xl leading-snug font-bold">{title}</h1> : null}
-      <p className={`${title ? "mt-2" : "mt-4"} text-[15px] leading-relaxed whitespace-pre-wrap text-black/80`}>{body}</p>
+      <LinkedText text={body} className={`${title ? "mt-2" : "mt-4"} text-[15px] leading-relaxed whitespace-pre-wrap break-words text-black/80`} />
       {save ? (
         <button type="button" onClick={() => setEditing(true)} className={`${link} mt-1 -ml-2.5`}>Edit my post</button>
       ) : null}
@@ -53,7 +54,7 @@ export function OwnCommentBlock({ body, save, header, footer }: { body: string; 
             </div>
           </ActionForm>
         ) : (
-          <p className="mt-0.5 text-[15px] whitespace-pre-wrap">{body}</p>
+          <LinkedText text={body} className="mt-0.5 text-[15px] whitespace-pre-wrap break-words" />
         )}
       </div>
       <p data-tap-row className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1 px-1 text-xs text-black/45">

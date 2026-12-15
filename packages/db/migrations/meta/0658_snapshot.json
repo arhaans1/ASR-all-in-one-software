@@ -1,5 +1,5 @@
 {
-  "id": "17b3b620-c98f-4cbd-b76d-8d996fb4db2f",
+  "id": "2976ebdf-8b1a-47c0-b507-f36715f7190a",
   "prevId": "34d3979c-02a2-4ef0-8795-aeb25745e6d1",
   "version": "7",
   "dialect": "postgresql",
@@ -2001,194 +2001,6 @@
         "contact_calls_notes_check": {
           "name": "contact_calls_notes_check",
           "value": "\"contact_calls\".\"notes\" is null or length(\"contact_calls\".\"notes\") <= 10000"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.contact_files": {
-      "name": "contact_files",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "path": {
-          "name": "path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "size_bytes": {
-          "name": "size_bytes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mime_type": {
-          "name": "mime_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "uploaded_by": {
-          "name": "uploaded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "contact_files_path_idx": {
-          "name": "contact_files_path_idx",
-          "columns": [
-            {
-              "expression": "path",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contact_files_contact_idx": {
-          "name": "contact_files_contact_idx",
-          "columns": [
-            {
-              "expression": "contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "contact_files_sub_account_idx": {
-          "name": "contact_files_sub_account_idx",
-          "columns": [
-            {
-              "expression": "sub_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "contact_files_uploaded_by_profiles_id_fk": {
-          "name": "contact_files_uploaded_by_profiles_id_fk",
-          "tableFrom": "contact_files",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "uploaded_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "contact_files_sub_account_fk": {
-          "name": "contact_files_sub_account_fk",
-          "tableFrom": "contact_files",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "contact_files_contact_fk": {
-          "name": "contact_files_contact_fk",
-          "tableFrom": "contact_files",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "contact_files_name_check": {
-          "name": "contact_files_name_check",
-          "value": "length(\"contact_files\".\"name\") between 1 and 200"
-        },
-        "contact_files_path_check": {
-          "name": "contact_files_path_check",
-          "value": "length(\"contact_files\".\"path\") <= 400"
-        },
-        "contact_files_size_check": {
-          "name": "contact_files_size_check",
-          "value": "\"contact_files\".\"size_bytes\" between 1 and 26214400"
-        },
-        "contact_files_type_check": {
-          "name": "contact_files_type_check",
-          "value": "length(\"contact_files\".\"mime_type\") between 1 and 120"
         }
       },
       "isRLSEnabled": false
@@ -9090,6 +8902,12 @@
           "notNull": true,
           "default": 0
         },
+        "buffer_before_minutes": {
+          "name": "buffer_before_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "min_notice_minutes": {
           "name": "min_notice_minutes",
           "type": "integer",
@@ -9406,6 +9224,10 @@
         "calendars_host_check": {
           "name": "calendars_host_check",
           "value": "(\"calendars\".\"host_name\" is null or char_length(\"calendars\".\"host_name\") <= 120) and (\"calendars\".\"host_photo_url\" is null or (\"calendars\".\"host_photo_url\" ~* '^https://' and char_length(\"calendars\".\"host_photo_url\") <= 1000))"
+        },
+        "calendars_buffer_before_check": {
+          "name": "calendars_buffer_before_check",
+          "value": "\"calendars\".\"buffer_before_minutes\" is null or \"calendars\".\"buffer_before_minutes\" between 0 and 240"
         },
         "calendars_meeting_link_check": {
           "name": "calendars_meeting_link_check",

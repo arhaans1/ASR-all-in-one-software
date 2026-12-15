@@ -32,7 +32,10 @@ export const calendars = pgTable(
     description: text("description"),
     durationMinutes: integer("duration_minutes").notNull().default(30),
     slotIntervalMinutes: integer("slot_interval_minutes").notNull().default(30),
+    /** The gap kept free after each appointment (docs/CALENDARS.md "Gaps before and after"). */
     bufferMinutes: integer("buffer_minutes").notNull().default(0),
+    /** The gap kept free before each appointment; null = the same as the gap after (as before the two were split). */
+    bufferBeforeMinutes: integer("buffer_before_minutes"),
     minNoticeMinutes: integer("min_notice_minutes").notNull().default(120),
     maxDaysAhead: integer("max_days_ahead").notNull().default(30),
     timezone: text("timezone").notNull().default("Asia/Kolkata"),
@@ -131,6 +134,7 @@ export const calendars = pgTable(
     ),
     check("calendars_assign_lead_check", sql`${t.assignLead} in ('always', 'if_unowned', 'off')`),
     check("calendars_host_check", sql`(${t.hostName} is null or char_length(${t.hostName}) <= 120) and (${t.hostPhotoUrl} is null or (${t.hostPhotoUrl} ~* '^https://' and char_length(${t.hostPhotoUrl}) <= 1000))`),
+    check("calendars_buffer_before_check", sql`${t.bufferBeforeMinutes} is null or ${t.bufferBeforeMinutes} between 0 and 240`),
     check("calendars_meeting_link_check", sql`${t.meetingLink} in ('none', 'google_meet', 'zoom')`),
     check(
       "calendars_numbers_check",

@@ -8,6 +8,8 @@ import { asUser, requireModule } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { deleteCommentAction, deletePostAction, removePostImageAction, teamCommentAction } from "../../../actions";
 import { plural } from "@/lib/plural";
+import { LinkedText } from "@/components/linked-text";
+import { PostVideo } from "@/components/post-video";
 
 export const metadata = { title: "Post" };
 
@@ -32,7 +34,7 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
       <p className="flex items-center gap-2 text-xs text-muted"><span className="font-medium text-ink">{c.authorName}</span>{c.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}<span>{zoneTime(c.createdAt, ctx.subAccount.timezone, SHORT_TIME)}{c.editedAt ? " · Edited" : ""}</span>{c.likeCount ? <span>{plural(c.likeCount, "like")}</span> : null}
         {manager ? <ActionForm action={deleteCommentAction.bind(null, subAccountId, communityId, postId, c.id)} className="ml-auto"><SubmitButton variant="ghost" size="sm" className="h-6 text-xs text-danger">Delete</SubmitButton></ActionForm> : null}
       </p>
-      <p className="mt-1 text-sm whitespace-pre-wrap text-ink">{c.body}</p>
+      <LinkedText text={c.body} className="mt-1 text-sm whitespace-pre-wrap break-words text-ink" linkClassName="text-brand underline underline-offset-2 [overflow-wrap:anywhere]" />
     </>
   );
   return (
@@ -42,7 +44,8 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
         <CardBody className="space-y-2">
           <p className="text-xs text-muted">{zoneTime(post.createdAt, ctx.subAccount.timezone, SHORT_TIME)}{post.editedAt ? " · Edited" : ""} · {plural(post.likeCount, "like")} · {plural(followers, "member")} following</p>
           {post.title ? <p className="text-lg font-semibold text-ink">{post.title}</p> : null}
-          <p className="text-sm whitespace-pre-wrap text-ink">{post.body}</p>
+          <LinkedText text={post.body} className="text-sm whitespace-pre-wrap break-words text-ink" linkClassName="text-brand underline underline-offset-2 [overflow-wrap:anywhere]" />
+          <PostVideo body={post.body} title={post.title} />
           {post.imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- an https image chosen by the team, or a member's upload
             <img src={post.imageUrl} alt="" className="max-h-[32rem] w-full rounded-md border border-line object-contain" />

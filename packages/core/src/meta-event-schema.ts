@@ -138,7 +138,7 @@ export type RenamableAutoEvent = (typeof RENAMABLE_AUTO_EVENTS)[keyof typeof REN
 export const RENAMABLE_AUTO_EVENT_NAMES = Object.values(RENAMABLE_AUTO_EVENTS).flat() as RenamableAutoEvent[];
 
 /**
- * The switches as stored (a missing key: on when there's a dataset). `viewContent` is browser only (the Pixel).
+ * The switches as stored (a missing key: on when there's a dataset). `viewContent` fires in the Pixel with an event id; the page tracker relays the same id.
  * `names`: the name an automatic event is sent with instead of its default (only valid names, only when different).
  */
 export type AutoMetaSettings = Partial<Record<AutoMetaEvent | "viewContent", boolean>> & { names?: Partial<Record<RenamableAutoEvent, string>> };

@@ -120,7 +120,9 @@ describe("tracking code on pages", () => {
     const s = pixelSnippet("123456789012");
     expect(s).toContain("fbq('init','123456789012',(function(){");
     expect(s).toContain("(window.asrPixels=window.asrPixels||[]).push('123456789012')");
-    expect(s).toContain("fbq('track','PageView')");
+    // PageView has its own event id, queued for the page tracker's server copy (same id: Meta counts it once).
+    expect(s).toContain("fbq('track','PageView',{},{eventID:pv})");
+    expect(s).toContain("Q.push(['PageView',pv,Date.now()])");
     expect(s).toContain("https://connect.facebook.net/en_US/fbevents.js");
     expect(pixelSnippet("123');alert(1);//")).toBe("");
   });

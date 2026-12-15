@@ -92,7 +92,12 @@ export const calendarInput = z.object({
   description: z.string().trim().max(1000).nullable(),
   durationMinutes: z.coerce.number().int().min(5).max(480),
   slotIntervalMinutes: z.coerce.number().int().min(5).max(480),
+  /** The gap after each appointment, in minutes. */
   bufferMinutes: z.coerce.number().int().min(0).max(240),
+  /** The gap before each appointment (empty = the same as the gap after). Left out = unchanged. */
+  bufferBeforeMinutes: z
+    .preprocess((v) => (v === "" ? null : v), z.coerce.number().int("Use whole minutes").min(0, "From 0 minutes").max(240, "Keep the gap before under 4 hours").nullable())
+    .optional(),
   minNoticeMinutes: z.coerce.number().int().min(0).max(43200),
   maxDaysAhead: z.coerce.number().int().min(1).max(365),
   timezone: z.string().refine(validTimeZone, "Unknown time zone"),
@@ -468,6 +473,7 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     durationMinutes: r.duration_minutes as number,
     slotIntervalMinutes: r.slot_interval_minutes as number,
     bufferMinutes: r.buffer_minutes as number,
+    bufferBeforeMinutes: r.buffer_before_minutes == null ? null : Number(r.buffer_before_minutes),
     minNoticeMinutes: r.min_notice_minutes as number,
     maxDaysAhead: r.max_days_ahead as number,
     timezone: r.timezone as string,

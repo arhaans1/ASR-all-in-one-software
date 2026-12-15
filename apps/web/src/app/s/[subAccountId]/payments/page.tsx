@@ -37,6 +37,7 @@ import {
   createCouponAction,
   createProductAction,
   setCouponStatusAction,
+  updateCouponAction,
   setOrderBumpAction,
   setProductOffersAction,
   setProductGstAction,
@@ -52,6 +53,7 @@ import {
 import { BillingFields } from "./billing-fields";
 import { GstFields } from "./gst-fields";
 import { CheckoutLinkCell } from "./checkout-link-cell";
+import { CouponFields, dayIn } from "./coupon-fields";
 import { GatewaysHashRedirect } from "./gateways-hash-redirect";
 import { PaymentsTabs } from "./payments-tabs";
 import { ProductDialogs, type ProductChoice } from "./row-dialogs";
@@ -151,33 +153,15 @@ export default async function PaymentsPage({
   const productDetails = { gateways: PROVIDER_KEYS.map((k) => ({ key: k, label: PAYMENT_PROVIDERS[k], connected: connected.has(k) })), currencies: CURRENCIES };
   const now = Date.now();
 
+  // Products a coupon can name: active ones (an edited coupon also keeps any it already names).
+  const couponProducts = items.filter((p) => p.status === "active").map((p) => ({ id: p.id, label: `${p.name} (${formatMoney(p.amount, p.currency)})` }));
+  const couponProductsFor = (ids: string[]) => [
+    ...couponProducts,
+    ...items.filter((p) => p.status !== "active" && ids.includes(p.id)).map((p) => ({ id: p.id, label: `${p.name} (archived)` })),
+  ];
   const newCoupon = manager ? (
     <FormDialog trigger="New coupon" triggerVariant="secondary" title="New coupon" description="Buyers type the code on the checkout page. You can also share a link that fills it in: add ?coupon=CODE to a checkout link." action={createCouponAction.bind(null, subAccountId)} submitLabel="Create coupon">
-      <Field label="Code" name="code" required placeholder="DIWALI20" pattern="[A-Za-z0-9_\-]{3,30}" hint="letters, numbers, - or _" autoComplete="off" />
-      <div className="grid grid-cols-3 gap-3">
-        <SelectField label="Discount" name="kind" defaultValue="percent">
-          <option value="percent">% off</option>
-          <option value="fixed">Amount off</option>
-        </SelectField>
-        <Field label="Value" name="value" type="number" min={1} step="0.01" required placeholder="20" />
-        <SelectField label="Currency" name="currency" defaultValue="INR">
-          {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
-        </SelectField>
-      </div>
-      <p className="-mt-2 text-xs text-muted">The currency is only used for an amount off, and the coupon then works only on products in that currency.</p>
-      {items.length ? (
-        <div>
-          <Label hint="only these products are discounted; none ticked = the whole order">Works on</Label>
-          <div className="grid max-h-40 gap-1.5 overflow-y-auto rounded-lg border border-line p-2.5">
-            {items.filter((p) => p.status === "active").map((p) => <Checkbox key={p.id} name="productIds" value={p.id} label={`${p.name} (${formatMoney(p.amount, p.currency)})`} />)}
-          </div>
-        </div>
-      ) : null}
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Max uses" name="maxRedemptions" type="number" min={1} step={1} hint="optional" placeholder="Unlimited" />
-        <Field label="Valid until" name="expiresOn" type="date" hint="optional" />
-      </div>
-      <p className="text-xs text-muted">A coupon can&apos;t bring a price below the provider&apos;s minimum (₹1 / $1), so 100%-off codes are refused at checkout.</p>
+      <CouponFields products={couponProducts} currencies={CURRENCIES} />
     </FormDialog>
   ) : null;
 
@@ -367,12 +351,14 @@ export default async function PaymentsPage({
             <tbody>
               {couponList.map((c) => {
                 const expired = c.expiresAt ? c.expiresAt.getTime() < now : false;
+                const notYet = c.startsAt ? c.startsAt.getTime() > now : false;
                 const usedUp = c.maxRedemptions !== null && c.redemptions >= c.maxRedemptions;
                 return (
                   <tr key={c.id} className={table.row}>
                     <td className={table.td}>
                       <span className="font-mono font-medium text-ink">{c.code}</span>
-                      {c.status === "archived" ? <Badge className="ml-2">Archived</Badge> : expired ? <Badge tone="warning" className="ml-2">Expired</Badge> : usedUp ? <Badge tone="warning" className="ml-2">Used up</Badge> : null}
+                      {c.status === "archived" ? <Badge className="ml-2">Archived</Badge> : expired ? <Badge tone="warning" className="ml-2">Expired</Badge> : usedUp ? <Badge tone="warning" className="ml-2">Used up</Badge> : notYet ? <Badge className="ml-2">Scheduled</Badge> : null}
+                      {c.oncePerCustomer ? <span className="block text-xs text-muted">Once per customer</span> : null}
                     </td>
                     <td className={table.td}>{describeCoupon(c)}</td>
                     <td className={`${table.td} max-w-64 truncate`}>{c.productIds.length ? c.productIds.map((id) => productName.get(id) ?? "a removed product").join(", ") : "Every product"}</td>
@@ -380,12 +366,43 @@ export default async function PaymentsPage({
                       {c.redemptions}{c.maxRedemptions !== null ? ` / ${c.maxRedemptions}` : ""}
                       {c.discounted ? <span className="text-muted"> · {formatMoney(c.discounted, c.currency ?? "INR")} off</span> : null}
                     </td>
-                    <td className={`${table.td} whitespace-nowrap`}>{c.expiresAt ? zoneTime(c.expiresAt, ctx.subAccount.timezone, DAY) : "No end date"}</td>
+                    <td className={`${table.td} whitespace-nowrap`}>
+                      {c.expiresAt ? zoneTime(c.expiresAt, ctx.subAccount.timezone, DAY) : "No end date"}
+                      {c.startsAt ? <span data-coupon-starts className="block text-xs text-muted">from {zoneTime(c.startsAt, ctx.subAccount.timezone, DAY)}</span> : null}
+                    </td>
                     <td className={`${table.td} text-right`}>
                       {manager ? (
-                        <ActionForm action={setCouponStatusAction.bind(null, subAccountId, c.id, c.status === "active" ? "archived" : "active")}>
-                          <SubmitButton variant="ghost" size="sm">{c.status === "active" ? "Archive" : "Restore"}</SubmitButton>
-                        </ActionForm>
+                        <div className="flex items-center justify-end gap-1">
+                          <FormDialog
+                            trigger="Edit"
+                            triggerVariant="ghost"
+                            triggerSize="sm"
+                            triggerLabel={`Edit ${c.code}`}
+                            title={`Edit ${c.code}`}
+                            description="Orders already paid keep the discount they got. Checkouts from now on use the new terms."
+                            action={updateCouponAction.bind(null, subAccountId, c.id)}
+                            submitLabel="Save"
+                          >
+                            <CouponFields
+                              products={couponProductsFor(c.productIds)}
+                              currencies={CURRENCIES}
+                              defaults={{
+                                code: c.code,
+                                kind: c.kind,
+                                value: c.kind === "fixed" ? c.value / 100 : c.value,
+                                currency: c.currency,
+                                productIds: c.productIds,
+                                maxRedemptions: c.maxRedemptions,
+                                startsOn: dayIn(c.startsAt, ctx.subAccount.timezone),
+                                expiresOn: dayIn(c.expiresAt, ctx.subAccount.timezone),
+                                oncePerCustomer: c.oncePerCustomer,
+                              }}
+                            />
+                          </FormDialog>
+                          <ActionForm action={setCouponStatusAction.bind(null, subAccountId, c.id, c.status === "active" ? "archived" : "active")}>
+                            <SubmitButton variant="ghost" size="sm">{c.status === "active" ? "Archive" : "Restore"}</SubmitButton>
+                          </ActionForm>
+                        </div>
                       ) : null}
                     </td>
                   </tr>

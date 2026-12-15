@@ -74,7 +74,6 @@ export const NOT_IN_MCP: Record<string, string> = {
     "knowledgeFromUrl",
     "planRestore",
     "prepareAiRequest",
-    "recordAiUsage",
     "rewriteSection",
     "suggestReply",
     "summarizeContact",

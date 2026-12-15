@@ -164,8 +164,8 @@ measure and optimise your ads. Go to **All pages → Tracking** (admins can chan
    dataset. A funnel can pick its own on its Tracking tab.
 5. Turn **Automatic Meta events** on or off: **Lead on form submit**, **Schedule on booking**, **Purchase on paid
    order**, **Subscribe / StartTrial for subscriptions**, **CompleteRegistration on webinar registration**, and
-   **ViewContent on every page (browser only)**. Some events can be sent under another name. PageView is always sent by
-   the Pixel. Each form picks its own event name in its settings.
+   **ViewContent on every page**. Some events can be sent under another name. PageView is always sent, by the Pixel
+   and from the server with the same event id (so Meta counts it once). Each form picks its own event name in its settings.
 6. Click **Save tracking**.
 
 Things to know:

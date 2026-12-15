@@ -17,6 +17,8 @@ import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
 import { portalBase, portalHome } from "@/lib/portal-base";
+import { LinkedText } from "@/components/linked-text";
+import { PostVideo } from "@/components/post-video";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
@@ -81,7 +83,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
           <>
             <div className="rounded-2xl rounded-tl-sm bg-black/[0.035] px-3.5 py-2.5">
               <p className="flex items-center gap-1.5 text-xs"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author)}</p>
-              <p className="mt-0.5 text-[15px] whitespace-pre-wrap">{c.body}</p>
+              <LinkedText text={c.body} className="mt-0.5 text-[15px] whitespace-pre-wrap break-words" />
             </div>
             <p data-tap-row className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1 px-1 text-xs text-black/45">
               <CommentTime at={c.created_at} edited={!!c.edited_at} />
@@ -112,6 +114,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
             body={post.body}
             save={post.can_edit ? editOwnPostAction.bind(null, subAccountId, post.id, !!post.image_url) : null}
           />
+          <PostVideo body={post.body} title={post.title} />
           {post.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
             <img src={post.image_url} alt="" className="mt-4 max-h-[32rem] w-full rounded-xl object-contain" />

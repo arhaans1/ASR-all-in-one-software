@@ -20,6 +20,7 @@ import { createProduct, CURRENCIES, getProduct, listPaymentAccounts, setOrderBum
 import { PROVIDER_KEYS, type ProviderKey } from "./payment-provider-base";
 import { listCustomFields } from "./custom-fields";
 import { appOrigin } from "./trigger-links";
+import { pageShowsCalendar } from "./page-calendar";
 
 /**
  * Forms, pop-ups, calendars and order forms made and placed without leaving the page builder (docs/FUNNELS.md
@@ -52,6 +53,8 @@ export type PageFunnelPlace = {
   /** The next step's full link (null: none can take a visitor yet). */
   nextUrl: string | null;
   nextStepName: string | null;
+  /** The page shows a booking calendar (page-calendar.ts): its calendar, not its forms, takes people to the next step. */
+  hasCalendar: boolean;
   /** The funnel's page steps, for "Go to step" buttons (full links; null for a page without an address). */
   steps: { name: string; pageId: string | null; url: string | null; current: boolean }[];
 };
@@ -74,6 +77,7 @@ export async function pageFunnelPlace(tx: UserTx, subAccountId: string, pageId: 
     .orderBy(asc(funnelSteps.position), asc(funnelSteps.createdAt));
   const origin = appOrigin();
   const at = steps.findIndex((s) => s.pageId === pageId);
+  const [page] = await tx.select({ content: pages.content }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
   const merge = funnelMergeFields(f.name, parseFunnelSettings(f.settings), null, null);
   const after = steps.slice(at + 1);
   const nextUrl = firstNextStep(
@@ -88,6 +92,7 @@ export async function pageFunnelPlace(tx: UserTx, subAccountId: string, pageId: 
     stepName: steps[at]?.name ?? "",
     nextUrl,
     nextStepName: nextStep?.name ?? null,
+    hasCalendar: pageShowsCalendar(page?.content),
     steps: steps.filter((s) => s.kind === "page").map((s) => ({ name: s.name, pageId: s.pageId, url: pageUrl(s.slug), current: s.pageId === pageId })),
   };
 }
@@ -118,6 +123,8 @@ async function submitSettings(tx: UserTx, subAccountId: string, action: SubmitAc
   if (action.type === "message") return { settings: { redirectUrl: null, ...(action.message ? { successMessage: action.message } : {}) }, place, note: null };
   if (!place) return { settings: { redirectUrl: null }, place, note: "This page isn't a funnel step, so the form shows its thank-you message after it's sent." };
   if (!place.nextUrl) return { settings: { redirectUrl: null }, place, note: `"${place.stepName}" is the last step of "${place.funnelName}" that can take people, so the form shows its thank-you message for now. Add or publish a next step and it will go there.` };
+  // A booking step: the form only saves their details and the calendar takes them on once they've booked.
+  if (place.hasCalendar) return { settings: { redirectUrl: null }, place, note: `"${place.stepName}" has a booking calendar, so the form shows its thank-you message and the calendar takes people to "${place.nextStepName ?? "the next step"}" once they've booked.` };
   return { settings: { redirectUrl: place.nextUrl }, place, note: null };
 }
 

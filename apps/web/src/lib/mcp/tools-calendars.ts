@@ -40,7 +40,15 @@ const settings = {
   description: z.string().max(1000).nullable().optional(),
   duration_minutes: z.number().int().min(5).max(480).optional(),
   slot_interval_minutes: z.number().int().min(5).max(480).optional().describe("How often a time starts (on create, defaults to the duration)"),
-  buffer_minutes: z.number().int().min(0).max(240).optional(),
+  buffer_minutes: z.number().int().min(0).max(240).optional().describe("The gap kept free after each appointment, in minutes"),
+  buffer_before_minutes: z
+    .number()
+    .int()
+    .min(0)
+    .max(240)
+    .nullable()
+    .optional()
+    .describe("The gap kept free before each appointment, in minutes; null = the same as buffer_minutes"),
   min_notice_minutes: z.number().int().min(0).max(43200).optional(),
   max_days_ahead: z.number().int().min(1).max(365).optional(),
   timezone: z.string().optional().describe("IANA zone, e.g. Asia/Kolkata (defaults to the client account's)"),
@@ -138,6 +146,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       durationMinutes: c.durationMinutes,
       slotIntervalMinutes: c.slotIntervalMinutes,
       bufferMinutes: c.bufferMinutes,
+      bufferBeforeMinutes: c.bufferBeforeMinutes ?? c.bufferMinutes,
       minNoticeMinutes: c.minNoticeMinutes,
       maxDaysAhead: c.maxDaysAhead,
       timezone: c.timezone,
@@ -197,6 +206,7 @@ export function calendarTools(tool: ToolFn, ctx: McpCtx) {
       durationMinutes: s.duration_minutes,
       slotIntervalMinutes: s.slot_interval_minutes,
       bufferMinutes: s.buffer_minutes,
+      bufferBeforeMinutes: s.buffer_before_minutes,
       minNoticeMinutes: s.min_notice_minutes,
       maxDaysAhead: s.max_days_ahead,
       timezone: s.timezone,

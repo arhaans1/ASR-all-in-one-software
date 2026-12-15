@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  assertWithinMeter,
   canAddMedia,
   checkMediaFile,
   decodeBase64File,
@@ -12,9 +13,15 @@ import {
   fileStore,
   storedFileUrl,
   storeStorage,
+  makePageImage,
+  NO_IMAGE_KEY,
+  PAGE_IMAGE_SHAPES,
+  pageImageCredential,
+  recordAiUsage,
   registerMediaUpload,
   UserFacingError,
   type MediaImportStore,
+  type PageImageShape,
 } from "@asr/core";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
@@ -26,7 +33,7 @@ const fileShape = z.strictObject({
   folder: z.enum(MEDIA_FOLDERS).optional().describe("Category (default: the call's category, else other)"),
 });
 
-type Deps = { store?: () => MediaImportStore; download?: typeof downloadPublicFile };
+type Deps = { store?: () => MediaImportStore; download?: typeof downloadPublicFile; image?: typeof makePageImage };
 
 /**
  * upload_media: adds images and videos to a client account's media library from links or base64, and returns
@@ -38,6 +45,7 @@ type Deps = { store?: () => MediaImportStore; download?: typeof downloadPublicFi
 export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
   const store = deps.store ?? (() => fileStore("media"));
   const download = deps.download ?? downloadPublicFile;
+  const makeImage = deps.image ?? makePageImage;
 
   tool(
     "upload_media",
@@ -97,6 +105,58 @@ export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       return { added: results.filter((r) => r.ok && !r.existing).length, existing: results.filter((r) => r.ok && r.existing).length, failed: results.filter((r) => !r.ok).length, files: results, libraryUrl: `${ctx.origin}/s/${sub}/media` };
     },
     // An argument it doesn't know (e.g. funnel_id inside files: it goes next to files) is refused, not dropped.
+    { strict: true },
+  );
+
+  const shapes = Object.keys(PAGE_IMAGE_SHAPES) as [PageImageShape, ...PageImageShape[]];
+  /**
+   * generate_image: one picture made with the client account's own AI connection (OpenAI or xAI key; billed to
+   * whoever owns the key, counted as an AI request), saved to its Library like upload_media: app.library_can for the
+   * person first, stored with the server key, the library row added as the person and the file removed if refused.
+   */
+  tool(
+    "generate_image",
+    `Make a new picture with AI for a page, email or post, using the client account's own OpenAI or xAI key (Settings → AI; Claude keys can't make images), and save it to the Library as a WebP. Describe the scene, subject, style, lighting and colours. Images never contain text, logos or real or recognisable people, so never present one as the business owner, a customer or a testimonial: use the person's own photos for those. Takes up to a minute. Shapes: ${shapes.map((k) => `${k} (${PAGE_IMAGE_SHAPES[k].w}×${PAGE_IMAGE_SHAPES[k].h}, ${PAGE_IMAGE_SHAPES[k].label})`).join(", ")}. Returns the library id and public URL.`,
+    {
+      ...subArg,
+      prompt: z.string().min(10).max(2000).describe("What the picture shows: subject, setting, style (photo or illustration), mood, light and colours (e.g. the brand colours)"),
+      shape: z.enum(shapes).optional().describe("Default wide"),
+      name: z.string().max(200).optional().describe("Name in the Library (default: the start of the prompt)"),
+      folder_path: z.string().max(1000).optional().describe('Library folder by path, e.g. "Website/Images" (made if missing)'),
+      funnel_id: z.uuid().optional().describe("Tag the image with a funnel"),
+    },
+    async ({ sub_account_id, prompt, shape, name, folder_path, funnel_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      if (!(await ctx.as((tx) => canAddMedia(tx, sub)))) throw new UserFacingError("You can't add files to this client account's Library.");
+      const credential = await ctx.as(async (tx) => {
+        await assertWithinMeter(tx, a.scope.agencyId, "ai_requests");
+        return pageImageCredential(tx, sub);
+      });
+      if (!credential) throw new UserFacingError(NO_IMAGE_KEY);
+      const libraryFolder = folder_path?.trim() ? await ctx.as((tx) => ensureLibraryPath(tx, a.scope, folder_path)) : null;
+      // The model call runs outside any transaction (it can take a minute).
+      const made = await makeImage(credential, { prompt, shape: shape ?? "wide" });
+      await ctx.as((tx) => recordAiUsage(tx, a.scope, { provider: credential.provider, model: credential.model, inputTokens: 0, outputTokens: 0, feature: "page_image" }));
+      const s = store();
+      const path = mediaImportPath(sub, "other", made.data, "webp");
+      const fileName = (name?.trim() || prompt.trim().replace(/\s+/g, " ").slice(0, 60)).slice(0, 200);
+      // The same bytes are the same library item (and its file must never be removed below).
+      const found = await ctx.as((tx) => findMediaByPath(tx, sub, path));
+      if (found) return { id: found.id, url: storedFileUrl(s, { path, storage: found.storage }), name: found.name, width: made.width, height: made.height, provider: credential.provider, model: credential.model, existing: true };
+      await s.put(path, made.data, "image/webp");
+      let id: string;
+      try {
+        id = await ctx.as((tx) =>
+          registerMediaUpload(tx, a.scope, { path, storage: storeStorage(s), name: fileName, mime: "image/webp", sizeBytes: made.data.length, width: made.width, height: made.height, folder: "other", folderId: libraryFolder?.id ?? null, funnelId: funnel_id ?? null }),
+        );
+      } catch (error) {
+        // Refused by RLS (or anything else): the file must not stay in Storage without its library row.
+        await s.remove(path).catch(() => {});
+        throw error;
+      }
+      return { id, url: s.publicUrl(path), name: fileName, width: made.width, height: made.height, provider: credential.provider, model: credential.model, libraryUrl: `${ctx.origin}/s/${sub}/media` };
+    },
     { strict: true },
   );
 }

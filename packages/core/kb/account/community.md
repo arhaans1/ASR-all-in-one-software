@@ -53,6 +53,10 @@ To post later, open **Post later**, pick the date and time (on the account's clo
 
 On each post you can **Pin** or **Unpin** it (admins), **Delete** it (moderators), and, on the team's own posts, **Email members**. Posts that went out by email show "Emailed".
 
+### Links and videos
+
+Web addresses in posts, comments, lesson comments, member chat and event descriptions become links that open in a new tab (for example `https://example.com` or `www.example.com`). Paste a **YouTube**, **Vimeo**, **Loom** or **Bunny** video link into a post and it plays right under the post; in the feed, members see the video's thumbnail with a play button. Only the first video link in a post plays. Video files and Google Drive links stay as links.
+
 ### Email members
 
 **Email members** (admins, once per post, team posts only, the space must be live) sends the post as an email broadcast to members with access who have an email and haven't turned off announcement emails. It shows under Broadcasts with its delivery counts, includes an unsubscribe link and counts toward your plan's email limits. See [Broadcasts](/help/broadcasts).
@@ -249,4 +253,6 @@ Their own posts skip post approval. Moderators can't delete posts or comments by
 - **"Pick a time in the future."** / **"Pick a time within the next year."** for scheduled posts.
 - **Members don't get event reminders**: they need an email address and announcement emails on in their profile, and the space must be live.
 - **A member says "You can't rejoin this group here."** Your team removed them; add them back by hand from the **Members** tab.
+- **A link in a post isn't clickable in the feed.** Open the post: links work on its page (in the feed the whole card opens the post).
+- **A video link doesn't play under the post.** Only YouTube, Vimeo, Loom and Bunny links play, and only the first one in the post. Check the link opens the video itself, not a channel or playlist.
 - **Can my team read member chats?** No. Member chats are private between the two members.
