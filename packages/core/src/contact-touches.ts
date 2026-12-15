@@ -17,7 +17,7 @@ export async function contactTouchDates(tx: UserTx, subAccountId: string, contac
       union all
       select created_at from public.subscriptions where sub_account_id = ${subAccountId} and contact_id = ${contactId} and tracking <> '{}'::jsonb
       union all
-      select created_at from public.webinar_registrations where sub_account_id = ${subAccountId} and contact_id = ${contactId} and tracking <> '{}'::jsonb
+      select registered_at from public.webinar_registrations where sub_account_id = ${subAccountId} and contact_id = ${contactId} and tracking <> '{}'::jsonb
     ) t`);
   const r = rows[0];
   return { first: r?.first ? new Date(r.first) : null, latest: r?.latest ? new Date(r.latest) : null };
