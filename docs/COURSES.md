@@ -180,7 +180,11 @@ who opens the sign-in page with `?next=` goes straight there. MCP: `list_portal_
 Everyone on the team with **Courses** or **Community** in a client account (`courses.view` or `community.view`) has their
 own identity in that account's member portal: a contact linked to them (`contacts.team_user_id`, 0925/0926), tagged
 **Team**, with every course (drafts too) and the main community and every group. **Open member portal** at the top of
-Courses & Community opens the portal in a new tab, signed in as them. It isn't a preview: what they post, like or
+Courses & Community opens the portal in the same tab, signed in as them. When the pointer rests on it (or a finger
+touches it, or it gets keyboard focus) it signs them in ahead (a POST to `/s/<account>/open-portal`, from the app's own
+pages only) and fetches the portal's first page (speculation rules, in Chrome), so the click usually shows the portal at
+once; the link itself (a plain GET, also for a new tab on purpose) does the same sign-in. Both are one transaction as
+the person (`openTeamPortalHome`: `app.team_portal_contact` and the portal's address name). It isn't a preview: what they post, like or
 complete is saved, as them.
 
 - **Draft courses** open in their portal with a **Draft** badge (on the course card and in the course outline), so they

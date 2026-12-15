@@ -176,7 +176,7 @@ A bell in the portal shows new notifications from the last 30 days: comments on 
 
 ## Open the portal as yourself
 
-**Open member portal** at the top of **Courses & Community** opens your community in a new tab, signed in as you. Everyone on your team with Courses or Community has their own portal profile, with the main community and every group. Your posts there are saved as you. Team profiles don't count as members, aren't on the leaderboard and don't get announcement emails. See [Courses](/help/courses) for more.
+**Open member portal** at the top of **Courses & Community** opens your community right here, signed in as you (use your browser's Back button to return). Everyone on your team with Courses or Community has their own portal profile, with the main community and every group. Your posts there are saved as you. Team profiles don't count as members, aren't on the leaderboard and don't get announcement emails. See [Courses](/help/courses) for more.
 
 ## Moderation
 

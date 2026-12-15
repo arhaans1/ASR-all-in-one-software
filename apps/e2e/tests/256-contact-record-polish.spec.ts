@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newWorkspace, openMemberPortal } from "./helpers";
 
 // The contact page's polish (docs/CONTACTS.md "Contact page"): Email and WhatsApp are always in the header's quick
 // actions (faded with the reason when they can't be used, also for a teammate's own contact), Tracking details starts
@@ -79,7 +79,7 @@ test("contact record: email and WhatsApp actions, friendly tracking and phone ta
   // A teammate's own contact can be messaged: Email and WhatsApp are still there.
   // Opening the member portal makes the owner's own Team contact, as in the app.
   await page.goto(`/s/${subAccountId}/community`);
-  const [portal] = await Promise.all([page.context().waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
+  const portal = await openMemberPortal(page);
   await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await portal.close();
   const [mate] = await db<{ id: string }[]>`select id from contacts where sub_account_id = ${subAccountId} and team_user_id is not null`;

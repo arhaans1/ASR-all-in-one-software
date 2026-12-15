@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { newWorkspace, unique } from "./helpers";
+import { newWorkspace, unique, openMemberPortal } from "./helpers";
 
 // Team in the portal, Phase 1c (docs/COURSES.md "Team in the portal" and "Preview as member"): the team opens draft
 // courses in their own portal with a Draft badge (students never see them), and "View as" previews the portal as a
 // member found by search, or as a new member who has nothing.
-test("draft courses show to the team with a Draft badge; View as a member or a new member", async ({ page, context }) => {
+test("draft courses show to the team with a Draft badge; View as a member or a new member", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Drafts");
   const email = `${unique("asha")}@gmail.com`;
 
@@ -37,7 +37,7 @@ test("draft courses show to the team with a Draft badge; View as a member or a n
 
   // The team's own portal: the draft is there, marked Draft, and opens.
   await page.goto(`/s/${subAccountId}/learning`);
-  const [portal] = await Promise.all([context.waitForEvent("page"), page.getByTestId("open-member-portal").click()]);
+  const portal = await openMemberPortal(page);
   await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await portal.goto(`/learn/${subAccountId}/learning`);
   const draftCard = portal.getByRole("link", { name: /Coming soon/ });
