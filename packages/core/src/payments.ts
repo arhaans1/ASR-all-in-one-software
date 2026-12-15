@@ -382,6 +382,10 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       downsellDescription: products.downsellDescription,
       courseId: products.courseId,
       communityId: products.communityId,
+      description: products.description,
+      tags: products.tags,
+      successMessage: products.successMessage,
+      redirectUrl: products.redirectUrl,
       sales: sql<number>`paid.sales`,
       revenue: sql<number>`paid.revenue`,
     })
@@ -424,6 +428,85 @@ export async function createProduct(tx: UserTx, scope: { agencyId: string; subAc
 
 export async function updateProduct(tx: UserTx, subAccountId: string, productId: string, input: z.input<typeof productInput>) {
   await saasPlanGuard(() => tx.update(products).set(toRow(productInput.parse(input))).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))));
+}
+
+/** "Edit details" on the Products tab: what a buyer sees and pays (docs/PAYMENTS.md "Editing a product"). */
+export const productDetailsInput = z.object({
+  name: productInput.shape.name,
+  description: productInput.shape.description,
+  price: productInput.shape.price,
+  currency: productInput.shape.currency,
+  provider: productInput.shape.provider,
+  tags: productInput.shape.tags,
+  successMessage: productInput.shape.successMessage,
+  redirectUrl: productInput.shape.redirectUrl,
+});
+
+/**
+ * Change a product's name, description, price, currency, gateway, buyer tags and what happens after paying. Its
+ * billing, access, offers, GST and stock stay as they are (they have their own settings). Past orders keep what they
+ * paid; subscriptions already running keep charging their own plan, new buyers get the new price. A product linked to
+ * others as an order bump, upsell, downsell or payment option can't change currency or gateway while linked, because
+ * those must match. Runs as the person (RLS: admins only).
+ */
+export async function updateProductDetails(tx: UserTx, subAccountId: string, productId: string, input: z.input<typeof productDetailsInput>) {
+  const p = await getProduct(tx, subAccountId, productId);
+  if (!p) throw new UserFacingError("No product with that id in this client account.");
+  const d = productDetailsInput.parse(input);
+  // The full product rules (gateway takes the currency, subscriptions only on Razorpay or Stripe, GST in INR only).
+  productInput.parse({
+    ...d,
+    courseId: p.courseId,
+    communityId: p.communityId,
+    billing: p.billing as "one_time",
+    gstApplicable: p.gstApplicable,
+    ...(p.billing !== "one_time" ? { billingInterval: p.billingInterval, billingIntervalCount: p.billingIntervalCount, instalmentCount: p.instalmentCount, trialDays: p.trialDays } : {}),
+  });
+  if (d.currency !== p.currency || d.provider !== p.provider) {
+    const [linked] = await tx
+      .select({ name: products.name })
+      .from(products)
+      .where(
+        and(
+          eq(products.subAccountId, subAccountId),
+          sql`${products.id} <> ${productId}`,
+          sql`(${products.bumpProductId} = ${productId} or ${products.upsellProductId} = ${productId} or ${products.downsellProductId} = ${productId}
+            or coalesce(${products.paymentOptions}->'options', '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('productId', ${productId}::text)))`,
+        ),
+      )
+      .limit(1);
+    const own = p.bumpProductId || p.upsellProductId || p.downsellProductId || p.paymentOptions?.options.length;
+    if (linked || own) {
+      throw new UserFacingError(
+        linked
+          ? `"${linked.name}" offers this product (order bump, upsell, downsell or payment option), so its currency and gateway must stay the same. Remove it there first.`
+          : "This product has an order bump, upsell, downsell or payment options, which must use the same currency and gateway. Remove them first.",
+      );
+    }
+  }
+  try {
+    const rows = await saasPlanGuard(() =>
+      tx
+        .update(products)
+        .set({
+          name: d.name,
+          description: d.description || null,
+          amount: Math.round(d.price * 100),
+          currency: d.currency,
+          provider: d.provider,
+          tags: d.tags,
+          successMessage: d.successMessage || null,
+          redirectUrl: d.redirectUrl || null,
+        })
+        .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)))
+        .returning({ id: products.id }),
+    );
+    if (!rows.length) throw new UserFacingError("Only admins can change products.");
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error;
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    throw error;
+  }
 }
 
 /** The database refuses a client plan on a product it can't sell (app.check_product_saas_plan); say why. */

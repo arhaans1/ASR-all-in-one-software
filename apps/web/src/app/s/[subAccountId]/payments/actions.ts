@@ -28,6 +28,7 @@ import {
   setProductPlanGroup,
   setProductStatus,
   duplicateProduct,
+  updateProductDetails,
   UserFacingError,
   zonedTimeToUtc,
   type ProviderKey,
@@ -112,6 +113,27 @@ export async function setProductStatusAction(subAccountId: string, productId: st
     await requireModule(subAccountId, "payments");
     await asUser((tx) => setProductStatus(tx, subAccountId, productId, status));
     revalidatePath(path(subAccountId));
+  });
+}
+
+/** "Edit details": name, description, price, currency, gateway, buyer tags and what happens after paying. */
+export async function updateProductDetailsAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) =>
+      updateProductDetails(tx, subAccountId, productId, {
+        name: formText(form, "name"),
+        description: formText(form, "description") || null,
+        price: Number(formText(form, "price")),
+        currency: formText(form, "currency") as "INR",
+        provider: formText(form, "provider") as ProviderKey,
+        tags: formText(form, "tags").split(",").map((t) => t.trim()).filter(Boolean),
+        successMessage: formText(form, "successMessage") || null,
+        redirectUrl: formText(form, "redirectUrl") || null,
+      }),
+    );
+    revalidatePath(path(subAccountId));
+    return { message: "Saved." };
   });
 }
 
