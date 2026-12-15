@@ -6,6 +6,7 @@ import type { Busy } from "./availability";
 import { timeBlocks } from "./calendar-blocks";
 import { composioProxy } from "./composio";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { eventTitle } from "./calendar-event-title";
 import { syncZoomMeeting } from "./zoom";
 
 /**
@@ -388,6 +389,9 @@ type SyncAppt = {
   contact_name: string | null;
   contact_email: string | null;
   contact_phone: string | null;
+  contact_first_name: string | null;
+  contact_last_name: string | null;
+  event_title: string | null;
   host_user_id: string | null;
   meeting_link: string;
   meeting_url: string | null;
@@ -452,7 +456,6 @@ export async function pushAppointment(
         : `https://graph.microsoft.com/v1.0/me/events/${encodeURIComponent(id)}`;
 
     if (a.status === "booked" && !a.external_event_id) {
-      const who = a.contact_name ?? a.contact_email ?? a.contact_phone ?? "a visitor";
       const description = [`Booked through ${a.calendar_name}.`, keepUrl && `Join Zoom: ${keepUrl}`, a.contact_email && `Email: ${a.contact_email}`, a.contact_phone && `Phone: ${a.contact_phone}`, a.notes && `Notes: ${a.notes}`]
         .filter(Boolean)
         .join("\n");
@@ -466,7 +469,7 @@ export async function pushAppointment(
           "POST",
           `https://www.googleapis.com/calendar/v3/calendars/primary/events${wantMeet ? "?conferenceDataVersion=1" : ""}`,
           {
-            summary: `${a.calendar_name}: ${who}`,
+            summary: eventTitle(a),
             description,
             location: keepUrl ?? a.location ?? undefined,
             start: { dateTime: start },
@@ -486,7 +489,7 @@ export async function pushAppointment(
           "POST",
           "https://graph.microsoft.com/v1.0/me/events",
           {
-            subject: `${a.calendar_name}: ${who}`,
+            subject: eventTitle(a),
             body: { contentType: "text", content: description },
             start: { dateTime: start.replace("Z", ""), timeZone: "UTC" },
             end: { dateTime: end.replace("Z", ""), timeZone: "UTC" },

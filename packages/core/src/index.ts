@@ -71,6 +71,7 @@ export * from "./calendars";
 export * from "./appointment-search";
 export * from "./booking-menus";
 export * from "./calendar-blocks";
+export * from "./calendar-event-title";
 export * from "./appointment-booking";
 export * from "./appointment-view";
 export * from "./payment-providers";

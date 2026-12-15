@@ -87,6 +87,11 @@ export const calendars = pgTable(
     /** Its colour in the Calendar view (docs/CALENDARS.md "Calendar colours"): "#rrggbb", or null for the next one in the palette. */
     color: text("color"),
     /**
+     * The title of the event made in a connected Google or Outlook calendar, and of the Zoom meeting (docs/CALENDARS.md
+     * "Event title"), with {{contact.name}}-style fields; null = "<calendar name>: <contact name>".
+     */
+    eventTitle: text("event_title"),
+    /**
      * Lengths to choose from (docs/CALENDARS.md "Lengths to choose from"): other lengths in minutes a visitor can pick
      * besides `durationMinutes`, up to 4. Only for one booking per time (not group calendars). Null = only the one.
      */
@@ -118,6 +123,7 @@ export const calendars = pgTable(
     check("calendars_seats_check", sql`${t.seatsPerSlot} between 1 and 500 and (${t.seatsPerSlot} = 1 or ${t.kind} = 'single')`),
     check("calendars_max_per_day_check", sql`${t.maxPerDay} is null or ${t.maxPerDay} between 1 and 100`),
     check("calendars_look_busy_check", sql`${t.lookBusyPercent} between 0 and 50`),
+    check("calendars_event_title_check", sql`${t.eventTitle} is null or char_length(${t.eventTitle}) between 1 and 200`),
     check("calendars_color_check", sql`${t.color} is null or ${t.color} ~ '^#[0-9a-f]{6}$'`),
     check(
       "calendars_duration_options_check",

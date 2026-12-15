@@ -2,9 +2,10 @@
 
 import { WEEKDAYS, weekdayOf, type DateHours, type WeeklyHours } from "@asr/core/availability";
 import { APPOINTMENT_COLORS } from "@asr/core/appointment-view";
+import { EVENT_TITLE_FIELDS } from "@asr/core/calendar-event-title";
 import type { BookingQuestion } from "@asr/db";
 import { ArrowDown, ArrowUp, Check, Copy, Loader2, Plus, Trash2, X } from "lucide-react";
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
@@ -52,6 +53,7 @@ type Settings = {
   hostPhotoUrl: string | null;
   /** Its colour in the Calendar view, "#rrggbb" (null = the next one in the palette). */
   color: string | null;
+  eventTitle: string | null;
 };
 
 export function CalendarSettings({
@@ -76,6 +78,7 @@ export function CalendarSettings({
   products: { id: string; label: string }[];
 }) {
   const [s, setS] = useState(initial);
+  const eventTitleRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState(initialStatus);
   const [dirty, setDirty] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -422,6 +425,40 @@ export function CalendarSettings({
                     : s.meetingLink === "zoom"
                       ? (zoomNote ?? "The meeting is made in the host's own Zoom account; the join link goes on the confirmation page, in messages ({{meeting_link}}) and the calendar event. Only the host sees the start link.")
                       : "Hosts connect Google or Zoom under My profile → Calendar."}
+                </p>
+              </div>
+              <div>
+                <Label htmlFor="event-title" hint="optional">Event title in connected calendars</Label>
+                <Input
+                  ref={eventTitleRef}
+                  id="event-title"
+                  maxLength={200}
+                  value={s.eventTitle ?? ""}
+                  onChange={(e) => set("eventTitle", e.target.value || null)}
+                  placeholder={`${s.name || "Calendar"}: {{contact.name}}`}
+                />
+                <div role="group" aria-label="Add a field to the event title" className="mt-1.5 flex flex-wrap gap-1.5">
+                  {EVENT_TITLE_FIELDS.map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => {
+                        set("eventTitle", `${(s.eventTitle ?? "").trimEnd()} {{${f.key}}}`.trim().slice(0, 200));
+                        // Back to the box, typing on after the field.
+                        requestAnimationFrame(() => {
+                          const el = eventTitleRef.current;
+                          el?.focus();
+                          el?.setSelectionRange(el.value.length, el.value.length);
+                        });
+                      }}
+                      className="rounded-full border border-line px-2 py-0.5 text-xs text-muted hover:text-ink"
+                    >
+                      + {f.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-xs text-muted">
+                  The title of the event in the host&apos;s Google or Outlook calendar, and of the Zoom meeting. Empty gives &quot;{s.name || "Calendar"}: contact&apos;s name&quot;.
                 </p>
               </div>
               <div>
