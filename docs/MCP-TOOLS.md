@@ -60,7 +60,7 @@ Admin-only, with the Calendars module (the same as the calendar settings page).
 | `get_calendar` | Every setting, the team and the messages (anyone with Calendars). |
 | `set_calendar_booking_questions`, `set_calendar_date_hours`, `set_calendar_seats` | The single-setting tools, unchanged. |
 
-Settings: `description`, `duration_minutes`, `slot_interval_minutes`, `buffer_minutes`, `min_notice_minutes`,
+Settings: `description`, `duration_minutes`, `slot_interval_minutes`, `buffer_minutes` (the gap after each appointment), `buffer_before_minutes` (the gap before; `null` = the same as after), `min_notice_minutes`,
 `max_days_ahead`, `timezone` (IANA), `weekly_hours` (`{"mon":[{"start":"10:00","end":"13:00"}, …]}`; a day left out
 is closed), `blocked_dates`, `date_hours`, `booking_questions`, `location`, `confirmation_message` (shown after
 booking), `redirect_url` (free bookings: an https page visitors go to once booked, e.g. a funnel's thank-you page;

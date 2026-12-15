@@ -162,6 +162,27 @@ Empty (the default) gives "Calendar name: contact's name", as before.
 `1404_calendar_event_title_fns`). Code: `packages/core/src/calendar-event-title.ts`. Tests:
 `packages/core/test/calendar-event-title.test.ts`, `calendar-sync.test.ts`.
 
+## Gaps before and after
+
+A calendar keeps time free around each appointment (GoHighLevel's pre- and post-buffer): calendar → Settings →
+**Booking rules** → **Gap before each appointment** and **Gap after each appointment**, 0 to 240 minutes each.
+
+- A time is offered only when the gap before its start and the gap after its end are free too: no booking, blocked
+  time or connected-calendar busy time there. With 15 minutes before and 30 after, a 10:00–10:30 call needs 9:45 to
+  11:00 free. The same rule holds for team members on round robin and collective calendars.
+- The database checks it again when a visitor books or moves a booking (`app.book_appointment`,
+  `app.reschedule_appointment_public`, `app.pick_calendar_member`, `app.collective_busy`). The team can still book over
+  it from the calendar.
+- Before the two were split there was one "Gap between appointments", kept on both sides. It is now the gap after, and
+  a calendar with no gap before set uses the same for both, so it works exactly as it did. Saving the settings stores
+  the gap before as shown.
+- MCP: `create_calendar` / `update_calendar` `buffer_minutes` (after) and `buffer_before_minutes` (before; `null` =
+  the same as after); `get_calendar` returns both.
+
+**Database:** `calendars.buffer_minutes` (after, 0 to 240) and `calendars.buffer_before_minutes` (null or 0 to 240,
+`calendars_buffer_before_check`). `app.get_public_calendar` returns the gap before in use (`buffer_before_minutes`).
+Slots: `availableSlots` in `packages/core/src/availability.ts`. Tests: `packages/core/test/calendar-buffers.test.ts`.
+
 ## Look busy
 
 A calendar can hide a share of its open times so it looks in demand (GoHighLevel's "Look busy"): calendar → Settings →
