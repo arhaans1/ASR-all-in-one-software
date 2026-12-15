@@ -81,10 +81,10 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                   style={highlight ? ({ "--tw-ring-color": color } as CSSProperties) : undefined}
                 >
                   <div className="flex items-start gap-3.5">
-                    <div aria-hidden="true" className="flex w-12 shrink-0 flex-col items-center rounded-xl py-1.5 leading-none" style={{ backgroundColor: `${color}14` }}>
+                    <div aria-hidden="true" data-date-tile className="flex w-12 shrink-0 flex-col items-center rounded-xl py-1.5 leading-none" style={{ backgroundColor: `${color}14` }}>
                       <span className="text-[11px] font-semibold uppercase" style={{ color }}>{month.format(start)}</span>
-                      <span className="mt-1 text-lg font-bold">{date.format(start)}</span>
-                      <span className="mt-0.5 text-[10px] font-medium text-black/45">{weekday.format(start)}</span>
+                      <span data-day className="mt-1 text-lg font-bold">{date.format(start)}</span>
+                      <span data-weekday className="mt-0.5 text-[10px] font-medium text-black/60">{weekday.format(start)}</span>
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="leading-snug font-semibold">
@@ -92,7 +92,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                         {live ? <span className="ml-2 inline-block rounded-full bg-red-500 px-2 py-0.5 align-middle text-[11px] font-semibold text-white">Live now</span> : null}
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[13px] text-black/55">
-                        <span className="font-medium text-black/75">{time.format(start)}–{time.format(end)}</span>
+                        <span data-time className="font-medium text-black/75">{time.format(start)}–{time.format(end)}</span>
                         <span aria-hidden="true">·</span>
                         <span>{e.kind === "general" ? "Community" : e.community_name}</span>
                       </p>
