@@ -32,6 +32,8 @@ export async function listCommunities(tx: UserTx, subAccountId: string) {
       iconUrl: communities.iconUrl,
       memberChat: communities.memberChat,
       postApproval: communities.postApproval,
+      /** The community (member portal) it's in (docs/MULTI-PORTAL.md). */
+      portalId: communities.portalId,
       courseTitle: sql<string | null>`(select title from ${courses} co where co.id = communities.course_id)`,
       members: sql<number>`(select count(*)::int from ${communityMembers} m where m.community_id = communities.id and m.status = 'active' and m.source <> 'team')`,
       /** The team's own portal access (docs/COURSES.md "Team in the portal"): not members, but the portal counts them. */

@@ -28,6 +28,8 @@ export async function listCourses(tx: UserTx, subAccountId: string) {
       title: courses.title,
       status: courses.status,
       coverImageUrl: courses.coverImageUrl,
+      /** The community (member portal) it's in (docs/MULTI-PORTAL.md). */
+      portalId: courses.portalId,
       lessons: sql<number>`(select count(*)::int from ${courseLessons} l where l.course_id = courses.id)`,
       students: sql<number>`(select count(*)::int from ${courseEnrollments} e where e.course_id = courses.id and e.status = 'active' and e.source <> 'team')`,
       /** Average share of lessons students with access have done (0-1); null without students or lessons. */

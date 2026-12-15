@@ -165,17 +165,24 @@ The **Analytics** tab still covers the whole account.
 
 ## MCP
 
+`apps/web/src/lib/mcp/tools-portals.ts`:
+
 - **New tools:**
   - `list_member_portals`;
-  - `create_member_portal`;
-  - `update_member_portal` (rename, archive, restore);
+  - `create_member_portal` (idempotent by name);
+  - `update_member_portal` (rename, archive, restore; purges the cached addresses like the app);
   - `move_course_to_portal`.
-- **Existing tools that gain an optional `portal_id`** (defaulting to the first portal):
-  - `set_portal_branding`, `get_portal_branding`, `set_portal_address`;
-  - `add_domain` (purpose `portal`);
-  - `create_course`, `create_community`;
-  - `list_courses`, `list_communities`;
-  - `list_portal_members`, `send_portal_link`, `list_portal_links`.
+- **`portalArg` / `usePortal(tx, sub, portalId)`**: an optional `portal_id`, checked against the account's portals
+  (RLS) and set as the transaction's portal scope, so `app.in_portal` lists and the `portal_or_first` SQL functions
+  answer for it. Left out: the first portal for single-portal tools, the whole account for lists.
+- **Existing tools that take `portal_id`:**
+  - `get_portal_branding`, `set_portal_branding`, `set_portal_address`, `list_portal_links`;
+  - `list_portal_members`, `get_portal_member`;
+  - `add_domain` (purpose `portal`; the domain's `portalId` is in the output);
+  - `create_course`, `create_community` (where the new one goes);
+  - `list_courses`, `list_communities` (filter; each row has its `portalId` and its own portal links).
+- **Follow the item's portal without a `portal_id`:** `send_portal_link`, `enroll_student`, `add_community_member`
+  and the invite-link tools use the course's or group's own portal for links and sign-in.
 
 ## Pull requests
 
@@ -185,6 +192,6 @@ The **Analytics** tab still covers the whole account.
    - routes, tokens, cookies and the no-access page;
    - every `student_*` / `portal_*` / `community_*` function scoped to the portal;
    - sends.
-3. **CRM:** Communities list, switcher, per-portal settings, branding and domain, lists filtered by portal, moving a
-   course.
-4. **MCP tools.**
+3. **CRM and MCP** (migration 1417, `portal_guard`): Communities list, switcher, per-portal settings, branding and
+   domain, lists filtered by portal, moving a course, and the MCP tools above (one PR: the MCP coverage test wants
+   the new actions' functions in tools).

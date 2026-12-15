@@ -51,6 +51,10 @@ On the **Communities** tab, use **Rename** or **Archive**. An archived community
 
 For now these are kept per account, across all its communities: member chat, the onboarding checklist progress, removing or blocking a member, and the Analytics tab.
 
+## With an AI assistant (MCP)
+
+Connected AI assistants can do all of this too: list, add, rename, archive and restore communities, move a course, and pass a community to the branding, address, domain, course, group and member tools. Ask it, for example, "add a VIP community with the domain vip.yourbusiness.com".
+
 ## Troubleshooting
 
 - **A course is missing from the Courses tab**: check the **Community** picker at the top. The course may be in another community.

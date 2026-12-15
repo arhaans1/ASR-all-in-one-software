@@ -16,7 +16,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     ...real,
     listCourses: async () => (course ? [{ id: course.id, title: course.title }] : []),
     getCourse: async (_tx: unknown, _s: string, id: string) =>
-      course && course.id === id ? { ...course, modules: course.modules.map((m) => ({ ...m, lessons: course!.lessons.filter((l) => l.moduleId === m.id) })) } : null,
+      course && course.id === id ? { ...course, portalId: SUB, modules: course.modules.map((m) => ({ ...m, lessons: course!.lessons.filter((l) => l.moduleId === m.id) })) } : null,
     createCourse: async (_tx: unknown, _scope: unknown, title: string) => {
       calls.push(["createCourse", title]);
       course = { id: "c1", title, status: "draft", description: null, coverImageUrl: null, modules: [{ id: "m-starter", title: "Module 1", dripDays: 0 }], lessons: [], group: null };
@@ -42,8 +42,8 @@ vi.mock("@asr/core", async (importOriginal) => {
       Object.assign(course!.lessons.find((l) => l.id === id)!, input);
     },
     createCourseGroup: async () => void (calls.push(["group"]), (course!.group = { id: "g1", name: "Group", status: "published" })),
-    listCommunities: async () => (community ? [{ id: community.id, name: community.name }] : []),
-    getCommunity: async () => community,
+    listCommunities: async () => (community ? [{ id: community.id, name: community.name, portalId: SUB }] : []),
+    getCommunity: async () => (community ? { ...community, portalId: SUB } : null),
     createCommunity: async (_tx: unknown, _scope: unknown, name: string) => {
       calls.push(["createCommunity", name]);
       community = { id: "k1", name, kind: "group", status: "draft", description: null, courseId: null, channels: [{ id: "ch1", name: "Announcements", teamOnly: true }, { id: "ch2", name: "General", teamOnly: false }] };
@@ -170,10 +170,10 @@ describe("MCP course and community tools", () => {
     const at = (domain: string) => setup("admin", undefined, domain);
     const out = await at("https://lp.example.test/learn/calm-kids")("create_community")({ name: "Inner Circle", status: "published" });
     expect(out).toMatchObject({ adminUrl: `https://crm.example.test/s/${SUB}/learning/community/k1`, portalUrl: "https://lp.example.test/learn/calm-kids/community/k1" });
-    expect(await at("https://learn.example.test")("list_communities")({})).toEqual([{ id: "k1", name: "Inner Circle", portalUrl: "https://learn.example.test/community/k1" }]);
+    expect(await at("https://learn.example.test")("list_communities")({})).toEqual([{ id: "k1", name: "Inner Circle", portalId: SUB, portalUrl: "https://learn.example.test/community/k1" }]);
     const built = await at("/learn/calm-kids")("create_course")(BUILD);
     expect(built).toMatchObject({ adminUrl: `https://crm.example.test/s/${SUB}/learning/courses/c1`, portalUrl: "https://crm.example.test/learn/calm-kids/c/c1", group: { portalUrl: "https://crm.example.test/learn/calm-kids/community/g1" } });
-    expect(await setup("admin")("list_communities")({})).toEqual([{ id: "k1", name: "Inner Circle", portalUrl: `https://crm.example.test/learn/${SUB}/community/k1` }]);
+    expect(await setup("admin")("list_communities")({})).toEqual([{ id: "k1", name: "Inner Circle", portalId: SUB, portalUrl: `https://crm.example.test/learn/${SUB}/community/k1` }]);
   });
 
   it("is admin-only and needs the module, like the app", async () => {

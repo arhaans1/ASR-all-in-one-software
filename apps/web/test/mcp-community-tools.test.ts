@@ -12,7 +12,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
-    getCommunity: async (_tx: unknown, _sub: string, id: string) => (id === COM ? { id: COM, name: "Smile Club", channels: [{ id: CH, name: "Announcements", teamOnly: true }] } : null),
+    getCommunity: async (_tx: unknown, _sub: string, id: string) => (id === COM ? { id: COM, name: "Smile Club", portalId: SUB, channels: [{ id: CH, name: "Announcements", teamOnly: true }] } : null),
     listPosts: async (_tx: unknown, _id: string, _ch: unknown, view: unknown) => (calls.push(["listPosts", view]), [{ id: "p", channelId: CH, title: "Hi", body: "Hello", imageUrl: null, pinned: false, likeCount: 2, commentCount: 1, authorName: "Team", authorIsTeam: true, pollOptions: ["A", "B"], pollCounts: [3, 1], pollClosedAt: null, createdAt: new Date(), activeAt: new Date() }]),
     listScheduledPosts: async () => [{ id: "s", channelId: CH, title: null, body: "Later", publishAt: new Date("2026-12-20T04:30:00Z"), authorName: "Team" }],
     accountTimeZone: async () => "Asia/Kolkata",

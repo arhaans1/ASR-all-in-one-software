@@ -30,6 +30,7 @@ import {
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
+import { usePortal } from "./tools-portals";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
 const ADMIN_ONLY = "Only admins can manage domains.";
@@ -93,7 +94,7 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
       dns: d.status === "active" ? "configured" : "waiting",
       ...(extra.ssl ? { ssl: extra.ssl } : {}),
       purpose: d.purpose,
-      ...(d.purpose === "portal" ? {} : { homePageId: d.homePageId, homePage: d.homePageTitle }),
+      ...(d.purpose === "portal" ? { portalId: d.portalId } : { homePageId: d.homePageId, homePage: d.homePageTitle }),
       url: `https://${d.hostname}/`,
       automaticChecks: vercelDomainsConfigured(),
     };
@@ -124,16 +125,18 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
 
   tool(
     "add_domain",
-    "Connect a domain or subdomain (e.g. offers.example.com) to a client account and, optionally, choose the page or funnel that opens at its root. purpose \"portal\" (e.g. learn.example.com) serves the account's member portal (courses and community) at the domain instead of pages: one per account, no home page. Returns the exact DNS records to set at the registrar (type, name, value), the status, and the live link. Idempotent: a domain already in this account is returned (and checked again). Then call verify_domain until status is active.",
+    "Connect a domain or subdomain (e.g. offers.example.com) to a client account and, optionally, choose the page or funnel that opens at its root. purpose \"portal\" (e.g. learn.example.com) serves a community's member portal (courses and community) at the domain instead of pages: one per community (portal_id, from list_member_portals; the first community when left out), no home page. Returns the exact DNS records to set at the registrar (type, name, value), the status, and the live link. Idempotent: a domain already in this account is returned (and checked again). Then call verify_domain until status is active.",
     {
       ...subArg,
       hostname: z.string().min(3).max(253),
       home_page_id: z.uuid().optional(),
       funnel_id: z.uuid().optional().describe("Open this funnel's first page at the root"),
       purpose: z.enum(["site", "portal"]).optional().describe("site (default): published pages. portal: the member portal at the domain's root"),
+      portal_id: z.uuid().optional().describe("With purpose portal: which community's portal (list_member_portals); the first one when left out"),
     },
-    async ({ sub_account_id, hostname, home_page_id, funnel_id, purpose = "site" }) => {
+    async ({ sub_account_id, hostname, home_page_id, funnel_id, purpose = "site", portal_id }) => {
       const a = purpose === "portal" ? await adminAny(sub_account_id) : await admin(sub_account_id);
+      if (purpose !== "portal" && portal_id) throw new UserFacingError("portal_id goes with purpose portal.");
       if (purpose === "portal" && (home_page_id || funnel_id)) throw new UserFacingError("A portal domain opens the member portal: leave out home_page_id and funnel_id.");
       const sub = a.scope.subAccountId;
       const host = normalizeHostname(hostname);
@@ -145,7 +148,8 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
           if (home !== undefined && home !== existing.homePageId) await setDomainHomePage(tx, sub, existing.id, home);
           return { existing, id: existing.id, home };
         }
-        return { existing: null, id: (await addDomain(tx, a.scope, host, home ?? null, purpose)).id, home };
+        const portalId = purpose === "portal" ? await usePortal(tx, sub, portal_id) : undefined;
+        return { existing: null, id: (await addDomain(tx, { ...a.scope, portalId }, host, home ?? null, purpose)).id, home };
       });
       // Register with the host for automatic HTTPS, outside the database transaction (as the app does).
       const registered = existing ? null : await addDomainToVercel(host);
