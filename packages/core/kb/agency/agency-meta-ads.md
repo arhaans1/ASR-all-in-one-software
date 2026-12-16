@@ -1,6 +1,6 @@
 ---
 title: Meta Ads for your agency
-summary: Connect your agency's Meta Business system user once, link each client's ad accounts, and see every client's Facebook and Instagram ad results next to the leads and sales recorded in the app.
+summary: Connect your agency's Meta once (with Facebook or a Meta Business system user), link each client's ad accounts, and see every client's Facebook and Instagram ad results next to the leads and sales recorded in the app.
 area: meta_ads
 position: 120
 ---
@@ -16,8 +16,12 @@ Meta.
 ## Who can use it
 
 - Everyone on your agency team can open the page.
-- Only the **agency owner** can connect or disconnect the agency's Meta token and link or unlink ad accounts here.
-  Others see "Only the agency owner can change the connection."
+- The **agency owner**, and anyone whose agency role has **Connect Meta and link ad accounts**, can connect, replace or
+  disconnect the agency's Meta connection and link or unlink client ad accounts here. Everyone else sees "Ask your
+  agency owner for the Connect Meta permission."
+- To give it to your media buyers, open **Roles** in the agency menu, edit their custom role (for example "Agency
+  Operator") and tick **Connect Meta and link ad accounts** under the agency permissions. It's a sensitive permission
+  and starts off for custom roles. Agency admins, managers and staff don't have it unless you add it to a custom role.
 - You only see a client's dashboard if you have the Meta Ads module in that client account. Otherwise the page says
   "Meta Ads isn't open to you in this account".
 - **New campaign** shows only to people with the **Create and activate Meta ad campaigns** permission in that client
@@ -27,10 +31,28 @@ Meta.
 
 The client account needs the Meta Ads feature on its plan (see [Plans and features](/help/plans-and-features)).
 
-## Connect your agency's Meta token
+## Connect your agency's Meta
 
-Your agency's connection is a token from a "system user" in your Meta Business portfolio. It reads every ad account you
-share with that system user, and it never expires.
+There are two ways to connect. Either one reads the ad accounts you then link to each client.
+
+### Continue with Facebook
+
+1. Go to **Meta Ads** in the agency menu and click **Connection**.
+2. Click **Continue with Facebook**, sign in and pick the business, ad accounts and Pages to share.
+3. You come back to the Meta Ads page with "Connected with Facebook. It can see <number> ad account(s); link them to
+   clients below."
+
+This uses your own Facebook login, so it sees the ad accounts your Facebook profile and business portfolio give you.
+A Facebook login lasts about 60 days. **Connection** shows the date it runs out (in amber in its last 10 days):
+click **Reconnect with Facebook** before then, or save a system user token instead, which doesn't expire.
+
+Until Meta approves the app for ads management, only people with a role on the ASR Media Pro Meta app can finish
+Continue with Facebook. Everyone else uses a system user token.
+
+### Paste a system user token
+
+A system user token comes from a "system user" in your Meta Business portfolio. It reads every ad account you share
+with that system user, and it never expires.
 
 **In Meta Business Settings:**
 
@@ -46,7 +68,8 @@ share with that system user, and it never expires.
 4. Click **Check and save**.
 
 The app checks the token with Meta and shows "Connected. This token can see <number> ad accounts." The **Connection**
-button then shows the last four characters of the token.
+button then shows the last four characters of the token (or "Facebook Login" for a Facebook connection). Saving a
+token replaces a Facebook connection, and continuing with Facebook replaces a token.
 
 To swap the token, open **Connection**, paste the new one into **Replace token** and click **Check and save**. To remove
 it, click **Disconnect** and confirm ("Client ad accounts linked through it are unlinked.").
@@ -141,9 +164,17 @@ tracking shows they came from a Facebook or Instagram ad. ROAS compares revenue 
 - `link_client_meta_ad_account`, `unlink_client_meta_ad_account`: link one to a client account, or unlink it.
 - `disconnect_agency_meta`: removes your agency's Meta connection. Connecting is done in the app.
 
+The last four (`list_agency_meta_ad_accounts`, `link_client_meta_ad_account`, `unlink_client_meta_ad_account`,
+`disconnect_agency_meta`) need the same access as the page: the agency owner, or a role with **Connect Meta and link ad
+accounts**.
+
 ## Troubleshooting
 
-- **"Only agency owners can connect Meta."** or **"Only agency owners can disconnect Meta."** Ask your agency owner.
+- **"Ask your agency owner for the Connect Meta permission."** Your role doesn't have **Connect Meta and link ad
+  accounts**. Your agency owner can tick it on your role under **Roles**.
+- **"This link has expired. Please try connecting again."** after Continue with Facebook. The sign-in took longer than
+  10 minutes. Click **Continue with Facebook** again.
+- **Amber "It lasts until…" note.** Your Facebook connection is about to run out. Click **Reconnect with Facebook**.
 - **"Connect the agency's Meta token first."** You clicked **Link ad account** before connecting. Open **Connection**
   and save a token.
 - **The ad account I want isn't in the list.** In Meta Business Settings, assign it to your system user (View

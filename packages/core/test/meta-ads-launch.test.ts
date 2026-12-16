@@ -15,7 +15,10 @@ import {
   creativeParams,
   defaultLaunchInput,
   deleteMetaLaunchDraft,
+  agencyMetaClient,
+  AGENCY_META_DENIED,
   disconnectMetaUser,
+  metaConnectionStatus,
   exchangeMetaAdsCode,
   getMetaLink,
   launchMetaCampaign,
@@ -27,6 +30,7 @@ import {
   metaLaunchInput,
   placementProblems,
   placementTargeting,
+  saveAgencyMetaLogin,
   saveMetaAdsLogin,
   saveMetaConnection,
   saveMetaLaunchDraft,
@@ -377,6 +381,10 @@ describe("Facebook Login for Business", () => {
     const state = signMetaAdsState({ subAccountId, userId: clientAdmin });
     expect(verifyMetaAdsState(state)).toMatchObject({ subAccountId, userId: clientAdmin });
     expect(verifyMetaAdsState(state, Date.now() + 11 * 60_000)).toBeNull();
+    // The agency's own connection: the state names the agency instead; never both, never neither.
+    expect(verifyMetaAdsState(signMetaAdsState({ agencyId, userId: owner }))).toMatchObject({ agencyId, userId: owner });
+    expect(verifyMetaAdsState(signMetaAdsState({ agencyId, subAccountId, userId: owner } as never))).toBeNull();
+    expect(verifyMetaAdsState(signMetaAdsState({ userId: owner } as never))).toBeNull();
   });
 
   it("makes user tokens long-lived and keeps business system-user tokens as they are", async () => {
@@ -412,6 +420,35 @@ describe("Facebook Login for Business", () => {
       expect(await disconnectMetaUser((fn) => withService(t.admin, fn), "9003")).toBe(1);
       const [row] = await t.admin.select().from(metaAdLinks).where(eq(metaAdLinks.subAccountId, subAccountId));
       expect(row).toMatchObject({ encryptedToken: null, tokenSource: null, metaUserId: null, adAccountId: null });
+    } finally {
+      process.env.SOCIAL_META_APP_ID = prev.id;
+      process.env.SOCIAL_META_APP_SECRET = prev.secret;
+      if (prev.id === undefined) delete process.env.SOCIAL_META_APP_ID;
+      if (prev.secret === undefined) delete process.env.SOCIAL_META_APP_SECRET;
+    }
+  });
+
+  it("Connect with Facebook for the agency: people who can connect Meta save it, it's proven with the app secret, and data deletion clears it", async () => {
+    const prev = { id: process.env.SOCIAL_META_APP_ID, secret: process.env.SOCIAL_META_APP_SECRET };
+    process.env.SOCIAL_META_APP_ID = "777";
+    process.env.SOCIAL_META_APP_SECRET = "app-secret";
+    try {
+      const LOGIN = "EAAL" + "w".repeat(60);
+      const grant = { token: LOGIN, expiresAt: new Date("2027-02-14T00:00:00Z"), metaUserId: "9004" };
+      // Not one of the agency's owners (or a role with the permission): refused with the agency's message.
+      await expect(as(clientAdmin, (tx) => saveAgencyMetaLogin(tx, { agencyId, userId: clientAdmin }, grant, { fetch: okGraph() }))).rejects.toThrow(AGENCY_META_DENIED);
+      expect(await as(owner, (tx) => saveAgencyMetaLogin(tx, { agencyId, userId: owner }, grant, { fetch: okGraph() }))).toBe(1);
+      expect(await as(owner, (tx) => metaConnectionStatus(tx, agencyId))).toMatchObject({ tokenHint: "wwww", tokenSource: "facebook_login", tokenExpiresAt: grant.expiresAt });
+      calls = [];
+      const mc = (await as(owner, (tx) => agencyMetaClient(tx, agencyId, okGraph())))!;
+      await mc.graph(act, { fields: "currency" });
+      expect(calls[0]!.auth).toBe(`Bearer ${LOGIN}`);
+      expect(calls[0]!.params.appsecret_proof).toMatch(/^[0-9a-f]{64}$/);
+      expect(await disconnectMetaUser((fn) => withService(t.admin, fn), "9004")).toBe(1);
+      expect(await as(owner, (tx) => metaConnectionStatus(tx, agencyId))).toBeNull();
+      // A system user token afterwards clears where the last one came from.
+      await as(owner, (tx) => saveMetaConnection(tx, { agencyId, userId: owner }, { token: TOKEN, appSecret: "" }, okGraph()));
+      expect(await as(owner, (tx) => metaConnectionStatus(tx, agencyId))).toMatchObject({ tokenSource: null, tokenExpiresAt: null });
     } finally {
       process.env.SOCIAL_META_APP_ID = prev.id;
       process.env.SOCIAL_META_APP_SECRET = prev.secret;

@@ -40,6 +40,15 @@ export function canSeeAgencySection(access: AgencySectionAccess, section: Agency
   return access.permissions.includes(key);
 }
 
+/**
+ * Whether someone can change the agency's Meta connection and link or unlink client ad accounts from the agency Meta Ads
+ * page (docs/META_ADS.md "Agency view"): the agency's owners, platform staff on a support visit, and agency roles with
+ * "Connect Meta and link ad accounts" (agency_meta.connect). The database checks the same (app.can_agency_meta).
+ */
+export function canConnectAgencyMeta(access: AgencySectionAccess): boolean {
+  return access.role !== "staff" || access.permissions.includes("agency_meta.connect");
+}
+
 /** Section paths under /agency/<id>, in menu order: where someone without the Client accounts list lands instead. */
 export const AGENCY_SECTION_PATHS: [AgencySectionId, string][] = [
   ["clients", ""],

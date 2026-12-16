@@ -308,7 +308,13 @@ thank-you message and never skips the booking.
 ## 4. Custom code sections
 
 On section pages, **Add section → Custom code** takes your own HTML, CSS and JavaScript. It runs in a sandboxed frame
-(its own origin: it can't read the page, the visitor's session or cookies) that is as tall as its content. Inside it,
+(its own origin: it can't read the page, the visitor's session or cookies) that is always as wide as the page and as
+tall as its content, with no scrollbar of its own and no space left over. The height is measured again whenever it can
+change: the screen's width (a phone, a rotated screen, the builder's phone preview), fonts and images loading, and the
+code changing its own content (`codeDocument` in `apps/web/src/components/page/code-block.tsx`). It's measured from
+the content itself, so `html,body{height:100%}` in the code doesn't stop the frame from shrinking (the frame sets html
+and body to their content's height), and an element sized in `vh` counts only as tall as what's inside it (in the frame,
+`100vh` is the frame's own height). Inside it,
 `data-asr-form` forms and `data-asr-popup` buttons work with the page's tracking; pop-ups open over the whole page and
 the Pixel event fires on the page. Links open in the main window.
 

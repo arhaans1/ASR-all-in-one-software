@@ -303,6 +303,28 @@ function ContentFields({ node, onProps, onAddPanel, parts, swatches }: { node: P
           <Toggle id={id("loop")} label="Loop" checked={p.loop === true} onChange={(v) => onProps({ loop: v || null }, { key: "loop" })} />
           <Toggle id={id("controls")} label="Show controls" checked={p.controls !== false} onChange={(v) => onProps({ controls: v ? null : false }, { key: "controls" })} />
           <Toggle id={id("sticky")} label="Keep playing in a corner when scrolled past" checked={p.sticky === true} onChange={(v) => onProps({ sticky: v || null }, { key: "sticky" })} />
+          {/* Border and glow (docs/FUNNELS.md "Video border and glow"): in the brand colour unless one is picked. */}
+          <Toggle id={id("border")} label="Border" checked={p.border === true} onChange={(v) => onProps({ border: v || null }, { key: "border" })} />
+          <Toggle id={id("glow")} label="Glow" checked={p.glow === true} onChange={(v) => onProps({ glow: v || null }, { key: "glow" })} />
+          {p.border === true || p.glow === true ? (
+            <>
+              <Field label="Border and glow colour" htmlFor={id("borderColor")} hint={typeof p.borderColor === "string" && p.borderColor !== "brand" ? undefined : "The page's brand colour (follows it when it changes)."}>
+                <div className="flex items-center gap-2">
+                  <ColorInput id={id("borderColor")} value={typeof p.borderColor === "string" && p.borderColor !== "brand" ? p.borderColor : undefined} onChange={(v) => onProps({ borderColor: v }, { key: "borderColor" })} />
+                  {typeof p.borderColor === "string" && p.borderColor !== "brand" ? (
+                    <button type="button" className="shrink-0 text-xs text-brand underline" onClick={() => onProps({ borderColor: null }, { key: "borderColor" })}>
+                      Brand colour
+                    </button>
+                  ) : null}
+                </div>
+              </Field>
+              {p.border === true ? (
+                <Field label="Border thickness" htmlFor={id("borderWidth")}>
+                  <NumberInput id={id("borderWidth")} value={num(p.borderWidth)} onChange={set("borderWidth")} min={1} max={12} unit="px" placeholder="2" />
+                </Field>
+              ) : null}
+            </>
+          ) : null}
           {p.autoplay === true ? null : (
             <Field label="Cover image" htmlFor={id("cover")} hint="Shown until the visitor clicks play; the player loads only then, so the page opens faster.">
               <div className="flex items-center gap-1">

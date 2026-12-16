@@ -1,4 +1,5 @@
 import {
+  canConnectAgencyMeta,
   configFromAccount,
   getSubAccountAccess,
   listAgencyMetaAdAccounts,
@@ -6,6 +7,7 @@ import {
   listMetaLaunches,
   listSubAccounts,
   metaClientState,
+  metaAdsLoginEnabled,
   metaConnectionStatus,
   PRESETS,
   selectionFrom,
@@ -16,6 +18,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { SetupSteps } from "@/components/setup-steps";
 import { Suspense } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { ConnectButton } from "@/components/connect-button";
 import { Badge, ButtonLink, buttonClass, Card, CardBody, CardHeader, cn, EmptyState, Field, PageHeader, table } from "@/components/ui";
 import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
@@ -31,7 +34,10 @@ export const metadata = { title: "Meta Ads" };
 const DOT: Record<MetaClientState, string> = { linked: "bg-success", not_linked: "bg-line-strong", token_issue: "bg-warning" };
 const STATE_LABEL: Record<MetaClientState, string> = { linked: "Linked", not_linked: "Not linked", token_issue: "Connection problem" };
 
-type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string };
+type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string; connect?: string; accounts?: string; msg?: string };
+
+/** What staff without "Connect Meta and link ad accounts" see instead of the connection's controls. */
+const ASK_FOR_CONNECT = "Ask your agency owner for the Connect Meta permission.";
 
 /**
  * The agency's Meta Ads view (docs/META_ADS.md "Agency view"): every client account on the left with its status,
@@ -47,9 +53,21 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
     asUser((tx) => Promise.all([metaConnectionStatus(tx, agencyId), listSubAccounts(tx, agencyId), listAgencyMetaLinks(tx, agencyId), listAgencyMetaAdAccounts(tx, agencyId)])),
   );
   const ctx = await requireAgencySection(agencyId, "meta_ads");
-  const owner = ctx.role !== "staff";
+  // The agency's owners and roles with "Connect Meta and link ad accounts" (docs/META_ADS.md "Agency view").
+  const canConnect = canConnectAgencyMeta(ctx);
+  const loginEnabled = metaAdsLoginEnabled();
   const [status, subs, links, allAccounts] = await load();
   const now = new Date();
+  // A Facebook Login token lasts about 60 days: warn in its last 10.
+  const expiresSoon = !!status?.tokenExpiresAt && status.tokenExpiresAt.getTime() - now.getTime() < 10 * 86_400_000;
+  const notice =
+    sp.connect === "ok"
+      ? { tone: "success", text: `Connected with Facebook. It can see ${sp.accounts ?? "0"} ad account(s); link them to clients below.` }
+      : sp.connect === "error"
+        ? { tone: "danger", text: sp.msg ? sp.msg.slice(0, 200) : "Couldn't connect with Facebook. Try again." }
+        : sp.connect === "cancelled"
+          ? { tone: "warning", text: "Facebook Login was cancelled." }
+          : null;
   const nameOf = (a: { accountName: string | null; adAccountId: string }) => a.accountName ?? a.adAccountId;
   const rows = subs.map((s) => {
     const link = links.find((l) => l.subAccountId === s.id) ?? null;
@@ -110,12 +128,26 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
   const connection = (
     <details id="meta-connection" className="group scroll-mt-4" open={!status}>
       <summary className={cn(buttonClass("secondary", "sm"), "cursor-pointer list-none")}>
-        <Settings2 /> Connection{status ? ` · token …${status.tokenHint}` : ": not connected"}
+        <Settings2 /> Connection{status ? (status.tokenSource === "facebook_login" ? " · Facebook Login" : ` · token …${status.tokenHint}`) : ": not connected"}
       </summary>
       <Card className="mt-3 max-w-xl">
-        <CardHeader title="Agency connection" description="Read-only Facebook and Instagram reporting through your own Meta Business system user. Free; nothing is changed in any ad account." />
+        <CardHeader title="Agency connection" description="Facebook and Instagram reporting for your clients' ad accounts, through your own Meta Business system user or your Facebook login. Free; nothing is changed in any ad account." />
         <CardBody className="space-y-3 text-sm">
-          {owner ? (
+          {status?.tokenSource === "facebook_login" ? (
+            <p className={cn("rounded-lg p-3", expiresSoon ? "bg-warning/10 text-warning" : "bg-surface-muted text-muted")}>
+              Connected with Facebook Login (token …{status.tokenHint}).
+              {status.tokenExpiresAt ? ` It lasts until ${status.tokenExpiresAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}; continue with Facebook again before then, or save a system user token, which doesn't expire.` : null}
+            </p>
+          ) : null}
+          {canConnect && loginEnabled ? (
+            <div className="space-y-1.5">
+              <ConnectButton href={`/api/meta-ads/start?agency=${agencyId}`} brand="facebook" provider="Facebook" size="sm">
+                {status?.tokenSource === "facebook_login" ? "Reconnect with Facebook" : "Continue with Facebook"}
+              </ConnectButton>
+              <p className="text-xs text-muted">Uses your own Facebook login and the ad accounts your business portfolio gives you. Or paste a system user token below.</p>
+            </div>
+          ) : null}
+          {canConnect ? (
             <ActionForm action={saveAgencyMetaAction.bind(null, agencyId)} className="space-y-3">
               <Field label={status ? "Replace token" : "System user access token"} name="token" type="password" required autoComplete="off" hint="ads_read" />
               <Field label="App secret" name="appSecret" type="password" autoComplete="off" hint="only if your Meta app requires it" />
@@ -130,9 +162,9 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
               <SubmitButton size="sm">Check and save</SubmitButton>
             </ActionForm>
           ) : (
-            <p className="text-muted">Only the agency owner can change the connection.</p>
+            <p className="text-muted">{ASK_FOR_CONNECT}</p>
           )}
-          {owner && status ? (
+          {canConnect && status ? (
             <ActionForm action={removeAgencyMetaAction.bind(null, agencyId)}>
               <SubmitButton variant="ghost" size="sm" className="text-danger" confirm="Disconnect the agency's Meta connection? Client ad accounts linked through it are unlinked.">Disconnect</SubmitButton>
             </ActionForm>
@@ -148,6 +180,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
         title="Meta Ads"
         description={`${linked} of ${rows.length} client account${rows.length === 1 ? "" : "s"} linked. Pick a client to see their ads next to the leads and sales recorded here.`}
       />
+      {notice ? <p className={cn("mb-4 rounded-lg p-3 text-sm", notice.tone === "success" ? "bg-success/10 text-success" : notice.tone === "danger" ? "bg-danger/10 text-danger" : "bg-warning/10 text-warning")}>{notice.text}</p> : null}
       <div className="mb-6">{connection}</div>
       {rows.length === 0 ? (
         <EmptyState icon={Target} title="No client accounts yet">Create a client account first, then link its Meta ad account here.</EmptyState>
@@ -196,12 +229,12 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                 // Nothing can be read from Meta without the agency's token (no client has its own connection either).
                 <EmptyState icon={Target} title="Meta isn't connected yet">
                   <span className="block">Connect your agency&apos;s Meta token, then link each client&apos;s ad account to see everyone&apos;s spend and results here.</span>
-                  {owner ? (
+                  {canConnect ? (
                     <a href="#meta-connection" className={cn(buttonClass("primary", "sm"), "mt-3")}>
                       <Settings2 /> Connect Meta
                     </a>
                   ) : (
-                    <span className="mt-2 block">Ask the agency owner to connect it.</span>
+                    <span className="mt-2 block">{ASK_FOR_CONNECT}</span>
                   )}
                 </EmptyState>
               ) : (
@@ -228,7 +261,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {status && owner ? <LinkClientAccount agencyId={agencyId} subAccountId={selected.sub.id} linked={selected.accounts.map((a) => a.adAccountId)} /> : null}
+                  {status && canConnect ? <LinkClientAccount agencyId={agencyId} subAccountId={selected.sub.id} linked={selected.accounts.map((a) => a.adAccountId)} /> : null}
                   {canView ? (
                     <Link href={`/s/${selected.sub.id}/meta-ads`} className={buttonClass("ghost", "sm")}>
                       Open in the account <ExternalLink />
@@ -265,7 +298,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                             </span>
                           </span>
                           <Badge tone={a.source === "client" ? "brand" : "neutral"}>{a.source === "client" ? "Client's connection" : "Agency"}</Badge>
-                          {owner ? <UnlinkClientAccount agencyId={agencyId} subAccountId={selected.sub.id} accountRowId={a.id} name={nameOf(a)} /> : null}
+                          {canConnect ? <UnlinkClientAccount agencyId={agencyId} subAccountId={selected.sub.id} accountRowId={a.id} name={nameOf(a)} /> : null}
                         </li>
                       ))}
                     </ul>

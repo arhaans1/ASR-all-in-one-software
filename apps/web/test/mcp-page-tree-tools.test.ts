@@ -382,6 +382,35 @@ describe("MCP page tree tools", () => {
     await expect(call("remove_node", { page_id: page, node_ids: ["nope"] })).rejects.toThrow(/None of those parts/);
   });
 
+  it("turns on a video's border and glow (element and Video block), in the brand colour unless one is given", async () => {
+    const call = setup(owner);
+    expect(JSON.stringify((await call("list_element_types", { type: "video_embed" })).props)).toMatch(/borderWidth.*glow/s);
+    expect(JSON.stringify((await call("list_element_types", { type: "vsl_watch" })).props)).toMatch(/borderColor/);
+    const section = await call("insert_node", { page_id: pageId, element: "section" });
+    const column = (section.inside as { id: string; type: string }[]).find((x) => x.type === "column")!.id;
+    const video = await call("insert_node", { page_id: pageId, parent_id: column, element: "video", props: { url: "https://youtu.be/dQw4w9WgXcQ" } });
+    await call("update_node", { page_id: pageId, node_id: video.nodeId, props: { border: true, glow: true } });
+    let node = ((await call("get_page_tree", { page_id: pageId, node_id: video.nodeId as string })).root as { props: Record<string, unknown> }[])[0]!;
+    expect(node.props).toMatchObject({ border: true, glow: true });
+    expect(node.props.borderColor).toBeUndefined();
+    await call("update_node", { page_id: pageId, node_id: video.nodeId, props: { borderColor: "#f97316", borderWidth: 4 } });
+    node = ((await call("get_page_tree", { page_id: pageId, node_id: video.nodeId as string })).root as { props: Record<string, unknown> }[])[0]!;
+    expect(node.props).toMatchObject({ border: true, glow: true, borderColor: "#f97316", borderWidth: 4 });
+    // Off again, the way the builder stores a default: nothing.
+    await call("update_node", { page_id: pageId, node_id: video.nodeId, props: { border: null, glow: null, borderColor: null, borderWidth: null } });
+    node = ((await call("get_page_tree", { page_id: pageId, node_id: video.nodeId as string })).root as { props: Record<string, unknown> }[])[0]!;
+    expect(node.props.border).toBeUndefined();
+    expect(node.props.glow).toBeUndefined();
+    await expect(call("update_node", { page_id: pageId, node_id: video.nodeId, props: { borderWidth: 40 } })).rejects.toThrow();
+    await expect(call("update_node", { page_id: pageId, node_id: video.nodeId, props: { borderColor: "red; background:url(x)" } })).rejects.toThrow();
+
+    // The Video block takes the same settings.
+    const block = await call("insert_node", { page_id: pageId, parent_id: column, element: "block:video" });
+    await call("update_node", { page_id: pageId, node_id: block.nodeId, props: { border: true, borderWidth: 3, glow: true } });
+    const b = ((await call("get_page_tree", { page_id: pageId, node_id: block.nodeId as string })).root as { props: Record<string, unknown> }[])[0]!;
+    expect(b.props).toMatchObject({ border: true, borderWidth: 3, glow: true });
+  });
+
   it("explains bad changes, and needs the funnels module and access to the page", async () => {
     const call = setup(owner);
     await expect(call("insert_node", { page_id: pageId, parent_id: "nope", element: "button" })).rejects.toThrow(/no node "nope"/);

@@ -59,3 +59,21 @@ export function videoPlayerSrc(embed: Extract<VideoEmbed, { kind: "iframe" }>, o
   }
   return u.toString();
 }
+
+const HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
+
+/**
+ * A video's border and glow (docs/FUNNELS.md "Video border and glow"): on the video element, the Video section and the
+ * Locked video section. Drawn as shadows of the player's box, so they follow its corner radius, take no room from the
+ * video and fit every screen size. The colour is the page's brand colour (var(--p)) unless one is set. Null when both
+ * are off.
+ */
+export function videoFrameShadow(p: { [key: string]: unknown; border?: unknown; borderColor?: unknown; borderWidth?: unknown; glow?: unknown }): string | null {
+  if (p.border !== true && p.glow !== true) return null;
+  const c = typeof p.borderColor === "string" && HEX.test(p.borderColor) ? p.borderColor : p.borderColor === "transparent" ? "transparent" : "var(--p)";
+  const w = typeof p.borderWidth === "number" && Number.isFinite(p.borderWidth) && p.borderWidth >= 1 && p.borderWidth <= 12 ? Math.round(p.borderWidth * 100) / 100 : 2;
+  const out: string[] = [];
+  if (p.border === true) out.push(`0 0 0 ${w}px ${c}`);
+  if (p.glow === true) out.push(`0 0 28px 4px color-mix(in srgb,${c} 55%,transparent)`);
+  return out.join(",");
+}

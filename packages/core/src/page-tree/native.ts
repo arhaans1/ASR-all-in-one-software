@@ -230,6 +230,10 @@ export const videoEmbedProps = z
     controls: z.boolean().describe("false hides the player's controls"),
     cover: httpsUrl.describe("An image shown until the visitor clicks play (the player loads only then)"),
     sticky: z.boolean().describe("Keeps playing in a corner once the visitor scrolls past it"),
+    border: z.boolean().describe("A border around the player, following its corner radius (off unless set)"),
+    borderColor: colorValue.describe('The border and glow colour: "brand" (the default) follows the page\'s brand colour; or a colour like #f97316'),
+    borderWidth: px(1, 12).describe("Border thickness in px (default 2)"),
+    glow: z.boolean().describe("A soft glow around the player in the border colour (works with or without the border)"),
   })
   .partial();
 

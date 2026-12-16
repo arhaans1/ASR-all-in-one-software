@@ -6,6 +6,7 @@ import { Lock, Pause, Play, PlayCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui/cn";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
+import { VideoFrame } from "./page-extras";
 
 /**
  * The paid VSL watch page's locked video (docs/FUNNELS.md "Paid VSL call booking"). Only people with access (worked
@@ -35,16 +36,18 @@ const mmss = (s: number) => {
   return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
 };
 
-export function VslWatchBlock({ url, access, editing, lockedText, unlockNote, button }: { url: string; access: VslWatchClient | null; editing: boolean; lockedText: string | null; unlockNote?: string | null; button: ReactNode }) {
+export function VslWatchBlock({ url, access, editing, lockedText, unlockNote, button, frame = null }: { url: string; access: VslWatchClient | null; editing: boolean; lockedText: string | null; unlockNote?: string | null; button: ReactNode; frame?: string | null }) {
   if (editing) {
     const note = vslUnlockNote(unlockNote, "m:ss");
     return (
       <div className="asr-vsl space-y-6">
-        <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-current/20 bg-current/5 p-6 text-center text-sm opacity-70">
-          <Lock className="size-6" />
-          <span>Locked video{url ? "" : ": add the video link in the funnel settings (or this section's settings)"}.</span>
-          <span className="max-w-md text-xs">Only buyers can play it, with no seeking or speed change. The button below appears after the minutes set in the funnel settings.</span>
-        </div>
+        <VideoFrame shadow={frame} radius="1rem">
+          <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-current/20 bg-current/5 p-6 text-center text-sm opacity-70">
+            <Lock className="size-6" />
+            <span>Locked video{url ? "" : ": add the video link in the funnel settings (or this section's settings)"}.</span>
+            <span className="max-w-md text-xs">Only buyers can play it, with no seeking or speed change. The button below appears after the minutes set in the funnel settings.</span>
+          </div>
+        </VideoFrame>
         {note ? <p className="asr-vsl-countdown text-center text-sm opacity-70">{note}</p> : null}
         <div className="asr-vsl-button flex justify-center">{button}</div>
       </div>
@@ -52,16 +55,18 @@ export function VslWatchBlock({ url, access, editing, lockedText, unlockNote, bu
   }
   if (!access) {
     return (
-      <div className="asr-vsl asr-vsl-locked flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-[var(--card-r,1rem)] bg-black/90 p-6 text-center text-white">
-        <Lock className="size-8 opacity-80" />
-        <p className="max-w-md text-base">{lockedText || "This video is for people who registered."}</p>
-      </div>
+      <VideoFrame shadow={frame} radius="var(--card-r,1rem)">
+        <div className="asr-vsl asr-vsl-locked flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-[var(--card-r,1rem)] bg-black/90 p-6 text-center text-white">
+          <Lock className="size-8 opacity-80" />
+          <p className="max-w-md text-base">{lockedText || "This video is for people who registered."}</p>
+        </div>
+      </VideoFrame>
     );
   }
-  return <VslPlayer url={url} access={access} button={button} unlockNote={unlockNote} />;
+  return <VslPlayer url={url} access={access} button={button} unlockNote={unlockNote} frame={frame} />;
 }
 
-function VslPlayer({ url, access, button, unlockNote }: { url: string; access: VslWatchClient; button: ReactNode; unlockNote?: string | null }) {
+function VslPlayer({ url, access, button, unlockNote, frame }: { url: string; access: VslWatchClient; button: ReactNode; unlockNote?: string | null; frame: string | null }) {
   const [watched, setWatched] = useState(access.watched);
   const [unlocked, setUnlocked] = useState(access.unlocked);
   const playing = useRef(false);
@@ -150,7 +155,9 @@ function VslPlayer({ url, access, button, unlockNote }: { url: string; access: V
   return (
     <div className="asr-vsl space-y-6">
       {access.preview ? <p className="rounded-lg bg-amber-100 px-3 py-2 text-center text-sm text-amber-900">Preview: watch time is counted here only and isn&apos;t saved. Reload to start again.</p> : null}
-      {player}
+      <VideoFrame shadow={frame} radius="var(--card-r,1rem)">
+        {player}
+      </VideoFrame>
       {unlocked ? (
         <div className="asr-vsl-button flex justify-center animate-slide-up">{button}</div>
       ) : note ? (

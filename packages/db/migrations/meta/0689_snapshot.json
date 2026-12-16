@@ -1,5 +1,5 @@
 {
-  "id": "52445b0d-51c7-414a-bc7f-d6bde7dfdf76",
+  "id": "7e67391d-8aba-4dd4-a6d0-5a0de25adedc",
   "prevId": "185eac2a-4d0d-432b-b912-ef051d19e2e8",
   "version": "7",
   "dialect": "postgresql",
@@ -11448,12 +11448,6 @@
         },
         "redirect_url": {
           "name": "redirect_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failed_url": {
-          "name": "failed_url",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -25661,6 +25655,24 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "token_source": {
+          "name": "token_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_expires_at": {
+          "name": "token_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "meta_user_id": {
+          "name": "meta_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_by": {
           "name": "created_by",

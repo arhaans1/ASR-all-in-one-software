@@ -1541,6 +1541,13 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   support, e.g. Bunny's controls), video files as `<video>` attributes (the cover is their poster). Google Drive files
   keep their own player. In the builder: the video's Content tab. A video inside a part with a loop animation or a
   slant can't pin to the corner (the transform holds it in place).
+- **Video border and glow:** the video element, the Video section and the Locked video section (`vsl_watch`) take
+  `border` (a ring around the player, off by default), `glow` (a soft light around it), `borderColor` (#hex; unset or
+  `"brand"` follows the page's brand colour, so it changes with the brand colour) and `borderWidth` (1–12 px, default
+  2). Both are drawn with `box-shadow` on the player's own box (`videoFrameShadow` in `page-tree/video.ts`; the
+  `.asr-vid-in` rule for the element, a `.asr-vid-frame` wrapper for the sections), so they follow its corner radius,
+  take no room and fit every screen size. In the builder: the video's Content tab (element) or the section's settings;
+  through MCP: `update_node` / `update_section` with the same fields.
 - **Icons:** the icon element, bullet list markers and buttons' icons choose from about 230 icons (Lucide, ISC licence;
   `page-tree/icon-set.ts`), searchable by name in the builder's icon picker. The first 16 (`ICONS`, also used by the
   ready-made sections) stay components; the rest are drawn as CSS masks (`icon-mask.ts`): an empty `<svg class="asr-svg

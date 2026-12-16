@@ -7974,3 +7974,94 @@ describe("editing client accounts (sub_accounts.edit)", () => {
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.can_edit_client_account(${E.agency}::uuid, ${E.sub}::uuid)`)))).toBe("42501");
   });
 });
+
+describe("agency Meta: Connect Meta and link ad accounts (agency_meta.connect)", () => {
+  const M = {} as Record<"owner" | "operator" | "staff" | "agency" | "sub", string>;
+  const roleIdOf = async (key: string) => (await t.admin.execute<{ id: string }>(sql`select id from roles where key = ${key} and is_system`))[0]!.id;
+  /** A custom agency role holding exactly these keys (as an agency sets them on Roles). */
+  const customRole = async (name: string, keys: string[]) => {
+    const id = await as(M.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_role(${M.agency}::uuid, ${name}, ${await roleIdOf("agency_staff")}::uuid) as id`))[0]!.id);
+    await t.admin.execute(sql`delete from role_permissions where role_id = ${id}::uuid`);
+    for (const k of keys) await t.admin.execute(sql`insert into role_permissions (role_id, permission_key) values (${id}::uuid, ${k})`);
+    return id;
+  };
+  const connect = (who: string, token: string) =>
+    as(who, async (tx) => {
+      const { metaConnections } = await import("../src/schema");
+      await tx
+        .insert(metaConnections)
+        .values({ agencyId: M.agency, encryptedToken: token, tokenHint: token.slice(-4) })
+        .onConflictDoUpdate({ target: metaConnections.agencyId, set: { encryptedToken: token, tokenHint: token.slice(-4) } });
+    });
+  const disconnect = (who: string) => as(who, async (tx) => tx.execute(sql`delete from meta_connections where agency_id = ${M.agency}::uuid returning agency_id`));
+  const link = (who: string, act: string) =>
+    as(who, async (tx) => {
+      const { metaAdAccounts } = await import("../src/schema");
+      await tx.insert(metaAdAccounts).values({ agencyId: M.agency, subAccountId: M.sub, adAccountId: act, source: "agency" });
+    });
+  const unlink = (who: string, act: string) => as(who, (tx) => tx.execute(sql`delete from meta_ad_accounts where sub_account_id = ${M.sub}::uuid and ad_account_id = ${act} returning id`));
+  const canMeta = (who: string) => as(who, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.can_agency_meta(${M.agency}::uuid) as ok`))[0]!.ok);
+
+  beforeAll(async () => {
+    M.owner = await t.createUser("agency-meta-owner@example.com");
+    M.operator = await t.createUser("agency-meta-operator@example.com");
+    M.staff = await t.createUser("agency-meta-staff@example.com");
+    M.agency = await as(M.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Agency Meta Agency', 'agency-meta-agency') as id`))[0]!.id);
+    M.sub = await as(M.owner, async (tx) => (await tx.insert(subAccounts).values({ agencyId: M.agency, name: "Meta client" }).returning({ id: subAccounts.id }))[0]!.id);
+    await t.admin.insert(agencyMembers).values([
+      { agencyId: M.agency, userId: M.operator, role: "staff" },
+      { agencyId: M.agency, userId: M.staff, role: "staff" },
+    ]);
+    // Media buyers: the Meta Ads section and module; one role has "Connect Meta and link ad accounts", the other doesn't.
+    const base = ["sub_accounts.view", "agency_sections.meta_ads", "meta_ads.view"];
+    const withConnect = await customRole("Agency Operator", [...base, "agency_meta.connect"]);
+    const without = await customRole("Media viewer", base);
+    await t.admin.execute(sql`update memberships set role_id = ${withConnect}::uuid where agency_id = ${M.agency}::uuid and user_id = ${M.operator}::uuid and sub_account_id is null`);
+    await t.admin.execute(sql`update memberships set role_id = ${without}::uuid where agency_id = ${M.agency}::uuid and user_id = ${M.staff}::uuid and sub_account_id is null`);
+  });
+
+  it("is a sensitive agency key the Agency owner role has and other built-in roles don't", async () => {
+    const [p] = await t.admin.execute<{ level: string; label: string; is_sensitive: boolean }>(sql`select level, label, is_sensitive from permissions where key = 'agency_meta.connect'`);
+    expect(p).toEqual({ level: "agency", label: "Connect Meta and link ad accounts", is_sensitive: true });
+    const holders = await t.admin.execute<{ key: string }>(sql`
+      select r.key from role_permissions rp join roles r on r.id = rp.role_id and r.is_system where rp.permission_key = 'agency_meta.connect' order by 1`);
+    expect(holders.map((r) => r.key)).toEqual(["agency_owner"]);
+  });
+
+  it("with it, a custom agency role connects, replaces and disconnects the agency's Meta, and links and unlinks client ad accounts", async () => {
+    expect(await canMeta(M.operator)).toBe(true);
+    await connect(M.operator, "v1.operator-token");
+    await connect(M.operator, "v1.operator-token2");
+    // Reads the agency's credentials (to list its ad accounts), never the token column itself.
+    expect((await as(M.operator, (tx) => tx.execute<{ encrypted_token: string; token_source: string | null }>(sql`select * from app.get_agency_meta_credentials(${M.agency}::uuid)`)))[0]).toMatchObject({
+      encrypted_token: "v1.operator-token2",
+      token_source: null,
+    });
+    expect(await pgError(as(M.operator, (tx) => tx.execute(sql`select encrypted_token from meta_connections`)))).toBe("42501");
+    await link(M.operator, "act_70001");
+    expect(await unlink(M.operator, "act_70001")).toHaveLength(1);
+    expect(await disconnect(M.operator)).toHaveLength(1);
+  });
+
+  it("without it, the same section and module can't change the connection or link ad accounts", async () => {
+    expect(await canMeta(M.staff)).toBe(false);
+    expect(await pgError(connect(M.staff, "v1.staff-token"))).toBe("42501");
+    await connect(M.owner, "v1.owner-token");
+    expect(await pgError(connect(M.staff, "v1.staff-token"))).toBe("42501");
+    expect(await disconnect(M.staff)).toHaveLength(0);
+    expect(await pgError(link(M.staff, "act_70002"))).toBe("42501");
+    await link(M.owner, "act_70002");
+    expect(await unlink(M.staff, "act_70002")).toHaveLength(0);
+    // The agency's owner always can.
+    expect(await canMeta(M.owner)).toBe(true);
+    expect(await unlink(M.owner, "act_70002")).toHaveLength(1);
+    expect(await disconnect(M.owner)).toHaveLength(1);
+  });
+
+  it("other agencies can't, and the helper isn't for signed-out visitors", async () => {
+    expect(await canMeta(ids.ownerB)).toBe(false);
+    expect(await pgError(connect(ids.ownerB, "v1.other"))).toBe("42501");
+    expect(await pgError(link(ids.ownerB, "act_70003"))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.can_agency_meta(${M.agency}::uuid)`)))).toBe("42501");
+  });
+});

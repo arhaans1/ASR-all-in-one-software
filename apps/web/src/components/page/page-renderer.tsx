@@ -24,6 +24,7 @@ import type { BookingCalendarData } from "../booking/booking-widget";
 import { BookedTimeCard } from "../booking/booked-time-card";
 import { CodeBlock } from "./code-block";
 import { VslWatchBlock, type VslWatchClient } from "./vsl-watch";
+import { videoFrameShadow } from "@asr/core/page-tree/video";
 import type { PageLook } from "@asr/core/form-theme";
 import { orderHeading, orderMoney, SAMPLE_ORDER, type OrderConfirmation } from "@asr/core/order-summary";
 import type { PublicFormData } from "../forms/public-form";
@@ -991,7 +992,7 @@ function SectionBody({ s }: { s: StoredSection }) {
               <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "text-balance")} />
               <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
             </div>
-            <VideoBlock url={s.videoUrl} editing={editing} delay={s.ctaDelaySeconds}>
+            <VideoBlock url={s.videoUrl} editing={editing} delay={s.ctaDelaySeconds} frame={videoFrameShadow(s)}>
               {(visible) =>
                 s.ctaLabel !== null && visible ? (
                   <div className="mt-8 flex justify-center animate-slide-up">
@@ -1037,7 +1038,7 @@ function VslWatchSection({ s, editing }: { s: Extract<StoredSection, { type: "vs
           <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "text-balance")} />
           <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
         </div>
-        <VslWatchBlock url={s.videoUrl} access={access} editing={editing} lockedText={s.lockedText} unlockNote={s.unlockNote} button={button} />
+        <VslWatchBlock url={s.videoUrl} access={access} editing={editing} lockedText={s.lockedText} unlockNote={s.unlockNote} button={button} frame={videoFrameShadow(s)} />
       </div>
     </section>
   );
