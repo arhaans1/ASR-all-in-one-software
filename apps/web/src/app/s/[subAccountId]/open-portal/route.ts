@@ -20,20 +20,26 @@ async function signIn(request: Request, subAccountId: string, respond: (home: UR
   // ?portal=<id>: one of the account's other portals (docs/MULTI-PORTAL.md); without it, the first.
   const asked = new URL(request.url).searchParams.get("portal");
   const portalId = asked && ID.test(asked) ? asked.toLowerCase() : subAccountId;
-  let contactId: string;
-  let slug: string | null;
+  let opened: { contactId: string; slug: string | null } | "archived";
   try {
-    ({ contactId, slug } = await asUser(async (tx) => {
+    opened = await asUser(async (tx) => {
       const own = await openTeamPortalHome(tx, subAccountId);
       if (portalId === subAccountId) return own;
       const portal = await getMemberPortal(tx, subAccountId, portalId);
-      if (!portal || portal.status !== "active") throw new UserFacingError("That community wasn't found.");
+      if (!portal) throw new UserFacingError("That community wasn't found.");
+      if (portal.status !== "active") return "archived" as const;
       return { contactId: own.contactId, slug: await portalSlug(tx, portalId) };
-    }));
+    });
   } catch (error) {
     if (error instanceof UserFacingError) return text(error.message, 403);
     throw error;
   }
+  // An archived community's portal doesn't open: the Communities tab says so, with Restore for account admins.
+  if (opened === "archived") {
+    if (request.method !== "GET") return text("This community is archived.", 409);
+    return NextResponse.redirect(new URL(`/s/${subAccountId}/learning/communities?archived=${portalId}`, request.url));
+  }
+  const { contactId, slug } = opened;
   // The portal at its address name when it has one (docs/COURSES.md "Portal address"); signed in at both addresses.
   const home = new URL(`/learn/${slug ?? portalId}`, request.url);
   const res = respond(home);

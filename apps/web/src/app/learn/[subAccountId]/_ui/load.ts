@@ -1,5 +1,5 @@
 import "server-only";
-import { ensurePortalCommunity, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
+import { accountMergeDetails, ensurePortalCommunity, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { portalTx, portalViewer, portalService } from "@/lib/learn";
@@ -25,6 +25,16 @@ export const brandFor = cache(async function brandFor(sub: string): Promise<Port
   if (!brand) return null;
   const none = { tagline: null, logoDarkUrl: null, iconUrl: null, coverUrl: null, welcomeBannerUrl: null, loginBackgroundUrl: null, ogImageUrl: null };
   return { ...none, ...brand, name: brand.businessName, brandColor: brand.primaryColor, accentColor: null, defaultTheme: "light", font: null, memberAlias: null, teamAlias: null, welcomeMessage: null };
+});
+
+/**
+ * The client account's business address (Settings → Account → Business address), for the About card under the name;
+ * null without one. Once per request; a read-only app_service call (app.account_merge_details, as {{location.address}}).
+ */
+export const businessAddressFor = cache(async function businessAddressFor(sub: string): Promise<string | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(sub)) return null;
+  const details = await accountMergeDetails(portalService, [sub]).catch(() => null);
+  return details?.get(sub)?.address?.trim() || null;
 });
 
 export type Portal = {
