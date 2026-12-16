@@ -129,10 +129,12 @@ type Access = { level?: string; modules?: string[]; permissions?: string[]; agen
 function setup(access: Access = {}) {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  // app.can_client_meta (clientMetaAccess): a self-managed account, where its admins may change Meta.
+  const metaTx = { execute: async () => [{ managed: false, allowed: (access.level ?? "admin") !== "user" }] };
   const ctx = {
     userId: "u",
     origin: "https://crm.example.test",
-    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn(metaTx),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
     account: async () => ({
       level: access.level ?? "admin",
