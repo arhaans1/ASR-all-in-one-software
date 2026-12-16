@@ -582,7 +582,9 @@ A funnel's checkout looks and lives like the rest of the funnel:
   funnels view; `app.product_live_host` for the server). The funnel's offer link (`settings.offerLink`, the opt-in
   form's redirect, `{{funnel.offer_link}}` and the `offer_link` custom value) moves there when the funnel is published
   or its settings are saved, while it's still the product's own `/pay/<product>` link (a link someone pointed
-  elsewhere is left alone); the funnel page's "Checkout page" link shows it. `{{order.checkout_link}}` (a "Checkout
+  elsewhere is left alone); the funnel page's "Checkout page" link shows it. Funnels already live before this were
+  moved once by migration `1437_funnel_links_backfill` (the offer link, the funnel's own forms' redirects and the
+  `offer_link` custom value, only where they still pointed at the old link). `{{order.checkout_link}}` (a "Checkout
   abandoned" message) is on the live domain of the funnel that sells the product (live funnels first). No domain: the
   app's address. `/pay/<product>` works on both, so old links keep working; the checkout's back / cancel address stays
   on the domain it was opened on.

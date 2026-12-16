@@ -1,6 +1,7 @@
 import { customValues, domains, forms, orders, products, withService, withUser, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -119,6 +120,41 @@ describe("on the funnel's live domain", () => {
     await as((tx) => publishFunnel(tx, subAccountId, funnelId, { allowPlaceholders: true }));
     expect((await funnel()).settings.offerLink).toBe("https://rzp.io/l/custom");
     await t.admin.execute(sql`update funnels set settings = ${JSON.stringify(f.settings)}::jsonb where id = ${funnelId}`);
+  });
+
+  it("the one-time backfill (1437) moves an already-live funnel's links the same way, only once, and only its own", async () => {
+    const f = await funnel();
+    const formId = f.assets.forms!.registration!;
+    const old = `https://crm.example.test/pay/${productId}`;
+    const link = `https://${HOST}/pay/${productId}`;
+    const backfill = readFileSync(new URL("../../db/migrations/1437_funnel_links_backfill.sql", import.meta.url), "utf8");
+    const state = async () => {
+      const [form] = await t.admin.select({ settings: forms.settings }).from(forms).where(eq(forms.id, formId));
+      const [cv] = await t.admin.select({ value: customValues.value }).from(customValues).where(and(eq(customValues.subAccountId, subAccountId), eq(customValues.key, "offer_link")));
+      return { offer: (await funnel()).settings.offerLink, form: (form!.settings as { redirectUrl?: string }).redirectUrl, cv: cv!.value };
+    };
+    // Published before 1436: the checkout link, the opt-in form's redirect and the custom value are still on the app's address.
+    const asBefore = async (status: "draft" | "published") => {
+      await t.admin.execute(sql`update funnels set status = ${status}, settings = settings || ${JSON.stringify({ offerLink: old })}::jsonb where id = ${funnelId}`);
+      await t.admin.execute(sql`update forms set settings = settings || ${JSON.stringify({ redirectUrl: old })}::jsonb where id = ${formId}`);
+      await t.admin.execute(sql`update custom_values set value = ${old} where sub_account_id = ${subAccountId} and key = 'offer_link'`);
+    };
+    // A draft funnel is left as it is (publishing it moves them).
+    await asBefore("draft");
+    await t.admin.execute(sql.raw(backfill));
+    expect(await state()).toEqual({ offer: old, form: old, cv: old });
+    // A live one moves to its domain; running it again changes nothing.
+    await asBefore("published");
+    await t.admin.execute(sql.raw(backfill));
+    expect(await state()).toEqual({ offer: link, form: link, cv: link });
+    await t.admin.execute(sql.raw(backfill));
+    expect(await state()).toEqual({ offer: link, form: link, cv: link });
+    // A redirect someone pointed elsewhere stays.
+    await asBefore("published");
+    await t.admin.execute(sql`update forms set settings = settings || '{"redirectUrl":"https://example.org/thanks"}'::jsonb where id = ${formId}`);
+    await t.admin.execute(sql.raw(backfill));
+    expect(await state()).toEqual({ offer: link, form: "https://example.org/thanks", cv: link });
+    await t.admin.execute(sql`update forms set settings = settings || ${JSON.stringify({ redirectUrl: link })}::jsonb where id = ${formId}`);
   });
 
   it("the new functions aren't the public's or the wrong role's", async () => {
