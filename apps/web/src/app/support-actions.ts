@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { runDataAction, type DataResult } from "@/lib/actions";
-import { asRealUser, asUser, getImpersonation, IMPERSONATION_COOKIE, requireAgency, requireSubAccount } from "@/lib/session";
+import { asRealUser, asUser, getImpersonation, IMPERSONATION_COOKIE, requireSubAccount, assertAgencySection } from "@/lib/session";
 
 /**
  * Hierarchy phase 5. "Log in as" and support grants; every check is in the database
@@ -33,7 +33,7 @@ export async function exitImpersonationAction(): Promise<void> {
 
 export async function grantSupportAction(agencyId: string, input: { platformUserId: string; subAccountId: string; hours: number; reason?: string }): Promise<DataResult<string>> {
   return runDataAction(async () => {
-    await requireAgency(agencyId);
+    await assertAgencySection(agencyId, "support_access");
     const id = await asUser((tx) => grantSupport(tx, agencyId, input));
     revalidatePath(`/agency/${agencyId}/support`);
     return id;
@@ -42,7 +42,7 @@ export async function grantSupportAction(agencyId: string, input: { platformUser
 
 export async function extendSupportGrantAction(agencyId: string, grantId: string, hours: number): Promise<DataResult<null>> {
   return runDataAction(async () => {
-    await requireAgency(agencyId);
+    await assertAgencySection(agencyId, "support_access");
     await asUser((tx) => extendSupportGrant(tx, grantId, hours));
     revalidatePath(`/agency/${agencyId}/support`);
     return null;
@@ -51,7 +51,7 @@ export async function extendSupportGrantAction(agencyId: string, grantId: string
 
 export async function revokeSupportGrantAction(agencyId: string, grantId: string): Promise<DataResult<null>> {
   return runDataAction(async () => {
-    await requireAgency(agencyId);
+    await assertAgencySection(agencyId, "support_access");
     await asUser((tx) => revokeSupportGrant(tx, grantId));
     revalidatePath(`/agency/${agencyId}/support`);
     return null;

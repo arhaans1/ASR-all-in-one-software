@@ -3,7 +3,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { NoTickets, TicketList } from "@/components/support/tickets";
 import { PageHeader } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 
 export const metadata = { title: "Support tickets" };
 
@@ -13,7 +13,7 @@ export const metadata = { title: "Support tickets" };
  */
 export default async function AgencyTicketsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  await requireAgency(agencyId);
+  await requireAgencySection(agencyId, "help");
   const threads = await asUser((tx, user) => listSupportThreads(tx, user.sub, { agencyId, desk: "asr", kind: "customer", limit: 200 }));
   const base = `/agency/${agencyId}/help/tickets`;
   return (

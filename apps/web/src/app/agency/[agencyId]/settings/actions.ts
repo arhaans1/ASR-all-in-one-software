@@ -23,13 +23,13 @@ import {
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { formText, runAction, type ActionState } from "@/lib/actions";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, assertAgencySection } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const BUCKET = "branding";
 
 async function requireOwner(agencyId: string) {
-  const ctx = await requireAgency(agencyId);
+  const ctx = await assertAgencySection(agencyId, "settings");
   if (ctx.role === "staff") throw new UserFacingError("Only agency owners can change these settings.");
   return ctx;
 }
@@ -146,7 +146,7 @@ export async function updateOnboardingSettingsAction(agencyId: string, _: Action
 /** Lead validation: the agency's optional paid mailbox checker (ZeroBounce or NeverBounce) and its key. */
 export async function saveMailboxCheckerAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
-    await requireAgency(agencyId);
+    await assertAgencySection(agencyId, "settings");
     await asUser((tx) =>
       saveMailboxChecker(tx, agencyId, {
         provider: formText(form, "provider") as "zerobounce" | "neverbounce",

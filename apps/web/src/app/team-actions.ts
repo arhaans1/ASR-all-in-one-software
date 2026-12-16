@@ -16,14 +16,14 @@ import {
   saveTeam,
   sendPlatformEmail,
   setAgencyMemberName,
-  setAgencyMemberRole,
+  setAgencyMemberAgencyRole,
   updateSubAccountMember,
   UserFacingError,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { appUrl } from "@/lib/app-url";
-import { asUser, requireAgency, requireSubAccount, requireUser } from "@/lib/session";
+import { asUser, assertAgencySection, requireSubAccount, requireUser } from "@/lib/session";
 
 const inviteLink = async (token: string, agencyBranding?: Record<string, unknown> | null) => `${await appUrl(agencyBranding)}/invite/${token}`;
 
@@ -45,7 +45,7 @@ async function sendInvite(to: string, link: string, teamName: string, agency: { 
 const checkedModules = (form: FormData) => form.getAll("modules").filter((m): m is string => typeof m === "string");
 
 async function requireAgencyOwner(agencyId: string) {
-  const ctx = await requireAgency(agencyId);
+  const ctx = await assertAgencySection(agencyId, "team");
   if (ctx.role === "staff") throw new UserFacingError("Only agency owners can manage the agency team.");
   return ctx;
 }
@@ -62,10 +62,13 @@ export async function inviteAgencyMemberAction(agencyId: string, _: ActionState,
   return runAction(async () => {
     const ctx = await requireAgencyOwner(agencyId);
     const email = formText(form, "email");
+    // "owner", "staff" (Agency admin) or an agency role's id (docs/HIERARCHY.md "Agency sections").
+    const choice = formText(form, "role");
     const { token } = await asUser((tx) =>
       inviteToAgency(tx, { agencyId, userId: ctx.userId }, {
         email,
-        role: formText(form, "role") === "owner" ? "owner" : "staff",
+        role: choice === "owner" ? "owner" : "staff",
+        roleId: choice === "owner" || choice === "staff" ? null : choice,
       }),
     );
     revalidatePath(`/agency/${agencyId}/team`);
@@ -77,8 +80,8 @@ export async function inviteAgencyMemberAction(agencyId: string, _: ActionState,
 export async function setAgencyRoleAction(agencyId: string, userId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await requireAgencyOwner(agencyId);
-    const role = formText(form, "role") === "owner" ? "owner" : "staff";
-    await asUser((tx) => setAgencyMemberRole(tx, agencyId, userId, role));
+    // Owner, or any other agency role, with every client account.
+    await asUser((tx) => setAgencyMemberAgencyRole(tx, agencyId, userId, formText(form, "role") || "staff"));
     revalidatePath(`/agency/${agencyId}/team`);
     return { message: "Saved." };
   });

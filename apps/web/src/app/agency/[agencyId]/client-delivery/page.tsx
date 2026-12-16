@@ -2,7 +2,7 @@ import { agencyLibraryAccountId, DELIVERY_STARTERS, funnelTypeChoices, getAgency
 import { notFound } from "next/navigation";
 import { FormDialog } from "@/components/form-dialog";
 import { Card, CardBody, CardHeader, Field, PageHeader, SelectField } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { createFunnelTypeAction, saveOnboardingVideoAction } from "./actions";
 import { LibraryTemplateEditor, StartDelivery } from "./editor";
 import { FunnelTypesList } from "./funnel-types";
@@ -19,7 +19,7 @@ export const metadata = { title: "Client delivery" };
  */
 export default async function ClientDeliveryPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "client_delivery");
   if (!ctx.permissions.includes("client_delivery.manage")) notFound();
   const [delivery, funnels, onboarding, intakeForm, video, libraryAccount] = await asUser(
     async (tx) =>

@@ -4,7 +4,7 @@ import { saveAgencySupportAction } from "@/app/support/actions";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { TicketList } from "@/components/support/tickets";
 import { Card, Checkbox, EmptyState, Field, PageHeader, SelectField, cn } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 
 export const metadata = { title: "Client tickets" };
 
@@ -25,7 +25,7 @@ export default async function ClientTicketsPage({ params, searchParams }: { para
   const { agencyId } = await params;
   const sp = await searchParams;
   const tab = TABS.some((t) => t.key === sp.status) ? sp.status! : "open";
-  const access = await requireAgency(agencyId);
+  const access = await requireAgencySection(agencyId, "client_tickets");
   const canWhiteLabel = access.permissions.includes("white_label.manage");
   const data = await asUser(async (tx, user) => ({
     threads: await listSupportThreads(tx, user.sub, { agencyId, desk: "agency", status: tab === "all" ? undefined : (tab as SupportStatus), limit: 200 }),

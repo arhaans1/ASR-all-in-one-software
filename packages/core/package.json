@@ -116,6 +116,7 @@
     "./funnel-settings": "./src/funnel-settings.ts",
     "./funnel-basics": "./src/funnel-basics.ts",
     "./permissions-catalog": "./src/permissions-catalog.ts",
+    "./agency-sections": "./src/agency-sections.ts",
     "./lead-check": "./src/lead-check.ts",
     "./revenue-range": "./src/revenue-range.ts",
     "./tracking": "./src/tracking.ts",

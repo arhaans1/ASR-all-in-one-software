@@ -3,7 +3,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { RevenueRangePicker } from "@/components/revenue-range-picker";
 import { StatTile } from "@/components/charts";
 import { PageHeader, table } from "@/components/ui";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { PrintReportButton } from "@/components/print-report-button";
 
 export const metadata = { title: "Reports" };
@@ -17,7 +17,7 @@ export default async function AgencyReports({ params, searchParams }: { params: 
   // Read-only, under row-level security: both periods start while the access check runs, side by side.
   const current = startLoading(asUser((tx) => agencyReport(tx, agencyId, range)));
   const previous = startLoading(asUser((tx) => agencyReport(tx, agencyId, range.previous)));
-  await requireAgency(agencyId);
+  await requireAgencySection(agencyId, "reports");
   const [rows, before] = await Promise.all([current(), previous()]);
   const q = rangeQuery(range);
   const sortKey = (["newContacts", "appointments", "ordersPaid", "revenue", "webinarRegistrations"] as const).find((k) => k === sp.sort) ?? "revenue";

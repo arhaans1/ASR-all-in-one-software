@@ -1,13 +1,13 @@
 import { getSupportThread, markSupportRead } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { CustomerTicket } from "@/components/support/customer-ticket";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 
 export const metadata = { title: "Support ticket" };
 
 export default async function AgencyTicketPage({ params }: { params: Promise<{ agencyId: string; id: string }> }) {
   const { agencyId, id } = await params;
-  await requireAgency(agencyId);
+  await requireAgencySection(agencyId, "help");
   const found = await asUser(async (tx) => {
     const t = await getSupportThread(tx, id);
     if (t && t.thread.agencyId === agencyId) await markSupportRead(tx, id);

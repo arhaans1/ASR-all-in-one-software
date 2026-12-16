@@ -261,7 +261,7 @@ Rules enforced in the database:
 | Client account → Team | **Invite** with a role (picking one fills the modules and records setting, still tweakable). **Permissions** per person: role, records they see, status, every module and key (role default / allow / deny), copy from someone. Assigned agency staff are listed too. |
 | Client account → Team → Roles | The account's own role templates (create, rename, edit, delete with a replacement), plus the agency's and the built-in ones to view or clone. See "Client account roles" below. |
 | Agency → Roles | System roles (edit for the agency, **Edited** badge, **Reset to default**, new built-in keys to add or keep off) and custom roles (clone, rename, edit the matrix, delete with a replacement, push client roles to every client account), plus the super-admin-only list (switchable by the platform owner only) |
-| Agency → Team | **Client accounts** per person: every account with one agency role, or only the accounts you choose, each with its own role |
+| Agency → Team | **Invite** and **Change role** with Owner, Admin or any other agency role (see "Agency sections"); **Client accounts** per person: every account with one agency role, or only the accounts you choose, each with its own role |
 | Contact page | **Owner** picker |
 
 ## Editing system roles
@@ -285,6 +285,39 @@ keeps its own list; `base_permissions` records the built-in keys the agency has 
 list are "new" (`newDefaults` in `listRoles`): the Roles page marks them **New** with **Add them** (save them in) or
 **Keep them off** (`dismiss_new`: mark the current built-in keys as seen). Saving folds any built-in key the agency
 switched on into `base_permissions`.
+
+## Agency sections
+
+Every section of the agency menu has a "see it" key, so an agency can have staff who see only some of it (for example
+My board, Projects, Team chat and Meta Ads, plus every client account). The keys are `agency_sections.<section>`
+(`AGENCY_SECTION_KEYS` in the catalog, migration 1426): `clients` (the Client accounts list, the agency home),
+`board`, `projects`, `chat`, `plans` (Plans & features), `templates`, `prospecting`, `meta_ads`, `reports`, `revenue`
+(SaaS income), `activity`, `team`, `roles`, `client_tickets`, `support_access`, `help`, `ai_spend` and `usage`
+(Plan & usage). Client delivery, AI settings and AI skills keep their keys (`client_delivery.manage`,
+`ai_settings.manage`, `ai_skills.manage`); Agency settings and Email sending stay agency owners only. The Roles grid
+shows them under **Agency sections**.
+
+| Piece | What |
+|---|---|
+| `canSeeAgencySection(access, section)` (`packages/core/src/agency-sections.ts`) | The one check: platform staff on a support visit see everything, owner-only sections need role owner, the rest need the key in `getAgencyAccess(...).permissions` (`app.can_agency`) |
+| Sidebar (`app/agency/[agencyId]/layout.tsx`) | Shows only the sections the person can see; empty groups are dropped |
+| `requireAgencySection(agencyId, section)` (`lib/session.ts`) | Every agency page: without the section, `/agency/<id>/no-access` ("You don't have access"). The agency home without `clients` goes to the person's first section (`firstAgencySection`) |
+| `assertAgencySection(agencyId, section)` | Every agency server action: refuses with `NO_AGENCY_SECTION`. Route handlers (SaaS income export, email usage CSV) answer 403 |
+| `AGENCY_TOOL_SECTIONS` (`lib/mcp/agency-sections.ts`) | The section of every MCP tool that takes `agency_id`; the registrar refuses the call the same way. Tools in `AGENCY_TOOLS_UNGATED` keep their own check (platform staff, owner-only settings); `test/agency-sections.test.ts` checks every tool is in one or the other |
+
+Defaults (1426, additive): Agency owner and Agency admin have every section, so existing people see no change; Agency
+manager and Agency staff have `board`, `projects` and `chat`. Agencies' edited versions of these four roles and their
+existing custom agency roles got the same keys. The Agency owner role always keeps `clients`, `team` and `roles`
+(`app.owner_role_locked_keys()`).
+
+Agency roles other than Owner and Admin: the Team page's **Invite** and **Change role** offer every agency role
+(Agency manager, Agency staff and the agency's custom ones). Picking one makes the person agency staff
+(`agency_members.role = 'staff'`) with an agency-wide membership of that role (`setAgencyMemberAgencyRole`:
+`set_agency_member_role` then `app.set_agency_wide`), so they work in every client account with the role's client
+permissions and see the role's agency sections. Invitations carry the role (`invitations.role_id`, checked by
+`app.check_invitation_role`: an agency-level role of this agency or a system one, not Agency owner, no higher than the
+inviter's) and `app.accept_invitation` gives it on accepting. MCP: `invite_agency_member` and `set_agency_member_role`
+take `role_id`; `create_agency_role` / `update_agency_role` set the `agency_sections.*` keys.
 
 ## Client account roles
 

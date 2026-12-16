@@ -1,6 +1,7 @@
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { makeCtx, toolRegistrar, type McpIdentity } from "./context";
+import { assertToolSection } from "./agency-sections";
 import { aiBuildTools } from "./tools-ai-build";
 import { customPageTools } from "./tools-custom-pages";
 import { bulkTools } from "./tools-bulk";
@@ -89,9 +90,13 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   const register = toolRegistrar(server);
   // Old access keys promised "edit pages in this client account": they keep exactly those tools.
   const LEGACY = new Set(["list_workspaces", "get_workspace", "get_brand_kit", "list_section_types", "list_pages", "get_page", "create_page", "update_page", "update_section", "publish_page", "list_forms", "list_calendars"]);
-  const tool: typeof register = (name, ...rest) => {
+  // Agency-level tools also check the agency section they belong to (docs/HIERARCHY.md "Agency sections").
+  const tool: typeof register = (name, description, input, run, opts) => {
     if (identity.fixedSubAccountId && !LEGACY.has(name)) return;
-    register(name, ...rest);
+    register(name, description, input, async (args) => {
+      await assertToolSection(ctx.as, ctx.userId, name, args);
+      return run(args);
+    }, opts);
   };
   workspaceTools(tool, ctx);
   crmTools(tool, ctx);

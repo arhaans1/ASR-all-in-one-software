@@ -13,6 +13,7 @@ const AGENCY_GROUPS: Record<string, string> = {
   white_label: "White-label",
   billing: "Billing",
   ai_settings: "AI settings",
+  ai_skills: "AI skills",
   api: "MCP and API",
   tenant: "Agency data",
   onboarding: "Client onboarding",
@@ -51,6 +52,11 @@ export function PermissionMatrix({
     for (const [module, label] of Object.entries(SUB_ACCOUNT_MODULES)) groups.push({ id: module, label, keys: PERMISSIONS.filter((p) => p.level === "sub_account" && p.module === module) });
   }
   if (levels.includes("agency")) {
+    // The agency menu's sections someone sees (docs/HIERARCHY.md "Agency sections"), Client delivery among them.
+    const sections = PERMISSIONS.filter((p) => p.level === "agency" && p.module === "agency_sections");
+    const delivery = PERMISSIONS.filter((p) => p.key === "client_delivery.manage");
+    const at = sections.findIndex((p) => p.key === "agency_sections.templates") + 1;
+    groups.push({ id: "agency:sections", label: "Agency sections", keys: [...sections.slice(0, at), ...delivery, ...sections.slice(at)] });
     for (const [module, label] of Object.entries(AGENCY_GROUPS)) groups.push({ id: `agency:${module}`, label: `Agency: ${label}`, keys: PERMISSIONS.filter((p) => p.level === "agency" && p.module === module) });
   }
   return (

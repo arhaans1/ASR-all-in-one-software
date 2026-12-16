@@ -3,7 +3,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, EmptyState, Field, PageHeader, formatDate, table } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { deleteProspectAuditAction, runProspectAuditAction } from "./actions";
 
 export const metadata = { title: "Prospecting" };
@@ -16,7 +16,7 @@ const tone = (score: number): "success" | "warning" | "danger" => (score >= 80 ?
  */
 export default async function ProspectingPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "prospecting");
   const audits = await asUser((tx) => listProspectAudits(tx, agencyId));
   const admin = ctx.permissions.includes("team.manage");
   const dialog = (

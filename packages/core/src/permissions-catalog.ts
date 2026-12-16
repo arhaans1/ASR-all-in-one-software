@@ -60,6 +60,34 @@ export const SUB_ACCOUNT_MODULES = {
 } as const;
 export type SubAccountModule = keyof typeof SUB_ACCOUNT_MODULES;
 
+/**
+ * The agency menu's sections that have their own "see it" key (`agency_sections.<action>`), in menu order. Client
+ * delivery, AI settings and skills, Agency settings and Email sending keep the checks they already had.
+ */
+export const AGENCY_SECTION_KEYS = [
+  ["clients", "Client accounts list"],
+  ["board", "My board"],
+  ["projects", "Projects"],
+  ["chat", "Team chat"],
+  ["plans", "Plans & features"],
+  ["templates", "Templates"],
+  ["prospecting", "Prospecting"],
+  ["meta_ads", "Meta Ads"],
+  ["reports", "Reports"],
+  ["revenue", "SaaS income"],
+  ["activity", "Activity"],
+  ["team", "Team"],
+  ["roles", "Roles"],
+  ["client_tickets", "Client tickets"],
+  ["support_access", "Support access"],
+  ["help", "Help"],
+  ["ai_spend", "AI spend"],
+  ["usage", "Plan & usage"],
+] as const;
+export type AgencySection = (typeof AGENCY_SECTION_KEYS)[number][0];
+/** What the built-in Agency manager and Agency staff roles see at agency level. */
+export const AGENCY_STAFF_SECTIONS = ["agency_sections.board", "agency_sections.projects", "agency_sections.chat"] as const;
+
 export const PERMISSIONS: PermissionDef[] = [
   // ── Sub-account ──────────────────────────────────────────────────────────────────────
   sub("dashboard", "view", "See the dashboard"),
@@ -154,6 +182,9 @@ export const PERMISSIONS: PermissionDef[] = [
   agency("tenant", "hard_delete", "Permanently delete agency data", { superadminOnly: true }),
   agency("onboarding", "view_secrets", "See logins clients share in onboarding", { sensitive: true }),
   agency("client_delivery", "manage", "Client delivery setup (funnel types, onboarding, Library folders)"),
+  // Agency sections: which parts of the agency menu someone sees (each page, its actions and MCP tools check the key;
+  // apps/web/src/lib/agency-sections.ts). docs/HIERARCHY.md "Agency sections".
+  ...AGENCY_SECTION_KEYS.map(([action, label]) => agency("agency_sections", action, label)),
   // ── Platform ────────────────────────────────────────────────────────────────────────
   platform("platform", "agencies", "Manage agencies"),
   platform("platform", "plans", "Manage plans and entitlements"),
@@ -184,8 +215,8 @@ export const SYSTEM_ROLES = [
     rank: 600,
     permissions: [...keys(agencyKeys, (x) => !["billing.manage", "white_label.manage", "sub_accounts.transfer", "tenant.export", "tenant.hard_delete", "ai_skills.manage"].includes(x.key)), ...keys(subKeys, (x) => x.key !== "settings.billing")],
   },
-  { key: "agency_manager", level: "agency", name: "Agency manager", rank: 500, permissions: ["sub_accounts.view", ...keys(subKeys, (x) => !["settings.billing", "users.impersonate"].includes(x.key))] },
-  { key: "agency_staff", level: "agency", name: "Agency staff", rank: 400, permissions: ["sub_accounts.view", ...keys(subKeys, (x) => !x.sensitive && x.module !== "users" && x.module !== "settings")] },
+  { key: "agency_manager", level: "agency", name: "Agency manager", rank: 500, permissions: ["sub_accounts.view", ...AGENCY_STAFF_SECTIONS, ...keys(subKeys, (x) => !["settings.billing", "users.impersonate"].includes(x.key))] },
+  { key: "agency_staff", level: "agency", name: "Agency staff", rank: 400, permissions: ["sub_accounts.view", ...AGENCY_STAFF_SECTIONS, ...keys(subKeys, (x) => !x.sensitive && x.module !== "users" && x.module !== "settings")] },
   // Client-side roles never include super-admin-only keys: once switched on, they're given one by one.
   { key: "sub_owner", level: "sub_account", name: "Account owner", rank: 300, permissions: keys(subKeys, (x) => !x.superadminOnly) },
   { key: "sub_admin", level: "sub_account", name: "Account admin", rank: 200, permissions: keys(subKeys, (x) => !x.superadminOnly && x.key !== "settings.billing") },
@@ -197,9 +228,9 @@ export type SystemRoleKey = (typeof SYSTEM_ROLES)[number]["key"];
 
 /**
  * Keys the Agency owner role always keeps when an agency edits it (app.owner_role_locked_keys), so someone can always
- * see the client accounts and manage roles and the team. docs/HIERARCHY.md "Editing system roles".
+ * see the client accounts and manage roles and the team (and open the Client accounts, Team and Roles pages). docs/HIERARCHY.md "Editing system roles".
  */
-export const AGENCY_OWNER_LOCKED_KEYS = ["sub_accounts.view", "team.manage"] as const;
+export const AGENCY_OWNER_LOCKED_KEYS = ["sub_accounts.view", "team.manage", "agency_sections.clients", "agency_sections.team", "agency_sections.roles"] as const;
 
 /** The keys a module grants to a "Team member" who has that module (the old per-module access): everything but sensitive keys. */
 export const moduleMemberKeys = (module: string) => subKeys.filter((x) => x.module === module && !x.sensitive).map((x) => x.key);

@@ -1,7 +1,7 @@
 import { getSpend, getSpendTotal } from "@asr/core";
 import { BudgetBanner, MonthPicker, previousMonth, recentMonths, SpendDashboard } from "@/components/ai-spend";
 import { PageHeader } from "@/components/ui";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 
 export const metadata = { title: "AI spend" };
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ export default async function AgencyAiSpendPage({ params, searchParams }: { para
   // Read-only and under row-level security: start before the access check, the month's breakdown and last month's
   // total side by side (each its own transaction).
   const data = startLoading(Promise.all([asUser((tx) => getSpend(tx, { agencyId }, month)), asUser((tx) => getSpendTotal(tx, { agencyId }, previousMonth(month)))]));
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "ai_spend");
   const [spend, previousTotal] = await data();
   const canSettings = ctx.role === "platform_admin" || ctx.permissions.includes("ai_settings.manage");
   const warn = month === months[0] ? spend.bySubAccount.filter((r) => r.cap !== null && r.cost >= r.cap * 0.8).map((r) => ({ name: r.name, spend: r.cost, cap: r.cap! })) : [];

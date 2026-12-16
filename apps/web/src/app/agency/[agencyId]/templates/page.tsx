@@ -1,13 +1,13 @@
 import { listSnapshots, listSubAccounts, snapshotAccounts, SNAPSHOT_CATEGORIES } from "@asr/core";
 import { PageHeader } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { TemplatesManager } from "./templates-manager";
 
 export const metadata = { title: "Templates" };
 
 export default async function TemplatesPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "templates");
   const { snaps, subs, copies } = await asUser(async (tx) => {
     const snaps = await listSnapshots(tx, agencyId);
     const subs = await listSubAccounts(tx, agencyId);

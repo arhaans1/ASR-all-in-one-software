@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { appUrl } from "@/lib/app-url";
-import { agencySignupAllowed, asUser, requireAgency, requireUser } from "@/lib/session";
+import { agencySignupAllowed, asUser, assertAgencySection, requireUser } from "@/lib/session";
 
 export async function createAgencyAction(_: ActionState, form: FormData): Promise<ActionState> {
   let agencyId = "";
@@ -22,6 +22,7 @@ export async function createAgencyAction(_: ActionState, form: FormData): Promis
 export async function createSubAccountAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   let subAccountId = "";
   const result = await runAction(async () => {
+    await assertAgencySection(agencyId, "clients");
     subAccountId = await asUser((tx) =>
       createSubAccount(tx, {
         agencyId,
@@ -45,7 +46,7 @@ export async function createSubAccountAction(agencyId: string, _: ActionState, f
 export async function onboardClientAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   let target = "";
   const result = await runAction(async () => {
-    const ctx = await requireAgency(agencyId);
+    const ctx = await assertAgencySection(agencyId, "clients");
     const management = formText(form, "management") === "self" ? "self" : "managed";
     const kind = formText(form, "kind") === "internal" ? "internal" : "client";
     // A managed client account needs its funnel type: its project is launched from it straight away (docs/ONBOARDING-REVAMP.md

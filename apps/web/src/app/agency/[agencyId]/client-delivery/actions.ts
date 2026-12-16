@@ -24,11 +24,11 @@ import {
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, assertAgencySection } from "@/lib/session";
 
 /** Client delivery (docs/ONBOARDING-REVAMP.md §9). RLS lets only `client_delivery.manage` write; this checks first for a clear message. */
 async function manager(agencyId: string) {
-  const ctx = await requireAgency(agencyId);
+  const ctx = await assertAgencySection(agencyId, "client_delivery");
   if (!ctx.permissions.includes("client_delivery.manage")) throw new UserFacingError("Only agency owners and admins can change client delivery.");
   return ctx;
 }

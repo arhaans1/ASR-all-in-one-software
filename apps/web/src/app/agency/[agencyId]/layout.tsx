@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavSection } from "@/components/shell/icons";
-import { getAgencyBillingPause, hasAgencyVisit, isPlatformOwner, oneByOne, supportCanOpen } from "@asr/core";
+import { agencyAppBrand, canSeeAgencySection, getAgencyBillingPause, hasAgencyVisit, isPlatformOwner, oneByOne, supportCanOpen } from "@asr/core";
 import { AgencyPauseBanner } from "@/components/agency-billing-pause";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
+import type { AgencySectionId } from "@asr/core";
 import { asUser, preloadShellData, requireAgency, startLoading } from "@/lib/session";
 import { ownerOpenAction } from "@/app/admin/actions";
-import { agencyAppBrand } from "@asr/core";
 import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
 import { RememberAppBrand } from "@/components/remember-app-brand";
 
@@ -37,75 +37,74 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       : (["member", false] as const);
   const pause = visit === "none" ? null : await pauseLoad();
   const base = `/agency/${agencyId}`;
-  const owner_ = ctx.role !== "staff";
-  // AI settings and AI skills: only for people who can open them (the pages 404 otherwise).
-  const aiSettings = ctx.role === "platform_admin" || ctx.permissions.includes("ai_settings.manage");
+  // Each item shows only to people who can open that section (docs/HIERARCHY.md "Agency sections"); its page, actions
+  // and MCP tools check the same key. Groups left empty are dropped.
+  const can = (section: AgencySectionId) => canSeeAgencySection(ctx, section);
+  const item = (section: AgencySectionId, entry: NavSection["items"][number]) => (can(section) ? [entry] : []);
   // Grouped like a SaaS admin: day-to-day work first, then selling and delivery, numbers, the team, support and settings.
   const sections: NavSection[] = [
     {
       items: [
-        { href: base, label: "Client accounts", icon: "clients", exact: true },
-        { href: `${base}/board`, label: "My board", icon: "board" },
-        { href: `${base}/projects`, label: "Projects", icon: "projects" },
-        { href: `${base}/chat`, label: "Team chat", icon: "conversations" },
+        ...item("clients", { href: base, label: "Client accounts", icon: "clients", exact: true }),
+        ...item("board", { href: `${base}/board`, label: "My board", icon: "board" }),
+        ...item("projects", { href: `${base}/projects`, label: "Projects", icon: "projects" }),
+        ...item("chat", { href: `${base}/chat`, label: "Team chat", icon: "conversations" }),
       ],
     },
     {
       label: "Sell & deliver",
       items: [
-        { href: `${base}/features`, label: "Plans & features", icon: "payments" },
-        { href: `${base}/templates`, label: "Templates", icon: "snapshots" },
-        ...(ctx.permissions.includes("client_delivery.manage") ? [{ href: `${base}/client-delivery`, label: "Client delivery", icon: "onboarding" as const }] : []),
-        { href: `${base}/prospecting`, label: "Prospecting", icon: "link" },
-        { href: `${base}/meta-ads`, label: "Meta Ads", icon: "meta_ads" },
+        ...item("plans", { href: `${base}/features`, label: "Plans & features", icon: "payments" }),
+        ...item("templates", { href: `${base}/templates`, label: "Templates", icon: "snapshots" }),
+        ...item("client_delivery", { href: `${base}/client-delivery`, label: "Client delivery", icon: "onboarding" }),
+        ...item("prospecting", { href: `${base}/prospecting`, label: "Prospecting", icon: "link" }),
+        ...item("meta_ads", { href: `${base}/meta-ads`, label: "Meta Ads", icon: "meta_ads" }),
       ],
     },
     {
       label: "Insights",
       items: [
-        { href: `${base}/reports`, label: "Reports", icon: "reporting" },
-        { href: `${base}/revenue`, label: "SaaS income", icon: "income" },
-        { href: `${base}/activity`, label: "Activity", icon: "activity" },
+        ...item("reports", { href: `${base}/reports`, label: "Reports", icon: "reporting" }),
+        ...item("revenue", { href: `${base}/revenue`, label: "SaaS income", icon: "income" }),
+        ...item("activity", { href: `${base}/activity`, label: "Activity", icon: "activity" }),
       ],
     },
     {
       label: "Team",
       items: [
-        { href: `${base}/team`, label: "Team", icon: "team" },
-        { href: `${base}/roles`, label: "Roles", icon: "roles" },
+        ...item("team", { href: `${base}/team`, label: "Team", icon: "team" }),
+        ...item("roles", { href: `${base}/roles`, label: "Roles", icon: "roles" }),
       ],
     },
     {
       label: "Support",
       items: [
-        { href: `${base}/help/clients`, label: "Client tickets", icon: "tickets" },
-        { href: `${base}/support`, label: "Support access", icon: "admin" },
-        { href: `${base}/help`, label: "Help", icon: "help" },
+        ...item("client_tickets", { href: `${base}/help/clients`, label: "Client tickets", icon: "tickets" }),
+        ...item("support_access", { href: `${base}/support`, label: "Support access", icon: "admin" }),
+        ...item("help", { href: `${base}/help`, label: "Help", icon: "help" }),
       ],
     },
     {
       label: "Settings",
       items: [
-        ...(owner_ ? [{ href: `${base}/settings`, label: "Agency settings", icon: "settings" as const }] : []),
-        ...(owner_ ? [{ href: `${base}/email`, label: "Email sending", icon: "email" as const }] : []),
+        ...item("settings", { href: `${base}/settings`, label: "Agency settings", icon: "settings" }),
+        ...item("email", { href: `${base}/email`, label: "Email sending", icon: "email" }),
         // Lit on its sub-pages too (AI skills); AI spend, a longer path, lights its own item.
-        ...(aiSettings
+        ...(can("ai_settings")
           ? [{ href: `${base}/ai`, label: "AI settings", icon: "ai" as const }]
-          : ctx.permissions.includes("ai_skills.manage")
-            ? [{ href: `${base}/ai/skills`, label: "AI skills", icon: "ai" as const }]
-            : []),
-        { href: `${base}/ai/spend`, label: "AI spend", icon: "spend" },
-        { href: `${base}/usage`, label: "Plan & usage", icon: "usage" },
+          : item("ai_skills", { href: `${base}/ai/skills`, label: "AI skills", icon: "ai" })),
+        ...item("ai_spend", { href: `${base}/ai/spend`, label: "AI spend", icon: "spend" }),
+        ...item("usage", { href: `${base}/usage`, label: "Plan & usage", icon: "usage" }),
       ],
     },
-  ];
+  ].filter((s) => s.items.length > 0);
   return (
     <AppShell
       sections={sections}
-      current={{ name: ctx.agency.name, subtitle: ROLE_LABEL[ctx.role] }}
+      current={{ name: ctx.agency.name, subtitle: ctx.role === "staff" && ctx.roleName ? ctx.roleName : ROLE_LABEL[ctx.role] }}
       currentHref={base}
       branding={ctx.agency.branding}
-      support={(await canAskSupport) ? { agencyId, subAccountId: null, helpBase: `${base}/help`, who: "ASR support" } : null}
+      support={can("help") && (await canAskSupport) ? { agencyId, subAccountId: null, helpBase: `${base}/help`, who: "ASR support" } : null}
     >
       {ctx.role !== "platform_admin" ? <RememberAppBrand value={appBrandQuery(agencyAppBrand(ctx.agency))} /> : null}
       {visit === "open" ? (

@@ -3,10 +3,10 @@
 import { createTeamNote, deleteTeamNote, markTeamChatRead, postTeamChat, saveTeamNote, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, assertAgencySection } from "@/lib/session";
 
 async function scoped(agencyId: string, subAccountId: string) {
-  const ctx = await requireAgency(agencyId);
+  const ctx = await assertAgencySection(agencyId, "chat");
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) throw new UserFacingError("Pick a client account.");
   return { agencyId, subAccountId, userId: ctx.userId };
 }

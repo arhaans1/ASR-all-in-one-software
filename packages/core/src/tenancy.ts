@@ -334,21 +334,25 @@ export type AgencyAccess = {
   role: "owner" | "staff" | "platform_admin";
   /** Agency-level permission keys they hold (app.can_agency). */
   permissions: string[];
+  /** The name of their agency-wide role (Agency owner, Agency admin, a custom role…); null for platform staff. */
+  roleName: string | null;
 };
 
 /** The user's role in an agency, from their agency-wide membership (platform admins count as owners), or null. One query. */
 export async function getAgencyAccess(tx: UserTx, userId: string, agencyId: string): Promise<AgencyAccess | null> {
-  const [row] = await tx.execute<{ id: string; name: string; slug: string; branding: Record<string, unknown>; role_key: string | null; permissions: string[]; platform_admin: boolean }>(sql`
-    select a.id, a.name, a.slug, a.branding,
-      (select r.key from public.memberships m join public.roles r on r.id = m.role_id
-        where m.agency_id = a.id and m.user_id = ${userId} and m.sub_account_id is null and m.status = 'active' limit 1) as role_key,
+  const [row] = await tx.execute<{ id: string; name: string; slug: string; branding: Record<string, unknown>; role_key: string | null; role_name: string | null; member: boolean; permissions: string[]; platform_admin: boolean }>(sql`
+    select a.id, a.name, a.slug, a.branding, mr.key as role_key, mr.name as role_name, mr.id is not null as member,
       array(select p.key from public.permissions p where p.level = 'agency' and app.can_agency(a.id, p.key) order by p.key) as permissions,
       app.is_platform_admin() as platform_admin
-    from public.agencies a where a.id = ${agencyId} and a.deleted_at is null`);
+    from public.agencies a
+    left join lateral (select r.id, r.key, r.name from public.memberships m join public.roles r on r.id = m.role_id
+        where m.agency_id = a.id and m.user_id = ${userId} and m.sub_account_id is null and m.status = 'active' limit 1) mr on true
+    where a.id = ${agencyId} and a.deleted_at is null`);
   if (!row) return null; // not visible, or archived
   const agency = { id: row.id, name: row.name, slug: row.slug, branding: row.branding };
-  if (row.role_key !== null) return { agency, role: row.role_key === "agency_owner" ? "owner" : "staff", permissions: row.permissions };
-  if (row.platform_admin) return { agency, role: "platform_admin", permissions: row.permissions };
+  // Custom agency roles have no key: any agency-wide membership counts.
+  if (row.member) return { agency, role: row.role_key === "agency_owner" ? "owner" : "staff", permissions: row.permissions, roleName: row.role_name };
+  if (row.platform_admin) return { agency, role: "platform_admin", permissions: row.permissions, roleName: null };
   return null; // e.g. a sub-account user can read the agency's branding but has no agency role
 }
 

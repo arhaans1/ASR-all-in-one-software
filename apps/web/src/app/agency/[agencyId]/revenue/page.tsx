@@ -4,7 +4,7 @@ import { RankedBars, StatTile } from "@/components/charts";
 import { RevenueMonthly, RevenuePlans, RevenueProducts } from "@/components/revenue-sections";
 import { RevenueRangePicker } from "@/components/revenue-range-picker";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { accountHome } from "@/lib/account-home";
 
 export const metadata = { title: "SaaS income" };
@@ -19,7 +19,7 @@ export default async function AgencyRevenuePage({ params, searchParams }: { para
   const range = parseRevenueRange(await searchParams);
   // Read-only, under row-level security: starts while the access check runs, its parts side by side.
   const report = startLoading(agencySaasRevenueParallel(asUser, agencyId, range));
-  await requireAgency(agencyId);
+  await requireAgencySection(agencyId, "revenue");
   const r = await report();
   const fmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: r.currency, maximumFractionDigits: 0 });
   const money = (paise: number) => fmt.format(paise / 100);

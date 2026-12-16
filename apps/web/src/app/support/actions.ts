@@ -24,7 +24,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
-import { asUser } from "@/lib/session";
+import { asUser, assertAgencySection } from "@/lib/session";
 
 /**
  * Support tickets (docs/SUPPORT.md). Every check is in the database (app.support_* functions): who may raise a ticket,
@@ -36,6 +36,8 @@ export async function openTicketAction(base: string, agencyId: string, subAccoun
   let id = "";
   const about = formText(form, "about");
   const result = await runAction(async () => {
+    // The agency's own ticket to ASR (a client account's comes from its own Help).
+    if (subAccountId === null) await assertAgencySection(agencyId, "help");
     const sub = subAccountId ?? (/^[0-9a-f-]{36}$/i.test(about) ? about : null);
     const subject = formText(form, "subject").trim();
     if (!subject) throw new UserFacingError("Give the ticket a subject.");
@@ -119,6 +121,7 @@ export async function removeStaffAction(userId: string, _: ActionState, __: Form
 /** The agency's support for its client accounts: tickets on or off, where they're emailed, and the client chat. */
 export async function saveAgencySupportAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
+    await assertAgencySection(agencyId, "client_tickets");
     await asUser(async (tx) => {
       await saveAgencySupportSettings(tx, agencyId, {
         clientSupport: formText(form, "client_support") === "off" ? "off" : "agency",
@@ -139,6 +142,7 @@ export async function saveAgencySupportAction(agencyId: string, _: ActionState, 
 
 export async function agencyReplyAction(agencyId: string, threadId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
+    await assertAgencySection(agencyId, "client_tickets");
     const internal = form.get("internal") === "on";
     await asUser((tx) => replyAsAgency(tx, threadId, formText(form, "body"), { internal, status: internal ? undefined : status(formText(form, "status")) }));
     revalidatePath(`/agency/${agencyId}/help/clients`, "layout");
@@ -148,6 +152,7 @@ export async function agencyReplyAction(agencyId: string, threadId: string, _: A
 
 export async function agencyUpdateAction(agencyId: string, threadId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
+    await assertAgencySection(agencyId, "client_tickets");
     const assigned = formText(form, "assigned");
     const priority = formText(form, "priority");
     await asUser((tx) =>
@@ -166,6 +171,7 @@ export async function agencyUpdateAction(agencyId: string, threadId: string, _: 
 export async function askAsrAboutAction(agencyId: string, threadId: string, _: ActionState, form: FormData): Promise<ActionState> {
   let id = "";
   const result = await runAction(async () => {
+    await assertAgencySection(agencyId, "client_tickets");
     const question = formText(form, "body").trim();
     if (!question) throw new UserFacingError("Write what you'd like to ask ASR support.");
     id = await asUser(async (tx) => {

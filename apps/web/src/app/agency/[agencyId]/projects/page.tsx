@@ -6,7 +6,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { ProjectFields } from "@/components/projects/fields";
 import { Avatar, Card, EmptyState, PageHeader, SelectField } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { createAgencyProjectAction } from "./actions";
 import { ProjectPeek } from "./peek";
 
@@ -28,7 +28,7 @@ const GROUPS: { key: string; label: string; statuses: readonly ProjectStatus[]; 
 export default async function AgencyProjects({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ open?: string }> }) {
   const { agencyId } = await params;
   const sp = await searchParams;
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "projects");
   const { all, subs, team, opened, types } = await asUser(async (tx) => {
     const [all, subs, team, { types }] = await Promise.all([listProjects(tx, { agencyId }), listSubAccounts(tx, agencyId), listAgencyTeam(tx, agencyId), listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })]);
     const listed = all.filter((p) => p.status !== "archived");

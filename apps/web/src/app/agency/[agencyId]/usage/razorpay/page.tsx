@@ -2,7 +2,7 @@ import { billingConfig, getAgencySubscription, isRazorpayLink, PLANS } from "@as
 import { notFound, redirect } from "next/navigation";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { RazorpayAgencyCheckout } from "./checkout";
 
 export const metadata = { title: "Pay for your plan" };
@@ -17,7 +17,7 @@ export default async function AgencyRazorpayPage({
 }) {
   const { agencyId } = await params;
   const { link } = await searchParams;
-  const access = await requireAgency(agencyId);
+  const access = await requireAgencySection(agencyId, "usage");
   if (access.role !== "owner" && access.role !== "platform_admin") notFound();
   const cfg = billingConfig();
   if (!cfg || cfg.provider !== "razorpay") notFound();

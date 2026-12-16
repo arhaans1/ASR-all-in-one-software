@@ -1,7 +1,6 @@
 import { getRouting, getSpend, isPlatformOwner, listAgencyAiKeys, listBudgets, listPrices, listSubAccounts } from "@asr/core";
-import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { AiSettings } from "./ai-settings";
 
 export const metadata = { title: "AI settings" };
@@ -19,8 +18,7 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
       caps: await listBudgets(tx, agencyId),
     })),
   );
-  const ctx = await requireAgency(agencyId);
-  if (!(ctx.role === "platform_admin" || ctx.permissions.includes("ai_settings.manage"))) notFound();
+  const ctx = await requireAgencySection(agencyId, "ai_settings");
   const data = await load();
   // The database lets the agency's people with this permission and the platform owner change these; other super admins
   // (support) can look but not save, so the page says so instead of letting a save fail.
