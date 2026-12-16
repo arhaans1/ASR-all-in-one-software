@@ -23,7 +23,7 @@ export type CodeTheme = { dark: boolean; serif: boolean; css?: string };
  */
 export function codeBaseStyle(theme: CodeTheme = { dark: false, serif: false }) {
   const font = theme.serif ? 'ui-serif,Georgia,Cambria,"Times New Roman",serif' : 'ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
-  return `html,body{margin:0}body{padding:32px 16px;font-family:${font};line-height:1.6;color:${theme.dark ? "#ffffff" : "#0b0b10"};-webkit-font-smoothing:antialiased}img,video{max-width:100%;height:auto}`;
+  return `html,body{margin:0}html{overflow-x:auto;overflow-y:hidden}body{padding:32px 16px;font-family:${font};line-height:1.6;color:${theme.dark ? "#ffffff" : "#0b0b10"};-webkit-font-smoothing:antialiased}img,video{max-width:100%;height:auto}`;
 }
 
 export function codeDocument(html: string, opts: { origin: string; tracking: Tracking | null; live: boolean; theme?: CodeTheme }): string {
@@ -41,10 +41,40 @@ export function codeDocument(html: string, opts: { origin: string; tracking: Tra
       `<script src="${opts.origin}/forms.js"></script>`,
     );
   }
+  // The frame is as tall as its content, measured again whenever anything can change it: the frame's width (a phone,
+  // a rotated screen, the editor's phone preview), fonts and images loading, and the code changing its own content.
+  // The content's height comes from the body's own box and its children, never from html or the frame's viewport:
+  // those are at least as tall as the frame, so the frame could grow but never shrink back (a gap underneath).
+  // Heights in vh units are the frame's own height in here, so an element with "min-height:100vh" would keep the
+  // frame from shrinking (or, with padding, grow it without end). When the code uses them, such an element counts
+  // only as tall as what's inside it.
+  const vh = /\d\s*(?:d|s|l)?v(?:h|min|max)\b/i.test(html) ? 1 : 0;
   const height =
-    "<script>(function(){var l=0;function s(){var h=Math.ceil(Math.max(document.body?document.body.scrollHeight:0,document.documentElement.offsetHeight));if(Math.abs(h-l)<2)return;l=h;try{parent.postMessage({type:'asr:code:height',height:h},'*')}catch(e){}}" +
-    "addEventListener('load',s);try{new ResizeObserver(s).observe(document.body)}catch(e){setInterval(s,1000)}s()})();</script>";
-  return `<!doctype html><html><head>${head.join("")}</head><body>${html}${height}</body></html>`;
+    `<script>(function(V){var D=document,E=D.documentElement,l=-1,q=0,g=0,n=0,W=innerWidth;` +
+    "function px(v){return parseFloat(v)||0}" +
+    "function skip(x,s){return /^(SCRIPT|STYLE|LINK|META|TEMPLATE)$/.test(x.tagName)||s.display==='none'||s.position==='fixed'}" +
+    "function txt(x){var g=D.createRange();g.selectNodeContents(x);return g.getBoundingClientRect().bottom}" +
+    "function ext(x,d){var s=getComputedStyle(x);if(skip(x,s))return 0;var r=x.getBoundingClientRect(),b=r.bottom,k,c;" +
+    "if(V&&d<6&&x.firstChild&&r.height>=innerHeight-1){c=r.top+px(s.paddingTop)+px(s.borderTopWidth);for(k=x.firstChild;k;k=k.nextSibling)c=Math.max(c,k.nodeType===1?ext(k,d+1):k.nodeType===3&&/\\S/.test(k.nodeValue)?txt(k):0);b=c+px(s.paddingBottom)+px(s.borderBottomWidth)}" +
+    "return b+px(s.marginBottom)}" +
+    "function m(){var b=D.body;if(!b)return 0;var y=window.scrollY||0,c=getComputedStyle(b),r=b.getBoundingClientRect(),k=b.children,i," +
+    "h=V?r.top+px(c.paddingTop)+px(c.borderTopWidth):r.bottom-px(c.paddingBottom)-px(c.borderBottomWidth);" +
+    "if(!V)h=Math.max(h,r.top+b.scrollHeight-px(c.paddingBottom)+px(c.borderTopWidth));" +
+    "for(i=0;i<k.length;i++)h=Math.max(h,ext(k[i],0));return Math.ceil(h+y+px(c.paddingBottom)+px(c.borderBottomWidth)+px(c.marginBottom))}" +
+    // Never more than 10 growths in a row in quick succession: code that sizes itself from the frame can't run away.
+    "function s(){q=0;var h=m(),z=Date.now();if(h<1||Math.abs(h-l)<1)return;if(h>l){n=z-g<600?n+1:0;g=z;if(n>10)return}else n=0;l=h;try{parent.postMessage({type:'asr:code:height',height:h},'*')}catch(e){}}" +
+    "function t(){if(!q)q=requestAnimationFrame(s)}" +
+    "var o=null;try{o=new ResizeObserver(t)}catch(e){}" +
+    "function w(){if(!o||!D.body)return;o.observe(E);o.observe(D.body);for(var k=D.body.children,i=0;i<k.length;i++)o.observe(k[i])}" +
+    "function z(){if(innerWidth!==W){W=innerWidth;n=0}t()}" +
+    "w();addEventListener('resize',z);addEventListener('orientationchange',z);addEventListener('load',function(){w();t()});" +
+    "D.addEventListener('load',t,true);try{new MutationObserver(function(){w();t()}).observe(D.body,{childList:true,subtree:true,attributes:true,characterData:true})}catch(e){}" +
+    "try{D.fonts.ready.then(t);D.fonts.addEventListener('loadingdone',t)}catch(e){}" +
+    `setInterval(s,1000);s()})(${vh});</script>`;
+  // Last, so it wins over the code's own CSS: html and body hug the content. "height:100%" or "min-height:100vh" on
+  // them would otherwise make the content as tall as the frame, so it could never shrink.
+  const fit = "<style data-asr-fit>html,body{height:auto!important;min-height:0!important;max-height:none!important}</style>";
+  return `<!doctype html><html><head>${head.join("")}</head><body>${html}${fit}${height}</body></html>`;
 }
 
 /** A custom code section (docs/CUSTOM-PAGES.md): sandboxed, as tall as its content. */
@@ -86,11 +116,11 @@ export function CodeBlock({ html, editing, theme }: { html: string; editing: boo
           title="Custom section"
           sandbox={CODE_SANDBOX}
           srcDoc={doc}
-          style={{ height }}
+          style={{ height, width: "100%", maxWidth: "100%" }}
           className={editing ? "pointer-events-none block w-full border-0" : "block w-full border-0"}
         />
       ) : (
-        <div style={{ height }} />
+        <div style={{ height, width: "100%" }} />
       )}
     </section>
   );

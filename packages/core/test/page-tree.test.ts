@@ -29,7 +29,7 @@ import { TOGGLE_SCRIPT, treeHasToggle } from "../src/page-tree/toggle";
 import { customCssProblem, nodeCssProblem, safeCustomCss, safeNodeCss } from "../src/page-tree/custom-css";
 import { BOOKING_BASE_CSS, bookingLookRules } from "../src/page-tree/booking-look";
 import { diffPages } from "../src/page-tree/diff";
-import { videoOptions, videoPlayerSrc } from "../src/page-tree/video";
+import { videoFrameShadow, videoOptions, videoPlayerSrc } from "../src/page-tree/video";
 import { ELEMENT_ICONS, iconMaskRule, treeSetIcons } from "../src/page-tree/icon-mask";
 import { videoEmbed } from "../src/course-video";
 import type { PageNode } from "../src/page-tree/types";
@@ -551,6 +551,31 @@ describe("Video options", () => {
     expect(findNode(parsePageContent({ ...base, root: withVideo }).root!, "v")!.props).toMatchObject({ autoplay: true, loop: true, controls: false, sticky: true });
     const bad = JSON.parse(JSON.stringify(withVideo).replace("https://x.test/c.jpg", "http://x.test/c.jpg"));
     expect(() => parsePageContent({ ...base, root: bad })).toThrow();
+  });
+  it("draws a border and glow in the brand colour unless another colour is set", () => {
+    expect(videoFrameShadow({})).toBeNull();
+    expect(videoFrameShadow({ border: false, glow: false, borderColor: "#f97316" })).toBeNull();
+    expect(videoFrameShadow({ border: true })).toBe("0 0 0 2px var(--p)");
+    expect(videoFrameShadow({ border: true, borderColor: "#f97316", borderWidth: 4 })).toBe("0 0 0 4px #f97316");
+    expect(videoFrameShadow({ glow: true })).toBe("0 0 28px 4px color-mix(in srgb,var(--p) 55%,transparent)");
+    expect(videoFrameShadow({ border: true, glow: true, borderColor: "#123456" })).toBe("0 0 0 2px #123456,0 0 28px 4px color-mix(in srgb,#123456 55%,transparent)");
+    // Anything odd falls back to the defaults instead of reaching the CSS.
+    expect(videoFrameShadow({ border: true, borderColor: "red;}body{x:y", borderWidth: 400 })).toBe("0 0 0 2px var(--p)");
+    expect(videoFrameShadow({ border: "yes" })).toBeNull();
+
+    const root = updateNodeProps(layout(), "c1", {});
+    const page = (props: Record<string, unknown>) =>
+      [{ ...root[0]!, children: [{ ...root[0]!.children![0]!, children: [{ id: "c9", type: "column", props: {}, children: [{ id: "v", type: "video_embed", props: { url: "https://youtu.be/dQw4w9WgXcQ", ...props } }] }] }] }] as PageNode[];
+    expect(treeCss(page({}))).not.toContain("0 0 0 2px");
+    const css = treeCss(page({ border: true, glow: true }));
+    expect(css).toMatch(/\.n-v \.asr-vid-in\{[^}]*box-shadow:0 0 0 2px var\(--p\),0 0 28px 4px color-mix\(in srgb,var\(--p\) 55%,transparent\)/);
+    // The corner radius stays on the same box, so the ring follows it.
+    expect(treeCss(page({ border: true, style: { radius: 24 } }))).toMatch(/\.n-v \.asr-vid-in\{[^}]*(border-radius:24px[^}]*box-shadow:0 0 0 2px|box-shadow:0 0 0 2px[^}]*border-radius:24px)/);
+    // Stored and read back through the page schema.
+    const base = { ...emptyPage(), sections: undefined, version: 2 as const };
+    const kept = parsePageContent({ ...base, root: page({ border: true, glow: true, borderColor: "brand", borderWidth: 3 }) });
+    expect(findNode(kept.root!, "v")!.props).toMatchObject({ border: true, glow: true, borderColor: "brand", borderWidth: 3 });
+    expect(() => parsePageContent({ ...base, root: page({ border: true, borderWidth: 40 }) })).toThrow();
   });
 });
 

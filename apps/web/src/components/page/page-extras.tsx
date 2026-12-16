@@ -15,9 +15,22 @@ export { PopupContext, PopupProvider, usePopup } from "./page-popups";
  * has played N seconds (YouTube reports its time to the page), or after N seconds on the page for
  * other players.
  */
-export function VideoBlock({ url, editing, delay, children }: { url: string; editing: boolean; delay: number; children: (visible: boolean) => ReactNode }) {
+/**
+ * The border and glow around a section's player (docs/FUNNELS.md "Video border and glow"), with the player's own corner
+ * radius. Nothing extra when both are off.
+ */
+export function VideoFrame({ shadow, radius, children }: { shadow: string | null; radius: string; children: ReactNode }) {
+  if (!shadow) return <>{children}</>;
+  return (
+    <div className="asr-vid-frame" style={{ boxShadow: shadow, borderRadius: radius }}>
+      {children}
+    </div>
+  );
+}
+
+export function VideoBlock({ url, editing, delay, frame = null, children }: { url: string; editing: boolean; delay: number; frame?: string | null; children: (visible: boolean) => ReactNode }) {
   const embed = videoEmbed(url);
-  const frame = useRef<HTMLIFrameElement>(null);
+  const playerRef = useRef<HTMLIFrameElement>(null);
   const wait = Math.max(0, Math.min(36_000, Math.floor(delay) || 0));
   const [shown, setShown] = useState(wait === 0);
   const youtube = embed?.kind === "iframe" && embed.provider === "YouTube";
@@ -29,9 +42,9 @@ export function VideoBlock({ url, editing, delay, children }: { url: string; edi
       return () => clearTimeout(t);
     }
     // YouTube's player posts its current time once we say we're listening.
-    const listen = () => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: "asr-video" }), "*");
+    const listen = () => playerRef.current?.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: "asr-video" }), "*");
     const onMessage = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow || typeof e.data !== "string") return;
+      if (e.source !== playerRef.current?.contentWindow || typeof e.data !== "string") return;
       try {
         const d = JSON.parse(e.data) as { event?: string; info?: { currentTime?: number } };
         if (d.event === "infoDelivery" && (d.info?.currentTime ?? 0) >= wait) setShown(true);
@@ -40,7 +53,7 @@ export function VideoBlock({ url, editing, delay, children }: { url: string; edi
       }
     };
     window.addEventListener("message", onMessage);
-    const el = frame.current;
+    const el = playerRef.current;
     el?.addEventListener("load", listen);
     const again = setInterval(listen, 3000); // in case the first one was too early
     return () => {
@@ -62,7 +75,7 @@ export function VideoBlock({ url, editing, delay, children }: { url: string; edi
     player = (
       <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-xl ring-1 ring-current/10">
         <iframe
-          ref={frame}
+          ref={playerRef}
           src={src}
           title="Video"
           className={cn("absolute inset-0 size-full", editing && "pointer-events-none")}
@@ -84,7 +97,11 @@ export function VideoBlock({ url, editing, delay, children }: { url: string; edi
   }
   return (
     <>
-      {player}
+      {player ? (
+        <VideoFrame shadow={frame} radius="1rem">
+          {player}
+        </VideoFrame>
+      ) : null}
       {children(shown || editing)}
     </>
   );

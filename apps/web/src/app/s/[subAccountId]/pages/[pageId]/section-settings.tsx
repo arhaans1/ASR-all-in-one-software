@@ -241,6 +241,54 @@ function fieldsOf(obj: Obj, onChange: (key: string, v: unknown) => void) {
 
 /** The button link is edited with its button (video, countdown). */
 const withoutLink = ({ ctaHref: _, ...rest }: Obj) => rest;
+/** The border and glow have their own fields (VideoFrameSettings). */
+const withoutFrame = ({ border: _b, glow: _g, borderColor: _c, borderWidth: _w, ...rest }: Obj) => rest;
+
+const FRAME_HEX = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * A video's border and glow (docs/FUNNELS.md "Video border and glow"): off unless turned on; the colour is the page's
+ * brand colour (and follows it) until one is picked; the border is 2 px unless set.
+ */
+function VideoFrameSettings({ section, set }: { section: { border?: boolean; glow?: boolean; borderColor?: string | null; borderWidth?: number }; set: (key: string, value: unknown) => void }) {
+  const own = typeof section.borderColor === "string" && FRAME_HEX.test(section.borderColor) ? section.borderColor : null;
+  const id = useId();
+  return (
+    <div className="space-y-3">
+      <label className="flex items-center gap-2 text-sm text-ink">
+        <input type="checkbox" checked={section.border === true} onChange={(e) => set("border", e.target.checked || undefined)} className="size-4 accent-brand" />
+        Border around the video
+      </label>
+      <label className="flex items-center gap-2 text-sm text-ink">
+        <input type="checkbox" checked={section.glow === true} onChange={(e) => set("glow", e.target.checked || undefined)} className="size-4 accent-brand" />
+        Glow around the video
+      </label>
+      {section.border === true || section.glow === true ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label htmlFor={`${id}-c`}>Colour</Label>
+            <div className="flex items-center gap-2">
+              <input id={`${id}-c`} type="color" aria-label="Border and glow colour" value={own ?? "#2563eb"} onChange={(e) => set("borderColor", e.target.value)} className="h-9 w-10 shrink-0 cursor-pointer rounded border border-line bg-transparent" />
+              {own ? (
+                <button type="button" className="text-xs text-brand underline" onClick={() => set("borderColor", undefined)}>
+                  Use the brand colour
+                </button>
+              ) : (
+                <span className="text-xs text-muted">The page&apos;s brand colour</span>
+              )}
+            </div>
+          </div>
+          {section.border === true ? (
+            <div>
+              <Label htmlFor={`${id}-w`}>Border thickness (px)</Label>
+              <Input id={`${id}-w`} type="number" min={1} max={12} value={section.borderWidth ?? ""} placeholder="2" onChange={(e) => set("borderWidth", e.target.value === "" ? undefined : Math.max(1, Math.min(12, Math.round(Number(e.target.value)) || 2)))} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 /** The section's buttons that can carry a Meta event: key (as the renderer names it) → what the person sees. */
 export function sectionButtons(section: StoredSection): { key: string; label: string }[] {
@@ -480,7 +528,8 @@ function SectionFields({
             <p className="mt-1 text-xs text-muted">0 shows it straight away. For YouTube this counts video time; for other players, time on the page.</p>
           </div>
         ) : null}
-        {fieldsOf(withoutLink(s), set)}
+        <VideoFrameSettings section={section} set={set} />
+        {fieldsOf(withoutFrame(withoutLink(s)), set)}
       </div>
     );
   }
@@ -543,6 +592,7 @@ function SectionFields({
           </label>
           <p className="mt-1 text-xs text-muted">{"{time}"} is the time left. Empty shows the default. Custom CSS can style it as .asr-vsl-countdown.</p>
         </div>
+        <VideoFrameSettings section={section} set={set} />
         {fieldsOf({ heading: section.heading, subheading: section.subheading }, set)}
       </div>
     );
