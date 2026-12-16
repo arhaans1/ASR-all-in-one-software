@@ -118,6 +118,7 @@ export const NOT_IN_MCP: Record<string, string> = {
   // The contact page's previous / next past the list's page: the next ids in the list's order; search_contacts lists them.
   ...coveredBy({ contactIdsPage: "search_contacts" }),
   ...coveredBy({ addAgencyAlertEmail: "set_agency_alert_emails", removeAgencyAlertEmail: "set_agency_alert_emails" }),
+  ...coveredBy({ renameWorkflow: "update_workflow (name)", pauseWorkflows: "set_workflow_status (paused)" }),
   ...because("A person's own signature or payment: done by that person in the app", ["countersignDocument", "startAgencySubscription"]),
   ...because("Someone outside the team on a signed guest link", ["guestComment", "guestDecide"]),
   ...because("A person's own dismissal of the onboarding video over their app; the team sets the video with set_onboarding_video", [

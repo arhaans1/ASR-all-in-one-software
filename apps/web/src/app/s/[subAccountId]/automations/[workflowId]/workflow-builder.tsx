@@ -3,6 +3,7 @@
 import { LEVEL_POINTS } from "@asr/core/community-levels";
 import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, elseIfTest, emailEventSource, emailSteps, MAX_ELSE_IF, type ElseIfBranch, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL, type SendWindow, notifyRecipients, type NotifyRecipient } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, ChevronRight, Loader2, Plus, Trash2, Zap } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -23,7 +24,8 @@ import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-eve
 import { CustomWebhookEditor } from "./custom-webhook-step";
 import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-activity";
 import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
-import { cancelEnrollmentAction, deleteWorkflowAction, duplicateWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
+import { cancelEnrollmentAction, duplicateWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
+import { DeleteWorkflowsDialog } from "../delete-workflows-dialog";
 import { DuplicateButton } from "@/components/duplicate-button";
 import { TestRun } from "./test-run";
 import { VersionHistory } from "./version-history";
@@ -87,7 +89,8 @@ function conditionPatch(s: { condition: BranchCondition; field: string; value: s
   return patch;
 }
 
-export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options, timeZone }: { subAccountId: string; timeZone: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry?: boolean; sendWindow?: SendWindow | null }; canEdit: boolean; progress: Progress; options: Options }) {
+export function WorkflowBuilder({ subAccountId, workflow, canEdit, canDelete, progress, options, timeZone }: { subAccountId: string; timeZone: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry?: boolean; sendWindow?: SendWindow | null }; canEdit: boolean; /** "Delete automations" (automations.delete). */ canDelete: boolean; progress: Progress; options: Options }) {
+  const router = useRouter();
   const [name, setName] = useState(workflow.name);
   const [trigger, setTrigger] = useState<WorkflowTrigger>(workflow.trigger);
   const [steps, setSteps] = useState<WorkflowStep[]>(workflow.steps);
@@ -406,7 +409,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         {status === "active" ? <Badge tone="success">On</Badge> : status === "paused" ? <Badge tone="warning">Paused</Badge> : <Badge>Draft</Badge>}
         {canEdit ? (
           <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
-            <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
+            {canDelete ? <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button> : null}
             <VersionHistory
               subAccountId={subAccountId}
               workflowId={workflow.id}
@@ -997,14 +1000,22 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         current={trigger.type}
         onPick={(k) => k !== trigger.type && setTriggerType(k)}
       />
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete this workflow?" description="Contacts in it stop where they are. Messages already sent stay.">
-        <ActionForm action={deleteWorkflowAction.bind(null, subAccountId, workflow.id)}>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setConfirmDelete(false)}>Cancel</Button>
-            <SubmitButton variant="danger">Delete workflow</SubmitButton>
-          </div>
-        </ActionForm>
-      </Dialog>
+      {canDelete ? (
+        <DeleteWorkflowsDialog
+          subAccountId={subAccountId}
+          items={[{ id: workflow.id, name: workflow.name }]}
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          onDeleted={() => {
+            setDirty(false);
+            router.push(`/s/${subAccountId}/automations`);
+          }}
+          onPaused={() => {
+            setStatus("paused");
+            router.refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

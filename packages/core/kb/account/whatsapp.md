@@ -103,7 +103,7 @@ A long template list is easier to manage in folders. Folders only organise the t
 - **New folder** (admins) makes a folder where you are, so open a folder first to make a subfolder. Folders nest up to 5 levels.
 - **New template** inside a folder puts the new template in that folder.
 - To move templates, tick them (or tick the box at the top to select them all) and click **Move to…**. You can also drag a template or a folder onto another folder, or onto a name in the path above the list. Any template can be moved, including approved ones.
-- A folder's **⋮** menu has **Rename**, **Move to…** and **Delete folder**. Deleting a folder never deletes templates: what was inside moves up a level.
+- A folder's **⋯** menu has **Rename**, **Move to…** and **Delete folder**. Deleting a folder never deletes templates: what was inside moves up a level.
 - **Search templates** finds templates by name or message text. The **status** and **category** filters show, for example, only rejected or only Marketing templates. A search or filter looks in every folder and shows each template's folder. Click **Clear** to go back to the folders.
 
 ### Send a template

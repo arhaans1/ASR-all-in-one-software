@@ -1416,6 +1416,24 @@ describe("automations", () => {
     await as(ids.clientAdmin, (tx) => tx.execute(sql`select app.cancel_enrollment(${again!.id})`));
     await t.admin.update(workflows).set({ status: "paused" }).where(eq(workflows.id, wf!.id));
   });
+
+  it("deleting needs Delete automations (automations.delete): admins have it; taken away, they still edit but can't delete", async () => {
+    const { workflows, memberships } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [wf] = await as(ids.clientAdmin, (tx) => tx.insert(workflows).values({ ...base, name: "Old promo" }).returning());
+    const del = (userId: string) => as(userId, (tx) => tx.delete(workflows).where(eq(workflows.id, wf!.id)).returning({ id: workflows.id }));
+    expect(await del(ids.clientUser)).toEqual([]);
+    expect(await del(ids.ownerB)).toEqual([]);
+    const [m] = await t.admin.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.userId, ids.clientAdmin), eq(memberships.subAccountId, ids.subA1)));
+    await t.admin.execute(sql`insert into public.membership_overrides (membership_id, permission_key, effect) values (${m!.id}, 'automations.delete', 'deny')
+      on conflict (membership_id, permission_key) do update set effect = 'deny'`);
+    expect(await as(ids.clientAdmin, (tx) => tx.update(workflows).set({ name: "Old promo (off)" }).where(eq(workflows.id, wf!.id)).returning({ name: workflows.name }))).toEqual([{ name: "Old promo (off)" }]);
+    expect(await del(ids.clientAdmin)).toEqual([]);
+    await t.admin.execute(sql`delete from public.membership_overrides where membership_id = ${m!.id} and permission_key = 'automations.delete'`);
+    expect(await del(ids.clientAdmin)).toEqual([{ id: wf!.id }]);
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'workflows' and entity_id = ${wf!.id} and action = 'delete'`);
+    expect(audit!.n).toBe(1);
+  });
 });
 
 describe("broadcasts", () => {

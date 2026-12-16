@@ -1,6 +1,6 @@
 import { deliverSocialMessage } from "./social-engage";
 import { contacts, metaDatasets, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
 import { parseCustomValues, type StoredCustomValue } from "./custom-fields";
@@ -335,6 +335,111 @@ export const idleAutomationText = (a: { name: string; status: string }) => `“$
 
 export async function deleteWorkflow(tx: UserTx, subAccountId: string, workflowId: string) {
   await tx.delete(workflows).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+}
+
+/** The most automations one bulk action (delete, turn off) or delete check takes. */
+export const WORKFLOW_BULK_MAX = 200;
+const wantedIds = (ids: readonly string[]) => {
+  const out = [...new Set(ids.filter((id) => typeof id === "string" && UUID.test(id)))];
+  if (out.length > WORKFLOW_BULK_MAX) throw new UserFacingError(`Pick at most ${WORKFLOW_BULK_MAX} automations at a time.`);
+  return out;
+};
+
+/** How another automation points at one being deleted: starts it or ends it in a step, or starts on its emails. */
+export type WorkflowReferenceKind = "start" | "end" | "trigger";
+export type WorkflowDeleteImpact = {
+  /** The automations found (unknown ids are left out), with how many contacts are in each right now. */
+  workflows: { id: string; name: string; status: string; inProgress: number }[];
+  /** Contacts in progress across them: their runs stop. */
+  inProgress: number;
+  /** Other automations (not being deleted) that point at them; those steps are skipped and the trigger never fires. */
+  references: { id: string; name: string; status: string; targetId: string; targetName: string; kind: WorkflowReferenceKind }[];
+};
+
+/**
+ * What deleting these automations would touch, for the confirmation (docs/AUTOMATIONS-MCP.md "Deleting automations"):
+ * each one's status and contacts in progress, and the other automations whose "Start another automation" / "End
+ * another automation" step or "Email opened or link clicked" trigger names them. RLS applies.
+ */
+export async function workflowDeleteImpact(tx: UserTx, subAccountId: string, ids: readonly string[]): Promise<WorkflowDeleteImpact> {
+  const wanted = wantedIds(ids);
+  if (!wanted.length) return { workflows: [], inProgress: 0, references: [] };
+  const rows = await tx
+    .select({
+      id: workflows.id,
+      name: workflows.name,
+      status: workflows.status,
+      inProgress: sql<number>`(select count(*)::int from ${workflowEnrollments} e where e.workflow_id = workflows.id and e.status = 'active')`,
+    })
+    .from(workflows)
+    .where(and(eq(workflows.subAccountId, subAccountId), inArray(workflows.id, wanted)));
+  const found = rows.sort(byNaturalName);
+  const names = new Map(found.map((w) => [w.id, w.name]));
+  const others = found.length
+    ? await tx
+        .select({ id: workflows.id, name: workflows.name, status: workflows.status, trigger: workflows.trigger, steps: workflows.steps })
+        .from(workflows)
+        .where(and(eq(workflows.subAccountId, subAccountId), notInArray(workflows.id, found.map((w) => w.id))))
+    : [];
+  const references: WorkflowDeleteImpact["references"] = [];
+  for (const o of others.sort(byNaturalName)) {
+    const seen = new Set<string>();
+    const add = (targetId: string, kind: WorkflowReferenceKind) => {
+      const name = names.get(targetId);
+      if (name === undefined || seen.has(`${targetId}:${kind}`)) return;
+      seen.add(`${targetId}:${kind}`);
+      references.push({ id: o.id, name: o.name, status: o.status, targetId, targetName: name, kind });
+    };
+    const t = (o.trigger ?? {}) as { type?: string; source?: string; workflowId?: string | null };
+    if (t.type === "email_event" && t.source === "workflow" && t.workflowId) add(t.workflowId, "trigger");
+    for (const s of allSteps(Array.isArray(o.steps) ? (o.steps as WorkflowStep[]) : [])) {
+      if (s.type === "start_workflow") add(s.workflowId, "start");
+      else if (s.type === "end_workflow" && s.workflowId) add(s.workflowId, "end");
+    }
+  }
+  return { workflows: found, inProgress: found.reduce((n, w) => n + w.inProgress, 0), references };
+}
+
+/**
+ * Deletes automations for good (docs/AUTOMATIONS-MCP.md "Deleting automations"): their history, versions and
+ * contacts' runs go with them, so running ones stop; messages already sent stay. As the person: row-level security
+ * needs "Delete automations" (automations.delete), and the audit trigger logs each one. All or nothing: refused when
+ * one they can see couldn't be deleted. Returns the ones deleted; ids that aren't in the account are left out.
+ */
+export async function deleteWorkflows(tx: UserTx, subAccountId: string, ids: readonly string[]): Promise<{ id: string; name: string }[]> {
+  const wanted = wantedIds(ids);
+  if (!wanted.length) return [];
+  const found = await tx.select({ id: workflows.id }).from(workflows).where(and(eq(workflows.subAccountId, subAccountId), inArray(workflows.id, wanted)));
+  if (!found.length) return [];
+  const gone = await tx
+    .delete(workflows)
+    .where(and(eq(workflows.subAccountId, subAccountId), inArray(workflows.id, found.map((w) => w.id))))
+    .returning({ id: workflows.id, name: workflows.name });
+  if (gone.length < found.length) throw new UserFacingError("You don't have permission to delete automations in this account (Delete automations).");
+  return gone.sort(byNaturalName);
+}
+
+/** Renames an automation (the list's row menu); RLS applies. */
+export async function renameWorkflow(tx: UserTx, subAccountId: string, workflowId: string, name: string): Promise<string> {
+  const clean = name.trim();
+  if (!clean) throw new UserFacingError("Name the workflow.");
+  if (clean.length > 120) throw new UserFacingError("Keep the name to 120 characters.");
+  if (!(await getWorkflow(tx, subAccountId, workflowId))) throw new UserFacingError("Workflow not found.");
+  const rows = await tx.update(workflows).set({ name: clean }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId))).returning({ id: workflows.id });
+  if (!rows.length) throw new UserFacingError("You can't change automations in this account.");
+  return clean;
+}
+
+/** "Turn off" on the list: pauses the ones that are on (drafts and paused ones stay). Returns how many were turned off. */
+export async function pauseWorkflows(tx: UserTx, subAccountId: string, ids: readonly string[]): Promise<number> {
+  const wanted = wantedIds(ids);
+  if (!wanted.length) return 0;
+  const on = and(eq(workflows.subAccountId, subAccountId), inArray(workflows.id, wanted), eq(workflows.status, "active"));
+  const found = await tx.select({ id: workflows.id }).from(workflows).where(on);
+  if (!found.length) return 0;
+  const rows = await tx.update(workflows).set({ status: "paused" }).where(on).returning({ id: workflows.id });
+  if (rows.length < found.length) throw new UserFacingError("You can't turn automations off in this account.");
+  return rows.length;
 }
 
 /** How many contacts are on each step right now, and recent activity. */

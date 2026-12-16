@@ -15,6 +15,7 @@ with the Automations module; WhatsApp templates need an admin.
 | `list_workflow_folders` | The account's folders (they nest): `id`, `name`, `parent_id`, `path` ("Clients / Onboarding") and how many automations each holds. |
 | `create_workflow_folder` | A folder: `name` inside `parent_id` (omit for the top), or a whole `path`, making the folders that are missing. |
 | `update_workflow_folder`, `delete_workflow_folder` | Rename a folder and/or move it inside another (`parent_id`, `null` = the top); delete one (its automations and subfolders move up a level, nothing is deleted). |
+| `delete_workflow`, `delete_workflows` | Delete one automation, or several at once (up to 200; all or nothing), for good. Needs "Delete automations". `delete_workflows` also returns `contacts_stopped`, `not_found` and `references` (see "Deleting automations" below). Ask the user first. |
 | `move_workflows_to_folder` | Put automations in a folder: `folder_id` (`null` = out of any folder) or `folder`, a name or path (missing folders are made; `""` = out of any folder). `list_workflows` shows each one's `folder_id` and `folder_path`. |
 
 **Folders.** The Automations page works like GHL's Automation > Workflows: folders hold workflows and other folders
@@ -23,8 +24,8 @@ in each, subfolders included) and its workflows, with the path above it (**All w
 each name a link; the address is `?folder=<id>`). **New folder**, **New workflow** and **Build with AI** create
 inside the open folder. A folder's menu renames it, moves it (with everything in it) or deletes it; deleting never
 deletes workflows: its workflows and subfolders move up into the folder it was in (a subfolder whose name is taken
-there gets " (2)"). Admins move a workflow with **Move** on its row or by dragging it (or a folder) onto a folder or
-onto a name in the path. **Search all workflows** finds them in any folder and shows where each is. Folder names are
+there gets " (2)"). Admins move a workflow from its row's menu or by dragging it (or a folder) onto a folder or
+onto a name in the path (**Move to…** in the row's **⋯** menu, or **Move to…** for the ticked ones). **Search all workflows** finds them in any folder and shows where each is. Folder names are
 1–40 characters, without "/", and unique among siblings (case ignored). "Duplicate" keeps the folder.
 A new funnel's automations go in a folder named after the funnel ("Webinar funnel", "Paid VSL funnel"), made at
 the top if the account has none of that name; a copied funnel's automations go in a folder named after the copy.
@@ -68,6 +69,29 @@ step, its type and the field, e.g. `Step 2 (send_whatsapp) template: Template na
 `Step 1 yes 1 (add_tag) tag: …` inside an If / else, or `unknown step type "send_sms". Types: …`. Up to five
 problems come back in one message. Triggers and exit goals are checked the same way. Missing step ids are
 added; defaults (e.g. `ifPassed`) are filled.
+
+### Deleting automations
+
+Each row of the Automations list has a **⋯** menu: **Rename**, **Duplicate** (a draft copy, "<name> (copy)"; the
+toast opens it), **Pause** or **Turn on**, **Move to…** and, last and in red, **Delete**. Ticking workflows adds
+**Delete** next to **Move to…**. The editor's header has **Delete** too.
+Admins (account admins and the agency's team) see these; **Delete** also needs **Delete automations**
+(`automations.delete`, a sensitive key like the other modules' deletes: Account owner and admin and Agency owner, admin
+and manager have it; agencies give or take it on Roles).
+
+Before deleting, the dialog names the workflow (or lists the ticked ones) and checks what it touches
+(`workflowDeleteImpact`): how many contacts are in progress ("2 contacts are in progress and will stop"), whether one is
+on, and other automations that point at it: a **Start another automation** or **End another automation** step (skipped
+once it's gone; `app.workflow_start_other` reports it missing) or an **Email opened or link clicked** trigger on its
+emails (never fires again). It suggests **Pause instead** (with a button when one is on). Deleting one that's on, one
+with contacts in progress, several at once, or when the check failed needs **DELETE** typed. The deleted rows leave the
+list at once, with a toast; deleting a folder's last workflow leaves the folder, empty.
+
+A delete takes the workflow's history, versions and contacts' runs with it (running ones stop); messages already sent
+stay. It runs as the person (`deleteWorkflows`): row-level security needs `automations.delete` on top of what writes
+workflows (policy `workflows_delete_key`, migration 1427), all or nothing, and the audit trigger logs each one in
+`audit_log`. Migration 1427 gave the key to everyone who could delete workflows before (built-in roles, agencies'
+versions of them and custom roles with "Edit settings", and people given "Edit settings" one by one).
 
 ### Steps
 

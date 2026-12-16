@@ -24,6 +24,16 @@ vi.mock("@asr/core", async (importOriginal) => {
     ...real,
     getWorkflow: async (...a: [unknown, string, string]) => find(...a),
     deleteWorkflow: remove("deleteWorkflow"),
+    workflowDeleteImpact: async (_tx: unknown, _sub: string, ids: string[]) => {
+      const found = [...new Set(ids)].filter((id) => present.has(id)).map((id) => ({ id, name: `Flow ${id.slice(0, 2)}`, status: "active", inProgress: 2 }));
+      return { workflows: found, inProgress: found.length * 2, references: found.length ? [{ id: OTHER, name: "Starter", status: "draft", targetId: found[0]!.id, targetName: found[0]!.name, kind: "start" }] : [] };
+    },
+    deleteWorkflows: async (_tx: unknown, _sub: string, ids: string[]) => {
+      calls.push({ name: "deleteWorkflows", args: [ids] });
+      if (!deletable) throw new real.UserFacingError("You don't have permission to delete automations in this account (Delete automations).");
+      ids.forEach((id) => present.delete(id));
+      return ids.map((id) => ({ id, name: `Flow ${id.slice(0, 2)}` }));
+    },
     duplicateWorkflow: async (_tx: unknown, scope: unknown, id: string) => {
       calls.push({ name: "duplicateWorkflow", args: [scope, id] });
       present.add(OTHER);
@@ -73,6 +83,23 @@ describe("MCP deleting and copying", () => {
     expect(await setup()("delete_workflow")({ workflow_id: WF })).toEqual({ ok: true });
     expect(called("deleteWorkflow")[0]!.args).toEqual([WF]);
     await expect(setup()("delete_workflow")({ workflow_id: OTHER })).rejects.toThrow(/No automation/);
+  });
+
+  it("deletes several automations at once, with what was missing, contacts stopped and other automations that used them", async () => {
+    const out = await setup()("delete_workflows")({ workflow_ids: [WF, OTHER, WF] });
+    expect(out).toEqual({
+      deleted: 1,
+      workflows: [{ id: WF, name: "Flow 22" }],
+      contacts_stopped: 2,
+      not_found: [OTHER],
+      references: [{ workflow_id: OTHER, workflow_name: "Starter", status: "draft", uses: WF, uses_name: "Flow 22", how: "start" }],
+    });
+    expect(called("deleteWorkflows")[0]!.args).toEqual([[WF]]);
+    await expect(setup()("delete_workflows")({ workflow_ids: [OTHER] })).rejects.toThrow(/None of those automations/);
+    present.add(WF);
+    deletable = false;
+    await expect(setup()("delete_workflows")({ workflow_ids: [WF] })).rejects.toThrow(/permission to delete automations/);
+    expect(present.has(WF)).toBe(true);
   });
 
   it("says so when the delete was not allowed", async () => {
