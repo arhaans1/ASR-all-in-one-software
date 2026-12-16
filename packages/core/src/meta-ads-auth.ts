@@ -5,11 +5,11 @@
  * configuration; without it, the classic permission list. Until Meta's App Review approves ads_management, only people
  * with a role on the app (and ad accounts in its business portfolio) can finish it.
  */
-import { metaAdLinks, type UserTx } from "@asr/db";
+import { metaAdLinks, metaConnections, type UserTx } from "@asr/db";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { listAdAccounts, MetaClient, pruneClientAccounts } from "./meta-ads";
+import { AGENCY_META_DENIED, listAdAccounts, MetaClient, pruneClientAccounts } from "./meta-ads";
 import { socialMetaApp } from "./social";
 
 type Fetch = typeof fetch;
@@ -20,14 +20,16 @@ const graphVersion = (env: Record<string, string | undefined> = process.env) => 
 /** Whether Facebook Login for Meta Ads can be offered (the app is set up). */
 export const metaAdsLoginEnabled = (env: Record<string, string | undefined> = process.env) => !!socialMetaApp(env);
 
-type State = { subAccountId: string; userId: string; exp: number; n: string };
+/** Who started connecting: a client account's own connection (subAccountId) or the agency's (agencyId), never both. */
+type Target = { subAccountId: string; agencyId?: undefined } | { agencyId: string; subAccountId?: undefined };
+type State = Target & { userId: string; exp: number; n: string };
 function stateKey() {
   const raw = process.env.APP_ENCRYPTION_KEY;
   if (!raw) throw new Error("APP_ENCRYPTION_KEY is not set");
   return createHmac("sha256", Buffer.from(raw, "base64")).update("meta-ads-oauth-state").digest();
 }
-/** The OAuth `state`: which account and person started connecting, signed, for 10 minutes. */
-export function signMetaAdsState(s: { subAccountId: string; userId: string }, now = Date.now()): string {
+/** The OAuth `state`: which account (or agency) and person started connecting, signed, for 10 minutes. */
+export function signMetaAdsState(s: Target & { userId: string }, now = Date.now()): string {
   const body = Buffer.from(JSON.stringify({ ...s, exp: now + 10 * 60_000, n: randomBytes(8).toString("hex") })).toString("base64url");
   return `${body}.${createHmac("sha256", stateKey()).update(body).digest("base64url")}`;
 }
@@ -38,7 +40,8 @@ export function verifyMetaAdsState(state: string, now = Date.now()): State | nul
   if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
   try {
     const s = JSON.parse(Buffer.from(body, "base64url").toString()) as State;
-    return s.exp > now && typeof s.subAccountId === "string" && typeof s.userId === "string" ? s : null;
+    const one = (typeof s.subAccountId === "string") !== (typeof s.agencyId === "string");
+    return s.exp > now && one && typeof s.userId === "string" ? s : null;
   } catch {
     return null;
   }
@@ -132,5 +135,33 @@ export async function saveMetaAdsLogin(tx: UserTx, scope: { agencyId: string; su
     });
   // Ad accounts linked through the client's own connection stay while the new token can still see them.
   await pruneClientAccounts(tx, scope.subAccountId, accounts.map((a) => a.id));
+  return accounts.length;
+}
+
+/**
+ * Saves the login token as the agency's own Meta connection (encrypted), in place of any system user token. The agency's
+ * owners and roles with "Connect Meta and link ad accounts" (RLS: app.can_agency_meta). A user token lasts about 60 days;
+ * the Meta Ads page shows when it runs out. Returns how many ad accounts the token sees.
+ */
+export async function saveAgencyMetaLogin(tx: UserTx, scope: { agencyId: string; userId: string }, grant: MetaAdsGrant, deps: { fetch?: Fetch } = {}): Promise<number> {
+  const app = socialMetaApp();
+  const accounts = await listAdAccounts(new MetaClient(grant.token, app?.appSecret ?? null, deps.fetch ?? fetch), true);
+  const values = {
+    encryptedToken: encryptSecret(grant.token),
+    encryptedAppSecret: null,
+    tokenHint: grant.token.slice(-4),
+    tokenSource: "facebook_login",
+    tokenExpiresAt: grant.expiresAt,
+    metaUserId: grant.metaUserId,
+    createdBy: scope.userId,
+  };
+  await tx
+    .insert(metaConnections)
+    .values({ agencyId: scope.agencyId, ...values })
+    .onConflictDoUpdate({ target: metaConnections.agencyId, set: values })
+    .catch((error: unknown) => {
+      if (isPermissionDenied(error)) throw new UserFacingError(AGENCY_META_DENIED);
+      throw error;
+    });
   return accounts.length;
 }

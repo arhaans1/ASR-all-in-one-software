@@ -8,7 +8,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { decryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { listAdAccounts, MetaClient, metaClientFor, normalizeAccountId, parseResultEvents, type AdAccountSummary, type AdsConfig } from "./meta-ads";
+import { listAdAccounts, MetaClient, metaAppSecretFor, metaClientFor, normalizeAccountId, parseResultEvents, type AdAccountSummary, type AdsConfig } from "./meta-ads";
 
 type Fetch = typeof fetch;
 export type MetaAccountSource = "agency" | "client";
@@ -155,8 +155,7 @@ export async function metaAccountClient(tx: UserTx, subAccountId: string, source
   const row = rows[0];
   if (!row) return null;
   // A token from our own Facebook Login is proven with our app's secret (needed when the app requires it).
-  const appSecret = row.token_source === "facebook_login" ? process.env.SOCIAL_META_APP_SECRET || process.env.META_APP_SECRET || null : row.encrypted_app_secret ? decryptSecret(row.encrypted_app_secret) : null;
-  return new MetaClient(decryptSecret(row.encrypted_token), appSecret, fetchImpl);
+  return new MetaClient(decryptSecret(row.encrypted_token), metaAppSecretFor(row), fetchImpl);
 }
 
 /** The Meta client for an ad account id (a launch's): its linked connection, else the account's default one. */

@@ -16,6 +16,12 @@ export const metaConnections = pgTable("meta_connections", {
   encryptedAppSecret: text("encrypted_app_secret"),
   /** Last 4 characters, to recognise the token. */
   tokenHint: text("token_hint").notNull(),
+  /** "facebook_login" for a token from Connect with Facebook (proven with our app's secret); null for a pasted one. */
+  tokenSource: text("token_source"),
+  /** When a Facebook Login user token runs out (about 60 days); null for tokens that don't expire. */
+  tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+  /** The Facebook user who connected it, for Meta's data deletion and deauthorize callbacks. */
+  metaUserId: text("meta_user_id"),
   createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

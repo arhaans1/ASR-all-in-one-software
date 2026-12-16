@@ -788,7 +788,10 @@ const denied = (message: string) => (error: unknown) => {
 };
 
 export async function metaConnectionStatus(tx: UserTx, agencyId: string) {
-  const [row] = await tx.select({ tokenHint: metaConnections.tokenHint, updatedAt: metaConnections.updatedAt }).from(metaConnections).where(eq(metaConnections.agencyId, agencyId));
+  const [row] = await tx
+    .select({ tokenHint: metaConnections.tokenHint, updatedAt: metaConnections.updatedAt, tokenSource: metaConnections.tokenSource, tokenExpiresAt: metaConnections.tokenExpiresAt })
+    .from(metaConnections)
+    .where(eq(metaConnections.agencyId, agencyId));
   return row ?? null;
 }
 
@@ -797,7 +800,13 @@ export const metaConnectionInput = z.object({
   appSecret: z.string().trim().max(200),
 });
 
-/** Checks the token with Meta (lists its ad accounts), then saves it encrypted. Owners only. */
+/** The message for agency staff without "Connect Meta and link ad accounts" (agency_meta.connect). */
+export const AGENCY_META_DENIED = "Ask your agency owner for the Connect Meta permission.";
+
+/**
+ * Checks the token (a system user token) with Meta (lists its ad accounts), then saves it encrypted. The agency's owners
+ * and roles with "Connect Meta and link ad accounts" (RLS: app.can_agency_meta).
+ */
 export async function saveMetaConnection(tx: UserTx, scope: { agencyId: string; userId: string }, input: z.input<typeof metaConnectionInput>, fetchImpl: Fetch = fetch) {
   const v = metaConnectionInput.parse(input);
   const accounts = await listAdAccounts(new MetaClient(v.token, v.appSecret || null, fetchImpl), true);
@@ -805,40 +814,46 @@ export async function saveMetaConnection(tx: UserTx, scope: { agencyId: string; 
     encryptedToken: encryptSecret(v.token),
     encryptedAppSecret: v.appSecret ? encryptSecret(v.appSecret) : null,
     tokenHint: v.token.slice(-4),
+    tokenSource: null,
+    tokenExpiresAt: null,
+    metaUserId: null,
     createdBy: scope.userId,
   };
   await tx
     .insert(metaConnections)
     .values({ agencyId: scope.agencyId, ...values })
     .onConflictDoUpdate({ target: metaConnections.agencyId, set: values })
-    .catch(denied("Only agency owners can connect Meta."));
+    .catch(denied(AGENCY_META_DENIED));
   return accounts.length;
 }
 
 export async function removeMetaConnection(tx: UserTx, agencyId: string) {
-  await tx.delete(metaConnections).where(eq(metaConnections.agencyId, agencyId)).catch(denied("Only agency owners can disconnect Meta."));
+  await tx.delete(metaConnections).where(eq(metaConnections.agencyId, agencyId)).catch(denied(AGENCY_META_DENIED));
+}
+
+/**
+ * The app secret for a saved token's appsecret_proof: a token from our own Facebook Login (the client's or the agency's)
+ * is proven with our app's secret; a system user token with the secret saved next to it, if any.
+ */
+export function metaAppSecretFor(row: { encrypted_app_secret: string | null; token_source: string | null }): string | null {
+  if (row.token_source === "facebook_login") return process.env.SOCIAL_META_APP_SECRET || process.env.META_APP_SECRET || null;
+  return row.encrypted_app_secret ? decryptSecret(row.encrypted_app_secret) : null;
 }
 
 /** A Meta client for an account's ad results (its own token if saved, else its agency's), for people allowed to see them. */
 export async function metaClientFor(tx: UserTx, subAccountId: string, fetchImpl: Fetch = fetch): Promise<MetaClient | null> {
-  const rows = await tx.execute<{ encrypted_token: string; encrypted_app_secret: string | null; source: string }>(sql`select * from app.get_meta_credentials(${subAccountId}::uuid)`);
+  const rows = await tx.execute<{ encrypted_token: string; encrypted_app_secret: string | null; source: string; token_source: string | null }>(sql`select * from app.get_meta_credentials(${subAccountId}::uuid)`);
   const row = rows[0];
   if (!row) return null;
-  let appSecret = row.encrypted_app_secret ? decryptSecret(row.encrypted_app_secret) : null;
-  if (row.source === "client") {
-    // A token from our own Facebook Login is proven with our app's secret (needed when the app requires it).
-    const [link] = await tx.select({ tokenSource: metaAdLinks.tokenSource }).from(metaAdLinks).where(eq(metaAdLinks.subAccountId, subAccountId));
-    if (link?.tokenSource === "facebook_login") appSecret = process.env.SOCIAL_META_APP_SECRET || process.env.META_APP_SECRET || null;
-  }
-  return new MetaClient(decryptSecret(row.encrypted_token), appSecret, fetchImpl);
+  return new MetaClient(decryptSecret(row.encrypted_token), metaAppSecretFor(row), fetchImpl);
 }
 
 /** The agency's own Meta client (agency members), to list ad accounts when linking clients. */
 export async function agencyMetaClient(tx: UserTx, agencyId: string, fetchImpl: Fetch = fetch): Promise<MetaClient | null> {
-  const rows = await tx.execute<{ encrypted_token: string; encrypted_app_secret: string | null }>(sql`select * from app.get_agency_meta_credentials(${agencyId}::uuid)`);
+  const rows = await tx.execute<{ encrypted_token: string; encrypted_app_secret: string | null; token_source: string | null }>(sql`select * from app.get_agency_meta_credentials(${agencyId}::uuid)`);
   const row = rows[0];
   if (!row) return null;
-  return new MetaClient(decryptSecret(row.encrypted_token), row.encrypted_app_secret ? decryptSecret(row.encrypted_app_secret) : null, fetchImpl);
+  return new MetaClient(decryptSecret(row.encrypted_token), metaAppSecretFor(row), fetchImpl);
 }
 
 const linkColumns = {
