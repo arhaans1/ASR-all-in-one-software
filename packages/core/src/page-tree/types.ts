@@ -44,6 +44,12 @@ export type PageNode = {
   globalId?: string;
   /** Its name in Layers (shown instead of the type). */
   name?: string;
+  /**
+   * Its own CSS (docs/FUNNELS.md "Element CSS"), scoped to its class: declarations apply to the part itself, nested rules
+   * (`& .x {…}`, `&:hover {…}`, `&::-webkit-scrollbar {…}`, `@media … {…}`) to what's inside it. Loads nothing
+   * (page-tree/custom-css.ts).
+   */
+  css?: string;
 };
 
 /** Spacing in px: top, right, bottom, left. */

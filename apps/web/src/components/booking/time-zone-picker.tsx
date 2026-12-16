@@ -96,7 +96,7 @@ export function TimeZonePicker({ value, onChange, className }: { value: string; 
               className="h-10 w-full bg-transparent text-[16px] outline-none sm:text-sm"
             />
           </label>
-          <ul id={listId} role="listbox" aria-label="Time zones" className="max-h-64 overflow-y-auto overscroll-contain py-1">
+          <ul id={listId} role="listbox" aria-label="Time zones" className="asr-bk-tz asr-bk-scroll max-h-64 overflow-y-auto overscroll-contain py-1">
             {shown.slice(0, 200).map((z) => (
               <li key={z.tz} role="option" aria-selected={z.tz === value}>
                 <button type="button" onClick={() => pick(z.tz)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-black/5">

@@ -1,4 +1,4 @@
-import { getDraftSiteChrome, getPage, previewPage, SAMPLE_ORDER, usesFormsScript, verifyPagePreviewToken, vslPreviewOf, vslWatchPreview } from "@asr/core";
+import { asBuilderContent, getDraftSiteChrome, getPage, previewPage, SAMPLE_ORDER, usesFormsScript, verifyPagePreviewToken, vslPreviewOf, vslWatchPreview } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -38,7 +38,8 @@ export default async function PagePreview({ params, searchParams }: { params: Pa
   if (!found.page) notFound();
   const editor = `/s/${subAccountId}/pages/${pageId}`;
   if (found.page.content.html !== undefined) redirect(editor);
-  const page = found.vsl ? { ...found.page, content: found.vsl.content } : found.page;
+  // Drawn exactly as the builder draws it (docs/FUNNELS.md "Same as the builder"): a v1 page as its tree of blocks.
+  const page = { ...found.page, content: asBuilderContent(found.vsl ? found.vsl.content : found.page.content) };
   const vsl = found.vsl ? { pageId, token: "", firstName: "", watched: 0, position: 0, unlockSeconds: found.vsl.unlockSeconds, unlocked: found.vsl.unlockSeconds === 0, preview: true } : null;
   const [forms, calendars, checkouts, reviews] = await Promise.all([loadPageForms(subAccountId, page.content), loadPageCalendars(subAccountId, page.content), loadPageCheckouts(subAccountId, page.content), loadPageReviews(subAccountId, page.content)]);
   return (

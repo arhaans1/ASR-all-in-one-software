@@ -78,6 +78,7 @@ function nodeChanges(a: PageNode, b: PageNode): string[] {
   for (const d of ["tablet", "mobile"] as const) for (const k of changedKeys(a.responsive?.[d], b.responsive?.[d])) keys.push(`${d}: ${k}`);
   for (const d of ["desktop", "tablet", "mobile"] as const) if (!!a.hidden?.[d] !== !!b.hidden?.[d]) keys.push(`${b.hidden?.[d] ? "hidden" : "shown"} on ${d}`);
   if ((a.name ?? "") !== (b.name ?? "")) keys.push("name");
+  if ((a.css ?? "") !== (b.css ?? "")) keys.push("CSS");
   if ((a.globalId ?? "") !== (b.globalId ?? "")) keys.push(b.globalId ? "made global" : "unlinked from its global section");
   return keys;
 }

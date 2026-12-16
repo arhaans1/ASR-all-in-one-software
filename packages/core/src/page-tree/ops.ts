@@ -4,6 +4,7 @@
 
 import { canContain, isTreeContent, parsePageContent, readPageContent, type PageContent } from "../page-schema";
 import { catalogItem, type NodeTemplate } from "./catalog";
+import { nodeCssProblem } from "./custom-css";
 import { nodeStyleSchema } from "./native";
 import { MAX_TREE_NODES, PANEL_GROUPS, type Device, type NodeProps, type PageNode } from "./types";
 import { countNodes, findNode, isBlockType, isLayoutType, locateNode, mergeProps, nodeFromSection, walkTree } from "./walk";
@@ -248,6 +249,25 @@ export function renameNode(root: PageNode[], id: string, name: string): PageNode
   const clean = name.trim().slice(0, 80);
   if (clean) node.name = clean;
   else delete node.name;
+  return next;
+}
+
+/**
+ * Sets a part's own CSS (docs/FUNNELS.md "Element CSS"; "" removes it). Throws with the reason when it can't be used:
+ * it loads nothing, stays under 5,000 characters and its braces balance (nodeCssProblem).
+ */
+export function setNodeCss(root: PageNode[], id: string, css: string): PageNode[] {
+  const next = clone(root);
+  const node = findNode(next, id);
+  if (!node) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  const clean = css.trim();
+  if (!clean) {
+    delete node.css;
+    return next;
+  }
+  const problem = nodeCssProblem(clean);
+  if (problem) throw new TreeOpError(`That CSS can't be used: ${problem}.`);
+  node.css = clean;
   return next;
 }
 

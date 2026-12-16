@@ -139,7 +139,7 @@ describe("MCP client plans", () => {
 
   it("shows an agency's super-admin-only permissions with labels, and only the owner switches them", async () => {
     const t = setup();
-    expect(await t("list_agency_superadmin_keys")({ agency_id: AG })).toEqual({ keys: [{ key: "funnels.custom_code", enabled: false, label: "Custom JS/CSS on pages" }] });
+    expect(await t("list_agency_superadmin_keys")({ agency_id: AG })).toEqual({ keys: [{ key: "funnels.custom_code", enabled: false, label: "Custom code on pages (head/body scripts)" }] });
     await expect(t("list_agency_superadmin_keys")({ agency_id: OTHER })).rejects.toThrow();
     await expect(t("set_agency_superadmin_key")({ agency_id: AG, key: "funnels.custom_code", on: true })).rejects.toThrow(/platform owner/);
     owner = true;

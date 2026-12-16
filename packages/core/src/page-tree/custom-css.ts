@@ -16,3 +16,41 @@ export function customCssProblem(css: string): string | null {
 
 /** The CSS to draw, or "" when there's none or it can't be used. */
 export const safeCustomCss = (css: unknown): string => (typeof css === "string" && css.trim() && !customCssProblem(css) ? css : "");
+
+/** One part's own CSS (docs/FUNNELS.md "Element CSS"): at most this long. */
+export const MAX_NODE_CSS = 5_000;
+
+/** Whether every { has its } (outside quotes and comments), never closing more than it opened. */
+function balanced(css: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i];
+    if (ch === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      if (end < 0) return false;
+      i = end + 1;
+    } else if (ch === '"' || ch === "'") {
+      const end = css.indexOf(ch, i + 1);
+      if (end < 0) return false;
+      i = end;
+    } else if (ch === "{") depth++;
+    else if (ch === "}" && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/**
+ * Why a part's own CSS can't be used, or null when it can: the page CSS's rules (it loads nothing and can't leave its
+ * <style>), at most 5,000 characters, and its braces must balance, because it's drawn inside the part's own rule
+ * (`.n-<id>{…}`, CSS nesting), which it mustn't close.
+ */
+export function nodeCssProblem(css: string): string | null {
+  if (css.length > MAX_NODE_CSS) return "Keep a part's CSS under 5,000 characters";
+  const page = customCssProblem(css);
+  if (page) return page;
+  if (!balanced(css)) return "Every { needs its } (and quotes and comments must be closed)";
+  return null;
+}
+
+/** A part's CSS to draw inside its own rule, or "" when there's none or it can't be used. */
+export const safeNodeCss = (css: unknown): string => (typeof css === "string" && css.trim() && !nodeCssProblem(css) ? css.trim() : "");

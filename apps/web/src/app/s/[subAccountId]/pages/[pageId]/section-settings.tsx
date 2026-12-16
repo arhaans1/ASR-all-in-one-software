@@ -1,7 +1,7 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { buttonEventOf, CODE_SECTION_MAX, EVERGREEN_MAX_MINUTES, evergreenMinutes, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SectionTone, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, CODE_SECTION_MAX, VSL_UNLOCK_NOTE, EVERGREEN_MAX_MINUTES, evergreenMinutes, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SectionTone, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { formatWatchDelay, parseWatchDelay, watchDelayInput } from "@asr/core/funnel-settings";
@@ -531,6 +531,17 @@ function SectionFields({
         <div>
           <Label>Message for people without access</Label>
           <Input value={section.lockedText ?? ""} maxLength={300} onChange={(e) => set("lockedText", e.target.value || null)} />
+        </div>
+        <div>
+          <Label>Line under the video until the button appears</Label>
+          {section.unlockNote === "" ? null : (
+            <Input value={section.unlockNote ?? ""} maxLength={200} placeholder={VSL_UNLOCK_NOTE} onChange={(e) => set("unlockNote", e.target.value.trim() ? e.target.value : undefined)} />
+          )}
+          <label className="mt-2 flex items-center gap-2 text-sm text-ink">
+            <input type="checkbox" checked={section.unlockNote === ""} onChange={(e) => set("unlockNote", e.target.checked ? "" : undefined)} className="size-4 accent-brand" />
+            Hide this line
+          </label>
+          <p className="mt-1 text-xs text-muted">{"{time}"} is the time left. Empty shows the default. Custom CSS can style it as .asr-vsl-countdown.</p>
         </div>
         {fieldsOf({ heading: section.heading, subheading: section.subheading }, set)}
       </div>

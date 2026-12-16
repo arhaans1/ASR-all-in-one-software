@@ -1,5 +1,5 @@
 import "server-only";
-import { changePageTree, createGlobalNode, deleteSectionTemplate, getPageTree, globalNodeCopy, pagePlace, setPageCustomCss, setPageLook, listSectionTemplates, renameSectionTemplate, savePageTree, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
+import { bookingLookSchema, changePageTree, createGlobalNode, deleteSectionTemplate, getPageTree, globalNodeCopy, pagePlace, setPageCustomCss, setPageLook, listSectionTemplates, renameSectionTemplate, savePageTree, saveSectionTemplate, sectionSchema, sectionTemplateCopy, SECTION_LABELS, UserFacingError } from "@asr/core";
 import { CATALOG_CATEGORIES, ELEMENT_CATALOG, NODE_TYPE_LABELS, nodeLabel } from "@asr/core/page-tree/catalog";
 import { NATIVE_PROPS, nodeStyleSchema } from "@asr/core/page-tree/native";
 import {
@@ -18,6 +18,7 @@ import {
   removeNode,
   removeNodes,
   renameNode,
+  setNodeCss,
   setNodeHidden,
   updateNodeProps,
   walkTree,
@@ -107,6 +108,13 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
         blockTypes: Object.keys(blockSchemas).map((t) => ({ type: t, label: SECTION_LABELS[t as keyof typeof SECTION_LABELS] })),
         style: jsonSchema(nodeStyleSchema),
         devices: "desktop (the props), tablet (≤ 1023 px: applies to phones too) and mobile (≤ 767 px). Per-device changes hold only what differs; style merges key by key.",
+        elementCss:
+          'Every node can have CSS of its own (update_node css; get_page_tree returns it as the node\'s "css"): drawn inside its class\'s rule (.n-<id> { … }, CSS nesting) on the builder\'s canvas, previews and the live page alike. Declarations style the node itself; nested rules style what\'s inside it: "& h2 { … }", "&:hover { … }", "& .asr-bk-times::-webkit-scrollbar-thumb { … }", "@media (max-width: 767px) { … }". At most 5,000 characters, braces balanced; it loads nothing (no url(), image-set(), @import, @font-face, < or backslashes). The page-wide CSS is set_page_look custom_css. Neither needs the custom code permission (that is only for head / body code: scripts).',
+        bookingLook: {
+          about:
+            'A booking block\'s own look: its props.look (update_node props { look: { … } }; per device with device; null removes a key). Unset keys keep the theme-matched default: a thin, rounded scrollbar in the calendar colour on a clear track, the brand colour for the chosen day and buttons. Colours #rrggbb, #rrggbbaa, "transparent" or "brand"; sizes px. Its parts also have classes for CSS: .asr-bk (the calendar), .asr-bk-card, .asr-bk-head, .asr-bk-heading, .asr-bk-sub, .asr-bk-info, .asr-bk-steps, .asr-bk-step, .asr-bk-step-on, .asr-bk-step-n, .asr-bk-month, .asr-bk-day (aria-pressed="true" when chosen), .asr-bk-times (the scrolling list), .asr-bk-slot, .asr-bk-form, .asr-bk-input, .asr-bk-btn, .asr-bk-done, .asr-bk-tz.',
+          props: jsonSchema(bookingLookSchema),
+        },
         notes:
           'Colours are #rrggbb, #rrggbbaa, "transparent" or "brand" (the page\'s brand colour). padding and margin are [top, right, bottom, left] in px. Links: https://…, "#anchor", "#popup" (the page\'s pop-up), "#popup:<form id>", "/path", tel: or mailto:. Paragraph html allows <p> <strong> <em> <u> <s> <a href> <ul> <ol> <li> <br> <h2>-<h4> <blockquote>. Use only facts from get_brand_kit or the user.',
       };
@@ -268,7 +276,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_node",
-    'Change one node of a section page\'s draft. props: the props to change (style and attrs merge key by key; null removes a key). device: "tablet" or "mobile" makes the change on that device only (e.g. a smaller headline on phones); default desktop, which every device shows unless it changes it. replace: true sets the desktop props to exactly props. hidden: show or hide it per device, e.g. { mobile: true }. name: its name in Layers ("" resets). detach: true makes a copy of a global section (a node with a globalId) the page\'s own, so it no longer changes with the others. clear_overrides: per-device changes to drop, e.g. ["style.fontSize"] (with device). Publish the page to make it live.',
+    'Change one node of a section page\'s draft. props: the props to change (style, attrs and a booking block\'s look merge key by key; null removes a key). device: "tablet" or "mobile" makes the change on that device only (e.g. a smaller headline on phones); default desktop, which every device shows unless it changes it. replace: true sets the desktop props to exactly props. hidden: show or hide it per device, e.g. { mobile: true }. name: its name in Layers ("" resets). css: the node\'s own CSS, scoped to it ("" or null removes it; see list_element_types elementCss), e.g. a booking block\'s "& .asr-bk-times::-webkit-scrollbar-thumb { background: #b2f64d }". A booking block\'s look (scrollbar, time buttons, days, card, font, steps, buttons) is props.look (list_element_types bookingLook). detach: true makes a copy of a global section (a node with a globalId) the page\'s own, so it no longer changes with the others. clear_overrides: per-device changes to drop, e.g. ["style.fontSize"] or ["look.accent"] (with device). Publish the page to make it live: the live page and preview links draw exactly what the builder shows.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -278,12 +286,13 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       replace: z.boolean().optional(),
       hidden: z.object({ desktop: z.boolean().optional(), tablet: z.boolean().optional(), mobile: z.boolean().optional() }).optional(),
       name: z.string().max(80).optional(),
+      css: z.string().max(5_000).nullable().optional().describe('The node\'s own CSS ("" or null removes it)'),
       clear_overrides: z.array(z.string().max(60)).max(40).optional(),
       detach: z.boolean().optional().describe("true: unlink this copy from its global section"),
     },
-    async ({ sub_account_id, page_id, node_id, props, device: d, replace, hidden, name, clear_overrides, detach }) => {
+    async ({ sub_account_id, page_id, node_id, props, device: d, replace, hidden, name, css, clear_overrides, detach }) => {
       const sub = await writable(sub_account_id);
-      if (!props && !hidden && name === undefined && !clear_overrides?.length && !detach) throw new UserFacingError("Give props, hidden, name, clear_overrides or detach to change.");
+      if (!props && !hidden && name === undefined && css === undefined && !clear_overrides?.length && !detach) throw new UserFacingError("Give props, hidden, name, css, clear_overrides or detach to change.");
       if (clear_overrides?.length && (d === undefined || d === "desktop")) throw new UserFacingError('clear_overrides needs device "tablet" or "mobile".');
       const { root, editorUrl } = await change(sub, page_id, (r) => {
         let next = r;
@@ -291,6 +300,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
         for (const key of clear_overrides ?? []) next = clearNodeOverride(next, node_id, d as "tablet" | "mobile", key);
         for (const [dev, v] of Object.entries(hidden ?? {})) if (typeof v === "boolean") next = setNodeHidden(next, node_id, dev as z.infer<typeof device>, v);
         if (name !== undefined) next = renameNode(next, node_id, name);
+        if (css !== undefined) next = setNodeCss(next, node_id, css ?? "");
         if (detach) {
           // Unlinked before saving, so changes made in the same call stay this page's own.
           next = structuredClone(next);

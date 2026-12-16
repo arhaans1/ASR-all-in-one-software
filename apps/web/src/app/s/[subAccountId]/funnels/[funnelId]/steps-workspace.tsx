@@ -915,7 +915,7 @@ function StepSettingsForm({ subAccountId, funnelId, step: s, mode, canCode, read
             </div>
           ) : (
             <p className="rounded-lg border border-line bg-surface-muted/50 px-3 py-2 text-xs text-muted">
-              Adding code needs the &ldquo;Custom JS/CSS on pages&rdquo; permission. {info?.headCode || info?.bodyCode ? "This page has code already." : ""}
+              Adding code needs the &ldquo;Custom code on pages (head/body scripts)&rdquo; permission. {info?.headCode || info?.bodyCode ? "This page has code already." : ""}
             </p>
           )
         ) : null}

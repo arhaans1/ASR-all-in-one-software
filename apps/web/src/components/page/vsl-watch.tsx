@@ -1,6 +1,7 @@
 "use client";
 
 import { videoEmbed, youtubeId } from "@asr/core/course-video";
+import { vslUnlockNote } from "@asr/core/vsl-note";
 import { Lock, Pause, Play, PlayCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui/cn";
@@ -23,31 +24,33 @@ const mmss = (s: number) => {
   return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
 };
 
-export function VslWatchBlock({ url, access, editing, lockedText, button }: { url: string; access: VslWatchClient | null; editing: boolean; lockedText: string | null; button: ReactNode }) {
+export function VslWatchBlock({ url, access, editing, lockedText, unlockNote, button }: { url: string; access: VslWatchClient | null; editing: boolean; lockedText: string | null; unlockNote?: string | null; button: ReactNode }) {
   if (editing) {
+    const note = vslUnlockNote(unlockNote, "m:ss");
     return (
-      <div className="space-y-6">
+      <div className="asr-vsl space-y-6">
         <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-current/20 bg-current/5 p-6 text-center text-sm opacity-70">
           <Lock className="size-6" />
           <span>Locked video{url ? "" : ": add the video link in the funnel settings (or this section's settings)"}.</span>
           <span className="max-w-md text-xs">Only buyers can play it, with no seeking or speed change. The button below appears after the minutes set in the funnel settings.</span>
         </div>
-        <div className="flex justify-center">{button}</div>
+        {note ? <p className="asr-vsl-countdown text-center text-sm opacity-70">{note}</p> : null}
+        <div className="asr-vsl-button flex justify-center">{button}</div>
       </div>
     );
   }
   if (!access) {
     return (
-      <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-[var(--card-r,1rem)] bg-black/90 p-6 text-center text-white">
+      <div className="asr-vsl asr-vsl-locked flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-[var(--card-r,1rem)] bg-black/90 p-6 text-center text-white">
         <Lock className="size-8 opacity-80" />
         <p className="max-w-md text-base">{lockedText || "This video is for people who registered."}</p>
       </div>
     );
   }
-  return <VslPlayer url={url} access={access} button={button} />;
+  return <VslPlayer url={url} access={access} button={button} unlockNote={unlockNote} />;
 }
 
-function VslPlayer({ url, access, button }: { url: string; access: VslWatchClient; button: ReactNode }) {
+function VslPlayer({ url, access, button, unlockNote }: { url: string; access: VslWatchClient; button: ReactNode; unlockNote?: string | null }) {
   const [watched, setWatched] = useState(access.watched);
   const [unlocked, setUnlocked] = useState(access.unlocked);
   const playing = useRef(false);
@@ -119,6 +122,7 @@ function VslPlayer({ url, access, button }: { url: string; access: VslWatchClien
   }, []);
 
   const left = access.unlockSeconds - watched;
+  const note = vslUnlockNote(unlockNote, mmss(left));
   const yt = youtubeId(url);
   const embed = yt ? null : videoEmbed(url);
   let player: ReactNode;
@@ -133,16 +137,16 @@ function VslPlayer({ url, access, button }: { url: string; access: VslWatchClien
     );
 
   return (
-    <div className="space-y-6">
+    <div className="asr-vsl space-y-6">
       {access.preview ? <p className="rounded-lg bg-amber-100 px-3 py-2 text-center text-sm text-amber-900">Preview: watch time is counted here only and isn&apos;t saved. Reload to start again.</p> : null}
       {player}
       {unlocked ? (
-        <div className="flex justify-center animate-slide-up">{button}</div>
-      ) : (
-        <p className="text-center text-sm opacity-70" aria-live="polite">
-          Keep watching: the button to book your call appears in {mmss(left)}.
+        <div className="asr-vsl-button flex justify-center animate-slide-up">{button}</div>
+      ) : note ? (
+        <p className="asr-vsl-countdown text-center text-sm opacity-70" aria-live="polite">
+          {note}
         </p>
-      )}
+      ) : null}
     </div>
   );
 }

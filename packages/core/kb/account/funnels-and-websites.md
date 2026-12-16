@@ -22,7 +22,7 @@ There are two kinds of page:
 - The account's plan must include the **Pages & websites** module.
 - You need access to Pages & websites ("Open pages, funnels and forms", "Edit pages, funnels and forms"). Editing websites, their menus and page folders needs the edit permission. Starting, changing and ending A/B tests also needs **Publish pages and funnels**.
 - Creating and changing **funnels**, connecting **domains**, editing **Tracking** and the AI connection are for admins: the account's owner and admins, and your agency's team.
-- Adding or changing custom code (head / body code on the site, a funnel or a page) needs the "Custom JS/CSS on pages" permission, which the platform switches on per agency.
+- Adding or changing custom code (head / body code on the site, a funnel or a page) needs the "Custom code on pages (head/body scripts)" permission, which the platform switches on per agency. Custom CSS (the page's, a part's own, and a booking calendar's look) never needs it.
 - Writing with AI uses the account's AI connection: its own key, else its agency's (see [AI connection](/help/ai-connection)).
 
 ## Pages
@@ -76,6 +76,8 @@ Hover a section for its controls: **Move up**, **Move down** (sections are reord
 A page can have up to 40 sections. Some useful details:
 
 - **Form** and **Booking calendar** sections show one of your forms or calendars.
+- **Booking calendar look**: in the builder, select the calendar and open **Style** to change its colours and font, the card, the days, the time buttons, the time list's scrollbar and the steps, per device. By default the scrollbar is thin and rounded in your calendar's colour. What you see in the builder is what the live page and previews show.
+- **Custom CSS**: the Theme panel's Custom CSS styles the whole page, and **Advanced → Custom CSS** on any part styles just that part (and what's inside it). Both show the same in the builder, previews and the live page.
 - **Countdown** and the **Announcement bar** countdown can count to a date, or run for a set time (1 minute to 30 days) from each visitor's first visit (an evergreen timer).
 - **Header menu**: logo, up to 8 links and a button; **Stay at the top while scrolling** is on by default.
 - **Reviews** shows reviews you chose to show in [Reputation](/help/reputation) (1 to 24).
@@ -392,7 +394,7 @@ Tracking: `list_meta_datasets`, `save_meta_dataset`, `send_meta_test_event`, `ge
 - **Domains: "Use your own domain."**, **"Use a domain name, not an IP address."**, **"That domain is already connected to an account."** Check the domain you typed; a domain can only be connected to one account.
 - **Redirects: "The domain's home address can't be redirected; choose its home page instead."**, **"A redirect can't point to itself."**, **"That address already redirects somewhere on this domain."**
 - **My Pixel isn't firing on the page.** Check that the page's funnel, or **Every page**, has a dataset that's switched on, and that the page is published (look at **Tracking health**). Your head and body code runs only on your own connected domain, not on the app's page links.
-- **"Adding or changing code needs the "Custom JS/CSS on pages" permission."** Ask your agency; the platform switches it on per agency.
+- **"Adding or changing code needs the "Custom code on pages (head/body scripts)" permission."** Ask your agency; the platform switches it on per agency.
 - **Changes don't show on the live page.** Click **Update live page** (or publish the funnel). Global section changes reach live pages when those pages are published.
 - **A drafted page shows a 404.** Drafts aren't public. Publish the page first.
 - **The website's menu or footer doesn't show on the live pages.** Click **Save and publish** on the Navigation tab, or **Publish website**. **Save draft** doesn't change the live site.

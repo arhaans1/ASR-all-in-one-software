@@ -164,7 +164,7 @@ function MenuLink({ label, href, path }: { label: string; href: string; path: (s
 
 /** Forms that "form" sections on this page may show (only the page's own client's forms). */
 /** The page's look, for custom code sections (their frame doesn't inherit the page's styles). */
-const PageThemeContext = createContext<{ dark: boolean; serif: boolean; businessName: string }>({ dark: false, serif: false, businessName: "" });
+const PageThemeContext = createContext<{ dark: boolean; serif: boolean; businessName: string; customCss?: string }>({ dark: false, serif: false, businessName: "" });
 /** The paid VSL watch page: who may watch, worked out on the server (null: locked). */
 const VslContext = createContext<VslWatchClient | null>(null);
 /** Shown reviews (docs/REPUTATION.md "Reviews widget"): null when Reputation is off or the account isn't live. */
@@ -941,14 +941,15 @@ function SectionBody({ s }: { s: StoredSection }) {
       );
     case "booking":
       return (
-        <section className="py-14 sm:py-20">
-          {/* Wide enough for the details | month | times layout on desktop; one column on phones. */}
+        <section className="asr-bk-section py-14 sm:py-20">
+          {/* Wide enough for the details | month | times layout on desktop; one column on phones. Its look (the block's
+              `look`, docs/FUNNELS.md "Booking calendar look") comes from the page tree's style sheet, by the block's class. */}
           <div className={cn(wrap, "max-w-5xl")}>
-            <div className="mx-auto mb-8 max-w-2xl text-center">
-              <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
-              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+            <div className="asr-bk-head mx-auto mb-8 max-w-2xl text-center">
+              <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "asr-bk-heading")} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="asr-bk-sub mt-3 text-lg opacity-70" />
             </div>
-            <div className="page-card min-w-0 rounded-3xl p-5 shadow-sm ring-1 ring-current/10 sm:p-8">
+            <div className="asr-bk-card page-card min-w-0 rounded-3xl p-5 shadow-sm ring-1 ring-current/10 sm:p-8">
               <BookingBlock calendarId={s.calendarId} />
             </div>
           </div>
@@ -1007,7 +1008,7 @@ function SectionBody({ s }: { s: StoredSection }) {
     case "countdown":
       return <CountdownBlock s={s} editing={editing} />;
     case "code":
-      return <CodeBlock html={s.html} editing={editing} theme={theme} />;
+      return <CodeBlock html={s.html} editing={editing} theme={{ dark: theme.dark, serif: theme.serif, css: theme.customCss ?? "" }} />;
     case "cta":
       return (
         <section className="py-20">
@@ -1034,7 +1035,7 @@ function VslWatchSection({ s, editing, button }: { s: Extract<StoredSection, { t
           <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "text-balance")} />
           <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
         </div>
-        <VslWatchBlock url={s.videoUrl} access={access} editing={editing} lockedText={s.lockedText} button={button} />
+        <VslWatchBlock url={s.videoUrl} access={access} editing={editing} lockedText={s.lockedText} unlockNote={s.unlockNote} button={button} />
       </div>
     </section>
   );
@@ -1191,9 +1192,10 @@ export function PageRenderer({
   // The tree's style sheet (treeCss), made by the caller: on the server for live pages (the light page puts it in
   // <head>), so the visitor's script doesn't carry the code that writes it.
   const css = root ? (treeStyle ?? "") : "";
-  // The page's custom CSS (docs/FUNNELS.md "Custom CSS"), after the page's styles so it wins. Not in the old section
+  // The page's custom CSS (docs/FUNNELS.md "Custom CSS"), after the page's styles so it wins: on every section page,
+  // whatever its content version, in the builder's canvas, previews and the live page alike. Not in the old section
   // editor, whose page isn't in a frame of its own.
-  const customCss = root && frame === undefined ? safeCustomCss(content.customCss) : "";
+  const customCss = frame === undefined ? safeCustomCss(content.customCss) : "";
   const treeRender: TreeRender = {
     block: (n) => <BlockInTree node={n} p={p} />,
     toned: (tone, children) => <Toned tone={SECTION_TONES_SET.has(tone ?? "") ? (tone as SectionTone) : undefined} p={p}>{children}</Toned>,
@@ -1202,7 +1204,7 @@ export function PageRenderer({
   };
   return (
     <ImagesContext.Provider value={images}>
-    <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName }}>
+    <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName, customCss }}>
     <VslContext.Provider value={vsl}>
     <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews, order }}>
     <PopupProvider popups={pagePopups(content)} forms={forms} calendars={calendars} checkouts={checkouts} color={p} editing={frame !== undefined || editorTree !== undefined} pageLook={look}>
