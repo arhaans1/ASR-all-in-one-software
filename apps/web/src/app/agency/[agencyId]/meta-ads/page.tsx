@@ -286,7 +286,10 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                 <EmptyState icon={Target} title="Meta Ads isn't open to you in this account">Ask the agency owner to give you the Meta Ads module in this client account.</EmptyState>
               ) : !shown.length ? (
                 <EmptyState icon={Target} title="No ad account linked yet">
-                  {status ? "Link one of your agency's ad accounts with the button above, or connect the client's own Meta in their Meta Ads settings." : "Connect your agency's Meta token (Connection, above), then link an ad account."}
+                  {status
+                    ? // Only a self-managed client connects its own Meta (app.can_client_meta; docs/META_ADS.md).
+                      `Link one of your agency's ad accounts with the button above${selected.sub.management === "self" ? ", or connect the client's own Meta in their Meta Ads settings" : ""}.`
+                    : "Connect your agency's Meta token (Connection, above), then link an ad account."}
                 </EmptyState>
               ) : (
                 <>
