@@ -3,6 +3,7 @@
 // addressed by a class, `n-<id>`, so published HTML carries no editor attributes. Values come from the schema's strict
 // patterns (colours, numbers, https links), and are checked again here, so nothing else can reach the CSS. No zod.
 
+import { videoFrameShadow } from "./video";
 import { bookingLookRules } from "./booking-look";
 import { safeNodeCss } from "./custom-css";
 import { toggleTargets } from "./toggle";
@@ -158,9 +159,12 @@ function nodeRules(node: PageNode, device: Device, parent: { node: PageNode; pro
     case "heading":
       styleDecls(rules, p.style, { outer: "", inner: "", text: " .asr-h" });
       break;
-    case "video_embed":
+    case "video_embed": {
       styleDecls(rules, p.style, { outer: "", inner: " .asr-vid-in", text: "" });
+      const frame = videoFrameShadow(p);
+      if (frame) add(rules, " .asr-vid-in", "box-shadow", [frame, rules[" .asr-vid-in"]?.["box-shadow"]].filter((v) => v && v !== "none").join(","));
       break;
+    }
     case "button":
       styleDecls(rules, p.style, { outer: "", inner: ">.asr-btn", text: ">.asr-btn" });
       if (p.fullWidth) add(rules, ">.asr-btn", "width", "100%");

@@ -7,7 +7,7 @@ import { SOCIAL_NETWORK_KEYS } from "./social-networks";
 import { BOOKING_CARD_SHADOWS, BOOKING_LOOK_COLORS, BOOKING_LOOK_SIZES } from "./page-tree/booking-look";
 import { customCssProblem, nodeCssProblem } from "./page-tree/custom-css";
 import { ICONS } from "./page-tree/icons";
-import { NATIVE_PROPS } from "./page-tree/native";
+import { colorValue, NATIVE_PROPS } from "./page-tree/native";
 import { MAX_TREE_BLOCKS, PANEL_GROUPS, MAX_TREE_DEPTH, MAX_TREE_NODES, type PageNode } from "./page-tree/types";
 import { applySectionsToTree, diffProps, isBlockType, isLayoutType, mergeProps, nodeFromSection, sectionFromNode, sectionsOf } from "./page-tree/walk";
 
@@ -167,6 +167,17 @@ export const checkoutSection = z.object({
   productId: z.string().nullable().describe("Id of one of the business's products (list_products), or null"),
 });
 
+/**
+ * A video's border and glow (docs/FUNNELS.md "Video border and glow"), on the Video and Locked video sections as on the
+ * video element. Optional, so AI models and older pages leave them out (off).
+ */
+const videoFrameFields = {
+  border: z.boolean().optional().describe("A border around the player, following its corner radius (off unless set)"),
+  borderColor: colorValue.nullable().optional().describe('The border and glow colour: "brand" or null (the default) follows the page\'s brand colour; or a colour like #f97316'),
+  borderWidth: z.number().min(1).max(12).optional().describe("Border thickness in px (default 2)"),
+  glow: z.boolean().optional().describe("A soft glow around the player in the border colour (with or without the border)"),
+};
+
 export const videoSection = z.object({
   type: z.literal("video"),
   heading: z.string().nullable(),
@@ -175,6 +186,7 @@ export const videoSection = z.object({
   ctaLabel: z.string().nullable().describe("Button under the video, or null for none"),
   ctaHref: href,
   ctaDelaySeconds: z.number().int().describe("Show the button only after this many seconds of the video (0 = straight away)"),
+  ...videoFrameFields,
 });
 
 /**
@@ -204,6 +216,7 @@ export const vslWatchSection = z.object({
     .nullable()
     .optional()
     .describe('The line under the video until the button appears. Leave out for "Keep watching: the button to book your call appears in {time}."; "" hides it; {time} is the time left (m:ss)'),
+  ...videoFrameFields,
 });
 
 export { VSL_UNLOCK_NOTE, vslUnlockNote } from "./vsl-note";
