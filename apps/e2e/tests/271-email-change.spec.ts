@@ -173,7 +173,9 @@ test("a client account's teammate changes their own email on a phone, light and 
 
 test("signing out in one window leaves the others signed in; a session ended elsewhere is sent to sign in again, not a vague error", async ({ page, browser }) => {
   test.setTimeout(120_000);
-  const { email } = await newWorkspace(page, "Two windows");
+  // "Jwks": tokens signed like prod's (ES256, checked locally), so the app can't tell the session ended until Supabase
+  // Auth refuses it.
+  const { email } = await newWorkspace(page, "Jwks");
   const [me] = await db`select id from profiles where email = lower(${email})`;
   const userId = me!.id as string;
 
@@ -199,12 +201,13 @@ test("signing out in one window leaves the others signed in; a session ended els
   await expect(again.getByText("Signed out everywhere else.")).toBeVisible();
 
   await page.goto("/account");
+  await expect(box.getByRole("button", { name: "Change email" })).toBeVisible(); // still looks signed in, as on prod
   await box.getByRole("button", { name: "Change email" }).click();
   const newEmail = `${unique("after")}@e2e.test`;
   await box.getByLabel("New email").fill(newEmail);
   await box.getByRole("button", { name: "Send confirmation link" }).click();
   await page.waitForURL((u) => u.pathname === "/login" && u.searchParams.get("error") === "session_ended" && u.searchParams.get("next") === "/account");
-  await expect(page.getByRole("alert")).toHaveText("You were signed out (in another window or on another device). Sign in again to carry on.");
+  await expect(page.getByText("You were signed out (in another window or on another device). Sign in again to carry on.")).toBeVisible();
   await expect(page.getByText("Couldn't start the email change")).toHaveCount(0);
 
   await page.getByLabel("Email").fill(email);

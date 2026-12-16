@@ -6,12 +6,19 @@
  * (/storage/v1: upload, list, public and signed reads, signed uploads, remove), keeping files in memory with no
  * access rules: storage RLS is tested in packages/db, not here. Never used outside tests.
  */
-import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID, scryptSync, sign as signWith, timingSafeEqual, verify as verifyWith } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import postgres from "postgres";
 
 const SECRET = "e2e-fake-auth-secret";
 const b64 = (v: string | Buffer) => Buffer.from(v).toString("base64url");
+// Like Supabase's asymmetric signing keys (prod): people whose email starts with "jwks-" get ES256 tokens, which the
+// app checks locally with the public key from /.well-known/jwks.json (getClaims never asks the server). Everyone else
+// keeps HS256 tokens, which getClaims checks by asking the server (GET /user).
+const EC = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const EC_KID = "e2e-es256";
+const EC_JWK = { ...(EC.publicKey.export({ format: "jwk" }) as Record<string, string>), kid: EC_KID, alg: "ES256", use: "sig", key_ops: ["verify"] };
+const usesJwks = (email: string) => email.toLowerCase().startsWith("jwks-");
 
 type Aal = "aal1" | "aal2";
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -74,19 +81,25 @@ export function startFakeAuth(port: number, databaseUrl: string) {
 
   const sign = (u: User, aal: Aal, sid: string) => {
     const now = Math.floor(Date.now() / 1000);
-    const head = b64(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+    const es = usesJwks(u.email);
+    const head = b64(JSON.stringify(es ? { alg: "ES256", typ: "JWT", kid: EC_KID } : { alg: "HS256", typ: "JWT" }));
     const amr = aal === "aal2" ? [{ method: "totp", timestamp: now }, { method: "password", timestamp: now }] : [{ method: "password", timestamp: now }];
     const body = b64(
       JSON.stringify({ sub: u.id, email: u.email, role: "authenticated", aud: "authenticated", aal, amr, iat: now, exp: now + 3600, user_metadata: u.meta, app_metadata: { provider: "email" }, session_id: sid }),
     );
-    const sig = b64(createHmac("sha256", SECRET).update(`${head}.${body}`).digest());
+    const sig = b64(es ? signWith("sha256", Buffer.from(`${head}.${body}`), { key: EC.privateKey, dsaEncoding: "ieee-p1363" }) : createHmac("sha256", SECRET).update(`${head}.${body}`).digest());
     return `${head}.${body}.${sig}`;
   };
   const verifyClaims = (token: string): { sub: string; aal: Aal; sid: string } | null => {
     const [h, b, s] = token.split(".");
     if (!h || !b || !s) return null;
-    const want = b64(createHmac("sha256", SECRET).update(`${h}.${b}`).digest());
-    if (want.length !== s.length || !timingSafeEqual(Buffer.from(want), Buffer.from(s))) return null;
+    const alg = (JSON.parse(Buffer.from(h, "base64url").toString()) as { alg?: string }).alg;
+    if (alg === "ES256") {
+      if (!verifyWith("sha256", Buffer.from(`${h}.${b}`), { key: EC.publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(s, "base64url"))) return null;
+    } else {
+      const want = b64(createHmac("sha256", SECRET).update(`${h}.${b}`).digest());
+      if (want.length !== s.length || !timingSafeEqual(Buffer.from(want), Buffer.from(s))) return null;
+    }
     const claims = JSON.parse(Buffer.from(b, "base64url").toString()) as { sub: string; exp: number; aal: Aal; session_id: string };
     return claims.exp > Date.now() / 1000 ? { sub: claims.sub, aal: claims.aal, sid: claims.session_id } : null;
   };
@@ -238,6 +251,7 @@ export function startFakeAuth(port: number, databaseUrl: string) {
       const path = url.pathname.replace(/^\/auth\/v1/, "");
       if (req.method === "OPTIONS") return send(res, 204, {});
       if (path === "/health") return send(res, 200, { ok: true });
+      if (path === "/.well-known/jwks.json") return send(res, 200, { keys: [EC_JWK] });
       if (req.method === "POST" && path === "/signup") {
         const b = await readBody(req);
         const email = String(b.email ?? "").toLowerCase();
