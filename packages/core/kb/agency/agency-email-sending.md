@@ -76,8 +76,9 @@ your agency's name as the sender.
 - Someone who works in more than one agency gets the platform's look, since the email can't tell which agency is meant.
 - Someone who signs in on your own app address (like app.youragency.com) always gets your brand.
 - The **Sign-in emails** card on **Email sending** shows the look and the From address in use now. Click **Send me a
-  test** to get a sample sign-in email at your own address (its link doesn't work). "Sent to <your email> from
-  <address>."
+  test** to get a sample sign-in email at your own address (its link doesn't work). It looks exactly like the ones your
+  people get: your name, logo and colour, from your domain once it's in use, otherwise from the platform's address.
+  "Sent to <your email> from <address>."
 - If the card says "Not switched on for the platform yet", sign-in emails still use the platform's default sender until
   the platform team turns branded sign-in emails on.
 

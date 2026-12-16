@@ -145,9 +145,9 @@ A managed client account can be **locked until onboarding is complete** (`sub_ac
 1207/1208). Default **Open**; every existing account stays open; self-managed and internal accounts are never locked.
 
 - **Choosing it.** The New client account dialog ("Client's app access": Open / Lock app until onboarding is
-  complete) and the account's Edit dialog or Settings → Account (people who can create client accounts), the team's
+  complete) and the account's Edit dialog or Settings → Account (people who can edit client accounts), the team's
   **Unlock now** on the Onboarding tab, and MCP `get_onboarding_lock` / `set_onboarding_lock`. All go through
-  `app.set_onboarding_lock`: locking needs `sub_accounts.create`; opening also works for the team's people with
+  `app.set_onboarding_lock`: locking needs `sub_accounts.edit` (or `sub_accounts.create`, for the new account dialog); opening also works for the team's people with
   `projects.edit` in the account. The client can't change it (they may update the account's name and time zone only).
 - **Who is held.** The client's own logins only (`seesClientSide`: no agency-wide membership, no platform support
   visit). The agency team always sees everything, with a banner on the Onboarding tab.
@@ -420,7 +420,7 @@ agreed shape for the hand-off.
 
 Built (PR 5, migrations 0504, 0505):
 - The column has a check and isn't in the columns people may update directly; it changes only through
-  `app.set_sub_account_management(sub, management)`, which needs `sub_accounts.create` at the agency
+  `app.set_sub_account_management(sub, management)`, which needs `sub_accounts.edit` at the agency (`sub_accounts.create` until migration 1432)
   (`app.can_agency_on`, so the platform owner on an owner visit too) and is audited like any account update.
 - The type is set when the row is inserted, so a self-managed account never gets the fixed folders: the New client
   account form (`app.onboard_client`) passes it in the transaction setting `app.new_account_management`, which a

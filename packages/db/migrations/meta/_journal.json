@@ -4800,12 +4800,26 @@
     {
       "idx": 687,
       "version": "7",
+      "when": 1797429614923,
+      "tag": "1431_agency_email_brand",
+      "breakpoints": true
+    },
+    {
+      "idx": 688,
+      "version": "7",
+      "when": 1797430345595,
+      "tag": "1432_sub_accounts_edit",
+      "breakpoints": true
+    },
+    {
+      "idx": 689,
+      "version": "7",
       "when": 1797431035713,
       "tag": "1433_agency_meta_login",
       "breakpoints": true
     },
     {
-      "idx": 688,
+      "idx": 690,
       "version": "7",
       "when": 1797431057663,
       "tag": "1434_agency_meta_connect",

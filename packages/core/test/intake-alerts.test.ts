@@ -35,6 +35,9 @@ describe("alert emails: cleaning", () => {
     expect(m).toMatchObject({ to: "ops@bright.example", subject: "Sunrise Clinic submitted their onboarding form", fromName: "Bright Agency" });
     expect(m.text).toContain("https://app.bright.example/s/s1/dashboard/onboarding?view=responses");
     expect(intakeAlertEmail({ account_name: "A", agency_name: "B", sub_account_id: "s1" }, "x@y.example", null).text).not.toContain("http");
+    // The agency's look, with or without its own app domain.
+    const branded = intakeAlertEmail({ account_name: "A", agency_name: "Bright Agency", sub_account_id: "s1", branding: { logoUrl: "https://cdn.bright.example/l.png", primaryColor: "#334455" } }, "x@y.example", null);
+    expect(branded.brand).toEqual({ name: "Bright Agency", logoUrl: "https://cdn.bright.example/l.png", primaryColor: "#334455", logoDarkUrl: null });
   });
 });
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withAnon, withService, withUser } from "../src/client";
@@ -3078,6 +3079,57 @@ describe("built-in email (SES)", () => {
     // An archived agency doesn't brand.
     await t.admin.update(agencies).set({ deletedAt: new Date() }).where(eq(agencies.id, x!.id));
     expect(await who(xPerson, "auth-email-x@example.com")).toEqual([]);
+    await t.admin.delete(agencies).where(sql`${agencies.id} in (${x!.id}, ${y!.id})`);
+  });
+
+  it("agency email look: any agency's name, logos and colour for its invitations, people's sign-in emails and account notices, app domain or not", async () => {
+    const { invitations, agencies } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    type Row = { agency_id: string; name: string; logo_url: string | null; primary_color: string | null; logo_url_dark: string | null };
+    const tokenQ = sql`select * from app.invitation_email_brand('nope')`;
+    const authQ = sql`select * from app.auth_email_brand(${ids.clientAdmin}::uuid, 'x@example.com', null)`;
+    const subQ = sql`select * from app.sub_account_email_brands(array[${ids.subA1}]::uuid[])`;
+    for (const q of [tokenQ, authQ, subQ]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    const [x, y] = await t.admin
+      .insert(agencies)
+      .values([
+        { name: "Look X", slug: "look-x", branding: { logoUrl: "https://cdn.test/lx.png", logoUrlDark: "https://cdn.test/lx-dark.png", primaryColor: "#123456" } as Record<string, unknown> },
+        { name: "Look Y", slug: "look-y" },
+      ])
+      .returning({ id: agencies.id });
+    const [sx, sy] = await t.admin.insert(subAccounts).values([{ agencyId: x!.id, name: "LX Client" }, { agencyId: y!.id, name: "LY Client" }]).returning({ id: subAccounts.id });
+    const xPerson = await t.createUser("look-x@example.com");
+    await t.admin.insert(subAccountMembers).values({ subAccountId: sx!.id, agencyId: x!.id, userId: xPerson, role: "user" });
+    const lookX = { agency_id: x!.id, name: "Look X", logo_url: "https://cdn.test/lx.png", logo_url_dark: "https://cdn.test/lx-dark.png", primary_color: "#123456" };
+    // No app domain needed: the person's own agency.
+    const who = (userId: string | null, email: string, agencyId: string | null = null) =>
+      service((tx) => tx.execute<Row>(sql`select * from app.auth_email_brand(${userId}::uuid, ${email}, ${agencyId}::uuid)`));
+    expect(await who(xPerson, "look-x@example.com")).toEqual([lookX]);
+    expect(await who(null, "stranger@example.com")).toEqual([]);
+    expect(await who(xPerson, "look-x@example.com", y!.id)).toMatchObject([{ agency_id: y!.id, logo_url: null }]);
+    // Invited (not signed up yet): the inviting agency; invited by two: none (ASR Media Pro's look).
+    const raw = "look-token-x";
+    const hash = createHash("sha256").update(raw).digest("hex");
+    const invite = (agencyId: string, tokenHash: string) => ({ agencyId, email: "Look.New@Example.com", agencyRole: "staff" as const, tokenHash, expiresAt: new Date(Date.now() + 86_400_000) });
+    await t.admin.insert(invitations).values(invite(x!.id, hash));
+    expect(await who(null, "look.new@example.com")).toEqual([lookX]);
+    expect(await service((tx) => tx.execute<Row>(sql`select * from app.invitation_email_brand(${raw})`))).toEqual([lookX]);
+    expect(await service((tx) => tx.execute<Row>(sql`select * from app.invitation_email_brand('look-token-wrong')`))).toEqual([]);
+    await t.admin.insert(invitations).values(invite(y!.id, "look-hash-y"));
+    expect(await who(null, "look.new@example.com")).toEqual([]);
+    // Each client account's agency.
+    const subs = await service((tx) => tx.execute<Row & { sub_account_id: string }>(sql`select * from app.sub_account_email_brands(array[${sx!.id}, ${sy!.id}]::uuid[])`));
+    expect(subs.find((r) => r.sub_account_id === sx!.id)).toMatchObject({ name: "Look X", logo_url: "https://cdn.test/lx.png", primary_color: "#123456" });
+    expect(subs.find((r) => r.sub_account_id === sy!.id)).toMatchObject({ name: "Look Y", logo_url: null });
+    // An archived agency gives no look.
+    await t.admin.update(agencies).set({ deletedAt: new Date() }).where(eq(agencies.id, x!.id));
+    expect(await who(xPerson, "look-x@example.com")).toEqual([]);
+    expect(await service((tx) => tx.execute<Row>(sql`select * from app.invitation_email_brand(${raw})`))).toEqual([]);
+    expect(await service((tx) => tx.execute(sql`select * from app.sub_account_email_brands(array[${sx!.id}]::uuid[])`))).toEqual([]);
+    await t.admin.delete(invitations).where(sql`${invitations.agencyId} in (${x!.id}, ${y!.id})`);
     await t.admin.delete(agencies).where(sql`${agencies.id} in (${x!.id}, ${y!.id})`);
   });
 
@@ -7820,6 +7872,86 @@ describe("editing system roles per agency (docs/HIERARCHY.md \"Editing system ro
     // The helpers stay private.
     expect(await pgError(as(R.owner, (tx) => tx.execute(sql`select app.role_keys(${R.subAdmin}::uuid, ${R.agency}::uuid)`)))).toBe("42501");
     await reset(R.owner, R.subAdmin);
+  });
+});
+
+describe("editing client accounts (sub_accounts.edit)", () => {
+  const E = {} as Record<"owner" | "operator" | "creator" | "agency" | "sub", string>;
+  const roleIdOf = async (key: string) => (await t.admin.execute<{ id: string }>(sql`select id from roles where key = ${key} and is_system`))[0]!.id;
+  /** A custom agency role holding exactly these keys (as an agency sets them on Roles). */
+  const customRole = async (name: string, keys: string[]) => {
+    const id = await as(E.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_role(${E.agency}::uuid, ${name}, ${await roleIdOf("agency_staff")}::uuid) as id`))[0]!.id);
+    await t.admin.execute(sql`delete from role_permissions where role_id = ${id}::uuid`);
+    for (const k of keys) await t.admin.execute(sql`insert into role_permissions (role_id, permission_key) values (${id}::uuid, ${k})`);
+    return id;
+  };
+  const update = (who: string, name: string, kind: string | null = null) =>
+    as(who, (tx) => tx.execute(sql`select app.update_sub_account(${E.sub}::uuid, ${name}, 'Asia/Kolkata', ${kind})`));
+  const manage = (who: string, m: string) => as(who, (tx) => tx.execute(sql`select app.set_sub_account_management(${E.sub}::uuid, ${m})`));
+  const lock = (who: string, l: string) => as(who, (tx) => tx.execute(sql`select app.set_onboarding_lock(${E.sub}::uuid, ${l})`));
+  const row = async () => (await t.admin.select().from(subAccounts).where(eq(subAccounts.id, E.sub)))[0]!;
+
+  beforeAll(async () => {
+    E.owner = await t.createUser("edit-accts-owner@example.com");
+    E.operator = await t.createUser("edit-accts-operator@example.com");
+    E.creator = await t.createUser("edit-accts-creator@example.com");
+    E.agency = await as(E.owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Edit Accounts Agency', 'edit-accounts-agency') as id`))[0]!.id);
+    E.sub = await as(E.owner, async (tx) => (await tx.insert(subAccounts).values({ agencyId: E.agency, name: "Get Paid Clients" }).returning({ id: subAccounts.id }))[0]!.id);
+    await t.admin.insert(agencyMembers).values([
+      { agencyId: E.agency, userId: E.operator, role: "staff" },
+      { agencyId: E.agency, userId: E.creator, role: "staff" },
+    ]);
+    // Like the reported "Agency Operator": the account's settings.edit without the Settings module (settings.view), and
+    // "Create client accounts". One role has "Edit client accounts" too, the other doesn't.
+    const base = ["sub_accounts.view", "sub_accounts.create", "settings.edit", "meta_ads.view"];
+    const withEdit = await customRole("Agency Operator", [...base, "sub_accounts.edit"]);
+    const without = await customRole("Account creator", base);
+    await t.admin.execute(sql`update memberships set role_id = ${withEdit}::uuid where agency_id = ${E.agency}::uuid and user_id = ${E.operator}::uuid and sub_account_id is null`);
+    await t.admin.execute(sql`update memberships set role_id = ${without}::uuid where agency_id = ${E.agency}::uuid and user_id = ${E.creator}::uuid and sub_account_id is null`);
+  });
+
+  it("every built-in role that can create client accounts can edit them", async () => {
+    const [r] = await t.admin.execute<{ n: number }>(sql`
+      select count(*)::int as n from role_permissions c join roles r on r.id = c.role_id and r.is_system
+      where c.permission_key = 'sub_accounts.create'
+        and not exists (select 1 from role_permissions e where e.role_id = c.role_id and e.permission_key = 'sub_accounts.edit')`);
+    expect(r!.n).toBe(0);
+    const [p] = await t.admin.execute<{ level: string; label: string }>(sql`select level, label from permissions where key = 'sub_accounts.edit'`);
+    expect(p).toEqual({ level: "agency", label: "Edit client accounts" });
+  });
+
+  it("a custom agency role with Edit client accounts changes name, time zone, kind, management and app access", async () => {
+    await update(E.operator, "Get Paid Clients (renamed)");
+    expect((await row()).name).toBe("Get Paid Clients (renamed)");
+    await update(E.operator, "Get Paid Clients", "internal");
+    expect((await row()).kind).toBe("internal");
+    await update(E.operator, "Get Paid Clients", "client");
+    await manage(E.operator, "self");
+    expect((await row()).management).toBe("self");
+    await manage(E.operator, "managed");
+    await lock(E.operator, "locked");
+    expect((await row()).onboardingLock).toBe("locked");
+    await lock(E.operator, "open");
+    expect((await row()).onboardingLock).toBe("open");
+  });
+
+  it("without it, the same role can't edit the account (only lock a new one, as account creation does)", async () => {
+    expect(await pgError(update(E.creator, "Nope"))).toBe("42501");
+    expect(await pgError(update(E.creator, "Get Paid Clients", "internal"))).toBe("42501");
+    expect(await pgError(manage(E.creator, "self"))).toBe("42501");
+    expect((await row()).name).toBe("Get Paid Clients");
+    // "Create client accounts" still locks and opens (the new account dialog locks right after creating).
+    await lock(E.creator, "locked");
+    await lock(E.creator, "open");
+  });
+
+  it("the agency's owner always can; other agencies can't", async () => {
+    await update(E.owner, "Get Paid Clients", "client");
+    await manage(E.owner, "self");
+    await manage(E.owner, "managed");
+    expect(await pgError(update(ids.ownerB, "Nope"))).toBe("42501");
+    expect(await pgError(manage(ids.ownerB, "self"))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.can_edit_client_account(${E.agency}::uuid, ${E.sub}::uuid)`)))).toBe("42501");
   });
 });
 

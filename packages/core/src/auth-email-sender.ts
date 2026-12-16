@@ -42,6 +42,41 @@ export async function authEmailSender(tx: UserTx, who: { userId?: string | null;
   };
 }
 
+type BrandRow = { name: string | null; logo_url: string | null; primary_color: string | null; logo_url_dark: string | null };
+const brandOf = (r: BrandRow | undefined): EmailBrand | null =>
+  r?.name?.trim() ? { name: r.name.trim(), logoUrl: httpsUrl(r.logo_url), primaryColor: hexColor(r.primary_color), logoDarkUrl: httpsUrl(r.logo_url_dark) } : null;
+
+/**
+ * The look for a person's sign-in emails when no white-label agency sends them itself (app.auth_email_brand,
+ * withService): the agency whose app domain the sign-in started on, else the single agency the person works in or was
+ * invited to. The email still goes from the platform's address, links on the platform. null: ASR Media Pro's look.
+ */
+export async function authEmailBrand(tx: UserTx, who: { userId?: string | null; email?: string | null; agencyId?: string | null }): Promise<EmailBrand | null> {
+  const userId = who.userId && /^[0-9a-f-]{36}$/i.test(who.userId) ? who.userId : null;
+  const agencyId = who.agencyId && /^[0-9a-f-]{36}$/i.test(who.agencyId) ? who.agencyId : null;
+  const [r] = await tx.execute<BrandRow>(sql`select * from app.auth_email_brand(${userId}::uuid, ${(who.email ?? "").trim()}, ${agencyId}::uuid)`);
+  return brandOf(r);
+}
+
+/** The inviting agency's look for an invitation, by its link token (app.invitation_email_brand, withService). */
+export async function invitationEmailBrand(tx: UserTx, token: string): Promise<EmailBrand | null> {
+  const [r] = await tx.execute<BrandRow>(sql`select * from app.invitation_email_brand(${token})`);
+  return brandOf(r);
+}
+
+/** Each client account's agency look, for the notices the jobs tick emails about it (app.sub_account_email_brands). */
+export async function subAccountEmailBrands(tx: UserTx, subAccountIds: string[]): Promise<Map<string, EmailBrand>> {
+  const ids = [...new Set(subAccountIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  const out = new Map<string, EmailBrand>();
+  if (!ids.length) return out;
+  const rows = await tx.execute<BrandRow & { sub_account_id: string }>(sql`select * from app.sub_account_email_brands(${`{${ids.join(",")}}`}::uuid[])`);
+  for (const r of rows) {
+    const b = brandOf(r);
+    if (b) out.set(r.sub_account_id, b);
+  }
+  return out;
+}
+
 /** The From line a branded email uses on the agency's domain. */
 export function authEmailFrom(brandName: string, domain: string): string {
   const name = brandName.replace(/[<>"\\\r\n,;:@]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
@@ -96,16 +131,23 @@ export async function authEmailStatus(tx: UserTx, agencyId: string, deps: { ses?
   const branded = whiteLabel && !!domain;
   const hookOn = !!process.env.SEND_EMAIL_HOOK_SECRET;
   const platformHost = deps.platformHost ?? platformHostFromEnv();
+  // Without white label + SES, the agency's people still get its name, logo and colour (app.auth_email_brand), from the
+  // platform's address with links on the platform; only an archived agency's people get ASR Media Pro's own look.
+  const ownLook = branded && sesReady;
+  const look = ownLook || !r.archived ? r.name : PLATFORM_EMAIL_NAME;
+  const platformLook = r.archived
+    ? "Sign-in emails use ASR Media Pro's look while this agency is archived."
+    : "Your people get sign-in emails with your name, logo and colour, from the platform's address with links on the platform";
   const reason = r.is_platform
-    ? "This is the platform's own agency: sign-in emails use ASR Media Pro's look."
+    ? `This is the platform's own agency: ${r.archived ? "sign-in emails use ASR Media Pro's look." : "its people get sign-in emails with its name, logo and colour from the platform's address."}`
     : !whiteLabel
       ? appDomain
-        ? "Your app domain isn't active yet: sign-in emails use ASR Media Pro's look until it is."
-        : "Sign-in emails use ASR Media Pro's look. Connect your own app domain (white label) and verify a default sending domain to brand them."
+        ? `${platformLook}${r.archived ? "" : " until your app domain is active."}`
+        : `${platformLook}${r.archived ? "" : ". Connect your own app domain (white label) and verify a default sending domain to send them from your domain."}`
       : !domain
-        ? "Verify a default sending domain to send sign-in emails with your name and logo; until then they're fully ASR Media Pro's."
+        ? `${platformLook}${r.archived ? "" : ". Verify a default sending domain to send them from your domain."}`
         : !sesReady
-          ? "Amazon SES isn't set up on the platform, so sign-in emails are sent as ASR Media Pro's for now."
+          ? `Amazon SES isn't set up on the platform, so sign-in emails go from the platform's address for now${r.archived ? "." : ", still with your name and logo."}`
           : "People in your team and client accounts get sign-in emails with your name and logo, from your domain, with links on your app domain.";
   return {
     hookOn,
@@ -116,10 +158,13 @@ export async function authEmailStatus(tx: UserTx, agencyId: string, deps: { ses?
     branded,
     brand: { name: r.name, logoUrl: httpsUrl(r.logo_url), primaryColor: hexColor(r.primary_color), logoDarkUrl: httpsUrl(r.logo_url_dark) },
     sendingDomain: domain,
-    /** What people actually get: the agency's look, From and link host only when branded and SES works. */
-    look: branded && sesReady ? r.name : PLATFORM_EMAIL_NAME,
-    from: branded && sesReady && domain ? authEmailFrom(r.name, domain) : platformFrom(PLATFORM_EMAIL_NAME),
-    linkHost: branded && sesReady ? appDomain : platformHost,
+    /**
+     * What people who work only in this agency actually get: its look (name, logo, colour) unless it is archived; its
+     * own From and link host only when branded and SES works, else the platform's address and host.
+     */
+    look,
+    from: ownLook && domain ? authEmailFrom(r.name, domain) : platformFrom(look),
+    linkHost: ownLook ? appDomain : platformHost,
     reason,
     sesReady,
     platformEmailReady: platformEmailConfigured(),

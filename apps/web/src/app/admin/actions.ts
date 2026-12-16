@@ -22,7 +22,7 @@ export async function createAgencyWithOwnerAction(_: ActionState, form: FormData
     revalidatePath("/admin");
     const link = `${await appUrl()}/invite/${token}`;
     const ownerEmail = formText(form, "ownerEmail").trim().toLowerCase();
-    const sent = await sendPlatformEmail(invitationEmail({ to: ownerEmail, link, teamName: name, invitedBy: "ASR Media Pro", validDays: INVITE_VALID_DAYS })).catch((error) => {
+    const sent = await sendPlatformEmail(invitationEmail({ to: ownerEmail, link, agencyName: name, accountName: null, invitedBy: "ASR Media Pro", validDays: INVITE_VALID_DAYS })).catch((error) => {
       console.error("owner invite email failed", error);
       return null;
     });
@@ -77,7 +77,7 @@ export async function sendTestEmailAction(_: ActionState): Promise<ActionState> 
     if (!user.email) throw new UserFacingError("Your account has no email address.");
     const id = await sendPlatformEmail({
       to: user.email,
-      subject: "Test email from ASR All-in-One",
+      subject: "Test email from ASR Media Pro",
       text: `This is a test of platform email (invitations).\n\nIt was sent through Resend from ${process.env.EMAIL_FROM || "ASR Media Pro <noreply@asrmediapro.com>"}.\n\nApp address: ${await appUrl()}`,
     }).catch((error: Error) => {
       throw new UserFacingError(error.message.slice(0, 300));

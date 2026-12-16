@@ -72,7 +72,7 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
       const meta = (user.user_metadata ?? {}) as { full_name?: string };
       const link = `${await appUrl(ctx.agency.branding)}/invite/${r.token}`;
       await sendPlatformEmail(
-        invitationEmail({ to: formText(form, "ownerEmail").trim().toLowerCase(), link, teamName: formText(form, "name").trim(), invitedBy: meta.full_name || ctx.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(ctx.agency.name, ctx.agency.branding) }),
+        invitationEmail({ to: formText(form, "ownerEmail").trim().toLowerCase(), link, agencyName: ctx.agency.name, accountName: formText(form, "name").trim(), invitedBy: meta.full_name || ctx.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(ctx.agency.name, ctx.agency.branding) }),
       ).catch((error) => console.error("onboarding invite email failed", error));
     }
     target = r.token ? `/s/${r.subAccountId}/team` : management === "self" ? `/s/${r.subAccountId}/dashboard` : `/s/${r.subAccountId}/dashboard/project${r.projectId ? `?project=${r.projectId}` : ""}`;

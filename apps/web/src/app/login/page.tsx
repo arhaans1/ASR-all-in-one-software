@@ -156,7 +156,9 @@ export default async function LoginPage({
                   ? "Google sign-in didn't work. Please try again."
                   : error === "email_change"
                     ? "That email change link is invalid, was already used or has expired. Sign in and start the change again from My profile."
-                    : "That sign-in link is invalid or has expired. Please sign in again."}
+                    : error === "session_ended"
+                      ? "You were signed out (in another window or on another device). Sign in again to carry on."
+                      : "That sign-in link is invalid or has expired. Please sign in again."}
             </p>
           ) : null}
 

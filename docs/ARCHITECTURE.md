@@ -150,9 +150,11 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   link opens `/auth/confirm` on `https://<its app domain>`, even when the reset started on the platform's address, so
   the session is set there. The page to land on comes from `redirect_to` only when its host is the platform or a known
   app domain (`authLinkTarget`); the link's host is never taken from the request.
-- Everyone else gets the email fully in ASR Media Pro's look ("ASR Media Pro", its logo), from `EMAIL_FROM`'s address
-  (noreply@asrmediapro.com) through Resend, with the link on `APP_URL` (crm). If SES refuses a branded email (e.g. while
-  the SES account is in the sandbox), that ASR Media Pro email is sent instead, never a half-branded one. Links use
+- Everyone else gets the email from `EMAIL_FROM`'s address (noreply@asrmediapro.com) through Resend, with the link on
+  `APP_URL` (crm), in the look of the one agency the person works in or was invited by, white label or not
+  (`app.auth_email_brand`, app_service: its name, logo, dark-mode logo and colour, the From name is the agency's; the
+  app domain's agency when the sign-in started on one; none or several: ASR Media Pro's look). If SES refuses a
+  branded email (e.g. while the SES account is in the sandbox), that Resend email is sent instead. Links use
   `token_hash`, so they skip Supabase's own verify page. Code in `packages/core/src/auth-emails.ts` (the emails) and
   `auth-email-sender.ts` (agency, From, sending, `authEmailStatus`).
 - Agency → Email sending shows how sign-in emails look now (Look, From, "Links open on" and why) and sends the owner a
@@ -160,12 +162,22 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   `get_agency_email_settings` (domains and sign-in email status), `add_agency_email_domain`,
   `verify_agency_email_domain`, `set_agency_default_email_domain`, `remove_agency_email_domain` and
   `send_test_sign_in_email` (a marked sample whose link doesn't work, to the person's own address unless `to` is given;
-  agency owners).
+  agency owners). Both use the same brand as real delivery: the agency's own domain and app domain when white label
+  with SES, else `app.auth_email_brand` for the agency (withService, after the owner check), from the platform's
+  address with links on the platform. The card's Look and From say the same (ASR Media Pro's only for an archived
+  agency).
 - Sign-in links ("Email me a sign-in link", the Intake tab's "Email the form link") are magic links that never
   create an account. Without the hook, Supabase returns the session in the #fragment: `/auth/confirm` sends it on to
   `/auth/link`, which hands the tokens to the server to check and set. See docs/PROJECTS.md "Sign-in links".
-- Team invitations (agency and client teams, new client owners) use the same brand once the agency's
-  app domain is live (`agencyEmailBrand`).
+- Every email an agency sends carries its own look whenever it has set a logo or colour, with or without its own app
+  domain (`agencyEmailBrand`; links keep the right origin: its app domain once live, else the platform's): team
+  invitations (agency team, client teams), new client owners from a paid checkout or subscription
+  (`app.invitation_email_brand` by the invitation's token, in a savepoint of the payment's transaction), form response
+  notices, "Notify team" automation emails (`app.sub_account_email_brands`), onboarding-form alerts and studio review
+  requests. No email names "ASR All-in-One": invitations read "<who> has invited you to join <account> at <agency>" or
+  "... to join the <agency> team", with "You're receiving this because someone invited you to an account with
+  <agency>." Emails that belong to no agency (super admin invites, a new agency's owner, platform notices) are ASR
+  Media Pro's.
 - Email change with "Secure email change" sends two emails; Supabase's hash names are swapped
   (`token_hash_new` goes to the current address, `token_hash` to the new one).
 - Turning it on (platform owner, once): add `SEND_EMAIL_HOOK_SECRET` in Vercel and redeploy first, then
@@ -200,6 +212,14 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   branded delivery as the hook (`apps/web/src/lib/auth-email-delivery.ts`). It is refused unless Supabase's "Secure
   email change" is on, so an access key alone can't move someone's sign-in: the current inbox has to confirm too.
   `cancel_email_change` cancels; `get_my_profile` returns `pendingEmail`. Code: `packages/core/src/email-change.ts`.
+- A session signed out elsewhere: the app checks sign-in with `getClaims()` (the access token, verified locally), so a
+  window whose session Supabase already ended still looks signed in until the token runs out, but GoTrue refuses
+  `updateUser` / `resend` with 403 `session_not_found`. The email change and password actions catch that
+  (`isSessionEnded`), clear this browser's session and go to `/login?error=session_ended&next=…` ("You were signed out
+  …"). Any other unknown Supabase error shows its own message and code in brackets. **Sign out** (`/auth/signout`) ends
+  this browser's session only (`scope: "local"`); Supabase's default ("global") ended every window the person had, which
+  is how a sign-out to try an invitation as someone else broke the email change in the window still open (Dec 2026).
+  "Sign out other devices" (`scope: "others"`) on Sign-in & security is the way to end the rest.
 ### My profile
 - Everything that belongs to the person rather than to a business is one page, `/account` (`apps/web/src/app/account/`),
   opened from **My profile** in the user menu at the bottom of the sidebar. Its layout draws the app frame once with a

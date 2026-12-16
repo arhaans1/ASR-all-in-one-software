@@ -22,9 +22,11 @@ export default async function BusinessProfilePage({ params, searchParams }: { pa
   // The person's permissions come with the account (requireSubAccount): no second app.my_permissions call.
   const perms = ctx.permissions;
   const [[profile, kit, business], agency] = await Promise.all([own(), asUser((tx) => getAgencyAccess(tx, ctx.userId, ctx.agency.id))]);
-  const canEdit = perms.includes("settings.edit") || ctx.level === "platform_admin";
+  // Agency staff with "Edit client accounts" (or the agency's owners) change everything about the account; its own people
+  // with settings.edit its name and time zone (app.update_sub_account).
+  const canChangeKind = agency?.role === "platform_admin" || agency?.role === "owner" || !!agency?.permissions.includes("sub_accounts.edit");
+  const canEdit = perms.includes("settings.edit") || ctx.level === "platform_admin" || canChangeKind;
   if (!canEdit && !perms.includes("settings.view") && !perms.includes("payments.view")) notFound();
-  const canChangeKind = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.create");
   const canDelete = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.delete");
 
 

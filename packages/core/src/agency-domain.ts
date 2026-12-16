@@ -100,9 +100,14 @@ export async function resolveAppDomain(tx: UserTx, hostname: string): Promise<Ap
   };
 }
 
-/** The agency's look for platform emails, but only once its own app domain is live (white-label). */
-export function agencyEmailBrand(name: string, branding: Record<string, unknown> | null | undefined): { name: string; logoUrl: string | null; primaryColor: string | null; logoDarkUrl: string | null } | null {
-  if (!agencyAppOrigin(branding)) return null;
+/**
+ * The agency's look for the emails it sends (invitations, notices): its name, and its logo, dark-mode logo and colour
+ * when set, whether or not it has its own app domain (links still open on the right address: agencyAppOrigin). Null
+ * only without a name (then the email is ASR Media Pro's).
+ */
+export function agencyEmailBrand(name: string | null | undefined, branding: Record<string, unknown> | null | undefined): { name: string; logoUrl: string | null; primaryColor: string | null; logoDarkUrl: string | null } | null {
+  if (!name?.trim()) return null;
+  name = name.trim();
   const logo = typeof branding?.logoUrl === "string" && /^https:\/\//.test(branding.logoUrl) ? branding.logoUrl : null;
   const color = typeof branding?.primaryColor === "string" && /^#[0-9a-f]{6}$/i.test(branding.primaryColor) ? branding.primaryColor : null;
   const dark = typeof branding?.logoUrlDark === "string" && /^https:\/\//.test(branding.logoUrlDark) ? branding.logoUrlDark : null;

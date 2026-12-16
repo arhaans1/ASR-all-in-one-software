@@ -1,6 +1,6 @@
 {
-  "id": "c710b130-56f9-4126-872c-c86e0b4eee67",
-  "prevId": "7e67391d-8aba-4dd4-a6d0-5a0de25adedc",
+  "id": "185eac2a-4d0d-432b-b912-ef051d19e2e8",
+  "prevId": "c92751d1-511f-40c5-91ac-122b05d5294e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -25656,24 +25656,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "token_source": {
-          "name": "token_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "token_expires_at": {
-          "name": "token_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "meta_user_id": {
-          "name": "meta_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -27561,7 +27543,7 @@
       "checkConstraints": {
         "funnels_type_check": {
           "name": "funnels_type_check",
-          "value": "\"funnels\".\"type\" in ('free_webinar', 'paid_webinar', 'long_form_call', 'paid_long_form_call', 'vsl_call', 'paid_vsl_call', 'cam', 'lead_magnet', 'lead_gen', 'blank')"
+          "value": "\"funnels\".\"type\" in ('free_webinar', 'paid_webinar', 'long_form_call', 'vsl_call', 'paid_vsl_call', 'cam', 'lead_magnet', 'lead_gen', 'blank')"
         },
         "funnels_status_check": {
           "name": "funnels_status_check",

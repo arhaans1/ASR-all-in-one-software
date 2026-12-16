@@ -38,7 +38,8 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
   if (!canSeeAgencySection(ctx, "clients")) redirect(`/agency/${agencyId}${firstAgencySection(ctx) ?? "/no-access"}`);
   const canCreate = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.create");
   const canPause = ctx.role === "platform_admin" || ctx.permissions.includes("saas_plans.manage");
-  const canEdit = ctx.role !== "staff" || canCreate;
+  // "Edit client accounts" (docs/HIERARCHY.md "Editing client accounts"): name, time zone, kind, who manages it and app access.
+  const canEdit = ctx.role !== "staff" || ctx.permissions.includes("sub_accounts.edit");
   const canDelete = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.delete");
   const now = new Date();
   const [[{ rows: subs, total }, onboardings, requests], [archived, plans, snaps, funnelTypes]] = await Promise.all([
@@ -179,7 +180,7 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
                   <AccountMenu
                     account={{ id: s.id, name: s.name, timezone: s.timezone, kind: s.kind as "client" | "internal", management: s.management as "managed" | "self", onboardingLock: s.onboardingLock as "open" | "locked" }}
                     canEdit={canEdit}
-                    canChangeKind={canCreate}
+                    canChangeKind={canEdit}
                     editAction={updateSubAccountAction.bind(null, agencyId, s.id)}
                     deleteAction={canDelete ? archiveSubAccountAction.bind(null, agencyId, s.id, "stay") : undefined}
                     deleteNote={

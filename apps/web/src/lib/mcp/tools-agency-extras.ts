@@ -683,9 +683,9 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   // ── Agency invitations (Agency → Team) ──
   const teamOwner = (agencyId: string) => owner(agencyId, "Only agency owners can manage the agency team.");
-  const sendInvite = async (to: string, link: string, teamName: string, agency: { name: string; branding?: Record<string, unknown> | null }) => {
+  const sendInvite = async (to: string, link: string, accountName: string | null, agency: { name: string; branding?: Record<string, unknown> | null }) => {
     try {
-      return !!(await sendPlatformEmail(invitationEmail({ to, link, teamName, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(agency.name, agency.branding) })));
+      return !!(await sendPlatformEmail(invitationEmail({ to, link, agencyName: agency.name, accountName, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(agency.name, agency.branding) })));
     } catch (error) {
       console.error("invite email failed", error);
       return false;
@@ -707,7 +707,7 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
       if (role === "owner" && role_id) throw new UserFacingError("role_id is for staff; owners get Agency owner.");
       const { token } = await ctx.as((tx) => inviteToAgency(tx, { agencyId: agency_id, userId: ctx.userId }, { email, role, roleId: role_id ?? null }));
       const link = `${agencyAppOrigin(a.agency.branding) ?? ctx.origin}/invite/${token}`;
-      const emailed = await sendInvite(email.trim().toLowerCase(), link, a.agency.name, a.agency);
+      const emailed = await sendInvite(email.trim().toLowerCase(), link, null, a.agency);
       return { invited: email, role, ...(role_id ? { roleId: role_id } : {}), emailed, link, expiresInDays: INVITE_VALID_DAYS };
     },
   );
@@ -735,7 +735,7 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
         return { invite, token: await renewInvitation(tx, invitation_id) };
       });
       const link = `${agencyAppOrigin(invite.agency.branding) ?? ctx.origin}/invite/${token}`;
-      const emailed = email ? await sendInvite(invite.email, link, invite.teamName, invite.agency) : false;
+      const emailed = email ? await sendInvite(invite.email, link, invite.accountName, invite.agency) : false;
       return { email: invite.email, emailed, link, expiresInDays: INVITE_VALID_DAYS };
     },
   );
