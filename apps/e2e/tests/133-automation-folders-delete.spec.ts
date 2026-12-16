@@ -60,7 +60,8 @@ test("Automations: nested folders (GHL style) and the Delete contact step must c
   await expect(page.getByRole("link", { name: "Webinar reminders" })).toHaveCount(0);
 
   // Move to a subfolder with "Move".
-  await page.getByRole("button", { name: "Move Spam clean-up to a folder" }).click();
+  await page.getByRole("button", { name: "Actions for Spam clean-up" }).click();
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
   await page.getByRole("dialog").getByLabel("Folder").selectOption({ label: "Webinar / Reminders" });
   await page.getByRole("dialog").getByRole("button", { name: "Move" }).click();
   await expect(page.getByText("Moved “Spam clean-up” to Reminders.")).toBeVisible();

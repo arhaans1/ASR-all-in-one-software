@@ -867,7 +867,8 @@ the tool says so instead of reporting success. Ask the user before deleting.
 
 | Tool | What it does |
 |---|---|
-| `delete_workflow` | Deletes an automation with its history and runs (pause it with `set_workflow_status` to stop it for now). |
+| `delete_workflow` | Deletes an automation with its history and runs (pause it with `set_workflow_status` to stop it for now). Needs "Delete automations". |
+| `delete_workflows` | Deletes several automations at once (`workflow_ids`, up to 200; all or nothing; needs "Delete automations"). Returns the ones deleted, `contacts_stopped`, `not_found` (ids not in the account) and `references`: other automations whose "Start / End another automation" step or email trigger named one (docs/AUTOMATIONS-MCP.md "Deleting automations"). |
 | `duplicate_workflow` | Copies an automation as a draft ("<name> (copy)"); an incoming-webhook trigger gets a new link. Returns `id` and `url`. |
 | `stop_workflow_run` | Stops one contact's run (admins); `enrollment_id` from `get_workflow`'s recent activity, which must belong to `workflow_id`. A run that already ended is left alone. |
 | `delete_calendar` | Deletes a calendar (admins) with its appointments; `update_calendar` `status: "paused"` stops bookings instead. |

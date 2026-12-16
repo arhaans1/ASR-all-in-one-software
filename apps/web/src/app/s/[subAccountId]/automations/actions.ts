@@ -1,9 +1,10 @@
 "use server";
 
-import { applyWorkflowRecipe, buildWorkflowWithAi, canManage, createAiClient, loadWorkflowCatalog, prepareAiRequest, recordAiUsage, cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, getWorkflow, listContacts, listWorkflowVersions, restoreWorkflowVersion, testWorkflow, createWorkflowFolder, deleteWorkflowFolder, moveWorkflowFolder, moveWorkflowsIntoFolder, renameWorkflowFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type SendWindow, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { applyWorkflowRecipe, buildWorkflowWithAi, canManage, createAiClient, loadWorkflowCatalog, prepareAiRequest, recordAiUsage, cancelEnrollment, createWorkflow, deleteWorkflows, duplicateWorkflow, getWorkflow, listContacts, listWorkflowVersions, pauseWorkflows, renameWorkflow, restoreWorkflowVersion, testWorkflow, createWorkflowFolder, deleteWorkflowFolder, moveWorkflowFolder, moveWorkflowsIntoFolder, renameWorkflowFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowDeleteImpact, workflowInboundInfo, type ExitGoal, type InboundInfo, type SendWindow, type WorkflowDeleteImpact, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { automationAccess } from "@/lib/automation-access";
 import { asUser, requireModule } from "@/lib/session";
 import { requestOrigin } from "@/lib/supabase/sign-in-link";
 
@@ -162,13 +163,48 @@ export async function setWorkflowStatusAction(subAccountId: string, workflowId: 
   });
 }
 
-export async function deleteWorkflowAction(subAccountId: string, workflowId: string, _: ActionState): Promise<ActionState> {
-  const state = await runAction(async () => {
+/** Before Delete (docs/AUTOMATIONS-MCP.md "Deleting automations"): status, contacts in progress and other automations that point at them. */
+export async function workflowDeleteImpactAction(subAccountId: string, workflowIds: string[]): Promise<DataResult<WorkflowDeleteImpact>> {
+  return runDataAction(async () => {
     await requireModule(subAccountId, "automations");
-    await asUser((tx) => deleteWorkflow(tx, subAccountId, workflowId));
+    return asUser((tx) => workflowDeleteImpact(tx, subAccountId, workflowIds));
   });
-  if (state?.error) return state;
-  redirect(base(subAccountId));
+}
+
+/**
+ * Delete on the list (a row's menu or the ticked ones) and in the editor: deletes for good, runs stop. Needs "Delete
+ * automations" (the database checks it too); the audit trigger logs each one. Returns the ones deleted.
+ */
+export async function deleteWorkflowsAction(subAccountId: string, workflowIds: string[]): Promise<DataResult<{ id: string; name: string }[]>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "automations");
+    if (!automationAccess(ctx).delete) throw new UserFacingError("You don't have permission to delete automations. Ask an admin for “Delete automations”, or pause it instead.");
+    const gone = await asUser((tx) => deleteWorkflows(tx, subAccountId, workflowIds));
+    revalidatePath(base(subAccountId));
+    return gone;
+  });
+}
+
+/** Rename from the list's row menu. */
+export async function renameWorkflowAction(subAccountId: string, workflowId: string, name: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "automations");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can rename automations.");
+    const saved = await asUser((tx) => renameWorkflow(tx, subAccountId, workflowId, name));
+    revalidatePath(base(subAccountId));
+    return saved;
+  });
+}
+
+/** "Turn off" for the ticked automations: the ones that are on are paused. Returns how many. */
+export async function pauseWorkflowsAction(subAccountId: string, workflowIds: string[]): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "automations");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can turn automations off.");
+    const n = await asUser((tx) => pauseWorkflows(tx, subAccountId, workflowIds));
+    revalidatePath(base(subAccountId));
+    return n;
+  });
 }
 
 export async function cancelEnrollmentAction(subAccountId: string, workflowId: string, enrollmentId: string, _: ActionState): Promise<ActionState> {
@@ -195,6 +231,20 @@ export async function regenerateInboundWebhookAction(subAccountId: string, workf
     await requireModule(subAccountId, "automations");
     const key = await asUser((tx) => regenerateInboundKey(tx, subAccountId, workflowId));
     return { url: `${await requestOrigin()}/api/hooks/workflows/${key}` };
+  });
+}
+
+/** "Duplicate" in the list's row menu: a draft copy that stays on the list (the toast opens it). */
+export async function duplicateWorkflowFromListAction(subAccountId: string, workflowId: string): Promise<DataResult<{ id: string; name: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "automations");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can duplicate automations.");
+    const copy = await asUser(async (tx) => {
+      const id = await duplicateWorkflow(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, workflowId);
+      return { id, name: (await getWorkflow(tx, subAccountId, id))?.name ?? "Copy" };
+    });
+    revalidatePath(base(subAccountId));
+    return copy;
   });
 }
 
