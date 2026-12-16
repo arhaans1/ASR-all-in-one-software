@@ -57,7 +57,7 @@ describe("funnel types per agency", () => {
   it("uses the built-in list until the agency changes something", async () => {
     const list = await as(owner, (tx) => listAgencyFunnelTypes(tx, agencyId));
     expect(list.customised).toBe(false);
-    expect(list.types.map((x) => x.key)).toEqual(["free_webinar", "paid_webinar", "vsl_call", "paid_vsl_call", "long_form_call", "cam", "lead_magnet", "lead_gen", "blank"]);
+    expect(list.types.map((x) => x.key)).toEqual(["free_webinar", "paid_webinar", "vsl_call", "paid_vsl_call", "long_form_call", "paid_long_form_call", "cam", "lead_magnet", "lead_gen", "blank"]);
     expect(list.types.filter((x) => ["lead_gen", "blank"].includes(x.key)).map((x) => [x.name, x.builderType])).toEqual([
       ["Lead generation", "lead_gen"],
       ["Start from scratch", "blank"],

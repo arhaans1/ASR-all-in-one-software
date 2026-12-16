@@ -26,6 +26,7 @@ Plan and record for folding **Client onboarding** and **Projects** into the clie
 | `vsl_call` | VSL call booking | VSL Call Booking Funnel |
 | `paid_vsl_call` | Paid VSL call booking | Paid VSL Call Booking Funnel |
 | `long_form_call` | Long-form call booking | Long-form Call Booking Funnel |
+| `paid_long_form_call` | Paid long-form call booking | Paid Long-form Call Booking Funnel |
 | `cam` | CAM | CAM Funnel |
 | `lead_magnet` | Lead magnet | Lead Magnet Funnel |
 | `lead_gen` | Lead generation | Lead Generation Funnel |
@@ -47,6 +48,43 @@ Plan and record for folding **Client onboarding** and **Projects** into the clie
   the template, managed by whoever launched it. The type can be changed any time; with a project, changing it offers
   to rebuild the board from the new template, keeping the Client Onboarding phase and its ticks.
 - New project status **Ready to launch** (between Pending approval and Launched): on the agency board and tables.
+
+### Built-in funnel types
+
+The approved checklists (December 2026) are the built-in source of truth (`PROJECT_TEMPLATES`, and so
+`BUILTIN_FUNNEL_TYPES`): every new client account created with a funnel type, and every project created or launched
+from one, gets these phases and tasks while its agency uses the built-in list. Projects that already exist keep their
+tasks (nothing is rebuilt); agencies that customised their list keep theirs (they can "Add" Paid long-form call
+booking).
+
+- **Client Onboarding** (every type, 7 required client steps the onboarding form ticks): fill in the onboarding form,
+  upload your logo, upload your photos, upload testimonials & case studies, give us Meta Ads access, share your
+  Razorpay keys or login, share your domain login or DNS access.
+- **Research & Strategy** (every type, due 3 days after onboarding): welcome call, market research, audience and
+  customer research, competitor research.
+- **Phase 2** (due 3 days after onboarding): Webinar Creation (offer, script, PPT, client approval, landing-page copy,
+  nurture and reminder copy; the paid webinar adds order bump and upsell copy), VSL & Offer Creation (offer, VSL script,
+  landing page copy, nurture copy, the qualification questionnaire, client approval last; the paid VSL adds the paid
+  booking offer and checkout copy), Offer & Copy Creation for long-form (offer, the sales letter, the ad scripts, ad
+  copy and sequences, the questionnaire, client approval last; the paid one adds the checkout copy). CAM's Course
+  Creation is due 5 days after approval. Lead magnet, Lead generation and Start from scratch keep their own copy phase
+  and a separate **Client Approval** phase (no due date).
+- **Ad Creatives** (due 5 days after approval): video ad scripts, image ad copy, image ad creatives (long-form: image
+  ad creatives only; CAM: Copy & Creatives).
+- **Funnel Build** (due 5 days after approval): webinars use **YouTube Live setup** (no Zoom integration task); call
+  types use calendar integration, or the paid booking calendar (payment before the call) with the payment gateway and
+  test payment for the paid ones, plus the qualification form with DQ logic and the nurture setup.
+- **Recording** (client, no due date) and **Launch** (no due date): connect Google, WhatsApp, Google Meet and Zoom,
+  complete software payment, provide software-access demo (client); set up Pixel dataset and Microsoft Clarity, set up
+  and launch the ad campaign (team).
+- Task counts after onboarding: free webinar 23, paid webinar 25, VSL 24, paid VSL 26, long-form 20, paid long-form
+  22, CAM 26, lead magnet 21, lead generation 19, start from scratch 17 (`packages/core/test/projects.test.ts`).
+- Task keys stay on the tasks features look up: `approve_copy` (`approve_course_outline` for CAM), `record_vsl`,
+  `record_video_ads`, `record_webinar` (new: a recorded webinar; tick it off when going live), `record_course_videos`,
+  `connect_accounts`, `software_payment`, `ghl_handover`, `clarity_setup`.
+- Paid long-form call booking (migrations 1424 and 1425): its own builder type `paid_long_form_call` (docs/FUNNELS.md),
+  allowed by `funnels_type_check`, `app.funnel_type_check` and `app.funnel_type_ok`. 1425 also adds Lead generation and
+  Start from scratch to `app.funnel_type_ok`'s built-in list, which 0636 had missed.
 
 ## 2. Dashboard tabs
 

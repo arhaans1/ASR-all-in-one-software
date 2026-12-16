@@ -1,0 +1,2 @@
+ALTER TABLE "funnels" DROP CONSTRAINT "funnels_type_check";--> statement-breakpoint
+ALTER TABLE "funnels" ADD CONSTRAINT "funnels_type_check" CHECK ("funnels"."type" in ('free_webinar', 'paid_webinar', 'long_form_call', 'paid_long_form_call', 'vsl_call', 'paid_vsl_call', 'cam', 'lead_magnet', 'lead_gen', 'blank'));

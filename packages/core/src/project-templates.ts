@@ -13,6 +13,7 @@ export const FUNNEL_TYPES = [
   { value: "vsl_call", label: "VSL call booking", longName: "VSL Call Booking Funnel" },
   { value: "paid_vsl_call", label: "Paid VSL call booking", longName: "Paid VSL Call Booking Funnel" },
   { value: "long_form_call", label: "Long-form call booking", longName: "Long-form Call Booking Funnel" },
+  { value: "paid_long_form_call", label: "Paid long-form call booking", longName: "Paid Long-form Call Booking Funnel" },
   { value: "cam", label: "CAM", longName: "CAM Funnel" },
   { value: "lead_magnet", label: "Lead magnet", longName: "Lead Magnet Funnel" },
   { value: "lead_gen", label: "Lead generation", longName: "Lead Generation Funnel" },
@@ -94,172 +95,174 @@ const CLIENT_ONBOARDING: TemplatePhase = {
   ],
 };
 
-/** Before launch the client connects their accounts, pays for the software and takes over their account. */
-const LAUNCH_HANDOVER: TemplateTask[] = [
-  client("connect_accounts", "Connect your Gmail, WhatsApp and Google Meet / Zoom"),
-  client("software_payment", "Complete the software payment"),
-  client("ghl_handover", "Software access handover and demo"),
-];
+/**
+ * The approved funnel-type checklists (docs/ONBOARDING-REVAMP.md "Built-in funnel types"). Every type has the shared
+ * Client Onboarding phase, then Research & Strategy, then its own phases, and ends with Launch. Task keys stay on the
+ * tasks features look up (the approval, recordings and launch hand-over: project-guides.ts).
+ */
+const RESEARCH: TemplatePhase = {
+  name: "Research & Strategy",
+  dueAfter: "onboarding",
+  dueDays: 3,
+  tasks: [team("Welcome call with the client"), team("Market research"), team("Audience and customer research"), team("Competitor research")],
+};
 
-const CLARITY_SETUP: TemplateTask = { name: "Install Microsoft Clarity and connect it to the landing page", owner: "team", taskKey: "clarity_setup" };
+/** Copy and scripts: due 3 business days after onboarding (the client approves inside it, or in its own phase). */
+const creation = (name: string, tasks: TemplateTask[]): TemplatePhase => ({ name, dueAfter: "onboarding", dueDays: 3, tasks });
+/** Work that follows the client's approval: due 5 business days after it. */
+const afterApproval = (name: string, tasks: TemplateTask[]): TemplatePhase => ({ name, dueAfter: "approval", dueDays: 5, tasks });
+const approval = (name: string, taskKey = "approve_copy"): TemplateTask => ({ name, owner: "client", isApproval: true, taskKey });
+/** Lead magnet, Lead generation and Start from scratch keep a phase of its own for the approval (no due date). */
+const approvalPhase = (name: string): TemplatePhase => ({ name: "Client Approval", tasks: [approval(name)] });
 
-/** CAM: research due 3 business days after onboarding (the outline goes for approval in that window); the rest 5 days after approval. */
-const CAM: TemplatePhase[] = [
-  CLIENT_ONBOARDING,
-  {
-    name: "Research & Strategy",
-    dueAfter: "onboarding",
-    dueDays: 3,
-    tasks: [team("Welcome call with the client"), team("Conduct market research"), team("Conduct audience and customer research"), team("Competitor research")],
-  },
-  {
-    name: "Course Creation",
-    dueAfter: "approval",
-    dueDays: 5,
-    tasks: [
-      team("Create the course outline (modules, value bombs, and bonuses)"),
-      { name: "Review and approve the course outline", owner: "client", isApproval: true, taskKey: "approve_course_outline" },
-      team("Create course PPT decks"),
-      team("Create bonus assets"),
-    ],
-  },
-  {
-    name: "Copy & Creatives",
-    dueAfter: "approval",
-    dueDays: 5,
-    tasks: [team("Sales page copy"), team("Nurture sequences"), team("Product mockups and LMS banners"), team("Image ad copy and video ad scripts"), team("Image ad design")],
-  },
-  {
-    name: "Build & Setup",
-    dueAfter: "approval",
-    dueDays: 5,
-    tasks: [
-      team("Set up LMS and community"),
-      team("Build the entire sales funnel"),
-      team("Build the entire assessment call booking funnel"),
-      team("Payment gateway integration"),
-      team("Quality and analysis check"),
-    ],
-  },
-  {
-    name: "Recording & Launch",
-    tasks: [
-      client("record_vsl", "Record your VSL"),
-      client("record_course_videos", "Record your course videos"),
-      client("record_video_ads", "Record your video ads"),
-      ...LAUNCH_HANDOVER,
-      team("Set up the pixel"),
-      CLARITY_SETUP,
-      team("Set up the ad campaign"),
-      team("Launch ad campaigns"),
-    ],
-  },
-];
-
-const copyApproval = (name: string): TemplatePhase => ({
-  name: "Client Approval",
-  tasks: [{ name, owner: "client", isApproval: true, taskKey: "approve_copy" }],
-});
-const CREATIVES: TemplatePhase = { name: "Ad Creatives", dueAfter: "approval", dueDays: 5, tasks: [team("Video ad scripts"), team("Image ad copy and design")] };
-const launch = (...extra: TemplateTask[]): TemplatePhase => ({ name: "Launch", tasks: [...LAUNCH_HANDOVER, team("Set up the pixel"), CLARITY_SETUP, ...extra, team("Set up the ad campaign"), team("Ad launch")] });
+const CREATIVES = afterApproval("Ad Creatives", [team("Video ad scripts"), team("Image ad copy"), team("Image ad creatives")]);
+const NURTURE_COPY = team("Nurture and reminder sequences copy");
+const NURTURE_SETUP = team("Nurture and reminder sequences setup");
 const PAYMENTS = team("Payment gateway integration and test payment");
+const DQ_QUESTIONNAIRE = team("Call-booking qualification questionnaire (application form with DQ logic)");
+const DQ_FORM = team("Qualification form with DQ logic");
+const PAID_CALENDAR = team("Paid booking calendar (payment before the call)");
+const RECORD_VSL = client("record_vsl", "Record your VSL");
+const RECORD_ADS = client("record_video_ads", "Record your video ads");
+const RECORD_WEBINAR = client("record_webinar", "Record your webinar (when applicable: recorded webinar; live and recorded formats are both supported)");
+const recording = (...tasks: TemplateTask[]): TemplatePhase => ({ name: "Recording", tasks });
 
-const VSL_CALL: TemplatePhase[] = [
-  CLIENT_ONBOARDING,
-  { name: "Copy & Script", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Landing page copy"), team("VSL script")] },
-  copyApproval("Review and approve the landing page copy and VSL script"),
-  CREATIVES,
-  {
-    name: "Funnel Build",
-    dueAfter: "approval",
-    dueDays: 5,
-    tasks: [team("Full funnel design (LP, VSL, thank you)"), team("Calendar integration"), team("Qualification form with DQ logic"), team("Nurture and reminder sequences")],
-  },
-  { name: "Recording", tasks: [client("record_vsl", "Record your VSL"), client("record_video_ads", "Record your video ads")] },
-  launch(),
-];
-
-const PAID_VSL_CALL: TemplatePhase[] = [
-  CLIENT_ONBOARDING,
-  { name: "Copy & Script", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Landing page copy"), team("VSL script"), team("Paid booking offer and checkout copy")] },
-  copyApproval("Review and approve the landing page copy, VSL script and checkout copy"),
-  CREATIVES,
-  {
-    name: "Funnel Build",
-    dueAfter: "approval",
-    dueDays: 5,
-    tasks: [team("Full funnel design (LP, VSL, checkout, thank you)"), team("Paid booking calendar (payment before the call)"), PAYMENTS, team("Qualification form with DQ logic"), team("Nurture and reminder sequences")],
-  },
-  { name: "Recording", tasks: [client("record_vsl", "Record your VSL"), client("record_video_ads", "Record your video ads")] },
-  launch(),
-];
-
-const LONG_FORM_CALL: TemplatePhase[] = [
-  CLIENT_ONBOARDING,
-  { name: "Copy", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Long-form sales letter copy"), team("Application form questions")] },
-  copyApproval("Review and approve the sales letter and application form"),
-  CREATIVES,
-  {
-    name: "Funnel Build",
-    dueAfter: "approval",
-    dueDays: 5,
-    tasks: [team("Long-form page design (sales letter, application, thank you)"), team("Application form with DQ logic"), team("Calendar integration"), team("Nurture and reminder sequences")],
-  },
-  { name: "Recording", tasks: [client("record_video_ads", "Record your video ads")] },
-  launch(),
-];
+/** Before launch the client connects their accounts, pays for the software and gets the demo; the team sets up tracking and the ads. */
+const LAUNCH: TemplatePhase = {
+  name: "Launch",
+  tasks: [
+    client("connect_accounts", "Connect Google, WhatsApp, Google Meet and Zoom"),
+    client("software_payment", "Complete software payment"),
+    client("ghl_handover", "Provide software-access demo"),
+    { name: "Set up Pixel dataset and Microsoft Clarity", owner: "team", taskKey: "clarity_setup" },
+    team("Set up and launch the ad campaign"),
+  ],
+};
 
 const FREE_WEBINAR: TemplatePhase[] = [
   CLIENT_ONBOARDING,
-  { name: "Copy & Script", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Webinar landing page copy"), team("Webinar script & PPT")] },
-  copyApproval("Review and approve the landing page copy and webinar script"),
+  RESEARCH,
+  creation("Webinar Creation", [team("Webinar offer"), team("Webinar script"), team("Webinar PPT"), approval("Client approval"), team("Webinar landing-page copy"), NURTURE_COPY]),
   CREATIVES,
-  { name: "Funnel Build", dueAfter: "approval", dueDays: 5, tasks: [team("Full funnel design (LP, thank you)"), team("Zoom integration"), team("Nurture and reminder sequences")] },
-  { name: "Recording", tasks: [client("record_video_ads", "Record your video ads")] },
-  launch(),
+  afterApproval("Funnel Build", [team("Full funnel construction (landing page, thank you)"), team("YouTube Live setup"), NURTURE_SETUP]),
+  recording(RECORD_ADS, RECORD_WEBINAR),
+  LAUNCH,
 ];
 
 const PAID_WEBINAR: TemplatePhase[] = [
   CLIENT_ONBOARDING,
-  { name: "Copy & Script", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Webinar sales page copy"), team("Order bump and upsell copy"), team("Webinar script & PPT")] },
-  copyApproval("Review and approve the sales page copy and webinar script"),
+  RESEARCH,
+  creation("Webinar Creation", [team("Webinar offer"), team("Webinar script"), team("Webinar PPT"), approval("Client approval"), team("Webinar landing-page copy"), team("Order bump and upsell copy"), NURTURE_COPY]),
   CREATIVES,
-  {
-    name: "Funnel Build",
-    dueAfter: "approval",
-    dueDays: 5,
-    tasks: [team("Full funnel design (sales page, checkout, upsell, thank you)"), PAYMENTS, team("Zoom integration"), team("Nurture, reminder and recovery sequences")],
-  },
-  { name: "Recording", tasks: [client("record_video_ads", "Record your video ads")] },
-  launch(),
+  afterApproval("Funnel Build", [team("Full funnel construction (sales page, checkout, upsell, thank you)"), team("YouTube Live setup"), PAYMENTS, NURTURE_SETUP]),
+  recording(RECORD_ADS, RECORD_WEBINAR),
+  LAUNCH,
+];
+
+const VSL_CALL: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  RESEARCH,
+  creation("VSL & Offer Creation", [team("Offer"), team("VSL script"), team("Landing page copy"), NURTURE_COPY, DQ_QUESTIONNAIRE, approval("Client approval (offer, VSL script, landing page, questionnaire)")]),
+  CREATIVES,
+  afterApproval("Funnel Build", [team("Full funnel construction (landing page, VSL, thank you)"), team("Calendar integration"), DQ_FORM, NURTURE_SETUP]),
+  recording(RECORD_VSL, RECORD_ADS),
+  LAUNCH,
+];
+
+const PAID_VSL_CALL: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  RESEARCH,
+  creation("VSL & Offer Creation", [
+    team("Offer"),
+    team("VSL script"),
+    team("Landing page copy"),
+    team("Paid booking offer and checkout copy"),
+    NURTURE_COPY,
+    DQ_QUESTIONNAIRE,
+    approval("Client approval (offer, VSL script, landing page, checkout copy, questionnaire)"),
+  ]),
+  CREATIVES,
+  afterApproval("Funnel Build", [team("Full funnel construction (landing page, VSL, checkout, thank you)"), PAID_CALENDAR, PAYMENTS, DQ_FORM, NURTURE_SETUP]),
+  recording(RECORD_VSL, RECORD_ADS),
+  LAUNCH,
+];
+
+/** Long-form: the video ad scripts, image ad copy and sequences are written with the sales letter, so Ad Creatives is only the designs. */
+const LONG_FORM_COPY = team("Writing of video ad scripts, image ad copy, nurture sequences and reminders");
+const LONG_FORM_APPROVAL = approval("Client approval (offer, sales letter, ad copy, sequences, questionnaire)");
+const LONG_FORM_CREATIVES = afterApproval("Ad Creatives", [team("Image ad creatives")]);
+
+const LONG_FORM_CALL: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  RESEARCH,
+  creation("Offer & Copy Creation", [team("Offer"), team("Page copywriting (long-form sales letter)"), LONG_FORM_COPY, DQ_QUESTIONNAIRE, LONG_FORM_APPROVAL]),
+  LONG_FORM_CREATIVES,
+  afterApproval("Funnel Build", [team("Long-form page design (sales letter, application, thank you)"), team("Calendar integration"), DQ_FORM, NURTURE_SETUP]),
+  recording(RECORD_ADS),
+  LAUNCH,
+];
+
+const PAID_LONG_FORM_CALL: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  RESEARCH,
+  creation("Offer & Copy Creation", [team("Offer"), team("Page copywriting (long-form sales letter)"), team("Paid booking offer and checkout copy"), LONG_FORM_COPY, DQ_QUESTIONNAIRE, LONG_FORM_APPROVAL]),
+  LONG_FORM_CREATIVES,
+  afterApproval("Funnel Build", [team("Full funnel construction (sales letter, application, checkout, thank you)"), PAID_CALENDAR, PAYMENTS, DQ_FORM, NURTURE_SETUP]),
+  recording(RECORD_ADS),
+  LAUNCH,
+];
+
+/** CAM: research due 3 business days after onboarding (the outline goes for approval in that window); the rest 5 days after approval. */
+const CAM: TemplatePhase[] = [
+  CLIENT_ONBOARDING,
+  RESEARCH,
+  afterApproval("Course Creation", [
+    team("Create the course outline (modules, value bombs, and bonuses)"),
+    approval("Review and approve the course outline", "approve_course_outline"),
+    team("Create course PPT decks"),
+    team("Create bonus assets"),
+  ]),
+  afterApproval("Copy & Creatives", [team("Sales page copy"), team("Nurture sequences"), team("Product mockups and LMS banners"), team("Image ad copy and video ad scripts"), team("Image ad design")]),
+  afterApproval("Build & Setup", [
+    team("Set up LMS and community"),
+    team("Build the entire sales funnel"),
+    team("Build the entire assessment call booking funnel"),
+    team("Payment gateway integration"),
+    team("Quality and analysis check"),
+  ]),
+  recording(RECORD_VSL, client("record_course_videos", "Record your course videos"), RECORD_ADS),
+  LAUNCH,
 ];
 
 const LEAD_MAGNET: TemplatePhase[] = [
   CLIENT_ONBOARDING,
-  { name: "Lead Magnet & Copy", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Lead magnet outline"), team("Opt-in page copy"), team("Delivery email")] },
-  copyApproval("Review and approve the lead magnet outline and opt-in copy"),
-  { name: "Lead Magnet Creation", dueAfter: "approval", dueDays: 5, tasks: [team("Create the lead magnet (guide, checklist or mini-course)"), team("Lead magnet mockup")] },
+  RESEARCH,
+  creation("Lead Magnet & Copy", [team("Lead magnet outline"), team("Opt-in page copy"), team("Delivery email")]),
+  approvalPhase("Review and approve the lead magnet outline and opt-in copy"),
+  afterApproval("Lead Magnet Creation", [team("Create the lead magnet (guide, checklist or mini-course)"), team("Lead magnet mockup")]),
   CREATIVES,
-  { name: "Funnel Build", dueAfter: "approval", dueDays: 5, tasks: [team("Opt-in and thank-you page design"), team("Lead magnet delivery automation"), team("Nurture sequence")] },
-  launch(),
+  afterApproval("Funnel Build", [team("Opt-in and thank-you page design"), team("Lead magnet delivery automation"), team("Nurture sequence")]),
+  LAUNCH,
 ];
 
 const LEAD_GEN: TemplatePhase[] = [
   CLIENT_ONBOARDING,
-  { name: "Offer & Copy", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Lead magnet or free offer"), team("Opt-in page copy"), team("Thank-you page and delivery email")] },
-  copyApproval("Review and approve the opt-in page copy and the free offer"),
+  RESEARCH,
+  creation("Offer & Copy", [team("Lead magnet or free offer"), team("Opt-in page copy"), team("Thank-you page and delivery email")]),
+  approvalPhase("Review and approve the opt-in page copy and the free offer"),
   CREATIVES,
-  { name: "Funnel Build", dueAfter: "approval", dueDays: 5, tasks: [team("Opt-in and thank-you page design"), team("Lead form, pipeline stage and team alert"), team("Nurture sequence")] },
-  launch(),
+  afterApproval("Funnel Build", [team("Opt-in and thank-you page design"), team("Lead form, pipeline stage and team alert"), team("Nurture sequence")]),
+  LAUNCH,
 ];
 
 const BLANK: TemplatePhase[] = [
   CLIENT_ONBOARDING,
-  { name: "Plan & Copy", dueAfter: "onboarding", dueDays: 3, tasks: [team("Welcome call with the client"), team("Map the funnel steps"), team("Page copy")] },
-  copyApproval("Review and approve the funnel plan and copy"),
+  RESEARCH,
+  creation("Plan & Copy", [team("Map the funnel steps"), team("Page copy")]),
+  approvalPhase("Review and approve the funnel plan and copy"),
   CREATIVES,
-  { name: "Funnel Build", dueAfter: "approval", dueDays: 5, tasks: [team("Build and connect the funnel pages"), team("Forms, automations and follow-ups")] },
-  launch(),
+  afterApproval("Funnel Build", [team("Build and connect the funnel pages"), team("Forms, automations and follow-ups")]),
+  LAUNCH,
 ];
 
 export const PROJECT_TEMPLATES: Record<FunnelType, TemplatePhase[]> = {
@@ -268,6 +271,7 @@ export const PROJECT_TEMPLATES: Record<FunnelType, TemplatePhase[]> = {
   vsl_call: VSL_CALL,
   paid_vsl_call: PAID_VSL_CALL,
   long_form_call: LONG_FORM_CALL,
+  paid_long_form_call: PAID_LONG_FORM_CALL,
   cam: CAM,
   lead_magnet: LEAD_MAGNET,
   lead_gen: LEAD_GEN,

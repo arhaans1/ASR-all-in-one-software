@@ -204,5 +204,8 @@ function callFunnel(v: Variant): FunnelTemplate {
   };
 }
 
+/** The long-form sales letter's sections ("Apply for a call" opens the application), also used by the paid long-form funnel. */
+export const longFormSalesSections = (): Section[] => salesSections({ type: "long_form_call", prefix: "lf", label: "Long-form call booking" });
+
 export const longFormCall = callFunnel({ type: "long_form_call", prefix: "lf", label: "Long-form call booking" });
 export const vslCall = callFunnel({ type: "vsl_call", prefix: "vsl", label: "VSL call booking" });
