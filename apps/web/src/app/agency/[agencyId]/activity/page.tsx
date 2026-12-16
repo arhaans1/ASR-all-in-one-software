@@ -17,8 +17,9 @@ export default async function AgencyActivityPage({ params, searchParams }: { par
   const loadPeople = startLoading(asUser((tx) => listAuditPeople(tx, agencyId)));
   const load = startLoading(
     asUser(async (tx) => ({
-      entries: await listAuditLog(tx, { agencyId, subAccountId: uuid(f.sub) }, {
-        limit: PAGE,
+      // One more than a page: "Older activity" shows only when there is an older entry (a full last page has none).
+      rows: await listAuditLog(tx, { agencyId, subAccountId: uuid(f.sub) }, {
+        limit: PAGE + 1,
         before,
         actorUserId: uuid(f.actor),
         impersonatorUserId: uuid(f.impersonator),
@@ -29,7 +30,8 @@ export default async function AgencyActivityPage({ params, searchParams }: { par
     })),
   );
   await requireAgencySection(agencyId, "activity");
-  const [{ entries, subs }, people] = await Promise.all([load(), loadPeople()]);
+  const [{ rows, subs }, people] = await Promise.all([load(), loadPeople()]);
+  const entries = rows.slice(0, PAGE);
   const last = entries.at(-1);
   const keep = new URLSearchParams(Object.entries({ actor: f.actor, impersonator: f.impersonator, sub: f.sub, action, via: f.via }).filter((e): e is [string, string] => !!e[1]));
   return (
@@ -78,7 +80,7 @@ export default async function AgencyActivityPage({ params, searchParams }: { par
           <ActivityFeed
             entries={entries}
             showClient
-            olderHref={entries.length === PAGE && last ? `/agency/${agencyId}/activity?${new URLSearchParams({ ...Object.fromEntries(keep), before: last.id })}` : null}
+            olderHref={rows.length > PAGE && last ? `/agency/${agencyId}/activity?${new URLSearchParams({ ...Object.fromEntries(keep), before: last.id })}` : null}
           />
         </CardBody>
       </Card>

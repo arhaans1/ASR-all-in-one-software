@@ -156,7 +156,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
             <Link href={`${base}/payments`} className="font-medium text-ink underline underline-offset-2">
               Payments → Connect
             </Link>
-            {f.type === "paid_vsl_call" && gateway.connected.length ? (
+            {(f.type === "paid_vsl_call" || f.type === "paid_long_form_call") && gateway.connected.length ? (
               <>
                 , or pick a connected gateway on the{" "}
                 <Link href={`${base}/funnels/${f.id}?tab=settings`} className="font-medium text-ink underline underline-offset-2">
@@ -203,7 +203,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
             </CardBody>
           </Card>
 
-          {f.type === "paid_vsl_call" && gateway ? (
+          {(f.type === "paid_vsl_call" || f.type === "paid_long_form_call") && gateway ? (
             <Card>
               <CardHeader title="Payment gateway" description="The funnel's product is paid through this gateway, into your own account." />
               <CardBody>

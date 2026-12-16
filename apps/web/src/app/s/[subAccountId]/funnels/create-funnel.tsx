@@ -22,6 +22,7 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
   const [room, setRoom] = useState<keyof typeof ROOM_KINDS>("in_app");
   const [channel, setChannel] = useState<keyof typeof WHATSAPP_CHANNELS>("qr");
   const [price, setPrice] = useState("₹99");
+  const [callPrice, setCallPrice] = useState("₹499");
   const [videoUrl, setVideoUrl] = useState("");
   const [bookAfter, setBookAfter] = useState("10");
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +30,7 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
   const router = useRouter();
   const webinar = type === "free_webinar" || type === "paid_webinar";
   const paidVsl = type === "paid_vsl_call";
+  const paidCall = type === "paid_long_form_call";
 
   return (
     <>
@@ -44,7 +46,7 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
             const bookAfterMinutes = parseWatchDelay(bookAfter);
             if (paidVsl && bookAfterMinutes === null) return void setError("Book button delay: use minutes (10 or 0.5) or m:ss (1:30), up to 600 minutes.");
             start(async () => {
-              const res = await createFunnelAction(subAccountId, { type, name, settings: paidVsl ? { timezone, whatsappChannel: channel, price, videoUrl, bookAfterMinutes: bookAfterMinutes ?? 10 } : { eventStart, timezone, room, whatsappChannel: channel } });
+              const res = await createFunnelAction(subAccountId, { type, name, settings: paidVsl ? { timezone, whatsappChannel: channel, price, videoUrl, bookAfterMinutes: bookAfterMinutes ?? 10 } : paidCall ? { timezone, whatsappChannel: channel, price: callPrice } : { eventStart, timezone, room, whatsappChannel: channel } });
               if (!res.ok) return void setError(res.error);
               router.push(`/s/${subAccountId}/funnels/${res.data}`);
             });
@@ -144,6 +146,29 @@ export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultS
                 </Select>
               </div>
               <p className="text-xs text-muted">The funnel makes the product at this price (on sale once you publish). Only people who paid can play the video: no skipping or speed change, and it pauses when they leave the tab. You can change all of this later in the funnel&apos;s settings.</p>
+            </>
+          ) : null}
+          {paidCall ? (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="plf-price">Price to book a call</Label>
+                  <Input id="plf-price" value={callPrice} onChange={(e) => setCallPrice(e.target.value)} required maxLength={40} placeholder="₹499" />
+                </div>
+                <div>
+                  <Label htmlFor="plf-channel">Reminders on WhatsApp</Label>
+                  <Select id="plf-channel" value={channel} onChange={(e) => setChannel(e.target.value as keyof typeof WHATSAPP_CHANNELS)}>
+                    {Object.entries(WHATSAPP_CHANNELS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-ink">
+                Qualified applicants pay this before they can pick a time, into your own payment gateway: connect one (Razorpay, PayU, Cashfree, Instamojo or Stripe) in Payments → Connect before going live. The funnel makes the product at this price (on sale once you publish).
+              </p>
             </>
           ) : null}
           {scaffolds.includes(type) ? (

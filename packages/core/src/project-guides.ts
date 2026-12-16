@@ -167,6 +167,13 @@ const guides = (ctx: GuideContext): Record<string, StepGuide> => ({
     where: "01 Ads › Video Ads",
     doneLabel: "I've uploaded my video ads",
   },
+  record_webinar: {
+    eyebrow: "Recording",
+    summary: "Running a recorded webinar? Record it from the webinar script and slides we have prepared: horizontal 16:9, with a clip-on mic and your face well lit, then upload it. Going live on YouTube instead? Tick this off: we set up the live room with you.",
+    actions: [{ label: "Open your Drive folder", source: "drive", primary: true }],
+    where: "03 Funnel",
+    doneLabel: "My webinar recording is uploaded (or I'm going live)",
+  },
   record_course_videos: {
     eyebrow: "Recording",
     summary: "Record your lessons using the course outline as your map, then upload each one into its module folder. Name each file like \"Module 1 - Lesson 2 - Lesson Name\".",
@@ -176,7 +183,7 @@ const guides = (ctx: GuideContext): Record<string, StepGuide> => ({
   },
   connect_accounts: {
     eyebrow: "Before launch",
-    summary: "Connect your own Gmail, WhatsApp and Google Meet or Zoom, so emails, messages and call links go out from your accounts.",
+    summary: "Connect your Google account, WhatsApp, Google Meet and Zoom, so emails, messages and call links go out from your accounts.",
     bullets: ["Your project manager will send you the connection steps, or set it up with you on a short call."],
     doneLabel: "I've connected my accounts",
   },
