@@ -140,7 +140,7 @@ export const NOT_IN_MCP: Record<string, string> = {
     importStudioDocuments: "get_doc + create_studio_document",
     moveCustomField: "move_custom_fields / reorder_custom_fields",
     moveTeamTask: "update_team_task",
-    onboardClient: "create_client_account",
+    createSubAccount: "create_client_account (the plain create-account form; MCP creates accounts the way the New client account dialog does, through createClientAccount)",
     pageNodePath: "get_page_tree (the tree with every node's parents)",
     saveCamInputs: "save_cam_inputs",
     saveEmailSettings: "update_email_settings",

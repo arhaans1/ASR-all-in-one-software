@@ -112,27 +112,25 @@ team can't get it back.
 **Projects** shows every client's project. At the top: **Active projects**, **In onboarding**, **Pending client
 approval** and **Overdue** (a phase is past its due date).
 
-### Choose a view
+### The page
 
-- **Table** (default): one row per project with **Client · project**, **Stage** (and current phase), **Progress**,
-  **Waiting on client** (how many client tasks are open), **Next due** and **Manager**. Overdue projects come first. Use
-  the tabs **Active**, **Launched**, **On hold**, **Closed**, **Archived** and **All** (All leaves out archived ones).
-- **Board**: one column per status. Drag a card to another column to change its status. Archived projects are only in
-  the table's **Archived** tab.
-- **Operator**: a list on the left and the opened project on the right. Switch between **My clients** (projects you
-  manage or where a task is assigned to you) and **Everyone's** (all active projects).
+One split view:
 
-Filters: **Managed by me** shows only projects where you're the project manager, and the assignee filter shows projects
-where a person has tasks.
+- **Clients** (left): every client with a project, grouped **Active**, **Launched**, **Paused** (on hold) and
+  **Closed** (folded; click it to open). Archived projects aren't listed. A client with more than one project shows the
+  project's name under the client's. **Overdue** means a phase is past its due date.
+- **The project** (right): the client you picked (the first one when you arrive).
+
+On a phone you see the Clients list first; tap a client to open its project, and **← Clients** to go back.
 
 Statuses: **Onboarding**, **In progress**, **Pending approval**, **Ready to launch**, **Launched**, **On hold**,
 **Closed** and **Archived**.
 
 ### Open a project
 
-Click a client's name (or pick it in the Operator view). A panel shows:
+Click a client in the list. The right side shows:
 
-- the stage, **Progress** (percent and tasks done), **Manager** and **Next due** (or **Overdue**, or **Send for
+- the stage, the **Project status** menu (change it there), **Progress** (percent and tasks done), **Manager** and **Next due** (or **Overdue**, or **Send for
   approval by**);
 - **Next steps for the team**: the next open team tasks and who they're assigned to;
 - **Waiting on the client**: client tasks still open;
@@ -192,5 +190,5 @@ projects](/help/client-onboarding-and-projects).
 - **"That note isn't here any more."** A colleague deleted it. Refresh the page.
 - **"Pick a client account."** Choose a client account in **New project**.
 - **I don't see New project.** You have no client accounts yet. Create one in [Client accounts](/help/client-accounts).
-- **A project is missing from the list.** Check the status tab (archived projects are only under **Archived**), clear
-  **Managed by me** and the assignee filter, and check you have the Projects module in that client account.
+- **A project is missing from the list.** Archived projects aren't listed, and Closed ones are folded under
+  **Closed**. Also check you have the Projects module in that client account.

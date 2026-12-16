@@ -32,6 +32,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     launchProject: async () => (writes.push("launch"), PROJECT),
     createProject: async () => (writes.push("create"), PROJECT),
     changeFunnelType: async () => (writes.push("funnel"), "vsl_call"),
+    launchProjectIfNone: async () => null,
     applyIntakeToCamInputs: async () => (writes.push("cam"), { filled: [], kept: [] }),
   };
 });

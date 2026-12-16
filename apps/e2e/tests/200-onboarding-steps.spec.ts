@@ -31,14 +31,14 @@ test("onboarding steps per agency: edit the checklist, Meta instructions, the cl
   await page.locator("form", { has: page.getByLabel(/Meta access instructions/) }).getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved.").first()).toBeVisible();
 
-  // Launch the project: its Client Onboarding phase is the agency's steps.
+  // A project launched now gets the agency's steps as its Client Onboarding phase. The account's first project was made
+  // with it, before the steps changed; remove it so saving a funnel type launches a fresh one.
+  await db`delete from projects where sub_account_id = ${sub}`;
   await page.goto(`/s/${sub}/dashboard/project`);
   const card = page.getByTestId("funnel-launch");
   await card.getByLabel("Funnel type").selectOption("lead_magnet");
   await card.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Funnel type saved.")).toBeVisible();
-  await card.getByRole("button", { name: "Launch Lead Magnet Funnel" }).click();
-  await page.waitForURL(/dashboard\/project\?project=[0-9a-f-]{36}/);
+  await expect(page.getByText("Funnel type saved and its project launched.")).toBeVisible();
   const tasks = await db<{ task_key: string; is_onboarding: boolean }[]>`select t.task_key, t.is_onboarding from project_tasks t join project_phases p on p.id = t.phase_id
     where p.sub_account_id = ${sub} and p.name = 'Client Onboarding' order by t.position`;
   expect(tasks.map((t) => [t.task_key, t.is_onboarding])).toEqual([
