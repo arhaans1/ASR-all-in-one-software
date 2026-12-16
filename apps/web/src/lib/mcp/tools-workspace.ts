@@ -1,9 +1,13 @@
 import "server-only";
 import {
   agencyReport,
+  agencyAppOrigin,
+  agencyEmailBrand,
   archiveSubAccount,
-  setFunnelTypeIfAllowed,
-  createSubAccount,
+  createClientAccount,
+  INVITE_VALID_DAYS,
+  invitationEmail,
+  sendPlatformEmail,
   getAccountBusiness,
   getAgencyAccess,
   getAgencyBillingPause,
@@ -104,28 +108,64 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_client_account",
-    "Create a client account (sub-account) under an agency. Agency members only; plan limits apply. " +
-      "funnel_type sets the client's funnel: one of the agency's types (list_agency_funnel_types; the old project_template values VSL, Webinar and CAM still work). " +
-      "No project is started: launch it later with launch_project. " +
-      "The funnel type is skipped (funnel_type null) when the account has no Projects module. " +
-      "management: managed (default; managed by the agency: funnel type, onboarding, project tracker and the agency's fixed Library folders) " +
-      "or self (self-managed by the client: none of those, no funnel type, just the Library with their own folders).",
+    "Create a client account (sub-account) under an agency, like the app's \"New client account\" dialog, in one call. Needs 'Create client accounts' at the agency; plan limits apply. " +
+      "management: managed (default; managed by the agency: funnel type, onboarding, project and the agency's fixed Library folders) or self (self-managed by the client: none of those, just the Library with their own folders). " +
+      "kind: client (default, a client business) or internal (the agency's own workspace: no project). " +
+      "funnel_type: one of the agency's types (list_agency_funnel_types; the old project_template values VSL, Webinar and CAM still work); a managed client account without one gets the agency's first type. " +
+      "A managed client account gets its project launched from the funnel type straight away (\"<Type> Funnel\", in Onboarding, with its tasks, managed by you); " +
+      "the funnel type and project are skipped when the account has no Projects module. " +
+      "onboarding_lock: locked keeps the client on the Onboarding tab until onboarding is complete (managed client accounts). " +
+      "owner_email (and owner_name) invites the account's owner as Account owner and emails them the invitation; the link is returned too. " +
+      "plan_id puts the account on one of the agency's client plans (list_client_plans), template_id starts it from a template (list_templates).",
     {
       agency_id: z.uuid(),
       name: z.string().min(2).max(100),
       timezone: z.string().default("Asia/Kolkata"),
       management: z.enum(["managed", "self"]).default("managed"),
+      kind: z.enum(["client", "internal"]).default("client"),
       funnel_type: z.string().min(2).max(64).describe("A funnel type key from list_agency_funnel_types (built-in keys like vsl_call, or the agency's own agency_… keys)").optional(),
       project_template: z.enum(["VSL", "Webinar", "CAM"]).optional().describe("Deprecated: use funnel_type."),
+      onboarding_lock: z.enum(["open", "locked"]).default("open"),
+      owner_email: z.email().optional(),
+      owner_name: z.string().max(100).optional(),
+      plan_id: z.uuid().optional(),
+      template_id: z.uuid().optional(),
     },
-    async ({ agency_id, name, timezone, management, funnel_type, project_template }) => {
-      await agency(agency_id);
-      const { id, funnelType } = await ctx.as(async (tx) => {
-        const id = await createSubAccount(tx, { agencyId: agency_id, name, timezone, management });
-        const funnelType = management === "managed" ? await setFunnelTypeIfAllowed(tx, id, funnel_type ?? project_template) : null;
-        return { id, funnelType };
-      });
-      return { id, url: `${ctx.origin}/s/${id}`, management, funnel_type: funnelType };
+    async ({ agency_id, name, timezone, management, kind, funnel_type, project_template, onboarding_lock, owner_email, owner_name, plan_id, template_id }) => {
+      const access = await agency(agency_id);
+      const r = await ctx.as((tx) =>
+        createClientAccount(tx, { agencyId: agency_id, userId: ctx.userId }, {
+          name,
+          kind,
+          timezone,
+          management,
+          onboardingLock: onboarding_lock,
+          planId: plan_id ?? null,
+          snapshotId: template_id ?? null,
+          ownerEmail: owner_email ?? null,
+          ownerName: owner_name,
+          funnelType: funnel_type ?? project_template ?? null,
+        }),
+      );
+      if (r.status !== "created" || !r.subAccountId) throw new UserFacingError("The account couldn't be created (see list_client_onboardings).");
+      let invite: { email: string; link: string; emailed: boolean } | null = null;
+      if (r.token && owner_email) {
+        const email = owner_email.trim().toLowerCase();
+        const link = `${agencyAppOrigin(access.agency.branding) ?? ctx.origin}/invite/${r.token}`;
+        const emailed = await sendPlatformEmail(
+          invitationEmail({ to: email, link, teamName: name.trim(), invitedBy: access.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(access.agency.name, access.agency.branding) }),
+        ).then((sent) => !!sent, (error) => (console.error("onboarding invite email failed", error), false));
+        invite = { email, link, emailed };
+      }
+      return {
+        id: r.subAccountId,
+        url: `${ctx.origin}/s/${r.subAccountId}`,
+        management,
+        kind,
+        funnel_type: r.funnelType,
+        project: r.projectId ? { id: r.projectId, url: `${ctx.origin}/s/${r.subAccountId}/dashboard/project?project=${r.projectId}` } : null,
+        owner_invite: invite,
+      };
     },
   );
 

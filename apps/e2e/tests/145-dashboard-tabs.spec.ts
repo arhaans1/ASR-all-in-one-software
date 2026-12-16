@@ -16,16 +16,17 @@ const ONBOARDING = [
 test("dashboard tabs: the project overview is locked for the client until onboarding is complete; list, board and timeline", async ({ page, browser }) => {
   const { subAccountId: sub } = await newWorkspace(page, "Tabs");
 
-  // The team picks the funnel type and launches the project from the Project overview tab.
+  // The account's project started from the first funnel type; the team switches it to VSL call booking and rebuilds it
+  // from the Project overview tab.
   await page.goto(`/s/${sub}/dashboard`);
   await page.locator('a[data-tab="project"]').click();
-  await page.waitForURL(/dashboard\/project$/);
+  await page.waitForURL(/dashboard\/project/);
   const card = page.getByTestId("funnel-launch");
   await card.getByLabel("Funnel type").selectOption("vsl_call");
+  await card.getByLabel(/Also rebuild/).check();
   await card.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Funnel type saved.")).toBeVisible();
-  await card.getByRole("button", { name: "Launch VSL Call Booking Funnel" }).click();
-  await page.waitForURL(/dashboard\/project\?project=[0-9a-f-]{36}/);
+  await expect(page.getByText("Funnel type saved and the project rebuilt.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^VSL Call Booking Funnel/ })).toBeVisible();
   // The team sees it (it's their board) with a note that the client can't yet, what's missing, and a preview.
   const note = page.getByTestId("client-lock-note");
   await expect(note).toContainText("Your client can't see this yet. It unlocks for them when onboarding is done (0/7).");

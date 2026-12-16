@@ -15,6 +15,8 @@ async function templateGuarded<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 import { newInviteToken } from "./team";
+import { listAgencyFunnelTypes } from "./agency-funnel-types";
+import { launchProjectIfNone, setFunnelTypeIfAllowed } from "./projects";
 
 /**
  * Hierarchy phase 4: onboarding. Manual (agency staff), from a snapshot, and after a paid checkout
@@ -189,6 +191,28 @@ export async function onboardClient(tx: UserTx, agencyId: string, input: z.input
     await guarded(() => tx.execute(sql`select app.set_onboarding_lock(${r.sub_account_id}::uuid, 'locked')`));
   }
   return { status: r.status, subAccountId: r.sub_account_id ?? null, invitationId: r.invitation_id ?? null, token: r.invitation_id ? (invite?.token ?? null) : null };
+}
+
+/**
+ * "New client account" in one step (the agency's dialog and MCP create_client_account): creates the account and invites
+ * its owner (onboardClient), sets a managed client account's funnel type (the agency's first type when none is given)
+ * and launches its project from it (launchProjectIfNone; docs/ONBOARDING-REVAMP.md "Project on creation"). Self-managed
+ * and internal accounts get neither. The funnel type and project are skipped, not refused, when the account has no
+ * Projects module or the person can't edit projects there.
+ */
+export async function createClientAccount(
+  tx: UserTx,
+  scope: { agencyId: string; userId: string },
+  input: z.input<typeof onboardInput> & { funnelType?: string | null },
+): Promise<OnboardResult & { funnelType: string | null; projectId: string | null }> {
+  const { funnelType: pick, ...rest } = input;
+  const r = await onboardClient(tx, scope.agencyId, rest);
+  const managedClient = (rest.management ?? "managed") === "managed" && (rest.kind ?? "client") === "client";
+  if (r.status !== "created" || !r.subAccountId || (rest.management ?? "managed") !== "managed") return { ...r, funnelType: null, projectId: null };
+  const key = pick?.trim() || (managedClient ? ((await listAgencyFunnelTypes(tx, scope.agencyId)).types[0]?.key ?? null) : null);
+  const funnelType = await setFunnelTypeIfAllowed(tx, r.subAccountId, key);
+  const projectId = funnelType && managedClient ? await launchProjectIfNone(tx, { agencyId: scope.agencyId, subAccountId: r.subAccountId, userId: scope.userId }) : null;
+  return { ...r, funnelType, projectId };
 }
 
 /**

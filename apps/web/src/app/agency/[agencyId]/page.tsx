@@ -75,8 +75,7 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
         <p className="mt-1 text-xs text-muted">Self-managed accounts get no funnel type, onboarding, project tracker or fixed Library folders: just the Library with their own folders.</p>
       </div>
       <OnboardingLockField />
-      <SelectField label="Funnel type (managed accounts; you can change it later)" name="funnelType" defaultValue="">
-        <option value="">Decide later</option>
+      <SelectField label="Funnel type (managed client accounts; its project starts from it)" name="funnelType" defaultValue={funnelTypes[0]?.key ?? ""} required>
         {funnelTypes.map((f) => (
           <option key={f.key} value={f.key}>
             {f.name}
@@ -114,7 +113,7 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
         <Field label="Owner's email" name="ownerEmail" type="email" hint="optional" placeholder="owner@clinic.com" />
         <Field label="Owner's name" name="ownerName" hint="optional" />
       </div>
-      <p className="text-xs text-muted">No project is started yet: open the account's Project overview and launch it when you're ready (it's named after the funnel type, with its tasks). The owner gets an invitation email and signs in with Google, a password or a magic link as Account owner.</p>
+      <p className="text-xs text-muted">A managed client account gets its project straight away: named after the funnel type, in Onboarding, with its tasks, managed by you (it shows in Projects). The owner gets an invitation email and signs in with Google, a password or a magic link as Account owner.</p>
     </FormDialog>
   ) : null;
 
