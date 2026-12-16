@@ -1,27 +1,29 @@
-import { KeyRound, Mail, MonitorSmartphone } from "lucide-react";
+import { KeyRound, MonitorSmartphone } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Field } from "@/components/ui";
 import { requireUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { SectionHeader } from "../section-header";
-import { changeEmailAction, changePasswordAction, signOutOtherDevicesAction } from "./actions";
+import { EmailChangeNote, SignInEmail } from "../sign-in-email";
+import { changePasswordAction, signOutOtherDevicesAction } from "./actions";
 import { Authenticators } from "./authenticators";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Sign-in & security" };
 
 /** My profile → Sign-in & security: sign-in email, password, two-step sign-in (authenticator apps) and signing out other devices. */
-export default async function SecurityPage() {
+export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ email?: string }> }) {
   const user = await requireUser();
   const viewingAs = !!user.imp;
   const supabase = await createSupabaseServerClient();
-  const [{ data }, { data: auth }] = await Promise.all([supabase.auth.mfa.listFactors(), supabase.auth.getUser()]);
+  const [{ data }, { data: auth }, { email: emailStep }] = await Promise.all([supabase.auth.mfa.listFactors(), supabase.auth.getUser(), searchParams]);
   // An email change started here and not confirmed yet (Supabase keeps it as new_email).
   const pendingEmail = !viewingAs ? (auth.user?.new_email ?? null) : null;
   const factors = (data?.totp ?? []).map((f) => ({ id: f.id, name: f.friendly_name || "Authenticator app", createdAt: f.created_at }));
   return (
     <>
       <SectionHeader title="Sign-in & security" description="Your password, two-step sign-in and the devices you're signed in on." />
+      <EmailChangeNote step={emailStep} email={auth.user?.email ?? user.email ?? ""} />
       {viewingAs ? (
         <p className="mb-6 rounded-lg border border-warning/30 bg-warning/5 p-4 text-sm text-muted">You&apos;re viewing as someone else. Sign-in settings below are your own; they change theirs themselves.</p>
       ) : null}
@@ -34,13 +36,7 @@ export default async function SecurityPage() {
               actions={pendingEmail ? <Badge tone="warning">Waiting to confirm</Badge> : null}
             />
             <CardBody>
-              <ActionForm action={changeEmailAction} resetOnSuccess className="flex flex-wrap items-end gap-3">
-                <Field label="New email" name="email" type="email" autoComplete="email" required maxLength={320} className="min-w-64 flex-1" />
-                <SubmitButton disabled={viewingAs}>
-                  <Mail className="size-4" /> Change email
-                </SubmitButton>
-              </ActionForm>
-              <p className="mt-3 text-xs text-muted">We email a confirmation link to the new address (and to your current one). Nothing changes until you confirm.</p>
+              <SignInEmail email={auth.user?.email ?? user.email ?? ""} pendingEmail={pendingEmail} back="/account/security" viewingAs={viewingAs} />
             </CardBody>
           </Card>
           <Card data-testid="password-card">

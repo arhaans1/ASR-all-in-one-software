@@ -1,5 +1,5 @@
-import { authEmails, authEmailSender, authLinkTarget, resolveAppDomain, sendAuthEmail, verifyAuthHook, type AuthEmailSender, type AuthHookPayload } from "@asr/core";
-import { getDatabase, withAnon, withService } from "@asr/db";
+import { verifyAuthHook, type AuthHookPayload } from "@asr/core";
+import { deliverAuthEmails } from "@/lib/auth-email-delivery";
 
 export const dynamic = "force-dynamic";
 
@@ -29,44 +29,7 @@ export async function POST(request: Request) {
     return fail(400, "Bad payload");
   }
 
-  const appUrl = (process.env.APP_URL ?? "").trim().replace(/\/+$/, "");
-  const platformOrigin = /^https?:\/\/[^/\s]+$/.test(appUrl) ? appUrl : new URL(request.url).origin;
-  const platformHost = new URL(platformOrigin).host.toLowerCase();
-  const redirectTo = payload.email_data.redirect_to;
-  let redirectHost = "";
-  try {
-    redirectHost = new URL(redirectTo ?? "").host.toLowerCase();
-  } catch {
-    /* none */
-  }
-  const db = getDatabase();
-  // Started on an agency's (active) app domain: that agency wins.
-  let hostAgencyId: string | null = null;
-  if (redirectHost && redirectHost !== platformHost) {
-    const agency = await withAnon(db, (tx) => resolveAppDomain(tx, redirectHost)).catch(() => null);
-    if (agency) hostAgencyId = agency.agencyId;
-  }
-  let sender: AuthEmailSender | null = null;
-  try {
-    sender = await withService(db, (tx) => authEmailSender(tx, { userId: payload.user.id, email: payload.user.email, agencyId: hostAgencyId }));
-  } catch (error) {
-    console.warn("auth email: agency lookup failed", error instanceof Error ? error.message : error);
-  }
-
-  // The page to land on comes from redirect_to when it's on the platform or a known app domain; the link's host is
-  // always ours: the white-label agency's app domain when branded, else the platform (never anything from the request).
-  const known = [platformHost, ...(hostAgencyId ? [redirectHost] : []), ...(sender ? [sender.appDomain] : [])];
-  const { next } = authLinkTarget(redirectTo, platformOrigin, known);
-  const asr = authEmails(payload, { origin: platformOrigin, next }, null);
-  const emails = sender ? authEmails(payload, { origin: `https://${sender.appDomain}`, next }, sender.brand) : asr;
-  try {
-    for (const [i, e] of emails.entries()) {
-      const sent = await sendAuthEmail(e, sender?.domain ?? null, {}, sender ? asr[i] : undefined);
-      if (sent.id === null) return fail(503, "Platform email is not set up");
-    }
-  } catch (error) {
-    console.error("auth email failed", payload.email_data.email_action_type, error instanceof Error ? error.message : error);
-    return fail(500, "The email couldn't be sent");
-  }
+  const sent = await deliverAuthEmails(payload, new URL(request.url).origin);
+  if (!sent.ok) return fail(sent.status, sent.message);
   return Response.json({});
 }

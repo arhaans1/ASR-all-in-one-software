@@ -24,7 +24,22 @@ GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 CREATE TABLE auth.users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text,
-  raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb
+  raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb,
+  -- A pending sign-in email change (Supabase Auth's columns).
+  email_change text DEFAULT '',
+  email_change_token_new text DEFAULT '',
+  email_change_token_current text DEFAULT '',
+  email_change_confirm_status smallint DEFAULT 0,
+  email_change_sent_at timestamptz
+);
+
+-- One-time tokens (email links); token_type is an enum in Supabase, text here.
+CREATE TABLE auth.one_time_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  token_type text NOT NULL,
+  token_hash text NOT NULL,
+  relates_to text NOT NULL DEFAULT ''
 );
 
 -- Second factors (two-step sign-in); the columns our functions read.

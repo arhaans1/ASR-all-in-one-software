@@ -82,9 +82,10 @@ test("agency team: owners rename people, the only owner can't be demoted or remo
   await page.goto("/account/security");
   const card = page.getByTestId("email-card");
   await expect(card).toContainText(`You sign in with ${myEmail}`, { ignoreCase: true });
-  await card.getByLabel("New email").fill(newEmail);
   await card.getByRole("button", { name: "Change email" }).click();
-  await expect(page.getByText(`Check ${newEmail} (and your current inbox)`)).toBeVisible();
+  await card.getByLabel("New email").fill(newEmail);
+  await card.getByRole("button", { name: "Send confirmation link" }).click();
+  await expect(card.getByTestId("email-pending")).toContainText(`Confirmation sent to ${newEmail}`);
   await page.reload();
   await expect(card.getByText("Waiting to confirm")).toBeVisible();
   expect((await db`select email from profiles where email = ${myEmail.toLowerCase()}`).length).toBe(1); // nothing changed yet

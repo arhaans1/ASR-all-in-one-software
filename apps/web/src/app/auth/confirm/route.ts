@@ -24,13 +24,21 @@ export async function GET(request: NextRequest) {
   }
 
   let ok = false;
+  // A sign-in email change (docs/ARCHITECTURE.md "Changing your sign-in email"): with secure email change the first of
+  // the two links only counts (no session yet); the second, or the only one, finishes it and signs this browser in.
+  let emailStep: "confirmed" | "half" | null = null;
   if (code) {
     ok = !(await supabase.auth.exchangeCodeForSession(code)).error;
   } else if (tokenHash && type) {
-    ok = !(await supabase.auth.verifyOtp({ type, token_hash: tokenHash })).error;
+    const { data, error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
+    ok = !error;
+    if (ok && type === "email_change") emailStep = data?.session ? "confirmed" : "half";
   }
 
   // Invite and password-reset links: choose a password first.
   const next = type === "recovery" || type === "invite" ? "/auth/set-password" : safeNext(searchParams.get("next"));
-  return NextResponse.redirect(new URL(ok ? next : "/login?error=link", origin));
+  if (!ok) return NextResponse.redirect(new URL(type === "email_change" ? "/login?error=email_change" : "/login?error=link", origin));
+  const to = new URL(next, origin);
+  if (emailStep) to.searchParams.set("email", emailStep);
+  return NextResponse.redirect(to);
 }
