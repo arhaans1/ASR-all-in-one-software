@@ -4,8 +4,8 @@ import { card } from "./ui";
 
 /**
  * The main community's About card on the right (Community and Members tabs), like Skool's: its cover image at 16:9 (the
- * brand gradient without one), the portal's name as in the header with its address below, the description, a row of
- * numbers and, on the Community tab, "See members".
+ * brand gradient without one), headed "About this community", then the portal's name as in the header with its address
+ * below, the description, a row of numbers and, on the Community tab, "See members".
  */
 export function CommunityAboutCard({
   community,
@@ -19,7 +19,7 @@ export function CommunityAboutCard({
   community: { name: string; description: string | null; cover_image_url?: string | null };
   color: string;
   stats: { n: number; label: string; testId?: string }[];
-  /** h1 on the Community tab (its page title), h2 elsewhere. */
+  /** The "About this community" heading: h1 on the Community tab, h2 elsewhere. */
   heading?: "h1" | "h2";
   action?: { href: string; label: string } | null;
   /** The name the header shows (the business), so the two agree; the community's own name without it. */
@@ -38,9 +38,12 @@ export function CommunityAboutCard({
         <div data-testid="about-cover-fallback" className="h-20" style={{ background: `linear-gradient(135deg, ${color}, ${color}99)` }} />
       )}
       <div className="p-4">
-        <Heading data-testid="about-title" className="text-lg leading-snug font-bold">
-          {name}
+        <Heading data-testid="about-heading" className="text-[13px] font-semibold tracking-wide text-black/50 uppercase">
+          About this community
         </Heading>
+        <p data-testid="about-title" className="mt-1 text-lg leading-snug font-bold">
+          {name}
+        </p>
         {address ? (
           <p data-testid="about-address" className="truncate text-[13px] text-black/50">
             {address}

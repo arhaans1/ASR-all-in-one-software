@@ -20,13 +20,14 @@ export async function openTeamPortal(tx: UserTx, subAccountId: string): Promise<
 
 /**
  * "Open member portal" in one round trip: the person's portal contact (as openTeamPortal) and the portal's address name,
- * if it has one (docs/COURSES.md "Portal address"), so the sign-in can go straight to the portal's own address.
+ * if it has one (docs/COURSES.md "Portal address"), so the sign-in can go straight to the portal's own address. The
+ * account's first portal (its id is the account's; docs/MULTI-PORTAL.md): an account with several has a settings row each.
  */
 export async function openTeamPortalHome(tx: UserTx, subAccountId: string): Promise<{ contactId: string; slug: string | null }> {
   const denied = () => new UserFacingError("You need Courses or Community in this account to open the member portal.");
   try {
     const [row] = (await tx.execute<{ id: string | null; slug: string | null }>(
-      sql`select app.team_portal_contact(${subAccountId}) as id, (select ps.slug from public.portal_settings ps where ps.sub_account_id = ${subAccountId}) as slug`,
+      sql`select app.team_portal_contact(${subAccountId}) as id, (select ps.slug from public.portal_settings ps where ps.portal_id = ${subAccountId}) as slug`,
     )) as unknown as { id: string | null; slug: string | null }[];
     if (!row?.id) throw denied();
     return { contactId: row.id, slug: row.slug ?? null };

@@ -703,8 +703,9 @@ back) never count. Runs are added directly, like "Deal stuck in a stage" (0327),
 
 ## Community cover image
 
-The portal's community page has an **About this community** card in its right column (below the feed on phones): the
-main community's name, description, counts and **See members**. Its top is the community's own cover image
+The portal's community page has an **About this community** card in its right column (below the feed on phones),
+headed "About this community" (h1 on the Community tab, h2 on Members): the portal's name as in the header with its
+address, the main community's description, counts and **See members**. Its top is the community's own cover image
 (`communities.cover_image_url`, returned by `app.community_feed` as `community.cover_image_url`), shown as an `<img>` at
 16:9 with `object-cover`, so any image fills the card without stretching (a square or a wide 4:1 banner is cropped to the
 middle). Without a cover (or with a link that isn't https) the card keeps the 80px brand-colour gradient, as before.
