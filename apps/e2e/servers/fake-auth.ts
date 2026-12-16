@@ -282,6 +282,9 @@ export function startFakeAuth(port: number, databaseUrl: string) {
           if (typeof b.email === "string" && b.email.toLowerCase() !== u.email.toLowerCase()) {
             if ((await factorsOf(u.id)).some((f) => f.status === "verified") && verifyClaims(auth)?.aal !== "aal2") return fail(res, 403, "insufficient_aal", "AAL2 session is required to update email or password when MFA is enabled.");
             if (await byEmail(b.email)) return fail(res, 422, "email_exists", "A user with this email address has already been registered");
+            // As Supabase: one email change email a minute per person, cancelled or not (email_change_sent_at stays).
+            const [last] = await sql<{ left: number | null }[]>`select ceil(60 - extract(epoch from now() - email_change_sent_at))::int as left from auth.users where id = ${u.id}`;
+            if (last?.left && last.left > 0) return fail(res, 429, "over_email_send_rate_limit", `For security purposes, you can only request this after ${last.left} seconds.`);
             await emailChangeLink(u.id, b.email.toLowerCase(), url.searchParams.get("redirect_to") ?? "");
           }
         }

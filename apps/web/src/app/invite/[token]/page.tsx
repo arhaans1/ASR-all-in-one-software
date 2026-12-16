@@ -3,7 +3,7 @@ import { AlertCircle, Building2, MailCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { moduleLabels, RoleBadge } from "@/components/team";
-import { Card } from "@/components/ui";
+import { Badge, Card } from "@/components/ui";
 import { asUser, requireUser } from "@/lib/session";
 import { acceptInvitationAction } from "./actions";
 
@@ -53,7 +53,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
       <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink">{invite.subAccountName ?? invite.agencyName}</h1>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
         <span>{invite.subAccountName ? invite.agencyName : "Agency team"}</span>
-        <RoleBadge role={invite.role} />
+        {invite.roleName && invite.role !== "owner" ? <Badge tone="neutral">{invite.roleName}</Badge> : <RoleBadge role={invite.role} />}
       </div>
       {invite.role === "user" && invite.modules.length ? (
         <p className="mt-3 text-sm text-muted">You'll have access to: {moduleLabels(invite.modules).join(", ")}.</p>

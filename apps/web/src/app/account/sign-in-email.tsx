@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Mail, RotateCw, X } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Button, Field, Input, Label } from "@/components/ui";
@@ -23,6 +23,10 @@ export function SignInEmail({
   viewingAs?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  // Once a request is pending, the New email form is done with: after "Cancel change" the plain button comes back.
+  useEffect(() => {
+    if (pendingEmail) setEditing(false);
+  }, [pendingEmail]);
   return (
     <div className="space-y-3" data-testid="sign-in-email">
       <div>

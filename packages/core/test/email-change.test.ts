@@ -24,7 +24,9 @@ describe("email change", () => {
   it("turns Supabase's errors into plain messages", () => {
     expect(emailChangeErrorMessage({ code: "email_exists" })).toBe(EMAIL_TAKEN_MESSAGE);
     expect(emailChangeErrorMessage({ message: "A user with this email address has already been registered" })).toBe(EMAIL_TAKEN_MESSAGE);
-    expect(emailChangeErrorMessage({ status: 429 })).toMatch(/Too many emails/);
+    expect(emailChangeErrorMessage({ status: 429 })).toBe("Too many emails just now. Try again in a minute.");
+    expect(emailChangeErrorMessage({ code: "over_email_send_rate_limit", message: "For security purposes, you can only request this after 42 seconds." })).toBe("Too many emails just now. Try again in 42 seconds.");
+    expect(emailChangeErrorMessage({ status: 429, message: "For security purposes, you can only request this after 1 seconds." })).toBe("Too many emails just now. Try again in 1 second.");
     expect(emailChangeErrorMessage({ code: "unexpected_failure" })).toMatch(/Couldn't start/);
   });
 

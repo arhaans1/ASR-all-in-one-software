@@ -52,6 +52,9 @@ test("agency sections: a limited custom agency role sees only its sections and e
   const mira = await ctx.newPage();
   await signUp(mira, "Mira Shah", email);
   await mira.goto(new URL(link).pathname);
+  // The invite page names the custom role too, not "Admin".
+  await expect(mira.getByText("Agency staff (limited)", { exact: true })).toBeVisible();
+  await expect(mira.getByText("Admin", { exact: true })).toHaveCount(0);
   await mira.getByRole("button", { name: "Accept invitation" }).click();
   await mira.waitForURL(new RegExp(`/agency/${agencyId}`));
   await mira.waitForLoadState("networkidle");

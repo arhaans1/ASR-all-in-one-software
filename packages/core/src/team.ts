@@ -198,6 +198,8 @@ export type InvitationDetails = {
   subAccountName: string | null;
   email: string;
   role: string;
+  /** The invited role's name (a custom role's own name) when the invitation names one. */
+  roleName: string | null;
   modules: string[];
   invitedByName: string | null;
   status: "pending" | "accepted" | "revoked" | "expired";
@@ -216,7 +218,8 @@ export async function getInvitation(tx: UserTx, token: string): Promise<Invitati
     modules: string[];
     invited_by_name: string | null;
     status: InvitationDetails["status"];
-  }>(sql`select * from app.get_invitation(${token})`);
+    role_name: string | null;
+  }>(sql`select g.*, app.invitation_role_name(${token}) as role_name from app.get_invitation(${token}) g`);
   const r = rows[0];
   if (!r) return null;
   return {
@@ -227,6 +230,7 @@ export async function getInvitation(tx: UserTx, token: string): Promise<Invitati
     subAccountName: r.sub_account_name,
     email: r.email,
     role: (r.agency_role ?? r.sub_account_role)!,
+    roleName: r.role_name,
     modules: r.modules,
     invitedByName: r.invited_by_name,
     status: r.status,

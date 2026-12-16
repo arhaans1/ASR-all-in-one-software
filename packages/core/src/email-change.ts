@@ -58,7 +58,12 @@ export function emailChangeWait(sentAt: string | null, now = Date.now()): number
 /** A Supabase Auth error from starting or resending an email change, as a message for the person. */
 export function emailChangeErrorMessage(error: { code?: string; status?: number; message?: string }): string {
   if (error.code === "email_exists" || /already (been )?registered|already exists/i.test(error.message ?? "")) return EMAIL_TAKEN_MESSAGE;
-  if (error.code === "over_email_send_rate_limit" || error.status === 429 || /only request this after|rate limit/i.test(error.message ?? "")) return "Too many emails just now. Try again in a minute.";
+  if (error.code === "over_email_send_rate_limit" || error.status === 429 || /only request this after|rate limit/i.test(error.message ?? "")) {
+    // Supabase's once-a-minute limit says how long is left ("you can only request this after 42 seconds").
+    const left = Number(/after (\d+) seconds?/i.exec(error.message ?? "")?.[1]);
+    if (left > 0 && left <= EMAIL_CHANGE_RESEND_SECONDS) return `Too many emails just now. Try again in ${left} second${left === 1 ? "" : "s"}.`;
+    return "Too many emails just now. Try again in a minute.";
+  }
   if (error.code === "email_address_invalid" || error.code === "validation_failed") return "Enter a valid email address.";
   return "Couldn't start the email change. Try again in a minute.";
 }
