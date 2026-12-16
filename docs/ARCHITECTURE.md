@@ -200,6 +200,14 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   branded delivery as the hook (`apps/web/src/lib/auth-email-delivery.ts`). It is refused unless Supabase's "Secure
   email change" is on, so an access key alone can't move someone's sign-in: the current inbox has to confirm too.
   `cancel_email_change` cancels; `get_my_profile` returns `pendingEmail`. Code: `packages/core/src/email-change.ts`.
+- A session signed out elsewhere: the app checks sign-in with `getClaims()` (the access token, verified locally), so a
+  window whose session Supabase already ended still looks signed in until the token runs out, but GoTrue refuses
+  `updateUser` / `resend` with 403 `session_not_found`. The email change and password actions catch that
+  (`isSessionEnded`), clear this browser's session and go to `/login?error=session_ended&next=…` ("You were signed out
+  …"). Any other unknown Supabase error shows its own message and code in brackets. **Sign out** (`/auth/signout`) ends
+  this browser's session only (`scope: "local"`); Supabase's default ("global") ended every window the person had, which
+  is how a sign-out to try an invitation as someone else broke the email change in the window still open (Dec 2026).
+  "Sign out other devices" (`scope: "others"`) on Sign-in & security is the way to end the rest.
 ### My profile
 - Everything that belongs to the person rather than to a business is one page, `/account` (`apps/web/src/app/account/`),
   opened from **My profile** in the user menu at the bottom of the sidebar. Its layout draws the app frame once with a

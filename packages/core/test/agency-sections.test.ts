@@ -12,6 +12,7 @@ import {
   createSubAccount,
   firstAgencySection,
   getAgencyAccess,
+  getInvitation,
   getSubAccountAccess,
   inviteToAgency,
   listAgencyTeam,
@@ -82,6 +83,8 @@ describe("a custom limited agency role", () => {
     // Team → Pending invitations names the role picked, not "Admin".
     const pending = await as(u.owner, (tx) => listPendingInvitations(tx, { agencyId }));
     expect(pending.find((i) => i.email === "limited-sections@example.com")).toMatchObject({ agencyRole: "staff", roleName: "Agency staff (limited)" });
+    // So does the invite page the invitee opens.
+    expect(await as(u.limited, (tx) => getInvitation(tx, token))).toMatchObject({ role: "staff", roleName: "Agency staff (limited)", subAccountName: null });
     await as(u.limited, (tx) => acceptInvitation(tx, token));
     const a = await access(u.limited);
     expect(a.role).toBe("staff");

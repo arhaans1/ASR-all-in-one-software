@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withUser, type UserTx } from "../src/client";
-import { agencies, agencyMembers, invitations, platformAdmins, subAccountMembers, subAccounts } from "../src/schema";
+import { agencies, agencyMembers, invitations, platformAdmins, roles, subAccountMembers, subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 let t: TestDb;
@@ -178,6 +178,23 @@ describe("accepting", () => {
       .from(agencyMembers)
       .where(and(eq(agencyMembers.agencyId, agencyId), eq(agencyMembers.userId, u.invitee)));
     expect(m?.role).toBe("staff");
+  });
+
+  it("the invite page names a custom role picked for the invitation", async () => {
+    const [role] = await t.admin
+      .insert(roles)
+      .values({ agencyId, level: "agency", name: "Agency staff (limited)" })
+      .returning({ id: roles.id });
+    const roleName = (userId: string, token: string) =>
+      as(userId, (tx) => tx.execute<{ n: string | null }>(sql`select app.invitation_role_name(${token}) as n`)).then((r) => r[0]!.n);
+    const custom = await invite(u.owner, { email: "invitee@example.com", agencyRole: "staff", roleId: role!.id });
+    expect(await roleName(u.invitee, custom)).toBe("Agency staff (limited)");
+    const plain = await invite(u.owner, { email: "invitee@example.com", agencyRole: "staff" });
+    expect(await roleName(u.invitee, plain)).toBeNull();
+    expect(await roleName(u.invitee, "nope")).toBeNull();
+    // Signed out (no auth.uid()): nothing, and anon can't call it at all.
+    const anonOk = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('anon', 'app.invitation_role_name(text)', 'execute') as ok`);
+    expect(anonOk[0]!.ok).toBe(false);
   });
 
   it("unknown tokens reveal nothing", async () => {

@@ -55,7 +55,10 @@ test("Automations: nested folders (GHL style) and the Delete contact step must c
   // A workflow at the top; the folder row counts what's inside it, subfolders included.
   await page.goto(list);
   await newWorkflow(page, "Spam clean-up");
-  await page.goto(list);
+  // Back from the editor without a reload: the new workflow is on the list (the browser keeps pages for 30 seconds).
+  await page.getByRole("link", { name: "Automations", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/automations$/);
+  await expect(page.getByRole("link", { name: "Spam clean-up", exact: true })).toBeVisible();
   await expect(page.locator("[data-folder-row=Webinar]")).toContainText("1 workflow · 1 folder");
   await expect(page.getByRole("link", { name: "Webinar reminders" })).toHaveCount(0);
 

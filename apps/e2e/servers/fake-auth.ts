@@ -6,12 +6,19 @@
  * (/storage/v1: upload, list, public and signed reads, signed uploads, remove), keeping files in memory with no
  * access rules: storage RLS is tested in packages/db, not here. Never used outside tests.
  */
-import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID, scryptSync, sign as signWith, timingSafeEqual, verify as verifyWith } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import postgres from "postgres";
 
 const SECRET = "e2e-fake-auth-secret";
 const b64 = (v: string | Buffer) => Buffer.from(v).toString("base64url");
+// Like Supabase's asymmetric signing keys (prod): people whose email starts with "jwks-" get ES256 tokens, which the
+// app checks locally with the public key from /.well-known/jwks.json (getClaims never asks the server). Everyone else
+// keeps HS256 tokens, which getClaims checks by asking the server (GET /user).
+const EC = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const EC_KID = "e2e-es256";
+const EC_JWK = { ...(EC.publicKey.export({ format: "jwk" }) as Record<string, string>), kid: EC_KID, alg: "ES256", use: "sig", key_ops: ["verify"] };
+const usesJwks = (email: string) => email.toLowerCase().startsWith("jwks-");
 
 type Aal = "aal1" | "aal2";
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -42,7 +49,11 @@ type User = { id: string; email: string; meta: Record<string, unknown>; created:
 export function startFakeAuth(port: number, databaseUrl: string) {
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
   const passwords = new Map<string, string>(); // email → salt:hash
-  const refresh = new Map<string, { id: string; aal: Aal }>(); // refresh token → user id and session level
+  const refresh = new Map<string, { id: string; aal: Aal; sid: string }>(); // refresh token → user id, session level and session
+  // Sessions, as in Supabase: signing out ends them (scope local, others or global), and a token of an ended session
+  // still verifies locally (getClaims) but Supabase Auth refuses it with 403 session_not_found.
+  const sessionUser = new Map<string, string>(); // session id → user id
+  const endedSessions = new Set<string>();
   // Two-step sign-in: authenticator apps live in auth.mfa_factors (app.mfa_required() reads it); their
   // secrets and names here. Codes are real TOTP codes (RFC 6238), so tests compute them from the secret.
   const factorInfo = new Map<string, { secret: string; name: string; created: string }>();
@@ -68,23 +79,29 @@ export function startFakeAuth(port: number, databaseUrl: string) {
   const files = new Map<string, { type: string; body: Buffer }>(); // "bucket/path" → file
   const tokens = new Map<string, string>(); // signed read / upload token → "bucket/path"
 
-  const sign = (u: User, aal: Aal) => {
+  const sign = (u: User, aal: Aal, sid: string) => {
     const now = Math.floor(Date.now() / 1000);
-    const head = b64(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+    const es = usesJwks(u.email);
+    const head = b64(JSON.stringify(es ? { alg: "ES256", typ: "JWT", kid: EC_KID } : { alg: "HS256", typ: "JWT" }));
     const amr = aal === "aal2" ? [{ method: "totp", timestamp: now }, { method: "password", timestamp: now }] : [{ method: "password", timestamp: now }];
     const body = b64(
-      JSON.stringify({ sub: u.id, email: u.email, role: "authenticated", aud: "authenticated", aal, amr, iat: now, exp: now + 3600, user_metadata: u.meta, app_metadata: { provider: "email" }, session_id: randomUUID() }),
+      JSON.stringify({ sub: u.id, email: u.email, role: "authenticated", aud: "authenticated", aal, amr, iat: now, exp: now + 3600, user_metadata: u.meta, app_metadata: { provider: "email" }, session_id: sid }),
     );
-    const sig = b64(createHmac("sha256", SECRET).update(`${head}.${body}`).digest());
+    const sig = b64(es ? signWith("sha256", Buffer.from(`${head}.${body}`), { key: EC.privateKey, dsaEncoding: "ieee-p1363" }) : createHmac("sha256", SECRET).update(`${head}.${body}`).digest());
     return `${head}.${body}.${sig}`;
   };
-  const verifyClaims = (token: string): { sub: string; aal: Aal } | null => {
+  const verifyClaims = (token: string): { sub: string; aal: Aal; sid: string } | null => {
     const [h, b, s] = token.split(".");
     if (!h || !b || !s) return null;
-    const want = b64(createHmac("sha256", SECRET).update(`${h}.${b}`).digest());
-    if (want.length !== s.length || !timingSafeEqual(Buffer.from(want), Buffer.from(s))) return null;
-    const claims = JSON.parse(Buffer.from(b, "base64url").toString()) as { sub: string; exp: number; aal: Aal };
-    return claims.exp > Date.now() / 1000 ? { sub: claims.sub, aal: claims.aal } : null;
+    const alg = (JSON.parse(Buffer.from(h, "base64url").toString()) as { alg?: string }).alg;
+    if (alg === "ES256") {
+      if (!verifyWith("sha256", Buffer.from(`${h}.${b}`), { key: EC.publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(s, "base64url"))) return null;
+    } else {
+      const want = b64(createHmac("sha256", SECRET).update(`${h}.${b}`).digest());
+      if (want.length !== s.length || !timingSafeEqual(Buffer.from(want), Buffer.from(s))) return null;
+    }
+    const claims = JSON.parse(Buffer.from(b, "base64url").toString()) as { sub: string; exp: number; aal: Aal; session_id: string };
+    return claims.exp > Date.now() / 1000 ? { sub: claims.sub, aal: claims.aal, sid: claims.session_id } : null;
   };
   const verify = (token: string) => verifyClaims(token)?.sub ?? null;
   const factorsOf = async (userId: string) => {
@@ -113,10 +130,11 @@ export function startFakeAuth(port: number, databaseUrl: string) {
     updated_at: u.created,
   };
   };
-  const session = async (u: User, aal: Aal = "aal1") => {
+  const session = async (u: User, aal: Aal = "aal1", sid: string = randomUUID()) => {
     const rt = randomBytes(24).toString("hex");
-    refresh.set(rt, { id: u.id, aal });
-    return { access_token: sign(u, aal), token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: rt, user: await userJson(u) };
+    refresh.set(rt, { id: u.id, aal, sid });
+    sessionUser.set(sid, u.id);
+    return { access_token: sign(u, aal, sid), token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: rt, user: await userJson(u) };
   };
   const byId = async (id: string) => {
     const [r] = await sql<{ id: string; email: string; meta: Record<string, unknown> }[]>`select id, email, raw_user_meta_data as meta from auth.users where id = ${id}`;
@@ -233,6 +251,7 @@ export function startFakeAuth(port: number, databaseUrl: string) {
       const path = url.pathname.replace(/^\/auth\/v1/, "");
       if (req.method === "OPTIONS") return send(res, 204, {});
       if (path === "/health") return send(res, 200, { ok: true });
+      if (path === "/.well-known/jwks.json") return send(res, 200, { keys: [EC_JWK] });
       if (req.method === "POST" && path === "/signup") {
         const b = await readBody(req);
         const email = String(b.email ?? "").toLowerCase();
@@ -260,13 +279,15 @@ export function startFakeAuth(port: number, databaseUrl: string) {
         }
         if (grant === "refresh_token") {
           const r = refresh.get(String(b.refresh_token ?? ""));
-          const u = r ? await byId(r.id) : null;
+          const u = r && !endedSessions.has(r.sid) ? await byId(r.id) : null;
           if (!u) return fail(res, 400, "refresh_token_not_found", "Invalid Refresh Token");
-          return send(res, 200, await session(u, r!.aal));
+          return send(res, 200, await session(u, r!.aal, r!.sid));
         }
         return fail(res, 400, "unsupported_grant_type", "Unsupported grant type");
       }
       const auth = (req.headers.authorization ?? "").replace(/^Bearer /i, "");
+      const sid = verifyClaims(auth)?.sid;
+      if (sid && endedSessions.has(sid)) return fail(res, 403, "session_not_found", "Session not found");
       if (path === "/user") {
         const id = verify(auth);
         const u = id ? await byId(id) : null;
@@ -282,6 +303,9 @@ export function startFakeAuth(port: number, databaseUrl: string) {
           if (typeof b.email === "string" && b.email.toLowerCase() !== u.email.toLowerCase()) {
             if ((await factorsOf(u.id)).some((f) => f.status === "verified") && verifyClaims(auth)?.aal !== "aal2") return fail(res, 403, "insufficient_aal", "AAL2 session is required to update email or password when MFA is enabled.");
             if (await byEmail(b.email)) return fail(res, 422, "email_exists", "A user with this email address has already been registered");
+            // As Supabase: one email change email a minute per person, cancelled or not (email_change_sent_at stays).
+            const [last] = await sql<{ left: number | null }[]>`select ceil(60 - extract(epoch from now() - email_change_sent_at))::int as left from auth.users where id = ${u.id}`;
+            if (last?.left && last.left > 0) return fail(res, 429, "over_email_send_rate_limit", `For security purposes, you can only request this after ${last.left} seconds.`);
             await emailChangeLink(u.id, b.email.toLowerCase(), url.searchParams.get("redirect_to") ?? "");
           }
         }
@@ -309,7 +333,17 @@ export function startFakeAuth(port: number, databaseUrl: string) {
         if (row) await emailChangeLink(row.id, email, url.searchParams.get("redirect_to") ?? "");
         return send(res, 200, {});
       }
-      if (req.method === "POST" && path === "/logout") return send(res, 204, {});
+      if (req.method === "POST" && path === "/logout") {
+        const who = verifyClaims(auth);
+        if (who) {
+          const scope = url.searchParams.get("scope") ?? "global";
+          for (const [s, user] of sessionUser) {
+            if (user !== who.sub) continue;
+            if (scope === "local" ? s === who.sid : scope === "others" ? s !== who.sid : true) endedSessions.add(s);
+          }
+        }
+        return send(res, 204, {});
+      }
       if (req.method === "POST" && path === "/recover") {
         const b = await readBody(req);
         const u = await byEmail(String(b.email ?? ""));
