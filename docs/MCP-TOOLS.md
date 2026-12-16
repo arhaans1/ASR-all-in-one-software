@@ -1111,6 +1111,7 @@ is done there too.
 | `list_agency_meta_ad_accounts` | Ad accounts the agency's Meta connection can see. |
 | `link_client_meta_ad_account` / `unlink_client_meta_ad_account` | Links one to a client account with the agency's connection, or unlinks it. |
 | `disconnect_agency_meta` | Removes the agency's Meta connection. |
+| `disconnect_client_meta` | Removes a client account's own Meta connection (and unlinks the ad accounts read with it), e.g. to take over an account the agency manages. Agency owners and roles with "Connect Meta and link ad accounts". |
 | `get_agency_support_settings` / `update_agency_support_settings` | Client tickets on or off, where they're emailed, the client help chat and which accounts get it. |
 | `ask_asr_about_ticket` | From a client's ticket on the agency's desk, opens a ticket with ASR support about it. |
 

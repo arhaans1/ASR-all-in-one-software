@@ -90,6 +90,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     listMetaAdAccounts: async () => [{ id: "row1", adAccountId: "act_1" }],
     removeMetaAdAccount: rec("unlink"),
     removeMetaConnection: rec("disconnect"),
+    removeClientMetaToken: rec("disconnect-client"),
     getAgencySupportSettings: async () => ({ clientSupport: "agency", supportEmail: "help@acme.test", clientChat: false }),
     listClientChatAccounts: async () => [],
     saveAgencySupportSettings: rec("support"),
@@ -277,7 +278,7 @@ describe("MCP agency extra tools", () => {
   });
 
   it("the agency's Meta tools need Connect Meta and link ad accounts (agency_meta.connect) for staff", async () => {
-    const meta = ["list_agency_meta_ad_accounts", "link_client_meta_ad_account", "unlink_client_meta_ad_account", "disconnect_agency_meta"];
+    const meta = ["list_agency_meta_ad_accounts", "link_client_meta_ad_account", "unlink_client_meta_ad_account", "disconnect_agency_meta", "disconnect_client_meta"];
     const args = { agency_id: AG, sub_account_id: SUB, ad_account_id: "act_1" };
     // Staff with the Meta Ads section but not the permission: refused before anything is changed.
     let t = setup("staff", ["agency_sections.meta_ads"]);
@@ -290,7 +291,10 @@ describe("MCP agency extra tools", () => {
     t = setup("staff", ["agency_sections.meta_ads", "agency_meta.connect"]);
     expect(await t("link_client_meta_ad_account")(args)).toEqual({ id: "row1" });
     await t("unlink_client_meta_ad_account")({ ...args, ad_account_id: "1" });
-    expect(calls.map((c) => c[0])).toEqual(["link", "unlink"]);
+    // And disconnects a client's own connection (an account the agency manages keeps the data until then).
+    expect(await t("disconnect_client_meta")({ agency_id: AG, sub_account_id: SUB })).toEqual({ ok: true });
+    expect(calls.map((c) => c[0])).toEqual(["link", "unlink", "disconnect-client"]);
+    expect(calls.at(-1)).toEqual(["disconnect-client", SUB]);
   });
 
   it("changes only the support settings passed, and asks ASR about a client's ticket", async () => {
