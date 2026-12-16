@@ -2,6 +2,7 @@ import "server-only";
 import {
   addAgencySendingDomain,
   AUTH_TEST_KINDS,
+  authEmailBrand,
   authEmailStatus,
   defaultSes,
   getAgencyAccess,
@@ -160,7 +161,7 @@ export function agencyEmailTools(
 
   tool(
     "send_test_sign_in_email",
-    `Send a sample branded sign-in email (kind: ${AUTH_TEST_KINDS.join(", ")}; its link and code don't work) the way the agency's people get them: its name, logo and colour, from noreply@ its default verified domain through Amazon SES and with links on its app domain when it is white label with a verified domain, else ASR Media Pro's look from the platform's address. Goes to the connected person's own email unless "to" is given. Returns how it went out (via ses or resend, and the From). Only send when the user asks. Agency owners.`,
+    `Send a sample branded sign-in email (kind: ${AUTH_TEST_KINDS.join(", ")}; its link and code don't work) the way the agency's people get them: its name, logo and colour, from noreply@ its default verified domain through Amazon SES and with links on its app domain when it is white label with a verified domain; otherwise the same name, logo and colour its members get (the brand real sign-in emails use) from the platform's address, with links on the platform. Goes to the connected person's own email unless "to" is given. Returns how it went out (via ses or resend, and the From). Only send when the user asks. Agency owners.`,
     { agency_id: z.uuid(), kind: z.enum(AUTH_TEST_KINDS).default("magiclink"), to: z.email().max(200).optional().describe("Default: your own sign-in email") },
     async ({ agency_id, kind, to }) => {
       await agency(agency_id, true);
@@ -168,19 +169,24 @@ export function agencyEmailTools(
       if (!status) throw new UserFacingError("Agency not found.");
       const address = (to ?? (await ctx.as((tx) => ownProfileEmail(tx, ctx.userId))) ?? "").trim().toLowerCase();
       if (!address) throw new UserFacingError("Pass to: your profile has no email.");
+      // Like real delivery (auth-email-delivery.ts): white label + SES sends from the agency's domain with links on its
+      // app domain; otherwise the agency's look from app.auth_email_brand (as the hook resolves it for its members), from
+      // the platform's address with links on the platform. The owner check above ran as the person first.
+      const own = status.branded && status.sesReady;
+      const brand = own ? status.brand : await ctx.service((tx) => authEmailBrand(tx, { agencyId: agency_id }));
       const r = await sendAuthTestEmail(
         {
           to: address,
           kind,
           agencyName: status.brand.name,
-          brand: status.branded && status.sesReady ? status.brand : null,
-          domain: status.branded && status.sesReady ? status.sendingDomain : null,
-          origin: status.branded && status.sesReady && status.appDomain ? `https://${status.appDomain}` : ctx.origin,
+          brand,
+          domain: own ? status.sendingDomain : null,
+          origin: own && status.appDomain ? `https://${status.appDomain}` : ctx.origin,
         },
         { ses: ses(), ...(deps.sendPlatform ? { sendPlatform: deps.sendPlatform } : {}) },
       );
       if (!r.id) throw new UserFacingError("Nothing could send it: neither Amazon SES nor the platform email is set up.");
-      return { sent: true, to: address, kind, via: r.via, from: r.from, branded: status.branded && status.sesReady, hookOn: status.hookOn };
+      return { sent: true, to: address, kind, via: r.via, from: r.from, branded: !!brand, look: brand?.name ?? "ASR Media Pro", ownDomain: own, hookOn: status.hookOn };
     },
   );
 }

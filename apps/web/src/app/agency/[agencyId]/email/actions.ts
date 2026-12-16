@@ -1,6 +1,6 @@
 "use server";
 
-import { addAgencySendingDomain, authEmailStatus, removeAgencySendingDomain, sendAuthTestEmail, setAgencyDefaultSendingDomain, setSendingDomainReplies, UserFacingError, verifyAgencySendingDomainNow } from "@asr/core";
+import { addAgencySendingDomain, authEmailBrand, authEmailStatus, removeAgencySendingDomain, sendAuthTestEmail, setAgencyDefaultSendingDomain, setSendingDomainReplies, UserFacingError, verifyAgencySendingDomainNow } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -72,8 +72,11 @@ export async function sendSignInTestAction(agencyId: string, _prev: ActionState,
     if (!user.email) throw new UserFacingError("Your account has no email address.");
     const status = await asUser((tx) => authEmailStatus(tx, agencyId));
     if (!status) throw new UserFacingError("Agency not found.");
-    const branded = status.branded && status.sesReady;
-    const r = await sendAuthTestEmail({ to: user.email, kind: "magiclink", agencyName: status.brand.name, brand: branded ? status.brand : null, domain: branded ? status.sendingDomain : null, origin: branded && status.appDomain ? `https://${status.appDomain}` : await appUrl() });
+    // Like real delivery: from the agency's domain only when white label with SES; otherwise its look from
+    // app.auth_email_brand (as its members get it) from the platform's address. The owner check above ran first.
+    const own = status.branded && status.sesReady;
+    const brand = own ? status.brand : await withService(getDatabase(), (tx) => authEmailBrand(tx, { agencyId }));
+    const r = await sendAuthTestEmail({ to: user.email, kind: "magiclink", agencyName: status.brand.name, brand, domain: own ? status.sendingDomain : null, origin: own && status.appDomain ? `https://${status.appDomain}` : await appUrl() });
     if (!r.id) throw new UserFacingError("Nothing could send it: email isn't set up yet.");
     return { message: `Sent to ${user.email}${r.from ? ` from ${r.from}` : ""}.` };
   }, "sendSignInTest");
