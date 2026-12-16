@@ -1,9 +1,11 @@
 import {
   canManage,
+  clientMetaAccess,
   configFromAccount,
   getMetaLink,
   listMetaAdAccounts,
   listMetaLaunches,
+  MANAGED_META_DENIED,
   metaAdsLoginEnabled,
   metaConnectionStatus,
   PRESETS,
@@ -29,17 +31,21 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
   const { subAccountId } = await params;
   const sp = await searchParams;
   // The account's Meta link: started while the access check runs (RLS applies).
-  const linkLoad = startLoading(asUser((tx) => Promise.all([getMetaLink(tx, subAccountId), listMetaAdAccounts(tx, subAccountId)])));
+  const linkLoad = startLoading(asUser((tx) => Promise.all([getMetaLink(tx, subAccountId), listMetaAdAccounts(tx, subAccountId), clientMetaAccess(tx, subAccountId)])));
   const ctx = await requireModule(subAccountId, "meta_ads");
-  const admin = canManage(ctx.level);
+  const team = canManage(ctx.level);
   const agencyMember = AGENCY_LEVELS.includes(ctx.level);
   const selection = selectionFrom(sp);
   const base = `/s/${subAccountId}/meta-ads`;
+  const [link, accounts, access] = await linkLoad();
+  // Meta Ads → Settings (connect Meta, link ad accounts): on an account the agency manages only the agency's Meta
+  // people; on a self-managed one its admins too (app.can_client_meta; docs/META_ADS.md "Managed accounts").
+  const admin = access.allowed;
+  const waitForAgency = access.managed ? MANAGED_META_DENIED : "Your agency will link your Meta ad account here.";
   const showSettings = admin && sp.tab === "settings";
   const canLaunch = ctx.level === "platform_admin" || ctx.permissions.includes("meta_ads.launch");
   const showCampaigns = sp.tab === "campaigns";
 
-  const [link, accounts] = await linkLoad();
   const linked = accounts.length > 0;
   const accountName = (a: { accountName: string | null; adAccountId: string }) => a.accountName ?? a.adAccountId;
   // Only the settings view needs this (a database read). The report comes from Meta and is streamed below,
@@ -71,7 +77,7 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
               .
             </>
           ) : (
-            "Your agency will link your Meta ad account here."
+            waitForAgency
           )}
         </EmptyState>
       </>
@@ -151,7 +157,7 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
         {admin ? (
           <MetaSettings subAccountId={subAccountId} link={link} accounts={accounts} selected={sp.account ?? null} agencyConnected={agencyConnected} agencyMember={agencyMember} loginEnabled={metaAdsLoginEnabled()} justConnected={sp.connect === "ok"} />
         ) : (
-          <EmptyState icon={Target} title="No ad account linked yet">Your agency will link your Meta ad account here.</EmptyState>
+          <EmptyState icon={Target} title="No ad account linked yet">{waitForAgency}</EmptyState>
         )}
       </>
     );
@@ -182,7 +188,7 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
         ))}
       </nav>
       <Suspense key={`${picked?.id ?? "all"}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
-        <AdsDashboard subAccountId={subAccountId} accounts={shown} selection={selection} audience={admin ? "team" : "client"} timeZone={ctx.subAccount.timezone} />
+        <AdsDashboard subAccountId={subAccountId} accounts={shown} selection={selection} audience={team ? "team" : "client"} timeZone={ctx.subAccount.timezone} />
       </Suspense>
     </>
   );

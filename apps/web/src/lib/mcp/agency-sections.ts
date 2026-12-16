@@ -88,6 +88,7 @@ export const AGENCY_TOOL_SECTIONS: Record<string, AgencySectionId> = {
   link_client_meta_ad_account: "meta_ads",
   unlink_client_meta_ad_account: "meta_ads",
   disconnect_agency_meta: "meta_ads",
+  disconnect_client_meta: "meta_ads",
   // Reports, Activity
   get_agency_report: "reports",
   get_activity_log: "activity",

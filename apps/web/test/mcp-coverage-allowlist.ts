@@ -97,7 +97,6 @@ export const NOT_IN_MCP: Record<string, string> = {
     "endImpersonation",
     "openRouterAuthUrl",
     "readIntakeSecret",
-    "removeClientMetaToken",
     "saveAgencyAiKey",
     "saveAiCredential",
     "saveClientMetaToken",

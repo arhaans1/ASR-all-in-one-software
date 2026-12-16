@@ -115,6 +115,8 @@ beforeAll(async () => {
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Dr Mehta" }));
   otherSub = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Fit Gym" }));
+  // Client admins connect Meta and link ad accounts only on self-managed accounts (docs/META_ADS.md "Managed accounts").
+  await t.admin.execute(sql`update sub_accounts set management = 'self' where agency_id = ${agencyId}::uuid`);
   await t.admin.insert(subAccountMembers).values([
     { subAccountId, agencyId, userId: clientAdmin, role: "admin" },
     { subAccountId, agencyId, userId: member, role: "user", modules: ["meta_ads"] },

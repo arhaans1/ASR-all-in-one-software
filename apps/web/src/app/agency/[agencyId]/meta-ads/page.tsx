@@ -24,7 +24,7 @@ import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { AdsDashboard, DashboardSkeleton } from "@/app/s/[subAccountId]/meta-ads/dashboard";
 import { LAUNCH_STATUS } from "@/app/s/[subAccountId]/meta-ads/launch/status";
-import { removeAgencyMetaAction, saveAgencyMetaAction } from "./actions";
+import { removeAgencyMetaAction, removeClientConnectionAction, saveAgencyMetaAction } from "./actions";
 import { AccountFilter } from "@/app/s/[subAccountId]/meta-ads/account-filter";
 import { LinkClientAccount, UnlinkClientAccount } from "./link-row";
 import { AllClientsSummary, SUMMARY_SORTS, type SummarySort } from "./summary";
@@ -262,6 +262,13 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {status && canConnect ? <LinkClientAccount agencyId={agencyId} subAccountId={selected.sub.id} linked={selected.accounts.map((a) => a.adAccountId)} /> : null}
+                  {canConnect && selected.link?.tokenHint ? (
+                    <ActionForm action={removeClientConnectionAction.bind(null, agencyId, selected.sub.id)}>
+                      <SubmitButton variant="ghost" size="sm" className="text-danger" confirm="Disconnect this client's own Meta connection? Ad accounts linked through it are unlinked. Nothing changes in Meta.">
+                        Disconnect client&apos;s Meta
+                      </SubmitButton>
+                    </ActionForm>
+                  ) : null}
                   {canView ? (
                     <Link href={`/s/${selected.sub.id}/meta-ads`} className={buttonClass("ghost", "sm")}>
                       Open in the account <ExternalLink />

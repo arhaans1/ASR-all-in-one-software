@@ -132,6 +132,24 @@ callback, and the MCP tools `list_agency_meta_ad_accounts`, `link_client_meta_ad
 next to the account's own `app.can_manage_sub_account`. Everyone else sees "Ask your agency owner for the Connect Meta
 permission."
 
+### Managed client accounts
+
+On a client account the agency manages (`sub_accounts.management = 'managed'`), only the agency connects Meta and links
+ad accounts. `app.can_client_meta(sub)` = `app.can_agency_meta(agency)`, or `management = 'self'` and
+`app.can_manage_sub_account(sub)`; it is the write policy (`USING` and `WITH CHECK`) of `meta_ad_accounts` and
+`meta_ad_links` (migration 1435). The app checks the same first (`clientMetaAccess` / `assertClientMeta` in
+`packages/core/src/meta-ads.ts`), because a write RLS refuses on update or delete would otherwise change nothing silently:
+the account's Meta Ads page (no Settings tab for client-side people; they see "Your agency manages your Meta ad accounts.
+Ask them to link one."), its server actions, `/api/meta-ads/start` and the callback for a client account, and the MCP
+settings tools (`list_linkable_meta_ad_accounts`, `link_meta_ad_account`, `unlink_meta_ad_account`,
+`set_meta_ad_identity`, `update_meta_ad_account_settings`). Reading (dashboard, campaigns) is unchanged.
+
+A client's own connection on a managed account (saved before, or while it was self-managed) is kept and keeps
+reporting; nothing is deleted when an account switches from self-managed to managed. Client-side people just can't
+change it any more. The agency removes it with **Disconnect client's Meta** on the agency page
+(`removeClientConnectionAction`) or the MCP tool `disconnect_client_meta` (`removeClientMetaToken`: clears the token and
+unlinks the ad accounts read with it). Self-managed accounts behave as before.
+
 ### The agency's Facebook Login
 
 **Continue with Facebook** on the agency page runs the same Facebook Login for Business as a client account
