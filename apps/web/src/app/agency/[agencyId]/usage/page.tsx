@@ -27,7 +27,7 @@ import { UsageMeter } from "@/components/usage-meter";
 import { Badge, Card, CardBody, CardHeader, formatDate, inputClass, PageHeader } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { cancelSubscriptionAction, changePlanAction, resumeEmailAction, saveBillingDetailsAction, setEmailCapAction, subscribeAction } from "./actions";
 import { AgencyBillingFields } from "./billing-fields";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
@@ -49,7 +49,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
       emailNow: thisMonth ? null : await emailUsageByAccount(tx, { agencyId }),
     })),
   );
-  const access = await requireAgency(agencyId);
+  const access = await requireAgencySection(agencyId, "usage");
   const canBill = access.role === "owner" || access.role === "platform_admin";
   const canCap = access.permissions.includes("saas_plans.manage");
   const [{ usage, email, emailNow }, { subscription, billingProfile, invoices, pause }] = await Promise.all([

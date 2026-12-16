@@ -24,6 +24,7 @@ vi.mock("@asr/core", async (importOriginal) => {
       calls.push({ name: "setAgencyMemberRole", args: [a, u, role] });
       team = team.map((m) => (m.userId === u ? { ...m, role } : m));
     },
+    setAgencyMemberAgencyRole: async (_tx: unknown, a: string, u: string, roleId: string) => void calls.push({ name: "setAgencyMemberAgencyRole", args: [a, u, roleId] }),
     removeAgencyMember: async (_tx: unknown, a: string, u: string) => void calls.push({ name: "removeAgencyMember", args: [a, u] }),
     listCustomFields: async () => fields,
     reorderCustomFields: async (_tx: unknown, s: string, ids: string[]) => {
@@ -86,6 +87,12 @@ describe("MCP admin extras", () => {
     expect(called("setAgencyMemberRole")[0]!.args).toEqual([AG, U2, "owner"]);
     await expect(setup()("set_agency_member_role")({ agency_id: STAFF_AG, user_id: U2, role: "owner" })).rejects.toThrow(/Only agency owners/);
     await expect(setup()("set_agency_member_role")({ agency_id: AG, user_id: SUB, role: "staff" })).rejects.toThrow(/isn't on this agency's team/);
+    // A custom agency role (the agency sections it opens, with every client account).
+    const ROLE = "33333333-3333-4333-8333-333333333333";
+    await setup()("set_agency_member_role")({ agency_id: AG, user_id: U2, role_id: ROLE });
+    expect(called("setAgencyMemberAgencyRole")[0]!.args).toEqual([AG, U2, ROLE]);
+    await expect(setup()("set_agency_member_role")({ agency_id: AG, user_id: U2, role: "staff", role_id: ROLE })).rejects.toThrow(/not both/);
+    await expect(setup()("set_agency_member_role")({ agency_id: AG, user_id: U2 })).rejects.toThrow(/not both/);
   });
 
   it("removes someone else from the team", async () => {

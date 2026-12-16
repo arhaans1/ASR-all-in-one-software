@@ -2,14 +2,14 @@ import { getAgencyInvoice } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { InvoiceView } from "@/components/invoice/invoice-view";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 
 export const metadata = { title: "Invoice" };
 
 /** ASR's GST invoice for one plan payment (agency owners). */
 export default async function AgencyInvoicePage({ params }: { params: Promise<{ agencyId: string; invoiceId: string }> }) {
   const { agencyId, invoiceId } = await params;
-  const access = await requireAgency(agencyId);
+  const access = await requireAgencySection(agencyId, "usage");
   if (access.role !== "owner" && access.role !== "platform_admin") notFound();
   const invoice = await asUser((tx) => getAgencyInvoice(tx, invoiceId, agencyId));
   if (!invoice) notFound();

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { kickAiJobs } from "@/lib/ai-jobs";
-import { asUser, requireAgency, requireModule } from "@/lib/session";
+import { asUser, assertAgencySection, requireModule } from "@/lib/session";
 
 /** AI generators in Project Studio (docs/AI-GENERATORS.md). The database checks every permission. */
 const studio = (sub: string) => `/s/${sub}/project-studio`;
@@ -93,7 +93,7 @@ export async function restoreVersionAction(subAccountId: string, itemId: string,
 
 export async function saveSkillAction(agencyId: string, skillId: string, systemPrompt: string): Promise<DataResult<string>> {
   return runDataAction(async () => {
-    await requireAgency(agencyId);
+    await assertAgencySection(agencyId, "ai_skills");
     const id = await asUser((tx) => editSkillPrompt(tx, agencyId, skillId, systemPrompt));
     revalidatePath(`/agency/${agencyId}/ai/skills`);
     return id;

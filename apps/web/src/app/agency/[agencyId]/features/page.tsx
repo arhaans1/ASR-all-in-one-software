@@ -1,7 +1,7 @@
 import { agencyEntitlements, isPlatformOwner, listClientPlans, listSnapshots, listSubAccountPlans, saasOverview } from "@asr/core";
 import { PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { FeaturesManager } from "./features-manager";
 import { SellClientAccounts } from "./sell-client-accounts";
 
@@ -20,7 +20,7 @@ export default async function FeaturesPage({ params }: { params: Promise<{ agenc
       saas: await saasOverview(tx, agencyId),
     })),
   );
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "plans");
   const data = await load();
   const { saas, ...plans } = data;
   const canManagePlans = data.platformOwner || ctx.permissions.includes("saas_plans.manage");

@@ -10,20 +10,22 @@ Your agency team is the people who work for your agency, as opposed to each clie
 
 Every person has:
 
-- an **agency role** on the Team page: **Owner** or **Admin**;
+- an **agency role** on the Team page: **Owner**, **Admin** or another agency role (Agency manager, Agency staff or one
+  of your custom agency roles), which also decides which [agency sections](#agency-sections) they see;
 - an **access scope**: every client account (with one agency role), or only the client accounts you choose (each with
   its own role);
 - inside each client account, optional per-person exceptions and a records setting, set on that account's Team page.
 
 ## Who can use it
 
-- **Invite, rename, change Owner/Admin, remove:** agency owners only. Admins can't, because changing roles would let
+- **Invite, rename, change someone's agency role, remove:** agency owners only. Admins can't, because changing roles would let
   them make themselves an owner. Everyone on the team can see pending invitations.
 - **Change someone's sign-in email:** nobody but that person, on their own profile (see below).
 - **Change where someone works (the Client accounts button):** people with "Invite and change agency staff" (agency
   owners and admins by default). Never for yourself.
 - **Create and edit custom roles:** people with "Invite and change agency staff".
-- Everyone on the agency team can see the Team and Roles pages.
+- Who sees the Team and Roles pages (and every other agency section) depends on their role: see
+  [Agency sections](#agency-sections).
 
 Your agency plan limits how many team members you can have, and pending invitations count toward it (see
 [Plan and usage](/help/plan-and-usage)).
@@ -58,8 +60,11 @@ The Team page's **Owner** matches the Agency owner role, and **Admin** matches A
 1. Go to **Team** and click **Invite**.
 2. Enter their **Email**.
 3. Pick a **Role**:
-   - **Admin: works in every client account**
-   - **Owner: also manages the agency and team**
+   - **Owner**: also manages the agency and team.
+   - **Admin: every agency section**: works in every client account and sees every agency section except the owners'
+     Agency settings and Email sending.
+   - **Agency manager**, **Agency staff** or one of your custom agency roles (marked **(custom)**): works in every
+     client account with that role's client permissions, and sees only the agency sections the role includes.
 4. Click **Create invite link**.
 
 The invitation is emailed to them, and the link is shown so you can also send it yourself (handy if the email lands in
@@ -79,7 +84,8 @@ name everywhere in the app. Their sign-in email isn't changed here: only they ca
 
 ## Change someone's agency role
 
-On **Team**, click **Change** next to the person's role, pick **Owner** or **Admin** and click **Change role**. An agency
+On **Team**, click **Change** next to the person's role, pick **Owner**, **Admin** or another agency role and click
+**Change role**. Picking a role other than Owner also gives them every client account with that role. An agency
 must always keep at least one owner: while there's only one, their row shows **The only owner** and has no **Change** or
 **Remove** button. Make someone else an owner first.
 
@@ -95,6 +101,31 @@ must always keep at least one owner: while there's only one, their row shows **T
 4. Click **Save**.
 
 Tip from the screen: Agency staff get module access only; Agency manager can also manage the account and its team.
+
+## Agency sections
+
+Each section of the agency menu has its own permission, under **Agency sections** in a role's permission grid:
+Client accounts list, My board, Projects, Team chat, Plans & features, Templates, Client delivery, Prospecting, Meta
+Ads, Reports, SaaS income, Activity, Team, Roles, Client tickets, Support access, Help, AI spend and Plan & usage. AI
+settings and AI skills follow "AI settings and keys" and "Edit AI generator skills"; **Agency settings** and **Email
+sending** are for agency owners only.
+
+Someone sees a section in the sidebar only when their role includes it. Opening a hidden section's address shows
+**You don't have access**, and its buttons and AI tools refuse too. Without the Client accounts list, the agency home
+opens their first section instead (they still work in the client accounts their role gives them).
+
+By default **Agency owner** and **Agency admin** have every section, and **Agency manager** and **Agency staff** have My
+board, Projects and Team chat. The Agency owner role always keeps Client accounts list, Team and Roles.
+
+### Example: staff who see only some sections
+
+1. On **Roles**, click **New role**, name it (for example "Agency staff (limited)") and start from **Agency staff
+   (agency)**.
+2. Click **Edit**, open **Agency sections** and switch on the sections they need, for example **Client accounts list**
+   and **Meta Ads** (My board, Projects and Team chat come from Agency staff). Change its client account permissions
+   if needed.
+3. On **Team**, invite them with that role, or use **Change** on their row. They work in every client account with the
+   role's client permissions and see only those agency sections.
 
 ## Remove someone
 
@@ -231,7 +262,12 @@ staff are listed as well. See [Account team](/help/account-team).
 - `set_agency_role_default`: copy a client-account role into every client account.
 - `list_agency_staff_access`, `set_staff_access`: which client accounts each team member works in.
 - `rename_agency_member`, `set_agency_member_role`, `remove_agency_member`: rename someone, make them an owner or
-  admin, or remove them. Agency owners only; the agency always keeps an owner.
+  admin (or give them another agency role with `role_id`), or remove them. Agency owners only; the agency always keeps
+  an owner.
+- `invite_agency_member` takes `role_id` (from `list_agency_roles`) to invite staff with an agency role other than
+  Agency admin. `create_agency_role` and `update_agency_role` switch the `agency_sections.*` permissions on or off.
+- Agency tools check the same sections as the menu: a tool for a section the person's role doesn't include refuses
+  with "You don't have access to this part of the agency."
 - `list_roles`, `create_role`, `invite_team_member`, `list_team`: roles and team inside one client account (see
   [Account team](/help/account-team)).
 
@@ -252,5 +288,7 @@ staff are listed as well. See [Account team](/help/account-team).
 - **"Move everyone off this role first."** Pick a replacement role when deleting it.
 - **A permission is greyed out with "Only the platform owner can switch this on for your agency".** It's a
   super-admin-only permission. Ask the platform team.
+- **"You don't have access" or "You don't have access to this part of the agency."** Their role doesn't include that
+  agency section. Add it to the role on **Roles** (under **Agency sections**), or give them another role.
 - **Someone can't see the agency pages.** They're set to **Only the accounts I choose**. Switch them to **Every client
   account** if they need the agency pages.

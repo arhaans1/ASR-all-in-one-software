@@ -3,13 +3,13 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { openTicketAction } from "@/app/support/actions";
 import { NewTicketForm } from "@/components/support/tickets";
 import { Card, PageHeader } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 
 export const metadata = { title: "Contact ASR support" };
 
 export default async function NewAgencyTicketPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  await requireAgency(agencyId);
+  await requireAgencySection(agencyId, "help");
   const accounts = await asUser((tx) => listSubAccounts(tx, agencyId));
   const base = `/agency/${agencyId}/help/tickets`;
   return (

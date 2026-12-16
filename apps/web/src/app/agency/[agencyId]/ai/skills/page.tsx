@@ -1,7 +1,6 @@
 import { getSkill, listSkills, SKILL_DEFS } from "@asr/core";
-import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { SkillsManager } from "./skills-manager";
 
 export const metadata = { title: "AI skills" };
@@ -9,8 +8,7 @@ export const metadata = { title: "AI skills" };
 /** The skill library: the team runs skills; only the agency owner saves new versions. */
 export default async function SkillsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgency(agencyId);
-  if (!(ctx.role === "platform_admin" || ctx.permissions.includes("ai_settings.manage") || ctx.permissions.includes("ai_skills.manage"))) notFound();
+  const ctx = await requireAgencySection(agencyId, "ai_skills");
   const skills = await asUser(async (tx) => {
     const list = await listSkills(tx, agencyId);
     return Promise.all(list.map(async (s) => ({ ...s, created_at: String(s.created_at), prompt: (await getSkill(tx, s.id))?.systemPrompt ?? "" })));

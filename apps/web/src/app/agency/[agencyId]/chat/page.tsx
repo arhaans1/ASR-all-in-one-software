@@ -2,7 +2,7 @@ import { getTeamChat, listTeamChats, listTeamNotes } from "@asr/core";
 import { MessagesSquare } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { cn, EmptyState, PageHeader } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { TeamChatThread, TeamNotes } from "./panels";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
@@ -12,7 +12,7 @@ const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
 export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ c?: string; tab?: string }> }) {
   const { agencyId } = await params;
   const { c, tab } = await searchParams;
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "chat");
   const threads = await asUser((tx) => listTeamChats(tx, agencyId, ctx.userId));
   const current = threads.find((t) => t.subAccountId === c) ?? null;
   const showNotes = tab === "notes";

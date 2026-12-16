@@ -1,6 +1,6 @@
 import { DONE_DAYS, getTeamBoard, listAgencyTeam, listSubAccounts } from "@asr/core";
 import { PageHeader } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { TeamBoardView } from "./board";
 
 export const metadata = { title: "My board" };
@@ -8,7 +8,7 @@ export const metadata = { title: "My board" };
 export default async function TeamBoardPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ user?: string }> }) {
   const { agencyId } = await params;
   const { user } = await searchParams;
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "board");
   const canSeeAll = ctx.role !== "staff"; // owners (and super admins) see every board
   const { team, clients } = await asUser(async (tx) => ({ team: await listAgencyTeam(tx, agencyId), clients: await listSubAccounts(tx, agencyId) }));
   const boardUserId = canSeeAll && user && team.some((m) => m.userId === user) ? user : ctx.userId;

@@ -5,12 +5,12 @@ import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { appUrl } from "@/lib/app-url";
-import { asUser, requireAgency, requireRealUser } from "@/lib/session";
+import { asUser, requireRealUser, assertAgencySection } from "@/lib/session";
 
 const path = (agencyId: string) => `/agency/${agencyId}/email`;
 
 async function requireDomainManager(agencyId: string) {
-  const ctx = await requireAgency(agencyId);
+  const ctx = await assertAgencySection(agencyId, "email");
   if (!ctx.permissions.includes("white_label.manage")) throw new UserFacingError("Only the agency owner can change sending domains.");
   return ctx;
 }

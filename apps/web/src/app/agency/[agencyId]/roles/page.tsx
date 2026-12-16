@@ -1,13 +1,13 @@
 import { editableSystemRoleIds, isPlatformOwner, listAgencySuperadminKeys, listRoles, myAgencyWideKeys } from "@asr/core";
 import { PageHeader } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { RolesManager } from "./roles-manager";
 
 export const metadata = { title: "Roles" };
 
 export default async function RolesPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "roles");
   const { roles, superadmin, platformOwner, mine, editable } = await asUser(async (tx) => ({
     roles: await listRoles(tx, agencyId),
     superadmin: await listAgencySuperadminKeys(tx, agencyId),

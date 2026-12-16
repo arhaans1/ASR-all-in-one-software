@@ -2,7 +2,7 @@ import { searchKbArticles } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { HelpCenter } from "@/components/help/help-center";
 import { buttonClass } from "@/components/ui/button";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 
 export const metadata = { title: "Help" };
 
@@ -11,7 +11,7 @@ export default async function AgencyHelpPage({ params, searchParams }: { params:
   const { agencyId } = await params;
   const q = ((await searchParams).q ?? "").trim().slice(0, 200);
   const load = startLoading(asUser((tx) => searchKbArticles(tx, q, { audiences: ["agency", "account"], limit: 200 })));
-  await requireAgency(agencyId);
+  await requireAgencySection(agencyId, "help");
   const base = `/agency/${agencyId}/help`;
   return (
     <HelpCenter

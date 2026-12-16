@@ -1,12 +1,11 @@
 import { agencyAppDomain, DEFAULT_BRAND_COLOR, getAgencyAlertEmails, getMailboxChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
 import { ArrowDown, ArrowUp, ExternalLink, Globe, ImageIcon, Link2, Pencil, Trash2 } from "lucide-react";
-import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { EmailLogoPreview } from "@/components/email-logo-preview";
 import { BrandColorField } from "@/components/brand-color-field";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Field, FileDropzone, Label, PageHeader, Select, SettingsLayout, Textarea } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import {
   checkAppDomainAction,
   deleteMenuLinkAction,
@@ -29,8 +28,7 @@ export const metadata = { title: "Agency settings" };
 
 export default async function AgencySettingsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgency(agencyId);
-  if (ctx.role === "staff") notFound();
+  const ctx = await requireAgencySection(agencyId, "settings");
   const brand = resolveBranding(ctx.agency.branding);
   const canManageTeam = ctx.permissions.includes("team.manage");
   const canEditLinks = ctx.permissions.includes("white_label.manage");

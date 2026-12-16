@@ -1,0 +1,73 @@
+import type { AgencySection } from "./permissions-catalog";
+
+/**
+ * Which agency menu sections someone sees (docs/HIERARCHY.md "Agency sections"). Each section of the agency menu has a
+ * key: `agency_sections.<section>` for the ones added with section permissions, and the checks they already had for
+ * the rest (Client delivery, AI settings and skills: their manage keys; Agency settings and Email sending: owners).
+ * The sidebar, each page, its server actions and the MCP tools behind it all use {@link canSeeAgencySection}.
+ * Platform staff on a support visit see every section (their access is the visit, not a role). Browser-safe.
+ */
+export type AgencySectionId = AgencySection | "client_delivery" | "ai_settings" | "ai_skills" | "settings" | "email";
+
+export type AgencySectionAccess = { role: "owner" | "staff" | "platform_admin"; permissions: readonly string[] };
+
+/** What a server action or MCP tool of a section someone can't open says. */
+export const NO_AGENCY_SECTION = "You don't have access to this part of the agency. Ask an agency owner to add it to your role.";
+
+/** The key a section needs, or "owner" for the owner-only ones. */
+export function agencySectionKey(section: AgencySectionId): string | "owner" {
+  switch (section) {
+    case "client_delivery":
+      return "client_delivery.manage";
+    case "ai_settings":
+      return "ai_settings.manage";
+    case "ai_skills":
+      return "ai_skills.manage";
+    case "settings":
+    case "email":
+      return "owner";
+    default:
+      return `agency_sections.${section}`;
+  }
+}
+
+export function canSeeAgencySection(access: AgencySectionAccess, section: AgencySectionId): boolean {
+  if (access.role === "platform_admin") return true;
+  const key = agencySectionKey(section);
+  if (key === "owner") return access.role === "owner";
+  // AI skills sit under AI settings: whoever manages AI settings sees them too.
+  if (section === "ai_skills" && access.permissions.includes("ai_settings.manage")) return true;
+  return access.permissions.includes(key);
+}
+
+/** Section paths under /agency/<id>, in menu order: where someone without the Client accounts list lands instead. */
+export const AGENCY_SECTION_PATHS: [AgencySectionId, string][] = [
+  ["clients", ""],
+  ["board", "/board"],
+  ["projects", "/projects"],
+  ["chat", "/chat"],
+  ["plans", "/features"],
+  ["templates", "/templates"],
+  ["client_delivery", "/client-delivery"],
+  ["prospecting", "/prospecting"],
+  ["meta_ads", "/meta-ads"],
+  ["reports", "/reports"],
+  ["revenue", "/revenue"],
+  ["activity", "/activity"],
+  ["team", "/team"],
+  ["roles", "/roles"],
+  ["client_tickets", "/help/clients"],
+  ["support_access", "/support"],
+  ["help", "/help"],
+  ["settings", "/settings"],
+  ["email", "/email"],
+  ["ai_settings", "/ai"],
+  ["ai_skills", "/ai/skills"],
+  ["ai_spend", "/ai/spend"],
+  ["usage", "/usage"],
+];
+
+/** The first section someone can open (relative to /agency/<id>), or null when they can open none. */
+export function firstAgencySection(access: AgencySectionAccess): string | null {
+  return AGENCY_SECTION_PATHS.find(([s]) => canSeeAgencySection(access, s))?.[1] ?? null;
+}

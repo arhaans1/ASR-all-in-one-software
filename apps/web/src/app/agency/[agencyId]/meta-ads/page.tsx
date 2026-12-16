@@ -17,7 +17,7 @@ import { SetupSteps } from "@/components/setup-steps";
 import { Suspense } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, ButtonLink, buttonClass, Card, CardBody, CardHeader, cn, EmptyState, Field, PageHeader, table } from "@/components/ui";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { AdsDashboard, DashboardSkeleton } from "@/app/s/[subAccountId]/meta-ads/dashboard";
 import { LAUNCH_STATUS } from "@/app/s/[subAccountId]/meta-ads/launch/status";
@@ -46,7 +46,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
   const load = startLoading(
     asUser((tx) => Promise.all([metaConnectionStatus(tx, agencyId), listSubAccounts(tx, agencyId), listAgencyMetaLinks(tx, agencyId), listAgencyMetaAdAccounts(tx, agencyId)])),
   );
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "meta_ads");
   const owner = ctx.role !== "staff";
   const [status, subs, links, allAccounts] = await load();
   const now = new Date();

@@ -1,19 +1,17 @@
 import { authEmailStatus, builtinEmailReady, listAgencySendingDomains, replyDomainsAvailable, sharedEmailDomain } from "@asr/core";
 import { AlertTriangle } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { SendingDomainCard } from "@/components/sending-domain-card";
 import { Badge, Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { addAgencyDomainAction, removeAgencyDomainAction, sendSignInTestAction, setAgencyDefaultDomainAction, setAgencyDomainRepliesAction, verifyAgencyDomainAction } from "./actions";
 
 export const metadata = { title: "Email sending" };
 
 export default async function AgencyEmailPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgency(agencyId);
-  if (ctx.role === "staff") notFound();
+  const ctx = await requireAgencySection(agencyId, "email");
   const canEdit = ctx.permissions.includes("white_label.manage");
   const [domains, signIn] = await asUser((tx) => Promise.all([listAgencySendingDomains(tx, agencyId), authEmailStatus(tx, agencyId)]));
   const shared = domains.find((d) => d.isDefault && d.status === "verified");

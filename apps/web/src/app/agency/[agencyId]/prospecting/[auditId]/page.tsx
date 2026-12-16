@@ -4,14 +4,14 @@ import { notFound } from "next/navigation";
 import { ProspectReport } from "@/components/prospecting/prospect-report";
 import { PageHeader } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 
 export const metadata = { title: "Website audit" };
 
 /** One audit inside the app, with a link to the printable copy for the prospect. */
 export default async function ProspectAuditPage({ params }: { params: Promise<{ agencyId: string; auditId: string }> }) {
   const { agencyId, auditId } = await params;
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "prospecting");
   const audit = await asUser((tx) => getProspectAudit(tx, auditId));
   if (!audit || audit.agencyId !== agencyId) notFound();
   return (

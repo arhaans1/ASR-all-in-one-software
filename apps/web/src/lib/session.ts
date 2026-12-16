@@ -1,5 +1,9 @@
 import "server-only";
 import {
+  canSeeAgencySection,
+  NO_AGENCY_SECTION,
+  UserFacingError,
+  type AgencySectionId,
   isSupportStaff,
   getAgencyAccess,
   getSubAccountAccess,
@@ -113,6 +117,24 @@ export const requireSubAccount = cache(async (subAccountId: string): Promise<Sub
   const user = await requireUser();
   return { ...access, userId: user.sub };
 });
+
+/**
+ * A page of one agency section (docs/HIERARCHY.md "Agency sections"): without its key, the agency's "You don't have
+ * access" page instead. Server actions and route handlers use {@link assertAgencySection}.
+ */
+/** An agency page of one section (docs/HIERARCHY.md "Agency sections"): without it, the "You don't have access" page. */
+export async function requireAgencySection(agencyId: string, section: AgencySectionId | AgencySectionId[]) {
+  const ctx = await requireAgency(agencyId);
+  if (![section].flat().some((s) => canSeeAgencySection(ctx, s))) redirect(`/agency/${agencyId}/no-access`);
+  return ctx;
+}
+
+/** The same for a section's server actions: they refuse with a message instead. Pass several when any of them will do. */
+export async function assertAgencySection(agencyId: string, section: AgencySectionId | AgencySectionId[]) {
+  const ctx = await requireAgency(agencyId);
+  if (![section].flat().some((s) => canSeeAgencySection(ctx, s))) throw new UserFacingError(NO_AGENCY_SECTION);
+  return ctx;
+}
 
 /**
  * My profile and the person's own connections (calendars, Zoom, Google) while every account they're in is locked until

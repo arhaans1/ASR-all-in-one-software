@@ -14,7 +14,7 @@ import {
   removeCommunityImage,
   reorderCustomFields,
   setAgencyMemberName,
-  setAgencyMemberRole,
+  setAgencyMemberAgencyRole, setAgencyMemberRole,
   UserFacingError,
 } from "@asr/core";
 import { z } from "zod";
@@ -43,11 +43,12 @@ export function adminExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_agency_member_role",
-    "Make someone on the agency's team an owner (manages the team, billing and settings) or staff. Agency owners only; the agency always keeps at least one owner.",
-    { agency_id: z.uuid(), user_id: z.uuid(), role: z.enum(["owner", "staff"]) },
-    async ({ agency_id, user_id, role }) => {
+    "Make someone on the agency's team an owner (manages the team, billing and settings) or staff. Or pass role_id (from list_agency_roles) to give them that agency role with every client account: Agency owner, Agency admin, Agency manager, Agency staff or one of the agency's own roles, which decide the agency sections they see. Agency owners only; the agency always keeps at least one owner.",
+    { agency_id: z.uuid(), user_id: z.uuid(), role: z.enum(["owner", "staff"]).optional(), role_id: z.uuid().optional() },
+    async ({ agency_id, user_id, role, role_id }) => {
+      if (!role === !role_id) throw new UserFacingError("Pass role (owner or staff) or role_id, not both.");
       await member(agency_id, user_id);
-      await ctx.as((tx) => setAgencyMemberRole(tx, agency_id, user_id, role));
+      await ctx.as((tx) => (role_id ? setAgencyMemberAgencyRole(tx, agency_id, user_id, role_id) : setAgencyMemberRole(tx, agency_id, user_id, role!)));
       return (await ownerTeam(agency_id)).find((x) => x.userId === user_id) ?? { userId: user_id, role };
     },
   );

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { MODULE_KEYS } from "./modules";
 import { assertWithinLimit } from "./plans";
-import { roleKeysOf } from "./permissions";
+import { roleKeysOf, setAgencyWide } from "./permissions";
 
 export const INVITE_VALID_DAYS = 7;
 
@@ -25,6 +25,11 @@ const modules = z.array(z.enum(MODULE_KEYS)).max(MODULE_KEYS.length).default([])
 export const agencyInviteInput = z.object({
   email,
   role: z.enum(["owner", "staff"]),
+  /**
+   * Staff only: an agency role other than Agency admin (Agency manager, Agency staff or one of the agency's own roles;
+   * docs/HIERARCHY.md "Agency sections"). They get it on accepting, with every client account.
+   */
+  roleId: z.uuid().nullish(),
 });
 
 export const subAccountInviteInput = z.object({
@@ -66,6 +71,7 @@ export async function inviteToAgency(
         agencyId: scope.agencyId,
         email: data.email,
         agencyRole: data.role,
+        roleId: data.role === "staff" ? (data.roleId ?? null) : null,
         tokenHash: hashToken(token),
         invitedBy: scope.userId,
         expiresAt: expiry(),
@@ -254,6 +260,9 @@ export async function listAgencyTeam(tx: UserTx, agencyId: string) {
     .select({
       userId: agencyMembers.userId,
       role: agencyMembers.role,
+      /** Their agency-wide role (every client account): Agency owner, Agency admin, a custom role…; null when they only have assigned accounts. */
+      roleId: sql<string | null>`(select m.role_id from public.memberships m where m.agency_id = ${agencyMembers.agencyId} and m.user_id = ${agencyMembers.userId} and m.sub_account_id is null limit 1)`,
+      roleName: sql<string | null>`(select r.name from public.memberships m join public.roles r on r.id = m.role_id where m.agency_id = ${agencyMembers.agencyId} and m.user_id = ${agencyMembers.userId} and m.sub_account_id is null limit 1)`,
       name: profiles.fullName,
       email: profiles.email,
       joinedAt: agencyMembers.createdAt,
@@ -282,6 +291,21 @@ export async function setAgencyMemberRole(tx: UserTx, agencyId: string, userId: 
   } catch (error) {
     rethrowOwnerError(error);
   }
+}
+
+/**
+ * Give someone on the agency's team an agency role, working in every client account with it: Agency owner makes them an
+ * owner, any other agency role (Agency admin, manager, staff or the agency's own) makes them staff with that role.
+ */
+export async function setAgencyMemberAgencyRole(tx: UserTx, agencyId: string, userId: string, choice: "owner" | "staff" | (string & {})) {
+  // "owner" and "staff" are the built-in Agency owner and Agency admin.
+  const [role] =
+    choice === "owner" || choice === "staff"
+      ? await tx.execute<{ id: string; key: string | null; level: string; agency_id: string | null }>(sql`select id, key, level, agency_id from public.roles where key = ${choice === "owner" ? "agency_owner" : "agency_admin"} and agency_id is null and sub_account_id is null limit 1`)
+      : await tx.execute<{ id: string; key: string | null; level: string; agency_id: string | null }>(sql`select id, key, level, agency_id from public.roles where id = ${z.uuid().parse(choice)}::uuid`);
+  if (!role || role.level !== "agency" || (role.agency_id !== null && role.agency_id !== agencyId)) throw new UserFacingError("That isn't one of this agency's roles.");
+  await setAgencyMemberRole(tx, agencyId, userId, role.key === "agency_owner" ? "owner" : "staff");
+  await setAgencyWide(tx, agencyId, userId, role.id);
 }
 
 export async function removeAgencyMember(tx: UserTx, agencyId: string, userId: string) {

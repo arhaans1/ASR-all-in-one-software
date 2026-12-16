@@ -5,7 +5,7 @@ import { agencyReplyAction, agencyUpdateAction, askAsrAboutAction } from "@/app/
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { formatWhen, StaffReplyForm, StatusBadge, TicketMessages, threadPlace } from "@/components/support/tickets";
 import { Card, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { accountHome } from "@/lib/account-home";
 
 export const metadata = { title: "Client ticket" };
@@ -16,7 +16,7 @@ export const metadata = { title: "Client ticket" };
  */
 export default async function ClientTicketPage({ params }: { params: Promise<{ agencyId: string; id: string }> }) {
   const { agencyId, id } = await params;
-  await requireAgency(agencyId);
+  await requireAgencySection(agencyId, "client_tickets");
   const data = await asUser(async (tx) => {
     const found = await getSupportThread(tx, id);
     if (!found || found.thread.agencyId !== agencyId || found.thread.desk !== "agency" || !(await isAgencyDesk(tx, agencyId))) return null;

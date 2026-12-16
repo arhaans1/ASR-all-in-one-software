@@ -3,8 +3,8 @@ import { StaffAccess } from "@/components/permissions/staff-access";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge } from "@/components/team";
-import { Avatar, Field, PageHeader, SelectField, table } from "@/components/ui";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { Avatar, Badge, Field, PageHeader, SelectField, table } from "@/components/ui";
+import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 import { inviteAgencyMemberAction, removeAgencyMemberAction, setAgencyMemberNameAction, setAgencyRoleAction } from "../../../team-actions";
 
 export const metadata = { title: "Agency team" };
@@ -21,7 +21,7 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
       subs: await listSubAccounts(tx, agencyId),
     })),
   );
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "team");
   const isOwner = ctx.role !== "staff";
   const canManageTeam = ctx.role === "platform_admin" || ctx.permissions.includes("team.manage");
   const { team, invites, staff, roles, subs } = await data();
@@ -29,6 +29,10 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
   // The agency always keeps an owner (the database refuses too): its only owner can't be demoted or removed.
   const owners = team.filter((m) => m.role === "owner").length;
   const soleOwner = (m: { role: string }) => m.role === "owner" && owners <= 1;
+  // Every agency role but Agency owner (docs/HIERARCHY.md "Agency sections"): Admin, Manager, Staff and the agency's
+  // own roles. The role decides the agency sections they see; they work in every client account with it.
+  const assignable = roles.filter((r) => r.key !== "agency_owner");
+  const roleOption = (r: (typeof roles)[number]) => (r.key === "agency_admin" ? "Admin: every agency section" : r.isSystem ? r.name : `${r.name} (custom)`);
 
   return (
     <>
@@ -46,10 +50,17 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
               keepOpenOnSuccess
             >
               <Field label="Email" name="email" type="email" required autoFocus placeholder="name@company.com" />
-              <SelectField label="Role" name="role" defaultValue="staff">
-                <option value="staff">Admin: works in every client account</option>
-                <option value="owner">Owner: also manages the agency and team</option>
-              </SelectField>
+              <div>
+                <SelectField label="Role" name="role" defaultValue={assignable.find((r) => r.key === "agency_admin")?.id ?? "staff"}>
+                  <option value="owner">Owner: also manages the agency and team</option>
+                  {assignable.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {roleOption(r)}
+                    </option>
+                  ))}
+                </SelectField>
+                <p className="mt-1 text-xs text-muted">They work in every client account with this role, and see the agency sections it includes (Roles page). Narrow their client accounts later.</p>
+              </div>
             </FormDialog>
           ) : null
         }
@@ -98,7 +109,7 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                 </td>
                 <td className={table.td}>
                   <div className="flex items-center gap-1.5">
-                    <RoleBadge role={m.role} />
+                    {m.role === "staff" && m.roleName && m.roleName !== "Agency admin" ? <Badge>{m.roleName}</Badge> : <RoleBadge role={m.role} />}
                     {isOwner && !soleOwner(m) ? (
                       <FormDialog
                         trigger="Change"
@@ -107,13 +118,17 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                         plusIcon={false}
                         triggerLabel={`Change role for ${m.name ?? m.email ?? "this person"}`}
                         title={`Change ${m.name ?? m.email ?? "this person"}'s role`}
-                        description="Owners also manage the agency, its team and billing. Admins work in every client account."
+                        description="Owners also manage the agency, its team and billing. Other roles work in every client account and see the agency sections the role includes."
                         action={setAgencyRoleAction.bind(null, agencyId, m.userId)}
                         submitLabel="Change role"
                       >
-                        <SelectField label="Role" name="role" defaultValue={m.role}>
+                        <SelectField label="Role" name="role" defaultValue={m.role === "owner" ? "owner" : (m.roleId ?? assignable.find((r) => r.key === "agency_admin")?.id ?? "staff")}>
                           <option value="owner">Owner</option>
-                          <option value="staff">Admin</option>
+                          {assignable.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {roleOption(r)}
+                            </option>
+                          ))}
                         </SelectField>
                       </FormDialog>
                     ) : null}

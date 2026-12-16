@@ -1,7 +1,7 @@
 import { listAuditLog, listAuditPeople, listSubAccounts } from "@asr/core";
 import { ActivityFeed, parseBefore } from "@/components/activity-feed";
 import { Button, Card, CardBody, PageHeader, Select } from "@/components/ui";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { asUser, startLoading, requireAgencySection } from "@/lib/session";
 
 export const metadata = { title: "Activity" };
 const PAGE = 50;
@@ -28,7 +28,7 @@ export default async function AgencyActivityPage({ params, searchParams }: { par
       subs: await listSubAccounts(tx, agencyId),
     })),
   );
-  await requireAgency(agencyId);
+  await requireAgencySection(agencyId, "activity");
   const [{ entries, subs }, people] = await Promise.all([load(), loadPeople()]);
   const last = entries.at(-1);
   const keep = new URLSearchParams(Object.entries({ actor: f.actor, impersonator: f.impersonator, sub: f.sub, action, via: f.via }).filter((e): e is [string, string] => !!e[1]));

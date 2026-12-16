@@ -1,14 +1,14 @@
 import { listPlatformStaff, listSubAccounts, listSupportGrants, SUPPORT_DURATIONS } from "@asr/core";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgencySection } from "@/lib/session";
 import { SupportManager } from "./support-manager";
 
 export const metadata = { title: "Support access" };
 
 export default async function SupportAccessPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencySection(agencyId, "support_access");
   if (!ctx.permissions.includes("team.manage")) notFound();
   const { grants, staff, subs } = await asUser(async (tx) => ({
     grants: await listSupportGrants(tx, agencyId),

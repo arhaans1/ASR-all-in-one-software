@@ -686,14 +686,15 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "invite_agency_member",
-    "Invite someone to the agency's team: role staff (an admin: works in every client account) or owner (also manages the agency, team and billing). Emails them the invitation and returns the link too. Agency owners; plan seat limits apply.",
-    { agency_id: z.uuid(), email: z.email(), role: z.enum(["staff", "owner"]).default("staff") },
-    async ({ agency_id, email, role }) => {
+    "Invite someone to the agency's team: role staff (an admin: works in every client account) or owner (also manages the agency, team and billing). For staff, role_id gives another agency role instead of Agency admin (Agency manager, Agency staff or one of the agency's own roles, from list_agency_roles): they work in every client account with it and see only the agency sections it includes. Emails them the invitation and returns the link too. Agency owners; plan seat limits apply.",
+    { agency_id: z.uuid(), email: z.email(), role: z.enum(["staff", "owner"]).default("staff"), role_id: z.uuid().optional().describe("Staff only: an agency role from list_agency_roles (not Agency owner)") },
+    async ({ agency_id, email, role, role_id }) => {
       const a = await teamOwner(agency_id);
-      const { token } = await ctx.as((tx) => inviteToAgency(tx, { agencyId: agency_id, userId: ctx.userId }, { email, role }));
+      if (role === "owner" && role_id) throw new UserFacingError("role_id is for staff; owners get Agency owner.");
+      const { token } = await ctx.as((tx) => inviteToAgency(tx, { agencyId: agency_id, userId: ctx.userId }, { email, role, roleId: role_id ?? null }));
       const link = `${agencyAppOrigin(a.agency.branding) ?? ctx.origin}/invite/${token}`;
       const emailed = await sendInvite(email.trim().toLowerCase(), link, a.agency.name, a.agency);
-      return { invited: email, role, emailed, link, expiresInDays: INVITE_VALID_DAYS };
+      return { invited: email, role, ...(role_id ? { roleId: role_id } : {}), emailed, link, expiresInDays: INVITE_VALID_DAYS };
     },
   );
 

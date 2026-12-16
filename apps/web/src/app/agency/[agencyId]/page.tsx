@@ -1,4 +1,5 @@
-import { clientCardStats, listAgencyFunnelTypes, listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listUpgradeRequests, pageSubAccounts, PAUSE_REASONS, oneByOne } from "@asr/core";
+import { canSeeAgencySection, clientCardStats, firstAgencySection, listAgencyFunnelTypes, listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listUpgradeRequests, pageSubAccounts, PAUSE_REASONS, oneByOne } from "@asr/core";
+import { redirect } from "next/navigation";
 import { ArrowUpRight, Building2, ChevronLeft, ChevronRight } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { AccountMenu, OnboardingLockField } from "@/components/account-menu";
@@ -33,6 +34,8 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
     ),
   );
   const ctx = await requireAgency(agencyId);
+  // Without the Client accounts list (docs/HIERARCHY.md "Agency sections"): their first section instead.
+  if (!canSeeAgencySection(ctx, "clients")) redirect(`/agency/${agencyId}${firstAgencySection(ctx) ?? "/no-access"}`);
   const canCreate = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.create");
   const canPause = ctx.role === "platform_admin" || ctx.permissions.includes("saas_plans.manage");
   const canEdit = ctx.role !== "staff" || canCreate;

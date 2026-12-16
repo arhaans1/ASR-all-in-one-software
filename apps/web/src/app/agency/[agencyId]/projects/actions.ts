@@ -5,12 +5,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { projectDetails } from "@/lib/project-form";
-import { asUser, requireAgency, requireModule } from "@/lib/session";
+import { asUser, requireModule, assertAgencySection } from "@/lib/session";
 
 /** The project board: a card dragged to another column (or moved with its menu). RLS checks the projects module. */
 export async function setProjectStatusAction(agencyId: string, subAccountId: string, projectId: string, status: string): Promise<DataResult<null>> {
   return runDataAction(async () => {
-    await requireAgency(agencyId);
+    await assertAgencySection(agencyId, "projects");
     await asUser((tx) => setProjectStatus(tx, subAccountId, projectId, status));
     revalidatePath(`/agency/${agencyId}/projects`);
     revalidatePath(`/s/${subAccountId}/dashboard`, "layout");
@@ -24,7 +24,7 @@ export async function createAgencyProjectAction(agencyId: string, _: ActionState
   const state = await runAction(async () => {
     const subAccountId = formText(form, "subAccountId");
     if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) throw new UserFacingError("Pick a client account.");
-    const ctx = await requireAgency(agencyId);
+    const ctx = await assertAgencySection(agencyId, "projects");
     const template = formText(form, "template");
     const id = await asUser(async (tx) => {
       if (!(await listSubAccounts(tx, agencyId)).some((s) => s.id === subAccountId)) throw new UserFacingError("That client account isn't in this agency.");
