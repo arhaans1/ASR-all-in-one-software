@@ -50,13 +50,13 @@ async function legacyAgencyAccess(tx: UserTx, userId: string, agencyId: string) 
   const [agency] = await tx.select({ id: agencies.id, name: agencies.name, slug: agencies.slug, branding: agencies.branding }).from(agencies).where(and(eq(agencies.id, agencyId), isNull(agencies.deletedAt)));
   if (!agency) return null;
   const [member] = await tx
-    .select({ roleKey: roles.key })
+    .select({ roleKey: roles.key, roleName: roles.name })
     .from(memberships)
     .innerJoin(roles, eq(roles.id, memberships.roleId))
     .where(and(eq(memberships.agencyId, agencyId), eq(memberships.userId, userId), isNull(memberships.subAccountId), eq(memberships.status, "active")));
   const permissions = (await tx.execute<{ key: string }>(sql`select p.key from public.permissions p where p.level = 'agency' and app.can_agency(${agencyId}::uuid, p.key) order by p.key`)).map((r) => r.key);
-  if (member) return { agency, role: member.roleKey === "agency_owner" ? "owner" : "staff", permissions };
-  if (await isPlatformAdmin(tx)) return { agency, role: "platform_admin", permissions };
+  if (member) return { agency, role: member.roleKey === "agency_owner" ? "owner" : "staff", permissions, roleName: member.roleName };
+  if (await isPlatformAdmin(tx)) return { agency, role: "platform_admin", permissions, roleName: null };
   return null;
 }
 
