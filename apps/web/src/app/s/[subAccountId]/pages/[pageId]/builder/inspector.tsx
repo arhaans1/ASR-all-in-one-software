@@ -4,6 +4,7 @@ import { EASINGS, ENTRANCE_LABELS, ENTRANCES, LOOP_LABELS, LOOPS, type Entrance,
 import { HOVER_EFFECTS, HOVER_LABELS, HOVER_USES_COLOR, type HoverEffect } from "@asr/core/page-tree/hover";
 import { nodeLabel } from "@asr/core/page-tree/catalog";
 import { DEVICES, MAX_ACCORDION_ITEMS, MAX_TABS, type Device, type PageNode } from "@asr/core/page-tree/types";
+import { nodeCssProblem } from "@asr/core/page-tree/custom-css";
 import { isBlockType, nodeClass, resolveProps } from "@asr/core/page-tree/walk";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronRight, Eye, EyeOff } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -13,6 +14,7 @@ import { ClickActionField } from "@/components/page-embeds";
 import { cn } from "@/components/ui/cn";
 import { richPatch, richValue } from "./rich-value";
 import { BoxInput, ColorInput, DEVICE_ICONS, Field, Group, NumberInput, Segmented, SelectInput, TextInput, Toggle, type Overrides } from "./fields";
+import { BookingLookFields } from "./booking-look-fields";
 import { IconPicker } from "./icon-picker";
 import { kindColor } from "./canvas";
 
@@ -37,6 +39,7 @@ export function Inspector({
   onClearOverride,
   onHidden,
   onRename,
+  onCss,
   saved,
   blockContent,
   onAddPanel,
@@ -55,6 +58,8 @@ export function Inspector({
   onClearOverride: (key: string) => void;
   onHidden: (device: Device, hidden: boolean) => void;
   onRename: (name: string) => void;
+  /** Sets the part's own CSS (Advanced tab; docs/FUNNELS.md "Element CSS"): only CSS that can be used; "" removes it. */
+  onCss: (css: string) => void;
   /** Saving this part for later (Advanced tab): as a template, or a block as a global section; detaching a global copy. */
   saved: SaveFor;
   /** A block's (ready-made section's) settings: the section settings form. */
@@ -94,7 +99,7 @@ export function Inspector({
         ) : tab === "style" ? (
           <StyleFields node={node} device={device} swatches={swatches} onProps={onProps} onClearOverride={onClearOverride} />
         ) : (
-          <AdvancedFields node={node} onProps={onProps} onHidden={onHidden} onRename={onRename} saved={saved} />
+          <AdvancedFields node={node} onProps={onProps} onHidden={onHidden} onRename={onRename} onCss={onCss} saved={saved} />
         )}
       </div>
     </div>
@@ -383,12 +388,17 @@ function StyleFields({
 }) {
   if (isBlockType(node.type)) {
     return (
-      <Group title="Background">
-        <Field label="Background preset" htmlFor={`f-${node.id}-tone`}>
-          <SelectInput id={`f-${node.id}-tone`} value={node.props.tone as "soft" | undefined} onChange={(v) => onProps({ tone: v }, { key: "tone", group: true })} options={[["soft", "Soft brand tint"], ["brand", "Brand colour"], ["dark", "Dark"], ["light", "Light"]]} empty="None" />
-        </Field>
-        <p className="text-xs text-muted">Ready-made sections take their look from the page theme. Hide them per device under Advanced.</p>
-      </Group>
+      <>
+        <Group title="Background">
+          <Field label="Background preset" htmlFor={`f-${node.id}-tone`}>
+            <SelectInput id={`f-${node.id}-tone`} value={node.props.tone as "soft" | undefined} onChange={(v) => onProps({ tone: v }, { key: "tone", group: true })} options={[["soft", "Soft brand tint"], ["brand", "Brand colour"], ["dark", "Dark"], ["light", "Light"]]} empty="None" />
+          </Field>
+          <p className="text-xs text-muted">
+            Ready-made sections take their look from the page theme{node.type === "booking" ? ", changed below" : ""}. Hide them per device, or give them CSS of their own, under Advanced.
+          </p>
+        </Group>
+        {node.type === "booking" ? <BookingLookFields node={node} device={device} swatches={swatches} onProps={onProps} onClearOverride={onClearOverride} /> : null}
+      </>
     );
   }
   const style = (resolveProps(node, device).style ?? {}) as Record<string, unknown>;
@@ -550,7 +560,7 @@ function SaveForLater({ node, saved }: { node: PageNode; saved: SaveFor }) {
   );
 }
 
-function AdvancedFields({ node, onProps, onHidden, onRename, saved }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onHidden: (device: Device, hidden: boolean) => void; onRename: (name: string) => void; saved: SaveFor }) {
+function AdvancedFields({ node, onProps, onHidden, onRename, onCss, saved }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onHidden: (device: Device, hidden: boolean) => void; onRename: (name: string) => void; onCss: (css: string) => void; saved: SaveFor }) {
   const [attrText, setAttrText] = useState(() => Object.entries((node.props.attrs as Record<string, string> | undefined) ?? {}).map(([k, v]) => `${k}=${v}`).join("\n"));
   const block = isBlockType(node.type);
   return (
@@ -608,7 +618,51 @@ function AdvancedFields({ node, onProps, onHidden, onRename, saved }: { node: Pa
           </Field>
         </Group>
       )}
+      <Group title="Custom CSS">
+        <NodeCssField node={node} onCss={onCss} />
+      </Group>
       <SaveForLater node={node} saved={saved} />
+    </div>
+  );
+}
+
+/**
+ * The part's own CSS (docs/FUNNELS.md "Element CSS"), drawn inside its class's rule wherever the page is drawn (canvas,
+ * previews, live): declarations style the part, nested rules what's inside it. Saved while it can be used
+ * (nodeCssProblem), else the field says why and the part keeps the last CSS that could.
+ */
+function NodeCssField({ node, onCss }: { node: PageNode; onCss: (css: string) => void }) {
+  const [draft, setDraft] = useState(node.css ?? "");
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = `a-${node.id}-css`;
+  const example =
+    node.type === "booking"
+      ? "& .asr-bk-times::-webkit-scrollbar { width: 6px }\n& .asr-bk-times::-webkit-scrollbar-thumb { background: #b2f64d; border-radius: 99px }\n& .asr-bk-slot:hover { background: #b2f64d22 }"
+      : "border-radius: 24px;\n&:hover { transform: translateY(-2px) }\n& h2 { letter-spacing: .02em }\n@media (max-width: 767px) { padding: 16px }";
+  return (
+    <div className="space-y-1">
+      <textarea
+        id={id}
+        rows={6}
+        spellCheck={false}
+        value={draft}
+        placeholder={example}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={`${id}-note`}
+        aria-label="This part's CSS"
+        onChange={(e) => {
+          const v = e.target.value;
+          setDraft(v);
+          const p = v.trim() ? nodeCssProblem(v.trim()) : null;
+          setProblem(p);
+          if (!p) onCss(v.trim());
+        }}
+        className="w-full rounded-md border border-line bg-surface px-2 py-1.5 font-mono text-xs text-ink outline-none focus:border-brand"
+      />
+      <p id={`${id}-note`} className={cn("text-[11px]", problem ? "text-red-600" : "text-muted")}>
+        {problem ??
+          `For .${nodeClass(node.id)} only: declarations style this part, nested rules (& .x {…}, &:hover {…}, @media … {…}) what's inside it.${node.type === "booking" ? " The calendar's parts: .asr-bk-card, .asr-bk-day, .asr-bk-times, .asr-bk-slot, .asr-bk-btn, .asr-bk-steps…" : ""} Loads nothing: no url(), @import or <.`}
+      </p>
     </div>
   );
 }

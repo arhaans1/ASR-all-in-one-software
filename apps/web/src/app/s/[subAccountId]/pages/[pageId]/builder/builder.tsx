@@ -5,7 +5,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { cleanPageTokens, PAGE_TOKEN_COLORS, PAGE_TOKEN_SIZES, type PageTokens } from "@asr/core/page-tokens";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
-import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, duplicateNodes, findNode, nudgeNodes, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, removeNodes, renameNode, sameCopy, sectionFromNode, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, duplicateNodes, findNode, nudgeNodes, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, removeNodes, renameNode, sameCopy, sectionFromNode, setNodeCss, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { customCssProblem } from "@asr/core/page-tree/custom-css";
@@ -1255,6 +1255,7 @@ export function PageBuilder({
                 }}
                 onHidden={(d, hidden) => change((r) => setNodeHidden(r, selected.id, d, hidden), null, selected.id)}
                 onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
+                onCss={(css) => change((r) => setNodeCss(r, selected.id, css), `${selected.id}:css`, selected.id)}
                 saved={saveFor(selected)}
                 onAddPanel={selected.type === "tab_group" || selected.type === "accordion" ? () => addPanel(selected.id) : undefined}
                 parts={parts}

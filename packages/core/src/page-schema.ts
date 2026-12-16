@@ -4,7 +4,8 @@ import { cleanPopupImage } from "./popup-header";
 import { MAX_PAGE_POPUPS, pagePopupSchema, pagePopupsSchema, type PagePopupEntry } from "./page-popups";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 import { SOCIAL_NETWORK_KEYS } from "./social-networks";
-import { customCssProblem } from "./page-tree/custom-css";
+import { BOOKING_CARD_SHADOWS, BOOKING_LOOK_COLORS, BOOKING_LOOK_SIZES } from "./page-tree/booking-look";
+import { customCssProblem, nodeCssProblem } from "./page-tree/custom-css";
 import { ICONS } from "./page-tree/icons";
 import { NATIVE_PROPS } from "./page-tree/native";
 import { MAX_TREE_BLOCKS, PANEL_GROUPS, MAX_TREE_DEPTH, MAX_TREE_NODES, type PageNode } from "./page-tree/types";
@@ -130,11 +131,32 @@ export const formSection = z.object({
   formId: z.string().nullable().describe("Id of one of the business's forms (from the list you're given), or null if none fits"),
 });
 
+const lookColor = z.string().trim().regex(/^(#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?|transparent|brand)$/, "Use a colour like #1f2937, transparent or brand");
+const lookSize = (min: number, max: number) => z.number().min(min).max(max);
+
+/**
+ * A booking calendar block's own look (docs/FUNNELS.md "Booking calendar look"; page-tree/booking-look.ts draws it):
+ * scrollbar, time buttons, days, card, lines, font, step indicator, buttons and inputs. Every key optional; unset keeps
+ * the theme-matched default. Colours #rrggbb, #rrggbbaa, "transparent" or "brand"; sizes in px.
+ */
+export const bookingLookSchema = z
+  .object({
+    ...(Object.fromEntries(BOOKING_LOOK_COLORS.map((k) => [k, lookColor])) as Record<(typeof BOOKING_LOOK_COLORS)[number], typeof lookColor>),
+    ...(Object.fromEntries(Object.entries(BOOKING_LOOK_SIZES).map(([k, [min, max]]) => [k, lookSize(min, max)])) as Record<keyof typeof BOOKING_LOOK_SIZES, z.ZodNumber>),
+    cardShadow: z.enum(BOOKING_CARD_SHADOWS),
+    fontFamily: z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9 ]+$/, "Use a font name like Poppins"),
+    showSteps: z.boolean(),
+  })
+  .partial();
+export type BookingLookInput = z.infer<typeof bookingLookSchema>;
+
 export const bookingSection = z.object({
   type: z.literal("booking"),
   heading: z.string().nullable(),
   subheading: z.string().nullable(),
   calendarId: z.string().nullable().describe("Id of one of the business's booking calendars (from the list you're given), or null"),
+  /** Its own look (scrollbar, times, days, card…); see bookingLookSchema. */
+  look: bookingLookSchema.optional(),
 });
 
 /** Order form (GHL's order form element): a product's checkout on the page, so visitors pay without leaving it. */
@@ -172,7 +194,19 @@ export const vslWatchSection = z.object({
   unlockTag: z.string().max(50).nullable(),
   /** Shown instead of the video to anyone without access. */
   lockedText: z.string().nullable(),
+  /**
+   * The line under the video until the button appears: unset is VSL_UNLOCK_NOTE, "" hides it, other text replaces
+   * it ({time} is the time left). Optional, so AI models and older pages leave it out.
+   */
+  unlockNote: z
+    .string()
+    .max(200)
+    .nullable()
+    .optional()
+    .describe('The line under the video until the button appears. Leave out for "Keep watching: the button to book your call appears in {time}."; "" hides it; {time} is the time left (m:ss)'),
 });
+
+export { VSL_UNLOCK_NOTE, vslUnlockNote } from "./vsl-note";
 
 export const countdownSection = z.object({
   type: z.literal("countdown"),
@@ -888,6 +922,12 @@ function parseTree(raw: unknown, mode: TreeMode, issues: string[]): PageNode[] {
     }
     if (typeof v.globalId === "string" && z.string().uuid().safeParse(v.globalId).success) node.globalId = v.globalId;
     if (typeof v.name === "string" && v.name.trim()) node.name = v.name.trim().slice(0, 80);
+    // Its own CSS (docs/FUNNELS.md "Element CSS"): kept only while it can be used.
+    if (typeof v.css === "string" && v.css.trim()) {
+      const problem = nodeCssProblem(v.css.trim());
+      if (problem) fail(`Node "${id}" has CSS that can't be used (${problem}); it was left out.`);
+      else node.css = v.css.trim();
+    }
     if (isLayoutType(type)) {
       node.children = parseList(v.children, type, depth + 1);
       const group = PANEL_GROUPS[type];
@@ -997,5 +1037,13 @@ export function toTreeContent(content: PageContent): PageContent & { version: 2;
   if (content.version === 2 && content.root) return content as PageContent & { version: 2; root: PageNode[] };
   return { ...content, version: 2, root: content.sections.map((s) => nodeFromSection(s)), sections: content.sections };
 }
+
+/**
+ * What a section page draws on its live page and in previews: the same content v2 tree the builder draws
+ * (docs/FUNNELS.md "Same as the builder"). A v1 page (sections only) is drawn as the tree of its sections, as the builder
+ * shows it, so each block has its `.n-<id>` class, the tree's style sheet and the page's custom CSS exactly as in the
+ * editor. Website (HTML) pages are returned as they are.
+ */
+export const asBuilderContent = (content: PageContent): PageContent => (isHtmlPage(content) ? content : toTreeContent(content));
 
 export { sectionFromNode };

@@ -219,7 +219,7 @@ export function injectTrackingIntoHtml(html: string, parts: TrackingParts): stri
   return out;
 }
 
-/** Whether the signed-in person may add or change head / body code here (the superadmin-gated "Custom JS/CSS on pages"). */
+/** Whether the signed-in person may add or change head / body code here (the superadmin-gated "Custom code on pages (head/body scripts)"). */
 export async function canEditCustomCode(tx: UserTx, subAccountId: string): Promise<boolean> {
   const [r] = await tx.execute<{ ok: boolean | null }>(sql`select app.can(${subAccountId}::uuid, 'funnels.custom_code') as ok`);
   return r?.ok === true;
