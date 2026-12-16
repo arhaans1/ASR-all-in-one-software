@@ -12,7 +12,7 @@ vi.mock("@/lib/supabase/env", () => ({ supabaseEnv: () => ({ url: "https://x.sup
 // Next's request helpers expect the runtime's AsyncLocalStorage (Next sets it up when it serves requests).
 (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage ??= AsyncLocalStorage;
 const { config } = await import("../src/proxy");
-const { AB_COOKIE: CONFIG_AB_COOKIE, LEARN_COOKIE: CONFIG_LEARN_COOKIE, clientDomainRewrites, RESERVED_PATHS } = await import("../next.config");
+const { AB_COOKIE: CONFIG_AB_COOKIE, LEARN_COOKIE: CONFIG_LEARN_COOKIE, VSL_PASS_COOKIE, VSL_THANK_YOU_COOKIE, clientDomainRewrites, RESERVED_PATHS } = await import("../next.config");
 const { unstable_doesMiddlewareMatch, unstable_getResponseFromNextConfig, getRewrittenUrl } = await import("next/experimental/testing/server");
 
 const env = { APP_URL: "https://crm.example.test", APP_HOSTNAMES: "app.agency.test" };
@@ -52,6 +52,9 @@ describe("a client domain's page visits", () => {
       { host: "learn.client.test", path: "/calendar", cookies: { [LEARN_COOKIE]: "x" } },
       { host: "lp.client.test", path: "/thank-you?asr_ty=o.abc" },
       { host: "lp.client.test", path: "/watch?v=token" },
+      // A paid video's watch pass and after-payment reference (docs/FUNNELS.md "Paid VSL call booking").
+      { host: "lp.client.test", path: "/watch", cookies: { [VSL_PASS_COOKIE]: "x" } },
+      { host: "lp.client.test", path: "/watch", cookies: { [VSL_THANK_YOU_COOKIE]: "x" } },
       { host: "lp.client.test", path: "/offer", headers: { rsc: "1" } },
       { host: "lp.client.test", path: "/offer", headers: { "next-router-prefetch": "1" } },
       { host: "lp.client.test", path: "/offer", headers: { "next-action": "abc" } },
@@ -110,6 +113,12 @@ describe("reserved paths", () => {
 
   it("uses the same split test cookie in next.config and the app", () => {
     expect(CONFIG_AB_COOKIE).toBe(AB_COOKIE);
+  });
+
+  it("uses the same watch pass cookies in next.config, the proxy's matcher and the app", async () => {
+    const { PERSONAL_COOKIES } = await import("@asr/core/public-cache");
+    expect([VSL_PASS_COOKIE, VSL_THANK_YOU_COOKIE]).toEqual([...PERSONAL_COOKIES]);
+    for (const c of [VSL_PASS_COOKIE, VSL_THANK_YOU_COOKIE]) expect(JSON.stringify(config.matcher)).toContain(`"key":"${c}"`);
   });
 
   it("uses the same portal cookie in next.config, the proxy's matcher and the app", () => {

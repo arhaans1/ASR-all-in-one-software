@@ -1005,7 +1005,7 @@ function SectionBody({ s }: { s: StoredSection }) {
         </section>
       );
     case "vsl_watch":
-      return <VslWatchSection s={s} editing={editing} button={<Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />} />;
+      return <VslWatchSection s={s} editing={editing} />;
     case "countdown":
       return <CountdownBlock s={s} editing={editing} />;
     case "code":
@@ -1027,8 +1027,10 @@ function SectionBody({ s }: { s: StoredSection }) {
   }
 }
 
-function VslWatchSection({ s, editing, button }: { s: Extract<StoredSection, { type: "vsl_watch" }>; editing: boolean; button: ReactNode }) {
+function VslWatchSection({ s, editing }: { s: Extract<StoredSection, { type: "vsl_watch" }>; editing: boolean }) {
   const access = useContext(VslContext);
+  // The buyer's own "Book your call": on the client's domain when they're on it, with their contact link (the server's).
+  const button = <Button label={s.ctaLabel} href={(!editing && access?.bookHref) || s.ctaHref} path={[]} labelKey="ctaLabel" />;
   return (
     <section className="py-16 sm:py-20">
       <div className={cn(wrap, "max-w-4xl")}>

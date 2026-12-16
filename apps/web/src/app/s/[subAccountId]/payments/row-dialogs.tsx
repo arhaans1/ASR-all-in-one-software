@@ -28,6 +28,7 @@ export type ProductRow = ProductChoice & {
   tags: string[];
   successMessage: string | null;
   redirectUrl: string | null;
+  failedUrl?: string | null;
   sales: number;
   bumpProductId: string | null;
   bumpHeadline: string | null;
@@ -331,6 +332,7 @@ function DetailsDialog({
       <Field label="Tag buyers" name="tags" defaultValue={p.tags.join(", ")} hint="comma-separated" placeholder="whitening-customer" />
       <Field label="Thank-you message" name="successMessage" defaultValue={p.successMessage ?? ""} maxLength={1000} hint="optional" />
       <Field label="Or send buyers to" name="redirectUrl" defaultValue={p.redirectUrl ?? ""} maxLength={500} hint="optional" placeholder="https://…" />
+      <Field label="If the payment fails, send buyers to" name="failedUrl" defaultValue={p.failedUrl ?? ""} maxLength={500} hint="optional: otherwise a page with a Try again button" placeholder="https://…" />
     </FormDialog>
   );
 }

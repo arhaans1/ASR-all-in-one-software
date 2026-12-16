@@ -128,6 +128,30 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   await expect(visitor.locator("[data-amount]")).toHaveText("INR 149.00");
   await visitor.getByRole("link", { name: "Pay now" }).click();
   await visitor.waitForURL((u) => u.pathname === watchUrl, { timeout: 30_000 });
+  // After paying (docs/PAYMENTS.md "After paying: the next step"): the watch page took the one-time reference, kept a
+  // signed watch pass (httpOnly cookie, this host and page) and cleaned the address. The buyer stays known (asr_c) and
+  // the ad's campaign and Meta ids came along (docs/FUNNELS.md "Paid VSL call booking").
+  const after = new URL(visitor.url());
+  expect(after.searchParams.has("asr_ty")).toBe(false);
+  expect(after.searchParams.has("v")).toBe(false);
+  expect(after.searchParams.get("asr_c")).toMatch(/^[0-9a-z-]{36}\./);
+  expect(after.searchParams.get("utm_source")).toBe("facebook");
+  expect(after.searchParams.get("fbclid")).toBe("E2EvslClick123");
+  expect(after.searchParams.get("asr_fbc")).toMatch(/^fb\.1\.\d+\.E2EvslClick123$/);
+  const pass = (await visitor.context().cookies()).find((c) => c.name === "asr_vw");
+  expect(pass).toMatchObject({ httpOnly: true, sameSite: "Lax", path: watchUrl });
+  // A plain reload (no token in the address) still opens it, from the pass.
+  await visitor.goto(watchUrl);
+  await expect(visitor.getByRole("button", { name: "Play" })).toBeVisible();
+  // Nobody else gets it: a cached copy is never shown, and the pass is only this browser's.
+  const other = await (await browser.newContext()).newPage();
+  await other.goto(watchUrl);
+  await expect(other.getByText("Buy access to watch this video.")).toBeVisible();
+  // A forged pass doesn't open it either.
+  await other.context().addCookies([{ ...pass!, value: `${pass!.value.slice(0, -2)}xx` }]);
+  await other.goto(watchUrl);
+  await expect(other.getByText("Buy access to watch this video.")).toBeVisible();
+  await other.close();
 
   // The locked player: our play/pause only, no browser controls, and the button isn't there yet.
   await expect(visitor.getByRole("heading", { name: "Your training" })).toBeVisible();
@@ -156,8 +180,12 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   const book = visitor.getByRole("link", { name: "Book your call" });
   await expect(book).toBeVisible();
   await book.click();
-  await visitor.waitForURL(new RegExp(`${new URL(funnel.booking.liveUrl).pathname}$`));
+  // The booking page knows the buyer: their name and email are filled in from the contact link (asr_c), no PII in the address.
+  await visitor.waitForURL(new RegExp(`${new URL(funnel.booking.liveUrl).pathname}\\?asr_c=`));
+  expect(visitor.url()).not.toContain(encodeURIComponent(email));
   await pickSlot(visitor, 0);
+  await expect(visitor.getByLabel("Your name")).toHaveValue("Priya Nair");
+  await expect(visitor.getByLabel("Email")).toHaveValue(email);
   await visitor.getByLabel("Your name").fill("Priya Nair");
   await visitor.getByLabel("Email").fill(email);
   await visitor.getByLabel("Phone (WhatsApp)").fill("98450 55555");
@@ -180,6 +208,46 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   expect(progress.watchers).toEqual([expect.objectContaining({ contactId: buyer!.id, unlocked: true })]);
   const [tagged] = await db<{ tags: string[] }[]>`select tags from contacts where id = ${buyer!.id}`;
   expect(tagged!.tags).toEqual(expect.arrayContaining(["fn-pvsl-watched"]));
+
+  // A payment that fails or is cancelled (docs/PAYMENTS.md "When a payment fails"): the built-in page with "Try again"
+  // (the checkout, filled in); then the product's own "payment failed" page, set through MCP.
+  const productId = (await db<{ id: string }[]>`select id from products where sub_account_id = ${sub} and status = 'active' and amount = 14900`)[0]!.id;
+  const quitter = await (await browser.newContext()).newPage();
+  const quitterEmail = `${unique("ravi")}@gmail.com`;
+  await quitter.goto(`/pay/${productId}`);
+  await quitter.getByLabel("Your name").fill("Ravi Kumar");
+  await quitter.getByLabel("Email").fill(quitterEmail);
+  await quitter.locator("#co-phone").fill("98450 66666");
+  await quitter.getByRole("button", { name: /pay/i }).first().click();
+  await quitter.waitForURL(/localhost:4010\/rzp\//);
+  await quitter.getByRole("link", { name: "Cancel payment" }).click();
+  await quitter.waitForURL(/\/pay\/return/);
+  await expect(quitter.getByRole("heading", { name: "Payment didn't go through" })).toBeVisible();
+  // No form before this checkout (no signed hand-off): "Try again" opens it empty, and nothing about anyone is shown.
+  await quitter.getByTestId("pay-retry").click();
+  await quitter.waitForURL((u) => u.pathname === `/pay/${productId}` && !u.searchParams.has("asr_h"));
+  await expect(quitter.getByLabel("Email")).toHaveValue("");
+  await quitter.getByLabel("Your name").fill("Ravi Kumar");
+  await quitter.getByLabel("Email").fill(quitterEmail);
+  await quitter.locator("#co-phone").fill("98450 66666");
+  expect(await mcp("update_product", { sub_account_id: sub, product_id: productId, failed_url: "https://failed.e2e.test/payment-failed" })).toMatchObject({ failedUrl: "https://failed.e2e.test/payment-failed" });
+  let failedAt: URL | null = null;
+  // Cancel → /pay/return → the failed page are redirects, and Playwright only routes the first request of a redirect
+  // chain, so follow them here and stand in for the other site.
+  await quitter.route(/localhost:4010\/rzp\/[^/]+\/cancel/, async (r) => {
+    const back = (await r.fetch({ maxRedirects: 0 })).headers()["location"]!;
+    const res = await r.fetch({ url: back, maxRedirects: 0 });
+    failedAt = new URL(res.headers()["location"] ?? back);
+    return r.fulfill({ status: 200, contentType: "text/html", body: "<h1>Payment failed</h1>" });
+  });
+  await quitter.getByRole("button", { name: /pay/i }).first().click();
+  await quitter.waitForURL(/localhost:4010\/rzp\//);
+  await quitter.getByRole("link", { name: "Cancel payment" }).click();
+  await expect.poll(() => failedAt?.pathname ?? "").toBe("/payment-failed");
+  // Someone else's site: no contact link or campaign is added.
+  expect(failedAt!.searchParams.has("asr_c")).toBe(false);
+  await quitter.close();
+  expect(await mcp("update_product", { sub_account_id: sub, product_id: productId, failed_url: null })).toMatchObject({ failedUrl: null });
 
   // Delete: refused while published; then with its parts. The order stays.
   await expect(mcp("delete_funnel", { sub_account_id: sub, funnel_id: funnelId, delete_parts: true })).rejects.toThrow("Unpublish the funnel first.");

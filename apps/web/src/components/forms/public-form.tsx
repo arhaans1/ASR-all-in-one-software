@@ -3,6 +3,7 @@
 import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/core/form-steps";
 import type { FormField, FormLayout } from "@asr/core/form-schema";
 import { pageParams, prefillFromParams } from "@asr/core/form-prefill";
+import { fetchKnownContact, knownContactParams, knownContactToken } from "@asr/core/known-contact";
 import type { PopupHeader } from "@asr/core/popup-header";
 import { googleFontFamily, googleFontHref } from "@asr/core/fonts";
 import { FormFontLinks } from "./font-links";
@@ -97,18 +98,25 @@ export function PublicForm({
   // the frame's own address left empty take them too. Never over an answer already typed.
   useEffect(() => {
     if (preview) return;
+    const fill = (filled: FormValues) => {
+      if (!Object.keys(filled).length) return;
+      setValues((s) => {
+        const next = { ...s };
+        for (const [id, v] of Object.entries(filled)) {
+          const cur = next[id];
+          if (cur == null || cur === "" || (Array.isArray(cur) && !cur.length)) next[id] = v;
+        }
+        return next;
+      });
+    };
     const params = pageParams(window.location);
     const filled = prefillFromParams(form.fields, params, form.customDefs);
     for (const f of form.fields) if (f.kind === "hidden" && f.param && params.get(f.param)) filled[f.id] = params.get(f.param)!;
-    if (!Object.keys(filled).length) return;
-    setValues((s) => {
-      const next = { ...s };
-      for (const [id, v] of Object.entries(filled)) {
-        const cur = next[id];
-        if (cur == null || cur === "" || (Array.isArray(cur) && !cur.length)) next[id] = v;
-      }
-      return next;
-    });
+    fill(filled);
+    // The person this page already knows (a signed contact link after a form or a payment): their own details, under
+    // anything the link itself fills in.
+    const known = knownContactToken(window.location);
+    if (known) void fetchKnownContact(known).then((k) => k && fill(prefillFromParams(form.fields, knownContactParams(k), form.customDefs)));
     // Once, for the form as it loaded.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.id, preview]);

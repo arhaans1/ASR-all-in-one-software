@@ -253,6 +253,16 @@ export const productInput = z
     .max(500)
     .nullable()
     .refine((v) => !v || safeHref(v)?.startsWith("http"), "Use a full https:// link"),
+  /** Where buyers go when the payment fails or is cancelled (docs/PAYMENTS.md "When a payment fails"); undefined: as is. */
+  failedUrl: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim() || null : v),
+    z
+      .string()
+      .max(500)
+      .nullable()
+      .optional()
+      .refine((v) => !v || /^https:\/\//.test(safeHref(v) ?? ""), "Use a full https:// link for the payment failed page"),
+  ),
   courseId: z.string().uuid().nullable().default(null),
   communityId: z.string().uuid().nullable().default(null),
   /** Agency only: buying this creates a client account on this client plan (undefined = leave as is). */
@@ -318,6 +328,7 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   tags: d.tags,
   successMessage: d.successMessage || null,
   redirectUrl: d.redirectUrl || null,
+  ...(d.failedUrl !== undefined ? { failedUrl: d.failedUrl || null } : {}),
   courseId: d.courseId,
   communityId: d.communityId,
   ...(d.saasPlanId !== undefined ? { saasPlanId: d.saasPlanId } : {}),
@@ -397,6 +408,7 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       tags: products.tags,
       successMessage: products.successMessage,
       redirectUrl: products.redirectUrl,
+      failedUrl: products.failedUrl,
       sales: sql<number>`paid.sales`,
       revenue: sql<number>`paid.revenue`,
     })
@@ -451,6 +463,7 @@ export const productDetailsInput = z.object({
   tags: productInput.shape.tags,
   successMessage: productInput.shape.successMessage,
   redirectUrl: productInput.shape.redirectUrl,
+  failedUrl: productInput.shape.failedUrl,
 });
 
 /**
@@ -508,6 +521,7 @@ export async function updateProductDetails(tx: UserTx, subAccountId: string, pro
           tags: d.tags,
           successMessage: d.successMessage || null,
           redirectUrl: d.redirectUrl || null,
+          ...(d.failedUrl !== undefined ? { failedUrl: d.failedUrl || null } : {}),
         })
         .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)))
         .returning({ id: products.id }),

@@ -3,6 +3,7 @@
 import { bookingLengths, bookingPageSlots, seatsLeft, withLength, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { addToCalendarLinks, withBookedTime } from "@asr/core/booked-time";
 import { bookingPrefill, type BookingPrefill } from "@asr/core/booking-prefill";
+import { fetchKnownContact, knownContactParams, knownContactToken } from "@asr/core/known-contact";
 import { BOOKING_BASE_CSS } from "@asr/core/page-tree/booking-look";
 import { linkOnClientDomain } from "@asr/core/domain-links";
 import { countryFromTimeZone } from "@asr/core/phone";
@@ -237,8 +238,25 @@ export function BookingWidget({
   // browser, so the page's HTML stays the same for everyone. The form only shows after a time is picked.
   const [prefill, setPrefill] = useState<BookingPrefill | null>(null);
   const moving = !!reschedule;
+  // The person this page already knows (a signed contact link after a form or a payment, known-contact.ts): their
+  // details fill whatever the link didn't, and the booking is made for that same contact.
+  const [knownToken, setKnownToken] = useState<string | null>(null);
   useEffect(() => {
-    if (!preview && !moving) setPrefill(bookingPrefill(window.location.search, calendar.bookingQuestions ?? []));
+    if (preview || moving) return;
+    const fromLink = bookingPrefill(window.location.search, calendar.bookingQuestions ?? []);
+    setPrefill(fromLink);
+    const token = knownContactToken(window.location);
+    setKnownToken(token);
+    if (!token) return;
+    let live = true;
+    void fetchKnownContact(token).then((k) => {
+      if (!k || !live) return;
+      const p = bookingPrefill(`?${knownContactParams(k).toString()}`);
+      setPrefill((cur) => ({ ...(cur ?? fromLink), name: cur?.name || p.name, email: cur?.email || p.email, phone: cur?.phone || p.phone }));
+    });
+    return () => {
+      live = false;
+    };
   }, [preview, moving, calendar.bookingQuestions]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -316,7 +334,7 @@ export function BookingWidget({
       const res = await fetch(`/api/book/${calendar.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ startsAt: slot.toISOString(), ...(calendar.durationMinutes !== base.durationMinutes ? { durationMinutes: calendar.durationMinutes } : {}), ...(chosenHost ? { hostId: chosenHost.id } : {}), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep }),
+        body: JSON.stringify({ startsAt: slot.toISOString(), ...(calendar.durationMinutes !== base.durationMinutes ? { durationMinutes: calendar.durationMinutes } : {}), ...(chosenHost ? { hostId: chosenHost.id } : {}), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking, next: nextStep, ...(knownToken ? { contact_token: knownToken } : {}) }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string; am?: unknown; ak?: unknown };
       if (res.ok) onBooked?.();
@@ -520,10 +538,10 @@ export function BookingWidget({
         {info ? <p className={cn("rounded-xl border px-4 py-3 text-[15px] font-medium @2xl/bk:hidden", line)}>{fullFmt.format(slot)}</p> : null}
         <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
         <div className="grid gap-4 @md:grid-cols-2">
-          <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" defaultValue={prefill?.name || undefined} className={cn(inputCls, "mt-1.5")} /></label>
-          <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" inputMode="email" defaultValue={prefill?.email || undefined} className={cn(inputCls, "mt-1.5")} /></label>
+          <label className="block text-sm font-medium">Your name<input key={`n:${prefill?.name ?? ""}`} name="name" required autoComplete="name" defaultValue={prefill?.name || undefined} className={cn(inputCls, "mt-1.5")} /></label>
+          <label className="block text-sm font-medium">Email<input key={`e:${prefill?.email ?? ""}`} name="email" type="email" required autoComplete="email" inputMode="email" defaultValue={prefill?.email || undefined} className={cn(inputCls, "mt-1.5")} /></label>
         </div>
-        <PhoneInput id="bk-phone" label="Phone (WhatsApp)" inputClassName={inputCls} defaultCountry={countryFromTimeZone(calendar.timezone)} defaultValue={prefill?.phone || undefined} />
+        <PhoneInput key={`p:${prefill?.phone ?? ""}`} id="bk-phone" label="Phone (WhatsApp)" inputClassName={inputCls} defaultCountry={countryFromTimeZone(calendar.timezone)} defaultValue={prefill?.phone || undefined} />
         {(calendar.bookingQuestions ?? []).map((q) => (
           <label key={q.id} className="block text-sm font-medium">
             {q.label}

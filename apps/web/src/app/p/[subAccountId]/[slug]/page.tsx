@@ -1,13 +1,15 @@
-import { CONTACT_LINK_PARAM, decodeFields, getPublishedPageForVisitor, openVslWatch, THANK_YOU_PARAM, TRACKING_HEADER, VSL_WATCH_PARAM } from "@asr/core";
+import { CONTACT_LINK_PARAM, decodeFields, getPublishedPageForVisitor, openVslWatch, THANK_YOU_PARAM, TRACKING_HEADER, VSL_WATCH_PARAM, vslBookHref } from "@asr/core";
 import { pageSlugRedirect } from "@asr/core/domains";
-import { getDatabase, withAnon, withService } from "@asr/db";
+import { getDatabase, withAnon, withService, type UserTx } from "@asr/db";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { cache } from "react";
 import { pageMetadata, PublishedPageBody } from "@/components/page/published-page";
+import { onClientDomain } from "@/lib/cdn-internal";
 import { isAppHost, requestHost } from "@/lib/hosts";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
+import { vslClient, vslCookies } from "@/lib/vsl-pass";
 
 type Params = Promise<{ subAccountId: string; slug: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -48,11 +50,27 @@ export default async function PublicPage({ params, searchParams }: { params: Par
     const qs = pass.toString();
     return <iframe src={`/site/${subAccountId}/${slug}${qs ? `?${qs}` : ""}`} title={page.title} sandbox={SITE_IFRAME_SANDBOX} className="fixed inset-0 h-full w-full border-0" />;
   }
-  // A paid VSL watch page: the buyer (thank-you reference after paying) or their own watch link (?v=) may play it.
-  const watch = query[VSL_WATCH_PARAM];
-  const vsl = page.content.sections.some((s) => s.type === "vsl_watch")
-    ? await openVslWatch((fn) => withService(getDatabase(), fn), page.id, { watch: typeof watch === "string" ? watch : null, thankYou: typeof ref === "string" ? ref : null }).catch(() => null)
-    : null;
-  return <PublishedPageBody subAccountId={subAccountId} page={page} thankYou={typeof ref === "string" ? ref : null} vsl={vsl ? { pageId: page.id, ...vsl } : null} />;
+  // A paid VSL watch page: the buyer (thank-you reference after paying, 24 hours) or their own watch link (?v=) may play
+  // it. With access, the token is swapped for the watch pass at /api/vsl/pass (this page can't set cookies) and the
+  // browser comes back here without it; later visits open from the pass (lib/vsl-pass.ts).
+  const watch = typeof query[VSL_WATCH_PARAM] === "string" ? (query[VSL_WATCH_PARAM] as string) : null;
+  const thankYouParam = typeof ref === "string" ? ref : null;
+  const player = page.content.sections.find((s) => s.type === "vsl_watch");
+  const h = await headers();
+  const host = requestHost(h);
+  const kept = player ? vslCookies(h.get("cookie")) : null;
+  const run = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn);
+  const vsl = player ? await openVslWatch(run, page.id, { watch, thankYou: thankYouParam, pass: kept?.pass, host }).catch(() => null) : null;
+  if (vsl && vsl.source !== "pass") {
+    const pass = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (typeof v === "string") pass.set(k, v);
+    pass.set("s", subAccountId);
+    pass.set("p", slug);
+    redirect(`/api/vsl/pass?${pass.toString()}`);
+  }
+  const clientDomain = onClientDomain(h, subAccountId);
+  const bookHref = vsl && player?.type === "vsl_watch" ? vslBookHref(player.ctaHref, { subAccountId, clientDomain, contactId: vsl.contactId }) : null;
+  const thankYou = thankYouParam ?? kept?.thankYou ?? null;
+  return <PublishedPageBody subAccountId={subAccountId} page={page} thankYou={thankYou} vsl={vsl ? vslClient(page.id, vsl, bookHref) : null} />;
 }
 

@@ -1,4 +1,4 @@
-import { decodeFields, getPublishedPageForVisitor, openVslWatch, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, TRACKING_HEADER, VSL_WATCH_PARAM } from "@asr/core";
+import { decodeFields, getPublishedPageForVisitor, openVslWatch, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, TRACKING_HEADER, VSL_WATCH_PARAM, vslBookHref } from "@asr/core";
 import { pageSlugRedirect } from "@asr/core/domains";
 import { NOT_FOUND_PAGE_HEADER } from "@asr/core/site-redirects";
 import { getDatabase, withAnon, withService } from "@asr/db";
@@ -7,6 +7,7 @@ import { isAppHost, requestHost } from "@/lib/hosts";
 import { litePageDocument } from "@/lib/page-lite-document";
 import { siteHeaders } from "@/lib/site-html";
 import { siteHtmlDocument } from "@/lib/site-page-html";
+import { vslClient, vslCookies, vslTokenRedirect } from "@/lib/vsl-pass";
 
 export const dynamic = "force-dynamic";
 
@@ -44,11 +45,22 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   // Shown as the domain's 404 page (set by the proxy only): still a 404, kept out of search results.
   const notFound = request.headers.get(NOT_FOUND_PAGE_HEADER) === `${subAccountId}/${slug}`;
   if (!page.content.html) {
-    // A paid VSL watch page: the buyer (thank-you reference after paying) or their own watch link (?v=) may play it.
-    const vsl = page.content.sections.some((s) => s.type === "vsl_watch")
-      ? await openVslWatch((fn) => withService(getDatabase(), fn), page.id, { watch: query.get(VSL_WATCH_PARAM), thankYou: ref }).catch(() => null)
+    // A paid VSL watch page: the buyer (thank-you reference after paying, 24 hours) or their own watch link (?v=) may play
+    // it. Either is checked once: the browser gets the watch pass (a cookie for this host and page) and goes on to the
+    // address without the token; later visits open from the pass (lib/vsl-pass.ts).
+    const player = page.content.sections.find((s) => s.type === "vsl_watch");
+    const host = requestHost(request.headers);
+    if (player && !notFound) {
+      const moved = await vslTokenRedirect({ search: query, host, pageId: page.id, subAccountId, slug, clientDomain });
+      if (moved) return moved;
+    }
+    const kept = player ? vslCookies(request.headers.get("cookie")) : null;
+    const thankYou = ref ?? kept?.thankYou ?? null;
+    const vsl = player
+      ? await openVslWatch((fn) => withService(getDatabase(), fn), page.id, { watch: query.get(VSL_WATCH_PARAM), thankYou: ref, pass: kept?.pass, host }).catch(() => null)
       : null;
-    const doc = await litePageDocument({ subAccountId, page, clientDomain, fields, thankYou: ref, vsl: vsl ? { pageId: page.id, ...vsl } : null, appHost: isAppHost(requestHost(request.headers)), noindex: notFound });
+    const bookHref = vsl && player?.type === "vsl_watch" ? vslBookHref(player.ctaHref, { subAccountId, clientDomain, contactId: vsl.contactId }) : null;
+    const doc = await litePageDocument({ subAccountId, page, clientDomain, fields, thankYou, vsl: vsl ? vslClient(page.id, vsl, bookHref) : null, appHost: isAppHost(host), noindex: notFound });
     const timing = `page;dur=${Math.round(pageMs)}, total;dur=${Math.round(performance.now() - started)};desc="rendered for this visit"`;
     return new Response(doc, {
       status: notFound ? 404 : 200,

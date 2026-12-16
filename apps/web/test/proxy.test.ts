@@ -109,6 +109,24 @@ describe("proxy: old page addresses (funnel editor)", () => {
     expect((await get(`https://crm.example.test/p/${SUB}/order-offer?asr_ty=ref`)).headers.get("x-middleware-rewrite")).toBeNull();
   });
 
+  it("a watch pass or after-payment cookie skips the edge cache (/site), and an app address on the client's domain moves to /<slug>", async () => {
+    live.set(`${SUB}/watch`, "sections");
+    const pass = await proxy(new NextRequest(`https://crm.example.test/p/${SUB}/watch`, { headers: { host: "crm.example.test", cookie: "asr_vw=x" } }));
+    expect(pass.headers.get("x-middleware-rewrite")).toContain(`/site/${SUB}/watch`);
+    const ref = await proxy(new NextRequest(`https://crm.example.test/p/${SUB}/watch`, { headers: { host: "crm.example.test", cookie: "asr_vty=x" } }));
+    expect(ref.headers.get("x-middleware-rewrite")).toContain(`/site/${SUB}/watch`);
+    const domain = await proxy(new NextRequest("https://client.example.com/watch", { headers: { host: "client.example.com", cookie: "asr_vw=x" } }));
+    // On a client's domain the CDN rule already skipped the cache (test/edge-routes.test.ts): the page itself serves it.
+    expect(domain.headers.get("x-middleware-rewrite")).toContain(`/p/${SUB}/watch`);
+    expect(domain.headers.get("x-middleware-rewrite")).not.toContain("/cdn/");
+    // The watch page's old "Book your call" link (/p/<account>/<slug>) on the client's own domain: its page there.
+    const moved = await get(`https://client.example.com/p/${SUB}/book-call?asr_c=tok`);
+    expect(moved.status).toBe(308);
+    expect(moved.headers.get("location")).toBe("https://client.example.com/book-call?asr_c=tok");
+    // Another account's /p address isn't moved.
+    expect((await get("https://client.example.com/p/99999999-2222-4333-8444-555555555555/x")).status).not.toBe(308);
+  });
+
   it("website (HTML) pages are still served raw from /site", async () => {
     live.set(`${SUB}/about`, "html");
     const res = await get(`https://crm.example.test/p/${SUB}/about`);

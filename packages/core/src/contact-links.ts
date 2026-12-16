@@ -44,6 +44,16 @@ export function verifyContactLinkToken(token: unknown, now = Date.now()): { subA
   }
 }
 
+/** How long after the link was made the next pages may fill in the person's email and phone (their name: always). */
+export const CONTACT_LINK_PREFILL_HOURS = 48;
+
+/** True while a checked token is fresh enough to fill in the person's email and phone on the next pages' forms. */
+export function contactLinkFillsDetails(token: unknown, now = Date.now()): boolean {
+  if (!verifyContactLinkToken(token, now)) return false;
+  const exp = parseInt(String(token).split(".")[2]!, 36) * 1000;
+  return exp - DAYS * 86_400_000 + CONTACT_LINK_PREFILL_HOURS * 3_600_000 >= now;
+}
+
 /**
  * The address with the contact's token added, when it's a page of this account (relative, on the app, or on one of the
  * account's connected domains: withAnon, app.resolve_domain). Anything else, or any failure, returns it unchanged.

@@ -114,6 +114,23 @@ export function nextFbc(current: string | undefined | null, fbclid: string | und
   return valid;
 }
 
+/** Meta's click and browser ids carried to another domain in the address (next-step.ts, after paying). */
+export const CARRY_FBC_PARAM = "asr_fbc";
+export const CARRY_FBP_PARAM = "asr_fbp";
+
+/** The carried fbc / fbp in an address, when valid. */
+export function carriedMetaIds(url: string | URL): { fbc: string | null; fbp: string | null } {
+  let u: URL;
+  try {
+    u = typeof url === "string" ? new URL(url) : url;
+  } catch {
+    return { fbc: null, fbp: null };
+  }
+  const fbc = u.searchParams.get(CARRY_FBC_PARAM);
+  const fbp = u.searchParams.get(CARRY_FBP_PARAM);
+  return { fbc: isValidFbc(fbc) ? fbc : null, fbp: isValidFbp(fbp) ? fbp : null };
+}
+
 /** Ten random digits (for a new fbp). */
 export function randomDigits(n = 10): string {
   const bytes = new Uint8Array(n);
@@ -448,6 +465,8 @@ export function visitTracking(input: { url: string; cookie: CookieReader; referr
   const id = input.id ?? newId;
   const set: CookieSpec[] = [];
   const touch = parseTouch(input.url);
+  // Meta's ids carried from another domain after paying (next-step.ts): kept when this domain has none of its own.
+  const carried = carriedMetaIds(input.url);
 
   const stateCookie = stateCookieFor(input.url);
   const prevState = decodeState(input.cookie(stateCookie));
@@ -458,12 +477,12 @@ export function visitTracking(input: { url: string; cookie: CookieReader; referr
   }
 
   const oldFbc = input.cookie(COOKIE.fbc);
-  const fbc = nextFbc(oldFbc, touch?.fbclid, input.nowMs);
+  const fbc = nextFbc(isValidFbc(oldFbc) ? oldFbc : (carried.fbc ?? oldFbc), touch?.fbclid, input.nowMs);
   if (fbc && fbc !== oldFbc) set.push({ name: COOKIE.fbc, value: fbc, maxAge: COOKIE_MAX_AGE.fbc, httpOnly: false });
 
   let fbp = input.cookie(COOKIE.fbp);
   if (!isValidFbp(fbp)) {
-    fbp = buildFbp(input.nowMs, rand());
+    fbp = carried.fbp ?? buildFbp(input.nowMs, rand());
     set.push({ name: COOKIE.fbp, value: fbp, maxAge: COOKIE_MAX_AGE.fbp, httpOnly: false });
   }
 
@@ -578,6 +597,9 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
   for (const [d, n] of Object.entries(options.names ?? {})) if (/^[A-Za-z]{1,40}$/.test(d) && typeof n === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n)) names[d] = n;
   const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, p: TRACK_VIEW_PATH, o: TRACK_POPUP_PATH, V: TRACK_VISIT_PATH, l: options.lead !== false, n: names, K: PAGE_KEYS, C: PAGE_VISIT_COOKIE, A: KNOWN_VISITOR_KEY, D: KNOWN_VISITOR_DAYS * 86_400_000 };
   const core =
+    // A contact link (asr_c) carried to this page after a form or a payment: kept for this tab and site, so forms and
+    // booking forms on the next pages fill the person in (known-contact.ts; docs/PAYMENTS.md "After paying: the next step").
+    "try{var ac=new URLSearchParams(location.search).get('asr_c');if(ac&&/^[0-9A-Za-z._-]{40,200}$/.test(ac))sessionStorage.setItem('asr_c',ac)}catch(x){}" +
     // A page from the edge cache has no visit inside: it's in the proxy's short-lived cookie. A form in a pop-up or embed
     // (forms.js) takes the page around it's tracking from #asr_trk: that's the visit that counts.
     "function rd(s){try{var b=atob(s.replace(/-/g,'+').replace(/_/g,'/')),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);var o=JSON.parse(new TextDecoder().decode(u));return o&&typeof o==='object'?o:null}catch(x){return null}}" +

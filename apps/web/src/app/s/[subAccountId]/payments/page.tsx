@@ -206,6 +206,7 @@ export default async function PaymentsPage({
       ) : null}
       <Field label="Thank-you message" name="successMessage" hint="optional" />
       <Field label="Or send buyers to" name="redirectUrl" hint="optional" placeholder="https://…" />
+      <Field label="If the payment fails, send buyers to" name="failedUrl" hint="optional: otherwise a page with a Try again button" placeholder="https://…" />
     </FormDialog>
   ) : null;
 
@@ -295,7 +296,7 @@ export default async function PaymentsPage({
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">
                         <ProductDialogs
-                          p={{ ...choiceOf.get(p.id)!, price: p.amount / 100, description: p.description, tags: p.tags ?? [], successMessage: p.successMessage, redirectUrl: p.redirectUrl, sales: p.sales ?? 0, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, quantityMax: p.quantityMax ?? null, paymentOptions: p.paymentOptions ?? null }}
+                          p={{ ...choiceOf.get(p.id)!, price: p.amount / 100, description: p.description, tags: p.tags ?? [], successMessage: p.successMessage, redirectUrl: p.redirectUrl, failedUrl: p.failedUrl ?? null, sales: p.sales ?? 0, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, quantityMax: p.quantityMax ?? null, paymentOptions: p.paymentOptions ?? null }}
                           products={productChoices}
                           courses={courseChoices}
                           communities={communityChoices}
