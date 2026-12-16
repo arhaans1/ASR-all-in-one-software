@@ -8,8 +8,28 @@ import { layoutFromPlain } from "./email-layout";
  */
 export const DEFAULT_EMAIL_FROM = "ASR Media Pro <noreply@asrmediapro.com>";
 
-/** fromName replaces the sender's display name (an agency's name on white-label emails); the address stays ours. */
-export type PlatformEmail = { to: string; subject: string; text: string; html?: string; replyTo?: string; fromName?: string; headers?: Record<string, string> };
+/**
+ * fromName replaces the sender's display name (an agency's name on its emails); the address stays ours. brand (when
+ * there's no html) lays the email out in the agency's look: its name, logo, dark-mode logo and colour.
+ */
+export type PlatformEmail = { to: string; subject: string; text: string; html?: string; replyTo?: string; fromName?: string; headers?: Record<string, string>; brand?: EmailBrand | null };
+
+/** Who sends emails that belong to no agency (super admin invites, new agency owners, platform notices). */
+export const PLATFORM_SENDER_NAME = "ASR Media Pro";
+
+/** The html of a plain email: in the agency's look when it has a brand, else ASR Media Pro's. */
+function plainHtml(m: PlatformEmail): string {
+  const name = m.brand?.name || m.fromName || PLATFORM_SENDER_NAME;
+  return layoutFromPlain({
+    subject: m.subject,
+    body: m.text,
+    brandName: name,
+    logoUrl: m.brand?.logoUrl,
+    logoDarkUrl: m.brand?.logoDarkUrl,
+    brandColor: m.brand?.primaryColor,
+    reason: `You're receiving this notice from ${name}.`,
+  }).html;
+}
 
 /** EMAIL_FROM (or the default) with another display name, cleaned so it can't break the header. */
 export function platformFrom(fromName?: string): string {
@@ -30,11 +50,11 @@ export async function sendPlatformEmail(m: PlatformEmail, f: typeof fetch = fetc
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      from: platformFrom(m.fromName),
+      from: platformFrom(m.fromName ?? m.brand?.name),
       to: [m.to],
       subject: m.subject.slice(0, 200),
       text: m.text,
-      html: m.html ?? layoutFromPlain({ subject: m.subject, body: m.text, brandName: m.fromName || "ASR Media Pro", reason: "You're receiving this notice from ASR Media Pro." }).html,
+      html: m.html ?? plainHtml(m),
       ...(m.replyTo ? { reply_to: m.replyTo } : {}),
       ...(m.headers && Object.keys(m.headers).length ? { headers: m.headers } : {}),
     }),
@@ -45,29 +65,24 @@ export async function sendPlatformEmail(m: PlatformEmail, f: typeof fetch = fetc
 }
 
 /**
- * The invitation email. With the agency's brand (its own app domain is live) it carries the
- * agency's name, logo and colour instead of ASR's.
+ * The invitation email, in the inviting agency's look (its name, and its logo and colour when set). The wording names
+ * only the agency: "<who> has invited you to join <account> at <agency>" for a client account, "<who> has invited you
+ * to join the <agency> team" for the agency's own team (accountName null). With no agency brand (super admin invites,
+ * a new agency's owner) it's ASR Media Pro's.
  */
-export function invitationEmail(i: { to: string; link: string; teamName: string; invitedBy: string | null; validDays: number; brand?: EmailBrand | null }): PlatformEmail {
-  const who = i.invitedBy ? `${i.invitedBy} has invited you` : "You've been invited";
-  if (i.brand) {
-    return brandedEmail({
-      to: i.to,
-      subject: `${who} to ${i.teamName}`,
-      intro: `${who} to join ${i.teamName}.`,
-      button: { label: "Accept invitation", url: i.link },
-      footer: `The link works once and expires in ${i.validDays} days. If you weren't expecting this, you can ignore this email.`,
-      brand: i.brand,
-    });
-  }
-  const subject = `${who} to ${i.teamName} on ASR All-in-One`;
-  const body = `Hi,\n\n${who} to join ${i.teamName} on ASR All-in-One.\n\nAccept the invitation: ${i.link}\n\nThe link works once and expires in ${i.validDays} days. If you weren't expecting this, you can ignore this email.`;
-  const laid = layoutFromPlain({
-    subject,
-    heading: subject,
-    body,
-    brandName: "ASR Media Pro",
-    reason: "You're receiving this because someone invited you to an ASR All-in-One account.",
+export function invitationEmail(i: { to: string; link: string; agencyName: string; accountName: string | null; invitedBy: string | null; validDays: number; brand?: EmailBrand | null }): PlatformEmail {
+  const who = i.invitedBy?.trim() ? `${i.invitedBy.trim()} has invited you` : "You've been invited";
+  const sender = i.brand?.name || PLATFORM_SENDER_NAME;
+  const agency = i.agencyName.trim() || sender;
+  const account = i.accountName?.trim();
+  const what = account && account.toLowerCase() !== agency.toLowerCase() ? `${account} at ${agency}` : `the ${agency} team`;
+  return brandedEmail({
+    to: i.to,
+    subject: `${who} to join ${what}`,
+    intro: `${who} to join ${what}.`,
+    button: { label: "Accept invitation", url: i.link },
+    footer: `The link works once and expires in ${i.validDays} days. If you weren't expecting this, you can ignore this email.`,
+    brand: i.brand ?? null,
+    reason: `You're receiving this because someone invited you to an account with ${sender}.`,
   });
-  return { to: i.to, subject, text: `${laid.text}\n\nASR Media Pro`, html: laid.html };
 }

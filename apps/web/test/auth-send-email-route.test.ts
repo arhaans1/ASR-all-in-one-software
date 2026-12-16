@@ -5,7 +5,8 @@ vi.mock("server-only", () => ({}));
 
 // The Supabase Send Email Hook end to end (signature, agency lookup, branding, sending) with the database and
 // senders replaced. Only a white-label agency with a verified sending domain (authEmailSender returns a row) brands the
-// email: its look, noreply@ its domain, links on its app domain. Everyone else gets ASR Media Pro's, links on the platform.
+// email from noreply@ its domain, links on its app domain. Any other agency's people get its look from the platform's
+// address; everyone else gets ASR Media Pro's, links on the platform.
 type Mail = { to: string; subject: string; fromName?: string; text: string };
 const sent: { email: Mail; domain: string | null; fallback?: Mail }[] = [];
 type Sender = { agencyId: string; brand: { name: string; logoUrl: string | null; primaryColor: string | null }; domain: string; appDomain: string };
@@ -98,15 +99,16 @@ describe("Send Email Hook", () => {
     expect(sent[0]!.email.text).toContain("https://app.getpaid.in/auth/confirm?token_hash=h2&type=recovery&next=%2Fauth%2Fset-password");
   });
 
-  it("SES refuses the branded email: the fully ASR Media Pro email goes out instead, link on the platform", async () => {
+  it("SES refuses the branded email: the agency's look from the platform's address goes out instead, link on the platform", async () => {
     senderRow = wl;
     sesRefuses = true;
     await call(magic());
     expect(delivered).toHaveLength(1);
     expect(delivered[0]!.via).toBe("resend");
-    expect(delivered[0]!.email).toMatchObject({ subject: "Your sign-in link for ASR Media Pro", fromName: "ASR Media Pro" });
+    expect(delivered[0]!.email).toMatchObject({ subject: "Your sign-in link for Get Paid", fromName: "Get Paid" });
     expect(delivered[0]!.email.text).toContain("https://crm.test/auth/confirm?token_hash=h1&type=magiclink&next=%2Fdashboard");
-    expect(delivered[0]!.email.text).not.toContain("Get Paid");
+    expect(delivered[0]!.email.text).not.toContain("app.getpaid.in");
+    expect(delivered[0]!.email.subject).not.toContain("ASR");
   });
 
   it("not white label, no verified domain, platform agency, pending or archived domain (no sender): fully ASR, link on the platform", async () => {

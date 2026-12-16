@@ -1,6 +1,6 @@
 import { agencyAlertSettings, agencySupportSettings, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
-import { agencyAppOrigin } from "./agency-domain";
+import { agencyAppOrigin, agencyEmailBrand } from "./agency-domain";
 import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
 import type { PlatformEmail } from "./platform-email";
 
@@ -81,7 +81,7 @@ type DueIntakeAlert = {
 };
 
 /** The email for one recipient: the client finished their onboarding form, with a link to the responses. */
-export function intakeAlertEmail(r: Pick<DueIntakeAlert, "account_name" | "agency_name" | "sub_account_id">, to: string, origin: string | null): PlatformEmail {
+export function intakeAlertEmail(r: Pick<DueIntakeAlert, "account_name" | "agency_name" | "sub_account_id"> & { branding?: Record<string, unknown> | null }, to: string, origin: string | null): PlatformEmail {
   const link = origin ? `${origin}/s/${r.sub_account_id}/dashboard/onboarding?view=responses` : null;
   return {
     to,
@@ -94,6 +94,7 @@ export function intakeAlertEmail(r: Pick<DueIntakeAlert, "account_name" | "agenc
       .filter(Boolean)
       .join("\n\n"),
     fromName: r.agency_name,
+    brand: agencyEmailBrand(r.agency_name, r.branding),
   };
 }
 

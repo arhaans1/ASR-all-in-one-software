@@ -12,6 +12,7 @@ import {
   reviewEditCopy,
   revokeReviewLink,
   sendForReview,
+  agencyEmailBrand,
   sendPlatformEmail,
   textToContent,
   updateStudioItem,
@@ -75,7 +76,7 @@ export async function sendForReviewAction(
     let emailed = 0;
     for (const to of input.emails.map((e) => e.trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)).slice(0, 10)) {
       const text = `${ctx.agency.name} sent ${title ? `“${title}”` : "something"} for your review in ${ctx.subAccount.name}.${input.message ? `\n\n"${input.message}"` : ""}\n\nReview without signing in: ${guestUrl}${input.password ? "\n(You'll need the password you were given.)" : ""}\n\nOr sign in and open it: ${inAppUrl}\n\nThe review link works for 14 days.`;
-      const sent = await sendPlatformEmail({ to, subject: title ? `Ready for your review: ${title} (${ctx.subAccount.name})` : `Ready for your review: ${ctx.subAccount.name}`, text }).catch((e) => (console.error("review email failed", e), null));
+      const sent = await sendPlatformEmail({ brand: agencyEmailBrand(ctx.agency.name, ctx.agency.branding), to, subject: title ? `Ready for your review: ${title} (${ctx.subAccount.name})` : `Ready for your review: ${ctx.subAccount.name}`, text }).catch((e) => (console.error("review email failed", e), null));
       if (sent) emailed++;
     }
     revalidatePath(path(subAccountId, itemId));

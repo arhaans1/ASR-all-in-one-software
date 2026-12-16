@@ -330,7 +330,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       const link = `${agencyAppOrigin(a.agency.branding) ?? ctx.origin}/invite/${token}`;
       let emailed = false;
       try {
-        emailed = !!(await sendPlatformEmail(invitationEmail({ to: email.trim().toLowerCase(), link, teamName: a.subAccount.name, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(a.agency.name, a.agency.branding) })));
+        emailed = !!(await sendPlatformEmail(invitationEmail({ to: email.trim().toLowerCase(), link, agencyName: a.agency.name, accountName: a.subAccount.name, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(a.agency.name, a.agency.branding) })));
       } catch (error) {
         console.error("invite email failed", error);
       }
@@ -373,7 +373,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       const link = `${agencyAppOrigin(invite.agency.branding) ?? ctx.origin}/invite/${token}`;
       let emailed = false;
       try {
-        emailed = !!(await sendPlatformEmail(invitationEmail({ to: invite.email, link, teamName: invite.teamName, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(invite.agency.name, invite.agency.branding) })));
+        emailed = !!(await sendPlatformEmail(invitationEmail({ to: invite.email, link, agencyName: invite.agency.name, accountName: invite.accountName, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(invite.agency.name, invite.agency.branding) })));
       } catch (error) {
         console.error("invite email failed", error);
       }
