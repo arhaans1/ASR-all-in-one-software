@@ -232,7 +232,14 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   await quitter.locator("#co-phone").fill("98450 66666");
   expect(await mcp("update_product", { sub_account_id: sub, product_id: productId, failed_url: "https://failed.e2e.test/payment-failed" })).toMatchObject({ failedUrl: "https://failed.e2e.test/payment-failed" });
   let failedAt: URL | null = null;
-  await quitter.route("https://failed.e2e.test/**", (r) => ((failedAt = new URL(r.request().url())), r.fulfill({ status: 200, contentType: "text/html", body: "<h1>Payment failed</h1>" })));
+  // Cancel → /pay/return → the failed page are redirects, and Playwright only routes the first request of a redirect
+  // chain, so follow them here and stand in for the other site.
+  await quitter.route(/localhost:4010\/rzp\/[^/]+\/cancel/, async (r) => {
+    const back = (await r.fetch({ maxRedirects: 0 })).headers()["location"]!;
+    const res = await r.fetch({ url: back, maxRedirects: 0 });
+    failedAt = new URL(res.headers()["location"] ?? back);
+    return r.fulfill({ status: 200, contentType: "text/html", body: "<h1>Payment failed</h1>" });
+  });
   await quitter.getByRole("button", { name: /pay/i }).first().click();
   await quitter.waitForURL(/localhost:4010\/rzp\//);
   await quitter.getByRole("link", { name: "Cancel payment" }).click();
