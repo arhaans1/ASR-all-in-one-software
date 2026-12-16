@@ -9,6 +9,7 @@ import { renderTemplate } from "./merge-fields";
 import { pageFunnelStep } from "./page-funnel-step";
 import { storedBookDelay } from "./page-book-delay";
 import { isHtmlPage, type PageContent } from "./page-schema";
+import { applySectionsToTree } from "./page-tree/walk";
 import { pageFormIds } from "./funnel-steps";
 import { PAID_VSL_TAGS } from "./funnel-templates/paid-vsl";
 import { getForm, saveForm } from "./forms";
@@ -538,8 +539,10 @@ export function vslPreviewOf(content: PageContent, f: { name: string; settings: 
   const videoUrl = section.videoUrl.includes("{{") ? renderTemplate(section.videoUrl, { funnel: f ? funnelMergeFields(f.name, settings) : {} }) : section.videoUrl;
   // On a funnel's watch page the funnel's setting applies; the section's own value only outside a funnel.
   const minutes = (f ? storedBookDelay(f.settings) : null) ?? (typeof section.unlockMinutes === "number" ? section.unlockMinutes : settings.bookAfterMinutes);
+  const sections = content.sections.map((s, i) => (i === at ? { ...section, videoUrl } : s));
   return {
-    content: { ...content, sections: content.sections.map((s, i) => (i === at ? { ...section, videoUrl } : s)) },
+    // The tree too: previews draw a page's tree, as the builder does (docs/FUNNELS.md "Same as the builder").
+    content: { ...content, sections, ...(content.root ? { root: applySectionsToTree(content.root, sections) } : {}) },
     unlockSeconds: Math.min(36000, Math.max(0, Math.round(minutes * 60))),
   };
 }

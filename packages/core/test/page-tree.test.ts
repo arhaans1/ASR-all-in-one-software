@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blankSection, emptyPage, parsePageContent, readPageContent, type PageContent, type StoredSection } from "../src";
+import { asBuilderContent, blankSection, emptyPage, parsePageContent, readPageContent, VSL_UNLOCK_NOTE, vslUnlockNote, type PageContent, type StoredSection } from "../src";
 import {
   clearNodeOverride,
   createFromCatalog,
@@ -13,6 +13,7 @@ import {
   renameNode,
   resolveProps,
   sectionsOf,
+  setNodeCss,
   setNodeHidden,
   TreeOpError,
   updateNodeProps,
@@ -25,7 +26,9 @@ import { ELEMENT_CATALOG } from "../src/page-tree/catalog";
 import { treeCss } from "../src/page-tree/style";
 import { ANIMATION_SCRIPT, treeHasAnimation } from "../src/page-tree/animation";
 import { TOGGLE_SCRIPT, treeHasToggle } from "../src/page-tree/toggle";
-import { customCssProblem, safeCustomCss } from "../src/page-tree/custom-css";
+import { customCssProblem, nodeCssProblem, safeCustomCss, safeNodeCss } from "../src/page-tree/custom-css";
+import { BOOKING_BASE_CSS, bookingLookRules } from "../src/page-tree/booking-look";
+import { diffPages } from "../src/page-tree/diff";
 import { videoOptions, videoPlayerSrc } from "../src/page-tree/video";
 import { ELEMENT_ICONS, iconMaskRule, treeSetIcons } from "../src/page-tree/icon-mask";
 import { videoEmbed } from "../src/course-video";
@@ -688,5 +691,111 @@ describe("treeStamp", async () => {
     const unlinked = structuredClone(a);
     delete unlinked[1]!.globalId;
     expect(treeStamp(unlinked)).not.toBe(treeStamp(a));
+  });
+});
+
+describe("Element CSS", () => {
+  it("is kept per part, drawn nested in its class after the tree's styles, and refused when it could load or break out", () => {
+    let root = setNodeCss(layout(), "h", "  color: #b2f64d; &:hover { opacity: .8 } @media (max-width: 767px) { font-size: 20px }  ");
+    expect(findNode(root, "h")!.css).toBe("color: #b2f64d; &:hover { opacity: .8 } @media (max-width: 767px) { font-size: 20px }");
+    const css = treeCss(root);
+    expect(css.endsWith(".n-h{color: #b2f64d; &:hover { opacity: .8 } @media (max-width: 767px) { font-size: 20px }}")).toBe(true);
+    for (const bad of ["background:url(x.png)", "@import 'x.css'", "} body { color: red", "a{b:c", "color: red</style>", "x".repeat(5_001)]) {
+      expect(nodeCssProblem(bad), bad.slice(0, 30)).not.toBeNull();
+      expect(() => setNodeCss(root, "h", bad)).toThrow(TreeOpError);
+      expect(safeNodeCss(bad)).toBe("");
+    }
+    // Braces in strings and comments don't count.
+    expect(nodeCssProblem('&::after { content: "}" } /* { */')).toBeNull();
+    root = setNodeCss(root, "h", "");
+    expect(findNode(root, "h")!.css).toBeUndefined();
+    expect(treeCss(root)).not.toContain(".n-h{color: #b2f64d");
+  });
+
+  it("is saved with the page, reported as a change, and dropped (alone) when a stored page holds CSS that can't be used", () => {
+    const root = setNodeCss(layout(), "b", "border-radius: 0");
+    const saved = parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root });
+    expect(findNode(saved.root!, "b")!.css).toBe("border-radius: 0");
+    expect(diffPages({ ...emptyPage(), version: 2, root: layout() }, saved).changed.some((c) => c.keys.includes("CSS"))).toBe(true);
+    const bad = layout();
+    findNode(bad, "b")!.css = "background: url(https://x.test/a.png)";
+    const read = readPageContent({ ...emptyPage(), sections: undefined, version: 2, root: bad });
+    expect(findNode(read.content.root!, "b")!.css).toBeUndefined();
+    expect(findNode(read.content.root!, "b")!.props.label).toBe("Go");
+    expect(read.issues.join(" ")).toContain("CSS");
+  });
+});
+
+describe("Booking calendar look", () => {
+  const page = (look?: Record<string, unknown>): PageNode[] => [{ id: "bk", type: "booking", props: { heading: "Book", subheading: null, calendarId: null, ...(look ? { look } : {}) } }];
+
+  it("has a modern, theme-matched scrollbar by default: thin, rounded, the calendar's colour on a clear track", () => {
+    expect(BOOKING_BASE_CSS.startsWith("@layer asr-bk{")).toBe(true);
+    expect(BOOKING_BASE_CSS).toContain(".asr-bk-scroll::-webkit-scrollbar{width:var(--bk-sb-w,6px)");
+    expect(BOOKING_BASE_CSS).toContain(".asr-bk-scroll::-webkit-scrollbar-track{background:var(--bk-sb-track,transparent)");
+    expect(BOOKING_BASE_CSS).toContain(".asr-bk-scroll::-webkit-scrollbar-thumb{background-color:var(--bk-sb-thumb,color-mix(in srgb,var(--bp) 55%,transparent));border-radius:var(--bk-sb-r,999px)}");
+    expect(BOOKING_BASE_CSS).toContain(".asr-bk-scroll::-webkit-scrollbar-thumb:hover{background-color:var(--bk-sb-thumb-h,var(--bp))}");
+    // Firefox: the standard properties, only where ::-webkit-scrollbar isn't supported (Chrome 121+ would drop the webkit rules).
+    expect(BOOKING_BASE_CSS).toContain("@supports not selector(::-webkit-scrollbar){.asr-bk-scroll{scrollbar-width:var(--bk-sb-fx,thin);scrollbar-color:");
+    expect(BOOKING_BASE_CSS).not.toMatch(/#(ccc|ddd|999|888)|grey|gray/i);
+    // A page with no look adds nothing: the defaults above apply.
+    expect(treeCss(page())).toBe("");
+  });
+
+  it("turns a block's look into variables and rules on its class, per device, and ignores values that aren't valid", () => {
+    let root = updateNodeProps(page(), "bk", {
+      look: { accent: "#b2f64d", scrollbarWidth: 4, scrollbarThumb: "#b2f64d55", scrollbarThumbHover: "brand", scrollbarTrack: "transparent", scrollbarRadius: 999, slotRadius: 8, selectedDayBackground: "#ffffff", cardBackground: "#141a22", cardBorderWidth: 2, cardBorderColor: "#b2f64d", cardShadow: "lg", fontFamily: "DM Sans", showSteps: false },
+    });
+    root = updateNodeProps(root, "bk", { look: { scrollbarWidth: 0 } }, { device: "mobile" });
+    const css = treeCss(root);
+    expect(css).toContain(".n-bk{--bk-accent:#b2f64d;");
+    expect(css).toContain("--bk-sb-w:4px;--bk-sb-fx:thin;--bk-sb-thumb:#b2f64d55;--bk-sb-thumb-h:var(--p);--bk-sb-track:transparent;--bk-sb-r:999px");
+    expect(css).toContain("--bk-day-on-bg:#ffffff;--bk-day-on-img:none");
+    expect(css).toContain(".n-bk .asr-bk{font-family:\"DM Sans\", var(--page-font, inherit)}");
+    expect(css).toContain(".n-bk .asr-bk-steps{display:none}");
+    expect(css).toContain(".n-bk .asr-bk-card{background:#141a22;border:2px solid #b2f64d;box-shadow:0 12px 28px rgba(0,0,0,.14)}");
+    expect(css).toMatch(/@media \(max-width:767px\)\{[^@]*\.n-bk\{[^}]*--bk-sb-w:0px;--bk-sb-fx:none/);
+    expect(bookingLookRules({ accent: "red", scrollbarWidth: 99, cardShadow: "huge", fontFamily: "x;}body{", slotText: "url(x)" })).toEqual({});
+    expect(bookingLookRules(null)).toEqual({});
+  });
+
+  it("is checked when saved, like the builder and MCP save it", () => {
+    const ok = parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: page({ accent: "#b2f64d", scrollbarWidth: 6 }) });
+    expect(ok.root![0]!.props.look).toEqual({ accent: "#b2f64d", scrollbarWidth: 6 });
+    expect(() => parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: page({ accent: "lime" }) })).toThrow();
+    expect(() => parsePageContent({ ...emptyPage(), sections: undefined, version: 2, root: page({ scrollbarWidth: 100 }) })).toThrow();
+    // A v1 booking section takes it too (update_section).
+    const v1Booking = { ...blankSection("booking"), id: "b1", look: { scrollbarThumb: "#b2f64d" } } as StoredSection;
+    expect((parsePageContent({ ...emptyPage(), sections: [v1Booking] }).sections[0] as { look?: unknown }).look).toEqual({ scrollbarThumb: "#b2f64d" });
+  });
+});
+
+describe("Live page and previews draw what the builder draws", () => {
+  it("a v1 page (sections only) is drawn as the builder's tree, keeping its custom CSS", () => {
+    const booking = { ...blankSection("booking"), id: "bk1" } as StoredSection;
+    const content: PageContent = { ...emptyPage(), sections: [hero, booking], customCss: ".asr-bk-times::-webkit-scrollbar-thumb{background:#b2f64d}" };
+    const drawn = asBuilderContent(content);
+    expect(drawn.version).toBe(2);
+    expect(drawn.root!.map((n) => [n.id, n.type])).toEqual([["hero1", "hero"], ["bk1", "booking"]]);
+    // The live page reads the stored content (getPublishedPage), the builder reads it as v2 (getPageTree): the same tree.
+    expect(asBuilderContent(readPageContent(content).content).root).toEqual(readContentV2(content).root);
+    expect(drawn.customCss).toBe(content.customCss);
+    expect(drawn.sections).toEqual(content.sections);
+    // A v2 page is drawn as it is.
+    const v2 = { ...emptyPage(), sections: undefined, version: 2 as const, root: layout() };
+    const parsed = parsePageContent(v2);
+    expect(asBuilderContent(parsed)).toBe(parsed);
+  });
+});
+
+describe("Paid VSL watch page's countdown line", () => {
+  it("is the default, the page's own words with {time}, or hidden", () => {
+    expect(vslUnlockNote(undefined, "9:41")).toBe("Keep watching: the button to book your call appears in 9:41.");
+    expect(vslUnlockNote(null, "0:05")).toBe(VSL_UNLOCK_NOTE.replace("{time}", "0:05"));
+    expect(vslUnlockNote("Your call button unlocks in {time} ({time})", "1:00")).toBe("Your call button unlocks in 1:00 (1:00)");
+    expect(vslUnlockNote("   ", "1:00")).toBe(VSL_UNLOCK_NOTE.replace("{time}", "1:00"));
+    expect(vslUnlockNote("", "1:00")).toBeNull();
+    const watch = { ...blankSection("vsl_watch"), id: "w1", unlockNote: "" } as StoredSection;
+    expect((parsePageContent({ ...emptyPage(), sections: [watch] }).sections[0] as { unlockNote?: string }).unlockNote).toBe("");
   });
 });

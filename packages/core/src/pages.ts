@@ -18,7 +18,7 @@ import { syncHtmlForms } from "./html-form-sync";
 import { syncGlobalNodes, syncGlobalSections } from "./global-sections";
 import { funnelLookSchema } from "./funnel-look";
 import { cleanPageTokens } from "./page-tokens";
-import { blankSection, customCssSchema, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
+import { asBuilderContent, blankSection, customCssSchema, isHtmlPage, MAX_PAGE_SECTIONS, pageHtmlSchema, parsePageContent, readPageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import type { PageNode } from "./page-tree/types";
 import { sectionsOf } from "./page-tree/walk";
@@ -255,7 +255,7 @@ export async function savePageTrackingCode(tx: UserTx, subAccountId: string, pag
 }
 
 /** Shown when someone without funnels.custom_code tries to add or change tracking code. */
-export const CUSTOM_CODE_DENIED = "Adding or changing custom code needs the \"Custom JS/CSS on pages\" permission. Your platform admin can switch it on for your agency.";
+export const CUSTOM_CODE_DENIED = "Adding or changing custom code needs the \"Custom code on pages (head/body scripts)\" permission. Your platform admin can switch it on for your agency.";
 
 /**
  * Creates the usual opt-in form (name, phone, email, consent, UTM) as this page's popup, so
@@ -377,7 +377,8 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   return {
     id: r.id,
     title: r.title,
-    content,
+    // Drawn exactly as the builder draws it: a v1 page as its tree of blocks (custom CSS, .n-<id> classes).
+    content: asBuilderContent(content),
     publishedAt: new Date(r.published_at),
     businessName: r.sub_account_name,
     branding: r.branding ?? {},

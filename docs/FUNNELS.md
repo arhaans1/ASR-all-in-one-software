@@ -470,7 +470,10 @@ really watched for the set time → the booking calendar with qualifying questio
 - **The watch page** has a "VSL watch" section. It opens only for a paid order for the funnel's product (from that
   reference) or the contact's own signed watch link (`?v=`, sent by W2 and available as `{{funnel.watch_link}}`).
   Anyone else sees the locked message. The video can't be skipped ahead or sped up, pauses when the tab is hidden,
-  and resumes where they left off.
+  and resumes where they left off. Until the button appears a line under the video counts down ("Keep watching: the
+  button to book your call appears in 9:41."): the section's `unlockNote` changes it (`{time}` is the time left) or
+  hides it (`""`), in the section's settings ("Line under the video…", "Hide this line") or MCP `update_section` /
+  `update_node`. Its classes for custom CSS: `.asr-vsl`, `.asr-vsl-countdown`, `.asr-vsl-button`, `.asr-vsl-locked`.
 - **Watch time** is counted in the browser only while it plays and is in view, sent every ~15 s to
   `/api/vsl/watch`, and capped on the server by `app.vsl_watch` (no more than the time since the last beat, at most
   60 s per beat). Progress is kept per contact and page in `vsl_watch_progress` (read by the team with the funnels
@@ -597,7 +600,7 @@ Admins manage it under **Pages → Tracking** (site-wide) and on a funnel's **Tr
   (`site_tracking_settings.head_code/body_code`), funnel (`funnelSettings.headCode/bodyCode`) and page
   (`pages.content.headCode/bodyCode`, edited under the page's ⋯ → Tracking code, live once published).
   Up to 20,000 characters each. Adding or changing code needs the superadmin-gated permission
-  `funnels.custom_code` ("Custom JS/CSS on pages"), enforced by the `app.guard_custom_code` trigger;
+  `funnels.custom_code` ("Custom code on pages (head/body scripts)"), enforced by the `app.guard_custom_code` trigger;
   saving other settings that leave the code unchanged doesn't.
 - **Where it runs** (security): the code runs in visitors' browsers, and the app's own addresses carry
   signed-in sessions. So:
@@ -1457,7 +1460,49 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   `@font-face`, `<` or backslashes (`page-tree/custom-css.ts`, checked when saved and again when drawn); images go in
   Background image, fonts in the Theme panel. The builder saves it while it can be used, else says why and keeps the
   last CSS that could. Unlike the page's head and body code it needs no verified domain, because it can't run or load
-  anything. Not in the classic section editor.
+  anything. Not in the classic section editor. It also reaches inside custom code sections: their sandboxed frame gets
+  it as `<style data-asr-page-css>` before the section's own code, whose CSS still wins (`codeDocument`). The booking
+  calendar, forms and the paid VSL player are drawn in the page itself (no frame, no shadow root), so page and element CSS
+  reach them directly.
+- **Same as the builder:** the live page (`/p/…`, custom domains, the edge-cached copy) and every preview (signed-in,
+  signed preview links, versions, the paid VSL watch preview) draw a section page through the same v2 tree the builder
+  shows (`asBuilderContent` in `page-schema.ts`, used by `getPublishedPage`, `previewPage` and the preview routes). A
+  page still stored as v1 (sections only, e.g. one set up by `update_section` or `set_page_look` and never saved in the
+  builder) is upgraded on the fly exactly as the builder upgrades it, so its blocks get the same `.n-<id>` classes, tree
+  styles (`<style data-asr-tree>`), element CSS and custom CSS (`<style data-custom-css>`, after the theme styles) as in
+  the editor. Before this, v1 pages left custom CSS out of the live page and previews altogether.
+- **Element CSS:** any part (section, row, column, element or block) can have `css` of its own (Advanced → Custom CSS;
+  MCP `update_node` `css`; `get_page_tree` returns it). It's drawn after the tree's styles inside the part's own rule,
+  `.n-<id>{…}` (native CSS nesting), in the builder, previews and the live page alike: declarations style the part,
+  nested rules (`& h2 {…}`, `&:hover {…}`, `& .asr-bk-times::-webkit-scrollbar-thumb {…}`, `@media (max-width: 767px)
+  {…}`) style what's inside it. At most 5,000 characters, braces balanced, and the same rules as page custom CSS (it
+  loads nothing; `nodeCssProblem` / `safeNodeCss` in `page-tree/custom-css.ts`, checked when saved and again when
+  drawn).
+- **Booking calendar look:** a booking block's `look` (Style → the calendar's groups in the builder, per device; MCP
+  `update_node` `props.look`, schema in `list_element_types` `bookingLook`; `page-tree/booking-look.ts`): accent and
+  text, muted and line colours, font, the card (background, border colour and width, radius, padding, shadow), days
+  (background, text, radius, the chosen day's background and text), time buttons (background, text, border colour and
+  width, radius, hover colours), the time list's height, its scrollbar (width, thumb, thumb on hover, track, radius),
+  the steps (number background and text, line, or hidden) and the buttons and inputs. Colours are `#rrggbb`,
+  `#rrggbbaa`, `transparent` or `brand`. `treeCss` turns it into CSS variables and rules on `.n-<id>`, so the builder,
+  previews and the live page match. The calendar's defaults live in `BOOKING_BASE_CSS` (`@layer asr-bk`: beats Tailwind,
+  loses to the look, element CSS and custom CSS): every booking page's time list (and the time zone list) has a thin,
+  rounded scrollbar in the calendar's own accent colour on a clear track, in light and dark themes. Chrome and Safari
+  draw it with `::-webkit-scrollbar`; Firefox with `scrollbar-width: thin` / `scrollbar-color`, which are set only where
+  `::-webkit-scrollbar` isn't supported (Chrome 121+ ignores the webkit rules once those are set). Its parts have stable
+  classes for CSS: `.asr-bk`, `.asr-bk-card`, `.asr-bk-head`, `.asr-bk-heading`, `.asr-bk-sub`, `.asr-bk-info`,
+  `.asr-bk-steps`, `.asr-bk-step`, `.asr-bk-step-on`, `.asr-bk-step-n`, `.asr-bk-step-line`, `.asr-bk-month`,
+  `.asr-bk-day` (`aria-pressed="true"` when chosen), `.asr-bk-times` (the scrolling list), `.asr-bk-slot`,
+  `.asr-bk-form`, `.asr-bk-input`, `.asr-bk-btn`, `.asr-bk-done`, `.asr-bk-tz`.
+- **What the custom code permission covers:** `funnels.custom_code` ("Custom code on pages (head/body scripts)",
+  superadmin-gated per agency) is needed only to add or change **head / body code**: the site's, a funnel's and a page's
+  tracking code (`headCode` / `bodyCode`; builder ⋯ → Tracking code, the funnel and website Tracking tabs, MCP
+  `set_page_code` and `set_tracking`), because that code runs on the client's own domain. The database enforces it
+  (`app.guard_custom_code`) and nothing else checks it. **Plain CSS never needs it**, in the builder, on save, through
+  MCP, on the live page or in previews: page custom CSS, element CSS and a booking block's look are always allowed,
+  with the save checks above (no `url()`, `@import`, `<` and the rest). Custom code sections (sandboxed HTML, no access
+  to the page or its cookies) don't need it either. Before the label said "Custom JS/CSS on pages" (renamed in migration
+  1427).
 - **Text shadow, rotate and slant:** `style.textShadow` (`soft`, `strong`, or `glow` in the brand colour) on text, and
   `style.rotate` (−180 to 180 degrees) and `style.skewX` / `style.skewY` (slant, −45 to 45 degrees) on any part but
   sections and blocks, all per device (Style → Typography, Spacing and size). Rotation uses the CSS `rotate` property, so

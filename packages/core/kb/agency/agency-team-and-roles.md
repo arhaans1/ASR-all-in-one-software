@@ -240,7 +240,7 @@ then they show **Off** and do nothing for anyone. Once on, agency owner and admi
 get them one person at a time. They are:
 
 - Use unofficial WhatsApp (QR)
-- Custom JS/CSS on pages
+- Custom code on pages (head/body scripts)
 - Connect custom domains
 - Log in as a team member
 - Generate with AI

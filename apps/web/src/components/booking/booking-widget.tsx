@@ -3,6 +3,7 @@
 import { bookingLengths, bookingPageSlots, seatsLeft, withLength, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { addToCalendarLinks, withBookedTime } from "@asr/core/booked-time";
 import { bookingPrefill, type BookingPrefill } from "@asr/core/booking-prefill";
+import { BOOKING_BASE_CSS } from "@asr/core/page-tree/booking-look";
 import { linkOnClientDomain } from "@asr/core/domain-links";
 import { countryFromTimeZone } from "@asr/core/phone";
 import { CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Download, Loader2, MapPin, Users, Video } from "lucide-react";
@@ -51,7 +52,7 @@ export type BookingCalendarData = AvailabilitySettings & {
  * translucent) field, the page's lines and the button corners (capped, so a pill theme doesn't make round text boxes).
  */
 const inputCls =
-  "w-full rounded-[min(var(--btn-r,0.75rem),0.875rem)] border border-[color:var(--page-border,color-mix(in_srgb,currentColor_16%,transparent))] bg-[color:var(--bk-input)] px-3.5 py-2.5 text-[16px] text-current outline-none placeholder:opacity-40 focus-visible:outline-none! focus:border-[color:var(--bp)] focus:ring-2 focus:ring-[color:var(--bp)]/25 sm:text-[15px]";
+  "asr-bk-input w-full rounded-[min(var(--btn-r,0.75rem),0.875rem)] border border-[color:var(--page-border,color-mix(in_srgb,currentColor_16%,transparent))] px-3.5 py-2.5 text-[16px] text-current outline-none placeholder:opacity-40 focus-visible:outline-none! focus:border-[color:var(--bp)] focus:ring-2 focus:ring-[color:var(--bp)]/25 sm:text-[15px]";
 const line = "border-[color:var(--page-border,color-mix(in_srgb,currentColor_12%,transparent))]";
 const muted = "text-[var(--page-muted,currentColor)] opacity-75";
 
@@ -130,12 +131,11 @@ function pageTracking(raw: unknown): Record<string, string> {
 }
 
 /**
- * A filled button in the page's theme (docs/FUNNELS.md "Funnel theme"): the page's button gradient, text colour and
- * corners when it sets them, otherwise the calendar's colour with white text.
+ * The widget's theme-matched defaults (page-tree/booking-look.ts: scrollbars, times, days, steps, buttons), in their own
+ * cascade layer so a block's look and the page's custom CSS win. Filled buttons (`asr-bk-btn`) take the page's button
+ * gradient, text colour and corners when it sets them, otherwise the calendar's colour with white text.
  */
-function buttonStyle(color: string): CSSProperties {
-  return { backgroundColor: color, backgroundImage: "var(--btn-bg, none)", color: "var(--btn-text, #fff)", borderRadius: "var(--btn-r, 0.75rem)" };
-}
+const BaseStyle = () => <style data-asr-bk="" dangerouslySetInnerHTML={{ __html: BOOKING_BASE_CSS }} />;
 
 /** "2026-12-07" for an instant in a time zone. */
 function ymdIn(d: Date, tz: string) {
@@ -149,17 +149,14 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function Steps({ at }: { at: 0 | 1 | 2 }) {
   const steps = ["Date & time", "Your details", "Confirmed"];
   return (
-    <ol aria-label="Booking steps" className="mb-5 flex items-center gap-2 text-xs font-medium">
+    <ol aria-label="Booking steps" className="asr-bk-steps mb-5 flex items-center gap-2 text-xs font-medium">
       {steps.map((s, i) => (
-        <li key={s} aria-current={i === at ? "step" : undefined} className={cn("flex min-w-0 items-center gap-1.5", i > at && "opacity-45")}>
-          <span
-            className={cn("grid size-5 shrink-0 place-items-center rounded-full text-[11px]", i < at || i === at ? "" : "ring-1 ring-current/30")}
-            style={i <= at ? { backgroundColor: "var(--bp)", color: "var(--btn-text, #fff)" } : undefined}
-          >
+        <li key={s} aria-current={i === at ? "step" : undefined} className={cn("asr-bk-step flex min-w-0 items-center gap-1.5", i <= at && "asr-bk-step-on", i > at && "opacity-45")}>
+          <span className="asr-bk-step-n grid size-5 shrink-0 place-items-center rounded-full text-[11px]">
             {i < at ? <Check className="size-3" strokeWidth={3} /> : i + 1}
           </span>
           <span className={cn("truncate", i !== at && "max-[420px]:hidden")}>{s}</span>
-          {i < steps.length - 1 ? <span aria-hidden className="ml-0.5 h-px w-4 shrink-0 bg-current/20 sm:w-6" /> : null}
+          {i < steps.length - 1 ? <span aria-hidden className="asr-bk-step-line ml-0.5 h-px w-4 shrink-0 sm:w-6" /> : null}
         </li>
       ))}
     </ol>
@@ -255,7 +252,8 @@ export function BookingWidget({
   const fullFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: viewerTz });
   const tzLabel = zoneLabel(viewerTz);
   const tzPicker = <TimeZonePicker value={viewerTz} onChange={setChosenTz} />;
-  const style = { "--bp": color, "--brand": color, "--bk-input": dark ? "color-mix(in srgb, currentColor 6%, transparent)" : "#ffffff", "--bk-solid": surface ?? (dark ? "#0b0b10" : "#ffffff") } as CSSProperties;
+  // The calendar's colour (a block's look can change it: --bk-accent), the inputs' fill and the solid colour behind it.
+  const style = { "--bk-color": color, "--bk-input-d": dark ? "color-mix(in srgb, currentColor 6%, transparent)" : "#ffffff", "--bk-solid": surface ?? (dark ? "#0b0b10" : "#ffffff") } as CSSProperties;
   const Title = titleAs;
   const range = (start: Date) => `${timeFmt.format(start)} – ${timeFmt.format(endOf(calendar, start))}`;
 
@@ -265,9 +263,10 @@ export function BookingWidget({
     const links = calendarLinks(calendar, done, meetingUrl);
     const chip = cn("inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[var(--btn-r,0.75rem)] border px-3.5 text-sm font-medium transition hover:border-[color:var(--bp)]", line);
     return (
-      <div className="mx-auto flex w-full max-w-lg flex-col items-center px-1 py-4 text-center" role="status" style={style} data-booking-widget>
+      <div className="asr-bk asr-bk-done mx-auto flex w-full max-w-lg flex-col items-center px-1 py-4 text-center" role="status" style={style} data-booking-widget>
+        <BaseStyle />
         {info ? <Steps at={2} /> : null}
-        <span className="grid size-14 place-items-center rounded-full" style={{ backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)`, color }}>
+        <span className="grid size-14 place-items-center rounded-full" style={{ backgroundColor: "color-mix(in srgb, var(--bp) 14%, transparent)", color: "var(--bp)" }}>
           <CalendarCheck className="size-7" />
         </span>
         <p className="mt-4 text-2xl font-bold tracking-tight">{reschedule ? "Your booking has moved" : "You're booked!"}</p>
@@ -278,7 +277,7 @@ export function BookingWidget({
           {calendar.location ? <p className="flex items-start gap-2.5"><MapPin className="mt-0.5 size-4 shrink-0 opacity-60" /> <span className="min-w-0 break-words">{calendar.location}</span></p> : null}
         </div>
         {meetingUrl ? (
-          <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 font-semibold" style={buttonStyle(color)}>
+          <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="asr-bk-btn mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 font-semibold">
             <Video className="size-4" /> {/zoom\.us\//.test(meetingUrl) ? "Join Zoom meeting" : "Join with Google Meet"}
           </a>
         ) : null}
@@ -362,7 +361,7 @@ export function BookingWidget({
 
   // The meeting's details: who, what, how long, where; once a time is picked, that time.
   const panel = info ? (
-    <aside className={cn("min-w-0 border-b pb-5 @2xl:border-r @2xl:border-b-0 @2xl:pr-7 @2xl:pb-0", line)}>
+    <aside className={cn("asr-bk-info min-w-0 border-b pb-5 @2xl:border-r @2xl:border-b-0 @2xl:pr-7 @2xl:pb-0", line)}>
       {host ? (
         <div className="mb-4 flex items-center gap-2.5">
           {host.logoUrl ? (
@@ -370,7 +369,7 @@ export function BookingWidget({
             <img src={host.logoUrl} alt={host.name} className="h-10 w-auto max-w-44 object-contain" decoding="async" />
           ) : (
             <>
-              <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl text-sm font-semibold text-white" style={{ background: color }}>
+              <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl text-sm font-semibold text-white" style={{ background: "var(--bp)" }}>
                 {host.name.trim().charAt(0).toUpperCase() || "•"}
               </span>
               <p className={cn("min-w-0 text-sm font-medium break-words", muted)}>{host.name}</p>
@@ -400,8 +399,8 @@ export function BookingWidget({
       </ul>
       {calendar.description ? <p className={cn("mt-4 text-[15px] leading-relaxed whitespace-pre-line", muted)}>{calendar.description}</p> : null}
       {slot ? (
-        <div className="mt-5 rounded-[var(--card-r,0.875rem)] p-3.5 text-[15px]" style={{ backgroundColor: `color-mix(in srgb, ${color} 10%, transparent)` }}>
-          <p className="flex items-start gap-2 font-semibold"><CalendarDays className="mt-0.5 size-4 shrink-0" style={{ color }} /> <span>{dayLongFmt.format(slot)}<br />{range(slot)}</span></p>
+        <div className="mt-5 rounded-[var(--card-r,0.875rem)] p-3.5 text-[15px]" style={{ backgroundColor: "color-mix(in srgb, var(--bp) 10%, transparent)" }}>
+          <p className="flex items-start gap-2 font-semibold"><CalendarDays className="mt-0.5 size-4 shrink-0" style={{ color: "var(--bp)" }} /> <span>{dayLongFmt.format(slot)}<br />{range(slot)}</span></p>
         </div>
       ) : null}
     </aside>
@@ -453,7 +452,7 @@ export function BookingWidget({
                   setSlot(null);
                 }}
                 className={cn("min-h-10 rounded-[min(var(--btn-r,0.75rem),0.875rem)] border px-4 text-sm font-semibold transition", on ? "text-white" : line)}
-                style={on ? { backgroundColor: color, borderColor: color } : undefined}
+                style={on ? { backgroundColor: "var(--bp)", borderColor: "var(--bp)" } : undefined}
               >
                 {lengthLabel(m)}
               </button>
@@ -464,7 +463,8 @@ export function BookingWidget({
     ) : null;
 
   const frame = (step: 0 | 1, main: ReactNode) => (
-    <div className="@container/bk w-full min-w-0 max-w-full text-left" style={style} data-booking-widget>
+    <div className="asr-bk @container/bk w-full min-w-0 max-w-full text-left" style={style} data-booking-widget>
+      <BaseStyle />
       <div className={cn("grid min-w-0 gap-6", info && "@2xl:grid-cols-[minmax(13rem,17rem)_minmax(0,1fr)] @2xl:gap-7")}>
         {panel}
         <div className="@container min-w-0">
@@ -500,7 +500,7 @@ export function BookingWidget({
         </button>
         <p className={cn("rounded-xl border px-4 py-3 text-[15px] font-medium", line)}>{fullFmt.format(slot)}</p>
         {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
-        <button type="button" onClick={move} disabled={busy} className="inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 font-semibold disabled:opacity-60" style={buttonStyle(color)}>
+        <button type="button" onClick={move} disabled={busy} className="asr-bk-btn inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 font-semibold disabled:opacity-60">
           {busy ? <Loader2 className="size-4 animate-spin" /> : null} Move my booking here
         </button>
       </div>,
@@ -510,7 +510,7 @@ export function BookingWidget({
   if (slot) {
     return frame(
       1,
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} className="asr-bk-form space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button type="button" onClick={() => setSlot(null)} className="inline-flex min-h-10 items-center gap-1 text-sm opacity-70 hover:opacity-100">
             <ChevronLeft className="size-4" /> Change time
@@ -544,7 +544,7 @@ export function BookingWidget({
         {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
         {/* Always in reach on a phone: it stays at the bottom of the screen while the questions scroll. */}
         <div className="sticky bottom-0 z-10 -mx-1 px-1 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" style={{ background: "linear-gradient(to top, var(--bk-solid) 75%, transparent)" }}>
-          <button type="submit" disabled={busy} className="inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 font-semibold shadow-sm disabled:opacity-60" style={buttonStyle(color)}>
+          <button type="submit" disabled={busy} className="asr-bk-btn inline-flex min-h-12 w-full items-center justify-center gap-2 px-5 font-semibold shadow-sm disabled:opacity-60">
             {busy ? <Loader2 className="size-4 animate-spin" /> : null} {calendar.price ? `Continue to payment · ${calendar.price}` : "Confirm booking"}
           </button>
           {calendar.price ? <p className="mt-2 text-center text-xs opacity-60">Your time is held for 30 minutes while you pay. It&apos;s confirmed once the payment goes through.</p> : null}
@@ -589,7 +589,7 @@ export function BookingWidget({
       {hostPicker}
       {lengthPicker}
       <div className="grid min-w-0 gap-6 @xl:grid-cols-[minmax(0,1fr)_11rem]">
-      <div className="min-w-0">
+      <div className="asr-bk-month min-w-0">
         <div className="mb-3 flex items-center justify-between gap-2">
           <p className="text-base font-semibold">{monthName}</p>
           <div className="flex gap-1.5">
@@ -631,8 +631,7 @@ export function BookingWidget({
                   // On a phone the times sit below the month: bring them into view.
                   if (timesRef.current && timesRef.current.getBoundingClientRect().top > window.innerHeight - 120) timesRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
                 }}
-                className={cn("relative mx-auto grid size-10 place-items-center rounded-full text-sm font-semibold transition @sm:size-11", on ? "" : "hover:ring-2 hover:ring-[color:var(--bp)]/40")}
-                style={on ? { ...buttonStyle(color), borderRadius: "9999px" } : { backgroundColor: `color-mix(in srgb, ${color} 12%, transparent)`, color: "var(--p-text, currentColor)" }}
+                className="asr-bk-day relative mx-auto grid size-10 place-items-center text-sm @sm:size-11"
               >
                 {d}
                 {isToday ? <span aria-hidden className="absolute bottom-1.5 size-1 rounded-full bg-current" /> : null}
@@ -646,15 +645,10 @@ export function BookingWidget({
           {dayLongFmt.format(times[0]!)}
         </p>
         {info ? null : <div className={cn("-mt-1 mb-2 text-sm", muted)}>{tzPicker}</div>}
-        <div className="grid grid-cols-3 gap-2 @sm:grid-cols-4 @xl:max-h-[21rem] @xl:grid-cols-1 @xl:overflow-y-auto @xl:pr-1">
+        {/* The day's times: on wide screens a list that scrolls, with a thin scrollbar in the calendar's colour. */}
+        <div className="asr-bk-times asr-bk-scroll grid grid-cols-3 gap-2 @sm:grid-cols-4 @xl:max-h-[var(--bk-times-h,21rem)] @xl:grid-cols-1 @xl:overflow-y-auto @xl:pr-1">
           {times.map((t) => (
-            <button
-              key={t.toISOString()}
-              type="button"
-              onClick={() => !preview && setSlot(t)}
-              className={cn("min-h-11 rounded-[min(var(--btn-r,0.75rem),0.875rem)] border px-2 py-2 text-sm font-semibold transition hover:border-[color:var(--bp)] hover:text-[color:var(--bp)]", line)}
-              style={{ color: "var(--p-text, currentColor)" }}
-            >
+            <button key={t.toISOString()} type="button" onClick={() => !preview && setSlot(t)} className="asr-bk-slot">
               {timeFmt.format(t)}
               {seatsLeft(calendar, t) !== null ? <span className="block text-[11px] font-normal opacity-60">{seatsLeft(calendar, t)} left</span> : null}
             </button>

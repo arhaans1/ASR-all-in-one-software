@@ -1,7 +1,7 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { readPageContent, type PageContent } from "./page-schema";
+import { asBuilderContent, readPageContent, type PageContent } from "./page-schema";
 
 /**
  * Signed preview links (docs/FUNNELS.md "Preview links"). A team member (MCP get_preview_link) gets a link to a page's
@@ -72,7 +72,8 @@ export async function previewPage(tx: UserTx, subAccountId: string, pageId: stri
     subAccountId: r.sub_account_id,
     title: r.title,
     slug: r.slug,
-    content: readPageContent(r.content).content,
+    // As the builder draws it (docs/FUNNELS.md "Same as the builder").
+    content: asBuilderContent(readPageContent(r.content).content),
     publishedAt: r.published_at ? new Date(r.published_at) : null,
     businessName: r.business_name,
     funnel: r.funnel_name !== null ? { name: r.funnel_name, settings: r.funnel_settings ?? {} } : null,

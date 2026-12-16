@@ -113,7 +113,7 @@ export const PERMISSIONS: PermissionDef[] = [
   sub("funnels", "edit", "Edit pages, funnels and forms"),
   sub("funnels", "publish", "Publish pages and funnels"),
   sub("funnels", "delete", "Delete pages, funnels and forms", { sensitive: true }),
-  sub("funnels", "custom_code", "Custom JS/CSS on pages", { superadminOnly: true }),
+  sub("funnels", "custom_code", "Custom code on pages (head/body scripts)", { superadminOnly: true }),
   sub("funnels", "domains", "Connect custom domains", { superadminOnly: true }),
   sub("automations", "view", "Open automations"),
   sub("automations", "edit", "Edit automations"),

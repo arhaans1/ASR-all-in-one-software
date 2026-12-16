@@ -113,7 +113,7 @@ export function pageManageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_page_code",
-    "Set a page's own head / body code (e.g. a tag only this page needs), added after the site's and funnel's code. Only what's passed changes; an empty string removes it. Needs the \"Custom JS/CSS on pages\" permission. Publish the page to put it live.",
+    "Set a page's own head / body code (e.g. a tag only this page needs), added after the site's and funnel's code. Only what's passed changes; an empty string removes it. Needs the \"Custom code on pages (head/body scripts)\" permission. Publish the page to put it live.",
     { ...subArg, page_id: z.uuid(), head_code: z.string().max(20000).optional(), body_code: z.string().max(20000).optional() },
     async ({ sub_account_id, page_id, head_code, body_code }) => {
       const a = await account(sub_account_id);

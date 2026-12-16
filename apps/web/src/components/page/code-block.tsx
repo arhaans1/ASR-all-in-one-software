@@ -15,7 +15,7 @@ type Tracking = Record<string, string>;
  * event goes to the page, which has the Pixel) and the forms script in frame mode, so custom forms and pop-up buttons
  * work. A small script reports the height so the section fits its content.
  */
-export type CodeTheme = { dark: boolean; serif: boolean };
+export type CodeTheme = { dark: boolean; serif: boolean; css?: string };
 
 /**
  * The frame's starting styles: the page's font and text colour, some breathing room and images that fit, instead
@@ -28,6 +28,9 @@ export function codeBaseStyle(theme: CodeTheme = { dark: false, serif: false }) 
 
 export function codeDocument(html: string, opts: { origin: string; tracking: Tracking | null; live: boolean; theme?: CodeTheme }): string {
   const head: string[] = ['<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1">', '<base target="_top">', `<style>${codeBaseStyle(opts.theme)}</style>`];
+  // The page's custom CSS (already checked: it has no "<", so it can't leave the style element) reaches inside the
+  // frame too, before the account's own code, whose CSS still wins (docs/FUNNELS.md "Custom CSS").
+  if (opts.theme?.css) head.push(`<style data-asr-page-css>${opts.theme.css.replace(/</g, "")}</style>`);
   if (opts.live) {
     const data: Tracking = {};
     for (const [k, v] of Object.entries(opts.tracking ?? {})) if (k !== "event_id" && typeof v === "string") data[k] = v;
@@ -51,6 +54,7 @@ export function CodeBlock({ html, editing, theme }: { html: string; editing: boo
   const [doc, setDoc] = useState<string | null>(null);
   const dark = theme?.dark ?? false;
   const serif = theme?.serif ?? false;
+  const css = theme?.css ?? "";
 
   useEffect(() => {
     let tracking: Tracking | null = null;
@@ -60,8 +64,8 @@ export function CodeBlock({ html, editing, theme }: { html: string; editing: boo
     } catch {
       tracking = null;
     }
-    setDoc(codeDocument(html, { origin: window.location.origin, tracking, live: !editing, theme: { dark, serif } }));
-  }, [html, editing, dark, serif]);
+    setDoc(codeDocument(html, { origin: window.location.origin, tracking, live: !editing, theme: { dark, serif, css } }));
+  }, [html, editing, dark, serif, css]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {

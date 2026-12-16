@@ -3,6 +3,8 @@
 // addressed by a class, `n-<id>`, so published HTML carries no editor attributes. Values come from the schema's strict
 // patterns (colours, numbers, https links), and are checked again here, so nothing else can reach the CSS. No zod.
 
+import { bookingLookRules } from "./booking-look";
+import { safeNodeCss } from "./custom-css";
 import { toggleTargets } from "./toggle";
 import { ICON_MASK_BASE, iconMaskRule, treeSetIcons } from "./icon-mask";
 import { HOVER_MEDIA, hoverRule, nodeHover } from "./hover";
@@ -189,6 +191,10 @@ function nodeRules(node: PageNode, device: Device, parent: { node: PageNode; pro
       styleDecls(rules, p.style, self);
       add(rules, " .asr-mk", "color", color(p.markerColor) ?? null);
       break;
+    case "booking":
+      // The booking calendar block's look (docs/FUNNELS.md "Booking calendar look").
+      for (const [sel, decls] of Object.entries(bookingLookRules(p.look))) for (const [k, v] of Object.entries(decls)) add(rules, sel, k, v);
+      break;
     default:
       if (!isBlockType(node.type)) styleDecls(rules, p.style, self);
   }
@@ -306,9 +312,13 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
   const anim: string[] = [];
   const hover = { base: [] as string[], on: [] as string[], keyframes: new Set<string>() };
   const used = { entrances: new Set<Entrance>(), loops: new Set<Loop>() };
+  // Parts' own CSS (docs/FUNNELS.md "Element CSS"), each inside its part's rule (CSS nesting), after everything else.
+  const own: string[] = [];
   const visit = (nodes: readonly PageNode[], parent: PageNode | null) => {
     for (const node of nodes) {
       const cls = `.${nodeClass(node.id)}`;
+      const nodeCss = safeNodeCss(node.css);
+      if (nodeCss) own.push(`${cls}{${nodeCss}}`);
       let prev: Rules = {};
       for (const device of DEVICES) {
         const parentCtx = parent ? { node: parent, props: resolveProps(parent, device) } : null;
@@ -366,5 +376,5 @@ export function treeCss(root: readonly PageNode[], opts: { showHidden?: boolean 
     const rule = opts.showHidden ? "{opacity:.35;outline:1px dashed #94a3b8}" : "{display:none!important}";
     sheet += `${ONLY[device]}{${hide[device].join(",")}${rule}}`;
   }
-  return sheet;
+  return sheet + own.join("");
 }

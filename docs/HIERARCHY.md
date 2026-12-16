@@ -57,7 +57,7 @@ Only the **platform owner** can switch these on for an agency (`agency_superadmi
 | `project_studio.generate` | Clients generate with AI |
 | `project_studio.edit_copy` | Clients edit copy in review |
 | `users.impersonate` | Log in as a team member |
-| `funnels.custom_code` | Custom JS/CSS on pages |
+| `funnels.custom_code` | Custom code on pages (head/body scripts) |
 | `funnels.domains` | Custom domains |
 | `conversations.whatsapp_qr` | Unofficial WhatsApp (QR) |
 | `api.write_tokens` | Agency MCP/API write tokens |

@@ -77,5 +77,5 @@ test("tracking code: site, funnel and page code run in that order on the client'
   await page.goto(`/s/${subAccountId}/pages/tracking`);
   await expect(page.getByLabel("Head code")).toHaveValue(mark("site-head"));
   await expect(page.getByLabel("Head code")).toHaveAttribute("readonly", "");
-  await expect(page.getByText('Adding or changing code needs the "Custom JS/CSS on pages" permission.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Adding or changing code needs the "Custom code on pages (head/body scripts)" permission.', { exact: false })).toBeVisible();
 });
