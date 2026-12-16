@@ -8,6 +8,7 @@ import { objectRecordValues } from "./custom-objects";
 import type { CustomFieldType } from "./field-types";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { sendPlatformEmail } from "./platform-email";
+import { subAccountEmailBrands } from "./auth-email-sender";
 import { fillDesign, isHtmlDesign, renderEmailText } from "./email-design";
 import { cleanDesign, designBody } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -1227,9 +1228,15 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const wantEmail = step.channel !== "whatsapp";
           let sent = 0;
           if (wantEmail) {
+            // In the client account's agency look (name, logo, colour); ASR Media Pro's if the lookup fails.
+            const brand = emailTo.size
+              ? await run((tx) => subAccountEmailBrands(tx, [e.sub_account_id]))
+                  .then((m) => m.get(e.sub_account_id) ?? null)
+                  .catch(() => null)
+              : null;
             for (const to of emailTo.values()) {
               try {
-                await (deps.notify ?? sendPlatformEmail)({ to, subject, text });
+                await (deps.notify ?? sendPlatformEmail)({ to, subject, text, brand });
                 sent += 1;
               } catch (error) {
                 console.error("notify team failed", error);

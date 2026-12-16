@@ -151,7 +151,7 @@ export async function invitationForResend(tx: UserTx, invitationId: string) {
     where i.id = ${invitationId}::uuid and i.accepted_at is null and i.revoked_at is null`);
   const r = rows[0];
   if (!r) throw new UserFacingError("That invitation can't be resent.");
-  return { email: r.email, agency: { id: r.agency_id, name: r.agency_name, branding: r.branding ?? {} }, teamName: r.sub_account_name ?? r.agency_name };
+  return { email: r.email, agency: { id: r.agency_id, name: r.agency_name, branding: r.branding ?? {} }, teamName: r.sub_account_name ?? r.agency_name, accountName: r.sub_account_name };
 }
 
 export async function revokeInvitation(tx: UserTx, invitationId: string): Promise<void> {

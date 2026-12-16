@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as { to?: unknown };
   const to = typeof body.to === "string" && /^[a-z0-9+._-]+@resend\.dev$/i.test(body.to) ? body.to : "delivered@resend.dev";
   try {
-    const id = await sendPlatformEmail({ to, subject: "ASR All-in-One: platform email check", text: "Resend is set up for platform emails." });
+    const id = await sendPlatformEmail({ to, subject: "ASR Media Pro: platform email check", text: "Resend is set up for platform emails." });
     return Response.json(id ? { ok: true, id, from: process.env.EMAIL_FROM ?? null } : { ok: false, error: "RESEND_API_KEY is not set" }, { status: id ? 200 : 503 });
   } catch (error) {
     return Response.json({ ok: false, error: (error as Error).message.slice(0, 300) }, { status: 502 });
