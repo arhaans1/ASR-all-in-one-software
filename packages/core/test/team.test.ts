@@ -57,7 +57,7 @@ describe("client team", () => {
     expect(pending).toEqual([expect.objectContaining({ email: "client@example.com", subAccountRole: "user", expired: false })]);
 
     const details = await as(u.client, (tx) => getInvitation(tx, token));
-    expect(details).toMatchObject({ agencyName: "ASR", subAccountName: "Clinic", role: "user", status: "pending" });
+    expect(details).toMatchObject({ agencyName: "ASR", subAccountName: "Clinic", role: "user", roleName: null, status: "pending" });
 
     const dest = await as(u.client, (tx) => acceptInvitation(tx, token));
     expect(dest).toEqual({ agencyId, subAccountId });
