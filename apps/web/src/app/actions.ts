@@ -1,6 +1,6 @@
 "use server";
 
-import { agencyEmailBrand, createAgency, setFunnelTypeIfAllowed, createSubAccount, INVITE_VALID_DAYS, invitationEmail, onboardClient, sendPlatformEmail, UserFacingError } from "@asr/core";
+import { agencyEmailBrand, createAgency, createClientAccount, createSubAccount, INVITE_VALID_DAYS, invitationEmail, sendPlatformEmail, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -47,10 +47,14 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
   const result = await runAction(async () => {
     const ctx = await requireAgency(agencyId);
     const management = formText(form, "management") === "self" ? "self" : "managed";
-    const r = await asUser(async (tx) => {
-      const r = await onboardClient(tx, agencyId, {
+    const kind = formText(form, "kind") === "internal" ? "internal" : "client";
+    // A managed client account needs its funnel type: its project is launched from it straight away (docs/ONBOARDING-REVAMP.md
+    // "Project on creation"). Self-managed accounts have no funnel type or project (§6), internal ones no project.
+    if (management === "managed" && kind === "client" && !formText(form, "funnelType")) throw new UserFacingError("Pick the client's funnel type.");
+    const r = await asUser((tx) =>
+      createClientAccount(tx, { agencyId, userId: ctx.userId }, {
         name: formText(form, "name"),
-        kind: formText(form, "kind") === "internal" ? "internal" : "client",
+        kind,
         timezone: formText(form, "timezone") || undefined,
         planId: formText(form, "planId"),
         snapshotId: formText(form, "snapshotId"),
@@ -58,12 +62,9 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
         ownerName: formText(form, "ownerName") || undefined,
         management,
         onboardingLock: formText(form, "onboardingLock") === "locked" ? "locked" : "open",
-      });
-      // The client's funnel type (docs/ONBOARDING-REVAMP.md); no project yet: the team launches it when it's ready.
-      // Self-managed accounts have no funnel type or project (§6).
-      if (r.status === "created" && r.subAccountId && management === "managed") await setFunnelTypeIfAllowed(tx, r.subAccountId, formText(form, "funnelType"));
-      return r;
-    });
+        funnelType: formText(form, "funnelType") || null,
+      }),
+    );
     if (r.status !== "created" || !r.subAccountId) throw new UserFacingError("The account couldn't be created.");
     if (r.token) {
       const user = await requireUser();
@@ -73,7 +74,7 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
         invitationEmail({ to: formText(form, "ownerEmail").trim().toLowerCase(), link, teamName: formText(form, "name").trim(), invitedBy: meta.full_name || ctx.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(ctx.agency.name, ctx.agency.branding) }),
       ).catch((error) => console.error("onboarding invite email failed", error));
     }
-    target = r.token ? `/s/${r.subAccountId}/team` : management === "self" ? `/s/${r.subAccountId}/dashboard` : `/s/${r.subAccountId}/dashboard/project`;
+    target = r.token ? `/s/${r.subAccountId}/team` : management === "self" ? `/s/${r.subAccountId}/dashboard` : `/s/${r.subAccountId}/dashboard/project${r.projectId ? `?project=${r.projectId}` : ""}`;
   });
   if (result?.ok) {
     revalidatePath(`/agency/${agencyId}`);

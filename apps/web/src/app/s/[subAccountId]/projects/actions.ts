@@ -5,6 +5,7 @@ import {
   assertTeamSide,
   applyProjectTemplate,
   changeFunnelType,
+  launchProjectIfNone,
   launchProject,
   createProject,
   deleteProject,
@@ -104,9 +105,13 @@ export async function setFunnelTypeAction(sub: string, projectId: string | null,
   return runAction(async () => {
     const s = await scope(sub);
     const rebuild = projectId && formText(form, "rebuild") === "on" ? projectId : null;
-    await asUser((tx) => changeFunnelType(tx, s, formText(form, "funnelType"), rebuild));
+    // An account without a project gets it launched from the type straight away (docs/ONBOARDING-REVAMP.md "Project on creation").
+    const launched = await asUser(async (tx) => {
+      await changeFunnelType(tx, s, formText(form, "funnelType"), rebuild);
+      return projectId ? null : launchProjectIfNone(tx, s);
+    });
     revalidatePath(`/s/${sub}`, "layout");
-    return { message: rebuild ? "Funnel type saved and the project rebuilt." : "Funnel type saved." };
+    return { message: rebuild ? "Funnel type saved and the project rebuilt." : launched ? "Funnel type saved and its project launched." : "Funnel type saved." };
   });
 }
 

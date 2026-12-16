@@ -32,9 +32,9 @@ Your agency's plan sets how many client accounts you can have (see [Plan and usa
 1. On **Client accounts**, click **New client account**.
 2. Fill in the form:
    - **Business name** (required, at least 2 characters).
-   - **Funnel type (you can change it later)**: Free webinar, Paid webinar, VSL call booking, Paid VSL call booking,
-     Long-form call booking, CAM or Lead magnet. Pick **Decide later** if you don't know yet. It names the client's
-     project when you launch it.
+   - **Funnel type** (managed client accounts): Free webinar, Paid webinar, VSL call booking, Paid VSL call booking,
+     Long-form call booking, CAM, Lead magnet, Lead generation or Start from scratch (or your agency's own list). The
+     first one is picked for you. The client's project starts from it straight away; you can change the type later.
    - **Kind**: **Client business** for a client, or **Our own workspace** for your agency's own marketing (and for
      selling client accounts in SaaS mode).
    - **Time zone**: defaults to Asia/Kolkata. Bookings, reports and scheduled sends use it.
@@ -54,8 +54,10 @@ What happens next:
 - If you gave an owner's email, they get an invitation email and you land on the account's **Team** page, where the
   invitation shows as pending. They sign in with Google, a password or a magic link and become the **Account owner**.
   The invitation link works for 7 days.
-- If you didn't, you land on the account's **Project overview**. No project is started yet: launch it there when you're
-  ready. It's named after the funnel type, with its tasks.
+- A managed client account gets its project at once: named after the funnel type, in **Onboarding**, with the type's
+  tasks, and managed by you. It shows on [Projects](/help/agency-board-chat-and-projects). Self-managed accounts and
+  your own workspace get no project.
+- If you didn't give an owner's email, you land on that project in the account's **Project overview**.
 
 Clients can also get an account automatically when they buy a product that sells a client plan from your own
 workspace. See [Plans and features](/help/plans-and-features).
@@ -137,8 +139,9 @@ plan's client account limit.
 ## Use it from AI apps (MCP)
 
 - `list_agency_clients`: the agency's client accounts.
-- `create_client_account`: creates a client account (name, time zone, optional funnel type). Plan limits apply. No
-  project is started; launch it later with `launch_project`.
+- `create_client_account`: creates a client account the way the **New client account** dialog does, in one call:
+  name, time zone, kind, who manages it, app access lock, funnel type, plan, template, and the owner's email and name
+  (the owner gets the invitation email). A managed client account gets its project straight away. Plan limits apply.
 - `update_client_account`: renames an account, changes its time zone or its kind.
 - `delete_client_account`: deletes (archives) an account. Needs the exact name as confirmation. Restorable for 7 days.
 - `list_deleted_client_accounts`: deleted accounts that can still be restored, with the date each is removed for good.

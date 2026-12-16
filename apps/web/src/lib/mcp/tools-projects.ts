@@ -8,6 +8,7 @@ import {
   teamApplyIntakeTaxProfile,
   teamConnectIntakeGateway,
   changeFunnelType,
+  launchProjectIfNone,
   launchProject,
   getIntakeOverview,
   boardOp,
@@ -194,13 +195,18 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "set_funnel_type",
     "Set or change a client account's funnel type: one of its agency's types (list_agency_funnel_types). " +
-      "With project_id, that project's board is rebuilt from the new type's template (its Client Onboarding phase and ticks are kept).",
+      "With project_id, that project's board is rebuilt from the new type's template (its Client Onboarding phase and ticks are kept). " +
+      "A managed client account with no project yet gets its project launched from the type (returned as project_launched).",
     { ...subArg, funnel_type: funnelKey, project_id: z.uuid().optional() },
     async ({ sub_account_id, funnel_type, project_id }) => {
       const a = await ctx.account(sub_account_id);
       assertTeamSide(a);
-      const type = await ctx.as((tx) => changeFunnelType(tx, a.scope, funnel_type, project_id ?? null));
-      return { ok: true, funnel_type: type };
+      const { type, launched } = await ctx.as(async (tx) => {
+        const type = await changeFunnelType(tx, a.scope, funnel_type, project_id ?? null);
+        // An account without a project gets it launched from the type (docs/ONBOARDING-REVAMP.md "Project on creation").
+        return { type, launched: project_id ? null : await launchProjectIfNone(tx, a.scope, { operatorId: ctx.userId }) };
+      });
+      return { ok: true, funnel_type: type, ...(launched ? { project_launched: { id: launched, url: projectUrl(a.scope.subAccountId, launched) } } : {}) };
     },
   );
 

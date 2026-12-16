@@ -49,15 +49,14 @@ test("agency funnel types: add one with its tasks, archive a built-in, launch a 
   await expect(page.getByText("Lead magnet archived. Accounts already on it keep it.")).toBeVisible();
   await expect(page.getByText("Archived (1)")).toBeVisible();
 
-  // The client's Project overview: pick Workshop and launch its project.
+  // The client's Project overview: the account's project started from the first type; switch it to Workshop and rebuild.
   await page.goto(`/s/${sub}/dashboard/project`);
   const card = page.getByTestId("funnel-launch");
   await expect(card.getByLabel("Funnel type").locator("option", { hasText: "Lead magnet" })).toHaveCount(0);
   await card.getByLabel("Funnel type").selectOption("agency_workshop");
+  await card.getByLabel(/Also rebuild/).check();
   await card.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Funnel type saved.")).toBeVisible();
-  await card.getByRole("button", { name: "Launch Workshop Launch" }).click();
-  await page.waitForURL(/dashboard\/project\?project=[0-9a-f-]{36}/);
+  await expect(page.getByText("Funnel type saved and the project rebuilt.")).toBeVisible();
   const [project] = await db<{ id: string; name: string; funnel_type: string }[]>`select id, name, funnel_type from projects where sub_account_id = ${sub}`;
   expect(project).toMatchObject({ name: "Workshop Launch", funnel_type: "agency_workshop" });
   const phases = await db<{ name: string }[]>`select name from project_phases where project_id = ${project!.id} order by position`;

@@ -131,33 +131,32 @@ Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSectio
 `/agency/<id>/projects` lists every client's project. Statuses: **Onboarding**, **In progress**, **Pending approval**,
 **Launched**, **On hold**, **Closed** and **Archived** (migration 0285 widened `projects_status_check`).
 
-- **Table** (default): tabs Active (onboarding, in progress, pending approval, launched), Launched, On hold, Closed,
-  Archived and All (everything but archived), plus "Managed by me".
-- **Board** (`?layout=board`): one column per status except Archived. Drag a card to another column (mouse, touch or
-  keyboard), or use the status menu on the card, to change its status (`setProjectStatus`, needs `projects.edit`; RLS
-  applies). The move shows at once and is undone with a message if it's refused.
-- **Side panel** (`?open=<project id>`): pressing a client's name in the table or on a board card opens the project in a
-  panel instead of leaving the page: progress, manager, next due date, the team's next steps (with who each is assigned
-  to), what's waiting on the client, the client links and the full board (tick, assign, add and edit tasks; changes go
-  through `agencyBoardAction`, the same `applyBoardOp` and RLS as the project page). "Open full project" goes to the
-  project page. Closing the panel goes back to the list.
-- **Operator** (`?layout=operator`): a left list of **My clients** (active projects you manage, or where a task is
-  assigned to you) or **Everyone's** (`&who=all`, every active project), with each client's stage, progress, what's
-  with the client and an Overdue flag; the chosen project (the first one by default) shows on the right, same as the
-  side panel.
+- **One split view** (no layout switcher, no "My clients / Everyone's" or "Managed by me" toggles). Left: the
+  **Clients** list, grouped **Active** (Onboarding, In progress, Pending approval, Ready to launch), **Launched**,
+  **Paused** (On hold) and **Closed** (folded until opened); archived projects aren't listed. Each row is the client's
+  initials, name (plus the project's name when a client has more than one), an Overdue flag and a status dot.
+  Right: the chosen project (`?open=<project id>`; the first listed one on a wide screen): status menu
+  (`setProjectStatus`, needs `projects.edit`; RLS applies), progress, manager, next due date, the team's next steps
+  with who each is assigned to, what's waiting on the client, the client links and the full board (tick, assign, add
+  and edit tasks; changes go through `agencyBoardAction`, the same `applyBoardOp` and RLS as the project page).
+  "Open full project" goes to the project page. Assigned team tasks also show on that person's **My board** (below).
+  Rows are links fetched ahead when pointed at, so switching clients is quick. Old `?layout=` and `?who=` addresses
+  just show the split view.
+- **On a phone** the two take turns: the Clients list first; choosing a client shows its project with a "← Clients"
+  link back.
 - The client's Dashboard tabs stop showing a project once it's Closed or Archived.
 - **New project** (button on the page): pick the client account, the template (VSL, Webinar, CAM or an empty board),
   status, manager and client links. It's created as the signed-in person, so RLS needs the Projects module and
   `projects.edit` in that account.
-- **Funnel type, then launch** (docs/ONBOARDING-REVAMP.md §1): the "New client account" dialog asks for the
-  **Funnel type** (Free webinar, Paid webinar, VSL call booking, Paid VSL call booking, Long-form call booking, CAM,
-  Lead magnet, or Decide later). No project is created. `setFunnelTypeIfAllowed` saves it in a savepoint (skipped when
-  the plan has no Projects or the person can't edit projects there). The account's Projects page shows the type and
-  **Launch <Type> Funnel** (`launchProject`: the project is named after the type, in Onboarding, with its template,
-  managed by whoever launched it; onboarding steps the intake already covers are ticked). Changing the type later can
-  rebuild the project's board (`changeFunnelType`): every phase but Client Onboarding is replaced and the project is
-  renamed if it still had its funnel name. The type is stored in `sub_accounts.funnel_type`, set through
-  `app.set_funnel_type` (projects.edit). Migrations 0500, 0501.
+- **Project on creation** (docs/ONBOARDING-REVAMP.md "Project on creation"): the "New client account" dialog asks for
+  the **Funnel type** (required for managed client accounts, the agency's first type picked for you). The account is
+  created with its project at once (`createClientAccount` → `launchProjectIfNone` → `launchProject`): named after the
+  type, in Onboarding, with its template, managed by whoever created the account; onboarding steps the intake already
+  covers are ticked. Self-managed and internal accounts get no project. Setting a funnel type later on a managed
+  client account without a project launches it the same way (`setFunnelTypeAction`, MCP `set_funnel_type`).
+  Changing the type of an account that has a project can rebuild the project's board (`changeFunnelType`): every phase
+  but Client Onboarding is replaced and the project is renamed if it still had its funnel name. The type is stored in
+  `sub_accounts.funnel_type`, set through `app.set_funnel_type` (projects.edit). Migrations 0500, 0501.
 - Statuses include **Ready to launch** (between Pending approval and Launched).
 
 - **Assign to**: each team task on a project's board has an assignee menu (people on the agency team). The task then

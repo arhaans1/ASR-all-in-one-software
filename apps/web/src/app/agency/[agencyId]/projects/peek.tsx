@@ -1,11 +1,12 @@
-import { projectStatusLabel, summarizeProject, type getProject } from "@asr/core";
+import { PROJECT_STATUSES, summarizeProject, type getProject } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { ExternalLink } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ProjectBoard } from "@/components/projects/board";
 import { STAGE_TONE } from "@/components/projects/stage";
+import { StatusSelect } from "@/components/projects/status-select";
 import { Badge, buttonClass } from "@/components/ui";
-import { agencyBoardAction } from "./actions";
+import { agencyBoardAction, setProjectStatusAction } from "./actions";
 
 type Project = NonNullable<Awaited<ReturnType<typeof getProject>>>;
 type Member = { userId: string; name: string | null; email: string | null };
@@ -28,7 +29,8 @@ export function ProjectPeek({ agencyId, project, team, funnelName }: { agencyId:
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge tone={STAGE_TONE[s.stage.key]}>{s.stage.label}</Badge>
-        <span className="text-muted">{[project.name, funnelName, projectStatusLabel(project.status)].filter(Boolean).join(" · ")}</span>
+        <span className="text-muted">{[project.name, funnelName].filter(Boolean).join(" · ")}</span>
+        <StatusSelect value={project.status} statuses={PROJECT_STATUSES.map((x) => ({ value: x.value, label: x.label }))} onChange={setProjectStatusAction.bind(null, agencyId, project.subAccountId, project.id)} />
         <Link href={`/s/${project.subAccountId}/dashboard/project?project=${project.id}`} className={buttonClass("secondary", "sm", "ml-auto")}>Open full project</Link>
       </div>
 

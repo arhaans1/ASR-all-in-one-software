@@ -6,8 +6,8 @@ Plan and record for folding **Client onboarding** and **Projects** into the clie
 
 ## Goals
 
-1. **Funnel type first.** A new client account gets a funnel type, not a project. The agency launches the project
-   when it's ready; the project is named after the type and uses that type's template.
+1. **Funnel type first.** A new managed client account gets a funnel type and, from it, its project straight away
+   ("Project on creation" below); the project is named after the type and uses that type's template.
 2. **One place.** The Dashboard page gets tabs: **Dashboard | Onboarding | Project overview** (the Library and docs live in the sidebar's Library). The
    separate "Client onboarding" and "Projects" menu items go away (their old addresses redirect).
 3. **The intake is the onboarding.** The Onboarding tab is the intake form as a horizontal stepper wizard. The old
@@ -41,10 +41,19 @@ Plan and record for folding **Client onboarding** and **Projects** into the clie
 - **Where it's stored:** `sub_accounts.funnel_type` (nullable, checked against the list). Set with
   `app.set_funnel_type(sub, type)` (SECURITY DEFINER, needs `app.can(sub, 'projects.edit')`), so it doesn't widen who
   can update `sub_accounts`.
-- **New client account** dialog: "Start a project" becomes **Funnel type** (required for client accounts, "Decide
-  later" allowed). No project is created. `createStarterProject` is removed; the MCP tool `create_client_account`
-  takes `funnel_type` (and still accepts `project_template`, mapped to a funnel type) and no longer returns a project.
-- **Launch project** (Project overview, people with `projects.edit`): creates "<Type> Funnel" in **Onboarding** with
+- **New client account** dialog: **Funnel type** (required for managed client accounts; the agency's first type is
+  picked for you).
+- **Project on creation.** A managed client account is created with its project in the same step
+  (`createClientAccount` in `packages/core/src/onboarding.ts`, which calls `launchProjectIfNone`): "<Type> Funnel" in
+  **Onboarding** with the type's template, managed by whoever created the account, and the dialog lands on that
+  project. Self-managed and internal accounts get none. A managed client account without a project (made before this,
+  or from a template) gets it launched as soon as a funnel type is set (Project overview card or MCP
+  `set_funnel_type`). A refusal (plan without Projects, no `projects.edit`) leaves the account without a project and
+  doesn't fail the create. MCP `create_client_account` does the same in one call and also takes `kind`,
+  `onboarding_lock`, `owner_email` / `owner_name` (the owner invitation is emailed), `plan_id` and `template_id`; it
+  returns the project and the invite.
+- **Launch project** (Project overview, people with `projects.edit`) is still there for an account without a project:
+  it creates "<Type> Funnel" in **Onboarding** with
   the template, managed by whoever launched it. The type can be changed any time; with a project, changing it offers
   to rebuild the board from the new template, keeping the Client Onboarding phase and its ticks.
 - New project status **Ready to launch** (between Pending approval and Launched): on the agency board and tables.

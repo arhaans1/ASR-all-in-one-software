@@ -215,6 +215,29 @@ export async function launchProject(tx: UserTx, scope: Scope, opts: { funnelType
   return id;
 }
 
+/**
+ * Starts the client's project from their funnel type when the account has none yet (docs/ONBOARDING-REVAMP.md
+ * "Project on creation"): right after a managed client account is created with a funnel type, and when a funnel type
+ * is set later on an account without a project. Self-managed and internal accounts never get one. Runs in a savepoint:
+ * when the person can't add projects there (no Projects module, or no projects.edit) it's skipped. Returns the new
+ * project's id, or null.
+ */
+export async function launchProjectIfNone(tx: UserTx, scope: Scope, opts: { operatorId?: string | null } = {}): Promise<string | null> {
+  const [account] = await tx
+    .select({ management: subAccounts.management, kind: subAccounts.kind, funnelType: subAccounts.funnelType })
+    .from(subAccounts)
+    .where(eq(subAccounts.id, scope.subAccountId));
+  if (!account || account.management !== "managed" || account.kind !== "client" || !normalizeFunnelKey(account.funnelType)) return null;
+  const [existing] = await tx.select({ id: projects.id }).from(projects).where(eq(projects.subAccountId, scope.subAccountId)).limit(1);
+  if (existing) return null;
+  try {
+    return await tx.transaction((sp) => launchProject(sp, scope, { operatorId: opts.operatorId ?? scope.userId }));
+  } catch (error) {
+    if (error instanceof UserFacingError || isPermissionDenied(error)) return null;
+    throw error;
+  }
+}
+
 /** A project in Onboarding named after the funnel type, with its template. */
 async function createProjectFrom(tx: UserTx, scope: Scope, type: AgencyFunnelType, operatorId: string | null) {
   const v = projectInput.parse({ name: type.projectName, status: "onboarding", operatorId, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "" });
