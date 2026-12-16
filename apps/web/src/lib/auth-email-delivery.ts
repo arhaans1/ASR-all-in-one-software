@@ -9,9 +9,10 @@ export type AuthEmailDelivery = { ok: true } | { ok: false; status: number; mess
  * Send Email Hook and by the MCP connector's request_email_change (which gets its tokens from admin generate_link).
  * Only a white-label agency (its own app domain is active, not the platform's agency) with a verified default sending
  * domain brands them: its name, logo and colour, from noreply@<that domain> through Amazon SES, with links on its app
- * domain. Any other agency's people get its name, logo and colour from the platform's address, links on the platform. Which agency: the one whose app domain the sign-in started on, else the single white-label agency the person
- * works in or was invited to. Everyone else, and anyone whose branded email SES refuses, gets ASR Media Pro's email
- * from the platform's address with links on the platform.
+ * domain. Which agency: the one whose app domain the sign-in started on, else the single white-label agency the person
+ * works in or was invited to. Any other agency's people (app.auth_email_brand: the one agency they work in or were
+ * invited to), and a white-label agency's people whose branded email SES refuses, get that agency's name, logo and
+ * colour from the platform's address, links on the platform. Everyone else gets ASR Media Pro's email.
  */
 export async function deliverAuthEmails(payload: AuthHookPayload, requestOrigin: string): Promise<AuthEmailDelivery> {
   const appUrl = (process.env.APP_URL ?? "").trim().replace(/\/+$/, "");
