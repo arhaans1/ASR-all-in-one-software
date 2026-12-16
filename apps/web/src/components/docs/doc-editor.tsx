@@ -10,7 +10,7 @@ import { Placeholder } from "@tiptap/extensions";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { AlertTriangle, Check, Eye, Loader2, MessageSquare, MessageSquarePlus, Printer } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -74,6 +74,10 @@ export function docExtensions(placeholder = "Start writing, or paste from Google
 }
 
 /** Words in the document's text, as the status bar shows them. */
+function docWords(e: Editor): number {
+  return countWords(e.state.doc.textBetween(0, e.state.doc.content.size, " ", " "));
+}
+
 function countWords(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }
@@ -291,6 +295,9 @@ export function DocEditor({
   }
 
   const uploadImage = useMemo(() => docImageUploader(subAccountId, doc.id), [subAccountId, doc.id]);
+  // Counted from the document itself, when it opens and on every change (CharacterCount's storage, and useEditorState
+  // before the editor's first change, both showed 0 words with Tiptap 3).
+  const [words, setWords] = useState(0);
   const editor = useEditor({
     extensions: docExtensions(),
     content: doc.html || "",
@@ -319,9 +326,11 @@ export function DocEditor({
     },
     onCreate: ({ editor: e }) => {
       baseDoc.current = e.state.doc;
+      setWords(docWords(e));
     },
-    onTransaction: ({ transaction }) => {
+    onTransaction: ({ editor: e, transaction }) => {
       if (!transaction.docChanged) return;
+      setWords(docWords(e));
       maps.current.appendMapping(transaction.mapping);
       if (draftRange.current) draftRange.current = { from: transaction.mapping.map(draftRange.current.from, 1), to: transaction.mapping.map(draftRange.current.to, -1) };
     },
@@ -342,8 +351,6 @@ export function DocEditor({
   const editorRef = useRef<Editor | null>(null);
   editorRef.current = editor;
 
-  // Counted from the document itself: CharacterCount's storage kept showing 0 words with Tiptap 3.
-  const words = useEditorState({ editor, selector: ({ editor: e }) => (e ? countWords(e.state.doc.textBetween(0, e.state.doc.content.size, " ", " ")) : 0) }) ?? 0;
 
   // Ctrl/Cmd+S saves now; Ctrl/Cmd+Alt+M comments on the selection; leaving with unsaved changes asks first; the
   // "edited … ago" line stays fresh.

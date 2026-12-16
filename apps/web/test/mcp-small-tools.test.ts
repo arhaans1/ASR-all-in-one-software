@@ -15,7 +15,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   return {
     ...real,
     getAgencyAccess: async () => ({ level: "agency_owner" }),
-    getTeamBoard: async () => ({ tasks: [{ id: TASK, title: "Call", notes: "", status: "todo", dueOn: null, subAccountId: null }] }),
+    getTeamCard: async (_tx: unknown, _agency: string, id: string) => (id === TASK ? { id: TASK, boardUserId: "u", title: "Call", notes: "", status: "todo", dueOn: null, subAccountId: null } : null),
     deleteTeamTask: async (...args: unknown[]) => void calls.push({ name: "deleteTeamTask", args }),
     getProspectAudit: async (_tx: unknown, id: string) => (id === AUDIT ? { id, agencyId: AG } : id === OTHER ? { id, agencyId: SUB } : null),
     deleteProspectAudit: async (...args: unknown[]) => void calls.push({ name: "deleteProspectAudit", args }),

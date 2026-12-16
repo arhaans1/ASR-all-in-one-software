@@ -1,4 +1,4 @@
-import { getTeamBoard, listAgencyTeam, listSubAccounts } from "@asr/core";
+import { DONE_DAYS, getTeamBoard, listAgencyTeam, listSubAccounts } from "@asr/core";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
 import { TeamBoardView } from "./board";
@@ -19,7 +19,7 @@ export default async function TeamBoardPage({ params, searchParams }: { params: 
     <>
       <PageHeader
         title={mine ? "My board" : `${person?.name || person?.email || "Team member"}'s board`}
-        description={mine ? "Your own to-dos, tasks colleagues handed you, and project tasks assigned to you. Only you and the agency owners see this board." : "You're viewing a team member's board as an agency owner."}
+        description={mine ? "Your own to-dos, tasks colleagues handed you, and project tasks assigned to you (moving one to Done ticks it on its project). Only you and the agency owners see this board." : "You're viewing a team member's board as an agency owner."}
       />
       <TeamBoardView
         key={boardUserId}
@@ -29,8 +29,9 @@ export default async function TeamBoardPage({ params, searchParams }: { params: 
         canSeeAll={canSeeAll}
         team={team.map((m) => ({ id: m.userId, name: m.name || m.email || "Team member" }))}
         clients={clients.map((c) => ({ id: c.id, name: c.name }))}
-        tasks={board.tasks.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), completedAt: x.completedAt?.toISOString() ?? null }))}
-        projectWork={board.projectWork}
+        tasks={board.tasks.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), completedAt: x.completedAt?.toISOString() ?? null, archivedAt: x.archivedAt?.toISOString() ?? null }))}
+        previousDone={board.previousDone}
+        doneDays={DONE_DAYS}
       />
     </>
   );

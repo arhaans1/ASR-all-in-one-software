@@ -28,6 +28,10 @@ test("Library: New file makes a doc or sheet in the folder; they open, rename, m
   await page.getByLabel("Document").click();
   await page.keyboard.type("Hello there big world");
   await expect(page.getByText("4 words", { exact: true })).toBeVisible();
+  // Reopened, it counts the saved text (it showed "0 words" until the first change).
+  await expect.poll(async () => (await db<{ html: string }[]>`select html from docs where id = ${docId}`)[0]!.html).toContain("Hello there big world");
+  await page.reload();
+  await expect(page.getByText("4 words", { exact: true })).toBeVisible();
   const back = page.locator(`a[href="/s/${sub}/media?f=${folder!.id}"]`, { hasText: "Library" });
   await back.click();
   await expect(page).toHaveURL(new RegExp(`/s/${sub}/media\\?f=${folder!.id}$`));
