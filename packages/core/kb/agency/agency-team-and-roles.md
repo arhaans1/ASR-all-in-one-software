@@ -230,6 +230,7 @@ also needs it.
 | Agency billing (sensitive) | Your agency's own subscription |
 | AI settings and keys (sensitive) | AI providers, models, prices, budgets |
 | Edit AI generator skills (owner only) | Save new versions of AI skills |
+| Connect Meta and link ad accounts (sensitive) | Connect, replace or disconnect the agency's Meta on the Meta Ads page, and link or unlink clients' ad accounts |
 | See logins clients share in onboarding (sensitive) | View client logins from onboarding |
 | Client delivery setup | Library folder template for new clients |
 

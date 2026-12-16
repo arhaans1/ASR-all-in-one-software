@@ -182,7 +182,7 @@ afterAll(async () => {
 
 describe("meta connection and links", () => {
   it("owners save the token after Meta accepts it; it is encrypted and never readable through the API", async () => {
-    await expect(as(staff, (tx) => saveMetaConnection(tx, { agencyId, userId: staff }, { token: TOKEN, appSecret: "" }, fakeGraph()))).rejects.toThrow("Only agency owners");
+    await expect(as(staff, (tx) => saveMetaConnection(tx, { agencyId, userId: staff }, { token: TOKEN, appSecret: "" }, fakeGraph()))).rejects.toThrow("Ask your agency owner for the Connect Meta permission");
     expect(await as(owner, (tx) => saveMetaConnection(tx, { agencyId, userId: owner }, { token: TOKEN, appSecret: "" }, fakeGraph()))).toBe(1);
     expect(await as(staff, (tx) => metaConnectionStatus(tx, agencyId))).toMatchObject({ tokenHint: "xxxx" });
     const [stored] = await t.admin.select().from(metaConnections);

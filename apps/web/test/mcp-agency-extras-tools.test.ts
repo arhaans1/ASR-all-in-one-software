@@ -268,12 +268,29 @@ describe("MCP agency extra tools", () => {
   });
 
   it("links and unlinks clients' ad accounts with the agency's Meta connection", async () => {
-    const t = setup();
+    const t = setup("owner", ["agency_sections.meta_ads"]);
     expect(await t("link_client_meta_ad_account")({ agency_id: AG, sub_account_id: SUB, ad_account_id: "act_1" })).toEqual({ id: "row1" });
     expect(calls[0]).toEqual(["link", { agencyId: AG, subAccountId: SUB, userId: "me" }, { adAccountId: "act_1", source: "agency" }]);
     await t("unlink_client_meta_ad_account")({ agency_id: AG, sub_account_id: SUB, ad_account_id: "1" });
     expect(calls.at(-1)).toEqual(["unlink", SUB, "row1"]);
     await expect(t("unlink_client_meta_ad_account")({ agency_id: AG, sub_account_id: SUB, ad_account_id: "act_9" })).rejects.toThrow(/isn't linked/);
+  });
+
+  it("the agency's Meta tools need Connect Meta and link ad accounts (agency_meta.connect) for staff", async () => {
+    const meta = ["list_agency_meta_ad_accounts", "link_client_meta_ad_account", "unlink_client_meta_ad_account", "disconnect_agency_meta"];
+    const args = { agency_id: AG, sub_account_id: SUB, ad_account_id: "act_1" };
+    // Staff with the Meta Ads section but not the permission: refused before anything is changed.
+    let t = setup("staff", ["agency_sections.meta_ads"]);
+    for (const name of meta) await expect(t(name)(args), name).rejects.toThrow("Ask your agency owner for the Connect Meta permission.");
+    // Without the Meta Ads section at all: the section message.
+    t = setup("staff", ["agency_meta.connect"]);
+    await expect(t("disconnect_agency_meta")({ agency_id: AG })).rejects.toThrow(/don't have access to this part of the agency/);
+    expect(calls).toEqual([]);
+    // With it: the same as the owner.
+    t = setup("staff", ["agency_sections.meta_ads", "agency_meta.connect"]);
+    expect(await t("link_client_meta_ad_account")(args)).toEqual({ id: "row1" });
+    await t("unlink_client_meta_ad_account")({ ...args, ad_account_id: "1" });
+    expect(calls.map((c) => c[0])).toEqual(["link", "unlink"]);
   });
 
   it("changes only the support settings passed, and asks ASR about a client's ticket", async () => {

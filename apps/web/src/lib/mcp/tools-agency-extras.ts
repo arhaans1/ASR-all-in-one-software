@@ -1,11 +1,14 @@
 import "server-only";
 import {
+  AGENCY_META_DENIED,
   addDomainToVercel,
   agencyAppDomain,
   agencyAppOrigin,
   agencyEmailBrand,
   agencyMetaClient,
   assignStaff,
+  canConnectAgencyMeta,
+  canSeeAgencySection,
   cancelAgencySubscription,
   changeAgencyPlan,
   checkDomainOnVercel,
@@ -73,6 +76,7 @@ import {
   setRolePermission,
   setRouting,
   setSubAccountAgencyAi,
+  NO_AGENCY_SECTION,
   UserFacingError,
   listMetaAdAccounts,
   type AgencyAccess,
@@ -107,6 +111,16 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
     const s = (await ctx.as((tx) => listSubAccounts(tx, agencyId))).find((x) => x.id === subAccountId);
     if (!s) throw new UserFacingError("That client account isn't in this agency (list_agency_clients shows them).");
     return s;
+  };
+  /**
+   * The agency's Meta connection and linking client ad accounts with it, as the Meta Ads page: the agency's owners and
+   * roles with "Connect Meta and link ad accounts" (agency_meta.connect; the database checks app.can_agency_meta).
+   */
+  const agencyMeta = async (agencyId: string) => {
+    const access = await member(agencyId);
+    if (!canSeeAgencySection(access, "meta_ads")) throw new UserFacingError(NO_AGENCY_SECTION);
+    if (!canConnectAgencyMeta(access)) throw new UserFacingError(AGENCY_META_DENIED);
+    return access;
   };
   const page = (agencyId: string, path: string) => `${ctx.origin}/agency/${agencyId}/${path}`;
   const provider = z.enum(GEN_PROVIDERS);
@@ -741,10 +755,10 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
   // ── Meta Ads with the agency's connection (Agency → Meta Ads) ──
   tool(
     "list_agency_meta_ad_accounts",
-    "The Meta ad accounts the agency's own Meta connection can see (id act_…, name, currency, business, active), to link to client accounts with link_client_meta_ad_account. Agency members.",
+    "The Meta ad accounts the agency's own Meta connection can see (id act_…, name, currency, business, active), to link to client accounts with link_client_meta_ad_account. Agency owners and roles with \"Connect Meta and link ad accounts\".",
     { agency_id: z.uuid(), refresh: z.boolean().default(false) },
     async ({ agency_id, refresh }) => {
-      await member(agency_id);
+      await agencyMeta(agency_id);
       const accounts = await ctx.as(async (tx) => {
         const c = await agencyMetaClient(tx, agency_id);
         if (!c) throw new UserFacingError("Connect the agency's Meta token first (in the app: Agency → Meta Ads).");
@@ -757,9 +771,10 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "link_client_meta_ad_account",
-    "Link an ad account the agency's Meta connection can see (list_agency_meta_ad_accounts) to a client account, read with the agency's connection. Agency members who can change the client's Meta Ads settings.",
+    "Link an ad account the agency's Meta connection can see (list_agency_meta_ad_accounts) to a client account, read with the agency's connection. Agency owners and roles with \"Connect Meta and link ad accounts\".",
     { agency_id: z.uuid(), sub_account_id: z.uuid(), ad_account_id: z.string().min(1).max(40).describe("act_… or the digits") },
     async ({ agency_id, sub_account_id, ad_account_id }) => {
+      await agencyMeta(agency_id);
       await client(agency_id, sub_account_id);
       const id = await ctx.as(async (tx) => linkVisibleMetaAdAccount(tx, { agencyId: agency_id, subAccountId: sub_account_id, userId: ctx.userId }, { adAccountId: ad_account_id, source: "agency" }, await agencyMetaClient(tx, agency_id)));
       return { id };
@@ -768,9 +783,10 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "unlink_client_meta_ad_account",
-    "Unlink an ad account from a client account (ad_account_id: act_… as list_meta_clients shows; its launch records stay). Ask the user first.",
+    "Unlink an ad account from a client account (ad_account_id: act_… as list_meta_clients shows; its launch records stay). Agency owners and roles with \"Connect Meta and link ad accounts\". Ask the user first.",
     { agency_id: z.uuid(), sub_account_id: z.uuid(), ad_account_id: z.string().min(1).max(40) },
     async ({ agency_id, sub_account_id, ad_account_id }) => {
+      await agencyMeta(agency_id);
       await client(agency_id, sub_account_id);
       const act = ad_account_id.startsWith("act_") ? ad_account_id : `act_${ad_account_id}`;
       await ctx.as(async (tx) => {
@@ -785,10 +801,10 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "disconnect_agency_meta",
-    "Remove the agency's own Meta connection (token). Ad accounts linked with it stop showing results until it's connected again in the app. Agency owners. Ask the user first.",
+    "Remove the agency's own Meta connection (system user token or Facebook Login). Ad accounts linked with it stop showing results until it's connected again in the app. Agency owners and roles with \"Connect Meta and link ad accounts\". Ask the user first.",
     { agency_id: z.uuid() },
     async ({ agency_id }) => {
-      await member(agency_id);
+      await agencyMeta(agency_id);
       await ctx.as((tx) => removeMetaConnection(tx, agency_id));
       return { ok: true };
     },

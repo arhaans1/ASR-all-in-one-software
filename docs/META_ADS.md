@@ -102,7 +102,7 @@ change it per campaign. Ads use `instagram_user_id` (not the old `instagram_acto
     and the agency disconnected it.
 - **Right**: the selected client (`?client=<id>`; else the first linked one). One client is loaded at a time (the same
   5-minute report cache as the account's own page).
-  - **Ad accounts**: the client's linked accounts with their connection and **Unlink** (agency owners and admins).
+  - **Ad accounts**: the client's linked accounts with their connection and **Unlink** (see "Who can connect" below).
   - **Dashboard**: the client's full dashboard (all its ad accounts added up, or one picked with the pills), with the
     range presets and the previous-period comparison.
   - **From this app**, for the same dates (`metaAppResults`, RLS applies):
@@ -114,9 +114,36 @@ change it per campaign. Ads use `instagram_user_id` (not the old `instagram_acto
       and the ad account use the same currency.
   - **Campaigns**: the launcher's campaigns for that client.
   - **New campaign** opens the builder in the client account. It shows only to people with `meta_ads.launch` there.
-  - **Link ad account** / **Add ad account** adds one of the agency's ad accounts (never replaces); for agency owners
-    and admins with the agency's token.
-- The agency's token form sits under the **Connection** button, open only while nothing is connected.
+  - **Link ad account** / **Add ad account** adds one of the agency's ad accounts (never replaces), with the agency's
+    connection.
+- The agency's connection sits under the **Connection** button, open only while nothing is connected: **Continue with
+  Facebook** and the system user token form.
+
+### Who can connect
+
+Changing the agency's connection (connect, replace, disconnect) and linking or unlinking client ad accounts from this
+page need **Connect Meta and link ad accounts** (`agency_meta.connect`, a sensitive agency permission): the agency's
+owners always have it (`app.is_agency_owner`), platform staff on a support visit too, and agencies tick it on custom
+roles (off by default; the built-in admin, manager and staff roles don't have it). `canConnectAgencyMeta`
+(`packages/core/src/agency-sections.ts`) gates the page, its server actions, `/api/meta-ads/start?agency=` and the
+callback, and the MCP tools `list_agency_meta_ad_accounts`, `link_client_meta_ad_account`,
+`unlink_client_meta_ad_account` and `disconnect_agency_meta`. The database checks the same with
+`app.can_agency_meta(agency)` in the write policies of `meta_connections`, and of `meta_ad_accounts` and `meta_ad_links`
+next to the account's own `app.can_manage_sub_account`. Everyone else sees "Ask your agency owner for the Connect Meta
+permission."
+
+### The agency's Facebook Login
+
+**Continue with Facebook** on the agency page runs the same Facebook Login for Business as a client account
+(`/api/meta-ads/start?agency=<id>` → Facebook → the same `/api/meta-ads/callback`, so no new redirect URI in the Meta
+app). The signed `state` names the agency instead of a client account (exactly one of the two), and the callback saves
+the token as the agency's `meta_connections` row (`saveAgencyMetaLogin`) with `token_source = 'facebook_login'`,
+`token_expires_at` and `meta_user_id` (never readable), replacing a system user token; saving a system user token clears
+them again. Calls with it carry `appsecret_proof` made with our app secret (`metaAppSecretFor`). A user token lasts
+about 60 days: **Connection** shows the date, in amber in its last 10 days, with **Reconnect with Facebook**. Meta's
+data deletion and deauthorize callbacks (`app.social_meta_user_disconnect`) also remove an agency connection made with
+that person's login. The same App Review limit applies: until `ads_management` is approved, only people with a role on
+the app can finish it.
 
 ### All clients
 
