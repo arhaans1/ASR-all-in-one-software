@@ -11,8 +11,8 @@ import { PHASE_PRODUCTION_BUILD } from "next/constants";
  * no function runs and the database isn't asked, however long the page sat idle. The proxy (src/proxy.ts) skips exactly
  * these visits (its matcher, kept in step by test/edge-routes.test.ts) and still handles everything else on a client
  * domain: other paths (robots.txt, /f/…, /pay/…), a running split test (the `_asr_ab` cookie), thank-you pages after
- * paying (?asr_ty), paid video watch links (?v), React navigations and server actions, and signed-in people (agencies'
- * own app domains).
+ * paying (?asr_ty), paid video watch links (?v) and watch passes (the asr_vw cookie), React navigations and server
+ * actions, and signed-in people (agencies' own app domains).
  */
 
 /**
@@ -65,6 +65,9 @@ export const RESERVED_PATHS = [
 export const AB_COOKIE = "_asr_ab";
 /** The member portal's session cookie (src/lib/edge-routes.ts LEARN_COOKIE): signed-in members on a portal domain. */
 export const LEARN_COOKIE = "asr_learn";
+/** A paid video's watch pass and after-payment reference (paid-vsl.ts VSL_PASS_COOKIE / VSL_THANK_YOU_COOKIE, test/edge-routes.test.ts). */
+export const VSL_PASS_COOKIE = "asr_vw";
+export const VSL_THANK_YOU_COOKIE = "asr_vty";
 
 /** Signed-in people (Supabase's session cookie, sb-<project>-auth-token[.n]) always go through the proxy. */
 export const SESSION_COOKIE_PATTERN = ".*sb-[^=;]*-auth-token.*";
@@ -88,6 +91,9 @@ const NEEDS_PROXY: Has[] = [
   { type: "cookie", key: LEARN_COOKIE },
   { type: "query", key: "asr_ty" },
   { type: "query", key: "v" },
+  // A paid video's watch pass and its after-payment reference (packages/core/src/paid-vsl.ts): rendered for that buyer.
+  { type: "cookie", key: VSL_PASS_COOKIE },
+  { type: "cookie", key: VSL_THANK_YOU_COOKIE },
   { type: "header", key: "rsc" },
   { type: "header", key: "next-router-prefetch" },
   { type: "header", key: "next-action" },

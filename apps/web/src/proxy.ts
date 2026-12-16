@@ -267,7 +267,7 @@ export async function proxy(request: NextRequest) {
       if (route?.subAccountId && route.kind && route.slug) {
         const visit = pageVisit(request, host);
         const read = request.method === "GET" || request.method === "HEAD";
-        if (read && !route.dynamic && !hasPersonalParams(request.nextUrl.searchParams)) {
+        if (read && !route.dynamic && !hasPersonalParams(request.nextUrl.searchParams, request.cookies)) {
           // A light section page is rendered by the cached site route itself (lib/page-lite-document.ts).
           const res = cachedRewrite(request, route.kind === "html" ? `/cdn/html/${host}/${route.slug}` : route.light ? `/cdn/site/${host}/${route.slug}` : `/cdn/page/${host}/${route.slug}`, visit);
           // The page's split test ended: its visitors go back to the edge-cached copy without the proxy.
@@ -285,6 +285,10 @@ export async function proxy(request: NextRequest) {
     const portal = site?.purpose === "portal" ? portalRewrite(request, site.subAccountId, site.portalId ?? site.subAccountId) : null;
     if (portal) return portal;
     if (site && site.purpose !== "portal") {
+      // One of the account's pages at its app address (/p/<account>/<slug>, e.g. a button saved with that link): the
+      // same page at its address on this domain.
+      const appPage = PAGE_PATH.exec(path);
+      if (appPage && appPage[1] === site.subAccountId) return moved(request, `/${appPage[2]}`);
       const slug = path === "/" ? site.homeSlug : path.slice(1);
       // Search engines' files for the domain (docs/FUNNELS.md "Sitemap, robots.txt and redirects").
       if (path === "/robots.txt" || path === "/sitemap.xml" || path === "/site-icon") {
@@ -341,7 +345,7 @@ export async function proxy(request: NextRequest) {
     // The edge-cached copy for a plain visit (docs/FUNNELS.md "Speed"), as on clients' domains: accounts without their own
     // domain share these addresses. Per visit: split-test visitors, thank-you pages and watch links (and website pages,
     // whose sandbox can't read the visit's cookie).
-    if (kind === "sections" && plainLoad && !request.cookies.has(AB_COOKIE) && !hasPersonalParams(request.nextUrl.searchParams)) {
+    if (kind === "sections" && plainLoad && !request.cookies.has(AB_COOKIE) && !hasPersonalParams(request.nextUrl.searchParams, request.cookies)) {
       return cachedRewrite(request, `${light ? "/cdn/p" : "/cdn/p-page"}/${pagePath[1]}/${pagePath[2]}`, pageVisit(request, host));
     }
     if (light) {
@@ -482,6 +486,8 @@ export const config = {
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "cookie", key: "asr_learn" }] },
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "query", key: "asr_ty" }] },
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "query", key: "v" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "cookie", key: "asr_vw" }] },
+    { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "cookie", key: "asr_vty" }] },
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "rsc" }] },
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "next-router-prefetch" }] },
     { source: "/((?:[a-z0-9-]{1,64})?)", has: [{ type: "header", key: "next-action" }] },

@@ -58,7 +58,43 @@ product's thank-you message or sending them to its redirect URL (`/pay/return`, 
 | PayU | PayU posts to `surl` / `furl` = `/api/pay/payu/return/<order>`, which redirects (303) to `/pay/return?order=<id>` | The reverse hash with the salt, for this order's txnid and `udf1`, then PayU's Verify Payment API (`verify_payment`: `success`) |
 
 The callback is a cross-site form post with no session, so it runs with `withService`; the signature
-is the proof. Failed or cancelled payments come back unsigned and see "Payment not confirmed yet".
+is the proof. Failed or cancelled payments come back unsigned (see "When a payment fails").
+
+## After paying: the next step
+
+The provider sends the buyer back to `/pay/return`, usually on the app's address (crm.…). From there
+(`packages/core/src/next-step.ts`, `withService`):
+
+- **On the funnel's own domain.** The product's redirect (its thank-you page, a Paid VSL's watch page, a booking's next
+  step) opens on the domain the buyer paid on when it's the account's, else on the page's live domain
+  (`app.page_live_host`: the page's website's domain, else one whose home page is this page or a page of the same
+  funnel, else the account's oldest active site domain that isn't another website's; only published pages). No domain:
+  the app's address, as before.
+- **The same person.** A page of the account gets the signed contact link (`asr_c`, `contact-links.ts`, 30 days). Its
+  tracker keeps it for the tab (sessionStorage, that site only), and forms and booking forms on that page and the pages
+  after it open filled in (`known-contact.ts`): the name always; the email and phone only while the link is under 48
+  hours old (`contactLinkFillsDetails`), asked same-origin from `/api/forms/contact-link?fill=1` (no CORS, never in the
+  address). Booking forms book that same contact (`contact_token` on `/api/book`). The person is only the order's own
+  contact: the one the form's hand-off linked or the one paying recorded (`app.payment_next_step`), never one found by
+  a typed email, so an unpaid checkout with someone else's email shows nothing about them.
+- **The same campaign.** The checkout's latest touch (utm_*, click ids) is added when the next address has none of its
+  own, and Meta's `fbc` / `fbp` ride along as `asr_fbc` / `asr_fbp`: the next domain's tracker keeps them as its own
+  first-party `_fbc` / `_fbp` when it has none (`carriedMetaIds`, `visitTracking`), so later Pixel and Conversions API
+  events match the same person and ad. The Purchase event's dedupe is unchanged (the thank-you reference `asr_ty`
+  carries the server event's id).
+- Other sites only get `asr_ty`, as before. Upsell and downsell pages still open on the domain the buyer paid on.
+
+## When a payment fails
+
+A product can name its own "payment failed" page: **If the payment fails, send buyers to** in Payments (the product's
+details), or MCP `create_product` / `update_product` `failed_url` (https; `null` for the built-in page). `/pay/return`
+treats a payment as failed or cancelled when the provider says so (`razorpay_payment_link_status` not `paid`, PayU's
+`furl` (`failed=1`) after its reverse hash, `payment_status` failed / cancelled); otherwise an unconfirmed payment still
+says "Payment not confirmed yet". A failed payment goes to the product's page the same way as the next step (on the
+funnel's domain, the buyer and campaign carried to the account's own pages), or shows the built-in "Payment didn't go
+through" page with **Try again**: the product's checkout on the same address, filled in for the buyer when the order
+had one (the signed hand-off, `asr_h`). A funnel's failed page is usually one of its page steps (`add_funnel_step`),
+named as the product's `failed_url`.
 
 ## PayU, Cashfree and Instamojo
 

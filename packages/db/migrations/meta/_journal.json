@@ -4789,6 +4789,13 @@
       "when": 1797423261607,
       "tag": "1429_automations_delete",
       "breakpoints": true
+    },
+    {
+      "idx": 686,
+      "version": "7",
+      "when": 1797426133026,
+      "tag": "1430_payment_next_step",
+      "breakpoints": true
     }
   ]
 }

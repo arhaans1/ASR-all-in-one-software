@@ -602,15 +602,24 @@ export function startMocks(port: number) {
       }
 
       // The stand-in for Razorpay's hosted payment page.
-      const page = /^\/rzp\/(plink_\w+)(\/pay)?$/.exec(url.pathname);
+      const page = /^\/rzp\/(plink_\w+)(\/pay|\/cancel)?$/.exec(url.pathname);
       if (page) {
         const l = links.get(page[1]!);
         if (!l) return json(res, 404, { error: "unknown link" });
         if (!page[2]) {
           res.writeHead(200, { "content-type": "text/html" });
           return res.end(
-            `<!doctype html><title>Razorpay test checkout</title><h1>Razorpay (test mode)</h1><p>${l.description}</p><p data-amount>${l.currency} ${(l.amount / 100).toFixed(2)}</p><a href="/rzp/${l.id}/pay">Pay now</a>`,
+            `<!doctype html><title>Razorpay test checkout</title><h1>Razorpay (test mode)</h1><p>${l.description}</p><p data-amount>${l.currency} ${(l.amount / 100).toFixed(2)}</p><a href="/rzp/${l.id}/pay">Pay now</a> <a href="/rzp/${l.id}/cancel">Cancel payment</a>`,
           );
+        }
+        // "Cancel payment": back to the app unpaid, as Razorpay does when the buyer gives up (no signature for a cancel).
+        if (page[2] === "/cancel") {
+          const back = new URL(l.callbackUrl);
+          back.searchParams.set("razorpay_payment_link_id", l.id);
+          back.searchParams.set("razorpay_payment_link_reference_id", l.referenceId);
+          back.searchParams.set("razorpay_payment_link_status", "cancelled");
+          res.writeHead(302, { location: back.toString() });
+          return res.end();
         }
         l.status = "paid";
         l.paymentId ??= `pay_${randomBytes(7).toString("hex")}`;

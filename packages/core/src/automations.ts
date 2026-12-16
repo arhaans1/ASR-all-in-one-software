@@ -26,6 +26,7 @@ import { formatBookingParts, formatBookingTime } from "./calendar-notifications"
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { findPlaceholders, listPlaceholders } from "./placeholders";
 import { workflowWatchLink } from "./paid-vsl";
+import { checkoutLinkOn, productLiveHost } from "./next-step";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
 import { roomToken, webinarJoinPath } from "./webinars";
 import { runMetaEventStep } from "./meta-events";
@@ -757,8 +758,13 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
   }
   // {{order.*}}: the order this run started from (a "Checkout abandoned" run), with a link back to its checkout.
   if (/\{\{\s*order\./.test(JSON.stringify(e.steps))) {
-    await run((tx) => tx.execute<{ o: { product_id: string | null; product_name: string; amount: number; currency: string; coupon_code: string | null } | null }>(sql`select app.workflow_order(${e.id}) as o`))
-      .then(([row]) => {
+    await run(async (tx) => {
+      const rows = await tx.execute<{ o: { product_id: string | null; product_name: string; amount: number; currency: string; coupon_code: string | null } | null }>(sql`select app.workflow_order(${e.id}) as o`);
+      const id = rows[0]?.o?.product_id;
+      // The checkout on the live domain of the funnel that sells the product (docs/FUNNELS.md "Checkout on your domain").
+      return [rows, id ? checkoutLinkOn(await productLiveHost(tx, e.sub_account_id, id), id) : ""] as const;
+    })
+      .then(([[row], checkoutLink]) => {
         const o = row?.o;
         let amount = "";
         try {
@@ -767,7 +773,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           amount = o ? `${o.currency} ${(o.amount / 100).toFixed(2)}` : "";
         }
         (ctx as Record<string, unknown>).order = o
-          ? { product_name: o.product_name, amount, currency: o.currency, coupon_code: o.coupon_code ?? "", checkout_link: o.product_id && origin ? `${origin}/pay/${o.product_id}` : "" }
+          ? { product_name: o.product_name, amount, currency: o.currency, coupon_code: o.coupon_code ?? "", checkout_link: checkoutLink }
           : {};
       })
       .catch((error) => console.error("order merge fields", error));

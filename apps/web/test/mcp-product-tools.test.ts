@@ -14,7 +14,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     successMessage: input.successMessage, redirectUrl: input.redirectUrl, courseId: input.courseId, communityId: input.communityId, status: "active",
     billing: input.billing, billingInterval: input.billingInterval ?? null, billingIntervalCount: input.billingIntervalCount ?? null, instalmentCount: input.instalmentCount ?? null,
     trialDays: input.trialDays ?? null, planGroup: input.planGroup ?? null, gstApplicable: input.gstApplicable ?? false, gstInclusive: input.gstInclusive ?? false,
-    quantityMax: input.quantityMax ?? null,
+    quantityMax: input.quantityMax ?? null, failedUrl: input.failedUrl ?? null,
   });
   return {
     ...real,
@@ -92,6 +92,18 @@ describe("MCP product tools", () => {
       ["status", "p-new", "archived"],
     ]);
     expect(out).toMatchObject({ created: false, id: "p-new", price: 3999 });
+  });
+
+  it("sets where buyers go when the payment fails (failed_url): kept when not passed, null for the built-in page", async () => {
+    const create = setup("admin")("create_product");
+    const out = await create({ name: "Failing", price: 99, failed_url: "https://lp.example.test/payment-failed" });
+    expect(calls.at(-1)).toEqual(["create", expect.objectContaining({ failedUrl: "https://lp.example.test/payment-failed" })]);
+    expect(out).toMatchObject({ failedUrl: "https://lp.example.test/payment-failed" });
+    // Not passed: left out, so the stored page stays (payments.ts only writes failedUrl when it's given).
+    await create({ name: "Failing", price: 199 });
+    expect(Object.keys(calls.at(-1)![2] as object)).not.toContain("failedUrl");
+    await create({ name: "Failing", failed_url: null });
+    expect(calls.at(-1)).toEqual(["update", "p-new", expect.objectContaining({ failedUrl: null })]);
   });
 
   it("needs a price for a new product; set_product_access passes nulls and leaves out what isn't given", async () => {

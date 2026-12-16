@@ -82,6 +82,7 @@
     "./form-signature": "./src/form-signature.ts",
     "./form-file": "./src/form-file.ts",
     "./form-prefill": "./src/form-prefill.ts",
+    "./known-contact": "./src/known-contact.ts",
     "./document-math": "./src/document-math.ts",
     "./contact-filter": "./src/contact-filter.ts",
     "./availability": "./src/availability.ts",

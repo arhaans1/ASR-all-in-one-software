@@ -74,7 +74,13 @@ export function parsePageRoute(value: unknown): PageRoute | null {
  * rendered for that visitor.
  */
 const PERSONAL_PARAMS = ["asr_ty", "v"];
-export const hasPersonalParams = (search: URLSearchParams) => PERSONAL_PARAMS.some((p) => search.has(p));
+/**
+ * Cookies that make a visit personal: a paid video's watch pass (paid-vsl.ts VSL_PASS_COOKIE, set for the watch page's
+ * own path) and the after-payment reference it moved there. An unlocked page is never cached or shown to anyone else.
+ */
+export const PERSONAL_COOKIES = ["asr_vw", "asr_vty"] as const;
+export const hasPersonalParams = (search: URLSearchParams, cookies?: { has(name: string): boolean } | null) =>
+  PERSONAL_PARAMS.some((p) => search.has(p)) || (!!cookies && PERSONAL_COOKIES.some((c) => cookies.has(c)));
 
 /** A pop-up or embedded form from forms.js (the visitor's tracking after #, not in the address) can come from the cache. */
 export function cachedFormMode(search: URLSearchParams): "popup" | "embed" | null {

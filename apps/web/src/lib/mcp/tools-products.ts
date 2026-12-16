@@ -23,7 +23,18 @@ const productShape = {
   provider: z.enum(PROVIDER_KEYS).optional().describe("Default: the connected gateway (Razorpay first). payu, cashfree and instamojo take one-time payments only (payu and instamojo: INR)"),
   tags: z.array(z.string()).max(20).optional().describe("Added to the buyer"),
   success_message: z.string().max(1000).nullable().optional().describe("Shown after paying (when there is no redirect)"),
-  redirect_url: z.string().max(500).nullable().optional().describe("https page buyers go to after paying, e.g. a funnel's thank-you page"),
+  redirect_url: z
+    .string()
+    .max(500)
+    .nullable()
+    .optional()
+    .describe("https page buyers go to after paying: the funnel's next step, e.g. its thank-you or watch page (opened on the funnel's own verified domain when it has one, with the buyer known there)"),
+  failed_url: z
+    .string()
+    .max(500)
+    .nullable()
+    .optional()
+    .describe("https page buyers go to when the payment fails or is cancelled, e.g. a funnel's \"payment failed\" step with a button back to the checkout; null: the built-in page with a Try again button"),
   course_id: z.uuid().nullable().optional().describe("Buying gives this course (and its group)"),
   community_id: z.uuid().nullable().optional().describe("Buying gives this community or group"),
   saas_plan_id: z
@@ -103,6 +114,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       communityId: p.communityId,
       saasPlanId: p.saasPlanId,
       redirectUrl: p.redirectUrl,
+      failedUrl: p.failedUrl ?? null,
       gstApplicable: p.gstApplicable,
       gstInclusive: p.gstInclusive,
       stockLimit: p.stockLimit,
@@ -157,6 +169,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       tags: args.tags ?? p?.tags ?? [],
       successMessage: args.success_message !== undefined ? args.success_message : (p?.successMessage ?? null),
       redirectUrl: args.redirect_url !== undefined ? args.redirect_url : (p?.redirectUrl ?? null),
+      ...defined({ failedUrl: args.failed_url }),
       courseId: args.course_id !== undefined ? args.course_id : (p?.courseId ?? null),
       communityId: args.community_id !== undefined ? args.community_id : (p?.communityId ?? null),
       ...defined({ saasPlanId: args.saas_plan_id }),

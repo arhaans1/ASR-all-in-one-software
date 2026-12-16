@@ -68,6 +68,11 @@ export const products = pgTable(
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     successMessage: text("success_message"),
     redirectUrl: text("redirect_url"),
+    /**
+     * Where buyers go when the payment fails or is cancelled (docs/PAYMENTS.md "When a payment fails"): an https page,
+     * e.g. a funnel's "payment failed" step. Null: the built-in page with a "Try again" button.
+     */
+    failedUrl: text("failed_url"),
     /** Buying this product gives access to this course. */
     courseId: uuid("course_id"),
     /** Buying this product gives access to this community. */

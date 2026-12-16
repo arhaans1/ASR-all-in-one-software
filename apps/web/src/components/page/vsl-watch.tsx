@@ -15,7 +15,18 @@ import { WrappedPlayer } from "@/components/video/wrapped-player";
  * /api/vsl/watch, which caps them and says when "Book your call" unlocks.
  * `preview`: the owner's signed-in draft preview: the same player, counted in the browser only (nothing is sent or saved).
  */
-export type VslWatchClient = { pageId: string; token: string; firstName: string; watched: number; position: number; unlockSeconds: number; unlocked: boolean; preview?: boolean };
+export type VslWatchClient = {
+  pageId: string;
+  token: string;
+  firstName: string;
+  watched: number;
+  position: number;
+  unlockSeconds: number;
+  unlocked: boolean;
+  preview?: boolean;
+  /** "Book your call" for this buyer: on the client's domain when they're on it, with their contact link (next-step.ts vslBookHref). */
+  bookHref?: string | null;
+};
 
 const BEAT_MS = 15_000;
 

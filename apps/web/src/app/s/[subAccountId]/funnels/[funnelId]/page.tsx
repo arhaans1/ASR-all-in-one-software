@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type FunnelDetail, type ReportDays } from "@asr/core";
+import { canEditCustomCode, canManage, checkoutLinkOn, funnelLiveHost, FORM_FONTS, formatMoney, FUNNEL_KINDS, funnelSales, visibleModules, funnelGateway, funnelStepDetails, getSiteTracking, listFunnelCopyTargets, listFunnels, funnelStats, getFunnel, PAYMENT_PROVIDERS, getFunnelLook, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listPages, listProducts, oneByOne, optInRate, reportDays, type FunnelDetail, type ReportDays } from "@asr/core";
 import { ArrowLeft, ExternalLink, Eye, Sparkles, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -76,15 +76,17 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   // - forms' automations that are off; the funnel look (Settings tab, admins); the checkout's payment gateway (the
   //   funnel's own product: owners are warned until it's connected); other client accounts of the agency this admin
   //   manages (Copy to account). They're extras: if one fails the page still shows, without them.
-  const [[idle, look, gateway, copyTargets], [calendars, products, accountPages]] = await Promise.all([
+  const [[idle, look, gateway, copyTargets, liveHost], [calendars, products, accountPages]] = await Promise.all([
     asUser((tx) =>
       oneByOne(
         () => (liveForms.length ? idleFormAutomations(tx, subAccountId, liveForms) : []),
         () => (tab === "settings" && admin ? getFunnelLook(tx, subAccountId, f.id) : null),
         () => (admin && checkoutProduct ? funnelGateway(tx, subAccountId, checkoutProduct) : null),
         () => (admin ? listFunnelCopyTargets(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }) : []),
+        // The checkout link on the funnel's live domain (docs/FUNNELS.md "Checkout on your domain").
+        () => (f.settings.offerProductId ? funnelLiveHost(tx, f.id) : null),
       ),
-    ).catch(() => [[] as Awaited<ReturnType<typeof idleFormAutomations>>, null, null, [] as Awaited<ReturnType<typeof listFunnelCopyTargets>>] as const),
+    ).catch(() => [[] as Awaited<ReturnType<typeof idleFormAutomations>>, null, null, [] as Awaited<ReturnType<typeof listFunnelCopyTargets>>, null] as const),
     lists(),
   ]);
   const gatewayMissing = gateway !== null && !gateway.connected.includes(gateway.provider);
@@ -375,7 +377,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                     </p>
                   </div>
                   <span className="flex items-center gap-3 text-sm">
-                    <a href={`${origin}/pay/${offer.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-ink">
+                    <a href={liveHost ? checkoutLinkOn(liveHost, offer.id) : `${origin}/pay/${offer.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-ink">
                       <ExternalLink className="size-4" /> Checkout page
                     </a>
                     <Link href={`${base}/payments`} className="font-medium text-brand hover:underline">

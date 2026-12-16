@@ -469,7 +469,21 @@ really watched for the set time → the booking calendar with qualifying questio
   `payment.warning`; the checkout itself says payments aren't set up yet and names no gateway.
 - **The watch page** has a "VSL watch" section. It opens only for a paid order for the funnel's product (from that
   reference) or the contact's own signed watch link (`?v=`, sent by W2 and available as `{{funnel.watch_link}}`).
-  Anyone else sees the locked message. The video can't be skipped ahead or sped up, pauses when the tab is hidden,
+  Anyone else sees the locked message. After paying, the buyer lands there on the funnel's own domain when it has one
+  (docs/PAYMENTS.md "After paying: the next step"). The reference opens it for 24 hours after the payment and only while
+  the order is paid (`app.vsl_watch_open`); `?v=` links never expire.
+- **The watch pass.** The first visit with `?asr_ty=` or `?v=` sets a signed watch-pass cookie (`asr_vw`: contact,
+  expiry and an HMAC over host, page and contact; 90 days; host-only, the page's path, httpOnly, Secure, SameSite=Lax)
+  and 303s to the same address without the token (`apps/web/src/lib/vsl-pass.ts`; on the app's address through
+  `/api/vsl/pass`). Later visits open from the cookie. A visit from the payment also keeps the reference for 15 minutes
+  (`asr_vty`), so the Purchase Pixel event still fires with the server event's id. Either cookie skips the edge cache
+  (`hasPersonalParams`, the proxy's matcher and next.config's CDN rules), and the unlocked page is `no-store`, so it's
+  never cached or shown to anyone else. Like the `?v=` link, the pass isn't withdrawn by a refund (the reference is).
+- **Links on the client's domain.** `{{funnel.watch_link}}` is `https://<domain>/<watch page>?v=…` when the watch page
+  is live on a verified domain (else the app's address; old links keep working). The watch page's "Book your call"
+  button opens the booking page at `/<slug>` on that domain with the buyer's contact link (`vslBookHref`), so the
+  booking form is filled in and books the same contact; an old `/p/<account>/<slug>` address on the client's domain
+  308s to `/<slug>`. The video can't be skipped ahead or sped up, pauses when the tab is hidden,
   and resumes where they left off. Until the button appears a line under the video counts down ("Keep watching: the
   button to book your call appears in 9:41."): the section's `unlockNote` changes it (`{time}` is the time left) or
   hides it (`""`), in the section's settings ("Line under the video…", "Hide this line") or MCP `update_section` /
@@ -562,6 +576,16 @@ A funnel's checkout looks and lives like the rest of the funnel:
   it is connected. Without one the checkout says payments aren't set up yet (`getPublicProduct`'s `unavailable`:
   `no_gateway`, `inactive` or `no_webhook`), and MCP flags it (see Paid VSL call booking above).
 - **Phone country.** Its phone field starts on the account's country (docs/FORMS.md "Phone country").
+- **Checkout links on the domain.** So the visitor's id (`_asr_vid`), Meta's `_fbc` / `_fbp` and the campaign stay on one
+  domain from the first page to the thank-you page, the funnel's own checkout link is on its live domain
+  (`checkoutLinkOn`; `app.funnel_live_host`, the domain of the funnel's first published page step, for the team with
+  funnels view; `app.product_live_host` for the server). The funnel's offer link (`settings.offerLink`, the opt-in
+  form's redirect, `{{funnel.offer_link}}` and the `offer_link` custom value) moves there when the funnel is published
+  or its settings are saved, while it's still the product's own `/pay/<product>` link (a link someone pointed
+  elsewhere is left alone); the funnel page's "Checkout page" link shows it. `{{order.checkout_link}}` (a "Checkout
+  abandoned" message) is on the live domain of the funnel that sells the product (live funnels first). No domain: the
+  app's address. `/pay/<product>` works on both, so old links keep working; the checkout's back / cancel address stays
+  on the domain it was opened on.
 
 ## Preview links
 

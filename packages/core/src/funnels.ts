@@ -34,6 +34,7 @@ import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
 import { appOrigin } from "./trigger-links";
 import { firstNextStep } from "./funnel-next-step";
+import { checkoutLinkOn, funnelLiveHost, isCheckoutLinkOf } from "./next-step";
 import { webinarJoinPath } from "./webinars";
 import { deletePages } from "./websites";
 import { createWebinar } from "./webinars";
@@ -295,7 +296,8 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       });
       await tx.update(products).set({ status: "archived" }).where(and(eq(products.subAccountId, scope.subAccountId), eq(products.id, productId)));
       settings.offerProductId = productId;
-      settings.offerLink = origin ? `${origin}/pay/${productId}` : "";
+      // On the app's address while the pages are drafts; publishing moves it onto the funnel's live domain.
+      settings.offerLink = checkoutLinkOn(await funnelLiveHost(tx, funnelId), productId);
       await tx.update(funnels).set({ settings }).where(eq(funnels.id, funnelId));
     }
     // Automations (drafts), in a folder named after the funnel.
@@ -521,6 +523,8 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
       // The "Book your call" delay is edited on the watch page (docs/FUNNELS.md); a save that doesn't send it keeps it.
       bookAfterMinutes: input.bookAfterMinutes === undefined ? prev.bookAfterMinutes : next.bookAfterMinutes,
     };
+    // The funnel's own checkout link follows its live domain (docs/FUNNELS.md "Checkout on your domain").
+    if (next.offerProductId && isCheckoutLinkOf(next.offerLink, next.offerProductId)) next = { ...next, offerLink: checkoutLinkOn(await funnelLiveHost(tx, funnelId), next.offerProductId) };
     // No new Google Drive VSL videos (docs/FUNNELS.md "Videos for VSLs and webinars"); a saved one can stay.
     assertNoNewDriveVideo(next.videoUrl, [prev.videoUrl]);
     const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
@@ -740,12 +744,32 @@ export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: 
     if (f.assets.productId) await tx.update(products).set({ status: "active" }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, f.assets.productId)));
     if (f.assets.webinarId) await tx.update(webinars).set({ status: "published" }).where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, f.assets.webinarId)));
     await tx.update(funnels).set({ status: "published", publishedAt: new Date() }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+    await offerLinkOnLiveDomain(tx, subAccountId, funnelId);
   } catch (error) {
     rethrow(error);
   }
   // A gateway connected since the funnel was made: its product moves to it.
   await alignFunnelProductGateways(tx, subAccountId);
   return { warning: await funnelGatewayWarning(tx, subAccountId, f.assets.productId || f.settings.offerProductId) };
+}
+
+/**
+ * The funnel's own checkout link (settings.offerLink, /pay/<its product>) on its live domain once its pages are live
+ * there (docs/FUNNELS.md "Checkout on your domain"): the opt-in form's redirect, {{funnel.offer_link}} and the
+ * offer_link custom value follow. A link someone pointed elsewhere is left alone.
+ */
+async function offerLinkOnLiveDomain(tx: UserTx, subAccountId: string, funnelId: string) {
+  const [f] = await tx.select().from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  if (!f) return;
+  const settings = parseFunnelSettings(f.settings);
+  const productId = settings.offerProductId;
+  if (!productId || !isCheckoutLinkOf(settings.offerLink, productId)) return;
+  const link = checkoutLinkOn(await funnelLiveHost(tx, funnelId), productId);
+  if (!link || link === settings.offerLink) return;
+  const next = { ...settings, offerLink: link };
+  await tx.update(funnels).set({ settings: sql`${funnels.settings} || ${JSON.stringify({ offerLink: link })}::jsonb` }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  await syncFormRedirects(tx, funnelId, isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined, next, f.assets?.forms ?? {});
+  await writeCustomValues(tx, { agencyId: f.agencyId, subAccountId }, f.name, next, f.assets?.webinarId);
 }
 
 /** Takes the funnel offline: pages unpublished, forms and automations paused. People already registered keep their webinar room link. */
