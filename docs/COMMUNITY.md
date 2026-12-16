@@ -43,7 +43,7 @@ tab's count and the About card always agree. The team's Community tab shows the 
 
 Laid out like Skool's (`apps/web/src/app/learn/[subAccountId]/members/page.tsx`, `PortalShell wide`): one column of
 member rows, about 60% of the page (`max-w-[1100px]`), with the About card (360px) on its right; on phones the rows
-fill the screen, one under another:
+fill the screen, one under another, with the About card below them:
 
 - **Chips** above the list: **Members N** (everyone), **Admins N** (owners, admins, moderators and the team's portal
   access; the team's own word from Branding when the account set one) and **Online N** (a portal page in the last 5
@@ -70,9 +70,10 @@ fill the screen, one under another:
   add them); **Recent posts** (the 10 latest, each opening
   the post); and on the right **Communities** (the main community and groups) and **Courses**. A member sees only the
   groups and courses they're in too, and posts in communities they can open; their own page shows all of theirs.
-- **About card** on the right on wide screens (`CommunityAboutCard`, shared with the Community tab): the main community's
-  cover, the **business name the header shows** with the portal's address under it (like Skool's "skool.com/…"), the
-  description, and **Members / Online / Admins**, the same numbers as the chips.
+- **About card** on the right on wide screens, below the list on phones (`CommunityAboutCard`, shared with the Community
+  tab): the main community's cover, the **business name the header shows** with the business address under it
+  (Settings → Account; nothing without one), the description, and **Members / Online / Admins**, the same numbers as
+  the chips.
 - **Headline and links** (1162): My profile → **Headline** (one line, up to 80 characters) and **Links** (up to 5 web
   addresses; "instagram.com/me" gets https://, anything else is refused with its own message, repeats are dropped).
   `app.student_save_about` (`saveStudentAbout`) keeps only http(s) addresses up to 300 characters and also sets the old

@@ -4,8 +4,8 @@ import { card } from "./ui";
 
 /**
  * The main community's About card on the right (Community and Members tabs), like Skool's: its cover image at 16:9 (the
- * brand gradient without one), headed "About this community", then the portal's name as in the header with its address
- * below, the description, a row of numbers and, on the Community tab, "See members".
+ * brand gradient without one), headed "About this community", then the portal's name as in the header with the business
+ * address below (Settings → Account; nothing without one), the description, a row of numbers and, on the Community tab, "See members".
  */
 export function CommunityAboutCard({
   community,
@@ -24,7 +24,7 @@ export function CommunityAboutCard({
   action?: { href: string; label: string } | null;
   /** The name the header shows (the business), so the two agree; the community's own name without it. */
   title?: string;
-  /** The portal's address under the name, like "skool.com/admins". */
+  /** The business address under the name (Settings → Account); nothing when the account has none. */
   address?: string | null;
 }): ReactNode {
   const Heading = heading;

@@ -1,7 +1,7 @@
 import { MEMBER_PAGE_SIZE, directoryFilter, directorySort, portalWords, studentMemberDirectory, type DirectoryFilter } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Search, Users, Wifi } from "lucide-react";
-import { requirePortal } from "../_ui/load";
+import { businessAddressFor, requirePortal } from "../_ui/load";
 import { CommunityAboutCard } from "../_ui/community-about-card";
 import { MemberRowAction } from "../_ui/member-actions";
 import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../_ui/member-card";
@@ -11,7 +11,7 @@ import { EmptyState } from "../_ui/ui";
 import { MemberSearch } from "./search";
 import { MemberSort } from "./sort";
 import { chatSettingsHref, portalTx } from "@/lib/learn";
-import { portalAddress, portalBase } from "@/lib/portal-base";
+import { portalBase } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Members", robots: { index: false } };
@@ -44,7 +44,7 @@ export default async function Members({ params, searchParams }: { params: Promis
   const words = portalWords(portal.home.branding);
   const admins = adminWords(portal.home.branding, words.TeamBadge);
   const counts = dir?.counts ?? { members: 0, admins: 0, team: 0, online: 0 };
-  const address = await portalAddress(sub);
+  const address = await businessAddressFor(sub);
   const total = dir?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / MEMBER_PAGE_SIZE));
   const color = portal.color;
@@ -196,8 +196,9 @@ export default async function Members({ params, searchParams }: { params: Promis
           ) : null}
         </div>
         {general ? (
-          <aside className="hidden lg:block">
-            <div className="sticky top-28">
+          // Beside the list from lg up (sticky); below it on phones and tablets.
+          <aside>
+            <div className="lg:sticky lg:top-28">
               <CommunityAboutCard
                 community={general}
                 color={color}

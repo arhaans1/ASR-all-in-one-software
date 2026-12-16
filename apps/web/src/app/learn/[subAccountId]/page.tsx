@@ -10,14 +10,14 @@ import { teamPortalLogin } from "@/lib/team-portal";
 import { Feed } from "./_ui/feed";
 import { CommunityBanner } from "./_ui/community-banner";
 import { CommunityAboutCard } from "./_ui/community-about-card";
-import { brandFor, portalFor } from "./_ui/load";
+import { brandFor, businessAddressFor, portalFor } from "./_ui/load";
 import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_ui/shell";
 import { WelcomeCard } from "./_ui/welcome";
 import { OnboardingChecklist } from "./_ui/onboarding";
 import { AboutPage } from "./_ui/about";
 import { EmptyState } from "./_ui/ui";
 import { requestLinkAction } from "./actions";
-import { portalAddress, portalBase, portalHome, portalIdOf } from "@/lib/portal-base";
+import { portalBase, portalHome, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
 // The layout's "%s · business" template doesn't reach a page in its own segment (Next.js), so the home page sets its
@@ -159,7 +159,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const general = space.general?.access ? space.general : null;
   const ch = typeof sp.ch === "string" ? sp.ch : null;
   const feed = general ? await portalTx((tx) => communityFeed(tx, subAccountId, portal.contactId, general.id, ch, feedView(sp.sort, sp.page))) : null;
-  const address = feed ? await portalAddress(subAccountId) : null;
+  const address = feed ? await businessAddressFor(subAccountId) : null;
   const myGroups = space.groups.filter((g) => g.access);
   const myCourses = space.courses.filter((c) => c.access);
   // Each course's next lesson (student_home, 0948) for "Continue learning".

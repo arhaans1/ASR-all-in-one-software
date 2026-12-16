@@ -16,8 +16,9 @@ export const metadata = { title: "Communities · Courses & Community" };
  * VIP and General. Each has its own branding, address, domain, courses, groups and members; the area shows the one
  * picked here. Account admins add, rename, archive and restore them.
  */
-export default async function LearningCommunitiesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+export default async function LearningCommunitiesPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ archived?: string | string[] }> }) {
   const { subAccountId } = await params;
+  const { archived: archivedId } = await searchParams;
   const ctx = await requireLearning(subAccountId);
   const origin = await requestOrigin();
   const { links, domains } = await asUser(async (tx) => ({
@@ -35,8 +36,25 @@ export default async function LearningCommunitiesPage({ params }: { params: Prom
       <Field label="Name" name="name" required autoFocus maxLength={80} placeholder="e.g. VIP, or US members" hint="Your team's name for it. Members see the name you set in its Branding." />
     </FormDialog>
   ) : null;
+  // Sent here by "Open member portal" for an archived community (open-portal), which doesn't open.
+  const archived = typeof archivedId === "string" ? ctx.portals.find((p) => p.id === archivedId && p.status === "archived") : undefined;
+  const first = ctx.portals.find((p) => p.first);
   return (
     <div className="space-y-4" data-testid="communities-list">
+      {archived ? (
+        <div className="rounded-xl border border-warning/40 bg-warning/10 p-5" data-testid="community-archived-notice" role="status">
+          <h2 className="font-semibold text-ink">This community is archived</h2>
+          <p className="mt-1 text-sm text-muted">
+            {archived.name}&apos;s member portal doesn&apos;t open while it&apos;s archived, for members or your team.{" "}
+            {ctx.manager ? "Restore it below to open it again." : "An account admin can restore it here."}
+          </p>
+          {first ? (
+            <a href={`/s/${subAccountId}/open-portal`} className={`${buttonClass("secondary", "sm")} mt-3`}>
+              Open {first.name}
+            </a>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted">
           Each community is its own member portal. Buying or being given one of its courses makes someone a member of that community only.
