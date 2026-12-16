@@ -6,7 +6,7 @@ import Image from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import TextAlign from "@tiptap/extension-text-align";
-import { CharacterCount, Placeholder } from "@tiptap/extensions";
+import { Placeholder } from "@tiptap/extensions";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
@@ -69,9 +69,13 @@ export function docExtensions(placeholder = "Start writing, or paste from Google
     TableKit.configure({ table: { resizable: true } }),
     Image.configure({ allowBase64: true }),
     Placeholder.configure({ placeholder }),
-    CharacterCount,
     CommentMark,
   ];
+}
+
+/** Words in the document's text, as the status bar shows them. */
+function countWords(text: string): number {
+  return text.split(/\s+/).filter(Boolean).length;
 }
 
 /** Word's and Google Docs' paste wrappers: conditional comments, Office tags, styles. The editor keeps the rest. */
@@ -338,7 +342,8 @@ export function DocEditor({
   const editorRef = useRef<Editor | null>(null);
   editorRef.current = editor;
 
-  const words = useEditorState({ editor, selector: ({ editor: e }) => (e ? (e.storage.characterCount?.words?.() ?? 0) : 0) }) ?? 0;
+  // Counted from the document itself: CharacterCount's storage kept showing 0 words with Tiptap 3.
+  const words = useEditorState({ editor, selector: ({ editor: e }) => (e ? countWords(e.state.doc.textBetween(0, e.state.doc.content.size, " ", " ")) : 0) }) ?? 0;
 
   // Ctrl/Cmd+S saves now; Ctrl/Cmd+Alt+M comments on the selection; leaving with unsaved changes asks first; the
   // "edited … ago" line stays fresh.

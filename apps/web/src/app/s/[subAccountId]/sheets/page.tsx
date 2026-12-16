@@ -1,4 +1,4 @@
-import { listSheets } from "@asr/core";
+import { docsLandingFolder, listSheets } from "@asr/core";
 import { Search, Sheet, Trash2 } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -25,7 +25,11 @@ export default async function SheetsPage({ params, searchParams }: { params: Pro
   const load = startLoading(asUser((tx) => listSheets(tx, subAccountId, { query: q, bin })));
   const ctx = await requireModule(subAccountId, "docs");
   // Docs and sheets live in the Library now; this list stays only for people without it.
-  if (canUseLibrary(ctx)) redirect(libraryListRedirect(subAccountId, sp));
+  if (canUseLibrary(ctx)) {
+    // The "Docs and sheets" folder (else the newest sheet's folder), not the Library's first tab.
+    const folderId = sp.bin === "1" || sp.q ? null : await asUser((tx) => docsLandingFolder(tx, subAccountId, "sheet"));
+    redirect(libraryListRedirect(subAccountId, sp, folderId));
+  }
   const can = docAccess(ctx);
   const rows = await load();
   const base = `/s/${subAccountId}/sheets`;

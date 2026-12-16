@@ -24,6 +24,10 @@ test("Library: New file makes a doc or sheet in the folder; they open, rename, m
   await page.waitForURL(new RegExp(`/s/${sub}/docs/[0-9a-f-]{36}$`));
   const docId = page.url().split("/").pop()!;
   expect((await db`select folder_id, title from docs where id = ${docId}`)[0]).toMatchObject({ folder_id: folder!.id, title: "Untitled document" });
+  // The word count follows what's typed (it stayed at "0 words" before).
+  await page.getByLabel("Document").click();
+  await page.keyboard.type("Hello there big world");
+  await expect(page.getByText("4 words", { exact: true })).toBeVisible();
   const back = page.locator(`a[href="/s/${sub}/media?f=${folder!.id}"]`, { hasText: "Library" });
   await back.click();
   await expect(page).toHaveURL(new RegExp(`/s/${sub}/media\\?f=${folder!.id}$`));
@@ -69,6 +73,13 @@ test("Library: New file makes a doc or sheet in the folder; they open, rename, m
   await page.getByRole("menuitem", { name: "Restore" }).click();
   await expect(page.getByText("Doc restored")).toBeVisible();
   expect((await db`select archived_at from docs where id = ${docId}`)[0]!.archived_at).toBeNull();
+  // Old Docs and Sheets list links open the folder the docs are in, and the "Docs and sheets" folder once there is one.
+  await page.goto(`/s/${sub}/docs`);
+  await expect(page).toHaveURL(new RegExp(`/s/${sub}/media\\?f=${folder!.id}$`));
+  const [landing] = await db<{ id: string }[]>`
+    insert into media_folders (agency_id, sub_account_id, name) select agency_id, id, 'Docs and sheets' from sub_accounts where id = ${sub} returning id`;
+  await page.goto(`/s/${sub}/sheets`);
+  await expect(page).toHaveURL(new RegExp(`/s/${sub}/media\\?f=${landing!.id}$`));
   await page.goto(`/s/${sub}/docs/${docId}`);
   await back.click();
   await expect(files.getByRole("link", { name: "Sales page", exact: true })).toBeVisible();
