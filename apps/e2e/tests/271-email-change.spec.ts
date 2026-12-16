@@ -56,9 +56,8 @@ test("My profile: change your own sign-in email (taken address refused, pending 
   await box.getByRole("button", { name: "Send confirmation link" }).click();
   const pending = page.getByTestId("email-pending");
   await expect(pending).toContainText(`Confirmation sent to ${firstNew}`);
-  await page.reload();
-  await expect(pending).toContainText(`Confirmation sent to ${firstNew}`);
   await expect(box.getByRole("button", { name: "Change email" })).toHaveCount(0);
+  await expect(box.getByLabel("New email")).toHaveCount(0);
   expect((await db`select email from profiles where id = ${userId}`)[0]!.email).toBe(oldEmail.toLowerCase());
 
   // Resend: not straight away, then again once a minute has passed.
@@ -72,19 +71,27 @@ test("My profile: change your own sign-in email (taken address refused, pending 
   const resentLink = await lastLink(firstNew);
 
   // Cancel: the pending change and its link are gone.
+  // (Same page, no reload: the empty New email form doesn't reopen, only the plain button comes back.)
   await pending.getByRole("button", { name: "Cancel change" }).click();
   await expect(pending).toHaveCount(0);
   await expect(box.getByRole("button", { name: "Change email" })).toBeVisible();
+  await expect(box.getByLabel("New email")).toHaveCount(0);
   expect((await db`select email_change from auth.users where id = ${userId}`)[0]!.email_change).toBe("");
   await page.goto(resentLink);
   await page.waitForURL(/\/login\?error=email_change/);
   await expect(page.getByText("That email change link is invalid, was already used or has expired.")).toBeVisible();
 
   // The real change: confirmed by the link, back on My profile with the same account.
+  // A new request inside the minute after the last email: refused with the seconds left, then fine once it has passed.
   const newEmail = `${unique("moved")}@e2e.test`;
   await page.goto("/account");
+  await expect(pending).toHaveCount(0);
   await box.getByRole("button", { name: "Change email" }).click();
   await box.getByLabel("New email").fill(newEmail);
+  await box.getByRole("button", { name: "Send confirmation link" }).click();
+  await expect(box.getByText(/^Too many emails just now\. Try again in \d+ seconds?\.$/)).toBeVisible();
+  await expect(pending).toHaveCount(0);
+  await db`update auth.users set email_change_sent_at = now() - interval '2 minutes' where id = ${userId}`;
   await box.getByRole("button", { name: "Send confirmation link" }).click();
   await expect(pending).toContainText(`Confirmation sent to ${newEmail}`);
   await page.goto(await lastLink(newEmail));
