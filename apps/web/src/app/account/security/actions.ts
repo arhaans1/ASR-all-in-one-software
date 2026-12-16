@@ -1,6 +1,6 @@
 "use server";
 
-import { assertEmailFree, cancelEmailChange, cleanNewEmail, cleanTotpCode, emailChangeErrorMessage, emailChangeWait, myPendingEmailChange, UserFacingError } from "@asr/core";
+import { assertEmailFree, cancelEmailChange, cleanNewEmail, cleanTotpCode, emailChangeErrorMessage, emailChangeWait, isSessionEnded, myPendingEmailChange, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -72,6 +72,7 @@ const passwordInput = z
 /** Sets or changes the signed-in person's password (people who sign in with Google or a link can add one). */
 export async function changePasswordAction(_: ActionState, form: FormData): Promise<ActionState> {
   let needsCode = false;
+  let ended = false;
   const result = await runAction(async () => {
     await notViewingAs();
     const { password } = passwordInput.parse({ password: formText(form, "password"), confirm: formText(form, "confirm") });
@@ -82,6 +83,10 @@ export async function changePasswordAction(_: ActionState, form: FormData): Prom
       needsCode = true;
       return;
     }
+    if (isSessionEnded(error)) {
+      ended = true;
+      return;
+    }
     if (error?.code === "same_password" || /different from the old/i.test(error?.message ?? "")) throw new UserFacingError("That's your current password. Choose a new one.");
     if (error?.code === "weak_password") throw new UserFacingError("That password is too easy to guess. Use a longer one with letters and numbers.");
     if (error?.code === "reauthentication_needed" || /reauthenticat/i.test(error?.message ?? "")) throw new UserFacingError("For safety, sign out and use \"Forgot password\" on the sign-in page to set a new one.");
@@ -89,6 +94,7 @@ export async function changePasswordAction(_: ActionState, form: FormData): Prom
     return { message: "Password saved. Use it next time you sign in." };
   });
   if (needsCode) redirect(`/auth/mfa?next=${encodeURIComponent("/account/security")}`);
+  if (ended) await signInAgain("/account/security");
   return result;
 }
 
@@ -101,6 +107,16 @@ const emailPage = (form: FormData) => {
 const confirmLink = async (back: string) => `${await appUrl()}/auth/confirm?next=${encodeURIComponent(back)}`;
 
 /**
+ * This browser's session was signed out elsewhere (another tab or device): its access token still checks out locally,
+ * but Supabase Auth refuses it ("session_not_found"). Clear it here and go to sign-in, which says why.
+ */
+async function signInAgain(back: string): Promise<never> {
+  const supabase = await createSupabaseServerClient();
+  await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+  redirect(`/login?error=session_ended&next=${encodeURIComponent(back)}`);
+}
+
+/**
  * Starts a change of the signed-in person's own sign-in email (docs/ARCHITECTURE.md "Changing your sign-in email").
  * Supabase emails a confirmation link to the new address (and, with secure email change, to the current one too);
  * nothing changes until it's confirmed, and they keep the same account (user id), so every membership and role stays.
@@ -109,6 +125,7 @@ const confirmLink = async (back: string) => `${await appUrl()}/auth/confirm?next
  */
 export async function changeEmailAction(_: ActionState, form: FormData): Promise<ActionState> {
   let needsCode = false;
+  let ended = false;
   const back = emailPage(form);
   const result = await runAction(async () => {
     await notViewingAs();
@@ -121,18 +138,27 @@ export async function changeEmailAction(_: ActionState, form: FormData): Promise
       needsCode = true;
       return;
     }
-    if (error) throw new UserFacingError(emailChangeErrorMessage(error));
+    if (isSessionEnded(error)) {
+      ended = true;
+      return;
+    }
+    if (error) {
+      console.error("email change: updateUser failed", { code: error.code, status: error.status, message: error.message });
+      throw new UserFacingError(emailChangeErrorMessage(error));
+    }
     revalidatePath(back);
     return { message: `Check ${email} (and your current inbox) for a confirmation link. Your sign-in email changes once you confirm.` };
   });
   if (needsCode) redirect(`/auth/mfa?next=${encodeURIComponent(back)}`);
+  if (ended) await signInAgain(back);
   return result;
 }
 
 /** Sends the confirmation email(s) for their pending email change again (Supabase allows one a minute). */
 export async function resendEmailChangeAction(_: ActionState, form: FormData): Promise<ActionState> {
   const back = emailPage(form);
-  return runAction(async () => {
+  let ended = false;
+  const result = await runAction(async () => {
     await notViewingAs();
     const pending = await asUser((tx) => myPendingEmailChange(tx));
     if (!pending) throw new UserFacingError("There's no email change waiting. Start a new one.");
@@ -140,10 +166,19 @@ export async function resendEmailChangeAction(_: ActionState, form: FormData): P
     if (wait > 0) throw new UserFacingError(`We just sent it. You can send it again in ${wait} seconds.`);
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.resend({ type: "email_change", email: pending.newEmail, options: { emailRedirectTo: await confirmLink(back) } });
-    if (error) throw new UserFacingError(emailChangeErrorMessage(error));
+    if (isSessionEnded(error)) {
+      ended = true;
+      return;
+    }
+    if (error) {
+      console.error("email change: resend failed", { code: error.code, status: error.status, message: error.message });
+      throw new UserFacingError(emailChangeErrorMessage(error));
+    }
     revalidatePath(back);
     return { message: `Sent again to ${pending.newEmail}.` };
   });
+  if (ended) await signInAgain(back);
+  return result;
 }
 
 /** Cancels their pending email change: the links already sent stop working. */

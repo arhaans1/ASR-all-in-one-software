@@ -94,6 +94,8 @@ export function brandedEmail(p: {
   code?: string;
   footer: string;
   brand: EmailBrand | null;
+  /** The line at the very bottom; by default "You're receiving this because of your <name> account." */
+  reason?: string;
 }): PlatformEmail {
   const name = p.brand?.name ?? PLATFORM_NAME;
   const signoff = name;
@@ -109,7 +111,7 @@ export function brandedEmail(p: {
     logoDarkUrl: p.brand?.logoDarkUrl,
     brandColor: p.brand?.primaryColor,
     signoff: "Thanks,",
-    reason: `You're receiving this because of your ${name} account.`,
+    reason: p.reason ?? `You're receiving this because of your ${name} account.`,
   });
   const text = [rendered.text, signoff].filter(Boolean).join("\n\n");
   return { to: p.to, subject: p.subject.slice(0, 200), text, html: rendered.html, fromName: name };

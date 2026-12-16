@@ -153,7 +153,7 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
         const email = owner_email.trim().toLowerCase();
         const link = `${agencyAppOrigin(access.agency.branding) ?? ctx.origin}/invite/${r.token}`;
         const emailed = await sendPlatformEmail(
-          invitationEmail({ to: email, link, teamName: name.trim(), invitedBy: access.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(access.agency.name, access.agency.branding) }),
+          invitationEmail({ to: email, link, agencyName: access.agency.name, accountName: name.trim(), invitedBy: access.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(access.agency.name, access.agency.branding) }),
         ).then((sent) => !!sent, (error) => (console.error("onboarding invite email failed", error), false));
         invite = { email, link, emailed };
       }

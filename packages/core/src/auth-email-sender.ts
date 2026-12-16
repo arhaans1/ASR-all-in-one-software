@@ -42,6 +42,41 @@ export async function authEmailSender(tx: UserTx, who: { userId?: string | null;
   };
 }
 
+type BrandRow = { name: string | null; logo_url: string | null; primary_color: string | null; logo_url_dark: string | null };
+const brandOf = (r: BrandRow | undefined): EmailBrand | null =>
+  r?.name?.trim() ? { name: r.name.trim(), logoUrl: httpsUrl(r.logo_url), primaryColor: hexColor(r.primary_color), logoDarkUrl: httpsUrl(r.logo_url_dark) } : null;
+
+/**
+ * The look for a person's sign-in emails when no white-label agency sends them itself (app.auth_email_brand,
+ * withService): the agency whose app domain the sign-in started on, else the single agency the person works in or was
+ * invited to. The email still goes from the platform's address, links on the platform. null: ASR Media Pro's look.
+ */
+export async function authEmailBrand(tx: UserTx, who: { userId?: string | null; email?: string | null; agencyId?: string | null }): Promise<EmailBrand | null> {
+  const userId = who.userId && /^[0-9a-f-]{36}$/i.test(who.userId) ? who.userId : null;
+  const agencyId = who.agencyId && /^[0-9a-f-]{36}$/i.test(who.agencyId) ? who.agencyId : null;
+  const [r] = await tx.execute<BrandRow>(sql`select * from app.auth_email_brand(${userId}::uuid, ${(who.email ?? "").trim()}, ${agencyId}::uuid)`);
+  return brandOf(r);
+}
+
+/** The inviting agency's look for an invitation, by its link token (app.invitation_email_brand, withService). */
+export async function invitationEmailBrand(tx: UserTx, token: string): Promise<EmailBrand | null> {
+  const [r] = await tx.execute<BrandRow>(sql`select * from app.invitation_email_brand(${token})`);
+  return brandOf(r);
+}
+
+/** Each client account's agency look, for the notices the jobs tick emails about it (app.sub_account_email_brands). */
+export async function subAccountEmailBrands(tx: UserTx, subAccountIds: string[]): Promise<Map<string, EmailBrand>> {
+  const ids = [...new Set(subAccountIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  const out = new Map<string, EmailBrand>();
+  if (!ids.length) return out;
+  const rows = await tx.execute<BrandRow & { sub_account_id: string }>(sql`select * from app.sub_account_email_brands(${`{${ids.join(",")}}`}::uuid[])`);
+  for (const r of rows) {
+    const b = brandOf(r);
+    if (b) out.set(r.sub_account_id, b);
+  }
+  return out;
+}
+
 /** The From line a branded email uses on the agency's domain. */
 export function authEmailFrom(brandName: string, domain: string): string {
   const name = brandName.replace(/[<>"\\\r\n,;:@]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
