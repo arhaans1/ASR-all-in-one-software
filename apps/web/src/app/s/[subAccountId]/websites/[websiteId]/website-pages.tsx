@@ -710,7 +710,7 @@ function PageSettingsForm({ subAccountId, websiteId, page: p, canCode, onSaved }
             </div>
           </div>
         ) : (
-          <p className="rounded-lg border border-line bg-surface-muted/50 px-3 py-2 text-xs text-muted">Adding code needs the &ldquo;Custom JS/CSS on pages&rdquo; permission.</p>
+          <p className="rounded-lg border border-line bg-surface-muted/50 px-3 py-2 text-xs text-muted">Adding code needs the &ldquo;Custom code on pages (head/body scripts)&rdquo; permission.</p>
         )}
         <div className="rounded-lg border border-line bg-surface-muted/40 px-3 py-2 text-xs text-muted">
           <p className="font-medium text-ink">After a form is sent</p>

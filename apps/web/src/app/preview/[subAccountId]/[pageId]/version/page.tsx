@@ -1,4 +1,4 @@
-import { listBuildCheckpoints, planRestore, readPageContent, SAMPLE_ORDER, usesFormsScript } from "@asr/core";
+import { asBuilderContent, listBuildCheckpoints, planRestore, readPageContent, SAMPLE_ORDER, usesFormsScript } from "@asr/core";
 import type { Metadata } from "next";
 import Script from "next/script";
 import { notFound } from "next/navigation";
@@ -36,7 +36,8 @@ export default async function BuildVersionPreview({ params, searchParams }: { pa
     }
   });
   if (!stored || stored.html !== undefined) notFound();
-  const { content } = readPageContent(stored);
+  // As the builder draws it (docs/FUNNELS.md "Same as the builder").
+  const content = asBuilderContent(readPageContent(stored).content);
   const [forms, calendars, checkouts, reviews] = await Promise.all([
     loadPageForms(subAccountId, content),
     loadPageCalendars(subAccountId, content),

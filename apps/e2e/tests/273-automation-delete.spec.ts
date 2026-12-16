@@ -69,7 +69,7 @@ test("Automations: delete one, several and from the editor, with warnings; only 
   await expect(confirm).toBeDisabled();
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.screenshot({ path: `test-results/272-delete-one-${scheme}.png`, animations: "disabled" });
+    await page.screenshot({ path: `test-results/273-delete-one-${scheme}.png`, animations: "disabled" });
   }
   await page.emulateMedia({ colorScheme: "light" });
   await one.getByLabel("Type DELETE to confirm").fill("delete");
@@ -140,12 +140,12 @@ test("Automations: delete one, several and from the editor, with warnings; only 
     expect(await noWiderThanScreen(page)).toBe(true);
     await menuOf(page, "W2 Starter").click();
     await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible();
-    await page.screenshot({ path: `test-results/272-menu-390-${scheme}.png`, animations: "disabled" });
+    await page.screenshot({ path: `test-results/273-menu-390-${scheme}.png`, animations: "disabled" });
     await page.getByRole("menuitem", { name: "Delete" }).click();
     await expect(page.getByRole("dialog", { name: "Delete “W2 Starter”?" })).toBeVisible();
     await expect(page.getByRole("dialog").getByText(/Checking contacts/)).toHaveCount(0);
     expect(await noWiderThanScreen(page)).toBe(true);
-    await page.screenshot({ path: `test-results/272-dialog-390-${scheme}.png`, animations: "disabled" });
+    await page.screenshot({ path: `test-results/273-dialog-390-${scheme}.png`, animations: "disabled" });
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   }
   await page.emulateMedia({ colorScheme: "light" });

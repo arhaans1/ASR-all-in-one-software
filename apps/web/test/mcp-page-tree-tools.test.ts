@@ -276,6 +276,30 @@ describe("MCP page tree tools", () => {
     expect((await withUser(t.admin, { sub: owner }, (tx) => getPage(tx, subAccountId, pageId)))!.content.customCss).toBeUndefined();
   });
 
+  it("styles a booking calendar (its look, per device) and any part with CSS of its own, read back by get_page_tree", async () => {
+    const call = setup(owner);
+    const all = await call("list_element_types", {});
+    expect(JSON.stringify((all.bookingLook as { props: unknown }).props)).toContain("scrollbarThumb");
+    expect(all.elementCss).toContain(".n-<id>");
+    const added = await call("insert_node", { page_id: pageId, element: "calendar" });
+    const id = added.nodeId as string;
+    await call("update_node", { page_id: pageId, node_id: id, props: { look: { scrollbarThumb: "#b2f64d", scrollbarWidth: 6, slotRadius: 12 } } });
+    await call("update_node", { page_id: pageId, node_id: id, props: { look: { scrollbarWidth: 0 } }, device: "mobile" });
+    const css = "& .asr-bk-times::-webkit-scrollbar-thumb { background: #b2f64d }";
+    await call("update_node", { page_id: pageId, node_id: id, props: { look: { slotRadius: null } }, css });
+    const read = async () => ((await call("get_page_tree", { page_id: pageId, node_id: id })).root as unknown as { props: { look?: unknown }; responsive?: unknown; css?: string }[])[0]!;
+    const node = await read();
+    expect(node.props.look).toEqual({ scrollbarThumb: "#b2f64d", scrollbarWidth: 6 });
+    expect(node.responsive).toEqual({ mobile: { look: { scrollbarWidth: 0 } } });
+    expect(node.css).toBe(css);
+    await expect(call("update_node", { page_id: pageId, node_id: id, props: { look: { accent: "lime" } } })).rejects.toThrow(/can't be saved/);
+    await expect(call("update_node", { page_id: pageId, node_id: id, css: "background: url(https://x.test/a.png)" })).rejects.toThrow(/can't be used/);
+    await expect(call("update_node", { page_id: pageId, node_id: id, css: "} body { display: none" })).rejects.toThrow(/can't be used/);
+    await call("update_node", { page_id: pageId, node_id: id, css: null });
+    expect((await read()).css).toBeUndefined();
+    await call("remove_node", { page_id: pageId, node_id: (added.wrappedIn as string | undefined) ?? id });
+  });
+
   it("copies one part's look onto others, on the same page or from another page, keeping their words", async () => {
     const call = setup(owner);
     const as = <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
