@@ -170,10 +170,13 @@ export async function listPendingInvitations(tx: UserTx, scope: { agencyId: stri
       agencyRole: invitations.agencyRole,
       subAccountRole: invitations.subAccountRole,
       modules: invitations.modules,
+      // The role picked in the invite (a custom agency role, Agency manager, a client account role...), by its name.
+      roleName: roles.name,
       expiresAt: invitations.expiresAt,
       createdAt: invitations.createdAt,
     })
     .from(invitations)
+    .leftJoin(roles, eq(roles.id, invitations.roleId))
     .where(
       and(
         eq(invitations.agencyId, scope.agencyId),

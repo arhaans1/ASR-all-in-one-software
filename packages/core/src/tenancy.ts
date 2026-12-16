@@ -238,6 +238,11 @@ export type SubAccountAccess = {
   /** They're on the agency's own team (an agency-wide membership), not only the client's. */
   agencyMember: boolean;
   /**
+   * The names of the roles behind their access here, for labels: their agency-wide role (every client account) and
+   * their own role in this account. Someone with both holds the permissions of both (app.my_permissions).
+   */
+  roleNames: { agency: string | null; account: string | null };
+  /**
    * Onboarding lock (docs/ONBOARDING-REVAMP.md "Onboarding lock"): the account's setting, and whether this person is
    * held on the Onboarding tab by it (locked, and they're the client's own; app.can refuses them everything else).
    */
@@ -276,7 +281,7 @@ export async function getSubAccountAccess(
     agency_id: string;
     agency_name: string;
     branding: Record<string, unknown>;
-    mine: { subAccountId: string | null; roleKey: string }[];
+    mine: { subAccountId: string | null; roleKey: string | null; roleName: string }[];
     permissions: string[];
     features: Record<string, "enabled" | "locked" | "hidden">;
     platform: boolean;
@@ -284,7 +289,7 @@ export async function getSubAccountAccess(
   }>(sql`
     select s.id, s.name, s.timezone, s.kind, s.management, s.onboarding_lock, s.billing_paused_at, s.billing_pause_reason, a.billing_paused_at as agency_billing_paused_at,
       a.id as agency_id, a.name as agency_name, a.branding,
-      coalesce((select json_agg(json_build_object('subAccountId', m.sub_account_id, 'roleKey', r.key))
+      coalesce((select json_agg(json_build_object('subAccountId', m.sub_account_id, 'roleKey', r.key, 'roleName', r.name))
         from public.memberships m join public.roles r on r.id = m.role_id
         where m.user_id = ${userId} and m.agency_id = a.id and m.status = 'active'), '[]'::json) as mine,
       array(select app.my_permissions(s.id)) as permissions,
@@ -317,6 +322,7 @@ export async function getSubAccountAccess(
     billing: { pausedAt: row.billing_paused_at === null ? null : new Date(row.billing_paused_at), reason: row.billing_pause_reason as ClientBilling["reason"] },
     agencyBilling: agencyBillingState(row.agency_billing_paused_at),
     agencyMember: agencyWide !== undefined,
+    roleNames: { agency: agencyWide?.roleName ?? null, account: here?.roleName ?? null },
     onboardingLock: row.onboarding_lock,
     // The same rule as app.can_uncached's lock (0871 + 1208).
     onboardingLocked: row.onboarding_lock === "locked" && row.kind === "client" && row.management === "managed" && !agencyWide && !row.platform,

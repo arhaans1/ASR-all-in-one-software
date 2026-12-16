@@ -102,6 +102,11 @@ must always keep at least one owner: while there's only one, their row shows **T
 
 Tip from the screen: Agency staff get module access only; Agency manager can also manage the account and its team.
 
+Inside a client account, the top of the menu shows your agency and the person's agency role, for example "ASR Media
+Pro · Agency staff (limited)". If they were also added to that account's own team (for example as Account owner before
+they joined the agency), it adds "+ Account owner here": they then have both roles' permissions in that account only.
+To give them just the agency role there, remove them on that account's **Team** page.
+
 ## Agency sections
 
 Each section of the agency menu has its own permission, under **Agency sections** in a role's permission grid:

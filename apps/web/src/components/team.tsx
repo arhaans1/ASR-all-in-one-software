@@ -10,6 +10,8 @@ type PendingInvite = {
   email: string;
   agencyRole: string | null;
   subAccountRole: string | null;
+  /** The role picked in the invite, by name (custom roles included); null for a plain Owner / Admin invite. */
+  roleName?: string | null;
   modules: string[];
   expiresAt: Date;
   expired: boolean;
@@ -46,7 +48,7 @@ export function PendingInvites({ invites, path, canManage }: { invites: PendingI
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-ink">{i.email}</p>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                  <RoleBadge role={i.agencyRole ?? i.subAccountRole ?? ""} />
+                  {i.roleName && i.agencyRole !== "owner" ? <Badge tone="neutral">{i.roleName}</Badge> : <RoleBadge role={i.agencyRole ?? i.subAccountRole ?? ""} />}
                   {i.subAccountRole === "user" && i.modules.length > 0 ? <span>{moduleLabels(i.modules).join(", ")}</span> : null}
                   {i.expired ? <Badge tone="danger">Link expired</Badge> : <span>· expires {formatDate(i.expiresAt)}</span>}
                 </div>

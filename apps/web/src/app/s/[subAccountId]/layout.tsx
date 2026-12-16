@@ -296,10 +296,13 @@ export default async function SubAccountLayout({
       sections={lockedNav ?? sections}
       current={{
         name: ctx.subAccount.name,
-        // People who only work in this account see their role, not the agency behind it (white-label). In a client
-        // account the agency runs, that's "Client" for the client's own people, whatever they can change here.
-        subtitle:
-          ctx.level === "admin" || ctx.level === "user"
+        // The agency's own team see the agency and their agency role (a custom one by its name), plus their own role
+        // in this account when they have one too: they hold the permissions of both. People who only work in this
+        // account see their role, not the agency behind it (white-label). In a client account the agency runs, that's
+        // "Client" for the client's own people, whatever they can change here.
+        subtitle: ctx.agencyMember && ctx.roleNames.agency
+          ? `${ctx.agency.name} · ${ctx.roleNames.agency}${ctx.roleNames.account ? ` + ${ctx.roleNames.account} here` : ""}`
+          : ctx.level === "admin" || ctx.level === "user"
             ? ctx.subAccount.kind === "client" && ctx.subAccount.management === "managed"
               ? "Client"
               : LEVEL_LABEL[ctx.level]

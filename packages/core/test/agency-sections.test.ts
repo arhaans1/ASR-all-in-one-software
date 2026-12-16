@@ -1,4 +1,4 @@
-import { rolePermissions, roles, withUser, type UserTx } from "@asr/db";
+import { rolePermissions, roles, subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -15,6 +15,7 @@ import {
   getSubAccountAccess,
   inviteToAgency,
   listAgencyTeam,
+  listPendingInvitations,
   listSubAccounts,
   myPermissions,
   setAgencyMemberAgencyRole,
@@ -78,6 +79,9 @@ describe("a custom limited agency role", () => {
 
   it("an invite with the role gives it on accepting, with every client account", async () => {
     const { token } = await as(u.owner, (tx) => inviteToAgency(tx, { agencyId, userId: u.owner }, { email: "limited-sections@example.com", role: "staff", roleId: limitedRole }));
+    // Team → Pending invitations names the role picked, not "Admin".
+    const pending = await as(u.owner, (tx) => listPendingInvitations(tx, { agencyId }));
+    expect(pending.find((i) => i.email === "limited-sections@example.com")).toMatchObject({ agencyRole: "staff", roleName: "Agency staff (limited)" });
     await as(u.limited, (tx) => acceptInvitation(tx, token));
     const a = await access(u.limited);
     expect(a.role).toBe("staff");
@@ -93,10 +97,25 @@ describe("a custom limited agency role", () => {
     const listed = (await as(u.limited, (tx) => listSubAccounts(tx, agencyId))).map((s) => s.id).sort();
     expect(listed).toEqual([...subs].sort());
     for (const sub of subs) {
-      expect(await as(u.limited, (tx) => getSubAccountAccess(tx, u.limited, sub))).not.toBeNull();
+      const here = (await as(u.limited, (tx) => getSubAccountAccess(tx, u.limited, sub)))!;
+      // The account's label names their agency role in every account (not "Client" or "Agency admin").
+      expect(here).toMatchObject({ agencyMember: true, roleNames: { agency: "Agency staff (limited)", account: null } });
+      expect(here.permissions).not.toContain("settings.edit");
       const mine = await as(u.limited, (tx) => myPermissions(tx, sub));
       expect(mine).toContain("contacts.view");
     }
+  });
+
+  it("their own role in one account adds to the agency role there only, and the label says both", async () => {
+    // Someone invited into one client account directly before (Account owner there) keeps that membership too.
+    await t.admin.insert(subAccountMembers).values({ subAccountId: subs[0]!, agencyId, userId: u.limited, role: "admin", modules: [] });
+    const both = (await as(u.limited, (tx) => getSubAccountAccess(tx, u.limited, subs[0]!)))!;
+    expect(both.roleNames).toEqual({ agency: "Agency staff (limited)", account: "Account admin" });
+    expect(both.permissions).toContain("settings.edit"); // from the account's own role
+    const other = (await as(u.limited, (tx) => getSubAccountAccess(tx, u.limited, subs[1]!)))!;
+    expect(other.roleNames).toEqual({ agency: "Agency staff (limited)", account: null });
+    expect(other.permissions).not.toContain("settings.edit");
+    await t.admin.delete(subAccountMembers).where(eq(subAccountMembers.userId, u.limited));
   });
 
   it("an owner moves them to Agency admin and back; owner-only sections stay with owners", async () => {
