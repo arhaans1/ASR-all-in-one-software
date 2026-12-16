@@ -112,6 +112,7 @@ export * from "./calendar-reminders";
 export * from "./platform-email";
 export * from "./auth-emails";
 export * from "./auth-email-sender";
+export * from "./email-change";
 export * from "./composio";
 export * from "./zoom";
 export * from "./webhook-out";
