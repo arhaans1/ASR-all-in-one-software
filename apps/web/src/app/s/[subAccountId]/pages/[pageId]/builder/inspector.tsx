@@ -39,6 +39,7 @@ export function Inspector({
   onClearOverride,
   onHidden,
   onRename,
+  onCss,
   saved,
   blockContent,
   onAddPanel,
