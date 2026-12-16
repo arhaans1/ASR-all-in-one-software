@@ -1,5 +1,5 @@
 import { metaAdAccounts, subAccountMembers, withUser, type UserTx } from "@asr/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -74,6 +74,8 @@ beforeAll(async () => {
   outsider = await t.createUser("outsider@example.com");
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Dr Mehta" }));
+  // Client admins connect Meta and link ad accounts only on self-managed accounts (docs/META_ADS.md "Managed accounts").
+  await t.admin.execute(sql`update sub_accounts set management = 'self' where id = ${subAccountId}::uuid`);
   await t.admin.insert(subAccountMembers).values([
     { subAccountId, agencyId, userId: clientAdmin, role: "admin" },
     { subAccountId, agencyId, userId: member, role: "user", modules: ["meta_ads"] },

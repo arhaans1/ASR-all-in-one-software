@@ -803,6 +803,29 @@ export const metaConnectionInput = z.object({
 /** The message for agency staff without "Connect Meta and link ad accounts" (agency_meta.connect). */
 export const AGENCY_META_DENIED = "Ask your agency owner for the Connect Meta permission.";
 
+/** The message for the client's own people on an account the agency manages (docs/META_ADS.md "Managed accounts"). */
+export const MANAGED_META_DENIED = "Your agency manages your Meta ad accounts. Ask them to link one.";
+
+/**
+ * Who may change a client account's Meta connection, linked ad accounts and their settings (app.can_client_meta, the
+ * same rule as the tables' RLS): on a self-managed account its admins or the agency's Meta people; on an account the
+ * agency manages, only the agency's owners and people with "Connect Meta and link ad accounts".
+ */
+export async function clientMetaAccess(tx: UserTx, subAccountId: string): Promise<{ managed: boolean; allowed: boolean }> {
+  const rows = await tx.execute<{ managed: boolean; allowed: boolean }>(
+    sql`select s.management = 'managed' as managed, coalesce(app.can_client_meta(s.id), false) as allowed from public.sub_accounts s where s.id = ${subAccountId}`,
+  );
+  const r = rows[0];
+  return { managed: r?.managed === true, allowed: r?.allowed === true };
+}
+
+/** Throws the right message when this person may not change the client account's Meta connection. */
+export async function assertClientMeta(tx: UserTx, subAccountId: string) {
+  const a = await clientMetaAccess(tx, subAccountId);
+  if (!a.allowed) throw new UserFacingError(a.managed ? MANAGED_META_DENIED : "Only admins can change the Meta Ads settings.");
+  return a;
+}
+
 /**
  * Checks the token (a system user token) with Meta (lists its ad accounts), then saves it encrypted. The agency's owners
  * and roles with "Connect Meta and link ad accounts" (RLS: app.can_agency_meta).
@@ -990,6 +1013,7 @@ export async function saveMetaLink(tx: UserTx, scope: { agencyId: string; subAcc
 /** A client connects their own Meta token (checked with Meta first); their dashboard then uses it instead of the agency's. */
 export async function saveClientMetaToken(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, token: string, fetchImpl: Fetch = fetch) {
   const v = metaConnectionInput.shape.token.parse(token);
+  await assertClientMeta(tx, scope.subAccountId);
   const accounts = await listAdAccounts(new MetaClient(v, null, fetchImpl), true);
   const values = { encryptedToken: encryptSecret(v), tokenHint: v.slice(-4), tokenSource: "system_user", tokenExpiresAt: null, metaUserId: null };
   await tx
@@ -1015,6 +1039,7 @@ export async function pruneClientAccounts(tx: UserTx, subAccountId: string, visi
 
 /** Back to the agency's connection: the ad accounts linked through the client's own connection are unlinked. */
 export async function removeClientMetaToken(tx: UserTx, subAccountId: string) {
+  await assertClientMeta(tx, subAccountId);
   await tx
     .update(metaAdLinks)
     .set({ encryptedToken: null, tokenHint: null, tokenSource: null, tokenExpiresAt: null, metaUserId: null, adAccountId: null, accountName: null, pageId: null, pageName: null, instagramUserId: null, instagramUsername: null })

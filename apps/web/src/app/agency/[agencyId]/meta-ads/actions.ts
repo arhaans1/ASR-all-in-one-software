@@ -1,6 +1,6 @@
 "use server";
 
-import { AGENCY_META_DENIED, agencyMetaClient, canConnectAgencyMeta, linkVisibleMetaAdAccount, listAdAccounts, removeMetaAdAccount, removeMetaConnection, saveMetaConnection, UserFacingError, type AdAccountSummary } from "@asr/core";
+import { AGENCY_META_DENIED, agencyMetaClient, canConnectAgencyMeta, linkVisibleMetaAdAccount, listAdAccounts, removeClientMetaToken, removeMetaAdAccount, removeMetaConnection, saveMetaConnection, UserFacingError, type AdAccountSummary } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, assertAgencySection } from "@/lib/session";
@@ -62,5 +62,18 @@ export async function unlinkClientAdAccountAction(agencyId: string, subAccountId
     await asUser((tx) => removeMetaAdAccount(tx, subAccountId, accountRowId));
     revalidatePath(path(agencyId));
     return null;
+  });
+}
+
+/**
+ * Disconnects a client account's own Meta connection (Facebook Login or its own token) and unlinks the ad accounts read
+ * with it; nothing changes in Meta. How the agency takes over an account it manages (docs/META_ADS.md "Managed accounts").
+ */
+export async function removeClientConnectionAction(agencyId: string, subAccountId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await assertAgencyMeta(agencyId);
+    await asUser((tx) => removeClientMetaToken(tx, subAccountId));
+    revalidatePath(path(agencyId));
+    return { message: "Disconnected the client's own Meta connection." };
   });
 }

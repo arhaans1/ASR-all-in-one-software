@@ -84,8 +84,16 @@ it, click **Disconnect** and confirm ("Client ad accounts linked through it are 
 The ad account is added to that client ("Linked <name>."). A client can have several ad accounts; linking adds one and
 never replaces another. If every ad account is already linked, the list says "All the agency's ad accounts are linked".
 
-Clients can also connect their own Meta (with Facebook or their own token) in their account's Meta Ads settings. Those ad
-accounts show here too, with a **Client's connection** badge. See [Meta Ads](/help/meta-ads).
+Clients of **self-managed** accounts can also connect their own Meta (with Facebook or their own token) in their
+account's Meta Ads settings. Those ad accounts show here too, with a **Client's connection** badge. See
+[Meta Ads](/help/meta-ads).
+
+On accounts **managed by your agency**, only your agency connects Meta and links ad accounts: the client's own owner,
+admins and members can't (they see "Your agency manages your Meta ad accounts. Ask them to link one."). If such an
+account already has the client's own connection (for example "Own Meta connection, no ad account picked", or one made
+while it was self-managed), nothing is deleted: its linked ad accounts keep reporting, the client just can't change
+them. To take over, pick the client and click **Disconnect client's Meta** and confirm ("Disconnected the client's own
+Meta connection."), then link your agency's ad accounts.
 
 **Unlink an ad account:** open **Ad accounts (<number>)** above the dashboard, click **Unlink** next to it and confirm.
 Its numbers leave this client's dashboard; campaigns made in it stay listed.
@@ -163,9 +171,10 @@ tracking shows they came from a Facebook or Instagram ad. ROAS compares revenue 
 - `list_agency_meta_ad_accounts`: the ad accounts your agency's connection can see.
 - `link_client_meta_ad_account`, `unlink_client_meta_ad_account`: link one to a client account, or unlink it.
 - `disconnect_agency_meta`: removes your agency's Meta connection. Connecting is done in the app.
+- `disconnect_client_meta`: removes a client account's own Meta connection and unlinks the ad accounts read with it.
 
-The last four (`list_agency_meta_ad_accounts`, `link_client_meta_ad_account`, `unlink_client_meta_ad_account`,
-`disconnect_agency_meta`) need the same access as the page: the agency owner, or a role with **Connect Meta and link ad
+The last five (`list_agency_meta_ad_accounts`, `link_client_meta_ad_account`, `unlink_client_meta_ad_account`,
+`disconnect_agency_meta`, `disconnect_client_meta`) need the same access as the page: the agency owner, or a role with **Connect Meta and link ad
 accounts**.
 
 ## Troubleshooting

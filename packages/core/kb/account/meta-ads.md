@@ -24,6 +24,11 @@ Meta datasets (Pixel and Conversions API), which send website and sales events b
 - **Open Meta Ads** (`meta_ads.view`): see the dashboard and the campaign list.
 - **Connect and change Meta Ads** (`meta_ads.manage`, sensitive): connect Meta and change the ad accounts and ad
   identity. The **Settings** tab is shown to account admins and agency members.
+- **Accounts your agency manages** (Managed by agency): only your agency connects Meta and links ad accounts. The
+  account's own owner, admins and members see the dashboard and campaigns (as their permissions allow) but no Settings
+  tab; the page says "Your agency manages your Meta ad accounts. Ask them to link one." Your agency's owner and people
+  with **Connect Meta and link ad accounts** still manage it, from the agency's Meta Ads page or inside the account.
+  **Self-managed** accounts connect their own Meta as described below.
 - **Create and activate Meta ad campaigns** (`meta_ads.launch`, sensitive): build, create, activate and pause
   campaigns. Agency owners, admins and managers and account owners and admins have it. Others need it given to them.
 
@@ -33,7 +38,8 @@ Your agency can also see every client's Meta results from its own Meta Ads page 
 ## Connect Meta
 
 There are three ways the account can read the client's ads. Your agency may already have done this; if so, the
-Settings tab says "Using your agency's Meta connection."
+Settings tab says "Using your agency's Meta connection." On an account your agency manages, only the agency can use
+options 2 and 3.
 
 1. **Your agency's connection**: if the client's ad account is shared with your agency's business portfolio, your
    agency links it for you. Nothing to do on your side.
@@ -219,6 +225,9 @@ The same permissions apply as in the app. Tokens are never returned.
 - **"Meta shows no Pages for this ad account. Assign the Page to the token in Meta Business Settings."** Give the
   connection access to the Page in Meta.
 - **"Only admins can connect Meta for this account."** Ask an account admin or your agency.
+- **"Your agency manages your Meta ad accounts. Ask them to link one."** The account is managed by your agency, so only
+  the agency connects Meta and links or unlinks ad accounts. Ask your agency, or ask them to make the account
+  self-managed.
 - **"You don't have permission to activate Meta campaigns here."** You need "Create and activate Meta ad campaigns".
 - **"This campaign is already in Meta, so its settings can't change here. Duplicate it to make a new one."** Use
   **Duplicate**, or change it in Ads Manager.
