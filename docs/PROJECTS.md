@@ -161,8 +161,18 @@ Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSectio
 - Statuses include **Ready to launch** (between Pending approval and Launched).
 
 - **Assign to**: each team task on a project's board has an assignee menu (people on the agency team). The task then
-  shows on that person's board under "Project tasks assigned to you". The agency page's **Tasks for** menu shows only
-  projects where that person has open tasks (with the status tabs, the board and "Managed by me").
+  is a card in that person's **My board** To do (`team_tasks.project_task_id`, one card per task, migrations
+  1422/1423). The database keeps the card in step (`app.sync_project_task_card` on `project_tasks`): assigned → a card
+  in To do; reassigned → it moves to the new person's To do; ticked/unticked → Done/To do; renamed → the title follows;
+  unassigned, made a client task or deleted → the card goes (a card already in Done stays, unlinked, as history). The
+  other way goes through the app: a card dragged into or out of Done calls `app.board_set_project_task` (the assignee
+  may tick their own task even without the Projects module; anyone else needs the project rights; the task's
+  `depends_on` rule still applies), handing the card to a colleague reassigns the task (`app.hand_team_task`), and
+  **Unassign me** clears the assignee (`app.board_unassign_project_task`). Doing lives only on the board.
+- **Done on My board** shows cards done in the last 10 days (`DONE_DAYS`, worked out when the board loads: no job).
+  **Archive** (`team_tasks.archived_at`) clears them now. Older and archived ones are listed under **Previous done**
+  (`listPreviousDone`), where **Reopen** moves one back to To do. MCP: `get_team_board`, `list_previous_done`,
+  `archive_team_tasks`, `unassign_team_task`, `update_team_task` (status syncs the project task).
 
 MCP tools: `set_project_status`; `edit_project_board` takes `{ op: "assignTask", id, assigneeId }` (null clears it);
 `create_project` accepts the new statuses and every funnel type; `create_client_account` takes `funnel_type` (the old

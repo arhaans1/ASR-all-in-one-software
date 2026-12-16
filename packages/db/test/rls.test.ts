@@ -2748,6 +2748,72 @@ describe("team workspace (boards, team chat, quick notes)", () => {
     expect(await as(ids.clientAdmin, (tx) => tx.select().from(teamNotes))).toEqual([]);
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(teamNotes).values({ agencyId: ids.agencyA, subAccountId: ids.subA1 })))).toBe("42501");
   });
+
+  it("an assigned project task is a card on the assignee's board, kept in step both ways", async () => {
+    const { agencyMembers, teamTasks, projects, projectPhases, projectTasks } = await import("../src/schema");
+    const staff = await t.createUser("card-staff@example.com");
+    await t.admin.insert(agencyMembers).values({ agencyId: ids.agencyA, userId: staff, role: "staff" });
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [project] = await t.admin.insert(projects).values({ ...base, name: "Card project" }).returning({ id: projects.id });
+    const [phase] = await t.admin.insert(projectPhases).values({ ...base, projectId: project!.id, name: "Build" }).returning({ id: projectPhases.id });
+    const [task, other, clientTask] = await t.admin
+      .insert(projectTasks)
+      .values([
+        { ...base, projectId: project!.id, phaseId: phase!.id, name: "Write the VSL", position: 0 },
+        { ...base, projectId: project!.id, phaseId: phase!.id, name: "Edit the video", position: 1 },
+        { ...base, projectId: project!.id, phaseId: phase!.id, name: "Send logins", position: 2, owner: "client" },
+      ])
+      .returning({ id: projectTasks.id });
+    // This test's cards (the boards also hold the previous test's own tasks).
+    const names = ["Write the VSL", "Write the VSL script", "Edit the video", "Send logins"];
+    const cardsOf = (user: string) => t.admin.select().from(teamTasks).where(and(eq(teamTasks.boardUserId, user), eq(teamTasks.agencyId, ids.agencyA), inArray(teamTasks.title, names)));
+    const assign = (id: string, user: string | null) => as(ids.ownerA, (tx) => tx.update(projectTasks).set({ assigneeId: user }).where(eq(projectTasks.id, id)));
+
+    // Assigning puts a card in the assignee's To do; renaming follows; a client task never gets one.
+    await assign(task!.id, staff);
+    await t.admin.update(projectTasks).set({ assigneeId: staff }).where(eq(projectTasks.id, clientTask!.id));
+    let [card] = await cardsOf(staff);
+    expect(card).toMatchObject({ title: "Write the VSL", status: "todo", projectTaskId: task!.id, subAccountId: ids.subA1, createdBy: ids.ownerA });
+    expect((await cardsOf(staff)).length).toBe(1);
+    await as(ids.ownerA, (tx) => tx.update(projectTasks).set({ name: "Write the VSL script" }).where(eq(projectTasks.id, task!.id)));
+    expect((await cardsOf(staff))[0]!.title).toBe("Write the VSL script");
+    // The assignee sees it under RLS.
+    expect((await as(staff, (tx) => tx.select({ id: teamTasks.id }).from(teamTasks))).map((r) => r.id)).toEqual([card!.id]);
+
+    // Doing stays on the board; dragging into Done ticks the task (as the assignee), and unticking brings it back.
+    await as(staff, (tx) => tx.update(teamTasks).set({ status: "doing" }).where(eq(teamTasks.id, card!.id)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.board_set_project_task(${card!.id}, true)`)))).toBe("P0002");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.board_set_project_task(${card!.id}, true)`)))).toBe("P0002");
+    expect((await as(staff, (tx) => tx.execute<{ ok: boolean }>(sql`select app.board_set_project_task(${card!.id}, true) as ok`)))[0]!.ok).toBe(true);
+    expect((await t.admin.select().from(projectTasks).where(eq(projectTasks.id, task!.id)))[0]).toMatchObject({ done: true, completedBy: staff });
+    [card] = await cardsOf(staff);
+    expect(card).toMatchObject({ status: "done", completedAt: expect.any(Date) });
+    await as(ids.ownerA, (tx) => tx.update(projectTasks).set({ done: false }).where(eq(projectTasks.id, task!.id)));
+    expect((await cardsOf(staff))[0]).toMatchObject({ status: "todo", completedAt: null });
+
+    // Someone else's assigned task: only with the project rights (the owner), not as a colleague.
+    await assign(other!.id, ids.ownerA);
+    const [ownerCard] = await cardsOf(ids.ownerA);
+    expect(ownerCard).toMatchObject({ title: "Edit the video", status: "todo" });
+    expect(await pgError(as(staff, (tx) => tx.execute(sql`select app.board_set_project_task(${ownerCard!.id}, true)`)))).toBe("P0002");
+
+    // Handing the card over reassigns the task; Unassign me removes the card.
+    expect((await as(ids.ownerA, (tx) => tx.execute<{ ok: boolean }>(sql`select app.hand_team_task(${ownerCard!.id}, ${staff}) as ok`)))[0]!.ok).toBe(true);
+    expect((await t.admin.select().from(projectTasks).where(eq(projectTasks.id, other!.id)))[0]!.assigneeId).toBe(staff);
+    expect((await cardsOf(staff)).map((c) => c.title).sort()).toEqual(["Edit the video", "Write the VSL script"]);
+    expect(await cardsOf(ids.ownerA)).toEqual([]);
+    const editCard = (await cardsOf(staff)).find((c) => c.title === "Edit the video")!;
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.board_unassign_project_task(${editCard.id})`)))).toBe("P0002");
+    await as(staff, (tx) => tx.execute(sql`select app.board_unassign_project_task(${editCard.id})`));
+    expect((await t.admin.select().from(projectTasks).where(eq(projectTasks.id, other!.id)))[0]!.assigneeId).toBeNull();
+    expect((await cardsOf(staff)).map((c) => c.title)).toEqual(["Write the VSL script"]);
+
+    // Deleting a task removes its open card; a card already in Done stays as history, unlinked.
+    await assign(other!.id, staff);
+    await as(ids.ownerA, (tx) => tx.update(projectTasks).set({ done: true }).where(eq(projectTasks.id, task!.id)));
+    await as(ids.ownerA, (tx) => tx.delete(projectTasks).where(inArray(projectTasks.id, [task!.id, other!.id])));
+    expect((await cardsOf(staff)).map((c) => ({ title: c.title, status: c.status, projectTaskId: c.projectTaskId }))).toEqual([{ title: "Write the VSL script", status: "done", projectTaskId: null }]);
+  });
 });
 
 describe("built-in email (SES)", () => {

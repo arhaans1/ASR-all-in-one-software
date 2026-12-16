@@ -26,9 +26,29 @@ Three agency menu items help your team run client work day to day. None of them 
 Your board has three columns: **To do**, **Doing** and **Done**. Each card shows the task, its client (if any), its due
 date (in red once it's overdue) and "from <name>" when a colleague put it there.
 
-Below the columns, **Project tasks assigned to you** lists open tasks from client projects that are assigned to you,
-with the client, project and phase. Click one to open the project. These come from the projects themselves; tick them
-done on the project.
+### Project tasks on your board
+
+When someone assigns you a team task on a client's project, it lands in your **To do** as a card, with the client, the
+project and the phase ("assigned by <name>"). It works for everyone on the team.
+
+- Drag it to **Doing** while you work on it. Doing is only on your board; the project still shows it as not done.
+- Drag it to **Done** and the task is ticked on the project ("Ticked on the project."). Drag it back out of Done and it's
+  unticked. A task that waits for another one can't be ticked until that one is done.
+- If someone ticks or unticks it on the project, or renames it, your card follows.
+- Open the card and pick a colleague under **Board** to reassign the task to them.
+- A project card has no Delete. Click **Unassign me** instead: the task goes back to unassigned on its project and the
+  card leaves your board.
+- Click **Open project** in the card to go to the project.
+
+### Keep Done tidy
+
+The **Done** column shows tasks done in the last 10 days. After that they move to **Previous done** at the bottom of
+the board on their own.
+
+- **Archive** at the top of Done moves every done task to Previous done now. Open a done task and click **Archive** to
+  move just that one.
+- Open **Previous done** to see older finished tasks, newest first, 20 at a time (**Load more**). **Reopen** puts one
+  back in To do (a project task is unticked on its project).
 
 ### Add a task
 
@@ -51,7 +71,8 @@ If you pick a colleague, the task goes straight onto their board ("Added to <nam
 - **Edit:** click the card, change the fields, then **Save**.
 - **Hand it to a colleague:** open the task and pick them under **Board**. "It moves to their board when you save."
   Click **Save**. It leaves your board.
-- **Delete:** open the task, click **Delete** and confirm. This can't be undone.
+- **Delete:** open the task, click **Delete** and confirm. This can't be undone. (Project tasks are unassigned
+  instead; see above.)
 
 ### See a team member's board (agency owners)
 
@@ -138,7 +159,8 @@ projects](/help/client-onboarding-and-projects).
 
 ## How it connects
 
-- Project tasks assigned to a person appear on their **My board**.
+- Project tasks assigned to a person appear on their **My board** in To do, and moving them to Done ticks them on the
+  project.
 - [Client onboarding and projects](/help/client-onboarding-and-projects): the project inside a client account, what the
   client sees, and onboarding.
 - [Client delivery](/help/client-delivery): funnel types and their task templates.

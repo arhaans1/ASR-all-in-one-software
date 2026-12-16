@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, date, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { projectTasks } from "./projects";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
@@ -28,14 +28,17 @@ export const teamTasks = pgTable(
     status: text("status").notNull().default("todo"),
     position: integer("position").notNull().default(0),
     dueOn: date("due_on"),
-    /** A project task it came from (optional). */
+    /** The project task this card is (one card per task: the assignee's; kept in step by app.sync_project_task_card). */
     projectTaskId: uuid("project_task_id").references(() => projectTasks.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** Cleared off the board's Done column by hand (Archive); done cards older than 10 days leave it on their own. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    uniqueIndex("team_tasks_project_task_idx").on(t.projectTaskId),
     foreignKey({ name: "team_tasks_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     check("team_tasks_status_check", sql`${t.status} in ('todo', 'doing', 'done')`),
     index("team_tasks_board_idx").on(t.agencyId, t.boardUserId, t.status, t.position),

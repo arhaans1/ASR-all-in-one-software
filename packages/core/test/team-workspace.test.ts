@@ -1,13 +1,18 @@
-import { agencyMembers, subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { agencyMembers, projectPhases, projects, projectTasks, subAccountMembers, teamTasks, withUser, type UserTx } from "@asr/db";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   createAgency,
   createSubAccount,
   createTeamNote,
+  applyBoardOp,
+  archiveTeamTasks,
   createTeamTask,
   deleteTeamTask,
   getTeamBoard,
+  listPreviousDone,
+  unassignTeamTask,
   getTeamChat,
   handTeamTask,
   listTeamChats,
@@ -78,6 +83,54 @@ describe("team boards", () => {
     await expect(as(ravi, (tx) => handTeamTask(tx, agencyId, id, client))).rejects.toThrow("isn't in your agency");
     await as(ravi, (tx) => deleteTeamTask(tx, agencyId, id));
     expect((await as(ravi, (tx) => getTeamBoard(tx, agencyId, ravi))).tasks).toHaveLength(1);
+  });
+});
+
+describe("project tasks on boards", () => {
+  it("an assigned project task is a card; Done ticks it; old and archived done cards move to Previous done", async () => {
+    const base = { agencyId, subAccountId };
+    const [project] = await t.admin.insert(projects).values({ ...base, name: "VSL Funnel" }).returning({ id: projects.id });
+    const [phase] = await t.admin.insert(projectPhases).values({ ...base, projectId: project!.id, name: "Build" }).returning({ id: projectPhases.id });
+    const [script] = await t.admin.insert(projectTasks).values({ ...base, projectId: project!.id, phaseId: phase!.id, name: "Write the script", position: 0 }).returning({ id: projectTasks.id });
+    const [video] = await t.admin.insert(projectTasks).values({ ...base, projectId: project!.id, phaseId: phase!.id, name: "Shoot the video", position: 1, dependsOn: script!.id }).returning({ id: projectTasks.id });
+    const scope = { agencyId, subAccountId };
+    for (const id of [script!.id, video!.id]) await as(owner, (tx) => applyBoardOp(tx, scope, project!.id, { op: "assignTask", id, assigneeId: priya }));
+
+    const board = await as(priya, (tx) => getTeamBoard(tx, agencyId, priya));
+    const cards = board.tasks.filter((x) => x.projectTaskId);
+    expect(cards.map((x) => [x.title, x.status, x.clientName])).toEqual([["Shoot the video", "todo", "Dr Mehta"], ["Write the script", "todo", "Dr Mehta"]]);
+    const card = (name: string) => cards.find((x) => x.title === name)!.id;
+    const done = async (id: string) => (await t.admin.select({ done: projectTasks.done }).from(projectTasks).where(eq(projectTasks.id, id)))[0]!.done;
+
+    // A task waiting for another can't be ticked from the board; the first one can, by its assignee.
+    await expect(as(priya, (tx) => moveTeamTask(tx, agencyId, card("Shoot the video"), "done", -5))).rejects.toThrow('Finish "Write the script" first');
+    await as(priya, (tx) => moveTeamTask(tx, agencyId, card("Write the script"), "doing", -5));
+    expect(await done(script!.id)).toBe(false);
+    await as(priya, (tx) => moveTeamTask(tx, agencyId, card("Write the script"), "done", -5));
+    expect(await done(script!.id)).toBe(true);
+
+    // Done for more than 10 days: off the board, into Previous done.
+    await t.admin.update(teamTasks).set({ completedAt: sql`now() - interval '11 days'` }).where(eq(teamTasks.id, card("Write the script")));
+    let after = await as(priya, (tx) => getTeamBoard(tx, agencyId, priya));
+    expect(after.tasks.some((x) => x.id === card("Write the script"))).toBe(false);
+    expect(after.previousDone).toBe(1);
+    expect((await as(priya, (tx) => listPreviousDone(tx, agencyId, priya))).items.map((x) => x.title)).toEqual(["Write the script"]);
+
+    // Archive by hand; Reopen (back to To do) unticks the task.
+    await as(priya, (tx) => moveTeamTask(tx, agencyId, card("Shoot the video"), "done", -6));
+    expect(await as(priya, (tx) => archiveTeamTasks(tx, agencyId, priya))).toBe(1);
+    after = await as(priya, (tx) => getTeamBoard(tx, agencyId, priya));
+    expect(after.tasks.filter((x) => x.status === "done")).toEqual([]);
+    expect(after.previousDone).toBe(2);
+    await as(priya, (tx) => moveTeamTask(tx, agencyId, card("Shoot the video"), "todo", -7));
+    expect(await done(video!.id)).toBe(false);
+    expect((await as(priya, (tx) => getTeamBoard(tx, agencyId, priya))).tasks.find((x) => x.id === card("Shoot the video"))).toMatchObject({ status: "todo", archivedAt: null });
+
+    // An open project card isn't deleted: it's unassigned.
+    await expect(as(priya, (tx) => deleteTeamTask(tx, agencyId, card("Shoot the video")))).rejects.toThrow("unassign it");
+    await as(priya, (tx) => unassignTeamTask(tx, agencyId, card("Shoot the video")));
+    expect((await t.admin.select({ a: projectTasks.assigneeId }).from(projectTasks).where(eq(projectTasks.id, video!.id)))[0]!.a).toBeNull();
+    expect((await as(priya, (tx) => getTeamBoard(tx, agencyId, priya))).tasks.some((x) => x.projectTaskId === video!.id)).toBe(false);
   });
 });
 

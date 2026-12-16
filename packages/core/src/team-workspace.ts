@@ -4,9 +4,9 @@
  * row-level security keeps boards private to their owner and the agency owners.
  */
 import { profiles, projectPhases, projects, projectTasks, subAccounts, teamChatMessages, teamChatReads, teamNotes, teamTasks, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { isPermissionDenied, UserFacingError } from "./errors";
+import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
 import { descNullsLast } from "./sql-order";
 
 export const TEAM_TASK_STATUSES = { todo: "To do", doing: "Doing", done: "Done" } as const;
@@ -29,49 +29,75 @@ export const teamTaskInput = z.object({
   status: z.enum(["todo", "doing", "done"]).default("todo"),
 });
 
-/** A person's board: their own tasks plus project tasks assigned to them (open ones). */
-export async function getTeamBoard(tx: UserTx, agencyId: string, boardUserId: string) {
-  const tasks = await tx
-    .select({
-      id: teamTasks.id,
-      title: teamTasks.title,
-      notes: teamTasks.notes,
-      status: teamTasks.status,
-      position: teamTasks.position,
-      dueOn: teamTasks.dueOn,
-      subAccountId: teamTasks.subAccountId,
-      clientName: subAccounts.name,
-      createdBy: teamTasks.createdBy,
-      createdByName: sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = team_tasks.created_by)`,
-      completedAt: teamTasks.completedAt,
-      createdAt: teamTasks.createdAt,
-    })
+/** Done cards stay in the Done column this many days after they're done, then move to "Previous done". */
+export const DONE_DAYS = 10;
+
+/** Cards on the board, and the ones in "Previous done" (done more than DONE_DAYS ago, or archived by hand). */
+const onBoard = sql`(team_tasks.status <> 'done' or (team_tasks.archived_at is null and team_tasks.completed_at > now() - make_interval(days => ${DONE_DAYS})))`;
+const previousDone = sql`(team_tasks.status = 'done' and (team_tasks.archived_at is not null or team_tasks.completed_at is null or team_tasks.completed_at <= now() - make_interval(days => ${DONE_DAYS})))`;
+
+const cardColumns = {
+  id: teamTasks.id,
+  boardUserId: teamTasks.boardUserId,
+  title: teamTasks.title,
+  notes: teamTasks.notes,
+  status: teamTasks.status,
+  position: teamTasks.position,
+  dueOn: teamTasks.dueOn,
+  subAccountId: teamTasks.subAccountId,
+  clientName: subAccounts.name,
+  createdBy: teamTasks.createdBy,
+  createdByName: sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = team_tasks.created_by)`,
+  completedAt: teamTasks.completedAt,
+  archivedAt: teamTasks.archivedAt,
+  createdAt: teamTasks.createdAt,
+  /** A project task's card: its project and phase (shown only to people who can read the project). */
+  projectTaskId: teamTasks.projectTaskId,
+  projectId: projectTasks.projectId,
+  projectName: projects.name,
+  phaseName: projectPhases.name,
+};
+
+function cardQuery(tx: UserTx) {
+  return tx
+    .select(cardColumns)
     .from(teamTasks)
     .leftJoin(subAccounts, eq(subAccounts.id, teamTasks.subAccountId))
-    .where(and(eq(teamTasks.agencyId, agencyId), eq(teamTasks.boardUserId, boardUserId)))
-    .orderBy(asc(teamTasks.position), desc(teamTasks.createdAt));
+    .leftJoin(projectTasks, eq(projectTasks.id, teamTasks.projectTaskId))
+    .leftJoin(projects, eq(projects.id, projectTasks.projectId))
+    .leftJoin(projectPhases, eq(projectPhases.id, projectTasks.phaseId));
+}
 
-  const projectWork = await tx
-    .select({
-      id: projectTasks.id,
-      name: projectTasks.name,
-      projectId: projectTasks.projectId,
-      projectName: projects.name,
-      phaseName: projectPhases.name,
-      subAccountId: projectTasks.subAccountId,
-      clientName: subAccounts.name,
-    })
-    .from(projectTasks)
-    .innerJoin(projects, eq(projects.id, projectTasks.projectId))
-    .innerJoin(projectPhases, eq(projectPhases.id, projectTasks.phaseId))
-    .innerJoin(subAccounts, eq(subAccounts.id, projectTasks.subAccountId))
-    .where(and(eq(projectTasks.agencyId, agencyId), eq(projectTasks.assigneeId, boardUserId), eq(projectTasks.done, false), isNull(subAccounts.deletedAt)))
-    .orderBy(asc(projects.name), asc(projectTasks.position))
-    .catch(() => []);
-
-  return { tasks, projectWork };
+/**
+ * A person's board: their own to-dos, tasks colleagues handed them, and the project tasks assigned to them (each one a
+ * card, kept in step with the project by the database). Done shows the last DONE_DAYS days; older and archived ones
+ * are in "Previous done" (listPreviousDone), with their count here.
+ */
+export async function getTeamBoard(tx: UserTx, agencyId: string, boardUserId: string) {
+  const mine = and(eq(teamTasks.agencyId, agencyId), eq(teamTasks.boardUserId, boardUserId));
+  const tasks = await cardQuery(tx).where(and(mine, onBoard)).orderBy(asc(teamTasks.position), desc(teamTasks.createdAt));
+  const [prev] = await tx.select({ n: sql<number>`count(*)::int` }).from(teamTasks).where(and(mine, previousDone));
+  return { tasks, previousDone: prev?.n ?? 0 };
 }
 export type TeamBoard = Awaited<ReturnType<typeof getTeamBoard>>;
+export type TeamCard = TeamBoard["tasks"][number];
+
+/** One card you can see (on the board or in "Previous done"), or null. */
+export async function getTeamCard(tx: UserTx, agencyId: string, id: string) {
+  const [card] = await cardQuery(tx).where(and(eq(teamTasks.agencyId, agencyId), eq(teamTasks.id, id)));
+  return card ?? null;
+}
+
+/** "Previous done": done cards no longer on the board, newest first, a page at a time. */
+export async function listPreviousDone(tx: UserTx, agencyId: string, boardUserId: string, opts: { offset?: number; limit?: number } = {}) {
+  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 100);
+  const rows = await cardQuery(tx)
+    .where(and(eq(teamTasks.agencyId, agencyId), eq(teamTasks.boardUserId, boardUserId), previousDone))
+    .orderBy(sql`team_tasks.completed_at desc nulls last`, desc(teamTasks.createdAt))
+    .limit(limit + 1)
+    .offset(Math.max(opts.offset ?? 0, 0));
+  return { items: rows.slice(0, limit), hasMore: rows.length > limit };
+}
 
 /** Adds a task to your own board, or hands it to a colleague's board. */
 export async function createTeamTask(tx: UserTx, scope: AgencyScope, boardUserId: string, input: z.input<typeof teamTaskInput>) {
@@ -88,42 +114,111 @@ export async function createTeamTask(tx: UserTx, scope: AgencyScope, boardUserId
       dueOn: d.dueOn || null,
       subAccountId: d.subAccountId || null,
       createdBy: scope.userId,
+      completedAt: d.status === "done" ? new Date() : null,
       position: -Math.floor(Date.now() / 1000), // newest at the top
     })
     .catch(denied("You can only add tasks for people in your agency."));
 }
 
+const notOnYourBoard = () => new UserFacingError("That task isn't on a board you can change.");
+
+async function cardOf(tx: UserTx, agencyId: string, id: string) {
+  const [card] = await tx
+    .select({ status: teamTasks.status, projectTaskId: teamTasks.projectTaskId })
+    .from(teamTasks)
+    .where(and(eq(teamTasks.agencyId, agencyId), eq(teamTasks.id, id)));
+  if (!card) throw notOnYourBoard();
+  return card;
+}
+
+/**
+ * A project task's card going into Done ticks the task; coming out of Done unticks it (app.board_set_project_task:
+ * the assignee, or someone who can change the project). The task's own rules still apply (one waiting for another).
+ */
+async function syncProjectTask(tx: UserTx, id: string, card: { status: string; projectTaskId: string | null }, to: TeamTaskStatus) {
+  if (!card.projectTaskId || (card.status === "done") === (to === "done")) return;
+  await tx.execute(sql`select app.board_set_project_task(${id}::uuid, ${to === "done"})`).catch((error: unknown) => {
+    if (hasPgCode(error, "22023")) {
+      const message = String((error as { cause?: { message?: string } }).cause?.message ?? "");
+      throw new UserFacingError(message ? `${message.charAt(0).toUpperCase()}${message.slice(1)}.` : "This task waits for another one.");
+    }
+    if (isPermissionDenied(error)) throw new UserFacingError("You can't tick this project task.");
+    if (hasPgCode(error, "P0002")) throw notOnYourBoard();
+    throw error;
+  });
+}
+
+/** Edits a card. A project task's card keeps the task's name and client (change those on the project). */
 export async function updateTeamTask(tx: UserTx, agencyId: string, id: string, input: z.input<typeof teamTaskInput>) {
   const d = teamTaskInput.parse(input);
+  const card = await cardOf(tx, agencyId, id);
+  await syncProjectTask(tx, id, card, d.status);
+  const linked = card.projectTaskId ? {} : { title: d.title, subAccountId: d.subAccountId || null };
   const rows = await tx
     .update(teamTasks)
-    .set({ title: d.title, notes: d.notes, status: d.status, dueOn: d.dueOn || null, subAccountId: d.subAccountId || null, completedAt: d.status === "done" ? sql`coalesce(${teamTasks.completedAt}, now())` : null })
+    .set({
+      ...linked,
+      notes: d.notes,
+      status: d.status,
+      dueOn: d.dueOn || null,
+      completedAt: d.status === "done" ? sql`coalesce(${teamTasks.completedAt}, now())` : null,
+      archivedAt: d.status === "done" ? sql`${teamTasks.archivedAt}` : null,
+    })
     .where(and(eq(teamTasks.agencyId, agencyId), eq(teamTasks.id, id)))
     .returning({ id: teamTasks.id });
-  if (!rows.length) throw new UserFacingError("That task isn't on a board you can change.");
+  if (!rows.length) throw notOnYourBoard();
 }
 
-/** Drag and drop: a task's column and order. */
+/** Drag and drop: a task's column and order. A project task's card ticks or unticks the task across Done. */
 export async function moveTeamTask(tx: UserTx, agencyId: string, id: string, status: TeamTaskStatus, position: number) {
   const s = z.enum(["todo", "doing", "done"]).parse(status);
+  const card = await cardOf(tx, agencyId, id);
+  await syncProjectTask(tx, id, card, s);
   const rows = await tx
     .update(teamTasks)
-    .set({ status: s, position: Math.round(position), completedAt: s === "done" ? sql`coalesce(${teamTasks.completedAt}, now())` : null })
+    .set({ status: s, position: Math.round(position), completedAt: s === "done" ? sql`coalesce(${teamTasks.completedAt}, now())` : null, archivedAt: null })
     .where(and(eq(teamTasks.agencyId, agencyId), eq(teamTasks.id, id)))
     .returning({ id: teamTasks.id });
-  if (!rows.length) throw new UserFacingError("That task isn't on a board you can change.");
+  if (!rows.length) throw notOnYourBoard();
 }
 
-/** Moves a task to a colleague's board (it leaves yours). */
+/** Moves a task to a colleague's board (it leaves yours). A project task's card reassigns the task. */
 export async function handTeamTask(tx: UserTx, agencyId: string, id: string, toUserId: string) {
   void agencyId;
   const [r] = await tx.execute<{ ok: boolean }>(sql`select app.hand_team_task(${id}::uuid, ${toUserId}::uuid) as ok`).catch(denied("That person isn't in your agency."));
-  if (!r?.ok) throw new UserFacingError("That task isn't on a board you can change.");
+  if (!r?.ok) throw notOnYourBoard();
 }
 
+/** Deletes a card. A project task's open card isn't deleted: unassign it (unassignTeamTask) or tick it. */
 export async function deleteTeamTask(tx: UserTx, agencyId: string, id: string) {
+  const card = await cardOf(tx, agencyId, id);
+  if (card.projectTaskId && card.status !== "done") throw new UserFacingError("This is a project task assigned to you: unassign it instead, or move it to Done.");
   const rows = await tx.delete(teamTasks).where(and(eq(teamTasks.agencyId, agencyId), eq(teamTasks.id, id))).returning({ id: teamTasks.id });
-  if (!rows.length) throw new UserFacingError("That task isn't on a board you can change.");
+  if (!rows.length) throw notOnYourBoard();
+}
+
+/** "Unassign me": the project task goes back to unassigned on its project, and its card leaves the board. */
+export async function unassignTeamTask(tx: UserTx, agencyId: string, id: string) {
+  const card = await cardOf(tx, agencyId, id);
+  if (!card.projectTaskId) throw new UserFacingError("That card isn't a project task.");
+  await tx.execute(sql`select app.board_unassign_project_task(${id}::uuid)`).catch((error: unknown) => {
+    if (hasPgCode(error, "P0002")) throw notOnYourBoard();
+    throw error;
+  });
+}
+
+/**
+ * Archive: clears done cards off the Done column into "Previous done" (all of a board's done cards, or these ones).
+ * Returns how many moved.
+ */
+export async function archiveTeamTasks(tx: UserTx, agencyId: string, boardUserId: string, ids?: string[]) {
+  const which = ids?.length ? inArray(teamTasks.id, z.array(z.uuid()).max(500).parse(ids)) : undefined;
+  const rows = await tx
+    .update(teamTasks)
+    .set({ archivedAt: new Date() })
+    .where(and(eq(teamTasks.agencyId, agencyId), eq(teamTasks.boardUserId, boardUserId), eq(teamTasks.status, "done"), isNull(teamTasks.archivedAt), onBoard, which))
+    .returning({ id: teamTasks.id });
+  return rows.length;
 }
 
 // ── Team chat per client account ────────────────────────────────────────────────────────

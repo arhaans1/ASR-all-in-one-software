@@ -22,6 +22,10 @@ import {
   seesClientSide,
   deleteTeamTask,
   getTeamBoard,
+  getTeamCard,
+  listPreviousDone,
+  archiveTeamTasks,
+  unassignTeamTask,
   getTeamChat,
   handTeamTask,
   listProjects,
@@ -261,13 +265,46 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
   // ── Team boards ──
   tool(
     "get_team_board",
-    "A team member's task board (to do / doing / done) plus project tasks assigned to them. Your own by default; agency owners can pass user_id.",
+    "A team member's task board (to do / doing / done). Project tasks assigned to them are cards too (project_task_id, project_name, phase_name): moving one to done ticks the task on its project. Done shows the last 10 days; older and archived ones are counted in previousDone (list_previous_done). Your own by default; agency owners can pass user_id.",
     { agency_id: z.uuid(), user_id: z.uuid().optional() },
     async ({ agency_id, user_id }) => {
       await agency(agency_id);
       return ctx.as((tx) => getTeamBoard(tx, agency_id, user_id ?? ctx.userId));
     },
     { readOnly: true },
+  );
+
+  tool(
+    "list_previous_done",
+    "A board's \"Previous done\": done tasks no longer on the board (done more than 10 days ago, or archived), newest first, 20 at a time.",
+    { agency_id: z.uuid(), user_id: z.uuid().optional().describe("Whose board (default: yours; agency owners see anyone's)"), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(100).default(20) },
+    async ({ agency_id, user_id, offset, limit }) => {
+      await agency(agency_id);
+      return ctx.as((tx) => listPreviousDone(tx, agency_id, user_id ?? ctx.userId, { offset, limit }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "archive_team_tasks",
+    "Clear done tasks off a board's Done column into \"Previous done\": all of them, or the task_ids you pass. They stay listed there (list_previous_done).",
+    { agency_id: z.uuid(), board_user_id: z.uuid().optional().describe("Whose board (default: yours)"), task_ids: z.array(z.uuid()).max(500).optional() },
+    async ({ agency_id, board_user_id, task_ids }) => {
+      await agency(agency_id);
+      const archived = await ctx.as((tx) => archiveTeamTasks(tx, agency_id, board_user_id ?? ctx.userId, task_ids));
+      return { archived };
+    },
+  );
+
+  tool(
+    "unassign_team_task",
+    "Unassign a project task from its card's person: the task goes back to unassigned on its project and the card leaves the board.",
+    { agency_id: z.uuid(), task_id: z.uuid().describe("The card's id (from get_team_board)") },
+    async ({ agency_id, task_id }) => {
+      await agency(agency_id);
+      await ctx.as((tx) => unassignTeamTask(tx, agency_id, task_id));
+      return { ok: true };
+    },
   );
 
   tool(
@@ -283,14 +320,13 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_team_task",
-    "Change a task on a board you can edit: move it to doing/done, rename it, change notes or due date. Only the fields you pass change.",
+    "Change a task on a board you can edit: move it to doing/done, rename it, change notes or due date. Only the fields you pass change. A project task's card keeps the task's name; moving it to done ticks the task on its project (and out of done unticks it).",
     { agency_id: z.uuid(), task_id: z.uuid(), status: z.enum(["todo", "doing", "done"]).optional(), title: z.string().min(1).max(300).optional(), notes: z.string().max(5000).optional(), due_on: z.union([z.iso.date(), z.literal("")]).optional(), board_user_id: z.uuid().optional().describe("Whose board it's on (default: yours)") },
     async ({ agency_id, task_id, status, title, notes, due_on, board_user_id }) => {
       await agency(agency_id);
       return ctx.as(async (tx) => {
-        const board = await getTeamBoard(tx, agency_id, board_user_id ?? ctx.userId);
-        const t = board.tasks.find((x) => x.id === task_id);
-        if (!t) throw new UserFacingError("No task with that id on that board.");
+        const t = await getTeamCard(tx, agency_id, task_id);
+        if (!t || (board_user_id && t.boardUserId !== board_user_id)) throw new UserFacingError("No task with that id on that board.");
         await updateTeamTask(tx, agency_id, task_id, { title: title ?? t.title, notes: notes ?? t.notes, status: status ?? (t.status as "todo"), dueOn: due_on ?? t.dueOn ?? "", subAccountId: t.subAccountId ?? "" });
         return { ok: true };
       });
@@ -299,13 +335,13 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "delete_team_task",
-    "Delete a task from a board you can edit (yours by default). Prefer update_team_task status done for finished work.",
+    "Delete a task from a board you can edit (yours by default). Prefer update_team_task status done for finished work. A project task's open card can't be deleted: use unassign_team_task.",
     { agency_id: z.uuid(), task_id: z.uuid(), board_user_id: z.uuid().optional().describe("Whose board it's on (default: yours)") },
     async ({ agency_id, task_id, board_user_id }) => {
       await agency(agency_id);
       await ctx.as(async (tx) => {
-        const board = await getTeamBoard(tx, agency_id, board_user_id ?? ctx.userId);
-        if (!board.tasks.some((x) => x.id === task_id)) throw new UserFacingError("No task with that id on that board.");
+        const t = await getTeamCard(tx, agency_id, task_id);
+        if (!t || (board_user_id && t.boardUserId !== board_user_id)) throw new UserFacingError("No task with that id on that board.");
         await deleteTeamTask(tx, agency_id, task_id);
       });
       return { ok: true };
@@ -313,7 +349,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     { destructive: true },
   );
 
-  tool("hand_team_task", "Move a task from your board (or, as an agency owner, any board) to a colleague's board.", { agency_id: z.uuid(), task_id: z.uuid(), to_user_id: z.uuid() }, async ({ agency_id, task_id, to_user_id }) => {
+  tool("hand_team_task", "Move a task from your board (or, as an agency owner, any board) to a colleague's board. A project task's card reassigns the task to them.", { agency_id: z.uuid(), task_id: z.uuid(), to_user_id: z.uuid() }, async ({ agency_id, task_id, to_user_id }) => {
     await agency(agency_id);
     await ctx.as((tx) => handTeamTask(tx, agency_id, task_id, to_user_id));
     return { ok: true };
