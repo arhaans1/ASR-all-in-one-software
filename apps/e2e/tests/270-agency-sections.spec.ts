@@ -41,10 +41,17 @@ test("agency sections: a limited custom agency role sees only its sections and e
   await inv.getByRole("button", { name: "Create invite link" }).click();
   const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
   await expect.poll(linkIn).not.toBeNull();
+  const link = (await linkIn())!;
+  // Pending invitations name the role picked, not "Admin".
+  await page.keyboard.press("Escape");
+  await page.reload();
+  const pending = page.getByRole("listitem").filter({ hasText: email });
+  await expect(pending.getByText("Agency staff (limited)", { exact: true })).toBeVisible();
+  await expect(pending.getByText("Admin", { exact: true })).toHaveCount(0);
   const ctx = await browser.newContext();
   const mira = await ctx.newPage();
   await signUp(mira, "Mira Shah", email);
-  await mira.goto(new URL((await linkIn())!).pathname);
+  await mira.goto(new URL(link).pathname);
   await mira.getByRole("button", { name: "Accept invitation" }).click();
   await mira.waitForURL(new RegExp(`/agency/${agencyId}`));
   await mira.waitForLoadState("networkidle");
@@ -63,10 +70,12 @@ test("agency sections: a limited custom agency role sees only its sections and e
   await gotoSettled(mira, `/agency/${agencyId}/board`);
   await expect(mira.getByRole("heading", { name: "You don't have access" })).toHaveCount(0);
 
-  // Every client account opens.
+  // Every client account opens, labelled with their agency role (not "Client" or "Agency admin").
   for (const id of [clinic, gym]) {
     await gotoSettled(mira, `/s/${id}`);
     await expect(mira.getByRole("heading", { name: "Page not found" })).toHaveCount(0);
+    await expect(mira.getByText(/ · Agency staff \(limited\)$/).first()).toBeVisible();
+    await expect(mira.getByText(/ · Agency admin$/)).toHaveCount(0);
   }
 
   // The team page names their role; the owner still sees every section.

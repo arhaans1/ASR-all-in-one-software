@@ -700,12 +700,12 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_agency_invitations",
-    "Invitations to the agency's team not accepted yet: email, role, when sent, when the link expires. Agency owners.",
+    "Invitations to the agency's team not accepted yet: email, role (owner or staff), roleName (the agency role picked, custom roles included), when sent, when the link expires. Agency owners.",
     { agency_id: z.uuid() },
     async ({ agency_id }) => {
       await teamOwner(agency_id);
       const rows = await ctx.as((tx) => listPendingInvitations(tx, { agencyId: agency_id }));
-      return rows.map((r) => ({ id: r.id, email: r.email, role: r.agencyRole, sentAt: iso(r.createdAt), expiresAt: iso(r.expiresAt), expired: r.expired }));
+      return rows.map((r) => ({ id: r.id, email: r.email, role: r.agencyRole, roleName: r.roleName, sentAt: iso(r.createdAt), expiresAt: iso(r.expiresAt), expired: r.expired }));
     },
     { readOnly: true },
   );
