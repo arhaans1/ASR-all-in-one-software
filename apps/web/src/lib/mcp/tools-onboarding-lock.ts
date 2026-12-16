@@ -36,7 +36,7 @@ export function onboardingLockTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "set_onboarding_lock",
     "Lock a managed client account until onboarding is complete (lock 'locked'), or open it (lock 'open', which also unlocks a locked account by hand). " +
-      "Locking needs 'Create client accounts' at the agency; unlocking also works for the agency team's people who edit projects there. " +
+      "Locking needs 'Edit client accounts' (or 'Create client accounts') at the agency; unlocking also works for the agency team's people who edit projects there. " +
       "The account opens by itself once the client submits the onboarding form with every required step done, and the team gets an alert. Ask the user first.",
     { sub_account_id: z.uuid().optional(), lock: z.enum(["open", "locked"]) },
     async ({ sub_account_id, lock }) => {
