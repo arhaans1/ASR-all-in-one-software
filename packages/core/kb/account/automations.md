@@ -219,7 +219,7 @@ You can also add contacts to a workflow by hand: select contacts (or deals) in t
 
 Each workflow's row has a **⋯** menu: **Rename**, **Duplicate** (a draft copy in the same folder; **Open** in the message opens it), **Pause** or **Turn on**, **Move to…** and, at the bottom in red, **Delete**.
 
-Tick several workflows (the box in the header ticks every workflow in the folder) and the bar that appears has **Move to…**, **Turn off** (pauses the ones that are on) and **Delete**.
+Tick several workflows (the box in the header ticks every workflow in the folder) and the bar that appears has **Move to…** and **Delete**.
 
 Before deleting, the confirmation names the workflow (or lists the ones you ticked) and warns you:
 

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
 // Deleting automations (docs/AUTOMATIONS-MCP.md "Deleting automations"): each row's "⋯" menu (Rename, Duplicate,
-// Pause / Turn on, Move to…, Delete), Turn off and Delete for the ticked ones, the confirmation's warnings (contacts in
+// Pause / Turn on, Move to…, Delete), Delete for the ticked ones, the confirmation's warnings (contacts in
 // progress, other automations that use it, type DELETE), the editor's Delete, people without "Delete automations",
 // and the list and dialog at phone width (390px) and in dark mode.
 
@@ -105,17 +105,12 @@ test("Automations: delete one, several and from the editor, with warnings; only 
   await page.getByRole("navigation", { name: "Folder path" }).getByRole("link", { name: "All workflows" }).click();
   await expect(page.locator("[data-folder-row=Archive]")).toContainText("0 workflows");
 
-  // Ticked: Turn off, then Delete (several at once: DELETE typed).
+  // Ticked: Delete (several at once: DELETE typed).
   const bulk = page.getByRole("region", { name: "Selected workflows" });
   await page.getByRole("checkbox", { name: "Select W4 Promo A" }).check();
   await page.getByRole("checkbox", { name: "Select W5 Promo B" }).check();
   await expect(bulk).toContainText("2 workflows selected");
-  await bulk.getByRole("button", { name: "Turn off" }).click();
-  await expect(page.getByText("Turned off 2 workflows.")).toBeVisible();
-  await expect(bulk).toHaveCount(0);
-  await expect(rowOf(page, "W4 Promo A")).toContainText("Paused");
-  await page.getByRole("checkbox", { name: "Select W4 Promo A" }).check();
-  await page.getByRole("checkbox", { name: "Select W5 Promo B" }).check();
+  await expect(bulk.getByRole("button", { name: "Turn off" })).toHaveCount(0);
   await bulk.getByRole("button", { name: "Delete" }).click();
   const several = page.getByRole("dialog", { name: "Delete 2 workflows?" });
   await expect(several.getByRole("list", { name: "Workflows to delete" })).toContainText("W4 Promo A");
@@ -165,7 +160,7 @@ test("Automations: delete one, several and from the editor, with warnings; only 
   await page.keyboard.press("Escape");
   await page.getByRole("checkbox", { name: "Select W2 Starter" }).check();
   await expect(bulk.getByRole("button", { name: "Delete" })).toHaveCount(0);
-  await expect(bulk.getByRole("button", { name: "Turn off" })).toBeVisible();
+  await expect(bulk.getByRole("button", { name: "Move to…" })).toBeVisible();
   await page.getByRole("link", { name: "W2 Starter" }).click();
   await expect(page.getByRole("button", { name: "Pause" }).or(page.getByRole("button", { name: "Turn on" }))).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);

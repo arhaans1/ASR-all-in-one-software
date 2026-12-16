@@ -74,7 +74,7 @@ added; defaults (e.g. `ifPassed`) are filled.
 
 Each row of the Automations list has a **⋯** menu: **Rename**, **Duplicate** (a draft copy, "<name> (copy)"; the
 toast opens it), **Pause** or **Turn on**, **Move to…** and, last and in red, **Delete**. Ticking workflows adds
-**Turn off** (pauses the ones that are on) and **Delete** next to **Move to…**. The editor's header has **Delete** too.
+**Delete** next to **Move to…**. The editor's header has **Delete** too.
 Admins (account admins and the agency's team) see these; **Delete** also needs **Delete automations**
 (`automations.delete`, a sensitive key like the other modules' deletes: Account owner and admin and Agency owner, admin
 and manager have it; agencies give or take it on Roles).

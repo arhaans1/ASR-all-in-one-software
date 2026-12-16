@@ -1,13 +1,13 @@
 "use client";
 
-import { Copy, FolderInput, MoreHorizontal, Pause, Pencil, Play, PowerOff, Trash2 } from "lucide-react";
+import { Copy, FolderInput, MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ComponentProps } from "react";
 import { toast } from "sonner";
 import { FolderBrowser, type FolderRow } from "@/components/folder-browser";
 import { Button, Input, Label } from "@/components/ui";
 import { Dialog, DialogClose, DropdownItem, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
-import { duplicateWorkflowFromListAction, pauseWorkflowsAction, renameWorkflowAction, setWorkflowStatusAction } from "./actions";
+import { duplicateWorkflowFromListAction, renameWorkflowAction, setWorkflowStatusAction } from "./actions";
 import { DeleteWorkflowsDialog } from "./delete-workflows-dialog";
 
 /** What the row menu needs to know about each workflow: whether it's on. */
@@ -16,7 +16,7 @@ type Item = { id: string; name: string };
 
 /**
  * The Automations list (folders, ticks, drag and drop: FolderBrowser) with each workflow's "⋯" menu (Rename,
- * Duplicate, Pause / Turn on, Move, Delete) and Turn off and Delete for the ticked ones. Deleted rows leave the list
+ * Duplicate, Pause / Turn on, Move, Delete) and Delete for the ticked ones. Deleted rows leave the list
  * at once; the page then refreshes from the server.
  */
 export function WorkflowList({
@@ -56,17 +56,6 @@ export function WorkflowList({
       () => duplicateWorkflowFromListAction(subAccountId, row.id),
       (copy) => toast.success(`Copied as “${copy.name}” (a draft).`, { action: { label: "Open", onClick: () => router.push(`${browser.base}/${copy.id}`) } }),
     );
-  const turnOff = (picked: FolderRow[], clear: () => void) => {
-    const on = picked.filter((r) => states[r.id]?.status === "active");
-    if (!on.length) return void toast.info(picked.length === 1 ? "It isn't on." : "None of them are on.");
-    run(
-      () => pauseWorkflowsAction(subAccountId, on.map((r) => r.id)),
-      (n) => {
-        clear();
-        toast.success(n === 1 ? `Turned off “${on[0]!.name}”.` : `Turned off ${n} workflows.`);
-      },
-    );
-  };
 
   return (
     <div aria-busy={pending || undefined}>
@@ -121,18 +110,11 @@ export function WorkflowList({
             : undefined
         }
         bulkActions={
-          manage
+          canDelete
             ? (picked, clear) => (
-                <>
-                  <Button size="sm" variant="secondary" onClick={() => turnOff(picked, clear)} disabled={pending}>
-                    <PowerOff /> Turn off
-                  </Button>
-                  {canDelete ? (
-                    <Button size="sm" variant="danger" onClick={() => setDeleting({ items: picked.map((r) => ({ id: r.id, name: r.name })), clear })} disabled={pending}>
-                      <Trash2 /> Delete
-                    </Button>
-                  ) : null}
-                </>
+                <Button size="sm" variant="danger" onClick={() => setDeleting({ items: picked.map((r) => ({ id: r.id, name: r.name })), clear })} disabled={pending}>
+                  <Trash2 /> Delete
+                </Button>
               )
             : undefined
         }
