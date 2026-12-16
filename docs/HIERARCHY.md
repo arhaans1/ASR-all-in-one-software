@@ -290,7 +290,7 @@ switched on into `base_permissions`.
 
 Every section of the agency menu has a "see it" key, so an agency can have staff who see only some of it (for example
 My board, Projects, Team chat and Meta Ads, plus every client account). The keys are `agency_sections.<section>`
-(`AGENCY_SECTION_KEYS` in the catalog, migration 1424): `clients` (the Client accounts list, the agency home),
+(`AGENCY_SECTION_KEYS` in the catalog, migration 1426): `clients` (the Client accounts list, the agency home),
 `board`, `projects`, `chat`, `plans` (Plans & features), `templates`, `prospecting`, `meta_ads`, `reports`, `revenue`
 (SaaS income), `activity`, `team`, `roles`, `client_tickets`, `support_access`, `help`, `ai_spend` and `usage`
 (Plan & usage). Client delivery, AI settings and AI skills keep their keys (`client_delivery.manage`,
@@ -305,7 +305,7 @@ shows them under **Agency sections**.
 | `assertAgencySection(agencyId, section)` | Every agency server action: refuses with `NO_AGENCY_SECTION`. Route handlers (SaaS income export, email usage CSV) answer 403 |
 | `AGENCY_TOOL_SECTIONS` (`lib/mcp/agency-sections.ts`) | The section of every MCP tool that takes `agency_id`; the registrar refuses the call the same way. Tools in `AGENCY_TOOLS_UNGATED` keep their own check (platform staff, owner-only settings); `test/agency-sections.test.ts` checks every tool is in one or the other |
 
-Defaults (1424, additive): Agency owner and Agency admin have every section, so existing people see no change; Agency
+Defaults (1426, additive): Agency owner and Agency admin have every section, so existing people see no change; Agency
 manager and Agency staff have `board`, `projects` and `chat`. Agencies' edited versions of these four roles and their
 existing custom agency roles got the same keys. The Agency owner role always keeps `clients`, `team` and `roles`
 (`app.owner_role_locked_keys()`).
