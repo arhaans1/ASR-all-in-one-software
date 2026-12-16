@@ -762,9 +762,16 @@ Deleting never removes data straight away. It archives the place, which can be r
   A client account (sub-account) is archived and restored by anyone with `sub_accounts.delete` at the agency,
   or by the platform owner during an owner visit (`app.can_agency_on`). They do this from the card's "…" menu,
   from the account's Settings, or with the MCP tools `delete_client_account` / `restore_client_account`.
-  Name and time zone need `settings.edit` in the account. Changing its kind (client ↔ internal) also needs
-  `sub_accounts.create` (`app.update_sub_account`), and so does changing who manages it (managed by the agency ↔
-  self-managed by the client, `app.set_sub_account_management`; docs/ONBOARDING-REVAMP.md §6).
+- **Editing client accounts** (`sub_accounts.edit`, "Edit client accounts", migration 1432). Agency staff whose role
+  has it, and the agency's owners always (`app.can_edit_client_account`: `billing.manage` or `app.can_agency_on(...,
+  'sub_accounts.edit')`), change an existing client account's name, time zone, kind (client ↔ internal,
+  `app.update_sub_account`), who manages it (managed by the agency ↔ self-managed by the client,
+  `app.set_sub_account_management`; docs/ONBOARDING-REVAMP.md §6) and the client's app access (the onboarding lock,
+  `app.set_onboarding_lock`, which "Create client accounts" also passes so the new account dialog can lock a new
+  account). The account's own people with `settings.edit` still change only its name and time zone (Settings →
+  Account). Every role that had "Create client accounts" got it when it was added, custom agency roles included.
+  Before, a custom agency role with the account's `settings.edit` but not the Settings module (`settings.view`) was
+  refused, because `app.can` needs the module too. Archive and restore stay `sub_accounts.delete`.
 - **Typed-name confirm.** Both archive functions compare the typed text with the exact name. The UI asks for it,
   and so does the database.
 - **Blocks.** An internal workspace that sells client plans (`app.workspace_sells_plans`: an active product with a

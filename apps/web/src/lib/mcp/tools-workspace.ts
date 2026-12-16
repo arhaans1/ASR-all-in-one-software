@@ -179,8 +179,8 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "update_client_account",
     "Rename a client account, change its time zone (IANA name, e.g. Asia/Kolkata), its kind (client = a client business, internal = the agency's own workspace) " +
-      "or who manages it (management: managed = by the agency, self = self-managed by the client). Name and time zone need settings permission in the account; " +
-      "the kind and management need 'Create client accounts' at the agency. Switching to self turns the agency's fixed Library folders into ordinary folders " +
+      "or who manages it (management: managed = by the agency, self = self-managed by the client). Needs 'Edit client accounts' at the agency (agency owners always have it); " +
+      "the account's own people with settings permission there can change only its name and time zone. Switching to self turns the agency's fixed Library folders into ordinary folders " +
       "(nothing is deleted) and hides onboarding and the project tracker; switching back adds the fixed folders again. Fields you leave out stay as they are.",
     {
       agency_id: z.uuid(),

@@ -221,7 +221,8 @@ also needs it.
 | Permission | What it allows |
 |---|---|
 | See client accounts | Open the client accounts list |
-| Create client accounts | New client accounts, changing an account's kind |
+| Create client accounts | New client accounts |
+| Edit client accounts | An existing account's name, time zone, kind, who manages it (managed or self-managed) and the client's app access (open or locked) |
 | Delete client accounts (sensitive) | Delete and restore client accounts |
 | Invite and change agency staff (sensitive) | Team access, roles, support access |
 | Templates | Save, load, push and share templates |

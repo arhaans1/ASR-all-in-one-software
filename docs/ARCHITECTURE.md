@@ -162,7 +162,10 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   `get_agency_email_settings` (domains and sign-in email status), `add_agency_email_domain`,
   `verify_agency_email_domain`, `set_agency_default_email_domain`, `remove_agency_email_domain` and
   `send_test_sign_in_email` (a marked sample whose link doesn't work, to the person's own address unless `to` is given;
-  agency owners).
+  agency owners). Both use the same brand as real delivery: the agency's own domain and app domain when white label
+  with SES, else `app.auth_email_brand` for the agency (withService, after the owner check), from the platform's
+  address with links on the platform. The card's Look and From say the same (ASR Media Pro's only for an archived
+  agency).
 - Sign-in links ("Email me a sign-in link", the Intake tab's "Email the form link") are magic links that never
   create an account. Without the hook, Supabase returns the session in the #fragment: `/auth/confirm` sends it on to
   `/auth/link`, which hands the tokens to the server to check and set. See docs/PROJECTS.md "Sign-in links".
