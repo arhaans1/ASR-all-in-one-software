@@ -2,7 +2,7 @@
 
 import {
   agencyMetaClient,
-  canManage,
+  assertClientMeta,
   checkPlacementsWithMeta,
   deleteMetaLaunchDraft,
   getMetaLink,
@@ -46,9 +46,14 @@ import { asUser, requireModule } from "@/lib/session";
 const path = (sub: string) => `/s/${sub}/meta-ads`;
 const AGENCY_LEVELS = ["platform_admin", "agency_owner", "agency_staff"];
 
+/**
+ * Meta Ads → Settings (the account's Meta connection, linked ad accounts and their settings): on a self-managed account
+ * its admins or the agency's Meta people; on an account the agency manages, only the agency's owners and people with
+ * "Connect Meta and link ad accounts" (app.can_client_meta, the same rule as RLS; docs/META_ADS.md "Managed accounts").
+ */
 async function requireAdmin(subAccountId: string) {
   const ctx = await requireModule(subAccountId, "meta_ads");
-  if (!canManage(ctx.level)) throw new UserFacingError("Only admins can change the Meta Ads settings.");
+  await asUser((tx) => assertClientMeta(tx, subAccountId));
   return ctx;
 }
 

@@ -1,4 +1,4 @@
-import { canConnectAgencyMeta, canSeeAgencySection, exchangeMetaAdsCode, saveAgencyMetaLogin, saveMetaAdsLogin, UserFacingError, verifyMetaAdsState, type MetaAdsGrant } from "@asr/core";
+import { assertClientMeta, canConnectAgencyMeta, canSeeAgencySection, exchangeMetaAdsCode, saveAgencyMetaLogin, saveMetaAdsLogin, UserFacingError, verifyMetaAdsState, type MetaAdsGrant } from "@asr/core";
 import { NextResponse } from "next/server";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireAgency, requireModule } from "@/lib/session";
@@ -29,7 +29,12 @@ export async function GET(request: Request) {
     const ctx = await requireModule(subAccountId, "meta_ads");
     // The person finishing must be the one who started, and still allowed to connect Meta.
     if (ctx.userId !== state.userId || (ctx.level !== "platform_admin" && !ctx.permissions.includes("meta_ads.manage"))) return new Response("Not allowed", { status: 403 });
-    save = (grant) => asUser((tx) => saveMetaAdsLogin(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, grant));
+    // On an account the agency manages, only the agency's Meta people may connect it (also RLS: app.can_client_meta).
+    save = (grant) =>
+      asUser(async (tx) => {
+        await assertClientMeta(tx, subAccountId);
+        return saveMetaAdsLogin(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, grant);
+      });
   }
   const code = url.searchParams.get("code");
   if (!code) return back("connect=cancelled");

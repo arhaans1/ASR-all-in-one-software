@@ -11,6 +11,8 @@ const SUB = "11111111-2222-4333-8444-555555555555";
 const LAUNCH = "22222222-2222-4333-8444-555555555555";
 let launchStatus: "paused" | "processing" | "failed" = "paused";
 let draftProblems: string[] = [];
+/** app.can_client_meta for the person: false on a client account the agency manages (client-side people). */
+let clientMeta = true;
 const view = (status: string) => ({
   id: LAUNCH,
   name: "Spring sale",
@@ -75,6 +77,10 @@ vi.mock("@asr/core", async (importOriginal) => {
   return {
     ...real,
     getMetaLink: async () => link,
+    assertClientMeta: async () => {
+      if (!clientMeta) throw new real.UserFacingError(real.MANAGED_META_DENIED);
+    },
+    linkVisibleMetaAdAccount: async (_tx: unknown, _scope: unknown, input: { adAccountId: string }) => (calls.push(["link", input.adAccountId]), "row9"),
     listMetaAdAccounts: async () => accounts,
     metaAccountClient: async (_tx: unknown, _sub: string, source: string) => (calls.push(["client", source]), { fake: true }),
     metaClientForAdAccount: async () => ({ fake: true }),
@@ -125,6 +131,21 @@ describe("MCP Meta Ads launcher tools", () => {
     calls.length = 0;
     launchStatus = "paused";
     draftProblems = [];
+    clientMeta = true;
+  });
+
+  it("on an account the agency manages, the client's own admins can't link or unlink; self-managed ones can", async () => {
+    clientMeta = false;
+    const t = setup({ level: "admin" });
+    await expect(t("link_meta_ad_account")({ sub_account_id: SUB, ad_account_id: "act_9", source: "client" })).rejects.toThrow("Your agency manages your Meta ad accounts. Ask them to link one.");
+    await expect(t("unlink_meta_ad_account")({ sub_account_id: SUB, ad_account_id: "act_123456" })).rejects.toThrow(/agency manages/);
+    await expect(t("list_linkable_meta_ad_accounts")({ sub_account_id: SUB })).rejects.toThrow(/agency manages/);
+    expect(calls.some((c) => c[0] === "link")).toBe(false);
+    // Reading the dashboard and accounts still works.
+    expect(await t("list_meta_ad_accounts")({ sub_account_id: SUB })).toBeDefined();
+    clientMeta = true;
+    await t("link_meta_ad_account")({ sub_account_id: SUB, ad_account_id: "act_9", source: "client" });
+    expect(calls).toContainEqual(["link", "act_9"]);
   });
 
   it("creates the campaign paused, with the account's saved identity, and says to ask before activating", async () => {

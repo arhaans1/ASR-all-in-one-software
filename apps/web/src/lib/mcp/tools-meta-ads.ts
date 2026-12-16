@@ -4,7 +4,7 @@ import {
   AdsError,
   agencyMetaAdsSummary,
   agencyMetaClient,
-  canManage,
+  assertClientMeta,
   checkPlacementsWithMeta,
   deleteMetaLaunchDraft,
   linkVisibleMetaAdAccount,
@@ -68,10 +68,13 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
     if (a.level !== "platform_admin" && !a.permissions.includes("meta_ads.launch")) throw new UserFacingError("You don't have permission to create Meta campaigns in this client account.");
     return a;
   };
-  /** Meta Ads → Settings: admins only, as in the app. */
+  /**
+   * Meta Ads → Settings, as in the app: on a self-managed account its admins (or the agency's Meta people); on an account
+   * the agency manages, only the agency's owners and people with "Connect Meta and link ad accounts" (app.can_client_meta).
+   */
   const settingsAdmin = async (subAccountId?: string) => {
     const a = await viewer(subAccountId);
-    if (!canManage(a.level)) throw new UserFacingError("Only admins can change the Meta Ads settings.");
+    await ctx.as((tx) => assertClientMeta(tx, a.scope.subAccountId));
     return a;
   };
   /** The connections this person may link ad accounts with: the account's own, and (for agency members) the agency's. */

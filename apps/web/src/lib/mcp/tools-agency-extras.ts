@@ -49,6 +49,7 @@ import {
   removeAgencyAiKey,
   removeAgencyAppDomain,
   removeDomainFromVercel,
+  removeClientMetaToken,
   removeMetaAdAccount,
   removeMetaConnection,
   renameRole,
@@ -806,6 +807,19 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
     async ({ agency_id }) => {
       await agencyMeta(agency_id);
       await ctx.as((tx) => removeMetaConnection(tx, agency_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "disconnect_client_meta",
+    "Remove a client account's own Meta connection (the client's Facebook Login or token) and unlink the ad accounts read with it; nothing changes in Meta. How the agency takes over an account it manages: link the agency's ad accounts afterwards with link_client_meta_ad_account. Agency owners and roles with \"Connect Meta and link ad accounts\". Ask the user first.",
+    { agency_id: z.uuid(), sub_account_id: z.uuid() },
+    async ({ agency_id, sub_account_id }) => {
+      await agencyMeta(agency_id);
+      await client(agency_id, sub_account_id);
+      await ctx.as((tx) => removeClientMetaToken(tx, sub_account_id));
       return { ok: true };
     },
     { destructive: true },

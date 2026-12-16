@@ -2625,6 +2625,13 @@ describe("user preferences", () => {
 });
 
 describe("meta ads", () => {
+  // A self-managed client account: its own admins connect Meta (managed ones: the agency only, tested further down).
+  beforeAll(async () => {
+    await t.admin.execute(sql`update sub_accounts set management = 'self' where id = ${ids.subA1}::uuid`);
+  });
+  afterAll(async () => {
+    await t.admin.execute(sql`update sub_accounts set management = 'managed' where id = ${ids.subA1}::uuid`);
+  });
   it("agency owners save the agency token; links follow the account's admins; tokens are never readable", async () => {
     const { metaConnections, metaAdLinks, subAccountMembers } = await import("../src/schema");
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaConnections).values({ agencyId: ids.agencyA, encryptedToken: "v1.x", tokenHint: "abcd" })))).toBe("42501");
@@ -7904,6 +7911,79 @@ describe("agency Meta: Connect Meta and link ad accounts (agency_meta.connect)",
     expect(await canMeta(M.owner)).toBe(true);
     expect(await unlink(M.owner, "act_70002")).toHaveLength(1);
     expect(await disconnect(M.owner)).toHaveLength(1);
+  });
+
+  describe("managed client accounts: only the agency connects Meta (app.can_client_meta)", () => {
+    const C = {} as Record<"client" | "selfClient" | "selfSub", string>;
+    const canClient = (who: string, sub: string) => as(who, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.can_client_meta(${sub}::uuid) as ok`))[0]!.ok);
+    const linkOn = (who: string, sub: string, act: string) =>
+      as(who, async (tx) => {
+        const { metaAdAccounts } = await import("../src/schema");
+        await tx.insert(metaAdAccounts).values({ agencyId: M.agency, subAccountId: sub, adAccountId: act, source: "client" });
+      });
+    const unlinkOn = (who: string, sub: string, act: string) => as(who, (tx) => tx.execute(sql`delete from meta_ad_accounts where sub_account_id = ${sub}::uuid and ad_account_id = ${act} returning id`));
+    const saveToken = (who: string, sub: string, token: string) =>
+      as(who, async (tx) => {
+        const { metaAdLinks } = await import("../src/schema");
+        await tx.insert(metaAdLinks).values({ agencyId: M.agency, subAccountId: sub, encryptedToken: token, tokenHint: token.slice(-4), tokenSource: "system_user" });
+      });
+    const clearToken = (who: string, sub: string) =>
+      as(who, (tx) => tx.execute(sql`update meta_ad_links set encrypted_token = null, token_hint = null where sub_account_id = ${sub}::uuid returning id`));
+
+    beforeAll(async () => {
+      C.client = await t.createUser("managed-meta-client@example.com");
+      C.selfClient = await t.createUser("self-meta-client@example.com");
+      C.selfSub = await as(M.owner, async (tx) => (await tx.insert(subAccounts).values({ agencyId: M.agency, name: "Self-managed Meta client", management: "self" }).returning({ id: subAccounts.id }))[0]!.id);
+      await t.admin.insert(subAccountMembers).values([
+        { subAccountId: M.sub, agencyId: M.agency, userId: C.client, role: "admin" },
+        { subAccountId: C.selfSub, agencyId: M.agency, userId: C.selfClient, role: "admin" },
+      ]);
+      // The client account's owner role too: still client-side, so still no.
+      const subOwner = (await t.admin.execute<{ id: string }>(sql`select id from roles where key = 'sub_owner' and is_system`))[0]!.id;
+      await t.admin.execute(sql`update memberships set role_id = ${subOwner}::uuid where sub_account_id = ${M.sub}::uuid and user_id = ${C.client}::uuid`);
+    });
+
+    it("managed: the client's own owner or admin can't connect, link, unlink or disconnect, but still reads", async () => {
+      expect((await t.admin.select({ m: subAccounts.management }).from(subAccounts).where(eq(subAccounts.id, M.sub)))[0]!.m).toBe("managed");
+      expect(await canClient(C.client, M.sub)).toBe(false);
+      expect(await pgError(linkOn(C.client, M.sub, "act_71001"))).toBe("42501");
+      expect(await pgError(saveToken(C.client, M.sub, "v1.client-token"))).toBe("42501");
+      // A connection the client saved earlier (before the account was managed) is kept: they still see it, can't change it.
+      await t.admin.execute(sql`insert into meta_ad_links (agency_id, sub_account_id, encrypted_token, token_hint, token_source) values (${M.agency}::uuid, ${M.sub}::uuid, 'v1.old-client', 'ient', 'system_user')`);
+      await linkOn(M.owner, M.sub, "act_71002");
+      expect(await as(C.client, (tx) => tx.execute(sql`select token_hint from meta_ad_links where sub_account_id = ${M.sub}::uuid`))).toHaveLength(1);
+      expect(await as(C.client, (tx) => tx.execute(sql`select id from meta_ad_accounts where sub_account_id = ${M.sub}::uuid`))).toHaveLength(1);
+      expect(await clearToken(C.client, M.sub)).toHaveLength(0);
+      expect(await unlinkOn(C.client, M.sub, "act_71002")).toHaveLength(0);
+    });
+
+    it("managed: agency staff with Connect Meta (and the owner) manage it, including the client's old connection; others don't", async () => {
+      expect(await canClient(M.operator, M.sub)).toBe(true);
+      expect(await canClient(M.owner, M.sub)).toBe(true);
+      expect(await canClient(M.staff, M.sub)).toBe(false);
+      expect(await clearToken(M.staff, M.sub)).toHaveLength(0);
+      expect(await unlinkOn(M.operator, M.sub, "act_71002")).toHaveLength(1);
+      await linkOn(M.operator, M.sub, "act_71003");
+      expect(await unlinkOn(M.owner, M.sub, "act_71003")).toHaveLength(1);
+      // Disconnect the client's own connection from the agency side.
+      expect(await clearToken(M.operator, M.sub)).toHaveLength(1);
+      await t.admin.execute(sql`delete from meta_ad_links where sub_account_id = ${M.sub}::uuid`);
+    });
+
+    it("self-managed: the client's admin connects and links as before, and the agency still can", async () => {
+      expect(await canClient(C.selfClient, C.selfSub)).toBe(true);
+      await saveToken(C.selfClient, C.selfSub, "v1.self-token");
+      await linkOn(C.selfClient, C.selfSub, "act_71004");
+      expect(await unlinkOn(C.selfClient, C.selfSub, "act_71004")).toHaveLength(1);
+      expect(await clearToken(C.selfClient, C.selfSub)).toHaveLength(1);
+      expect(await canClient(M.operator, C.selfSub)).toBe(true);
+      await linkOn(M.operator, C.selfSub, "act_71005");
+      expect(await unlinkOn(M.operator, C.selfSub, "act_71005")).toHaveLength(1);
+      // A client of another account, and agency staff without the permission, can't.
+      expect(await canClient(C.client, C.selfSub)).toBe(false);
+      expect(await canClient(M.staff, C.selfSub)).toBe(false);
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.can_client_meta(${C.selfSub}::uuid)`)))).toBe("42501");
+    });
   });
 
   it("other agencies can't, and the helper isn't for signed-out visitors", async () => {
