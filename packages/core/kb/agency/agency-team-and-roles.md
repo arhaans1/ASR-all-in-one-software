@@ -79,8 +79,8 @@ Pending invitations are listed under **Pending invitations** with their expiry d
 ## Rename someone
 
 On **Team**, click **Rename** next to the person's name, type the new name and click **Save name**. It changes their
-name everywhere in the app. Their sign-in email isn't changed here: only they can change it, on **My profile → Sign-in
-& security** (see "Change your sign-in email" below).
+name everywhere in the app. Their sign-in email isn't changed here: only they can change it, on **My profile** (see
+"Change your sign-in email" below).
 
 ## Change someone's agency role
 
@@ -140,14 +140,19 @@ owner can't be removed.
 
 ## Change your sign-in email
 
-Each person changes their own sign-in email; an owner can't change someone else's.
+Each person changes their own sign-in email, whether they're on the agency team or a client account's team; an owner
+can't change someone else's.
 
-1. Open **My profile → Sign-in & security**.
-2. Under **Sign-in email**, type the **New email** and click **Change email**.
-3. Open the confirmation link sent to the new address (a link also goes to your current address; confirm both if you
-   get both). The card shows **Waiting to confirm** until then, and you keep signing in with the old email.
+1. Open **My profile** (or **My profile → Sign-in & security**).
+2. Next to your email, click **Change email**, type the **New email** and click **Send confirmation link**.
+3. Open the confirmation link sent to the new address. A link also goes to your current address: open both. Until
+   then the page shows **Confirmation sent to** the new address, with **Resend** (once a minute) and **Cancel change**,
+   and you keep signing in with the old email.
 
-Once confirmed, the new email shows on the Team page and everywhere else.
+An address another account already uses is refused ("Another account already uses that email"). Once confirmed it's
+the same account: your agencies, client accounts, roles and data all stay. The new email shows on Team pages, and
+invitations still waiting for you move to it. The change is recorded in the Activity log. From an AI app connected
+over MCP, use `request_email_change` (and `cancel_email_change`).
 
 ## Custom roles
 

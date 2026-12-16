@@ -20,6 +20,7 @@ const LINK = "cccccccc-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
 let profile = { fullName: "Priya", email: "priya@example.test", phone: "+91 98", timeZone: "Asia/Kolkata" };
 let tax = { gstin: "29ABCDE1234F1ZW", legalName: "Glow Pvt Ltd", address: "Bengaluru, Karnataka", hsnSac: "9992", gstRate: 18, invoicePrefix: "GLW", emailBuyers: true, complete: true, nextNumber: "GLW/2026-27/0001", logoUrl: null, logoUrlDark: null };
+let pendingEmail: { newEmail: string; sentAt: string | null } | null = null;
 let calendar: { direct: object | null; composioGoogle: object | null } = { direct: null, composioGoogle: null };
 const metaAccount = { id: "row1", agencyId: "a", subAccountId: SUB, adAccountId: "act_123456", accountName: "Shop", currency: "INR", source: "client", resultType: "purchase", resultEvents: ["standard"], campaignFilter: "Sale", pageId: null, pageName: null, instagramUserId: null, instagramUsername: null, position: 0, updatedAt: new Date() };
 const studioDoc = (id: string, status: string) => ({
@@ -46,6 +47,13 @@ vi.mock("@asr/core", async (importOriginal) => {
     disconnectMyComposioGoogle: async () => void calls.push(["disconnectComposio"]),
     disconnectMyZoom: async () => void calls.push(["disconnectZoom"]),
     revokeMyOAuthApp: async (_tx: unknown, userId: string, id: string) => void calls.push(["revokeApp", userId, id]),
+    // Sign-in email change
+    myPendingEmailChange: async () => pendingEmail,
+    assertEmailFree: async (_tx: unknown, email: string) => {
+      if (email === "taken@example.test") throw new real.UserFacingError(real.EMAIL_TAKEN_MESSAGE);
+    },
+    cancelEmailChange: async () => (calls.push(["cancelEmail"]), pendingEmail !== null),
+    emailChangeLinks: async (p: { currentEmail: string; newEmail: string }) => (calls.push(["links", p.currentEmail, p.newEmail]), { currentTokenHash: "cur-hash", newTokenHash: "new-hash" }),
     listTeamNotifications: async (_tx: unknown, sub: string, userId: string) => (calls.push(["alerts", sub, userId]), [{ id: "n1", kind: "whatsapp_down", title: "WhatsApp unlinked", body: "Scan again", link: `/s/${sub}/conversations`, createdAt: new Date("2026-12-02T00:00:00Z") }]),
     markTeamNotificationRead: async (_tx: unknown, sub: string, id: string) => void calls.push(["dismiss", sub, id]),
     // GST profile
@@ -108,6 +116,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     revokeReviewLink: async (_tx: unknown, id: string) => void calls.push(["revokeLink", id]),
   };
 });
+vi.mock("@/lib/auth-email-delivery", () => ({ deliverAuthEmails: async (payload: unknown, origin: string) => (calls.push(["deliver", payload, origin]), { ok: true }) }));
 vi.mock("@/lib/supabase/sign-in-link", () => ({ sendSignInLink: async (email: string, next: string) => (calls.push(["signInLink", email, next]), "sent") }));
 
 const { accountExtraTools } = await import("../src/lib/mcp/tools-account-extras");
@@ -157,6 +166,40 @@ describe("My profile tools", () => {
     expect(calls).toEqual([["saveProfile", "u", { fullName: "Priya", phone: "", timeZone: "Asia/Kolkata" }]]);
     await t("set_my_theme")({ theme: "light" });
     expect(calls.at(-1)).toEqual(["prefs", "u", { theme: "light" }]);
+  });
+
+  it("changes only your own sign-in email: checks the address, sends both branded links, shows and cancels the pending change", async () => {
+    const t = setup();
+    pendingEmail = null;
+    await expect(t("request_email_change")({ new_email: "not-an-email" })).rejects.toThrow(/valid email/);
+    await expect(t("request_email_change")({ new_email: " PRIYA@example.test " })).rejects.toThrow(/already your sign-in email/);
+    await expect(t("request_email_change")({ new_email: "taken@example.test" })).rejects.toThrow(/Another account already uses/);
+    expect(calls).toEqual([]);
+
+    const out = await t("request_email_change")({ new_email: " Priya.New@Example.test " });
+    expect(out).toMatchObject({ pendingEmail: "priya.new@example.test", currentEmail: "priya@example.test" });
+    expect(calls).toEqual([
+      ["links", "priya@example.test", "priya.new@example.test"],
+      [
+        "deliver",
+        {
+          user: { id: "u", email: "priya@example.test", new_email: "priya.new@example.test" },
+          email_data: { email_action_type: "email_change", token_hash: "new-hash", token_hash_new: "cur-hash", redirect_to: "https://crm.example.test/auth/confirm?next=%2Faccount" },
+        },
+        "https://crm.example.test",
+      ],
+    ]);
+
+    // A resend within the minute waits; the profile shows what's pending.
+    pendingEmail = { newEmail: "priya.new@example.test", sentAt: new Date().toISOString() };
+    await expect(t("request_email_change")({ new_email: "priya.new@example.test" })).rejects.toThrow(/Try again in \d+ seconds/);
+    expect(await t("get_my_profile")({})).toMatchObject({ email: "priya@example.test", pendingEmail: "priya.new@example.test" });
+
+    calls.length = 0;
+    expect(await t("cancel_email_change")({})).toMatchObject({ cancelled: true });
+    pendingEmail = null;
+    expect(await t("cancel_email_change")({})).toMatchObject({ cancelled: false });
+    expect(calls).toEqual([["cancelEmail"], ["cancelEmail"]]);
   });
 
   it("disconnects only what is connected, and lists connected AI apps", async () => {
