@@ -116,7 +116,8 @@ test("Members tab: chips and counts, a Skool-like list, search, sort, filters, p
   await expect(about.getByTestId("about-online")).toContainText("4");
   await expect(about.getByTestId("about-admins")).toContainText("2");
   await expect(about.getByTestId("about-admins")).toContainText("Admins");
-  // The About card's name is the header's, with the portal's address under it.
+  // Headed "About this community"; under it the header's name, with the portal's address under that.
+  await expect(about.getByRole("heading", { name: "About this community" })).toBeVisible();
   const business = ((await member.locator("[data-portal-header]").getByRole("link").first().getAttribute("aria-label")) ?? "").replace(/ home$/, "");
   expect(business.length).toBeGreaterThan(0);
   await expect(about.getByTestId("about-title")).toHaveText(business);
