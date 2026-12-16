@@ -49,7 +49,7 @@ export async function getOnboardingLock(tx: UserTx, subAccountId: string): Promi
 
 /**
  * The agency's team locks the account until onboarding is complete, or opens it (unlocks by hand). Locking needs
- * "Create client accounts"; opening also works for the team's people who edit projects there (app.set_onboarding_lock).
+ * "Edit client accounts" (or "Create client accounts", for a new account); opening also works for the team's people who edit projects there (app.set_onboarding_lock).
  */
 export async function setOnboardingLock(tx: UserTx, subAccountId: string, lock: OnboardingLock): Promise<void> {
   await guarded(() => tx.execute(sql`select app.set_onboarding_lock(${subAccountId}::uuid, ${lock})`));

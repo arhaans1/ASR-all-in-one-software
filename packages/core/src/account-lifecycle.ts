@@ -39,17 +39,18 @@ export const SUB_ACCOUNT_KINDS = { client: "Client business", internal: "Our own
 export const subAccountEditInput = z.object({
   name: z.string().trim().min(2, "The name is too short").max(100),
   timezone: z.string().trim().min(1, "Pick a time zone").max(64),
-  /** Only agency staff who can create client accounts may change it; leave empty to keep it. */
+  /** Only agency staff who can edit client accounts (sub_accounts.edit, or the agency's owners) may change it; leave empty to keep it. */
   kind: z.enum(["client", "internal"]).optional(),
-  /** Managed by the agency or self-managed by the client (sub_accounts.create); leave empty to keep it. */
+  /** Managed by the agency or self-managed by the client (sub_accounts.edit); leave empty to keep it. */
   management: z.enum(["managed", "self"]).optional(),
   /** Lock the app until onboarding is complete, or open it (docs/ONBOARDING-REVAMP.md "Onboarding lock"); leave empty to keep it. */
   onboardingLock: z.enum(["open", "locked"]).optional(),
 });
 
 /**
- * A client account's name and time zone (settings.edit), whether it's a client or the agency's own, who manages it
- * (both sub_accounts.create) and the onboarding lock (app.set_onboarding_lock).
+ * A client account's name and time zone (the agency's "Edit client accounts", sub_accounts.edit, or the account's own
+ * settings.edit), whether it's a client or the agency's own, who manages it (both sub_accounts.edit; the agency's owners
+ * always) and the onboarding lock (app.set_onboarding_lock). Archive and restore stay sub_accounts.delete.
  */
 export async function updateSubAccount(tx: UserTx, subAccountId: string, input: z.input<typeof subAccountEditInput>) {
   const d = subAccountEditInput.parse(input);
@@ -82,7 +83,7 @@ export async function setAccountBusiness(tx: UserTx, subAccountId: string, input
 }
 
 /**
- * Managed by the agency or self-managed by the client (docs/ONBOARDING-REVAMP.md §6; sub_accounts.create). To
+ * Managed by the agency or self-managed by the client (docs/ONBOARDING-REVAMP.md §6; sub_accounts.edit). To
  * self-managed, the agency's fixed Library folders become ordinary folders; back to managed, the template is applied again.
  */
 export async function setSubAccountManagement(tx: UserTx, subAccountId: string, management: "managed" | "self") {

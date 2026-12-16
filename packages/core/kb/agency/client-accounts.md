@@ -20,10 +20,11 @@ Everyone with access to the agency pages sees the list. Other actions need agenc
 
 | Action | Permission | Built-in roles that have it |
 |---|---|---|
-| Create a client account, change an account's kind | Create client accounts | Agency owner, Agency admin |
+| Create a client account | Create client accounts | Agency owner, Agency admin |
+| Edit an account: name, time zone, kind, who manages it, the client's app access | Edit client accounts | Agency owner, Agency admin (and every role that can create client accounts) |
 | Delete and restore client accounts | Delete client accounts | Agency owner, Agency admin |
 | Pause or resume an account | Client plans | Agency owner, Agency admin |
-| Rename, change time zone | Settings permission in that account | Agency owner, Agency admin, Agency manager (in their accounts) |
+| Rename, change time zone (Settings → Account) | Edit client accounts, or Settings permission in that account | Agency owner, Agency admin, Agency manager (in their accounts) |
 
 Your agency's plan sets how many client accounts you can have (see [Plan and usage](/help/plan-and-usage)).
 

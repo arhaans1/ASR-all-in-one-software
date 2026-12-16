@@ -169,6 +169,7 @@ export const PERMISSIONS: PermissionDef[] = [
   // ── Agency ──────────────────────────────────────────────────────────────────────────
   agency("sub_accounts", "view", "See client accounts"),
   agency("sub_accounts", "create", "Create client accounts"),
+  agency("sub_accounts", "edit", "Edit client accounts"),
   agency("sub_accounts", "delete", "Delete client accounts", { sensitive: true }),
   agency("sub_accounts", "transfer", "Move a client account to another agency", { superadminOnly: true }),
   agency("team", "manage", "Invite and change agency staff", { sensitive: true }),
