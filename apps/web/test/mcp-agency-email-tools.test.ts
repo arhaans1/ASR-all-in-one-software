@@ -38,6 +38,8 @@ vi.mock("@asr/core", async (importOriginal) => {
       calls.push(["remove", agencyId, id]);
       domains = domains.filter((d) => d.id !== id);
     },
+    // app.auth_email_brand for the agency (withService): its name, logo and colour, as real sign-in delivery uses.
+    authEmailBrand: async (_tx: unknown, who: { agencyId?: string }) => (calls.push(["brand", who.agencyId]), { name: "Get Paid", logoUrl: "https://cdn.example.test/gp.png", primaryColor: "#333333" }),
     authEmailStatus: async () => {
       const d = domains.find((x) => x.isDefault && x.status === "verified")?.domain ?? null;
       return { hookOn: true, branded: !!d, brand: { name: "Get Paid", logoUrl: null, primaryColor: null }, sendingDomain: d, from: d ? `"Get Paid" <noreply@${d}>` : null, sesReady: true, platformEmailReady: true };
@@ -50,7 +52,8 @@ const { agencyEmailTools } = await import("../src/lib/mcp/tools-agency-email");
 function setup() {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
-  const sesSent: { from: string; to: string; subject: string }[] = [];
+  const sesSent: { from: string; to: string; subject: string; html?: string }[] = [];
+  const platformSent: { to: string; subject: string; html?: string; fromName?: string }[] = [];
   const ses = { send: async (m: { from: string; to: string; subject: string }) => (sesSent.push(m), { messageId: "ses-1" }) };
   const ctx = {
     userId: "u",
@@ -58,8 +61,8 @@ function setup() {
     as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({ execute: async () => [{ email: "owner@example.com" }] }),
     service: async <T,>(fn: (tx: unknown) => Promise<T>) => (calls.push(["service"]), fn({})),
   };
-  agencyEmailTools(tool, ctx as never, { ses: () => ses as never, sendPlatform: async () => "re-1" });
-  return { t: (name: string) => tools.get(name)!, sesSent };
+  agencyEmailTools(tool, ctx as never, { ses: () => ses as never, sendPlatform: async (m: (typeof platformSent)[number]) => (platformSent.push(m), "re-1") });
+  return { t: (name: string) => tools.get(name)!, sesSent, platformSent };
 }
 
 describe("MCP agency email tools", () => {
@@ -103,6 +106,19 @@ describe("MCP agency email tools", () => {
     const { t, sesSent } = setup();
     expect(await t("send_test_sign_in_email")({ agency_id: AG, kind: "magiclink" })).toMatchObject({ sent: true, to: "owner@example.com", via: "ses", from: '"Get Paid" <noreply@mail.getpaid.in>' });
     expect(sesSent[0]).toMatchObject({ to: "owner@example.com", subject: "[Test] Your sign-in link for Get Paid" });
+  });
+
+  it("test sign-in email without white label: the agency's logo and colour (as members get them) from the platform's address", async () => {
+    const { t, sesSent, platformSent } = setup();
+    expect(await t("send_test_sign_in_email")({ agency_id: AG, kind: "magiclink" })).toMatchObject({ sent: true, to: "owner@example.com", via: "resend", branded: true, look: "Get Paid", ownDomain: false });
+    // The brand comes from the same lookup as real delivery (app.auth_email_brand, through the service step).
+    expect(calls).toEqual([["service"], ["brand", AG]]);
+    expect(sesSent).toEqual([]);
+    expect(platformSent[0]).toMatchObject({ to: "owner@example.com", subject: "[Test] Your sign-in link for Get Paid", fromName: "Get Paid" });
+    expect(platformSent[0]!.html).toContain("https://cdn.example.test/gp.png");
+    expect(platformSent[0]!.html?.toLowerCase()).toContain("#333333");
+    expect(platformSent[0]!.html).not.toContain("#1a1a1a");
+    expect(platformSent[0]!.html).toContain("https://crm.example.test/auth/confirm");
   });
 
   it("agency staff and outsiders can't use them", async () => {

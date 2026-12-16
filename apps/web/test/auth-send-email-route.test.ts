@@ -7,13 +7,16 @@ vi.mock("server-only", () => ({}));
 // senders replaced. Only a white-label agency with a verified sending domain (authEmailSender returns a row) brands the
 // email from noreply@ its domain, links on its app domain. Any other agency's people get its look from the platform's
 // address; everyone else gets ASR Media Pro's, links on the platform.
-type Mail = { to: string; subject: string; fromName?: string; text: string };
+type Mail = { to: string; subject: string; fromName?: string; text: string; html?: string };
 const sent: { email: Mail; domain: string | null; fallback?: Mail }[] = [];
 type Sender = { agencyId: string; brand: { name: string; logoUrl: string | null; primaryColor: string | null }; domain: string; appDomain: string };
 let senderRow: Sender | null = null;
 let lookups: Record<string, unknown>[] = [];
 let appDomainAgency: { agencyId: string; name: string; logoUrl: string | null; primaryColor: string | null } | null = null;
 let sesRefuses = false;
+// app.auth_email_brand: the one agency the person works in or was invited to (or the app domain's agency); null: ASR's.
+let brandRow: { name: string; logoUrl: string | null; primaryColor: string | null } | null = null;
+let brandLookups: Record<string, unknown>[] = [];
 const delivered: { via: string; email: Mail }[] = [];
 
 vi.mock("@asr/db", async (importOriginal) => ({
@@ -28,6 +31,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     ...real,
     resolveAppDomain: async () => appDomainAgency,
     authEmailSender: async (_tx: unknown, who: Record<string, unknown>) => (lookups.push(who), senderRow),
+    authEmailBrand: async (_tx: unknown, who: Record<string, unknown>) => (brandLookups.push(who), brandRow),
     // Like the real one: SES for a domain, else (or when SES refuses) the fallback / the email through Resend.
     sendAuthEmail: async (email: Mail, domain: string | null, _deps: unknown, fallback?: Mail) => {
       sent.push({ email, domain, fallback });
@@ -63,6 +67,8 @@ describe("Send Email Hook", () => {
     senderRow = null;
     appDomainAgency = null;
     sesRefuses = false;
+    brandRow = null;
+    brandLookups = [];
     delivered.length = 0;
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -119,10 +125,24 @@ describe("Send Email Hook", () => {
     expect(sent[0]!.email.text).toContain("https://crm.test/auth/confirm?");
   });
 
+  it("a member of an agency that isn't white label: its logo and colour from the platform's address, link on the platform", async () => {
+    brandRow = { name: "ASR Media Pro Agency", logoUrl: "https://cdn.example.test/asr.png", primaryColor: "#333333" };
+    await call(magic());
+    expect(brandLookups[0]).toMatchObject({ userId: "11111111-1111-4111-8111-111111111111", email: "me@example.com", agencyId: null });
+    expect(sent[0]!.domain).toBeNull();
+    expect(delivered[0]!.via).toBe("resend");
+    expect(sent[0]!.email).toMatchObject({ subject: "Your sign-in link for ASR Media Pro Agency", fromName: "ASR Media Pro Agency" });
+    expect(sent[0]!.email.html).toContain("https://cdn.example.test/asr.png");
+    expect(sent[0]!.email.html?.toLowerCase()).toContain("#333333");
+    expect(sent[0]!.email.html).not.toContain("#1a1a1a");
+    expect(sent[0]!.email.text).toContain("https://crm.test/auth/confirm?token_hash=h1&type=magiclink&next=%2Fdashboard");
+  });
+
   it("started on a white-label app domain whose agency has no verified domain: ASR's email, link on the platform, page kept", async () => {
     appDomainAgency = { agencyId: "a2", name: "Brand Co", logoUrl: null, primaryColor: null };
     await call(magic("https://app.brand.co/auth/confirm?next=/x"));
     expect(lookups[0]).toMatchObject({ agencyId: "a2" });
+    expect(brandLookups[0]).toMatchObject({ agencyId: "a2" });
     expect(sent[0]!.email.subject).toBe("Your sign-in link for ASR Media Pro");
     expect(sent[0]!.email.text).toContain("https://crm.test/auth/confirm?token_hash=h1&type=magiclink&next=%2Fx");
     expect(sent[0]!.email.text).not.toContain("brand.co");

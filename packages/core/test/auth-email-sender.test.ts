@@ -46,14 +46,21 @@ describe("authEmailStatus", () => {
   it("white label with a verified domain: the agency's look, From and app domain", async () => {
     expect(await status({})).toMatchObject({ whiteLabel: true, branded: true, look: "Get Paid", from: '"Get Paid" <noreply@mail.getpaid.in>', linkHost: "app.getpaid.in" });
   });
-  it("everything else is fully ASR Media Pro's, with links on the platform", async () => {
-    for (const r of [{ app_domain: null }, { app_domain_status: "pending" }, { archived: true }, { is_platform: true }, { sending_domain: null }]) {
+  it("not white label (or no domain, or no SES): the agency's look from the platform's address, links on the platform", async () => {
+    for (const r of [{ app_domain: null }, { app_domain_status: "pending" }, { is_platform: true }, { sending_domain: null }]) {
       const s = await status(r);
-      expect(s, JSON.stringify(r)).toMatchObject({ look: "ASR Media Pro", linkHost: "crm.asrmediapro.com" });
-      expect(s!.from).toContain("ASR Media Pro");
+      expect(s, JSON.stringify(r)).toMatchObject({ look: "Get Paid", linkHost: "crm.asrmediapro.com" });
+      expect(s!.from).toMatch(/^"Get Paid" </);
+      expect(s!.from).not.toContain("getpaid.in");
     }
-    expect(await status({}, null)).toMatchObject({ branded: true, sesReady: false, look: "ASR Media Pro", linkHost: "crm.asrmediapro.com" });
+    expect(await status({}, null)).toMatchObject({ branded: true, sesReady: false, look: "Get Paid", linkHost: "crm.asrmediapro.com" });
     expect((await status({ is_platform: true }))!.reason).toContain("platform's own agency");
+    expect((await status({ app_domain: null }))!.reason).toContain("your name, logo and colour");
+  });
+  it("an archived agency: fully ASR Media Pro's", async () => {
+    const s = await status({ archived: true });
+    expect(s).toMatchObject({ look: "ASR Media Pro", linkHost: "crm.asrmediapro.com" });
+    expect(s!.from).toContain("ASR Media Pro");
     expect((await status({ app_domain: null }))!.whiteLabel).toBe(false);
   });
 });

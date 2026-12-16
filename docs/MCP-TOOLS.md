@@ -456,7 +456,7 @@ Agency owners (`agency_id`; changes need the White-label branding and domains pe
 | `set_agency_default_email_domain` | `domain_id` or `domain` (verified): client accounts without their own domain and sign-in emails use it (`noreply@`). Neither, or `domain_id: null`: back to the platform's. |
 | `set_agency_email_domain_replies` | `domain_id` or `domain`, `on`: the same as `set_email_domain_replies` for an agency domain; replies to its client accounts' emails from that domain land in each client account's Conversations. Agency owners. |
 | `remove_agency_email_domain` | `domain_id` or `domain` (only when the user asks): removes it here and in SES. |
-| `send_test_sign_in_email` | `kind` magiclink / recovery / invite / email (code), optional `to` (default: your own email). A marked sample whose link and code don't work, sent the way real ones are; returns `via` (ses / resend) and `from`. The smoke test for branded sign-in emails. Only when the user asks. |
+| `send_test_sign_in_email` | `kind` magiclink / recovery / invite / email (code), optional `to` (default: your own email). A marked sample whose link and code don't work, sent the way real ones are (the agency's name, logo and colour: from its domain when white label, else from the platform's address); returns `via` (ses / resend), `from`, `look` and `ownDomain`. The smoke test for branded sign-in emails. Only when the user asks. |
 | `set_platform_agency` | Super admins only: `agency_id`, `on` (default true). Marks the platform's own agency (ASR Media Pro): its sign-in emails always look like ASR Media Pro's, even with its own app domain. Marking one unmarks any other. `list_all_agencies` shows `platformAgency`. |
 
 ## Brand kit
