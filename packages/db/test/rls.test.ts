@@ -2443,11 +2443,13 @@ describe("paid VSL watch progress", () => {
     }
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.funnel_live_host(gen_random_uuid())`)))).toBe("42501");
     const [fA] = await t.admin.execute<{ id: string }>(sql`insert into funnels (agency_id, sub_account_id, name, type) values (${ids.agencyA}, ${ids.subA1}, ${`RLS live host ${Date.now()}`}, 'lead_gen') returning id`);
-    await t.admin.execute(sql`insert into domains (agency_id, sub_account_id, hostname, status) values (${ids.agencyA}, ${ids.subA1}, ${`rls-live-${Date.now()}.example.com`}, 'active')`);
+    const [dA] = await t.admin.execute<{ id: string }>(sql`insert into domains (agency_id, sub_account_id, hostname, status) values (${ids.agencyA}, ${ids.subA1}, ${`rls-live-${Date.now()}.example.com`}, 'active') returning id`);
     await t.admin.execute(sql`insert into funnel_steps (agency_id, sub_account_id, funnel_id, position, key, name, kind, page_id) values (${ids.agencyA}, ${ids.subA1}, ${fA!.id}, 0, 'watch', 'Watch', 'page', ${pg!.id})`);
     const liveHost = (user: string) => as(user, (tx) => tx.execute<{ h: string | null }>(sql`select app.funnel_live_host(${fA!.id}::uuid) as h`)).then((x) => x[0]!.h);
     expect(await liveHost(ids.ownerA)).toMatch(/^(a\.example\.com|rls-live-\d+\.example\.com)$/);
     expect(await liveHost(ids.ownerB)).toBeNull();
+    await t.admin.execute(sql`delete from funnels where id = ${fA!.id}`);
+    await t.admin.execute(sql`delete from domains where id = ${dA!.id}`);
     // The server can; beats are capped by the time since the last one, and the minute unlocks once (tag added once).
     const beat = () => withService(t.admin, (tx) => tx.execute<{ r: { watched: number; unlocked: boolean } }>(sql`select app.vsl_watch(${pg!.id}, ${c!.id}, 60, 42) as r`)).then((x) => x[0]!.r);
     expect((await beat()).watched).toBeLessThanOrEqual(35);
