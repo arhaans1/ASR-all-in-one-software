@@ -41,6 +41,7 @@ import {
   sesApi,
   startOfUtcMonth,
   SesError,
+  sesIdentityCandidates,
   sesTenantName,
   snsStringToSign,
   textToHtml,
@@ -417,6 +418,36 @@ describe("built-in email", () => {
 
     await as(owner, (tx) => saveEmailSettings(tx, subAccountId, { provider: "builtin_ses" }));
     await as(owner, (tx) => removeSendingDomain(tx, subAccountId, id, tses));
+  });
+
+  it("with tenants on, a sending subdomain without its own SES identity is associated through its verified parent", async () => {
+    // Production: mail.asrmediapro.com sends with the asrmediapro.com identity; "Identity <mail.asrmediapro.com> does not exist".
+    expect(sesIdentityCandidates("mail.asrmediapro.com")).toEqual(["mail.asrmediapro.com", "asrmediapro.com"]);
+    expect(sesIdentityCandidates("smile.in")).toEqual(["smile.in"]);
+    const tenantCalls: string[][] = [];
+    const looked: string[] = [];
+    const verified: SesIdentity = { verified: true, dkimStatus: "SUCCESS", dkimTokens: [], mailFromDomain: null, mailFromStatus: null };
+    const tses: SesApi = {
+      ...ses,
+      getDomain: async (d) => (looked.push(d), d === "asrmediapro.com" ? verified : null),
+      resourceArn: async (kind, n) => `arn:aws:ses:ap-south-1:123456789012:${kind}/${n}`,
+      ensureTenant: async (_name, arns) => {
+        if (arns.some((a) => a.endsWith("identity/mail.asrmediapro.com"))) throw new SesError("Identity <mail.asrmediapro.com> does not exist", 404, "NotFoundException");
+        tenantCalls.push(arns);
+      },
+    };
+    await run((tx) => tx.execute(sql`select app.email_tenant_record(${subAccountId}::uuid, null, null)`));
+    await sendTestEmail(run, subAccountId, "me@example.com", { ses: tses, tenants: true });
+    expect(sent.at(-1)!.tenant).toBe(sesTenantName(subAccountId));
+    expect(looked).toEqual(["mail.asrmediapro.com", "asrmediapro.com"]);
+    expect(tenantCalls).toEqual([["arn:aws:ses:ap-south-1:123456789012:identity/asrmediapro.com", "arn:aws:ses:ap-south-1:123456789012:configuration-set/asr-crm"]]);
+
+    // Next send: the parent's association is recognised without asking SES again.
+    await sendTestEmail(run, subAccountId, "me@example.com", { ses: tses, tenants: true });
+    expect(sent.at(-1)!.tenant).toBe(sesTenantName(subAccountId));
+    expect(looked).toHaveLength(2);
+    expect(tenantCalls).toHaveLength(1);
+    await run((tx) => tx.execute(sql`select app.email_tenant_record(${subAccountId}::uuid, null, null)`));
   });
 
   it("the plan's allowance counts built-in sends this month; agencies cap accounts; test emails still go out", async () => {

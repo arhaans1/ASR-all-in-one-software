@@ -626,18 +626,35 @@ export type EmailDeps = {
 /** The SES identity behind the shared alias domain (the domain itself, or a verified parent: AWS_SES_SHARED_IDENTITY). */
 const sharedIdentity = () => (process.env.AWS_SES_SHARED_IDENTITY ?? "").trim().toLowerCase() || sharedEmailDomain();
 
+/** A domain and its parents, nearest first (mail.x.com: mail.x.com, x.com). SES sends from a subdomain with a verified parent's identity. */
+export const sesIdentityCandidates = (domain: string) => {
+  const parts = domain.trim().toLowerCase().split(".").filter(Boolean);
+  return parts.slice(0, -1).map((_, i) => parts.slice(i).join("."));
+};
+
+/** The SES identity a domain sends with: the domain itself if SES has it verified, else its nearest verified parent. */
+async function sesIdentityFor(ses: SesApi, domain: string) {
+  for (const d of sesIdentityCandidates(domain)) if ((await ses.getDomain(d))?.verified) return d;
+  return domain;
+}
+
 /**
  * The client account's SES tenant, with the identity and configuration set this send uses associated
  * with it (created and associated on first use, remembered in email_settings). Null when tenants are
  * off or SES refused: the email then goes out without a tenant rather than not at all.
+ * The identity is the one SES has: for mail.asrmediapro.com with only asrmediapro.com verified, that parent
+ * (looked up only while it isn't associated yet, so normal sends make no SES calls).
  */
 async function tenantFor(tx: UserTx, ses: SesApi, m: { subAccountId: string; agencyId: string; identity: string; configurationSet: string | null }) {
   if (!ses.ensureTenant || !ses.resourceArn) return null;
+  const arn = ses.resourceArn;
   const name = sesTenantName(m.subAccountId);
   try {
     const [state] = await tx.execute<{ tenant: string | null; resources: string[] | null }>(sql`select * from app.email_tenant_state(${m.subAccountId}::uuid)`);
     const have = new Set(state?.tenant === name ? (state.resources ?? []) : []);
-    const needed = [await ses.resourceArn("identity", m.identity), ...(m.configurationSet ? [await ses.resourceArn("configuration-set", m.configurationSet)] : [])];
+    const known = (await Promise.all(sesIdentityCandidates(m.identity).map((d) => arn("identity", d)))).find((a) => have.has(a));
+    const identityArn = known ?? (await arn("identity", await sesIdentityFor(ses, m.identity)));
+    const needed = [identityArn, ...(m.configurationSet ? [await arn("configuration-set", m.configurationSet)] : [])];
     const missing = needed.filter((arn) => !have.has(arn));
     if (missing.length || state?.tenant !== name) {
       await ses.ensureTenant(name, missing, { sub_account_id: m.subAccountId, agency_id: m.agencyId });

@@ -37,8 +37,10 @@ can switch to their own SMTP mailbox under **Conversations → Channels**. Platf
   is associated the first time it's used. What's done is remembered in `email_settings.ses_tenant`
   / `ses_tenant_resources`, so normal sends make no extra SES calls. If tenant setup fails (a missing
   IAM permission, for example) or SES refuses the tenant, the email still goes out without one and
-  the next send tries again. The shared domain's SES identity is `EMAIL_SHARED_DOMAIN` itself unless
-  `AWS_SES_SHARED_IDENTITY` names the verified parent (for example `asrmediapro.com`). The AWS
+  the next send tries again. The identity associated is the one SES actually has: the sending domain if
+  it is verified there, else its nearest verified parent (`mail.asrmediapro.com` sends with the
+  `asrmediapro.com` identity), looked up with `GetEmailIdentity` only until it's associated.
+  `AWS_SES_SHARED_IDENTITY` can still name the shared domain's identity directly. The AWS
   account id for the ARNs comes from `AWS_SES_ACCOUNT_ID`, or one STS `GetCallerIdentity` call.
 - **Tags.** Every send carries the SES tags `sub_account_id`, `agency_id` and `kind`
   (transactional / marketing / test), and uses the configuration set in `AWS_SES_CONFIGURATION_SET`.
