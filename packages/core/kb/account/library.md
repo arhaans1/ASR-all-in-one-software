@@ -134,7 +134,8 @@ Docs and sheets that weren't in a folder before were moved into a top-level fold
 folder that still holds docs or sheets can't be deleted until you move or delete them.
 
 There's no separate Docs item in the left menu any more: everything is here. Old links to the Docs or Sheets list open
-the Library, and links to a single doc or sheet still open it.
+the Library at the **Docs and sheets** folder (or, if there isn't one, the folder your newest doc or sheet is in), and
+links to a single doc or sheet still open it.
 
 ## Search
 

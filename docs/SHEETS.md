@@ -147,7 +147,8 @@ Docs and sheets are files of the Library (docs/ONBOARDING-REVAMP.md §4), next t
   Google Sheets import, and the result lands in that folder (the forms' `folderId`, also for Drive picks).
 - **One place**: the left menu has no Docs item for people who have the Library (`canUseLibrary`), and the old lists
   redirect there: `/s/<id>/docs` and `/sheets` → `/s/<id>/media` (`?q=` kept, `?bin=1` → `?archived=1`;
-  `libraryListRedirect`). The lists stay only for someone with Docs but no Library. Each doc's and sheet's own address
+  `libraryListRedirect`), otherwise opened at the top-level **Docs and sheets** folder, else the newest live doc's (or
+  sheet's) folder, else the first tab (`docsLandingFolder`, read as the person). The lists stay only for someone with Docs but no Library. Each doc's and sheet's own address
   (`/docs/<id>`, `/sheets/<id>`, history, export) is unchanged, so old links to them keep working. The Dashboard's
   unused "docs" tab key is gone.
 - **Search**: the box in the Library's top bar (`?q=`) looks in every folder: file names (`searchLibraryFiles`, live
