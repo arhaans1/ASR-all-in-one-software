@@ -6,6 +6,10 @@ import { db, newWorkspace, nextDay } from "./helpers";
 // used to lose its custom CSS on the live page and in previews; the booking calendar's time list used the browser's grey
 // scrollbar. Checked on a computer and a 390 px phone, in a dark theme with the browser in dark mode.
 
+// Playwright starts Chromium with --hide-scrollbars (every scrollbar 0 px wide); these tests measure scrollbars, so the
+// browser here draws them as a visitor's does.
+test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"], ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}) } });
+
 async function newCalendar(page: Page, subAccountId: string) {
   await page.goto(`/s/${subAccountId}/calendars?tab=calendars`);
   await page.getByRole("button", { name: "New calendar" }).first().click();
@@ -124,8 +128,8 @@ test("every booking calendar has a thin scrollbar by default, and a part's own C
     version: 2,
     theme: { primaryColor: "#4f46e5", style: "light", font: "sans" },
     seo: { title: "Default booking", description: "" },
+    // No `sections` beside the tree: sections given there are edits a v1 tool made, and an empty list would remove the block.
     root: [{ id: "bk2", type: "booking", props: { heading: "Book now", subheading: null, calendarId }, css: "& .asr-bk-slot { letter-spacing: 2px }" }],
-    sections: [],
   });
   for (const colorScheme of ["light", "dark"] as const) {
     const visitor = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme });
