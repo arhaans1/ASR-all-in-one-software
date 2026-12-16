@@ -87,6 +87,19 @@ test("communities in Courses & Community: add, switch, scoped tabs, move a cours
   await expect(row).toContainText("Archived");
   await expect(page.getByTestId(`community-${subAccountId}`)).toContainText("Working on");
   expect((await page.request.get(`/learn/${name}`, { maxRedirects: 0 })).status()).toBe(404);
-  await row.getByRole("button", { name: "Restore" }).click();
-  await expect(row).not.toContainText("Archived");
+  // "Open member portal" for the archived one: a friendly page on the Communities tab, not an error.
+  const opened = await page.request.get(`/s/${subAccountId}/open-portal?portal=${vip}`, { maxRedirects: 0 });
+  expect(opened.status()).toBe(307);
+  await page.goto(`/s/${subAccountId}/open-portal?portal=${vip}`);
+  await page.waitForURL(new RegExp(`/learning/communities\\?archived=${vip}$`));
+  const notice = page.getByTestId("community-archived-notice");
+  await expect(notice).toContainText("This community is archived");
+  await expect(notice).toContainText("VIP Club's member portal doesn't open while it's archived");
+  await expect(notice.getByRole("link", { name: /^Open / })).toHaveAttribute("href", `/s/${subAccountId}/open-portal`);
+  // A community that doesn't exist is still "not found".
+  expect((await page.request.get(`/s/${subAccountId}/open-portal?portal=00000000-0000-4000-8000-000000000000`, { maxRedirects: 0 })).status()).toBe(403);
+  const row2 = page.getByTestId(`community-${vip}`);
+  await row2.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByTestId("community-archived-notice")).toHaveCount(0);
+  await expect(row2).not.toContainText("Archived");
 });

@@ -1650,7 +1650,13 @@ Files: `apps/web/next.config.ts` (the rewrites; next.config may not import the a
   **After every deploy** too: a new deployment starts with an empty cache, so the first tick on it claims the deployment
   (`app.deploy_warm_claim`, once per deployment id, whichever instance gets there first) and starts `/api/jobs/warm`
   (CRON_SECRET), which asks every live address of every account once (`app.public_warm_all`, newest 500, six at a time,
-  within four and a half minutes).
+  within four and a half minutes). That warm asks for the **pages only**, not their image and font copies: a page's
+  cached copy (ISR) serves every edge location, but `/cdn/img`, `/api/thumb` and font copies are kept by each edge
+  location on its own and emptied by the next deploy, so asking for them from the function's region filled one location
+  nobody else reads. On a day with dozens of deploys those requests were nearly all of `/cdn/img`'s traffic, every one
+  a miss (15 Dec 2026: 197 misses and no hits in 24 hours, next to about 100 real page hits), and each ran a function.
+  The warm after a purge (publishing, or the tick) still asks for them. Frequent deploys remain the main cause of low
+  hit rates: merge in batches, and use `[skip deploy]` on merges that can wait.
 - **Pages load faster as served** (the page's saved HTML isn't changed): Google Fonts stylesheets and `@import`s on
   website pages become non-blocking preloads with `display=swap`, with a preconnect to Google's font servers, and the first
   large image (not a logo or icon) gets `fetchpriority="high"` unless the page set its own priority or lazy loading.

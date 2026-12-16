@@ -76,6 +76,8 @@ async function seed(page: import("@playwright/test").Page) {
   const [ch] = await db<{ id: string }[]>`select id from community_channels where community_id = ${ids!.general} order by position limit 1`;
   const [post] = await db<{ id: string }[]>`insert into community_posts ${db({ ...t, community_id: ids!.general, channel_id: ch?.id ?? null, author_contact_id: people.Ishita!, title: "Market day", body: "Sold out of mugs!" })} returning id`;
   for (const who of [people.Aarav!, people.Priya!, people.Kabir!, people.Neha!, ids!.riya]) await db`insert into community_likes ${db({ ...t, post_id: post!.id, contact_id: who })}`;
+  // The business address (Settings → Account) shows under the name on the About card.
+  await db`update sub_accounts set business_address = '14 Potters Lane, Jaipur 302001' where id = ${subAccountId}`;
   return { subAccountId, email, riya: ids!.riya, owner: ids!.owner, people };
 }
 
@@ -116,12 +118,12 @@ test("Members tab: chips and counts, a Skool-like list, search, sort, filters, p
   await expect(about.getByTestId("about-online")).toContainText("4");
   await expect(about.getByTestId("about-admins")).toContainText("2");
   await expect(about.getByTestId("about-admins")).toContainText("Admins");
-  // Headed "About this community"; under it the header's name, with the portal's address under that.
+  // Headed "About this community"; under it the header's name, with the business address under that (never the URL).
   await expect(about.getByRole("heading", { name: "About this community" })).toBeVisible();
   const business = ((await member.locator("[data-portal-header]").getByRole("link").first().getAttribute("aria-label")) ?? "").replace(/ home$/, "");
   expect(business.length).toBeGreaterThan(0);
   await expect(about.getByTestId("about-title")).toHaveText(business);
-  await expect(about.getByTestId("about-address")).toContainText(`/learn/${s.subAccountId}`);
+  await expect(about.getByTestId("about-address")).toHaveText("14 Potters Lane, Jaipur 302001");
   const cards = member.locator("li[data-member]");
   await expect(cards).toHaveCount(10);
   // Recently active first: Riya (this page load), then Priya (1m), Aarav (2m), Neha (3m)…; Vikram (never) last. Full names.
@@ -372,8 +374,14 @@ test("Members tab: chips and counts, a Skool-like list, search, sort, filters, p
   const m = phone.member;
   await m.goto(`/learn/${s.subAccountId}/members`);
   await expect(m.locator("li[data-member]")).toHaveCount(10);
-  // No About card on phones; nothing wider than the screen; one card under another.
-  await expect(m.getByRole("region", { name: "About this community" })).toBeHidden();
+  // The About card under the list on phones (with the address); nothing wider than the screen; one card under another.
+  const phoneAbout = m.getByRole("region", { name: "About this community" });
+  await phoneAbout.scrollIntoViewIfNeeded();
+  await expect(phoneAbout).toBeVisible();
+  await expect(phoneAbout.getByTestId("about-address")).toHaveText("14 Potters Lane, Jaipur 302001");
+  await expect(phoneAbout.getByTestId("about-members")).toContainText("10");
+  expect((await phoneAbout.boundingBox())!.y).toBeGreaterThan((await m.locator("li[data-member]").last().boundingBox())!.y);
+  expect((await phoneAbout.boundingBox())!.width).toBeLessThanOrEqual(390);
   expect(await m.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await m.waitForLoadState("networkidle");
   const card = m.locator(`li[data-member="${s.people.Priya}"]`);

@@ -161,7 +161,10 @@ before.
 **Portal domains** use the existing Vercel flow (`addDomainToVercel`, `checkDomainOnVercel`), one per portal, for
 example `members.asrmediapro.com` for one and `vip.asrmediapro.com` for another.
 
-Archiving or restoring purges the proxy's cached answers for the portal's id, address name and domain.
+Archiving or restoring purges the proxy's cached answers for the portal's id, address name and domain. "Open member
+portal" for an archived community (`/s/<account>/open-portal?portal=<id>`) goes to the Communities tab with
+`?archived=<id>`, which says "This community is archived" (Restore it below for account admins, and a link to open
+the first community); a community that doesn't exist is still "not found".
 
 The **Analytics** tab still covers the whole account.
 

@@ -57,9 +57,10 @@ export function warmAccountPages(subAccountIds: string[]) {
 
 /**
  * Fetches each address once, a few at a time, within the time budget; answers how many pages it asked for. After a
- * page, also the resized images and fonts its first screen shows (from the same domain, so the edge there keeps them).
+ * page, also the resized images and fonts its first screen shows (from the same domain, so the edge there keeps them),
+ * unless `assets` is false (the warm after a deploy, below).
  */
-export async function warmUrls(urls: string[], fetcher: typeof fetch = fetch, options: { parallel?: number; budgetMs?: number } = {}) {
+export async function warmUrls(urls: string[], fetcher: typeof fetch = fetch, options: { parallel?: number; budgetMs?: number; assets?: boolean } = {}) {
   const queue = [...urls];
   const until = Date.now() + (options.budgetMs ?? 50_000);
   let done = 0;
@@ -69,7 +70,7 @@ export async function warmUrls(urls: string[], fetcher: typeof fetch = fetch, op
       try {
         const res = await get(url, "text/html");
         const html = res.ok && (res.headers.get("content-type") ?? "").includes("text/html") ? await res.text() : (await res.body?.cancel(), "");
-        for (const asset of firstScreenAssets(html)) {
+        for (const asset of options.assets === false ? [] : firstScreenAssets(html)) {
           if (Date.now() >= until) break;
           const a = await get(new URL(asset, url).toString(), "*/*").catch(() => null);
           await a?.body?.cancel().catch(() => undefined);
