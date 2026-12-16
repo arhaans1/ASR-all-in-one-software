@@ -1,6 +1,8 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
+
 // The Supabase Send Email Hook end to end (signature, agency lookup, branding, sending) with the database and
 // senders replaced. Only a white-label agency with a verified sending domain (authEmailSender returns a row) brands the
 // email: its look, noreply@ its domain, links on its app domain. Everyone else gets ASR Media Pro's, links on the platform.

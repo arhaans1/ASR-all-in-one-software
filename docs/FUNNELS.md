@@ -1502,7 +1502,7 @@ nodes, while every v1 page keeps working. Files: `packages/core/src/page-tree/` 
   MCP, on the live page or in previews: page custom CSS, element CSS and a booking block's look are always allowed,
   with the save checks above (no `url()`, `@import`, `<` and the rest). Custom code sections (sandboxed HTML, no access
   to the page or its cookies) don't need it either. Before the label said "Custom JS/CSS on pages" (renamed in migration
-  1427).
+  1428).
 - **Text shadow, rotate and slant:** `style.textShadow` (`soft`, `strong`, or `glow` in the brand colour) on text, and
   `style.rotate` (−180 to 180 degrees) and `style.skewX` / `style.skewY` (slant, −45 to 45 degrees) on any part but
   sections and blocks, all per device (Style → Typography, Spacing and size). Rotation uses the CSS `rotate` property, so

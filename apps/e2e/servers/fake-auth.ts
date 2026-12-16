@@ -53,7 +53,18 @@ export function startFakeAuth(port: number, databaseUrl: string) {
   const lastLink = new Map<string, string>(); // email → link
   // Changing the sign-in email: the new address waits for its confirmation link (token_hash, type email_change).
   const emailChanges = new Map<string, { userId: string; email: string }>(); // token hash → change
-  const pendingEmail = (userId: string) => [...emailChanges.values()].find((c) => c.userId === userId)?.email;
+  // The pending address is kept on auth.users (email_change), as in Supabase, so cancelling (app.cancel_email_change) shows.
+  const pendingEmail = async (userId: string) => {
+    const [r] = await sql<{ email_change: string | null }[]>`select email_change from auth.users where id = ${userId}`;
+    return r?.email_change || undefined;
+  };
+  const emailChangeLink = async (userId: string, email: string, to: string) => {
+    for (const [k, c] of emailChanges) if (c.userId === userId) emailChanges.delete(k);
+    const tokenHash = randomBytes(20).toString("hex");
+    emailChanges.set(tokenHash, { userId, email });
+    await sql`update auth.users set email_change = ${email}, email_change_sent_at = now() where id = ${userId}`;
+    lastLink.set(email, `${to}${to.includes("?") ? "&" : "?"}token_hash=${tokenHash}&type=email_change`);
+  };
   const files = new Map<string, { type: string; body: Buffer }>(); // "bucket/path" → file
   const tokens = new Map<string, string>(); // signed read / upload token → "bucket/path"
 
@@ -83,7 +94,9 @@ export function startFakeAuth(port: number, databaseUrl: string) {
       return { id: r.id, friendly_name: info?.name ?? "", factor_type: "totp", status: r.status, created_at: info?.created ?? new Date().toISOString(), updated_at: info?.created ?? new Date().toISOString() };
     });
   };
-  const userJson = async (u: User) => ({
+  const userJson = async (u: User) => {
+    const newEmail = await pendingEmail(u.id);
+    return {
     id: u.id,
     aud: "authenticated",
     role: "authenticated",
@@ -93,12 +106,13 @@ export function startFakeAuth(port: number, databaseUrl: string) {
     phone: "",
     app_metadata: { provider: "email", providers: ["email"] },
     user_metadata: u.meta,
-    ...(pendingEmail(u.id) ? { new_email: pendingEmail(u.id) } : {}),
+    ...(newEmail ? { new_email: newEmail } : {}),
     identities: [],
     factors: await factorsOf(u.id),
     created_at: u.created,
     updated_at: u.created,
-  });
+  };
+  };
   const session = async (u: User, aal: Aal = "aal1") => {
     const rt = randomBytes(24).toString("hex");
     refresh.set(rt, { id: u.id, aal });
@@ -268,11 +282,7 @@ export function startFakeAuth(port: number, databaseUrl: string) {
           if (typeof b.email === "string" && b.email.toLowerCase() !== u.email.toLowerCase()) {
             if ((await factorsOf(u.id)).some((f) => f.status === "verified") && verifyClaims(auth)?.aal !== "aal2") return fail(res, 403, "insufficient_aal", "AAL2 session is required to update email or password when MFA is enabled.");
             if (await byEmail(b.email)) return fail(res, 422, "email_exists", "A user with this email address has already been registered");
-            for (const [k, c] of emailChanges) if (c.userId === u.id) emailChanges.delete(k);
-            const tokenHash = randomBytes(20).toString("hex");
-            emailChanges.set(tokenHash, { userId: u.id, email: b.email.toLowerCase() });
-            const to = url.searchParams.get("redirect_to") ?? "";
-            lastLink.set(b.email.toLowerCase(), `${to}${to.includes("?") ? "&" : "?"}token_hash=${tokenHash}&type=email_change`);
+            await emailChangeLink(u.id, b.email.toLowerCase(), url.searchParams.get("redirect_to") ?? "");
           }
         }
         return send(res, 200, await userJson(u));
@@ -280,15 +290,24 @@ export function startFakeAuth(port: number, databaseUrl: string) {
       // Confirming an email change (verifyOtp with the link's token_hash): the address changes, and a session comes back.
       if (req.method === "POST" && path === "/verify") {
         const b = await readBody(req);
-        const change = b.type === "email_change" ? emailChanges.get(String(b.token_hash ?? "")) : undefined;
+        const found = b.type === "email_change" ? emailChanges.get(String(b.token_hash ?? "")) : undefined;
+        const change = found && (await pendingEmail(found.userId)) === found.email ? found : undefined;
         if (!change) return fail(res, 403, "otp_expired", "Email link is invalid or has expired");
         emailChanges.delete(String(b.token_hash));
         const before = await byId(change.userId);
-        await sql`update auth.users set email = ${change.email} where id = ${change.userId}`;
+        await sql`update auth.users set email = ${change.email}, email_change = '', email_change_sent_at = null where id = ${change.userId}`;
         const pw = before ? passwords.get(before.email.toLowerCase()) : undefined;
         if (pw) passwords.set(change.email, pw);
         const u = await byId(change.userId);
         return send(res, 200, await session(u!));
+      }
+      // Sending the email change link again (auth.resend type email_change): a new link for the pending address.
+      if (req.method === "POST" && path === "/resend") {
+        const b = await readBody(req);
+        const email = String(b.email ?? "").toLowerCase();
+        const [row] = b.type === "email_change" && email ? await sql<{ id: string }[]>`select id from auth.users where email_change = ${email}` : [];
+        if (row) await emailChangeLink(row.id, email, url.searchParams.get("redirect_to") ?? "");
+        return send(res, 200, {});
       }
       if (req.method === "POST" && path === "/logout") return send(res, 204, {});
       if (req.method === "POST" && path === "/recover") {

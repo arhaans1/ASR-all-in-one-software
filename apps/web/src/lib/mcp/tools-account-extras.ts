@@ -38,6 +38,12 @@ import {
   setAccountPin,
   setClientTaskDone,
   completeOnboarding,
+  assertEmailFree,
+  cancelEmailChange,
+  cleanNewEmail,
+  emailChangeLinks,
+  emailChangeWait,
+  myPendingEmailChange,
   submitIntake,
   switcherPrefs,
   syncIntakeSteps,
@@ -45,6 +51,7 @@ import {
   type IntakeField,
 } from "@asr/core";
 import { z } from "zod";
+import { deliverAuthEmails } from "@/lib/auth-email-delivery";
 import { requireModuleAccess } from "./access";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -59,18 +66,67 @@ export function accountExtraTools(tool: ToolFn, ctx: McpCtx) {
   // ── My profile (the signed-in person's own rows) ──
   tool(
     "get_my_profile",
-    "Your own profile (My profile): name, sign-in email, phone, time zone and light/dark theme.",
+    "Your own profile (My profile): name, sign-in email, a sign-in email change waiting for confirmation (pendingEmail), phone, time zone and light/dark theme.",
     {},
     async () => {
-      const [p, prefs] = await ctx.as((tx) => Promise.all([getMyProfileDetails(tx, ctx.userId), getPreferences(tx, ctx.userId)]));
-      return { fullName: p.fullName, email: p.email, phone: p.phone, timeZone: p.timeZone, theme: typeof prefs.theme === "string" ? prefs.theme : "system", url: `${ctx.origin}/account` };
+      const [p, prefs, pending] = await ctx.as((tx) => Promise.all([getMyProfileDetails(tx, ctx.userId), getPreferences(tx, ctx.userId), myPendingEmailChange(tx)]));
+      return {
+        fullName: p.fullName,
+        email: p.email,
+        pendingEmail: pending?.newEmail ?? null,
+        pendingEmailSentAt: pending?.sentAt ?? null,
+        phone: p.phone,
+        timeZone: p.timeZone,
+        theme: typeof prefs.theme === "string" ? prefs.theme : "system",
+        url: `${ctx.origin}/account`,
+      };
     },
     { readOnly: true },
   );
 
+  // Your own sign-in email (docs/ARCHITECTURE.md "Changing your sign-in email"): only ever your own; nothing changes
+  // until both the new and the current address confirm the link we email them.
+  tool(
+    "request_email_change",
+    "Start changing your own sign-in email. We email a confirmation link to the new address and to your current one; nothing changes until both are confirmed, and you keep the same account, so every client account, role and record stays yours. Call it again with the same address to resend (at most once a minute). Refused when someone else already uses the address. It can't change anyone else's email.",
+    { new_email: z.string().max(320).describe("The new sign-in email") },
+    async ({ new_email }) => {
+      const { current, email, pending } = await ctx.as(async (tx) => {
+        const me = await getMyProfileDetails(tx, ctx.userId);
+        const email = cleanNewEmail(new_email, me.email);
+        await assertEmailFree(tx, email);
+        return { current: me.email, email, pending: await myPendingEmailChange(tx) };
+      });
+      if (!current) throw new UserFacingError("Your account has no sign-in email yet. Set one in the app.");
+      const wait = emailChangeWait(pending?.sentAt ?? null);
+      if (wait > 0) throw new UserFacingError(`A confirmation email just went out. Try again in ${wait} seconds.`);
+      const { currentTokenHash, newTokenHash } = await emailChangeLinks({ currentEmail: current, newEmail: email });
+      // Supabase's field names, as its Send Email Hook gives them: token_hash goes to the new address, token_hash_new to the current one.
+      const sent = await deliverAuthEmails(
+        {
+          user: { id: ctx.userId, email: current, new_email: email },
+          email_data: { email_action_type: "email_change", token_hash: newTokenHash, token_hash_new: currentTokenHash, redirect_to: `${ctx.origin}/auth/confirm?next=${encodeURIComponent("/account")}` },
+        },
+        ctx.origin,
+      );
+      if (!sent.ok) throw new UserFacingError("Couldn't send the confirmation emails. Try again in a minute.");
+      return { pendingEmail: email, currentEmail: current, message: `Confirmation links sent to ${email} and ${current}. Your sign-in email changes once both are opened.`, url: `${ctx.origin}/account` };
+    },
+  );
+
+  tool(
+    "cancel_email_change",
+    "Cancel your own sign-in email change that's waiting for confirmation: the links already sent stop working and you keep your current email.",
+    {},
+    async () => {
+      const cancelled = await ctx.as((tx) => cancelEmailChange(tx));
+      return { cancelled, message: cancelled ? "Email change cancelled." : "There was no email change waiting." };
+    },
+  );
+
   tool(
     "update_my_profile",
-    "Change your own name, phone or time zone (an IANA zone such as Asia/Kolkata; \"\" uses the account's). Only what you pass changes. Your sign-in email and password change in the app.",
+    "Change your own name, phone or time zone (an IANA zone such as Asia/Kolkata; \"\" uses the account's). Only what you pass changes. Your sign-in email changes with request_email_change; your password in the app.",
     { full_name: z.string().max(100).optional(), phone: z.string().max(24).optional().describe('"" removes it'), time_zone: z.string().max(64).optional().describe('e.g. Asia/Kolkata; "" removes it') },
     async ({ full_name, phone, time_zone }) => {
       if ([full_name, phone, time_zone].every((v) => v === undefined)) throw new UserFacingError("Pass at least one of full_name, phone or time_zone.");

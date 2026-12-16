@@ -1,11 +1,11 @@
 "use server";
 
-import { cleanTotpCode, UserFacingError } from "@asr/core";
+import { assertEmailFree, cancelEmailChange, cleanNewEmail, cleanTotpCode, emailChangeErrorMessage, emailChangeWait, myPendingEmailChange, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
-import { requireRealUser, requireUser } from "@/lib/session";
+import { asUser, requireRealUser, requireUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { appUrl } from "@/lib/app-url";
 
@@ -92,31 +92,69 @@ export async function changePasswordAction(_: ActionState, form: FormData): Prom
   return result;
 }
 
+/** Where the confirmation link lands: back on the page the change started from (My profile or Sign-in & security). */
+const EMAIL_PAGES = ["/account", "/account/security"] as const;
+const emailPage = (form: FormData) => {
+  const back = formText(form, "back");
+  return (EMAIL_PAGES as readonly string[]).includes(back) ? back : "/account";
+};
+const confirmLink = async (back: string) => `${await appUrl()}/auth/confirm?next=${encodeURIComponent(back)}`;
+
 /**
- * Changes the signed-in person's own sign-in email. Supabase emails a confirmation link to the new address (and,
- * with secure email change, to the current one too); nothing changes until it's confirmed. Once it is, the
- * sync_profile_email trigger copies it to their profile. Nobody else can change someone's email.
+ * Starts a change of the signed-in person's own sign-in email (docs/ARCHITECTURE.md "Changing your sign-in email").
+ * Supabase emails a confirmation link to the new address (and, with secure email change, to the current one too);
+ * nothing changes until it's confirmed, and they keep the same account (user id), so every membership and role stays.
+ * Once confirmed, sync_profile_email copies it to their profile and on_email_change logs it and moves their open
+ * invitations. Nobody can change someone else's email.
  */
 export async function changeEmailAction(_: ActionState, form: FormData): Promise<ActionState> {
   let needsCode = false;
+  const back = emailPage(form);
   const result = await runAction(async () => {
     await notViewingAs();
     const user = await requireRealUser();
-    const email = z.email("Enter a valid email address.").max(320).parse(formText(form, "email").trim().toLowerCase());
-    if (email === user.email?.toLowerCase()) throw new UserFacingError("That's already your sign-in email.");
+    const email = cleanNewEmail(formText(form, "email"), user.email);
+    await asUser((tx) => assertEmailFree(tx, email));
     const supabase = await createSupabaseServerClient();
-    const { error } = await supabase.auth.updateUser({ email }, { emailRedirectTo: `${await appUrl()}/auth/confirm?next=${encodeURIComponent("/account/security")}` });
+    const { error } = await supabase.auth.updateUser({ email }, { emailRedirectTo: await confirmLink(back) });
     if (error && (error.code === "insufficient_aal" || /aal2/i.test(error.message))) {
       needsCode = true;
       return;
     }
-    if (error?.code === "email_exists" || /already (been )?registered|already exists/i.test(error?.message ?? "")) throw new UserFacingError("Another account already uses that email.");
-    if (error?.code === "over_email_send_rate_limit" || error?.status === 429) throw new UserFacingError("Too many emails just now. Try again in a few minutes.");
-    if (error) throw new UserFacingError("Couldn't start the email change. Try again in a minute.");
+    if (error) throw new UserFacingError(emailChangeErrorMessage(error));
+    revalidatePath(back);
     return { message: `Check ${email} (and your current inbox) for a confirmation link. Your sign-in email changes once you confirm.` };
   });
-  if (needsCode) redirect(`/auth/mfa?next=${encodeURIComponent("/account/security")}`);
+  if (needsCode) redirect(`/auth/mfa?next=${encodeURIComponent(back)}`);
   return result;
+}
+
+/** Sends the confirmation email(s) for their pending email change again (Supabase allows one a minute). */
+export async function resendEmailChangeAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const back = emailPage(form);
+  return runAction(async () => {
+    await notViewingAs();
+    const pending = await asUser((tx) => myPendingEmailChange(tx));
+    if (!pending) throw new UserFacingError("There's no email change waiting. Start a new one.");
+    const wait = emailChangeWait(pending.sentAt);
+    if (wait > 0) throw new UserFacingError(`We just sent it. You can send it again in ${wait} seconds.`);
+    const supabase = await createSupabaseServerClient();
+    const { error } = await supabase.auth.resend({ type: "email_change", email: pending.newEmail, options: { emailRedirectTo: await confirmLink(back) } });
+    if (error) throw new UserFacingError(emailChangeErrorMessage(error));
+    revalidatePath(back);
+    return { message: `Sent again to ${pending.newEmail}.` };
+  });
+}
+
+/** Cancels their pending email change: the links already sent stop working. */
+export async function cancelEmailChangeAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const back = emailPage(form);
+  return runAction(async () => {
+    await notViewingAs();
+    const cancelled = await asUser((tx) => cancelEmailChange(tx));
+    revalidatePath(back);
+    return { message: cancelled ? "Email change cancelled. You still sign in with your current email." : "There was no email change waiting." };
+  });
 }
 
 /** Signs this person out everywhere except this browser (lost phone, shared computer). */

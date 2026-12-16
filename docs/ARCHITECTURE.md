@@ -174,6 +174,32 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   means no sign-in email, and Supabase shows the error to the person. Turning the hook off goes back to
   Supabase's own emails.
 
+### Changing your sign-in email
+- People change only their own sign-in email: My profile (and Sign-in & security) → "Change email" → the new address →
+  "Send confirmation link". It calls Supabase's `auth.updateUser({ email })` with the person's own session, so Supabase
+  sends the confirmation through the Send Email Hook above (same brand as every other sign-in email; with "Secure email
+  change" on, one link to the current address and one to the new one). There is no admin-forced change of someone else's
+  email anywhere (app or MCP).
+- Before asking Supabase, `app.email_change_taken` (as the person) refuses an address another user has: "Another account
+  already uses that email. Pick a different address." Supabase's own `email_exists` maps to the same message.
+- Until it's confirmed the page shows "Confirmation sent to <new>" with **Resend** (`auth.resend` type `email_change`,
+  once a minute) and **Cancel change** (`app.cancel_email_change()`: clears the person's own `auth.users.email_change*`
+  and its one-time tokens). The pending address comes from `app.my_pending_email_change()`. Neither works while
+  "Log in as" someone (`app.impersonator_id()`).
+- The link opens `/auth/confirm?token_hash=…&type=email_change`: the first of two links comes back with
+  `?email=half` ("open the other link"), the last with a session and `?email=confirmed`; a used or expired link goes to
+  `/login?error=email_change`. The user id never changes, so every agency / client account membership, role and record
+  stays. `sync_profile_email` copies the new address to `profiles` (team lists read it from there), and the
+  `on_email_change` trigger on `auth.users` (migration 1427) moves the person's open invitations and open super admin
+  invites to the new address and writes `audit_log` entries `email_change_requested`, `email_change_cancelled` and
+  `email_change_confirmed` (metadata `{from, to}`; one per agency team / client account the person is in, so each
+  Activity log shows it). That trigger never blocks the change itself (errors become warnings).
+- MCP: `request_email_change` (`new_email`) has no Supabase session, so after the same checks it asks GoTrue's admin
+  `generate_link` (types `email_change_current` and `email_change_new`, `SUPABASE_SECRET_KEY`, only for the signed-in
+  person's own account) for the two tokens without sending anything, then sends both emails itself through the same
+  branded delivery as the hook (`apps/web/src/lib/auth-email-delivery.ts`). It is refused unless Supabase's "Secure
+  email change" is on, so an access key alone can't move someone's sign-in: the current inbox has to confirm too.
+  `cancel_email_change` cancels; `get_my_profile` returns `pendingEmail`. Code: `packages/core/src/email-change.ts`.
 ### My profile
 - Everything that belongs to the person rather than to a business is one page, `/account` (`apps/web/src/app/account/`),
   opened from **My profile** in the user menu at the bottom of the sidebar. Its layout draws the app frame once with a

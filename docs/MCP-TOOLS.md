@@ -1131,8 +1131,10 @@ needs the browser, and your password and two-step sign-in are changed in the app
 
 | Tool | What it does |
 |---|---|
-| `get_my_profile` | Your name, sign-in email, phone, time zone and `theme`. Read-only. |
+| `get_my_profile` | Your name, sign-in email, phone, time zone and `theme`, and `pendingEmail` / `pendingEmailSentAt` while an email change waits for confirmation. Read-only. |
 | `update_my_profile` | Any of `full_name`, `phone`, `time_zone` (IANA, e.g. `Asia/Kolkata`; `""` clears phone or time zone). Only what's passed changes. |
+| `request_email_change` | `new_email`. Changes your **own** sign-in email: emails a confirmation link to the new address and one to your current address (both must be opened; needs Supabase's "Secure email change"). Refused when another account uses the address, or within a minute of the last email. Same user id, memberships and roles. There is no tool to change someone else's email. |
+| `cancel_email_change` | Cancels your own pending email change; the links stop working. |
 | `set_my_theme` | `light`, `dark` or `system`; follows you to every device. |
 | `list_account_switcher` | Your account switcher: `pinned` and `recent` client accounts (id, name, address, agency, link); with `search`, the accounts whose name, address or agency contains it (any case), pinned first (`limit`, default 50). Read-only. |
 | `pin_account` | `sub_account_id`, `pinned` (default true): pins a client account to the top of your switcher, or unpins it. Up to 100; only accounts you can open. |
