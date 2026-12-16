@@ -22,6 +22,8 @@ import {
   listAgencyMetaLinks,
   removeClientMetaToken,
   saveClientMetaToken,
+  MANAGED_META_DENIED,
+  clientMetaAccess,
   saveMetaConnection,
   saveMetaLink,
   selectionFrom,
@@ -168,6 +170,8 @@ beforeAll(async () => {
   outsider = await t.createUser("outsider@example.com");
   agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Dr Mehta" }));
+  // Client admins connect Meta and link ad accounts only on self-managed accounts (docs/META_ADS.md "Managed accounts").
+  await t.admin.execute(sql`update sub_accounts set management = 'self' where id = ${subAccountId}::uuid`);
   const { agencyMembers } = await import("@asr/db");
   await t.admin.insert(agencyMembers).values({ agencyId, userId: staff, role: "staff" });
   await t.admin.insert(subAccountMembers).values([
@@ -234,6 +238,27 @@ describe("meta connection and links", () => {
     const back = (await as(client, (tx) => metaClientFor(tx, subAccountId, spy(fakeGraph()))))!;
     await listAdAccounts(back, true);
     expect(seen.at(-1)).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it("on an account the agency manages, only the agency changes Meta; the client's existing connection is kept", async () => {
+    const clientAdmin = (await t.admin.execute<{ id: string }>(sql`select id from auth.users where email = 'client-admin@example.com'`))[0]!.id;
+    // The client connected their own Meta while the account was self-managed.
+    expect(await as(clientAdmin, (tx) => saveClientMetaToken(tx, { agencyId, subAccountId, userId: clientAdmin }, "EAAC" + "y".repeat(60), fakeGraph()))).toBe(1);
+    await t.admin.execute(sql`update sub_accounts set management = 'managed' where id = ${subAccountId}::uuid`);
+    try {
+      const TOKEN2 = "EAAC" + "z".repeat(60);
+      await expect(as(clientAdmin, (tx) => saveClientMetaToken(tx, { agencyId, subAccountId, userId: clientAdmin }, TOKEN2, fakeGraph()))).rejects.toThrow(MANAGED_META_DENIED);
+      expect(await as(clientAdmin, (tx) => clientMetaAccess(tx, subAccountId))).toEqual({ managed: true, allowed: false });
+      expect(await as(owner, (tx) => clientMetaAccess(tx, subAccountId))).toEqual({ managed: true, allowed: true });
+      // Nothing was removed: the client's own connection still reports.
+      expect((await as(clientAdmin, (tx) => getMetaLink(tx, subAccountId)))!.tokenHint).toBe("yyyy");
+      await expect(as(clientAdmin, (tx) => removeClientMetaToken(tx, subAccountId))).rejects.toThrow(MANAGED_META_DENIED);
+      // The agency removes it ("Disconnect client's Meta").
+      await as(owner, (tx) => removeClientMetaToken(tx, subAccountId));
+      expect((await as(owner, (tx) => getMetaLink(tx, subAccountId)))!.tokenHint).toBeNull();
+    } finally {
+      await t.admin.execute(sql`update sub_accounts set management = 'self' where id = ${subAccountId}::uuid`);
+    }
   });
 });
 

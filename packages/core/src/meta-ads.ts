@@ -1013,6 +1013,7 @@ export async function saveMetaLink(tx: UserTx, scope: { agencyId: string; subAcc
 /** A client connects their own Meta token (checked with Meta first); their dashboard then uses it instead of the agency's. */
 export async function saveClientMetaToken(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, token: string, fetchImpl: Fetch = fetch) {
   const v = metaConnectionInput.shape.token.parse(token);
+  await assertClientMeta(tx, scope.subAccountId);
   const accounts = await listAdAccounts(new MetaClient(v, null, fetchImpl), true);
   const values = { encryptedToken: encryptSecret(v), tokenHint: v.slice(-4), tokenSource: "system_user", tokenExpiresAt: null, metaUserId: null };
   await tx
@@ -1038,6 +1039,7 @@ export async function pruneClientAccounts(tx: UserTx, subAccountId: string, visi
 
 /** Back to the agency's connection: the ad accounts linked through the client's own connection are unlinked. */
 export async function removeClientMetaToken(tx: UserTx, subAccountId: string) {
+  await assertClientMeta(tx, subAccountId);
   await tx
     .update(metaAdLinks)
     .set({ encryptedToken: null, tokenHint: null, tokenSource: null, tokenExpiresAt: null, metaUserId: null, adAccountId: null, accountName: null, pageId: null, pageName: null, instagramUserId: null, instagramUsername: null })
