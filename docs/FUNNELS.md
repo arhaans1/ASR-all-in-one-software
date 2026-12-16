@@ -498,6 +498,27 @@ really watched for the set time → the booking calendar with qualifying questio
   `get_vsl_watch_progress`; `list_funnels` (type `paid_vsl_call`), `publish_funnel` and `delete_funnel` work as for
   every funnel.
 
+## Paid long-form call booking
+
+`paid_long_form_call` (`funnel-templates/paid-long-form.ts`), the builder template for the Paid long-form call
+booking funnel type (docs/ONBOARDING-REVAMP.md "Built-in funnel types"): people apply, pay, then book.
+
+- **Steps:** Sales letter (the long-form call booking letter; "Apply for a call" opens the application pop-up) →
+  Checkout (`{{funnel.offer_link}}`) → Booking page → Not a fit page (only for disqualified answers, never "the next
+  step") → Thank-you page.
+- **Application:** the call-booking application (two steps, the lead is saved after step 1; placeholder qualifying
+  questions). It goes on to the checkout; the disqualify rules (left for the owner to set) send people to the Not a fit
+  page, so they never reach the payment.
+- **Payment before the call:** the funnel makes its own product (₹499 by default, the "Price to book a call" setting;
+  archived until the funnel is published, like the Paid VSL's) whose buyers go straight to the booking page. The
+  Payment gateway card and the "connect a gateway" notice work as for the Paid VSL.
+- **Pipeline:** Applied → Paid → Call booked → No-show → Call done → Follow-up → Won → Lost.
+- **Automations:** W0 started the application, W1 applied but not paid (payment reminders until they pay), W2 paid but
+  not booked (book your call), W3 booked (confirmation and prep), W4 no-show (rebook: the payment still covers the
+  call), W5 call done (follow-ups with the owner's offer link).
+- Creating a funnel without settings (e.g. MCP `create_funnel_from_template` with none) keeps the template's defaults;
+  only the settings passed replace them.
+
 ## Videos for VSLs and webinars
 
 A paid VSL's video (the funnel's **Video link**, and a VSL watch section's own link) and an evergreen webinar's video

@@ -4747,6 +4747,20 @@
       "when": 1797398214746,
       "tag": "1423_board_project_cards_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 680,
+      "version": "7",
+      "when": 1797401316939,
+      "tag": "1424_funnel_type_paid_long_form",
+      "breakpoints": true
+    },
+    {
+      "idx": 681,
+      "version": "7",
+      "when": 1797401342075,
+      "tag": "1425_funnel_types_paid_long_form_fns",
+      "breakpoints": true
     }
   ]
 }

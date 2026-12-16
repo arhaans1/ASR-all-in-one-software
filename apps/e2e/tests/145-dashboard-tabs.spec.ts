@@ -99,7 +99,7 @@ test("dashboard tabs: the project overview is locked for the client until onboar
   await client.goto(`/s/${sub}/dashboard/project`);
   await expect(client.getByTestId("project-locked")).toHaveCount(0);
   await expect(client.getByRole("heading", { name: /^VSL Call Booking Funnel/ })).toBeVisible();
-  await expect(client.getByText("Copy & Script").first()).toBeVisible(); // onboarding is done, the next phase is open
+  await expect(client.getByText("Research & Strategy").first()).toBeVisible(); // onboarding is done, the next phase is open
   await client.getByRole("tab", { name: "Board" }).click();
   await expect(client.getByTestId("project-kanban")).toBeVisible();
   await client.getByRole("tab", { name: "Timeline" }).click();

@@ -107,7 +107,7 @@ describe("project progress", () => {
   it("builds the road to launch with stages, the approval and launch", () => {
     const now = new Date("2025-12-15T06:00:00Z");
     const j = buildJourney(summarizeProject(camBoard({ p0: "2025-12-05T10:30:00Z" }), now), now)!;
-    expect(j.milestones.map((m) => m.tag)).toEqual(["Start", "Kick-off", "Stage 1", "Your approval", "Stage 2", "Stage 3", "Stage 4", "Launch"]);
+    expect(j.milestones.map((m) => m.tag)).toEqual(["Start", "Kick-off", "Stage 1", "Your approval", "Stage 2", "Stage 3", "Stage 4", "Stage 5", "Launch"]);
     expect(j.milestones[0]).toMatchObject({ status: "done", dateKind: "done" });
     expect(j.current).toMatchObject({ title: "Welcome call", status: "current" });
     expect(j.launch).toMatchObject({ title: "Ads go live", dateKind: "estimate" });
@@ -311,13 +311,14 @@ describe("projects", () => {
     await expect(as(client, (tx) => setFunnelType(tx, subAccountId, "cam"))).rejects.toThrow("You can't change this client's funnel type.");
   });
 
-  it("has nine funnel types, each with a template that starts with the same Client Onboarding phase", () => {
+  it("has ten funnel types, each with a template that starts with the same Client Onboarding phase", () => {
     expect(FUNNEL_TYPES.map((f) => f.longName)).toEqual([
       "Free Webinar Funnel",
       "Paid Webinar Funnel",
       "VSL Call Booking Funnel",
       "Paid VSL Call Booking Funnel",
       "Long-form Call Booking Funnel",
+      "Paid Long-form Call Booking Funnel",
       "CAM Funnel",
       "Lead Magnet Funnel",
       "Lead Generation Funnel",
@@ -329,6 +330,50 @@ describe("projects", () => {
       expect(t.slice(1).flatMap((p) => p.tasks).some((x) => x.isOnboarding)).toBe(false);
     }
     expect([toFunnelType("VSL"), toFunnelType("CAM"), toFunnelType("lead_magnet"), toFunnelType("x")]).toEqual(["vsl_call", "cam", "lead_magnet", null]);
+  });
+
+  it("matches the approved checklists: 7 onboarding steps, then each type's phases and task counts", () => {
+    expect(PROJECT_TEMPLATES.cam[0]!.tasks.map((t) => [t.name, t.owner, t.isOnboarding])).toEqual(
+      ["Fill in the onboarding form", "Upload your logo", "Upload your photos", "Upload testimonials & case studies", "Give us Meta Ads access", "Share your Razorpay keys or login", "Share your domain login or DNS access"].map((n) => [n, "client", true]),
+    );
+    const count = (t: keyof typeof PROJECT_TEMPLATES) => PROJECT_TEMPLATES[t].slice(1).reduce((n, p) => n + p.tasks.length, 0);
+    expect(Object.fromEntries(FUNNEL_TYPES.map((f) => [f.value, count(f.value)]))).toEqual({
+      free_webinar: 23,
+      paid_webinar: 25,
+      vsl_call: 24,
+      paid_vsl_call: 26,
+      long_form_call: 20,
+      paid_long_form_call: 22,
+      cam: 26,
+      lead_magnet: 21,
+      lead_gen: 19,
+      blank: 17,
+    });
+    const phases = (t: keyof typeof PROJECT_TEMPLATES) => PROJECT_TEMPLATES[t].slice(1).map((p) => `${p.name}${p.dueAfter ? ` (${p.dueAfter} +${p.dueDays})` : ""}`);
+    expect(phases("paid_long_form_call")).toEqual(["Research & Strategy (onboarding +3)", "Offer & Copy Creation (onboarding +3)", "Ad Creatives (approval +5)", "Funnel Build (approval +5)", "Recording", "Launch"]);
+    expect(phases("lead_magnet")).toEqual(["Research & Strategy (onboarding +3)", "Lead Magnet & Copy (onboarding +3)", "Client Approval", "Lead Magnet Creation (approval +5)", "Ad Creatives (approval +5)", "Funnel Build (approval +5)", "Launch"]);
+    expect(phases("cam")[1]).toBe("Course Creation (approval +5)");
+    for (const f of FUNNEL_TYPES) {
+      const t = PROJECT_TEMPLATES[f.value];
+      // Every type: Research & Strategy first, one client approval, the same Launch phase last.
+      expect(t[1]!.tasks.map((x) => x.name)).toEqual(["Welcome call with the client", "Market research", "Audience and customer research", "Competitor research"]);
+      expect(t.flatMap((p) => p.tasks).filter((x) => x.isApproval)).toHaveLength(1);
+      expect(t.at(-1)!.tasks.map((x) => [x.name, x.owner])).toEqual([
+        ["Connect Google, WhatsApp, Google Meet and Zoom", "client"],
+        ["Complete software payment", "client"],
+        ["Provide software-access demo", "client"],
+        ["Set up Pixel dataset and Microsoft Clarity", "team"],
+        ["Set up and launch the ad campaign", "team"],
+      ]);
+      // Webinars run on YouTube Live: no Zoom integration among the build tasks.
+      expect(t.slice(0, -1).flatMap((p) => p.tasks).some((x) => /zoom/i.test(x.name))).toBe(false);
+      // Recording tasks are the client's.
+      expect(t.filter((p) => p.name === "Recording").flatMap((p) => p.tasks).every((x) => x.owner === "client")).toBe(true);
+    }
+    expect(PROJECT_TEMPLATES.free_webinar.flatMap((p) => p.tasks).map((x) => x.name)).toContain("YouTube Live setup");
+    // Webinar, VSL and long-form types approve inside phase 2; the approval comes right after the PPT for webinars.
+    expect(PROJECT_TEMPLATES.free_webinar[2]!.tasks.map((x) => x.name)).toEqual(["Webinar offer", "Webinar script", "Webinar PPT", "Client approval", "Webinar landing-page copy", "Nurture and reminder sequences copy"]);
+    expect(PROJECT_TEMPLATES.vsl_call[2]!.tasks.at(-1)).toMatchObject({ isApproval: true, owner: "client", taskKey: "approve_copy" });
   });
 });
 

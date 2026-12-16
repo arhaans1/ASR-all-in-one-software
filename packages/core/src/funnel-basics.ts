@@ -8,6 +8,7 @@ export const FUNNEL_KINDS = {
   free_webinar: { label: "Free webinar", description: "Registration page, thank-you page with the WhatsApp group, webinar room and replay, offer. Reminders before, follow-ups after." },
   paid_webinar: { label: "Paid webinar", description: "Sales page with a low ticket price (₹19 by default), order bump and VIP upgrade, then the same reminders and follow-ups." },
   long_form_call: { label: "Long-form call booking", description: "Long sales page, application form with qualifying questions, booking page and call reminders." },
+  paid_long_form_call: { label: "Paid long-form call booking", description: "Long sales letter, application form with qualifying questions, a checkout so they pay before the call (₹499 by default), then the booking page and call reminders." },
   vsl_call: { label: "VSL call booking", description: "Short page with a video sales letter, a button that appears after the video, application and booking." },
   cam: { label: "CAM", description: "Course sales page (₹699 by default), checkout, welcome page, buyer onboarding and an assessment call after module 3." },
   lead_magnet: { label: "Lead magnet", description: "Opt-in page for a free guide or video, delivery page and a 7-day nurture." },

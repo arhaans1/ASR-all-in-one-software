@@ -18,7 +18,9 @@ export default async function SubAccountActivityPage({
   const ctx = await requireSubAccount(subAccountId);
   if (!canManage(ctx.level)) notFound();
   const before = parseBefore((await searchParams).before);
-  const entries = await asUser((tx) => listAuditLog(tx, { agencyId: ctx.agency.id, subAccountId }, { limit: PAGE, before }));
+  // One more than a page: "Older activity" shows only when there is an older entry (a full last page has none).
+  const rows = await asUser((tx) => listAuditLog(tx, { agencyId: ctx.agency.id, subAccountId }, { limit: PAGE + 1, before }));
+  const entries = rows.slice(0, PAGE);
   const last = entries.at(-1);
   return (
     <>
@@ -28,7 +30,7 @@ export default async function SubAccountActivityPage({
           <ActivityFeed
             entries={entries}
             timeZone={ctx.subAccount.timezone}
-            olderHref={entries.length === PAGE && last ? `/s/${subAccountId}/activity?before=${last.id}` : null}
+            olderHref={rows.length > PAGE && last ? `/s/${subAccountId}/activity?before=${last.id}` : null}
           />
         </CardBody>
       </Card>

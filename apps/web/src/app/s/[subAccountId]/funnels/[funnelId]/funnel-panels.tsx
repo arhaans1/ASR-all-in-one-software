@@ -47,7 +47,8 @@ export function FunnelSettingsForm({
   const router = useRouter();
   const set = <K extends keyof FunnelSettings>(k: K, v: FunnelSettings[K]) => setS((x) => ({ ...x, [k]: v }));
   const paidVsl = type === "paid_vsl_call";
-  const calls = type === "long_form_call" || type === "vsl_call" || type === "cam" || paidVsl;
+  const paidCall = type === "paid_long_form_call";
+  const calls = type === "long_form_call" || type === "vsl_call" || type === "cam" || paidVsl || paidCall;
   const sells = type === "paid_webinar" || type === "cam" || calls;
   const pick = (k: "calendarId" | "offerProductId", label: string, options: Option[], none: string, hint?: string) => (
     <div>
@@ -135,8 +136,8 @@ export function FunnelSettingsForm({
           </div>
         </>
       ) : null}
-      {text("offerLink", type === "paid_webinar" || type === "cam" || paidVsl ? "Checkout link" : type === "lead_magnet" ? "Next-step link" : "Offer link", "https://…", type === "paid_webinar" || type === "cam" || paidVsl ? "The popup sends people here after saving their details." : "The page people go to for your paid offer.")}
-      {text("price", paidVsl ? "Price to watch" : "Price shown", "e.g. ₹699", paidVsl ? "The funnel's own product follows this price." : undefined)}
+      {text("offerLink", type === "paid_webinar" || type === "cam" || paidVsl || paidCall ? "Checkout link" : type === "lead_magnet" ? "Next-step link" : "Offer link", "https://…", type === "paid_webinar" || type === "cam" || paidVsl || paidCall ? "The popup sends people here after saving their details." : "The page people go to for your paid offer.")}
+      {text("price", paidVsl ? "Price to watch" : paidCall ? "Price to book a call" : "Price shown", "e.g. ₹699", paidVsl || paidCall ? "The funnel's own product follows this price." : undefined)}
       {pick("offerProductId", "Product", products, "Any product", sells ? "Automations that start on payment only start for this product." : "Paying for this product moves the person's deal in this funnel's pipeline.")}
       {type === "paid_webinar" ? (
         <div className="grid gap-3 sm:grid-cols-2">

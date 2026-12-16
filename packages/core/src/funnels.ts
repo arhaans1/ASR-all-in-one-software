@@ -202,7 +202,10 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       if (n >= limit) throw new UserFacingError(`Your plan allows ${limit} funnels per client account. Ask your platform admin to upgrade.`);
     }
     const name = await uniqueFunnelName(tx, scope.subAccountId, d.name);
-    const settings = parseFunnelSettings({ ...template.defaults(now), ...d.settings });
+    // Only the settings the caller passed replace the template's defaults (the parsed partial fills every other key
+    // with an empty default, which would wipe e.g. a paid funnel's default price).
+    const given = Object.keys((input.settings ?? {}) as object);
+    const settings = parseFunnelSettings({ ...template.defaults(now), ...Object.fromEntries(Object.entries(d.settings).filter(([k]) => given.includes(k))) });
     assertNoNewDriveVideo(settings.videoUrl);
     const [row] = await tx
       .insert(funnels)
