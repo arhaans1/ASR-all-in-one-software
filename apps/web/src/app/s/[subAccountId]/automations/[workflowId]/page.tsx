@@ -4,6 +4,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { WorkflowBuilder } from "./workflow-builder";
+import { automationAccess } from "@/lib/automation-access";
 
 export const metadata = { title: "Workflow" };
 
@@ -100,6 +101,7 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
         subAccountId={subAccountId}
         workflow={data.wf}
         canEdit={canManage(ctx.level)}
+        canDelete={automationAccess(ctx).delete}
         timeZone={ctx.subAccount.timezone || "Asia/Kolkata"}
         progress={{ ...data.progress, recent: data.progress.recent.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) }}
         options={{

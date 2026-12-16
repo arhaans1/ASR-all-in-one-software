@@ -12,7 +12,8 @@ The Automations page lists every workflow with its **Trigger**, **Status** (**On
 ## Who can use it
 
 - The account's plan must include the **Automations** module, and you need access to it ("Open automations").
-- Building, editing, turning automations on or off, testing and deleting are for admins: the account's owner and admins, and your agency's team. Others can open a workflow and see its activity but can't change it.
+- Building, editing, turning automations on or off and testing are for admins: the account's owner and admins, and your agency's team. Others can open a workflow and see its activity but can't change it.
+- Deleting also needs **Delete automations** (account owners and admins have it; your agency can give or take it on Roles). Without it, **Delete** doesn't appear.
 - The "Delete contact" step can only be saved by people who can delete contacts.
 - **Build with AI** and the "Ask AI" step use the account's own AI key (Settings → AI).
 
@@ -214,17 +215,30 @@ The **Activity** card shows how many contacts are in progress, completed and fai
 
 You can also add contacts to a workflow by hand: select contacts (or deals) in their lists and use **Add to automation**.
 
-## Folders, duplicate and delete
+## Rename, duplicate, pause, move and delete
+
+Each workflow's row has a **⋯** menu: **Rename**, **Duplicate** (a draft copy in the same folder; **Open** in the message opens it), **Pause** or **Turn on**, **Move to…** and, at the bottom in red, **Delete**.
+
+Tick several workflows (the box in the header ticks every workflow in the folder) and the bar that appears has **Move to…**, **Turn off** (pauses the ones that are on) and **Delete**.
+
+Before deleting, the confirmation names the workflow (or lists the ones you ticked) and warns you:
+
+- how many contacts are in progress: their runs stop. Messages already sent stay.
+- if it's on: new contacts stop starting it.
+- if other workflows use it: a **Start another automation** or **End another automation** step that names it is skipped from then on, and an **Email opened or link clicked** trigger on its emails never fires. Fix those workflows afterwards.
+
+To delete one that's on or has contacts in progress, or several at once, type **DELETE**. Deleting can't be undone: if you only want it to stop, **Pause** it instead (the confirmation has a **Pause instead** button). Deleting a folder's last workflow leaves the folder, empty. The builder's **Delete** button asks the same way.
+
+## Folders
 
 - **Folders** work like folders on a computer: click **New folder** to make one, open it, and make more folders inside it (up to 5 levels, for example Clients › Onboarding › Week 1). The path above the list shows where you are; click any name in it to go back up. Each folder shows how many workflows it holds.
 - **New workflow** and **New folder** create inside the folder you have open.
-- To move a workflow, click **Move** on its row and pick a folder, or drag it onto a folder (or onto a name in the path). Folders can be dragged the same way.
+- To move a workflow, choose **Move to…** in its row's **⋯** menu and pick a folder, or drag it onto a folder (or onto a name in the path). Folders can be dragged the same way.
 - To move several at once, tick their boxes (the box in the header selects every workflow in the folder), click **Move to…** in the bar that appears and pick any folder or subfolder. Dragging a ticked workflow brings the other ticked ones with it.
-- A folder's **⋮** menu renames it, moves it into another folder, or deletes it. Deleting a folder never deletes workflows: what was inside moves up one level.
+- A folder's **⋯** menu renames it, moves it into another folder, or deletes it. Deleting a folder never deletes workflows: what was inside moves up one level.
 - **Search all workflows** finds a workflow in any folder and shows which folder it's in.
 - When you create a funnel, its workflows go in a folder named after the funnel (for example "Webinar funnel"), so they don't sit loose at the top.
-- **Duplicate** in the builder makes a copy (in the same folder).
-- **Delete** (in the builder): contacts in it stop where they are; messages already sent stay.
+- **Duplicate** in the builder (or the row's menu) makes a copy (in the same folder).
 
 ## Inbound webhook
 

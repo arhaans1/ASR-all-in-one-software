@@ -118,6 +118,7 @@ export const PERMISSIONS: PermissionDef[] = [
   sub("automations", "view", "Open automations"),
   sub("automations", "edit", "Edit automations"),
   sub("automations", "publish", "Turn automations on and off"),
+  sub("automations", "delete", "Delete automations", { sensitive: true }),
   sub("payments", "view", "Open payments"),
   sub("payments", "manage", "Products and payment settings"),
   sub("payments", "refund", "Refund payments", { sensitive: true }),

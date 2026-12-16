@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Folder, FolderInput, FolderOpen, GripVertical, MoreVertical, Pencil, Trash2, X } from "lucide-react";
+import { ChevronRight, Folder, FolderInput, FolderOpen, GripVertical, MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type DragEvent, type FormEvent, type ReactNode } from "react";
@@ -63,7 +63,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  * A list inside a folder, like GHL's Automation > Workflows (used by Automations and WhatsApp templates): breadcrumbs,
  * the folder's subfolders (open, rename, move, delete) and its items. Admins tick items (or "select all") and move them
  * to any folder at once, or drag items (or folders) onto a folder or a breadcrumb; dragging a ticked item takes every
- * ticked one.
+ * ticked one. `rowMenu` replaces each item's Move button with the page's own menu (which can open Move), and
+ * `bulkActions` adds buttons for the ticked items next to "Move to…".
  */
 export function FolderBrowser({
   subAccountId,
@@ -78,6 +79,8 @@ export function FolderBrowser({
   searching,
   emptyFolder,
   deleteNote,
+  rowMenu,
+  bulkActions,
 }: {
   subAccountId: string;
   /** The page's path; a folder is base?folder=<id>. */
@@ -95,6 +98,10 @@ export function FolderBrowser({
   emptyFolder?: string;
   /** Said when deleting a folder, before what moves up. */
   deleteNote?: string;
+  /** An item's actions menu in place of its Move button; `move` opens the Move dialog for it. */
+  rowMenu?: (row: FolderRow, api: { move: () => void }) => ReactNode;
+  /** More buttons for the ticked items; `clear` unticks them. */
+  bulkActions?: (picked: FolderRow[], clear: () => void) => ReactNode;
 }) {
   const ITEM_TYPE = `application/x-asr-${noun.one.replace(/\W+/g, "-")}`;
   const FOLDER_TYPE = `${ITEM_TYPE}-folder`;
@@ -105,6 +112,7 @@ export function FolderBrowser({
   const [over, setOver] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkMove, setBulkMove] = useState(false);
+  const [moving, setMoving] = useState<FolderRow | null>(null);
   const picked = rows.filter((r) => selected.has(r.id));
   const allPicked = rows.length > 0 && picked.length === rows.length;
   const toggle = (id: string) =>
@@ -212,6 +220,7 @@ export function FolderBrowser({
           <Button size="sm" variant="secondary" onClick={() => setBulkMove(true)} disabled={pending}>
             <FolderInput /> Move to…
           </Button>
+          {bulkActions?.(picked, () => setSelected(new Set()))}
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
             <X /> Clear
           </Button>
@@ -228,6 +237,20 @@ export function FolderBrowser({
         options={folderOptions(folders)}
         onMove={(target) => moveRows(picked.map((r) => r.id), target)}
       />
+      {rowMenu ? (
+        <MoveDialog
+          key={moving?.id ?? "none"}
+          open={moving !== null}
+          onOpenChange={(o) => !o && setMoving(null)}
+          title="Move to folder"
+          description={moving?.name}
+          initial={moving?.folderId ?? null}
+          always
+          rootLabel={rootLabel}
+          options={folderOptions(folders)}
+          onMove={(target) => moving && moveRows([moving.id], target)}
+        />
+      ) : null}
       <div className={table.wrap}>
         <table className={`${table.table} ${table.stack}`}>
           <thead className={table.head}>
@@ -316,7 +339,11 @@ export function FolderBrowser({
                     {w.cells[i]}
                   </td>
                 ))}
-                {manage ? (
+                {manage && rowMenu ? (
+                  <td className={`${table.td} text-right`} data-actions="">
+                    {rowMenu(w, { move: () => setMoving(w) })}
+                  </td>
+                ) : manage ? (
                   <td className={`${table.td} text-right`} data-actions="">
                     <MoveDialog
                       title="Move to folder"
@@ -334,7 +361,7 @@ export function FolderBrowser({
           </tbody>
         </table>
       </div>
-      {manage && !empty ? <p className="mt-2 text-xs text-muted">Tip: tick several {noun.many} to move them together, or drag a {noun.one} or a folder onto a folder, or onto a name in the path above.</p> : null}
+      {manage && !empty ? <p className="mt-2 text-xs text-muted">Tip: tick several {noun.many} to {bulkActions ? "work on" : "move"} them together, or drag a {noun.one} or a folder onto a folder, or onto a name in the path above.</p> : null}
     </div>
   );
 }
@@ -446,7 +473,7 @@ function FolderMenu({
       <DropdownMenu
         trigger={
           <button type="button" className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Actions for folder ${folder.name}`}>
-            <MoreVertical className="size-4" />
+            <MoreHorizontal className="size-4" />
           </button>
         }
       >

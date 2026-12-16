@@ -1,12 +1,13 @@
-import { canManage, listWorkflowFolders, listWorkflows, TRIGGER_TYPES, WORKFLOW_RECIPES, workflowFolderLabel, type TriggerType } from "@asr/core";
+import { listWorkflowFolders, listWorkflows, TRIGGER_TYPES, WORKFLOW_RECIPES, workflowFolderLabel, type TriggerType } from "@asr/core";
 import { TONE, triggerMeta } from "./[workflowId]/step-catalog";
 import { Search, Workflow } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, Input, PageHeader, SelectField, Label, Textarea } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
-import { FolderBrowser } from "@/components/folder-browser";
+import { automationAccess } from "@/lib/automation-access";
 import { buildWorkflowWithAiAction, createWorkflowAction, createWorkflowFolderAction, deleteWorkflowFolderAction, moveWorkflowFolderAction, moveWorkflowsAction, renameWorkflowFolderAction } from "./actions";
 import { AutomationsMore } from "./more-menu";
+import { WorkflowList } from "./workflow-list";
 
 export const metadata = { title: "Automations" };
 const STATUS = { active: ["success", "On"], paused: ["warning", "Paused"], draft: ["neutral", "Draft"] } as const;
@@ -18,7 +19,7 @@ export default async function AutomationsPage({ params, searchParams }: { params
   const loaded = startLoading(asUser((tx) => Promise.all([listWorkflows(tx, subAccountId), listWorkflowFolders(tx, subAccountId)])));
   const ctx = await requireModule(subAccountId, "automations");
   const [all, folders] = await loaded();
-  const manage = canManage(ctx.level);
+  const { manage, delete: canDelete } = automationAccess(ctx);
   // ?folder=<id>; an older link's ?folder=<name> opens the top-level folder of that name.
   const current =
     (UUID.test(picked) ? folders.find((f) => f.id === picked) : folders.find((f) => !f.parentId && f.name.toLowerCase() === picked.trim().toLowerCase()))?.id ?? null;
@@ -119,8 +120,10 @@ export default async function AutomationsPage({ params, searchParams }: { params
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" aria-hidden />
             <Input type="search" name="q" defaultValue={q} placeholder="Search all workflows" aria-label="Search all workflows" className="pl-8" />
           </form>
-          <FolderBrowser
+          <WorkflowList
             subAccountId={subAccountId}
+            canDelete={canDelete}
+            states={Object.fromEntries(list.map((w) => [w.id, { status: w.status }]))}
             base={`/s/${subAccountId}/automations`}
             noun={{ one: "workflow", many: "workflows" }}
             columns={[{ label: "Trigger", className: "text-muted" }, { label: "Status" }, { label: "In progress" }, { label: "Completed" }]}
