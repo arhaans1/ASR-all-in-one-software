@@ -22,6 +22,8 @@ export async function createWorkflowAction(subAccountId: string, _: ActionState,
       if (recipe) await applyWorkflowRecipe(tx, subAccountId, created, recipe);
       return created;
     });
+    // The list is kept in the browser for 30 seconds (staleTimes): without this, going back showed it without the new one.
+    revalidatePath(base(subAccountId));
   });
   if (state?.error) return state;
   redirect(`${base(subAccountId)}/${id}`);
@@ -49,6 +51,7 @@ export async function buildWorkflowWithAiAction(subAccountId: string, _: ActionS
       return wid;
     });
     target = `${base(subAccountId)}/${id}?ai=${encodeURIComponent(workflow.summary.slice(0, 400))}`;
+    revalidatePath(base(subAccountId));
   });
   if (state?.error) return state;
   redirect(target);

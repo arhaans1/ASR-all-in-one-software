@@ -93,7 +93,14 @@ describe("WhatsApp (QR) worker with the database", () => {
 
       // Unlinked from the phone: the login is wiped and the channel shows it.
       ev.emit("connection.update", { connection: "close", lastDisconnect: { error: { output: { statusCode: 401 } } } });
-      await new Promise((r) => setTimeout(r, 400));
+      // The worker wipes the login, then marks the channel: wait for the mark (a fixed pause lost the race on a busy CI).
+      await vi.waitFor(
+        async () => {
+          const [ch] = (await as((tx) => listChannels(tx, subAccountId))).filter((c) => c.kind === "whatsapp_qr");
+          expect(ch!.settings).toMatchObject({ status: "disconnected" });
+        },
+        { timeout: 10_000, interval: 50 },
+      );
       expect((await t.admin.execute(`select count(*)::int as n from whatsapp_qr_auth` as never))[0]).toEqual({ n: 0 });
       const [after] = (await as((tx) => listChannels(tx, subAccountId))).filter((c) => c.kind === "whatsapp_qr");
       expect(after!.settings).toMatchObject({ status: "disconnected" });
