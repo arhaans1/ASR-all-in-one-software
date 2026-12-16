@@ -82,7 +82,7 @@ A page can have up to 40 sections. Some useful details:
 - **Header menu**: logo, up to 8 links and a button; **Stay at the top while scrolling** is on by default.
 - **Reviews** shows reviews you chose to show in [Reputation](/help/reputation) (1 to 24).
 - **Map** uses Google Maps with no API key. **Audio** plays an https link to an .mp3, .m4a, .ogg or .wav file.
-- **Custom code**: your own HTML, CSS and JavaScript in a sandboxed frame.
+- **Custom code**: your own HTML, CSS and JavaScript in a sandboxed frame. It's always as wide as the page and exactly as tall as what's in it, on every screen size: when the screen changes (a phone, turning it, the builder's phone preview) or images and fonts load, it fits again by itself, with no scrollbar of its own and no gap underneath. Heights in `vh` (like `min-height:100vh`) don't make it taller: it fits what's inside.
 - Buttons linking to `#popup` open the page's popup form; `#popup:<form id>` opens another form.
 - Each button can **Track click as Meta event** in the section settings.
 
