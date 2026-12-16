@@ -1,3 +1,4 @@
+import type { EmailBrand } from "./auth-emails";
 import { withContactLink } from "./contact-links";
 import { formSkipsBooking } from "./booking-step";
 import { countryFromTimeZone, DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
@@ -609,17 +610,22 @@ export function formNotificationEmail(n: Pick<DueNotification, "form_name" | "ac
 /** Emails the chosen team members about new responses (each response once). */
 export async function runFormNotifications(
   run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
-  opts: { limit?: number; send?: (m: { to: string; subject: string; text: string }) => Promise<unknown>; origin?: string | null } = {},
+  opts: { limit?: number; send?: (m: { to: string; subject: string; text: string; brand?: EmailBrand | null }) => Promise<unknown>; origin?: string | null } = {},
 ) {
-  const send = opts.send ?? ((m: { to: string; subject: string; text: string }) => import("./platform-email").then((pe) => pe.sendPlatformEmail(m)));
+  const send = opts.send ?? ((m: { to: string; subject: string; text: string; brand?: EmailBrand | null }) => import("./platform-email").then((pe) => pe.sendPlatformEmail(m)));
   const origin = opts.origin === undefined ? (await import("./trigger-links")).appOrigin() : opts.origin;
   const due = await run((tx) => tx.execute<DueNotification>(sql`select * from app.form_notifications_due(${opts.limit ?? 50}::int)`));
+  // Each account's agency look (name, logo, colour); ASR Media Pro's if the lookup fails.
+  const brands = due.length
+    ? await run((tx) => import("./auth-email-sender").then((m) => m.subAccountEmailBrands(tx, due.map((n) => n.sub_account_id)))).catch(() => new Map<string, EmailBrand>())
+    : new Map<string, EmailBrand>();
   let sent = 0;
   for (const n of due) {
     const email = formNotificationEmail(n, origin);
+    const brand = brands.get(n.sub_account_id) ?? null;
     for (const to of n.recipients ?? []) {
       try {
-        await send({ to, ...email });
+        await send({ to, ...email, brand });
         sent++;
       } catch (error) {
         console.error("form notification failed", n.submission_id, error);

@@ -244,11 +244,13 @@ describe("multi-step forms and team notifications", () => {
 
     await leadChecksOff(t.admin);
     await visitor((tx) => submitForm(tx, fid, { name: "Kiran", email: "kiran@example.com" }, {}));
-    const sent: { to: string; subject: string; text: string }[] = [];
+    const sent: { to: string; subject: string; text: string; brand?: { name: string } | null }[] = [];
     const run = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
     expect(await runFormNotifications(run, { send: async (m) => void sent.push(m), origin: "https://app.test" })).toEqual({ responses: 1, sent: 1 });
     expect(sent[0]).toMatchObject({ to: "owner@example.com", subject: "New response: Callback request (Smile Dental)" });
     expect(sent[0]!.text).toContain("First name: Kiran");
+    // In the account's agency look (name; logo and colour when set).
+    expect(sent[0]!.brand?.name).toBeTruthy();
     expect(sent[0]!.text).toMatch(/Open it: https:\/\/app\.test\/s\/.+\/contacts\//);
     // Each response once; forms without recipients aren't touched.
     expect(await runFormNotifications(run, { send: async (m) => void sent.push(m), origin: null })).toEqual({ responses: 0, sent: 0 });

@@ -101,16 +101,32 @@ describe("platformFrom and branded invitations", () => {
     expect(platformFrom('Evil" <x@y.z>\r\nBcc: a@b.c')).toBe('"Evil x y.z Bcc a b.c" <noreply@asrmediapro.com>');
     expect(platformFrom("<>")).toBe("ASR Media Pro <noreply@asrmediapro.com>");
   });
-  it("agency brand only once its app domain is live", () => {
-    expect(agencyEmailBrand("Acme", { appDomain: "app.acme.in", appDomainStatus: "pending" })).toBeNull();
+  it("agency brand whether or not it has its own app domain", () => {
+    expect(agencyEmailBrand("Acme", {})).toEqual({ name: "Acme", logoUrl: null, primaryColor: null, logoDarkUrl: null });
+    expect(agencyEmailBrand("Acme", { appDomain: "app.acme.in", appDomainStatus: "pending", logoUrl: "https://l.png" })?.logoUrl).toBe("https://l.png");
     expect(agencyEmailBrand("Acme", { appDomain: "app.acme.in", appDomainStatus: "active", logoUrl: "https://l.png", primaryColor: "#112233" })).toEqual({ name: "Acme", logoUrl: "https://l.png", primaryColor: "#112233", logoDarkUrl: null });
-    expect(agencyEmailBrand("Acme", { appDomain: "app.acme.in", appDomainStatus: "active", logoUrlDark: "https://d.png" })?.logoDarkUrl).toBe("https://d.png");
+    expect(agencyEmailBrand("Acme", { logoUrlDark: "https://d.png" })?.logoDarkUrl).toBe("https://d.png");
+    // Only https logos and #rrggbb colours; no name, no brand.
+    expect(agencyEmailBrand("Acme", { logoUrl: "http://l.png", primaryColor: "red" })).toEqual({ name: "Acme", logoUrl: null, primaryColor: null, logoDarkUrl: null });
+    expect(agencyEmailBrand("  ", { logoUrl: "https://l.png" })).toBeNull();
   });
-  it("invitation with a brand drops ASR's name", () => {
-    const e = invitationEmail({ to: "a@b.c", link: "https://app.acme.in/invite/t", teamName: "Acme Growth", invitedBy: "Ravi", validDays: 7, brand });
-    expect(e.subject).toBe("Ravi has invited you to Acme Growth");
-    expect(e.fromName).toBe("Acme Growth");
-    expect(`${e.text}${e.html}`).not.toContain("ASR");
-    expect(invitationEmail({ to: "a@b.c", link: "l", teamName: "T", invitedBy: null, validDays: 7 }).subject).toContain("ASR All-in-One");
+  it("invitations name only the agency, never ASR All-in-One", () => {
+    const account = invitationEmail({ to: "a@b.c", link: "https://crm.asrmediapro.com/invite/t", agencyName: "ASR Media Pro", accountName: "Yash Get Paid Clients", invitedBy: "Arhaan Srivastv", validDays: 7, brand: { ...brand, name: "ASR Media Pro" } });
+    expect(account.subject).toBe("Arhaan Srivastv has invited you to join Yash Get Paid Clients at ASR Media Pro");
+    expect(account.fromName).toBe("ASR Media Pro");
+    expect(`${account.text}${account.html}`).toContain("You're receiving this because someone invited you to an account with ASR Media Pro.");
+    expect(account.html).toContain(brand.logoUrl!);
+    const team = invitationEmail({ to: "a@b.c", link: "l", agencyName: "Acme Growth", accountName: null, invitedBy: "Ravi", validDays: 7, brand });
+    expect(team.subject).toBe("Ravi has invited you to join the Acme Growth team");
+    expect(team.fromName).toBe("Acme Growth");
+    expect(`${team.text}${team.html}`).not.toContain("ASR");
+    // An account named like its agency reads as the agency's team.
+    expect(invitationEmail({ to: "a@b.c", link: "l", agencyName: "Acme Growth", accountName: "acme growth", invitedBy: null, validDays: 7, brand }).subject).toBe("You've been invited to join the Acme Growth team");
+    // No agency brand (super admin invites, a new agency's owner): ASR Media Pro.
+    const plain = invitationEmail({ to: "a@b.c", link: "l", agencyName: "New Agency", accountName: null, invitedBy: null, validDays: 7 });
+    expect(plain.subject).toBe("You've been invited to join the New Agency team");
+    expect(plain.fromName).toBe("ASR Media Pro");
+    expect(`${plain.subject}${plain.text}${plain.html}`).not.toContain("All-in-One");
+    expect(plain.html).toContain("someone invited you to an account with ASR Media Pro");
   });
 });

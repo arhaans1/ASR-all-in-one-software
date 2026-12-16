@@ -1,5 +1,5 @@
 import "server-only";
-import { INVITE_VALID_DAYS, invitationEmail, issueCheckoutInvite, issueSubscriptionInvite, sendPlatformEmail, syncPaidBooking } from "@asr/core";
+import { INVITE_VALID_DAYS, invitationEmail, invitationEmailBrand, issueCheckoutInvite, issueSubscriptionInvite, sendPlatformEmail, syncPaidBooking } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { appUrl } from "./app-url";
 
@@ -17,7 +17,11 @@ export function inviteOnboardedOwner(tx: UserTx) {
     if (!invite) return;
     try {
       const link = `${invite.appOrigin ?? (await appUrl())}/invite/${invite.token}`;
-      await sendPlatformEmail(invitationEmail({ to: invite.email, link, teamName: invite.accountName, invitedBy: invite.agencyName, validDays: INVITE_VALID_DAYS }));
+      // In a savepoint: the payment's transaction is kept whatever happens here.
+      const brand = await tx.transaction((sp) => invitationEmailBrand(sp as unknown as UserTx, invite.token)).catch(() => null);
+      await sendPlatformEmail(
+        invitationEmail({ to: invite.email, link, agencyName: invite.agencyName, accountName: invite.accountName, invitedBy: null, validDays: INVITE_VALID_DAYS, brand }),
+      );
     } catch (error) {
       console.error("onboarding invite email failed", error);
     }

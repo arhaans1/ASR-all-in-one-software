@@ -100,7 +100,7 @@ export function platformAdminTools(tool: ToolFn, ctx: McpCtx) {
         return { agencyId, token: invite.token };
       });
       const link = `${ctx.origin}/invite/${token}`;
-      const sent = await sendPlatformEmail(invitationEmail({ to: email, link, teamName: name, invitedBy: "ASR Media Pro", validDays: INVITE_VALID_DAYS })).catch(() => null);
+      const sent = await sendPlatformEmail(invitationEmail({ to: email, link, agencyName: name, accountName: null, invitedBy: "ASR Media Pro", validDays: INVITE_VALID_DAYS })).catch(() => null);
       return { agencyId, inviteLink: link, invitationEmailed: Boolean(sent), message: sent ? `Invitation emailed to ${email}.` : "Agency created. Platform email isn't working, so send the link to its owner yourself." };
     },
   );
@@ -287,7 +287,7 @@ export function platformAdminTools(tool: ToolFn, ctx: McpCtx) {
       if (!me?.email) throw new UserFacingError("Your account has no email address.");
       const id = await sendPlatformEmail({
         to: me.email,
-        subject: "Test email from ASR All-in-One",
+        subject: "Test email from ASR Media Pro",
         text: `This is a test of platform email (invitations), sent from the MCP connector.\n\nApp address: ${ctx.origin}`,
       }).catch((error: Error) => {
         throw new UserFacingError(error.message.slice(0, 300));
