@@ -15,7 +15,7 @@ const R2 = r2PublicBase() || undefined;
  * short-lived cookie instead (docs/FUNNELS.md "Speed"). Its Google Fonts come from this site, cut to the page's characters.
  */
 export async function siteHtmlDocument(input: {
-  page: { id: string; content: { html?: string; headCode?: string; bodyCode?: string; seo?: { noindex?: boolean } }; afterBooking?: string | null };
+  page: { id: string; content: { html?: string; headCode?: string; bodyCode?: string; seo?: { noindex?: boolean } }; afterBooking?: string | null; afterBookingPage?: boolean };
   tracking: PublishedTracking | null;
   paid?: BrowserPixelEvent | null;
   clientDomain: boolean;
@@ -34,7 +34,7 @@ export async function siteHtmlDocument(input: {
   if (input.clientDomain && !/<link[^>]+rel=["']?(?:shortcut )?icon/i.test(withCode)) withCode = addToHead(withCode, '<link rel="icon" href="/site-icon">');
   // Shown as the domain's 404 page: still a 404, kept out of search results.
   // On a funnel step: its booking forms go on to the funnel's next step once booked (booking.js reads this).
-  const next = nextStepMeta(page.afterBooking);
+  const next = nextStepMeta(page.afterBooking, page.afterBookingPage);
   if (next) withCode = addToHead(withCode, next);
   if (input.notFound || page.content.seo?.noindex) withCode = addToHead(withCode, '<meta name="robots" content="noindex">');
   const tracker = trackerScript(input.fields, { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names });

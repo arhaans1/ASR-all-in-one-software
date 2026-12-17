@@ -402,10 +402,20 @@ connector: reorder or add steps and the booking follows; publish the thank-you p
   booking link (`/book/<id>`, its embed) is unchanged: the page after booking if set, otherwise Confirmed.
 - No next step (the booking page is the last step, or the pages after it aren't published): Confirmed, as before.
 - On the client's own domain the visitor stays on it (`/<slug>`, `/pay/…`; `linkOnClientDomain`).
+- **The next page is on the funnel's domain** once the account has a verified domain its pages are live on (any funnel,
+  not only Paid VSL): `https://<domain>/<slug>`, also when the booking page itself was opened on the app's address.
+  Without one: the app's `/p/<account>/<slug>`. `app.published_page_values` gives each later page step its live domain
+  (`app.page_live_host`, migration 1438), and `firstNextStepLink` builds the link (`PublishedPage.afterBooking`, with
+  `afterBookingPage` when it's one of the account's own pages). The contact link (`asr_c`) and the visitor's campaign go
+  with them: booking.js's `<meta name="asr-next-step" data-asr-own>` adds `asr_c` on the account's other address too,
+  `/api/book` checks the account's domains with `isAccountPage`, and a details form on the booking page still stays put
+  when it points at the next step on either address (`formSkipsBooking`).
 - Paid bookings go to the payment page, then **to the funnel's next step once paid** (with `?asr_ty=` for the Purchase
-  event). The booking API keeps the next step on the booking (`appointments.after_url`, only a link on the site they
-  booked on, checked against the booking's origin by `app.appointment_set_after_url`), and `/pay/return` reads it with
-  `app.appointment_after` (both `app_service`, migration 0917). Without one: the booking's manage page, as before.
+  event). The booking API keeps the next step on the booking (`appointments.after_url`: a link on the site they booked
+  on or on one of the account's active site domains, `paidBookingNextUrl`; checked again by
+  `app.appointment_set_after_url`, migrations 0917 and 1438), and `/pay/return` reads it with `app.appointment_after`
+  (both `app_service`) and adds the contact link and campaign there (`nextStepUrl`). Without one: the booking's manage
+  page, as before.
   Moving a booking (the manage link) never redirects.
 - **The booked time on the next page:** the link gets `?asr_booked=<start>-<end>` (Unix seconds) and `asr_bkn=<meeting
   name>` (`withBookedTime`, `packages/core/src/booked-time.ts`), free or paid, and also for the calendar's own **Page

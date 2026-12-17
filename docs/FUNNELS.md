@@ -213,7 +213,8 @@ the funnel, so only account admins can write):
   `funnel-next-step.ts`; disqualified answers still go there).
 - **A booking calendar on a step's page sends people to the next step too** once they've booked (usually the
   thank-you page), instead of "You're booked!": the same rule, worked out when the page is shown (only published pages
-  count). The calendar's own booking link keeps its Confirmed step (docs/CALENDARS.md "Booking calendar in a funnel").
+  count), on the funnel's verified domain when its pages are live on one (`https://<domain>/<slug>`), else the app's
+  address. The calendar's own booking link keeps its Confirmed step (docs/CALENDARS.md "Booking calendar in a funnel").
 - **Add a step**: a draft page (address `<funnel>-<name>`, made unique) or an outside link, after any
   step. A page has a **page type** (opt-in, sales, order / checkout, upsell, thank-you, booking, webinar
   registration, watch page or custom; `FUNNEL_PAGE_TYPES`, stored in the step key as `<type>_<8 hex>`

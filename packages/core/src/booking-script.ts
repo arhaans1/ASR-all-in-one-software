@@ -80,15 +80,15 @@ function carry(){if(!tok)return;[].forEach.call(d.querySelectorAll('a[data-asr-c
 // address an HTML page runs in a sandboxed frame, and the booking page in it inherits the sandbox).
 function bookFrame(e){var fs=d.getElementsByTagName('iframe');for(var i=0;i<fs.length;i++){if(fs[i].contentWindow!==e.source)continue;try{var u=new URL(fs[i].src,location.href);if((u.origin===e.origin||e.origin==='null')&&/\\/book\\/[0-9a-f-]{36}/i.test(u.pathname))return fs[i]}catch(x){}return null}return null}
 function back(e){return e.origin==='null'?'*':e.origin}
-function onward(next,m){var u=new URL(next,location.href),p=/^\\/p\\/[0-9a-f-]{36}\\/([a-z0-9-]{1,64})\\/?$/i.exec(u.pathname);
+function onward(next,m,own){var u=new URL(next,location.href),p=/^\\/p\\/[0-9a-f-]{36}\\/([a-z0-9-]{1,64})\\/?$/i.exec(u.pathname);
 if(u.origin!==location.origin&&p&&!/^\\/p\\//.test(location.pathname))u=new URL('/'+p[1]+u.search+u.hash,location.origin);
 var s=Date.parse(m.start),en=Date.parse(m.end);if(s&&en&&en>s){u.searchParams.set('asr_booked',Math.floor(s/1000)+'-'+Math.floor(en/1000));var n=typeof m.name==='string'?m.name.trim().slice(0,100):'';if(n)u.searchParams.set('asr_bkn',n)}
-if(tok&&u.origin===location.origin)u.searchParams.set('asr_c',tok);return u.href}
+if(tok&&(u.origin===location.origin||(own&&u.protocol==='https:')))u.searchParams.set('asr_c',tok);return u.href}
 w.addEventListener('message',function(e){var m=e.data;if(!m||typeof m!=='object'||(m.type!=='asr:book:trk'&&m.type!=='asr:book:done'))return;var f=bookFrame(e);if(!f)return;
 try{if(m.type==='asr:book:trk'){var t=tracking();delete t.event_id;e.source.postMessage({type:'asr:book:trk',trk:t},back(e));return}
 var eid=typeof m.eventId==='string'?m.eventId.slice(0,100):'',a=w.asrTracking,nm='Schedule';try{if(a&&typeof a.name==='function')nm=a.name('Schedule')||nm}catch(x){}
 if(eid){try{if(a&&typeof a.track==='function')a.track(nm,{},eid);else if(w.fbq)w.fbq('track',nm,{},{eventID:eid})}catch(x){}}
-var ns=d.querySelector('meta[name="asr-next-step"]'),next=ns&&ns.getAttribute('content'),to=null;if(next){try{to=onward(next,m)}catch(x){to=null}}
+var ns=d.querySelector('meta[name="asr-next-step"]'),next=ns&&ns.getAttribute('content'),to=null;if(next){try{to=onward(next,m,ns.hasAttribute('data-asr-own'))}catch(x){to=null}}
 try{f.dispatchEvent(new CustomEvent('asr:booked',{bubbles:true,detail:{eventId:eid,next:to}}))}catch(x){}
 e.source.postMessage({type:'asr:book:done',go:!!to},back(e));if(to)go(to)}catch(x){}});
 function run(){try{[].forEach.call(d.querySelectorAll('form[data-asr-booking]'),wire);greet();carry()}catch(e){}}
@@ -96,10 +96,14 @@ if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',run);else run(
 })(window,document);`;
 
 /** The tag that loads the booking script on our own pages. */
-/** On a funnel step: where the page's booking forms send people once booked (unless a form says otherwise). */
-export function nextStepMeta(url: string | null | undefined): string {
+/**
+ * On a funnel step: where the page's booking forms send people once booked (unless a form says otherwise). `own`: it's
+ * one of the account's own pages (PublishedPage.afterBookingPage), so it gets the visitor's contact link even when it's on
+ * another of the account's addresses (the funnel's domain while this page is on the app's address).
+ */
+export function nextStepMeta(url: string | null | undefined, own = false): string {
   if (!url || !/^(https?:\/\/|\/(?!\/))/i.test(url)) return "";
-  return `<meta name="asr-next-step" content="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}">`;
+  return `<meta name="asr-next-step" content="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"${own ? " data-asr-own" : ""}>`;
 }
 
 export const BOOKING_SCRIPT_TAG = '<script src="/booking.js" defer data-asr-booking-js></script>';
