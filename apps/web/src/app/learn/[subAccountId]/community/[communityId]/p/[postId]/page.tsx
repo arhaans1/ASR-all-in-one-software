@@ -1,4 +1,4 @@
-import { communityPost, portalWords, studentCommunityRoles, studentPolls } from "@asr/core";
+import { communityPost, portalWords, studentCommunityRoles, studentPolls, studentTierBadges, type TierBadge as TierBadgeData } from "@asr/core";
 import { ArrowLeft, Bell, BellOff, Heart } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -10,6 +10,7 @@ import { PortalPoll } from "../../../../_ui/poll";
 import { PersonAvatar } from "../../../../_ui/level";
 import { ModDeleteComment, ModPostMenu } from "../../../../_ui/moderation";
 import { authorRole, canRemove, RoleBadge } from "../../../../_ui/role-badge";
+import { TierBadge } from "../../../../_ui/tier-badge";
 import { OwnCommentBlock, OwnPost } from "../../../../_ui/own-edit";
 import { ReplyButton, ReplyThread } from "../../../../_ui/reply-thread";
 import { commentLikeAction, deleteOwnAction, editOwnCommentAction, editOwnPostAction, followPostAction, likeAction, memberCommentAction, memberReplyAction } from "../../../../actions";
@@ -43,10 +44,20 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
   const { contactId, home, space, color } = await requirePortal(subAccountId);
   const post = await portalTx((tx) => communityPost(tx, subAccountId, contactId, postId));
   if (!post || post.community_id !== communityId) notFound();
-  const [poll, roles] = await portalTx(async (tx) => [(await studentPolls(tx, subAccountId, contactId, [post.id])).get(post.id), await studentCommunityRoles(tx, subAccountId, contactId, communityId)] as const);
+  const [poll, roles, tiers] = await portalTx(async (tx) => [
+    (await studentPolls(tx, subAccountId, contactId, [post.id])).get(post.id),
+    await studentCommunityRoles(tx, subAccountId, contactId, communityId),
+    // Tier badges next to names (docs/COMMUNITY.md "Tiers").
+    await studentTierBadges(tx, subAccountId, [post.author.contact_id, ...post.comments.map((c) => c.author.contact_id)]).catch(() => ({}) as Record<string, TierBadgeData>),
+  ] as const);
   const general = space.general?.id === communityId;
   const back = general ? portalHome(base) : `${base}/groups/${communityId}`;
-  const badge = (author: { team: boolean; contact_id?: string }) => <RoleBadge role={authorRole(author, roles.roles)} color={color} teamLabel={portalWords(home.branding).TeamBadge} />;
+  const badge = (author: { team: boolean; contact_id?: string }) => (
+    <>
+      <RoleBadge role={authorRole(author, roles.roles)} color={color} teamLabel={portalWords(home.branding).TeamBadge} />
+      <TierBadge badge={author.contact_id ? tiers[author.contact_id] : null} />
+    </>
+  );
   const me = (home.student.first_name ?? home.student.email ?? "You").trim() || "You";
   const commentLike = (c: (typeof post.comments)[number]) => (
     <form action={commentLikeAction.bind(null, subAccountId, c.id)}>
@@ -97,7 +108,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
     </div>
   );
   return (
-    <PortalShell sub={subAccountId} tab={general ? "community" : "groups"} home={home}>
+    <PortalShell sub={subAccountId} tab={general ? "community" : "groups"} home={home} active={{ community: communityId }} rail>
       <div className="mx-auto max-w-2xl space-y-4 px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
         <Link href={back} className="-my-1 -ml-1 inline-flex h-11 max-w-full items-center gap-1.5 px-1 text-sm font-medium text-black/55 hover:text-black"><ArrowLeft className="size-4 shrink-0" /> Back to {general ? "the community" : (space.groups.find((g) => g.id === communityId)?.name ?? "the group")}</Link>
         <article className="rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] sm:p-6">

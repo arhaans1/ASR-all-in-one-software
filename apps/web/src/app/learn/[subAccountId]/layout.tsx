@@ -1,13 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { cookies } from "next/headers";
 import { PREVIEW_NEW_MEMBER } from "@asr/core";
-import { fontStack, googleFontHref } from "@asr/core/form-theme";
+import { effectiveTheme, isDarkTheme, portalFontHrefs, themeCssVars } from "@asr/core/portal-theme";
 import type { CSSProperties, ReactNode } from "react";
 import { previewStudent } from "@/lib/learn";
 import { brandFor } from "./_ui/load";
 import { exitPreviewAction } from "./actions";
 import { portalBase } from "@/lib/portal-base";
-import { isPortalTheme, portalThemeCookie } from "./_ui/theme";
 
 // Phones: the portal draws under the notch and home bar, and pads itself with the safe-area insets (shell.tsx).
 export const viewport: Viewport = { viewportFit: "cover" };
@@ -39,13 +37,21 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
 export default async function LearnLayout({ children, params }: { children: ReactNode; params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   // "Preview as member": a team member sees the portal as one student, read only (docs/COURSES.md).
-  const [previewing, brand, jar] = await Promise.all([previewStudent(subAccountId), brandFor(subAccountId), cookies()]);
-  // The portal's theme and font (Branding): every portal page, signed in or not. The member's own choice (avatar menu →
-  // Theme) wins over the business's default.
-  const own = jar.get(portalThemeCookie(subAccountId))?.value;
+  const [previewing, brand] = await Promise.all([previewStudent(subAccountId), brandFor(subAccountId)]);
+  // The portal's one theme (docs/PORTAL-THEME.md): every portal page, signed in or not. No light/dark switch; a portal
+  // without a saved theme gets one drawn from its brand colour, theme and font as before.
+  const theme = effectiveTheme(brand?.theme, brand ?? {});
+  const vars = themeCssVars(theme);
   const themed = (
-    <div data-portal-theme={isPortalTheme(own) ? own : (brand?.defaultTheme ?? "light")} className="contents" style={brand?.font ? ({ fontFamily: fontStack(brand.font) } as CSSProperties) : undefined}>
-      {brand?.font ? <link rel="stylesheet" href={googleFontHref(brand.font)} precedence="default" /> : null}
+    <div
+      data-portal-theme="custom"
+      data-portal-dark={isDarkTheme(theme) ? "" : undefined}
+      className="contents"
+      style={{ ...vars, fontFamily: "var(--font-portal)" } as CSSProperties}
+    >
+      {portalFontHrefs(theme.font).map((href) => (
+        <link key={href} rel="stylesheet" href={href} precedence="default" />
+      ))}
       {children}
     </div>
   );

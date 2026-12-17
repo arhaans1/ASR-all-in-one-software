@@ -1,6 +1,9 @@
 "use server";
 
 import {
+  muteChannel,
+  studentLeaderboard,
+  studentTierBadges,
   ASSIGNMENT_FILE_MAX_BYTES,
   ASSIGNMENT_MAX_FILES,
   assignmentFilePath,
@@ -71,7 +74,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
 import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
-import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, portalService } from "@/lib/learn";
+import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, portalService, portalTx, portalViewer } from "@/lib/learn";
 
 const recent = new Map<string, number[]>();
 
@@ -724,4 +727,26 @@ export async function modDecidePostAction(subAccountId: string, pendingId: strin
 
 export async function modDecideJoinAction(subAccountId: string, requestId: string, approve: boolean) {
   return moderate(subAccountId, (me) => portalService((tx) => moderatorDecideJoin(tx, subAccountId, me, requestId, approve)));
+}
+
+/**
+ * The right rail's leaderboard for another period (Week, Month, All): the top 10 with their tier badges. Signed-in
+ * members and a team member's preview (read only).
+ */
+export async function leaderboardWidgetAction(subAccountId: string, period: "7d" | "30d" | "all") {
+  const viewer = await portalViewer(subAccountId);
+  if (!viewer || !["7d", "30d", "all"].includes(period)) return null;
+  return portalTx(async (tx) => {
+    const board = await studentLeaderboard(tx, subAccountId, viewer.contactId, period);
+    const top = (board?.top ?? []).slice(0, 10);
+    const badges = await studentTierBadges(tx, subAccountId, top.map((t) => t.contact_id));
+    return top.map((t) => ({ ...t, badge: badges[t.contact_id] ?? null }));
+  });
+}
+
+/** A member mutes a channel (no unread badge) or unmutes it (docs/COMMUNITY.md "Channels"). */
+export async function channelMuteAction(subAccountId: string, channelId: string, muted: boolean): Promise<void> {
+  const contactId = await member(subAccountId);
+  await portalService((tx) => muteChannel(tx, subAccountId, contactId, channelId, muted));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
 }

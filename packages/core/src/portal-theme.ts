@@ -163,11 +163,13 @@ export function recolor(base: PortalThemeSpec, primary: string | null | undefine
 }
 
 /**
- * The theme a portal had before themes, from Branding's brand colour, accent, default theme and font: the light
- * portal's own greys (or the dark portal's), with the business's colour. Nothing visibly changes when themes ship.
+ * The theme a portal had before themes, from Branding's brand colour, accent and font: the portal's own light greys
+ * with the business's colour, so nothing visibly changes when themes ship. The old light/dark default no longer
+ * switches palettes (every portal used light when themes shipped); `dark: true` draws the old dark palette, for a team
+ * that wants to start from it.
  */
-export function legacyTheme(look: { brandColor?: string | null; accentColor?: string | null; defaultTheme?: string | null; font?: string | null }): PortalThemeSpec {
-  const dark = look.defaultTheme === "dark";
+export function legacyTheme(look: { brandColor?: string | null; accentColor?: string | null; defaultTheme?: string | null; font?: string | null }, opts: { dark?: boolean } = {}): PortalThemeSpec {
+  const dark = !!opts.dark;
   const base = structuredClone(PORTAL_PRESETS[dark ? "futuristic-dark" : "crisp-white"]);
   if (dark) Object.assign(base.colors, { bg: "#0e0f13", surface: "#17181e", surfaceAlt: "#1d1e25", text: "#f2f3f5", muted: "#a1a3ad", border: "#2a2b33", secondary: "#24252d", secondaryFg: "#f2f3f5" });
   else Object.assign(base.colors, { bg: "#f6f6f8", surface: "#ffffff", surfaceAlt: "#f6f6f8", text: "#0b0b10", muted: "#5d5d66", border: "#e7e7ec", secondary: "#efeff2", secondaryFg: "#0b0b10" });

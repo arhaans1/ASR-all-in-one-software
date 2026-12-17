@@ -1,8 +1,10 @@
-import { FEED_PAGE_SIZE, moderatorQueue, portalWords, studentCommunityRoles, studentPendingPosts, studentPolls, type CommunityFeed, type FeedSort, type PortalWords } from "@asr/core";
-import { ChevronLeft, ChevronRight, Heart, MessageCircle, Pin } from "lucide-react";
+import { channelInfo, FEED_PAGE_SIZE, moderatorQueue, studentTierBadges, portalWords, studentCommunityRoles, studentPendingPosts, studentPolls, type CommunityFeed, type FeedSort, type PortalWords } from "@asr/core";
+import { BellOff, Bell, ChevronLeft, ChevronRight, Hash, Heart, Info, Lock, MessageCircle, Pin } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { deletePendingAction, likeAction, memberPostAction } from "../actions";
+import { channelMuteAction, deletePendingAction, likeAction, memberPostAction } from "../actions";
+import { NamedIcon } from "./icon";
+import { TierBadge } from "./tier-badge";
 import { MemberImageField } from "./image-field";
 import { ModPostMenu, ModQueue } from "./moderation";
 import { authorRole, canRemove, RoleBadge } from "./role-badge";
@@ -27,7 +29,7 @@ const SORTS: { id: FeedSort; label: string }[] = [
 /** A feed address: channel, sort and page, leaving out the defaults. */
 export function feedHref(base: string, view: { ch?: string | null; sort?: FeedSort; page?: number }) {
   const q = new URLSearchParams();
-  if (view.ch) q.set("ch", view.ch);
+  if (view.ch) q.set("c", view.ch);
   if (view.sort && view.sort !== "new") q.set("sort", view.sort);
   if (view.page && view.page > 1) q.set("page", String(view.page));
   const qs = q.toString();
@@ -39,16 +41,21 @@ export function feedHref(base: string, view: { ch?: string | null; sort?: FeedSo
  * (docs/COMMUNITY.md "Sorting and older posts"). `base` is the page the channel links go to (the
  * Community tab or the group's page).
  */
-export async function Feed({ sub, contactId, feed, base, channel, color, me, words = portalWords() }: { sub: string; contactId: string; feed: CommunityFeed; base: string; channel: string | null; color: string; /** The member's name, for the composer's avatar. */ me: string; /** What the business calls members and its team (Branding). */ words?: PortalWords }) {
+export async function Feed({ sub, contactId, feed, base, channel, color, me, words = portalWords(), compose = false }: { sub: string; contactId: string; feed: CommunityFeed; base: string; channel: string | null; color: string; /** The member's name, for the composer's avatar. */ me: string; /** What the business calls members and its team (Branding). */ words?: PortalWords; /** Open the post box (the sidebar's Create post). */ compose?: boolean }) {
   const communityId = feed.community.id;
-  const [polls, pending, roles] = await portalTx(async (tx) => [
+  const selected = channel ? (feed.channels.find((c) => c.id === channel) ?? null) : null;
+  const [polls, pending, roles, badges, info] = await portalTx(async (tx) => [
     await studentPolls(tx, sub, contactId, feed.posts.map((p) => p.id)),
     await studentPendingPosts(tx, sub, contactId, communityId),
     await studentCommunityRoles(tx, sub, contactId, communityId),
+    // Tier badges next to names (docs/COMMUNITY.md "Tiers").
+    await studentTierBadges(tx, sub, [...feed.posts.map((p) => p.author.contact_id), feed.pinned_post?.author.contact_id]).catch(() => ({}) as Awaited<ReturnType<typeof studentTierBadges>>),
+    selected ? await channelInfo(tx, sub, contactId, selected.id).catch(() => null) : null,
   ] as const);
   // Owners, admins and moderators (docs/COMMUNITY.md "Roles and moderation") moderate right here.
   const queue = roles.me ? await portalTx((tx) => moderatorQueue(tx, sub, contactId, communityId)) : null;
-  const postable = feed.channels.filter((c) => !c.team_only);
+  // Where this member may post: each channel's rules (team only, read-only, some tiers) decided in the database.
+  const postable = feed.channels.filter((c) => (c.can_post ?? !c.team_only) && (!selected || c.id === selected.id));
   // A channel's emoji stands in for the # (docs/COMMUNITY.md "Channels").
   const chLabel = (c: { name: string; emoji?: string | null }) => `${c.emoji || "#"} ${c.name}`;
   const chName = Object.fromEntries(feed.channels.map((c) => [c.id, chLabel(c)]));
@@ -95,7 +102,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
       </nav>
     ) : null;
   const pills = (
-    <ScrollRow label="Channels" outerClassName="-mx-1" className="flex gap-2 overflow-x-auto px-1 py-1 text-[13px] [scrollbar-width:none]">
+    <ScrollRow label="Channels" outerClassName="-mx-1 lg:hidden" className="flex gap-2 overflow-x-auto px-1 py-1 text-[13px] [scrollbar-width:none]">
       {[{ id: null as string | null, name: "All" }, ...feed.channels.map((c) => ({ id: c.id as string | null, name: chLabel(c) }))].map((c) => {
         const on = channel === c.id;
         return (
@@ -112,11 +119,70 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
       })}
     </ScrollRow>
   );
+  const header = selected ? (
+    <section data-channel-header className="rounded-[var(--radius-card,16px)] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-[var(--radius-control,12px)] bg-[var(--primary-soft)] text-[var(--primary)]">
+          <NamedIcon name={selected.icon} emoji={selected.emoji} fallback={<Hash className="size-5" aria-hidden="true" />} className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg font-bold tracking-tight">{selected.name}</h2>
+          {selected.description ? <p className="mt-0.5 text-sm text-black/60">{selected.description}</p> : null}
+        </div>
+        {info ? (
+          <form action={channelMuteAction.bind(null, sub, selected.id, !info.muted)}>
+            <button aria-label={info.muted ? "Unmute channel" : "Mute channel"} title={info.muted ? "Unmute: show unread again" : "Mute: no unread badge"} className="flex size-11 items-center justify-center rounded-full text-black/55 hover:bg-black/[0.05] hover:text-black">
+              {info.muted ? <BellOff className="size-[18px]" aria-hidden="true" /> : <Bell className="size-[18px]" aria-hidden="true" />}
+            </button>
+          </form>
+        ) : null}
+      </div>
+      {info ? (
+        <details className="mt-2 border-t border-black/[0.06] pt-1" data-channel-info>
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-medium text-black/65 hover:text-black [&::-webkit-details-marker]:hidden">
+            <Info className="size-4" aria-hidden="true" /> Info · {plural(info.members, words.member, words.members)}
+          </summary>
+          <div className="space-y-2 pb-1 text-sm">
+            <p className="text-black/60">
+              {info.read_only ? "Read-only: only the team posts here." : info.posting_rule === "team" ? "Only the team posts here." : info.posting_rule === "tier" ? "Some tiers can post here; everyone can read and comment." : "Everyone here can post."}
+              {info.muted ? " You muted this channel." : ""}
+            </p>
+            {info.people.length ? (
+              <ul className="flex flex-wrap gap-1.5" aria-label="Who's here">
+                {info.people.map((p) => (
+                  <li key={p.contact_id} className="rounded-full bg-black/[0.04] px-2.5 py-1 text-xs">
+                    {p.name}
+                    {p.team ? <span className="ml-1 text-black/45">· {words.TeamBadge}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        </details>
+      ) : null}
+      {selected.read_only ? (
+        <p data-read-only className="mt-2 flex items-center gap-2 rounded-[var(--radius-control,12px)] bg-black/[0.04] px-3 py-2 text-[13px] text-black/65">
+          <Lock className="size-3.5 shrink-0" aria-hidden="true" /> {selected.read_only_note || "This channel is read-only."}
+        </p>
+      ) : null}
+    </section>
+  ) : null;
+  const pinned = feed.pinned_post ? (
+    <Link href={postUrl(feed.pinned_post.id)} data-channel-pinned className="block rounded-[var(--radius-card,16px)] bg-[var(--primary-soft)] p-4 ring-1 ring-black/[0.04]">
+      <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--primary)]">
+        <Pin className="size-3.5" aria-hidden="true" /> Pinned in this channel
+      </p>
+      {feed.pinned_post.title ? <p className="mt-1 font-semibold">{feed.pinned_post.title}</p> : null}
+      <p className="mt-0.5 line-clamp-3 text-sm text-black/70">{feed.pinned_post.body}</p>
+    </Link>
+  ) : null;
   return (
     <div className="space-y-4">
+      {header}
+      {pinned}
       {postable.length && pending.approval && !roles.me ? <p className="-mb-2 px-1 text-xs text-black/50">The {words.team} {words.teamPlural ? "check" : "checks"} new posts here before everyone sees them.</p> : null}
       {postable.length ? (
-        <details className="group rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] open:ring-black/10" data-composer>
+        <details id="compose" open={compose || undefined} className="group rounded-[var(--radius-card,16px)] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] open:ring-black/10" data-composer>
           <summary className="flex cursor-pointer list-none items-center gap-3 p-3 sm:p-4 [&::-webkit-details-marker]:hidden">
             <PersonAvatar name={me} brand={color} />
             <span className="flex-1 rounded-full bg-black/[0.04] px-4 py-2.5 text-[15px] text-black/45 group-open:hidden">Write something…</span>
@@ -180,7 +246,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
         </EmptyState>
       ) : null}
       {feed.posts.map((p) => (
-        <article key={p.id} className="rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] transition hover:ring-black/10">
+        <article key={p.id} className="rounded-[var(--radius-card,16px)] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] transition hover:ring-black/10">
           {p.pinned ? (
             <p className="flex items-center gap-1.5 border-b border-black/[0.06] px-4 py-2.5 text-xs font-semibold text-black/55 sm:px-5">
               <Pin className="size-3.5" aria-label="Pinned" /> Pinned
@@ -193,6 +259,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
                 <p className="flex items-center gap-1.5 text-sm">
                   <span className="truncate font-semibold">{p.author.name}</span>
                   <RoleBadge role={authorRole(p.author, roles.roles)} color={color} teamLabel={words.TeamBadge} />
+                  <TierBadge badge={p.author.contact_id ? (badges as Record<string, Parameters<typeof TierBadge>[0]["badge"]>)[p.author.contact_id] : null} />
                 </p>
                 <p className="truncate text-xs text-black/45">
                   {TIME.format(new Date(p.created_at))}

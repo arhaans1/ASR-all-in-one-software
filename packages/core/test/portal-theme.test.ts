@@ -43,11 +43,13 @@ describe("portal theme", () => {
     expect(t.colors.bg).toBe("#f5efe6");
   });
 
-  it("the theme from older Branding keeps the portal's look: light greys or the dark palette, with the brand colour", () => {
+  it("the theme from older Branding keeps the portal's look: its light greys with the brand colour", () => {
     const light = legacyTheme({ brandColor: "#e11d48", defaultTheme: "light", font: "Poppins" });
     expect(light.colors).toMatchObject({ bg: "#f6f6f8", surface: "#ffffff", text: "#0b0b10", primary: "#e11d48" });
     expect(light.font).toBe("Poppins");
-    const dark = legacyTheme({ brandColor: "#22c55e", defaultTheme: "dark" });
+    // The old default theme no longer switches palettes.
+    expect(legacyTheme({ brandColor: "#22c55e", defaultTheme: "dark" }).colors).toMatchObject({ bg: "#f6f6f8", surface: "#ffffff" });
+    const dark = legacyTheme({ brandColor: "#22c55e" }, { dark: true });
     expect(dark.colors).toMatchObject({ bg: "#0e0f13", surface: "#17181e", primary: "#22c55e" });
     // A light brand colour gets dark button text.
     expect(recolor(PORTAL_PRESETS["crisp-white"], "#facc15").colors.primaryFg).toBe("#0b0b10");

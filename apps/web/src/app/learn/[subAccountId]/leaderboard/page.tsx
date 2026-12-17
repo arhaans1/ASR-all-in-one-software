@@ -1,8 +1,9 @@
-import { leaderboardPeriod, LEVEL_POINTS, levelFor, POINTS_FOR, studentLeaderboard } from "@asr/core";
+import { leaderboardPeriod, LEVEL_POINTS, levelFor, POINTS_FOR, studentLeaderboard, studentTierBadges, type TierBadge as TierBadgeData } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";
 import { PortalShell } from "../_ui/shell";
+import { TierBadge } from "../_ui/tier-badge";
 import { EmptyState, PageTitle } from "../_ui/ui";
 import { Trophy } from "lucide-react";
 import { portalTx } from "@/lib/learn";
@@ -23,7 +24,12 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   const base = await portalBase(sub);
   const portal = await requirePortal(sub, "/leaderboard");
   const period = leaderboardPeriod((await searchParams).p);
-  const board = await portalTx((tx) => studentLeaderboard(tx, sub, portal.contactId, period));
+  const [board, tiers] = await portalTx(async (tx) => {
+    const b = await studentLeaderboard(tx, sub, portal.contactId, period);
+    const ids = b?.top.map((r) => r.contact_id) ?? [];
+    const t = ids.length ? await studentTierBadges(tx, sub, ids).catch(() => ({}) as Record<string, TierBadgeData>) : ({} as Record<string, TierBadgeData>);
+    return [b, t] as const;
+  });
   const { color, home } = portal;
   const me = board?.me ?? { points: 0, level: 1, period_points: 0, rank: null };
   const lv = levelFor(me.points);
@@ -75,6 +81,9 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
                   <Avatar name={r.name} level={r.level} color={color} />
                   <span className="min-w-0 flex-1 truncate font-medium">
                     {r.name}
+                    <span className="ml-1.5 align-middle">
+                      <TierBadge badge={tiers[r.contact_id]} />
+                    </span>
                     {r.me ? <span className="ml-1.5 text-xs font-normal text-black/45">(you)</span> : null}
                   </span>
                   <span className="shrink-0 text-sm font-semibold" style={{ color }}>
