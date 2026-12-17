@@ -113,6 +113,28 @@ describe("meta ads report", () => {
     expect(r.campaignCount).toBe(2);
   });
 
+  it("two renders of the same report at once share one set of Meta requests", async () => {
+    const log: string[] = [];
+    const client = new MetaClient(TOKEN, null, fakeGraph(log));
+    const [one, two] = await Promise.all([buildAdsReport(client, base, sel, "team"), buildAdsReport(client, base, sel, "team")]);
+    expect(two).toBe(one);
+    const once = log.length;
+    clearMetaCache();
+    log.length = 0;
+    await buildAdsReport(client, base, sel, "team");
+    expect(log.length).toBe(once);
+    // A failed load isn't kept: the next render asks Meta again.
+    clearMetaCache();
+    let fail = true;
+    const flaky = new MetaClient(TOKEN, null, (async (input: string | URL | Request, init?: RequestInit) => {
+      if (fail) return new Response(JSON.stringify({ error: { message: "Temporary", code: 2 } }), { status: 500 });
+      return fakeGraph()(input, init);
+    }) as typeof fetch);
+    await expect(buildAdsReport(flaky, base, sel, "team")).rejects.toThrow();
+    fail = false;
+    await expect(buildAdsReport(flaky, base, sel, "team")).resolves.toMatchObject({ totals: { spend: 1700 } });
+  });
+
   it("Sales mode counts only purchase ad sets (plus chosen custom conversions) and asks Meta for just those", async () => {
     const log: string[] = [];
     const client = new MetaClient(TOKEN, null, fakeGraph(log));

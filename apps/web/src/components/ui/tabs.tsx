@@ -34,6 +34,7 @@ export function LinkTabs({ tabs, label, className, end }: { tabs: LinkTab[]; lab
                 href={t.href}
                 onClick={() => setClicked(t.href)}
                 aria-current={t.on ? "page" : undefined}
+                data-warm=""
                 className={cn(
                   "inline-flex shrink-0 items-center gap-1.5 border-b-2 pt-1 pb-2.5 whitespace-nowrap transition-colors",
                   on ? "border-brand text-ink" : "border-transparent text-muted hover:border-line-strong hover:text-ink",
