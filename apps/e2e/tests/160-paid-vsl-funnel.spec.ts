@@ -199,6 +199,37 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   await expect(visitor.getByRole("link", { name: "Add to Google Calendar" })).toBeVisible();
   expect(errors).toEqual([]);
 
+  // On the client's own domain, with "Book your call" set to the booking page's full address there (as people paste it):
+  // the button still carries the buyer's contact link, opens in the same tab (the page's session goes with them) and
+  // the booking form knows them (docs/FUNNELS.md "Paid VSL call booking"). The browser sends x-forwarded-host, as the
+  // platform does for a real domain.
+  const domain = `${unique("lp").toLowerCase()}.e2e-coach.test`;
+  await mcp("add_domain", { sub_account_id: sub, hostname: domain });
+  await db`update domains set status = 'active' where hostname = ${domain}`;
+  const bookingSlug = new URL(funnel.booking.liveUrl).pathname.split("/").pop()!;
+  const watchSlug = watchUrl.split("/").pop()!;
+  const fullBookLink = `https://${domain}/${bookingSlug}`;
+  const watchPage = await mcp("get_page", { sub_account_id: sub, page_id: watchPageId });
+  const player = (watchPage.content.sections as { id: string; type: string }[]).find((s) => s.type === "vsl_watch")!;
+  await mcp("update_section", { sub_account_id: sub, page_id: watchPageId, section_id: player.id, section: { ...player, ctaHref: fullBookLink } });
+  await mcp("publish_page", { sub_account_id: sub, page_id: watchPageId });
+  const onDomain = await (await browser.newContext({ extraHTTPHeaders: { "x-forwarded-host": domain } })).newPage();
+  await onDomain.route("https://cdn.e2e.test/**", (r) => r.fulfill({ status: 404, body: "" }));
+  await onDomain.goto(`/${watchSlug}?v=${encodeURIComponent(token)}`);
+  const bookHere = onDomain.getByRole("link", { name: "Book your call" });
+  await expect(bookHere).toBeVisible();
+  expect(await bookHere.getAttribute("href")).toMatch(new RegExp(`^/${bookingSlug}\\?asr_c=[0-9a-z-]{36}\\.`));
+  await expect(bookHere).not.toHaveAttribute("target", /.*/);
+  const tabs = onDomain.context().pages().length;
+  await bookHere.click();
+  await onDomain.waitForURL(new RegExp(`/${bookingSlug}\\?asr_c=`));
+  expect(onDomain.context().pages().length).toBe(tabs);
+  await pickSlot(onDomain, 0);
+  await expect(onDomain.getByLabel("Your name")).toHaveValue("Priya Nair");
+  await expect(onDomain.getByLabel("Email")).toHaveValue(email);
+  await expect(onDomain.getByLabel("Phone (WhatsApp)")).toHaveValue(/98450\s*55555/);
+  await onDomain.close();
+
   // The MCP readers.
   const leads = await mcp("list_paid_vsl_leads", { sub_account_id: sub, funnel_id: funnelId });
   expect(leads.counts).toMatchObject({ booked: 1 });

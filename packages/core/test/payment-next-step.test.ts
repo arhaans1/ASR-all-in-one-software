@@ -24,6 +24,7 @@ import {
   thankYouRef,
   verifyContactLinkToken,
   vslBookHref,
+  vslBookLink,
   vslPassValue,
   vslWatchToken,
   withCarriedTracking,
@@ -263,5 +264,26 @@ describe("after paying", () => {
     expect(vslBookHref("https://calendly.com/x", { subAccountId, clientDomain: true, contactId: buyer })).toBe("https://calendly.com/x");
     expect(vslBookHref(`/p/${randomUUID()}/x`, { subAccountId, clientDomain: true, contactId: buyer })).toMatch(/^\/p\//);
     expect(vslBookHref("#book", { subAccountId, clientDomain: true, contactId: buyer })).toBe("#book");
+  });
+
+  it("a full link to the booking page on the account's own domain keeps the domain and gets the contact link", async () => {
+    const full = `https://${HOST}/book-call?tier=pro`;
+    // On that domain: the same site, as /book-call (opens in the same tab), with asr_c.
+    const here = (await run((tx) => vslBookLink(tx, full, { subAccountId, clientDomain: true, contactId: buyer, host: HOST })))!;
+    expect(here.startsWith("/book-call?tier=pro&asr_c=")).toBe(true);
+    expect(verifyContactLinkToken(new URL(here, `https://${HOST}`).searchParams.get("asr_c"))).toEqual({ subAccountId, contactId: buyer });
+    // On the app's address: the domain stays (its own verified domain), with asr_c.
+    const fromApp = (await run((tx) => vslBookLink(tx, full, { subAccountId, clientDomain: false, contactId: buyer, host: "crm.example.test" })))!;
+    expect(fromApp.startsWith(`https://${HOST}/book-call?tier=pro&asr_c=`)).toBe(true);
+    // Another domain, http, or no buyer: as it was.
+    expect(await run((tx) => vslBookLink(tx, "https://calendly.com/x", { subAccountId, clientDomain: true, contactId: buyer, host: HOST }))).toBe("https://calendly.com/x");
+    expect(await run((tx) => vslBookLink(tx, `http://${HOST}/book-call`, { subAccountId, clientDomain: false, contactId: buyer, host: "crm.example.test" }))).toBe(`http://${HOST}/book-call`);
+    expect(await run((tx) => vslBookLink(tx, full, { subAccountId, clientDomain: false, contactId: null, host: "crm.example.test" }))).toBe(full);
+    // Another account's domain never gets this buyer's contact link.
+    const other = await as((tx) => createSubAccount(tx, { agencyId, name: "TEST Other" }));
+    await t.admin.insert(domains).values({ agencyId, subAccountId: other, hostname: "lp.other-coach.test", status: "active" });
+    expect(await run((tx) => vslBookLink(tx, "https://lp.other-coach.test/book-call", { subAccountId, clientDomain: false, contactId: buyer, host: "crm.example.test" }))).toBe("https://lp.other-coach.test/book-call");
+    // Without the lookup, the page's own host still counts.
+    expect(vslBookHref(full, { subAccountId, clientDomain: true, contactId: buyer, host: HOST, ownHosts: [HOST] })).toMatch(/^\/book-call\?tier=pro&asr_c=/);
   });
 });

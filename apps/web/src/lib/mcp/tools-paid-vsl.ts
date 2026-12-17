@@ -75,7 +75,7 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_paid_vsl_funnel",
-    "Everything a Paid VSL call booking funnel is made of, in one read: settings (price, video link, minutes before the Book button, calendar, WhatsApp), the product and its payment gateway (payment.gateway: which one, connected, test/live, key's last 4 only), the landing page's hero and pop-up, the pop-up form's fields and button, the watch page's player settings, the booking calendar and its qualifying questions, pipeline stages, the abandoned-payment reminders, its automations and checklist, with live links.",
+    "Everything a Paid VSL call booking funnel is made of, in one read: settings (price, video link, minutes before the Book button, calendar, WhatsApp), the product and its payment gateway (payment.gateway: which one, connected, test/live, key's last 4 only), the landing page's hero and pop-up, the pop-up form's fields and button, the watch page's player settings (watch.player, with unlockNote: the line under the video until the button appears, null = the default line, an empty string = hidden; unlockNoteShown: the line as shown, {time} = time left), the booking calendar and its qualifying questions, pipeline stages, the abandoned-payment reminders, its automations and checklist, with live links.",
     { ...subArg, funnel_id: z.uuid() },
     async ({ sub_account_id, funnel_id }) => {
       const a = await reader(sub_account_id);
@@ -86,7 +86,7 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_paid_vsl_funnel",
-    'Change a Paid VSL call booking funnel (admins); only what\'s passed changes. Settings: price (the funnel\'s product follows), gateway (the checkout\'s payment gateway: razorpay, payu, cashfree, instamojo or stripe; must be connected), video_url, book_after_minutes, calendar_id (its booking pages and automations follow; null clears), whatsapp_channel. Content: landing (the hero\'s heading, subheading, button text), popup (the pop-up\'s heading and subheading, the form\'s button text and thank-you message), player (the watch page\'s heading, subheading, its own video link or null for the funnel\'s, its own unlock minutes or null for the funnel\'s, button text, tag added on unlock, message for people without access). Also qualifying_questions (the booking calendar\'s questions, replaced) and stage_names (rename Registered / Paid / Watched / Booked). Page changes go live at once when the funnel is published. Changing the calendar or WhatsApp channel rebuilds the funnel\'s automations from the template, so do that before editing their copy. Returns the funnel as get_paid_vsl_funnel does.',
+    'Change a Paid VSL call booking funnel (admins); only what\'s passed changes. Settings: price (the funnel\'s product follows), gateway (the checkout\'s payment gateway: razorpay, payu, cashfree, instamojo or stripe; must be connected), video_url, book_after_minutes, calendar_id (its booking pages and automations follow; null clears), whatsapp_channel. Content: landing (the hero\'s heading, subheading, button text), popup (the pop-up\'s heading and subheading, the form\'s button text and thank-you message), player (the watch page\'s heading, subheading, its own video link or null for the funnel\'s, its own unlock minutes or null for the funnel\'s, button text, tag added on unlock, message for people without access, unlock_note: the line under the video until the button appears, {time} = time left, null = default, "" = hidden). Also qualifying_questions (the booking calendar\'s questions, replaced) and stage_names (rename Registered / Paid / Watched / Booked). Page changes go live at once when the funnel is published. Changing the calendar or WhatsApp channel rebuilds the funnel\'s automations from the template, so do that before editing their copy. Returns the funnel as get_paid_vsl_funnel does.',
     {
       ...subArg,
       funnel_id: z.uuid(),
@@ -107,6 +107,12 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
           cta_label: z.string().max(60).optional(),
           unlock_tag: z.string().max(50).nullable().optional().describe("Tag added when the button unlocks (starts the 'watched' automation); default fn-pvsl-watched"),
           locked_text: z.string().max(300).nullable().optional(),
+          unlock_note: z
+            .string()
+            .max(200)
+            .nullable()
+            .optional()
+            .describe('The line under the video until the button appears; {time} is the time left (m:ss), e.g. "Your call link unlocks in {time}". null resets it to the default ("Keep watching: the button to book your call appears in {time}."); "" hides it'),
         })
         .optional(),
       qualifying_questions: bookingQuestionsSchema.optional().describe("Replaces the calendar's booking questions: [{ id (a-z0-9, ≤12), label, kind: text | long | choice, required, options (choice) }], up to 10"),
@@ -125,7 +131,7 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
           whatsappChannel: whatsapp_channel,
           landing: landing && { heading: landing.heading, subheading: landing.subheading, ctaLabel: landing.cta_label },
           popup: popup && { heading: popup.heading, subheading: popup.subheading, submitLabel: popup.submit_label, successMessage: popup.success_message },
-          player: player && { heading: player.heading, subheading: player.subheading, videoUrl: player.video_url, unlockMinutes: player.unlock_minutes, ctaLabel: player.cta_label, unlockTag: player.unlock_tag, lockedText: player.locked_text },
+          player: player && { heading: player.heading, subheading: player.subheading, videoUrl: player.video_url, unlockMinutes: player.unlock_minutes, ctaLabel: player.cta_label, unlockTag: player.unlock_tag, lockedText: player.locked_text, unlockNote: player.unlock_note },
           qualifyingQuestions: qualifying_questions,
           stageNames: stage_names,
         }),

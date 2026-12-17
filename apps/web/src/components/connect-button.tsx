@@ -24,7 +24,11 @@ export function ConnectButton({ href, brand, children, size = "md", provider, cl
   const Logo = LOGOS[brand];
   // Facebook's guidelines: the "Continue with Facebook" button is Facebook blue with the white logo.
   const fb = brand === "facebook";
-  const look = fb ? "border border-[#1877F2] bg-[#1877F2] text-white hover:bg-[#166FE5]" : "border border-[#dadce0] bg-white text-[#3c4043] hover:bg-[#f8f9fa] dark:border-white/20";
+  // The others: Google's light sign-in button (white, #747775 outline, #1F1F1F text), with a shadow and a hover / pressed
+  // state, so it reads as a button on a white card too. On a dark card the white button stands out by itself.
+  const look = fb
+    ? "border border-[#1877F2] bg-[#1877F2] text-white shadow-sm hover:bg-[#166FE5] active:bg-[#1464D8]"
+    : "border border-[#747775] bg-white text-[#1f1f1f] shadow-sm hover:border-[#5f6368] hover:bg-[#f2f4f7] hover:shadow-md active:bg-[#e8ebf0] active:shadow-xs dark:border-white/30 dark:shadow-black/40 dark:hover:border-white/60";
   return (
     <a
       href={href}
@@ -34,7 +38,7 @@ export function ConnectButton({ href, brand, children, size = "md", provider, cl
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
         setOpening(true);
       }}
-      className={`inline-flex w-fit items-center gap-2.5 rounded-lg font-medium shadow-xs transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${look} ${size === "sm" ? "h-9 px-3 text-sm" : "h-10 px-4 text-sm"} ${opening ? "pointer-events-none opacity-80" : ""} ${className}`}
+      className={`inline-flex w-fit items-center gap-2.5 rounded-lg font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${look} ${size === "sm" ? "h-9 px-3 text-sm" : "h-10 px-4 text-sm"} ${opening ? "pointer-events-none opacity-80" : ""} ${className}`}
     >
       {opening ? <Loader2 className={`size-[18px] animate-spin ${fb ? "text-white" : "text-[#5f6368]"}`} aria-hidden /> : fb ? <FacebookLogo inverse className="size-[18px] shrink-0" /> : <Logo className="size-[18px] shrink-0" />}
       <span>{opening ? `Opening ${provider ?? "it"}…` : children}</span>

@@ -9,6 +9,7 @@ import { nodeToggle } from "@asr/core/page-tree/toggle";
 import { videoOptions, videoPlayerSrc } from "@asr/core/page-tree/video";
 import { bgVideo, isBlockType, nodeClass } from "@asr/core/page-tree/walk";
 import { ArrowRight, Award, Calendar, Check, Clock, Heart, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap, type LucideIcon } from "lucide-react";
+import { newTabProps, usePageHost } from "./link-target";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { FileVideo } from "@/components/video/file-video";
@@ -77,11 +78,16 @@ function Children({ nodes, empty }: { nodes: PageNode[] | undefined; empty: stri
   );
 }
 
-/** A safe link; outside links open in a new tab unless `newTab` is false. */
-function linkProps(href: string, newTab?: boolean) {
+/**
+ * A safe link; outside links open in a new tab unless `newTab` says otherwise. A link to the host the page is on (`host`,
+ * usePageHost) is the same site: it stays in this tab unless `newTab` is true.
+ */
+function linkProps(href: string, host: string | null, newTab?: boolean) {
   const safe = safeHref(href);
   if (!safe) return null;
-  return { href: safe, ...((newTab ?? safe.startsWith("http")) ? { target: "_blank", rel: "noopener noreferrer" } : {}) };
+  if (newTab === true) return { href: safe, target: "_blank", rel: "noopener noreferrer" };
+  if (newTab === false) return { href: safe };
+  return { href: safe, ...newTabProps(safe, host) };
 }
 
 const attr = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -113,13 +119,14 @@ function SectionNode({ node }: { node: PageNode }) {
 }
 
 function Heading({ node }: { node: PageNode }) {
+  const host = usePageHost();
   const ctx = useContext(TreeRenderContext);
   const attrs = useNodeAttrs(node, "asr-el");
   const editing = useEditing();
   const level = Math.min(6, Math.max(1, Number(node.props.level) || 2));
   const Tag = `h${level}` as "h2";
   const text = str(node.props.text);
-  const link = !editing && node.props.href ? linkProps(str(node.props.href)) : null;
+  const link = !editing && node.props.href ? linkProps(str(node.props.href), host) : null;
   // A formatted headline (word colours, highlights, bold…) is drawn from its cleaned html. Any headline can be edited as
   // rich text, in the Inspector or in place on the canvas (a click once it's selected).
   const html = node.props.html ? cleanInlineRichText(node.props.html) : "";
@@ -168,6 +175,7 @@ function Paragraph({ node }: { node: PageNode }) {
 }
 
 function ButtonNode({ node }: { node: PageNode }) {
+  const host = usePageHost();
   const attrs = useNodeAttrs(node, "asr-el");
   const editing = useEditing();
   const popup = usePopup();
@@ -218,7 +226,7 @@ function ButtonNode({ node }: { node: PageNode }) {
       </div>
     );
   }
-  const link = linkProps(href, typeof p.newTab === "boolean" ? p.newTab : undefined);
+  const link = linkProps(href, host, typeof p.newTab === "boolean" ? p.newTab : undefined);
   return (
     <div {...attrs}>
       {link ? (
@@ -233,6 +241,7 @@ function ButtonNode({ node }: { node: PageNode }) {
 }
 
 function Picture({ node }: { node: PageNode }) {
+  const host = usePageHost();
   const ctx = useContext(TreeRenderContext)!;
   const attrs = useNodeAttrs(node, "asr-el asr-pic");
   const editing = useEditing();
@@ -246,7 +255,7 @@ function Picture({ node }: { node: PageNode }) {
     <div className="flex aspect-[4/3] w-full items-center justify-center rounded-2xl border-2 border-dashed border-current/20 bg-current/5 text-sm opacity-60">Add an image</div>
   ) : null;
   if (!img) return null;
-  const link = !editing && p.href ? linkProps(str(p.href)) : null;
+  const link = !editing && p.href ? linkProps(str(p.href), host) : null;
   const caption = str(p.caption);
   const zoom = !editing && !link && p.zoom === true && !!src;
   return (
@@ -398,6 +407,7 @@ function ListNode({ node }: { node: PageNode }) {
 }
 
 function IconNode({ node }: { node: PageNode }) {
+  const host = usePageHost();
   const attrs = useNodeAttrs(node, "asr-el");
   const editing = useEditing();
   const icon = (
@@ -405,7 +415,7 @@ function IconNode({ node }: { node: PageNode }) {
       <NodeIcon name={str(node.props.icon, "star")} />
     </span>
   );
-  const link = !editing && node.props.href ? linkProps(str(node.props.href)) : null;
+  const link = !editing && node.props.href ? linkProps(str(node.props.href), host) : null;
   return <div {...attrs}>{link ? <a {...link}>{icon}</a> : icon}</div>;
 }
 
