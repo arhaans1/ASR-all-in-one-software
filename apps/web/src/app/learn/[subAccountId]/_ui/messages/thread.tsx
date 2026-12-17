@@ -188,10 +188,10 @@ export function ThreadView({ sub, base, initial, tiers: initialTiers, preview }:
     <section
       aria-label={`Conversation with ${thread.title}`}
       data-thread={thread.title}
-      className="fixed inset-0 z-40 flex flex-col bg-[var(--bg)] pt-[env(safe-area-inset-top)] lg:relative lg:inset-auto lg:z-auto lg:h-full lg:overflow-hidden lg:rounded-[var(--radius-card,16px)] lg:border lg:border-[var(--border)] lg:bg-[var(--surface)] lg:pt-0"
+      className={`fixed inset-0 z-40 flex flex-col bg-[var(--bg)] pt-[env(safe-area-inset-top)] lg:relative lg:inset-auto lg:z-auto lg:h-full lg:overflow-hidden lg:rounded-[var(--radius-card,16px)] lg:border lg:border-[var(--border)] lg:bg-[var(--surface)] lg:pt-0 ${info ? "lg:pr-80" : ""}`}
     >
       <header className="flex h-16 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-1.5 sm:px-3">
-        <Link href={`${base}/messages`} aria-label="Back to Messages" className={`${iconBtn} lg:hidden`} data-thread-back>
+        <Link href={`${base}/messages`} scroll={false} aria-label="Back to Messages" className={`${iconBtn} lg:hidden`} data-thread-back>
           <ArrowLeft className="size-5" aria-hidden="true" />
         </Link>
         <button type="button" onClick={() => setInfo(true)} className="flex min-w-0 flex-1 items-center gap-3 rounded-[var(--radius-control,12px)] py-1 pr-2 text-left hover:bg-[var(--surface-alt)]">

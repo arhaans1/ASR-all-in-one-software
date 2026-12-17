@@ -93,7 +93,8 @@ export function useLiveTopic(topic: string | null | undefined, onChange: () => v
   /** Tells the others this member is typing (at most every 2.5 s; they show it for about 4 s). */
   const sendTyping = useCallback((key: string) => {
     const now = Date.now();
-    if (now - lastTyping.current < 2500 || !channel.current) return;
+    // Only over a joined socket: typing isn't worth a REST call (send() falls back to one otherwise).
+    if (now - lastTyping.current < 2500 || channel.current?.state !== "joined") return;
     lastTyping.current = now;
     void channel.current.send({ type: "broadcast", event: "typing", payload: { k: key } }).catch(() => {});
   }, []);

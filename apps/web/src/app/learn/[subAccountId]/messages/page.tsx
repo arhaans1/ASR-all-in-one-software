@@ -16,7 +16,7 @@ export default async function Messages({ params }: { params: Promise<{ subAccoun
       </span>
       <p className="mt-4 font-semibold">Your messages</p>
       <p className="mt-1 max-w-xs text-sm text-[var(--muted)]">Pick a conversation, or start a new one with someone in the community.</p>
-      <Link href={`${base}/messages/new`} className={`${primaryBtn} mt-5`}>
+      <Link href={`${base}/messages/new`} scroll={false} className={`${primaryBtn} mt-5`}>
         New message
       </Link>
     </div>

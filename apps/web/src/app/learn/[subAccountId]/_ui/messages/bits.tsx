@@ -91,13 +91,20 @@ export function ThreadFace({
       </span>
     );
   const faces = thread.faces ?? [];
-  if (faces.length >= 2 && size !== "sm")
+  if (faces.length >= 2 && size !== "sm") {
+    // Two faces, each a size smaller, overlapping corner to corner.
+    const inner = ({ md: "sm", lg: "md", xl: "lg" } as const)[size];
     return (
       <span className={`relative inline-block shrink-0 ${SIZES[size]}`} aria-hidden="true">
-        <Face name={faces[0]!.name} src={faces[0]!.avatar_url} size="sm" className="absolute top-0 left-0 ring-2 ring-[var(--surface)]" />
-        <Face name={faces[1]!.name} src={faces[1]!.avatar_url} size="sm" className="absolute right-0 bottom-0 ring-2 ring-[var(--surface)]" />
+        <span className="absolute top-0 left-0 inline-flex">
+          <Face name={faces[0]!.name} src={faces[0]!.avatar_url} size={inner} />
+        </span>
+        <span className="absolute right-0 bottom-0 inline-flex rounded-full ring-2 ring-[var(--surface)]">
+          <Face name={faces[1]!.name} src={faces[1]!.avatar_url} size={inner} />
+        </span>
       </span>
     );
+  }
   return (
     <span className={`inline-flex shrink-0 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[var(--primary)] ${SIZES[size]}`} aria-hidden="true">
       <Users className="size-1/2" />

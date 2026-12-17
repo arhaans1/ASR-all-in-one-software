@@ -388,7 +388,7 @@ export function InfoPanel({ sub, base, thread, tiers, onClose, onChanged }: { su
               data-leave
               onClick={async () => {
                 if (!confirm(`Leave "${thread.title}"? You won't get its messages any more.`)) return;
-                if (await act(() => leaveGroupAction(sub, thread.id), "You left the group.")) router.push(`${base}/messages`);
+                if (await act(() => leaveGroupAction(sub, thread.id), "You left the group.")) router.push(`${base}/messages`, { scroll: false });
               }}
             >
               <LogOut className="size-5" aria-hidden="true" /> Leave group

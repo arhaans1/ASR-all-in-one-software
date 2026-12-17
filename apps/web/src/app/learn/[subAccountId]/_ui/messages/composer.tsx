@@ -90,7 +90,8 @@ export function Composer({
     const el = box.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    // Empty, it stays one line (a long placeholder would wrap and grow it on a phone).
+    if (text) el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [text]);
   useEffect(() => () => picked.forEach((p) => p.preview && URL.revokeObjectURL(p.preview)), [picked]);
   useEffect(() => {
@@ -291,7 +292,7 @@ export function Composer({
                 if (e.target.value) onTyping?.();
               }}
               onKeyDown={onKey}
-              className="block max-h-40 min-h-11 w-full resize-none rounded-[1.375rem] border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-base leading-normal text-[var(--text)] outline-none placeholder:text-[var(--muted)] focus:border-[var(--primary)] lg:text-[15px]"
+              className="block max-h-40 min-h-11 w-full resize-none rounded-[1.375rem] border border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-base leading-normal text-[var(--text)] outline-none placeholder:truncate placeholder:text-[var(--muted)] focus:border-[var(--primary)] lg:text-[15px]"
             />
           </label>
           {!editing && canRecord && !can ? (

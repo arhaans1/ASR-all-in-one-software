@@ -229,7 +229,7 @@ BEGIN
       (SELECT count(*) FROM public.member_thread_members x WHERE x.thread_id = t.id AND x.left_at IS NULL)::int AS member_count,
       CASE WHEN t.kind = 'group' THEN (
         SELECT coalesce(jsonb_agg(jsonb_build_object('contact_id', g.contact_id, 'name', app.member_display_name(g.contact_id), 'avatar_url', app.member_avatar(g.contact_id))), '[]'::jsonb)
-        FROM (SELECT x.contact_id FROM public.member_thread_members x WHERE x.thread_id = t.id AND x.left_at IS NULL AND x.contact_id <> p_me ORDER BY x.joined_at LIMIT 2) g)
+        FROM (SELECT x.contact_id FROM public.member_thread_members x WHERE x.thread_id = t.id AND x.left_at IS NULL AND x.contact_id <> p_me ORDER BY x.joined_at, x.contact_id LIMIT 2) g)
       END AS faces,
       coalesce(lm.created_at, t.last_message_at) AS last_at,
       CASE WHEN lm.deleted_at IS NOT NULL THEN NULL ELSE left(lm.body, 120) END AS last_body,
@@ -284,7 +284,7 @@ BEGIN
       'key', app.message_typing_key(t.realtime_topic, x.contact_id), 'me', x.contact_id = p_me,
       'blocked', EXISTS (SELECT 1 FROM public.member_blocks b WHERE b.contact_id = p_me AND b.blocked_contact_id = x.contact_id),
       'team', app.member_is_team(p_sub_account_id, x.contact_id))
-    ORDER BY (x.role = 'owner') DESC, (x.role = 'admin') DESC, x.joined_at), '[]'::jsonb)
+    ORDER BY (x.role = 'owner') DESC, (x.role = 'admin') DESC, x.joined_at, lower(app.member_display_name(x.contact_id)), x.contact_id), '[]'::jsonb)
   INTO v_members FROM public.member_thread_members x WHERE x.thread_id = t.id AND x.left_at IS NULL;
 
   SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -594,7 +594,7 @@ BEGIN
   IF v_their = 'owner' THEN
     UPDATE public.member_thread_members SET role = 'owner' WHERE thread_id = t.id AND contact_id = (
       SELECT contact_id FROM public.member_thread_members WHERE thread_id = t.id AND left_at IS NULL
-      ORDER BY (role = 'admin') DESC, joined_at LIMIT 1);
+      ORDER BY (role = 'admin') DESC, joined_at, contact_id LIMIT 1);
   END IF;
   PERFORM app.message_system(t.id, p_me, CASE WHEN v_who = p_me THEN app.member_display_name(p_me) || ' left the group'
     ELSE app.member_display_name(p_me) || ' removed ' || app.member_display_name(v_who) END);

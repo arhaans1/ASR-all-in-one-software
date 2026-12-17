@@ -155,7 +155,8 @@ export type MessageFileStore = {
 /** Storage with the server key, used only for Messages' files (see the top of this file). */
 export function messageFileStore(env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch): MessageFileStore {
   const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
-  const key = env.SUPABASE_SECRET_KEY ?? "";
+  // E2E_FORM_FILES_KEY: the end-to-end tests' fake Storage only (apps/e2e/servers/env.ts); never set in production.
+  const key = env.SUPABASE_SECRET_KEY || env.E2E_FORM_FILES_KEY || "";
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
   const headers = () => {
     if (!base || !key) throw new UserFacingError("Sending files isn't set up yet. Send a text message for now.");

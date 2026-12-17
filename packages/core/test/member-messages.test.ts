@@ -233,8 +233,8 @@ describe("groups", () => {
     expect(thread).toMatchObject({ kind: "group", title: "Study buddies", role: "member", can_send: true });
     expect(thread.members.map((m) => [m.name, m.role])).toEqual([
       ["Asha R", "owner"],
-      ["Ravi K", "member"],
       ["Kiran D", "member"],
+      ["Ravi K", "member"],
     ]);
     expect(thread.messages.map((m) => [m.kind, m.body])).toEqual([["system", "Asha R started the group"]]);
   });

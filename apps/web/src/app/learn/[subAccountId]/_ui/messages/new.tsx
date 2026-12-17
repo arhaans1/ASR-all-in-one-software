@@ -23,7 +23,7 @@ export function NewMessage({ sub, base, to, canCreateGroup, groupMode, preview }
   return (
     <section aria-label="New message" data-new-thread className="fixed inset-0 z-40 flex flex-col bg-[var(--bg)] pt-[env(safe-area-inset-top)] lg:relative lg:inset-auto lg:z-auto lg:h-full lg:overflow-hidden lg:rounded-[var(--radius-card,16px)] lg:border lg:border-[var(--border)] lg:bg-[var(--surface)] lg:pt-0">
       <header className="flex h-16 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-1.5 sm:px-3">
-        <Link href={to ? `${base}/messages/new` : `${base}/messages`} aria-label="Back" className={`${iconBtn} ${to ? "" : "lg:hidden"}`}>
+        <Link href={to ? `${base}/messages/new` : `${base}/messages`} scroll={false} aria-label="Back" className={`${iconBtn} ${to ? "" : "lg:hidden"}`}>
           <ArrowLeft className="size-5" aria-hidden="true" />
         </Link>
         {to ? (
@@ -36,7 +36,7 @@ export function NewMessage({ sub, base, to, canCreateGroup, groupMode, preview }
         )}
       </header>
       {to ? (
-        <FirstMessage sub={sub} base={base} to={to} preview={preview} onSent={(id) => router.replace(`${base}/messages/${id}`)} />
+        <FirstMessage sub={sub} base={base} to={to} preview={preview} onSent={(id) => router.replace(`${base}/messages/${id}`, { scroll: false })} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
           {canCreateGroup ? (
@@ -53,7 +53,7 @@ export function NewMessage({ sub, base, to, canCreateGroup, groupMode, preview }
           {mode === "group" && canCreateGroup ? (
             <NewGroup sub={sub} base={base} preview={preview} />
           ) : (
-            <PeoplePicker sub={sub} single selected={[]} onToggle={(p) => router.push(`${base}/messages/new?to=${p.contact_id}`)} label="Who do you want to message?" />
+            <PeoplePicker sub={sub} single selected={[]} onToggle={(p) => router.push(`${base}/messages/new?to=${p.contact_id}`, { scroll: false })} label="Who do you want to message?" />
           )}
         </div>
       )}
@@ -110,7 +110,7 @@ function NewGroup({ sub, base, preview }: { sub: string; base: string; preview: 
       const r = await createGroupAction(sub, { title: title.trim(), members: people.map((p) => p.contact_id), photo: up ? { path: up.path, name: up.name } : null });
       if (!r.ok) return void toast.error(r.error);
       messagesChanged();
-      router.replace(`${base}/messages/${r.data.threadId}`);
+      router.replace(`${base}/messages/${r.data.threadId}`, { scroll: false });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Couldn't start the group. Please try again.");
     } finally {

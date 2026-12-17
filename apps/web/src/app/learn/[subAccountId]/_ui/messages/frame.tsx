@@ -85,7 +85,7 @@ function InboxList({ base, inbox, tiers, openId }: { base: string; inbox: Inbox;
       <div className="space-y-3 px-4 pt-4 pb-3 sm:px-6 lg:px-4">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-[22px] leading-tight font-bold tracking-tight">{filter === "archived" ? "Archived" : "Messages"}</h1>
-          <Link href={`${base}/messages/new`} aria-label="New message" title="New message" data-new-message className={`${iconBtn} text-[var(--primary)]`}>
+          <Link href={`${base}/messages/new`} scroll={false} aria-label="New message" title="New message" data-new-message className={`${iconBtn} text-[var(--primary)]`}>
             <SquarePen className="size-5" aria-hidden="true" />
           </Link>
         </div>
@@ -122,7 +122,7 @@ function InboxList({ base, inbox, tiers, openId }: { base: string; inbox: Inbox;
             </span>
             <p className="mt-4 font-semibold">No messages yet</p>
             <p className="mx-auto mt-1 max-w-xs text-sm text-[var(--muted)]">Start a conversation with someone in the community.</p>
-            <Link href={`${base}/messages/new`} className={`${primaryBtn} mt-5`}>
+            <Link href={`${base}/messages/new`} scroll={false} className={`${primaryBtn} mt-5`}>
               New message
             </Link>
           </div>
@@ -152,6 +152,7 @@ function Row({ t, base, tier, active }: { t: InboxThread; base: string; tier: Ba
     <li data-thread-row={t.title} data-unread={t.unread || undefined}>
       <Link
         href={`${base}/messages/${t.id}`}
+        scroll={false}
         aria-current={active ? "page" : undefined}
         className={`flex min-h-[4.25rem] items-center gap-3 rounded-[var(--radius-control,12px)] px-2.5 py-2 transition-colors duration-150 motion-reduce:transition-none ${active ? "bg-[var(--primary-soft)]" : "hover:bg-[var(--surface-alt)]"}`}
       >
