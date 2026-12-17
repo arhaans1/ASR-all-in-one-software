@@ -39,6 +39,7 @@ import {
 } from "./payment-providers";
 import { descNullsLast } from "./sql-order";
 import { gatewayCredentials, paymentWebhookUrl, payuStartUrl } from "./gateway-credentials";
+import { requirePlanCheckoutTarget } from "./saas-plan-link";
 
 export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe", payu: "PayU", cashfree: "Cashfree", instamojo: "Instamojo" } as const satisfies Record<ProviderKey, string>;
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD"] as const;
@@ -1119,7 +1120,17 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
 export async function startCheckout(
   tx: UserTx,
   productId: string,
-  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; quantity?: unknown; back?: string; tracking?: TrackingValues; cancelUrl?: string; handoff?: CheckoutHandoff | null },
+  input: z.input<typeof checkoutInput> & {
+    bump?: boolean;
+    coupon?: string;
+    quantity?: unknown;
+    back?: string;
+    tracking?: TrackingValues;
+    cancelUrl?: string;
+    handoff?: CheckoutHandoff | null;
+    /** The signed `?for=` token: a client plan paid for an existing client account (docs/HIERARCHY.md). */
+    planFor?: unknown;
+  },
   origin: string,
   f: typeof fetch = fetch,
 ) {
@@ -1133,6 +1144,11 @@ export async function startCheckout(
   const extras = quoteInput.parse({ bump: input.bump === true, coupon: input.coupon ?? "", quantity: input.quantity ?? 1 });
   const r = await checkoutRow(tx, productId);
   if (!r || r.status !== "active" || !r.encrypted_secret) throw new UserFacingError("This product can't be bought right now.");
+  // Paying a client plan for an existing account: checked before the provider is asked (and again when it's recorded).
+  const target = await requirePlanCheckoutTarget(tx, productId, input.planFor);
+  const setTarget = async (orderId: string | null, subscriptionId: string | null) => {
+    if (target) await guardedOrder(() => tx.execute(sql`select app.set_checkout_target(${orderId}::uuid, ${subscriptionId}::uuid, ${target}::uuid)`));
+  };
   const stock = await productStock(tx, productId);
   if (stock?.soldOut) throw new UserFacingError("Sorry, this is sold out.");
   // Quantity (docs/PAYMENTS.md "Quantity"): within what the product allows and what's left.
@@ -1144,7 +1160,7 @@ export async function startCheckout(
   // A paid booking passes its booking page (server callers only; never taken from the visitor).
   const cancelUrl = back ? `${origin}${back}` : (input.cancelUrl ?? `${origin}/pay/${productId}`);
   const billing = await billingRowOf(tx, productId);
-  if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f, { backQuery, cancelUrl }, input.tracking);
+  if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f, { backQuery, cancelUrl }, input.tracking, (id) => setTarget(null, id));
   if (PHONE_REQUIRED_GATEWAYS.includes(r.provider) && customer.phone.replace(/\D/g, "").length < 10) throw new UserFacingError("Enter your phone number.");
   const quote = await quoteCheckout(tx, productId, extras);
   if (!quote) throw new UserFacingError("This product can't be bought right now.");
@@ -1172,6 +1188,7 @@ export async function startCheckout(
       ),
     );
     await link(orderId);
+    await setTarget(orderId, null);
     await saveConversionTracking(tx, "order", orderId, input.tracking ?? {});
     const [done] = await tx.execute<{ id: string | null }>(sql`select app.complete_free_order(${orderId}) as id`);
     if (!done?.id) throw new UserFacingError("This order couldn't be completed. Please try again.");
@@ -1209,6 +1226,7 @@ export async function startCheckout(
     ),
   );
   await link(orderId);
+  await setTarget(orderId, null);
   await saveConversionTracking(tx, "order", orderId, input.tracking ?? {});
   return { orderId, url: result.url };
 }
@@ -1226,6 +1244,7 @@ async function startRecurringCheckout(
   f: typeof fetch,
   ret: { backQuery: string; cancelUrl: string } = { backQuery: "", cancelUrl: `${origin}/pay/${r.id}` },
   tracking: TrackingValues = {},
+  afterRecorded?: (subscriptionId: string) => Promise<void>,
 ) {
   if (!b.has_webhook_secret || !b.billing_interval || !isRecurringProvider(r.provider)) throw new UserFacingError("This product can't be bought right now.");
   const creds = { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret!) };
@@ -1270,6 +1289,7 @@ async function startRecurringCheckout(
       sql`select app.create_subscription_checkout(${subscriptionId}, ${r.id}, ${result.providerRef}, ${result.providerSubscriptionId}, ${JSON.stringify(customer)}::jsonb, ${amount})`,
     ),
   );
+  await afterRecorded?.(subscriptionId);
   if (trialDays > 0) await tx.execute(sql`select app.set_subscription_trial(${subscriptionId}, ${trialDays})`);
   await saveConversionTracking(tx, "subscription", subscriptionId, tracking);
   // Razorpay: the page opens Checkout with these options so Razorpay posts the signed result back

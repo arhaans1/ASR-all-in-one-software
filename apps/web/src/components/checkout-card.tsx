@@ -1,5 +1,5 @@
 import { billingEvery, formatMoney, PAYMENT_PROVIDERS, priceLabel, type getPublicProduct } from "@asr/core";
-import { CheckoutForm, type CheckoutHandoffPrefill } from "@/components/checkout-form";
+import { CheckoutForm, type CheckoutHandoffPrefill, type CheckoutPlanFor } from "@/components/checkout-form";
 import type { CheckoutLook } from "@/lib/checkout-look";
 
 type PublicProduct = NonNullable<Awaited<ReturnType<typeof getPublicProduct>>>;
@@ -18,7 +18,13 @@ const UNAVAILABLE: Record<NonNullable<PublicProduct["unavailable"]>, string> = {
 /** A payment option on the checkout (docs/PAYMENTS.md "Payment options"): each opens that product's own checkout. */
 export type CheckoutChoiceLink = { productId: string; label: string; price: string; current: boolean; href: string };
 
-export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCountry, handoff, choices = [] }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; look?: CheckoutLook | null; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill; choices?: CheckoutChoiceLink[] }) {
+/**
+ * A client plan paid for an existing client account (the signed `?for=` link; docs/HIERARCHY.md "Paying for an existing
+ * account"): the account it's for, or only why the link can't be used.
+ */
+export type CheckoutPlanForView = (CheckoutPlanFor & { accountName: string; currentPlanName: string | null; problem: string | null }) | { problem: string };
+
+export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCountry, handoff, choices = [], planFor }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; look?: CheckoutLook | null; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill; choices?: CheckoutChoiceLink[]; planFor?: CheckoutPlanForView }) {
   return (
     <main className="min-h-screen bg-[var(--ck-bg,#f6f6f8)] px-4 py-10 text-[var(--ck-text,#0b0b10)] sm:py-16" style={look?.style}>
       {look?.fontHrefs.map((href) => <link key={href} rel="stylesheet" href={href} precedence="default" />)}
@@ -27,7 +33,7 @@ export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCo
           ← Back
         </a>
       ) : null}
-      <CheckoutPanel p={p} couponParam={couponParam} back={back} prefill={prefill} color={look?.color} phoneCountry={phoneCountry} handoff={handoff} choices={choices} />
+      <CheckoutPanel p={p} couponParam={couponParam} back={back} prefill={prefill} color={look?.color} phoneCountry={phoneCountry} handoff={handoff} choices={choices} planFor={planFor} />
     </main>
   );
 }
@@ -36,7 +42,7 @@ export function CheckoutCard({ p, couponParam = "", back, prefill, look, phoneCo
  * The white checkout card on its own: the /pay page's, and the "Order form" page section's (`embedded`: a smaller
  * product heading, as the page around it has its own).
  */
-export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = false, color: themeColor, phoneCountry, handoff, choices = [] }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; embedded?: boolean; color?: string; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill; choices?: CheckoutChoiceLink[] }) {
+export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = false, color: themeColor, phoneCountry, handoff, choices = [], planFor }: { p: PublicProduct; couponParam?: string; back?: string; prefill?: { name: string; email: string }; embedded?: boolean; color?: string; phoneCountry?: string | null; handoff?: CheckoutHandoffPrefill; choices?: CheckoutChoiceLink[]; planFor?: CheckoutPlanForView }) {
   // A funnel's checkout takes the funnel page's brand colour (lib/checkout-look.ts); otherwise the account's.
   const color = themeColor ?? (p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5");
   const price = priceLabel(p.amount, p.currency, p.billing);
@@ -68,6 +74,14 @@ export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = f
         {embedded ? null : <p className="text-sm text-[var(--ck-muted,rgb(0_0_0/0.5))]">{p.businessName}</p>}
         <Title className={embedded ? "text-xl font-bold tracking-tight" : "mt-1 text-2xl font-bold tracking-tight text-[var(--ck-heading,inherit)] [font-family:var(--ck-heading-font,inherit)]"}>{p.name}</Title>
         {p.description ? <p className="mt-2 text-[15px] whitespace-pre-line text-[var(--ck-muted,rgb(0_0_0/0.7))]">{p.description}</p> : null}
+        {planFor && "accountName" in planFor ? (
+          <div data-plan-for className="mt-4 rounded-xl bg-[var(--ck-soft,rgb(0_0_0/0.05))] px-4 py-3 text-sm">
+            <p className="font-semibold">Plan for {planFor.accountName}</p>
+            <p className="mt-0.5 text-[var(--ck-muted,rgb(0_0_0/0.6))]">
+              {planFor.currentPlanName ? `Now on ${planFor.currentPlanName}. ` : ""}This payment is for your existing account: no new account is created.
+            </p>
+          </div>
+        ) : null}
         {choices.length > 1 ? (
           <nav data-payment-options aria-label="How to pay" className="mt-5 grid gap-2">
             {choices.map((c) => (
@@ -104,6 +118,10 @@ export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = f
             <p data-sold-out className="rounded-xl bg-[var(--ck-soft,rgb(0_0_0/0.05))] p-5 text-center text-sm font-medium text-[var(--ck-muted,rgb(0_0_0/0.7))]">
               Sold out. All {p.stock.limit} have been taken.
             </p>
+          ) : planFor?.problem ? (
+            <p data-plan-for-problem className="rounded-xl bg-[var(--ck-soft,rgb(0_0_0/0.05))] p-5 text-center text-sm text-[var(--ck-muted,rgb(0_0_0/0.7))]">
+              {planFor.problem}
+            </p>
           ) : p.ready ? (
             <CheckoutForm
               productId={p.id}
@@ -122,6 +140,7 @@ export function CheckoutPanel({ p, couponParam = "", back, prefill, embedded = f
               phoneRequired={p.phoneRequired}
               phoneCountry={phoneCountry}
               handoff={handoff}
+              planFor={planFor && "token" in planFor ? { token: planFor.token, ownerName: planFor.ownerName, ownerEmail: planFor.ownerEmail } : undefined}
             />
           ) : (
             <p data-checkout-unavailable={p.unavailable ?? ""} className="rounded-xl bg-[var(--ck-soft,rgb(0_0_0/0.05))] p-5 text-center text-sm text-[var(--ck-muted,rgb(0_0_0/0.6))]">

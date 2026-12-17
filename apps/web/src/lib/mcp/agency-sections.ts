@@ -48,6 +48,7 @@ export const AGENCY_TOOL_SECTIONS: Record<string, AgencySectionId> = {
   list_client_billing: "plans",
   set_client_grace_days: "plans",
   set_client_paused: "plans",
+  get_client_plan_payment_link: "plans",
   // Templates
   list_templates: "templates",
   create_template: "templates",

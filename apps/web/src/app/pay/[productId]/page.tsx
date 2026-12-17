@@ -1,4 +1,4 @@
-import { accountPhoneCountry, checkoutPaymentOptions, getPublicProduct, HANDOFF_PARAM, loadCheckoutHandoff, accountPortalReturnPath, portalReturnPath, productFunnelLook } from "@asr/core";
+import { accountPhoneCountry, checkoutPaymentOptions, getPublicProduct, HANDOFF_PARAM, loadCheckoutHandoff, loadPlanCheckoutTarget, accountPortalReturnPath, PLAN_FOR_PARAM, portalReturnPath, productFunnelLook } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -32,13 +32,18 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   if (!p) notFound();
   // Straight from a funnel's form: the buyer's details are filled in (docs/PAYMENTS.md "From a form to the checkout").
   const token = typeof sp[HANDOFF_PARAM] === "string" ? sp[HANDOFF_PARAM] : null;
-  const [theme, phoneCountry, handoff] = await Promise.all([
+  // A client plan paid for an existing client account (docs/HIERARCHY.md "Paying for an existing account"): the signed
+  // ?for= link names the account; checked again when the payment starts.
+  const forToken = typeof sp[PLAN_FOR_PARAM] === "string" ? sp[PLAN_FOR_PARAM] : null;
+  const [theme, phoneCountry, handoff, target] = await Promise.all([
     loadLook(p.id),
     accountPhoneCountry((fn) => withService(getDatabase(), fn), p.subAccountId),
     token ? withService(getDatabase(), (tx) => loadCheckoutHandoff(tx, token, p.id)).catch(() => null) : null,
+    forToken ? withService(getDatabase(), (tx) => loadPlanCheckoutTarget(tx, p.id, forToken)).catch(() => ({ invalid: "This payment link couldn't be checked. Please try again." })) : null,
   ]);
   const look = checkoutLook(theme);
-  const choices = options.map((o) => {
+  // A link tied to one account is for this product only: no switching to the other payment options.
+  const choices = forToken ? [] : options.map((o) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(sp)) if (typeof v === "string" && k !== "from") q.set(k, v);
     if (main !== o.productId) q.set("from", main);
@@ -56,6 +61,13 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
         phoneCountry={phoneCountry}
         handoff={handoff && token ? { token, name: handoff.name, email: handoff.email, phone: handoff.phone } : undefined}
         choices={choices}
+        planFor={
+          !target
+            ? undefined
+            : "invalid" in target
+              ? { problem: target.invalid }
+              : { token: forToken!, accountName: target.accountName, ownerName: target.ownerName ?? "", ownerEmail: target.ownerEmail ?? "", currentPlanName: target.currentPlanName, problem: target.problem }
+        }
       />
     </>
   );

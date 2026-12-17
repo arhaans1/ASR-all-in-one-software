@@ -10,6 +10,7 @@ import {
   onboardingLockHref,
   modulePath,
   PAUSE_REASONS,
+  saasPlanOptions,
   visibleModules,
 } from "@asr/core";
 import type { ReactNode } from "react";
@@ -29,6 +30,8 @@ import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
 import { RememberAppBrand } from "@/components/remember-app-brand";
 import { OnboardingVideoOverlay } from "@/components/projects/onboarding-video";
 import { dismissOnboardingVideoAction } from "./onboarding/lock-actions";
+import { PlanPaymentLinkPicker } from "@/components/plan-payment-link";
+import { accountPlanLinkAction } from "./settings/billing/actions";
 
 /** The installed app, favicon and home-screen icon carry the agency's name, logo and colour (docs/ARCHITECTURE.md "Installed app branding"). */
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string }> }) {
@@ -290,6 +293,12 @@ export default async function SubAccountLayout({
   const agencyPause = agencyLockedOut && agencyWho === "owner" ? await asUser((tx) => getAgencyBillingPause(tx, ctx.agency.id)).catch(() => null) : null;
 
   const alerts = lockedOut || agencyLockedOut ? [] : await alertsLoad();
+  // Paused for a failed payment or an ended subscription: someone with Billing rights here can pay for a plan to bring it
+  // back (docs/HIERARCHY.md "Paying for an existing account"); the database decides who may see the plans.
+  const payPlans =
+    lockedOut && !agencyLockedOut && (ctx.billing.reason === "payment_failed" || ctx.billing.reason === "cancelled") && ctx.subAccount.kind === "client"
+      ? await asUser((tx) => saasPlanOptions(tx, subAccountId)).catch(() => null)
+      : null;
 
   return (
     <AppShell
@@ -335,6 +344,12 @@ export default async function SubAccountLayout({
             Your data is kept safe. Contact {ctx.agency.name} to turn it back
             on.
           </p>
+          {payPlans && (payPlans.products.length > 0 || payPlans.subscription) ? (
+            <div className="mt-5 text-left">
+              <p className="mb-2 text-sm font-semibold text-ink">Pay for a plan to turn it back on</p>
+              <PlanPaymentLinkPicker accountName={ctx.subAccount.name} initial={payPlans} makeLink={accountPlanLinkAction.bind(null, subAccountId)} open />
+            </div>
+          ) : null}
         </div>
       ) : (
         <>

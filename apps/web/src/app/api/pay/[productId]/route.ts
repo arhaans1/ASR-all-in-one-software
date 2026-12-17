@@ -47,6 +47,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
           back: typeof body.back === "string" ? body.back.slice(0, 200) : undefined,
           tracking: handoffTracking(handoff, requestTracking(request, body.tracking)),
           handoff,
+          // Paying a client plan for an existing account (the signed ?for= link; checked on the server).
+          planFor: typeof body.for === "string" ? body.for.slice(0, 120) : undefined,
         },
         origin,
       );

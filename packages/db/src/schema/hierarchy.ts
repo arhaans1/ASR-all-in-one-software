@@ -402,6 +402,7 @@ export const clientOnboardings = pgTable(
     ownerName: text("owner_name"),
     planId: uuid("plan_id").references(() => plans.id, { onDelete: "set null" }),
     snapshotId: uuid("snapshot_id").references(() => snapshots.id, { onDelete: "set null" }),
+    /** created | duplicate | failed | attached (a client plan paid for an existing account: no new account, no invite). */
     status: text("status").notNull(),
     note: text("note"),
     invitationId: uuid("invitation_id"),
@@ -412,7 +413,7 @@ export const clientOnboardings = pgTable(
   (t) => [
     unique("client_onboardings_source_key").on(t.agencyId, t.source, t.sourceRef),
     check("client_onboardings_source_check", sql`${t.source} in ('manual', 'snapshot', 'checkout')`),
-    check("client_onboardings_status_check", sql`${t.status} in ('created', 'duplicate', 'failed')`),
+    check("client_onboardings_status_check", sql`${t.status} in ('created', 'duplicate', 'failed', 'attached')`),
     index("client_onboardings_agency_idx").on(t.agencyId, t.createdAt.desc()),
   ],
 );

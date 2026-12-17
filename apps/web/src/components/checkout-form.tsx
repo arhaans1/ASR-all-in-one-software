@@ -20,6 +20,8 @@ const money = (amount: number, currency: string) => new Intl.NumberFormat("en-IN
  */
 /** Straight from a funnel's form: the signed hand-off and the details it filled in (the buyer can still change them). */
 export type CheckoutHandoffPrefill = { token: string; name: string; email: string; phone: string };
+/** A client plan paid for an existing account: the signed `?for=` token and its owner's details (they can change them). */
+export type CheckoutPlanFor = { token: string; ownerName: string; ownerEmail: string };
 
 export function CheckoutForm({
   productId,
@@ -38,6 +40,7 @@ export function CheckoutForm({
   phoneRequired = false,
   phoneCountry,
   handoff,
+  planFor,
 }: {
   productId: string;
   amount: number;
@@ -62,6 +65,7 @@ export function CheckoutForm({
   /** The country the phone field starts on (the client account's); unset: the visitor's. */
   phoneCountry?: string | null;
   handoff?: CheckoutHandoffPrefill;
+  planFor?: CheckoutPlanFor;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +128,7 @@ export function CheckoutForm({
       const res = await fetch(`/api/pay/${productId}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), quantity: qty, bump: withBump, coupon: applied, back, tracking: browserTracking(), handoff: handoff?.token }),
+        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), quantity: qty, bump: withBump, coupon: applied, back, tracking: browserTracking(), handoff: handoff?.token, for: planFor?.token }),
       });
       const body = (await res.json().catch(() => ({}))) as { url?: string; razorpay?: RazorpayOptions; error?: string };
       if (res.ok && body.razorpay && !inPopup && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return;
@@ -141,7 +145,7 @@ export function CheckoutForm({
 
   return (
     <form onSubmit={submit} className="space-y-4" style={{ "--cp": color } as React.CSSProperties}>
-      <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" defaultValue={prefill?.name ?? handoff?.name} className={inputCls} /></label>
+      <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" defaultValue={prefill?.name ?? handoff?.name ?? (planFor?.ownerName || undefined)} className={inputCls} /></label>
       {prefill ? (
         <p className="text-sm">
           <span className="font-medium">Email</span>
@@ -149,7 +153,7 @@ export function CheckoutForm({
           <span className="mt-1 block text-xs text-[var(--ck-muted,rgb(0_0_0/0.5))]">Access is added to this account.</span>
         </p>
       ) : (
-        <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" defaultValue={handoff?.email} className={inputCls} /></label>
+        <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" defaultValue={handoff?.email ?? (planFor?.ownerEmail || undefined)} className={inputCls} /></label>
       )}
       <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} required={phoneRequired} defaultCountry={isCountryCode(phoneCountry) ? (phoneCountry!.toUpperCase() as CountryCode) : null} defaultValue={handoff?.phone} />
 

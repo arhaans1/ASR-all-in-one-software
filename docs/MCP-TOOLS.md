@@ -1090,6 +1090,7 @@ is done there too.
 | `list_client_billing` | Each client account's pause state (and a pause scheduled after a failed client-plan payment), the grace days and the products selling client plans. |
 | `set_client_grace_days` | Days (0 to 60) a client account keeps working after a failed client-plan payment. |
 | `set_client_paused` | Pauses a client account by hand (its own people lose access) or brings it back. |
+| `get_client_plan_payment_link` | An existing client account's plan and the client plans on sale; with `product_id`, the signed checkout link that moves that account to the plan when paid (no new account). |
 | `list_client_email_usage` | Built-in email per client account for a month, with its monthly limit and any automatic sending pause. |
 | `set_client_email_limit` | A client account's monthly built-in email limit (`null`: none). |
 | `resume_client_email` | Resumes built-in email after an automatic pause (bounces or complaints). |

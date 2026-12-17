@@ -464,6 +464,45 @@ grace period ends. `app.can` then refuses memberships of that account, so the cl
 "This account is paused" page and their data is closed. Agency-wide memberships (owner, staff) keep
 access and see a banner. Published pages, forms and bookings keep working.
 
+#### Paying for an existing account
+
+A client account made by hand (or one moving up, say to Growth at ₹7,000 a month) pays for a plan
+without a second account being created. The checkout link carries a signed token,
+`/pay/<product>?for=<token>` (`packages/core/src/saas-plan-link.ts`): `<account id>.<expiry>.<HMAC>`
+keyed from `APP_ENCRYPTION_KEY`, the signature also covering the product, valid 30 days.
+
+- **Where the links come from.** Agency → Client accounts → the account's **…** menu → **Payment link**
+  (Client plans permission): pick one of the agency's client plan products on sale and copy the link. The
+  account's own people with the **Billing** permission (the owner, by default) get Settings → **Billing**:
+  their plan, the subscription paying for it, and **Pay for plan** / **Change plan** for each client plan
+  product, opening the same kind of link. Someone locked out of an account paused for a failed payment or
+  an ended subscription sees the plans on the "This account is paused" page. MCP:
+  `get_client_plan_payment_link`. The server signs a link only after `app.saas_plan_options` answered
+  for the person (agency: `saas_plans.manage`; account: `settings.billing`, or that membership's Billing
+  permission while it's paused for `payment_failed` / `cancelled`).
+- **The checkout.** The page checks the token (`app.saas_checkout_target`, withService) and shows
+  "Plan for <account>", prefilling its owner's name and email; a tampered, expired or foreign token shows
+  why instead of the form. Starting the payment checks it again before the provider is asked, and
+  `app.set_checkout_target` stores the account on the pending order or subscription
+  (`orders.target_sub_account_id`, `subscriptions.target_sub_account_id`), checking it once more.
+  The account must be one of **the product's agency's live client accounts** (never an internal
+  workspace or another agency's account), and must not already have a **live plan subscription**
+  (`active` or `past_due`): change or cancel that one instead. Payment options aren't offered on a
+  `?for=` checkout.
+- **Paid.** Live payment accounts only, as before. `app.on_order_paid_onboard` (one-time) and
+  `app.saas_onboard_subscription` (subscriptions and instalments) call `app.saas_attach_plan` instead of
+  `app.onboard_client_internal`: the account's `plan_id` becomes the product's plan; a subscription becomes
+  its `billing_subscription_id` (a one-time payment clears it); a `payment_failed` or `cancelled` pause is
+  lifted, a `manual` one stays. `client_onboardings` gets a row with status **attached** (source_ref the
+  order id or `subscription:<id>`, so retries do nothing) and no invitation, since the account already has
+  its people. From then on `saas_subscription_sync` treats it like any account a subscription created:
+  past due, cancelled, paid again and plan changes behave the same.
+- **When it can't be attached** (the account was deleted, or another plan subscription went live for it
+  first) the payment is kept and the agency sees it under **Needs attention** ("Paid, plan not added to
+  …") to sort out by hand or refund.
+
+Without `?for=`, a checkout creates a new account exactly as before.
+
 ### Paused for a failed payment (ASR billing the agency)
 
 When a renewal of the agency's own ASR plan fails (Razorpay `subscription.pending`; Stripe
@@ -817,6 +856,7 @@ Deleting never removes data straight away. It archives the place, which can be r
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |
 | `snapshots`, `client_onboardings`, `upgrade_requests`, `plans.snapshot_id`, `products.saas_plan_id`, `invitations.membership_role` | Onboarding (phase 4) |
 | `sub_accounts.billing_subscription_id`, `billing_paused_at`, `billing_pause_reason`, `agencies.client_grace_days` | SaaS mode: the subscription paying for an account, and pausing |
+| `orders.target_sub_account_id`, `subscriptions.target_sub_account_id`, `client_onboardings.status = 'attached'` | SaaS mode: a client plan paid for an existing account (signed `?for=` link) |
 | `agencies.billing_paused_at`, `billing_pause_emailed_at`, `agency_subscriptions.pay_url` | The agency's own ASR plan payment failed: client accounts paused, owners emailed once, the provider's pay link (owners only) |
 | `support_grants`, `impersonation_sessions`, `audit_log.impersonator_user_id` | Support access and log in as (phase 5); `support_grants.kind` marks platform owner visits |
 | `studio_items`, `review_requests`, `review_links`, `review_comments` | Project Studio rails (phase 6) |

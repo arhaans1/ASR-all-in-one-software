@@ -9,7 +9,7 @@ import { resolveOnboardingAction, resolveUpgradeRequestAction } from "@/app/perm
 import { Button, Card } from "@/components/ui";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
-type Flag = { id: string; status: string; source: string; owner_email: string | null; owner_name: string | null; note: string | null; created_at: string };
+type Flag = { id: string; status: string; source: string; sub_account_name?: string | null; owner_email: string | null; owner_name: string | null; note: string | null; created_at: string };
 type Request = { id: string; sub_account_id: string; sub_account_name: string; feature_label: string; requested_by_name: string | null; created_at: string };
 const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
 
@@ -36,7 +36,7 @@ export function NeedsAttention({ agencyId, flags, requests }: { agencyId: string
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
               <span className="text-sm">
                 <span className="font-medium text-ink">
-                  {f.status === "duplicate" ? "Paid, but not a new client" : "Paid, account not created"}: {f.owner_name || f.owner_email || "unknown buyer"}
+                  {f.status === "duplicate" ? "Paid, but not a new client" : f.sub_account_name ? `Paid, plan not added to ${f.sub_account_name}` : "Paid, account not created"}: {f.owner_name || f.owner_email || "unknown buyer"}
                 </span>
                 <span className="block text-muted">
                   {f.note} {f.owner_email ? `(${f.owner_email})` : ""} · {DATE.format(new Date(f.created_at))}

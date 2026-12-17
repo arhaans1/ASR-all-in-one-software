@@ -11,7 +11,7 @@ import { asUser, requireAgency, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, restoreSubAccountAction, updateSubAccountAction } from "../../account-actions";
 import { onboardClientAction } from "../../actions";
 import { NeedsAttention } from "./attention";
-import { setClientPausedAction } from "./features/actions";
+import { clientPlanLinkAction, clientPlanOptionsAction, setClientPausedAction } from "./features/actions";
 import { accountHome } from "@/lib/account-home";
 
 export const metadata = { title: "Client accounts" };
@@ -191,6 +191,7 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
                           : undefined
                     }
                     pause={canPause && s.kind === "client" ? { paused, scheduled: !!s.billingPausedAt, action: setClientPausedAction.bind(null, agencyId, s.id, !paused) } : undefined}
+                    planLink={canPause && s.kind === "client" ? { load: clientPlanOptionsAction.bind(null, agencyId, s.id), makeLink: clientPlanLinkAction.bind(null, agencyId, s.id) } : undefined}
                   />
                 </div>
               </div>

@@ -235,9 +235,15 @@ export const subscriptions = pgTable(
     payUrl: text("pay_url"),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    /**
+     * A client plan paid for an existing client account (docs/HIERARCHY.md "Paying for an existing account"): the
+     * account the plan goes to, from the signed `?for=` link, instead of creating a new one. Same agency, kind client.
+     */
+    targetSubAccountId: uuid("target_sub_account_id").references(() => subAccounts.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (t) => [
+    index("subscriptions_target_sub_account_idx").on(t.targetSubAccountId).where(sql`${t.targetSubAccountId} is not null`),
     foreignKey({ name: "subscriptions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("subscriptions_id_sub_account_key").on(t.id, t.subAccountId),
     unique("subscriptions_provider_ref_key").on(t.provider, t.providerRef),
@@ -339,9 +345,12 @@ export const orders = pgTable(
     checkoutUrl: text("checkout_url"),
     /** Paid online from a proposal, estimate, contract or invoice's page (docs/DOCUMENTS.md); key in the custom migration. */
     documentId: uuid("document_id"),
+    /** A client plan paid for an existing client account (see subscriptions.targetSubAccountId). */
+    targetSubAccountId: uuid("target_sub_account_id").references(() => subAccounts.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (t) => [
+    index("orders_target_sub_account_idx").on(t.targetSubAccountId).where(sql`${t.targetSubAccountId} is not null`),
     foreignKey({ name: "orders_parent_fk", columns: [t.parentOrderId, t.subAccountId], foreignColumns: [(t.id as AnyPgColumn), (t.subAccountId as AnyPgColumn)] }),
     unique("orders_offer_key").on(t.parentOrderId, t.offerStep),
     check("orders_offer_check", sql`(${t.parentOrderId} is null) = (${t.offerStep} is null) and (${t.offerStep} is null or ${t.offerStep} in ('upsell', 'downsell'))`),
