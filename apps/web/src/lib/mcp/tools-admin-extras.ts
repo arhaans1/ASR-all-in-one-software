@@ -12,6 +12,8 @@ import {
   planOf,
   removeAgencyMember,
   removeCommunityImage,
+  removeCommunityFiles,
+  teamPostStoredFiles,
   reorderCustomFields,
   setAgencyMemberName,
   setAgencyMemberAgencyRole, setAgencyMemberRole,
@@ -105,9 +107,12 @@ export function adminExtraTools(tool: ToolFn, ctx: McpCtx) {
       requireModuleAccess(a, "community");
       const sub = a.scope.subAccountId;
       if (!(await ctx.as((tx) => getPost(tx, sub, post_id)))) throw new UserFacingError("No post with that id (list_community_posts shows them).");
+      const extra = await ctx.as((tx) => teamPostStoredFiles(tx, sub, post_id)).catch(() => null); // Phase 2: its other images and files
       const image = await ctx.as((tx) => deletePost(tx, sub, post_id));
       if (await ctx.as((tx) => getPost(tx, sub, post_id))) throw new UserFacingError("You can't delete this post: only moderators or its writer can.");
       await removeCommunityImage(image, sub);
+      if (extra) for (const url of extra.images) if (url !== image) await removeCommunityImage(url, sub);
+      if (extra) await removeCommunityFiles(extra.files, sub);
       return { ok: true };
     },
     { destructive: true },

@@ -192,7 +192,7 @@ describe("community roles", () => {
       body: "approve me",
       author_contact_id: member,
     });
-    expect(await call(sql`app.student_mod_decide_post(${subId}, ${mod}, ${d}, false)`)).toEqual({ ok: true, image_url: "https://x/img.webp" });
+    expect(await call(sql`app.student_mod_decide_post(${subId}, ${mod}, ${d}, false)`)).toEqual({ ok: true, image_url: "https://x/img.webp", images: [], files: [] });
     expect(await call(sql`app.student_mod_decide_post(${subId}, ${mod}, ${d}, false)`)).toBeNull();
 
     // With approval on, a moderator's own post goes straight up; a member's waits.
