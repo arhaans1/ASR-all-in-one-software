@@ -1,0 +1,52 @@
+import { ensureCommClientConversation, getCommConversation, getCommThread, listCommMessages, pickCommTopic } from "@asr/core";
+import { MessagesSquare } from "lucide-react";
+import { notFound } from "next/navigation";
+import { ChatPane } from "@/components/comm-hub/chat-pane";
+import { IntentLink as Link } from "@/components/intent-link";
+import { DropdownItem } from "@/components/ui/overlay";
+import { asUser, requireSubAccount } from "@/lib/session";
+
+export const metadata = { title: "Team Chat" };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The client's Team Chat (docs/COMM-HUB.md): the same conversation the agency sees in its Client Hub, from the client's
+ * side. Everyone on the account can open it (even during the onboarding lock); what they may do (post, make topics)
+ * comes from the database, and operator-only things (moves, system notes) never reach them.
+ */
+export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ topic?: string; thread?: string }> }) {
+  const { subAccountId } = await params;
+  const sp = await searchParams;
+  const ctx = await requireSubAccount(subAccountId);
+  const data = await asUser(async (tx) => {
+    const id = await ensureCommClientConversation(tx, subAccountId);
+    const conversation = await getCommConversation(tx, id);
+    if (!conversation) return null;
+    const topic = pickCommTopic(conversation, sp.topic)!;
+    const viewer = { isOperator: conversation.isOperator };
+    const page = await listCommMessages(tx, topic.id, viewer);
+    const threadId = sp.thread && UUID.test(sp.thread) ? sp.thread : null;
+    const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
+    return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread };
+  });
+  if (!data) notFound();
+  return (
+    <div data-wide className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] min-h-[28rem] flex-col bg-surface sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
+      <ChatPane
+        agencyId={ctx.agency.id}
+        me={ctx.userId}
+        initial={{ ...data, now: new Date(Date.now() - 5_000).toISOString() }}
+        title="Team Chat"
+        subtitle={`You and the ${ctx.agency.name} team`}
+        menu={
+          ctx.agencyMember ? (
+            <DropdownItem asChild>
+              <Link href={`/agency/${ctx.agency.id}/chat?c=${subAccountId}`}><MessagesSquare /> Open in Client Hub</Link>
+            </DropdownItem>
+          ) : null
+        }
+      />
+    </div>
+  );
+}

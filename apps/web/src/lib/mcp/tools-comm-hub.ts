@@ -1,0 +1,182 @@
+import "server-only";
+import {
+  commHubHref,
+  createCommGroup,
+  createCommTopic,
+  ensureCommClientConversation,
+  findCommMentions,
+  getCommConversation,
+  getCommHubRail,
+  getCommThread,
+  listCommGroups,
+  listCommMessages,
+  moveCommMessage,
+  pickCommTopic,
+  postCommMessage,
+  UserFacingError,
+  COMM_MESSAGE_MAX,
+  type CommConversation,
+  type CommMessage,
+} from "@asr/core";
+import type { UserTx } from "@asr/db";
+import { z } from "zod";
+import type { McpCtx, ToolFn } from "./context";
+
+/**
+ * The Communication Hub (docs/COMM-HUB.md): the agency's Client Hub (each client's shared chat, with topics and
+ * threads), the Internal Team, groups and DMs. Agency section "chat". Everything runs as the person (RLS and the
+ * app.comm_* functions decide); files are added in the app (they're checked by their bytes there).
+ */
+export function commHubTools(tool: ToolFn, ctx: McpCtx) {
+  const href = (agencyId: string, c: CommConversation, extra: { topic?: string | null; thread?: string | null } = {}) =>
+    `${ctx.origin}${commHubHref(agencyId, { kind: c.kind, id: c.id, subAccountId: c.subAccountId, otherUserId: c.otherUserId }, extra)}`;
+
+  /** A conversation of this agency the person can read (by id, or a client account's chat). */
+  const conversation = async (tx: UserTx, agencyId: string, by: { conversation_id?: string; sub_account_id?: string }) => {
+    const id = by.conversation_id ?? (by.sub_account_id ? await ensureCommClientConversation(tx, by.sub_account_id) : null);
+    if (!id) throw new UserFacingError("Pass conversation_id (from comm_hub_list_conversations) or sub_account_id.");
+    const conv = await getCommConversation(tx, id);
+    if (!conv || conv.agencyId !== agencyId) throw new UserFacingError("Conversation not found. Call comm_hub_list_conversations to see yours.");
+    return conv;
+  };
+  const topicOf = (conv: CommConversation, topicId?: string) => {
+    const topic = topicId ? conv.topics.find((t) => t.id === topicId) : pickCommTopic(conv);
+    if (!topic) throw new UserFacingError("Topic not found in that conversation. Call comm_hub_list_topics.");
+    return topic;
+  };
+  const message = (m: CommMessage) => ({
+    id: m.id,
+    kind: m.kind,
+    author: m.authorName,
+    author_id: m.authorId,
+    text: m.deleted ? null : m.body,
+    deleted: m.deleted || undefined,
+    at: m.createdAt,
+    edited_at: m.editedAt ?? undefined,
+    also_in_topic: m.alsoInTopic || undefined,
+    moved_from: m.movedFromName ?? undefined,
+    moved: m.systemEvent ? { by: m.systemEvent.by_name, from: m.systemEvent.from_name, to: m.systemEvent.to_name, message_id: m.systemEvent.message_id } : undefined,
+    replies: m.replyCount || undefined,
+    files: m.files.length ? m.files.map((f) => ({ id: f.id, name: f.name, type: f.mime, size: f.size, removed: f.removed || undefined, url: f.removed ? undefined : `${ctx.origin}/api/comm-hub/files/${f.id}` })) : undefined,
+  });
+  const convArgs = { agency_id: z.uuid(), conversation_id: z.uuid().optional(), sub_account_id: z.uuid().optional() };
+
+  tool(
+    "comm_hub_list_conversations",
+    "The agency's Client Hub: every client account's chat, the Internal Team chat, your groups and your teammates (direct messages), with unread counts and the latest message, newest first.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      const rail = await ctx.as((tx) => getCommHubRail(tx, agency_id));
+      const last = (l: (typeof rail.clients)[number]["last"]) => (l ? { text: l.deleted ? null : l.body, by: l.author, topic: l.topic, at: l.at, files: l.files || undefined } : null);
+      return {
+        clients: rail.clients.map((c) => ({ conversation_id: c.conversation_id, sub_account_id: c.sub_account_id, name: c.name, mine: c.mine, unread: c.unread, last: last(c.last) })),
+        internal_team: { conversation_id: rail.team.conversation_id, members: rail.team.members, unread: rail.team.unread, last: last(rail.team.last) },
+        groups: rail.groups.map((g) => ({ conversation_id: g.conversation_id, name: g.name, members: g.members, unread: g.unread, last: last(g.last) })),
+        direct_messages: rail.teammates.map((t) => ({ user_id: t.user_id, name: t.name, online: t.online, conversation_id: t.conversation_id, unread: t.unread, last: last(t.last) })),
+        url: `${ctx.origin}/agency/${agency_id}/chat`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "comm_hub_list_topics",
+    "A conversation's topics (# General, # Ads…) with unread counts, and who is in it. Pass conversation_id, or sub_account_id for that client's chat.",
+    convArgs,
+    async ({ agency_id, ...by }) => {
+      const conv = await ctx.as((tx) => conversation(tx, agency_id, by));
+      return {
+        conversation_id: conv.id,
+        kind: conv.kind,
+        name: conv.name,
+        archived: conv.archived || undefined,
+        can_post: conv.canPost,
+        can_manage_topics: conv.canManageTopics,
+        topics: conv.topics.map((t) => ({ id: t.id, name: t.name, general: t.isDefault || undefined, archived: t.archived || undefined, unread: t.unread, last_at: t.lastAt })),
+        people: conv.people.filter((p) => p.current).map((p) => ({ user_id: p.id, name: p.name, side: p.side, label: p.label ?? undefined })),
+        url: href(agency_id, conv),
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "comm_hub_read_messages",
+    "Messages in one topic of a conversation, newest last (General when topic_id is left out). Pass before (an ISO time) for earlier ones, or thread_id for a thread's replies.",
+    { ...convArgs, topic_id: z.uuid().optional(), thread_id: z.uuid().optional(), before: z.iso.datetime({ offset: true }).optional(), limit: z.number().int().min(1).max(100).optional() },
+    async ({ agency_id, topic_id, thread_id, before, limit, ...by }) =>
+      ctx.as(async (tx) => {
+        const conv = await conversation(tx, agency_id, by);
+        const topic = topicOf(conv, topic_id);
+        const viewer = { isOperator: conv.isOperator };
+        if (thread_id) {
+          const thread = await getCommThread(tx, thread_id, viewer);
+          if (!thread || !conv.topics.some((t) => t.id === thread.root.topicId)) throw new UserFacingError("Thread not found in that conversation.");
+          return { topic: { id: thread.root.topicId, name: conv.topics.find((t) => t.id === thread.root.topicId)?.name ?? topic.name }, root: message(thread.root), replies: thread.replies.map(message), url: href(agency_id, conv, { topic: thread.root.topicId, thread: thread_id }) };
+        }
+        const page = await listCommMessages(tx, topic.id, { ...viewer, before: before ?? null, limit: limit ?? 50 });
+        return { topic: { id: topic.id, name: topic.name }, messages: page.messages.map(message), more_earlier: page.more, url: href(agency_id, conv, { topic: topic.id }) };
+      }),
+    { readOnly: true },
+  );
+
+  tool(
+    "comm_hub_post_message",
+    "Post a message in a conversation's topic (General when topic_id is left out), or reply in a thread with parent_id. In a client's chat the client sees it. @Name mentions people in the conversation. Only when the user asks.",
+    { ...convArgs, topic_id: z.uuid().optional(), message: z.string().min(1).max(COMM_MESSAGE_MAX), parent_id: z.uuid().optional(), also_in_topic: z.boolean().optional().describe("With parent_id: also show the reply in the topic.") },
+    async ({ agency_id, topic_id, message: body, parent_id, also_in_topic, ...by }) =>
+      ctx.as(async (tx) => {
+        const conv = await conversation(tx, agency_id, by);
+        const topic = topicOf(conv, topic_id);
+        const mentions = findCommMentions(body, conv.people.filter((p) => p.current && p.id !== ctx.userId));
+        const id = await postCommMessage(tx, { topicId: topic.id, body, parentId: parent_id ?? null, alsoInTopic: !!(parent_id && also_in_topic), mentions });
+        return { id, topic: topic.name, url: href(agency_id, conv, { topic: topic.id, thread: parent_id ?? null }) };
+      }),
+  );
+
+  tool(
+    "comm_hub_create_topic",
+    "Add a topic (like # Ads or # Website) to a conversation. In a client's chat the client sees it too.",
+    { ...convArgs, name: z.string().min(1).max(40) },
+    async ({ agency_id, name, ...by }) =>
+      ctx.as(async (tx) => {
+        const conv = await conversation(tx, agency_id, by);
+        const id = await createCommTopic(tx, conv.id, name);
+        return { id, url: href(agency_id, conv, { topic: id }) };
+      }),
+  );
+
+  tool(
+    "comm_hub_move_message",
+    "Move a message (and its thread) to another topic of the same conversation. Your team sees a note of the move; the client only sees the message in its new topic.",
+    { ...convArgs, message_id: z.uuid(), to_topic_id: z.uuid() },
+    async ({ agency_id, message_id, to_topic_id, ...by }) =>
+      ctx.as(async (tx) => {
+        const conv = await conversation(tx, agency_id, by);
+        const topic = topicOf(conv, to_topic_id);
+        await moveCommMessage(tx, message_id, topic.id);
+        return { moved: true, topic: topic.name, url: href(agency_id, conv, { topic: topic.id }) };
+      }),
+  );
+
+  tool(
+    "comm_hub_list_groups",
+    "The agency's private team groups (made by the agency owner): name, members and whether you're in it.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      const groups = await ctx.as((tx) => listCommGroups(tx, agency_id));
+      return groups.map((g) => ({ id: g.id, name: g.name, archived: g.archived || undefined, member_user_ids: g.members, you_are_member: g.is_member, url: `${ctx.origin}/agency/${agency_id}/chat?team=group:${g.id}` }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "comm_hub_create_group",
+    "Make a private team group chat (agency owners): a name and its members' user ids (from list_agency_team). Only its members see it; clients never do.",
+    { agency_id: z.uuid(), name: z.string().min(1).max(60), member_user_ids: z.array(z.uuid()).max(200) },
+    async ({ agency_id, name, member_user_ids }) => {
+      const id = await ctx.as((tx) => createCommGroup(tx, agency_id, name, [...new Set([ctx.userId, ...member_user_ids])]));
+      return { id, url: `${ctx.origin}/agency/${agency_id}/chat?team=group:${id}` };
+    },
+  );
+}

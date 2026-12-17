@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { newWorkspace, signUp, unique } from "./helpers";
 
-test("team chat: a message to a colleague with an unread count; quick notes keep what was typed when you switch away; delete asks first", async ({ page, browser }) => {
-  const { agencyId } = await newWorkspace(page, "Huddle");
+test("Client Hub team side: an Internal Team message with an unread count; team notes keep what was typed when you switch away; delete asks first", async ({ page, browser }) => {
+  const { agencyId, subAccountId } = await newWorkspace(page, "Huddle");
   const email = `${unique("kiran")}@e2e.test`;
   await page.goto(`/agency/${agencyId}/team`);
   await page.getByRole("button", { name: "Invite" }).first().click();
@@ -18,39 +18,45 @@ test("team chat: a message to a colleague with an unread count; quick notes keep
   await kiran.getByRole("button", { name: "Accept invitation" }).click();
   await kiran.waitForURL((u) => !u.pathname.startsWith("/invite"));
 
-  const clients = (p: Page) => p.getByRole("navigation", { name: "Client accounts" });
-  const thread = (p: Page) => clients(p).getByRole("link", { name: /Huddle Clinic/ });
-
-  // The owner writes in the clinic's chat (Ctrl+Enter sends).
+  // The agency's Internal Team chat (docs/COMM-HUB.md): the owner writes (Ctrl+Enter sends).
+  const team = (p: Page) => p.getByRole("region", { name: "Team" }).getByRole("link", { name: /Internal Team/ });
   await page.goto(`/agency/${agencyId}/chat`);
-  await expect(thread(page)).toContainText("No messages yet");
-  await thread(page).click();
-  await expect(page.getByRole("heading", { name: "Huddle Clinic" })).toBeVisible();
-  await expect(page.getByText("No messages yet. Start the conversation.")).toBeVisible();
-  await page.getByLabel("Message").fill("Sent the client their login. Ask before changing the funnel.");
-  await page.getByLabel("Message").press("Control+Enter");
-  await expect(page.getByText("Sent the client their login.")).toBeVisible();
-  await expect(page.getByText(/^You · /)).toBeVisible();
-  await expect(page.getByLabel("Message")).toHaveValue("");
+  await expect(page.getByRole("heading", { name: "Client Hub" })).toBeVisible();
+  await team(page).click();
+  await expect(page.getByRole("heading", { name: "Internal Team" })).toBeVisible();
+  await expect(page.getByText("This is the start of #General.")).toBeVisible();
+  const box = (p: Page) => p.getByRole("textbox", { name: "Message #General" });
+  await box(page).fill("Sent the client their login. Ask before changing the funnel.");
+  await box(page).press("Control+Enter");
+  await expect(page.getByTestId("comm-messages").getByText("Sent the client their login.")).toBeVisible();
+  await expect(page.getByTestId("comm-messages").getByText("Huddle Owner")).toBeVisible();
+  await expect(box(page)).toHaveValue("");
 
   // Kiran has one unread; opening the chat clears it.
   await kiran.goto(`/agency/${agencyId}/chat`);
-  await expect(thread(kiran).locator("span.rounded-full")).toHaveText("1");
-  await expect(thread(kiran)).toContainText("Sent the client their login.");
-  await thread(kiran).click();
-  await expect(kiran.getByText(/^Huddle Owner · /)).toBeVisible();
-  await expect(thread(kiran).locator("span.rounded-full")).toHaveCount(0);
+  await expect(team(kiran).getByLabel("1 unread")).toBeVisible();
+  await expect(team(kiran)).toContainText("Sent the client their login.");
+  await team(kiran).click();
+  await expect(kiran.getByTestId("comm-messages").getByText("Huddle Owner")).toBeVisible();
+  await expect(team(kiran).getByLabel(/unread/)).toHaveCount(0);
   await kiran.reload();
-  await expect(thread(kiran).locator("span.rounded-full")).toHaveCount(0);
-  await kiran.getByLabel("Message").fill("Got it, I'll check with you first.");
+  await expect(team(kiran).getByLabel(/unread/)).toHaveCount(0);
+  await box(kiran).fill("Got it, I'll check with you first.");
   await kiran.getByRole("button", { name: "Send" }).click();
-  await expect(kiran.getByLabel("Message")).toHaveValue("");
-  await expect(kiran.getByText(/^You · /)).toBeVisible();
+  await expect(box(kiran)).toHaveValue("");
+  await expect(kiran.getByTestId("comm-messages").getByText("Kiran Rao")).toBeVisible();
   await page.reload();
-  await expect(page.getByText(/^Kiran Rao · /)).toBeVisible();
+  await expect(page.getByTestId("comm-messages").getByText("Kiran Rao")).toBeVisible();
 
-  // Quick notes: two notes. Typing into the second and switching straight back to the first keeps it.
-  await page.getByRole("link", { name: "Quick notes" }).click();
+  // Team notes about a client: from its chat's ⋯ menu (agency-only).
+  const clientRow = (p: Page) => p.getByRole("region", { name: "Client accounts" }).getByRole("link", { name: /Huddle Clinic/ });
+  await clientRow(page).click();
+  await expect(page.getByRole("heading", { name: "Huddle Clinic" })).toBeVisible();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Team notes" }).click();
+  await expect(page.getByRole("heading", { name: "Huddle Clinic · Team notes" })).toBeVisible();
+
+  // Two notes. Typing into the second and switching straight back to the first keeps it.
   await expect(page.getByText("No notes yet. Add one for logins, preferences or links.")).toBeVisible();
   await page.getByRole("button", { name: "New note" }).click();
   await page.getByLabel("Note title").fill("Logins");
@@ -66,21 +72,22 @@ test("team chat: a message to a colleague with an unread count; quick notes keep
   await page.getByRole("button", { name: /^Preferences/ }).click();
   await expect(page.getByLabel("Note", { exact: true })).toHaveValue("Prefers WhatsApp over email.");
 
-  // Leaving for the Chat tab right after typing still saves it.
+  // Leaving for the chat right after typing still saves it.
   await page.getByLabel("Note", { exact: true }).fill("Prefers WhatsApp over email. Never call before 11.");
-  await page.getByRole("link", { name: "Chat", exact: true }).click();
-  await expect(page.getByLabel("Message")).toBeVisible();
+  await page.getByRole("link", { name: "Back to chat" }).click();
+  await expect(page.getByRole("textbox", { name: "Message #General" })).toBeVisible();
 
   // Kiran sees both notes, as typed.
-  await kiran.goto(`/agency/${agencyId}/chat`);
-  await thread(kiran).click();
-  await kiran.getByRole("link", { name: "Quick notes" }).click();
-  await kiran.getByRole("button", { name: /^Preferences/ }).click();
-  await expect(kiran.getByLabel("Note", { exact: true })).toHaveValue("Prefers WhatsApp over email. Never call before 11.");
+  // (The save on leaving runs as the chat opens, so Kiran may need a reload to see it.)
+  await expect(async () => {
+    await kiran.goto(`/agency/${agencyId}/chat?notes=${subAccountId}`);
+    await kiran.getByRole("button", { name: /^Preferences/ }).click();
+    await expect(kiran.getByLabel("Note", { exact: true })).toHaveValue("Prefers WhatsApp over email. Never call before 11.", { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(kiran.getByRole("button", { name: /^Logins/ })).toBeVisible();
 
-  // Deleting asks first.
-  await page.getByRole("link", { name: "Quick notes" }).click();
+  // Deleting asks first (the old ?c=…&tab=notes address still opens the notes).
+  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}&tab=notes`);
   await page.getByRole("button", { name: /^Logins/ }).click();
   await expect(page.getByLabel("Note title")).toHaveValue("Logins");
   page.once("dialog", (d) => {

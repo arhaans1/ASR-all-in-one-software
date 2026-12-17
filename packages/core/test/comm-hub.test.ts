@@ -24,6 +24,7 @@ import {
   isChatUploadPath,
   listCommMessages,
   markCommRead,
+  listCommMessagesSince,
   moveCommMessage,
   pickCommTopic,
   postCommMessage,
@@ -141,7 +142,14 @@ describe("the hub as people use it", () => {
     const general = pickCommTopic((await as(staff, (tx) => getCommConversation(tx, conv)))!)!.id;
     const root = await as(client, (tx) => postCommMessage(tx, { topicId: general, body: "What's our ad budget?" }));
     await as(staff, (tx) => postCommMessage(tx, { topicId: general, body: "Checking", parentId: root }));
+    const beforeMove = new Date(Date.now() - 1000).toISOString();
     await as(staff, (tx) => moveCommMessage(tx, root, ads));
+    // The live feed's refetch of General hands back the moved message with its new topic (so the browser drops it),
+    // and #Ads's refetch picks it up.
+    const sinceGeneral = await as(client, (tx) => listCommMessagesSince(tx, general, beforeMove, { isOperator: false }));
+    expect(sinceGeneral.find((m) => m.id === root)?.topicId).toBe(ads);
+    const sinceAds = await as(client, (tx) => listCommMessagesSince(tx, ads, beforeMove, { isOperator: false }));
+    expect(sinceAds.some((m) => m.id === root && m.topicId === ads)).toBe(true);
     const forTeam = await as(staff, (tx) => listCommMessages(tx, general, { isOperator: true }));
     const forClient = await as(client, (tx) => listCommMessages(tx, general, { isOperator: false }));
     expect(forTeam.messages.some((m) => m.kind === "system" && m.systemEvent?.to_name === "Ads")).toBe(true);

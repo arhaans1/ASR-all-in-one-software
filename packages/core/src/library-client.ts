@@ -164,9 +164,11 @@ export function libraryView(search: LibrarySearch, folders: LibraryFolder[], opt
 /** The address of a view on a Library page (`base`: "/s/<id>/media"). */
 export function libraryHref(base: string, v: LibraryView | null): string {
   if (!v) return base;
-  if (v.kind === "folder") return `${base}?f=${v.id}`;
-  if (v.kind === "unfiled") return `${base}?f=unfiled`;
-  return v.kind === "archived" ? `${base}?archived=1` : `${base}?responses=1`;
+  // A base with its own query (the Library inside the Client Hub: "/agency/<id>/chat?c=<sub>&tab=library").
+  const j = base.includes("?") ? "&" : "?";
+  if (v.kind === "folder") return `${base}${j}f=${v.id}`;
+  if (v.kind === "unfiled") return `${base}${j}f=unfiled`;
+  return v.kind === "archived" ? `${base}${j}archived=1` : `${base}${j}responses=1`;
 }
 
 /** A stable key for a view (the browser's cache of loaded files). */

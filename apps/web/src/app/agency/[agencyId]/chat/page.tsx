@@ -1,64 +1,237 @@
-import { getTeamChat, listTeamChats, listTeamNotes } from "@asr/core";
-import { MessagesSquare } from "lucide-react";
+import {
+  ensureCommClientConversation,
+  ensureCommInternalTeam,
+  funnelTypeName,
+  getCommConversation,
+  getCommHubRail,
+  getCommThread,
+  getProject,
+  getSubAccountAccess,
+  getTeamChat,
+  listAgencyFunnelTypes,
+  listAgencyTeam,
+  listCommGroups,
+  listCommMessages,
+  listProjects,
+  listTeamNotes,
+  openCommDm,
+  pickCommTopic,
+  UserFacingError,
+} from "@asr/core";
+import { ArrowLeft, ExternalLink, MessagesSquare, NotebookPen } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import { cn, EmptyState, PageHeader } from "@/components/ui";
+import { ChatPane } from "@/components/comm-hub/chat-pane";
+import { GroupEditor, GroupMenu } from "@/components/comm-hub/group-menu";
+import { HubRail } from "@/components/comm-hub/hub-rail";
+import { LibraryPage, type LibrarySearch } from "@/components/library/library-page";
+import { Card, cn, EmptyState } from "@/components/ui";
+import { DropdownItem } from "@/components/ui/overlay";
 import { asUser, requireAgencySection } from "@/lib/session";
+import { ProjectPeek } from "../projects/peek";
 import { TeamChatThread, TeamNotes } from "./panels";
-import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
-export const metadata = { title: "Team chat" };
-const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+export const metadata = { title: "Client Hub" };
 
-export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ c?: string; tab?: string }> }) {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type Search = { c?: string; tab?: string; topic?: string; thread?: string; team?: string; notes?: string; old?: string } & LibrarySearch;
+
+/**
+ * The Client Hub (docs/COMM-HUB.md): every client account's chat (topics, threads, files that land in the client's
+ * Library), the agency's Internal Team, groups and DMs, on one page. `?c=<client>&tab=chat|projects|library&topic=&thread=`,
+ * `?team=internal|group:<id>|dm:<user>`, and the team's private notes on a client at `?notes=<client>` (the old
+ * `?c=<client>&tab=notes` still opens them). Everything is read as the signed-in person (RLS).
+ */
+export default async function ClientHubPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<Search> }) {
   const { agencyId } = await params;
-  const { c, tab } = await searchParams;
+  const sp = await searchParams;
   const ctx = await requireAgencySection(agencyId, "chat");
-  const threads = await asUser((tx) => listTeamChats(tx, agencyId, ctx.userId));
-  const current = threads.find((t) => t.subAccountId === c) ?? null;
-  const showNotes = tab === "notes";
-  const data = current
-    ? await asUser(async (tx) => (showNotes ? { notes: await listTeamNotes(tx, current.subAccountId), messages: [] } : { notes: [], messages: await getTeamChat(tx, current.subAccountId) }))
-    : null;
   const base = `/agency/${agencyId}/chat`;
-  return (
-    <>
-      <PageHeader title="Team chat" description="Your team's own space for each client: chat and quick notes. Clients never see this." />
-      <div className="grid min-h-[60vh] overflow-hidden rounded-xl border border-line bg-surface lg:grid-cols-[300px_minmax(0,1fr)]">
-        <nav className={cn("border-b border-line lg:border-r lg:border-b-0", current && "hidden lg:block")} aria-label="Client accounts">
-          {threads.map((t) => (
-            <Link key={t.subAccountId} href={`${base}?c=${t.subAccountId}${showNotes ? "&tab=notes" : ""}`} aria-current={t.subAccountId === current?.subAccountId ? "page" : undefined} className={cn("block border-b border-line px-4 py-3 hover:bg-surface-muted", t.subAccountId === current?.subAccountId && "bg-surface-muted")}>
-              <span className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium text-ink">{t.name}</span>
-                {t.unread ? <span className="rounded-full bg-brand px-1.5 text-xs font-semibold text-on-brand">{t.unread}</span> : t.lastAt ? <span className="shrink-0 text-xs text-subtle">{WHEN.format(new Date(t.lastAt))}</span> : null}
-              </span>
-              <span className="block truncate text-xs text-muted">{t.lastMessage ?? "No messages yet"}</span>
-            </Link>
-          ))}
-        </nav>
-        {current && data ? (
-          <section className="flex min-h-0 flex-col">
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <Link href={base} className="text-sm text-muted hover:text-ink lg:hidden">← Clients</Link>
-                <h2 className="font-semibold text-ink">{current.name}</h2>
-              </div>
-              <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium">
-                <Link href={`${base}?c=${current.subAccountId}`} className={cn("rounded-md px-3 py-1", !showNotes ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}>Chat</Link>
-                <Link href={`${base}?c=${current.subAccountId}&tab=notes`} className={cn("rounded-md px-3 py-1", showNotes ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}>Quick notes</Link>
-              </nav>
-            </header>
-            {showNotes ? (
-              <TeamNotes key={current.subAccountId} agencyId={agencyId} subAccountId={current.subAccountId} notes={data.notes.map((n) => ({ ...n, updatedAt: n.updatedAt.toISOString() }))} />
-            ) : (
-              <TeamChatThread key={current.subAccountId} agencyId={agencyId} subAccountId={current.subAccountId} me={ctx.userId} unread={current.unread} messages={data.messages.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() }))} />
-            )}
-          </section>
+  const notesFor = sp.notes && UUID.test(sp.notes) ? sp.notes : sp.tab === "notes" && sp.c && UUID.test(sp.c) ? sp.c : null;
+  const client = !notesFor && sp.c && UUID.test(sp.c) ? sp.c : null;
+  const team = !notesFor && !client ? (sp.team ?? null) : null;
+  const tab = client && (sp.tab === "projects" || sp.tab === "library") ? sp.tab : "chat";
+
+  const rail = await asUser((tx) => getCommHubRail(tx, agencyId));
+  // Which conversation is open (made on first open if it isn't there yet).
+  const opened = await asUser(async (tx) => {
+    if (client) return { key: `client:${client}`, id: await ensureCommClientConversation(tx, client) };
+    if (team === "internal") return { key: "internal", id: await ensureCommInternalTeam(tx, agencyId) };
+    if (team?.startsWith("group:") && UUID.test(team.slice(6))) return { key: team, id: team.slice(6) };
+    if (team?.startsWith("dm:") && UUID.test(team.slice(3))) return { key: team, id: await openCommDm(tx, agencyId, team.slice(3)) };
+    return null;
+  }).catch((error) => {
+    if (error instanceof UserFacingError) return null;
+    throw error;
+  });
+  const active = notesFor ? `client:${notesFor}` : (opened?.key ?? null);
+  const clientName = (id: string) => rail.clients.find((c) => c.sub_account_id === id)?.name ?? "Client";
+  const back = (
+    <Link href={base} className="-ml-1 rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink lg:hidden" aria-label="All chats">
+      <ArrowLeft className="size-4" />
+    </Link>
+  );
+
+  let main: React.ReactNode;
+  if (notesFor) {
+    const old = sp.old === "1";
+    const data = await asUser(async (tx) => (old ? { notes: [], messages: await getTeamChat(tx, notesFor) } : { notes: await listTeamNotes(tx, notesFor), messages: [] }));
+    main = (
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Team notes">
+        <header className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
+          {back}
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-semibold text-ink">{clientName(notesFor)} · Team notes</h2>
+            <p className="text-xs text-muted">Only your agency's team sees these. The client never does.</p>
+          </div>
+          <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium">
+            <Link href={`${base}?notes=${notesFor}`} className={cn("rounded-md px-3 py-1", !old ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}>Notes</Link>
+            <Link href={`${base}?notes=${notesFor}&old=1`} className={cn("rounded-md px-3 py-1", old ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}>Earlier team chat</Link>
+          </nav>
+          <Link href={`${base}?c=${notesFor}`} className="text-sm font-medium text-brand hover:underline">Back to chat</Link>
+        </header>
+        {old ? (
+          <TeamChatThread key={notesFor} agencyId={agencyId} subAccountId={notesFor} me={ctx.userId} unread={0} messages={data.messages.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() }))} />
         ) : (
-          <div className="hidden items-center justify-center p-8 lg:flex">
-            <EmptyState icon={MessagesSquare} title="Pick a client">Chat with your team about a client, or keep quick notes (logins, preferences, links).</EmptyState>
+          <TeamNotes key={notesFor} agencyId={agencyId} subAccountId={notesFor} notes={data.notes.map((n) => ({ ...n, updatedAt: n.updatedAt.toISOString() }))} />
+        )}
+      </section>
+    );
+  } else if (opened && client && tab !== "chat") {
+    main = (
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={clientName(client)}>
+        <header className="flex items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
+          {back}
+          <h2 className="min-w-0 flex-1 truncate font-semibold text-ink">{clientName(client)}</h2>
+          <div data-comm-slot="header-actions" />
+        </header>
+        <ClientTabs base={base} client={client} tab={tab} />
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+          {tab === "projects" ? <ProjectsTab agencyId={agencyId} client={client} /> : <LibraryTab base={`${base}?c=${client}&tab=library`} client={client} search={sp} />}
+        </div>
+      </section>
+    );
+  } else if (opened) {
+    const data = await asUser(async (tx) => {
+      const conversation = await getCommConversation(tx, opened.id);
+      if (!conversation) return null;
+      const topic = pickCommTopic(conversation, sp.topic)!;
+      const viewer = { isOperator: conversation.isOperator };
+      const page = await listCommMessages(tx, topic.id, viewer);
+      const threadId = sp.thread && UUID.test(sp.thread) ? sp.thread : null;
+      const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
+      const group = conversation.kind === "internal_group" && rail.can_manage_groups ? (await listCommGroups(tx, agencyId)).find((g) => g.id === conversation.id) ?? null : null;
+      return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, group };
+    });
+    if (data) {
+      const conv = data.conversation;
+      const subtitle =
+        conv.kind === "client" ? "Shared with the client: they see these topics and messages." :
+        conv.kind === "internal_team" ? "Your whole agency team. Clients never see this." :
+        conv.kind === "internal_group" ? `Private group · ${conv.people.filter((p) => p.current).length} members${conv.archived ? " · archived" : ""}` :
+        "Direct message";
+      main = (
+        <>
+        {data.group ? <GroupEditor agencyId={agencyId} group={data.group} teammates={rail.teammates} me={rail.me} /> : null}
+        <ChatPane
+          key={conv.id}
+          agencyId={agencyId}
+          me={ctx.userId}
+          initial={{ ...data, now: new Date(Date.now() - 5_000).toISOString() }}
+          title={conv.name}
+          subtitle={subtitle}
+          back={back}
+          tabs={conv.kind === "client" && client ? <ClientTabs base={base} client={client} tab="chat" /> : undefined}
+          menu={
+            conv.kind === "client" && client ? (
+              <>
+                <DropdownItem asChild><Link href={`${base}?notes=${client}`}><NotebookPen /> Team notes</Link></DropdownItem>
+                <DropdownItem asChild><Link href={`/s/${client}`}><ExternalLink /> Open client account</Link></DropdownItem>
+              </>
+            ) : data.group ? (
+              <GroupMenu agencyId={agencyId} group={data.group} />
+            ) : null
+          }
+        />
+        </>
+      );
+    }
+  }
+
+  return (
+    <div data-wide className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] min-h-[28rem] flex-col sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
+      <div className={cn("flex items-center gap-2 border-b border-line px-4 py-3 sm:px-6", (opened || notesFor) && "hidden lg:flex")}>
+        <MessagesSquare className="size-5 text-brand" />
+        <h1 className="text-lg font-semibold text-ink">Client Hub</h1>
+        <p className="hidden text-sm text-muted md:block">Talk with every client and your team in one place.</p>
+      </div>
+      <div className="flex min-h-0 flex-1 bg-surface">
+        <HubRail agencyId={agencyId} initial={rail} active={active} hidden={!!(opened || notesFor)} />
+        {main ?? (
+          <div className="hidden flex-1 items-center justify-center p-8 lg:flex">
+            <EmptyState icon={MessagesSquare} title="Pick a chat">
+              Each client has a shared chat with topics (# General, # Ads…). Your team has Internal Team, groups and direct messages.
+            </EmptyState>
           </div>
         )}
       </div>
-    </>
+    </div>
   );
+}
+
+function ClientTabs({ base, client, tab }: { base: string; client: string; tab: string }) {
+  const tabs = [
+    { key: "chat", label: "Chat", href: `${base}?c=${client}` },
+    { key: "projects", label: "Projects & Tasks", href: `${base}?c=${client}&tab=projects` },
+    { key: "library", label: "Library", href: `${base}?c=${client}&tab=library` },
+  ];
+  return (
+    <nav aria-label="Client" className="no-scrollbar flex gap-4 overflow-x-auto border-b border-line px-4 text-sm font-medium">
+      {tabs.map((t) => (
+        <Link key={t.key} href={t.href} aria-current={t.key === tab ? "page" : undefined} className={cn("shrink-0 border-b-2 py-2 whitespace-nowrap", t.key === tab ? "border-brand text-ink" : "border-transparent text-muted hover:text-ink")}>
+          {t.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** The client's current project (ProjectPeek) and, later, their tickets (docs/COMM-HUB.md "Extension slots"). */
+async function ProjectsTab({ agencyId, client }: { agencyId: string; client: string }) {
+  const data = await asUser(async (tx) => {
+    const projects = (await listProjects(tx, { subAccountId: client })).filter((p) => p.status !== "archived");
+    const pick = projects[0];
+    if (!pick) return null;
+    const [project, team, { types }] = [await getProject(tx, client, pick.id), await listAgencyTeam(tx, agencyId), await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })];
+    return project ? { project, team, types, count: projects.length } : null;
+  });
+  return (
+    <div className="mx-auto max-w-5xl space-y-4">
+      {data ? (
+        <Card className="p-4 sm:p-5">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h3 className="text-base font-semibold text-ink">{data.project.name}</h3>
+            <Link href={`/agency/${agencyId}/projects?open=${data.project.id}`} className="text-sm font-medium text-brand hover:underline">
+              {data.count > 1 ? `All ${data.count} projects` : "Open in Projects"}
+            </Link>
+          </div>
+          <ProjectPeek agencyId={agencyId} project={data.project} team={data.team} funnelName={funnelTypeName(data.types, data.project.funnelType)} />
+        </Card>
+      ) : (
+        <EmptyState icon={MessagesSquare} title="No project yet">
+          <Link href={`/agency/${agencyId}/projects`} className="font-medium text-brand hover:underline">Start one in Projects</Link> to plan this client&apos;s work.
+        </EmptyState>
+      )}
+      <div data-comm-slot="tickets" />
+    </div>
+  );
+}
+
+/** The client's Library, inside the hub (chat uploads land in "Chat Uploads / # Topic"). */
+async function LibraryTab({ base, client, search }: { base: string; client: string; search: LibrarySearch }) {
+  const access = await asUser(async (tx, user) => {
+    const a = await getSubAccountAccess(tx, user.sub, client);
+    return a ? { ...a, userId: user.sub } : null;
+  });
+  if (!access) return <p className="text-sm text-muted">You can&apos;t open this client&apos;s Library.</p>;
+  return <LibraryPage ctx={access} base={base} search={search} />;
 }

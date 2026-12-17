@@ -1,4 +1,5 @@
 import {
+  commClientUnread,
   canManage,
   isPaused,
   listTeamNotifications,
@@ -56,7 +57,7 @@ const NAV_GROUPS = [
   { label: "Sites", icons: ["pages", "funnels", "websites", "forms"] },
   { label: "Campaigns", icons: ["broadcasts", "automations", "social", "meta_ads", "webinars", "reputation"] },
   { label: "Sell & teach", icons: ["payments", "courses", "community"] },
-  { label: "Workspace", icons: ["project_studio", "media", "docs", "reporting"] },
+  { label: "Workspace", icons: ["team_chat", "project_studio", "media", "docs", "reporting"] },
 ] as const satisfies readonly { label: string; icons: readonly NavIcon[] }[];
 function navGroupOf(icon: NavIcon): string {
   return NAV_GROUPS.find((g) => (g.icons as readonly NavIcon[]).includes(icon))?.label ?? "Workspace";
@@ -86,6 +87,8 @@ export default async function SubAccountLayout({
     ).catch(() => []),
   );
   const ctx = await requireSubAccount(subAccountId);
+  // Team Chat's unread badge (docs/COMM-HUB.md): every user of the account has Team Chat, read through RLS.
+  const teamChatUnread = startLoading(asUser((tx) => commClientUnread(tx, subAccountId)).catch(() => 0));
   // The Help chat: the agency's people (ASR's assistant), or the account's own people when their agency turned the
   // client chat on (the agency's assistant, on the agency's own AI key). Tickets are on the Help page either way.
   const supportLoad = startLoading(asUser((tx) => supportCanChat(tx, ctx.agency.id, subAccountId)).catch(() => false));
@@ -173,6 +176,7 @@ export default async function SubAccountLayout({
             : []),
         ]),
         ...(library ? [{ href: `${base}/media`, label: "Library", icon: "media" as NavIcon }] : []),
+        { href: `${base}/team-chat`, label: "Team Chat", icon: "team_chat" as NavIcon, badge: await teamChatUnread() },
   ];
   // Grouped like a modern CRM's sidebar; empty groups are dropped (someone with no modules yet sees no empty heading).
   const sections: NavSection[] = NAV_GROUPS.map((g) => ({
@@ -243,7 +247,8 @@ export default async function SubAccountLayout({
           .filter((sec) => sec.label !== "Upgrade")
           .map((sec) => ({
             label: sec.label,
-            items: sec.items.filter((i) => i.icon !== "dashboard").map((i) => ({ href: onboardingLockHref(subAccountId), label: i.label, icon: i.icon, locked: true })),
+            // Team Chat stays open: the client can talk to the agency while onboarding.
+            items: sec.items.filter((i) => i.icon !== "dashboard").map((i) => (i.icon === "team_chat" ? i : { href: onboardingLockHref(subAccountId), label: i.label, icon: i.icon, locked: true })),
           }))
           .filter((sec) => sec.items.length > 0),
       ]

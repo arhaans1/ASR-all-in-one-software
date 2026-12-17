@@ -13,6 +13,7 @@
     "./contact-columns": "./src/contact-columns.ts",
     "./contact-lifecycle": "./src/contact-lifecycle.ts",
     "./contact-file-types": "./src/contact-file-types.ts",
+    "./comm-hub-client": "./src/comm-hub-client.ts",
     "./task-repeat": "./src/task-repeat.ts",
     "./deal-filter": "./src/deal-filter.ts",
     "./lesson-images": "./src/lesson-images.ts",

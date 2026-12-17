@@ -1,0 +1,182 @@
+"use client";
+
+import type { CommConversation, CommMessage } from "@asr/core/comm-hub-client";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export type CommThread = { root: CommMessage; replies: CommMessage[] };
+export type CommFeed = { now: string; conversation: CommConversation; messages: CommMessage[]; more: boolean | null; thread: CommThread | null };
+
+const sortMessages = (list: CommMessage[]) => list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+function merge(cur: CommMessage[], next: CommMessage[], topicId: string) {
+  const map = new Map(cur.map((m) => [m.id, m]));
+  for (const m of next) {
+    // A thread reply only shows in the topic when it was also sent there; a moved message leaves.
+    if (m.topicId !== topicId || (m.parentId && !m.alsoInTopic)) map.delete(m.id);
+    else map.set(m.id, m);
+  }
+  return sortMessages([...map.values()]);
+}
+
+/**
+ * A Realtime channel's pings (they carry no content: ids and a time). Calls `onChange` (spread over a second, so a busy
+ * chat doesn't arrive as one burst) and `onTyping`. `connected` says whether to poll slowly or quickly.
+ */
+export function useCommChannel(name: string | null, handlers: { onChange: () => void; onTyping?: (p: { user_id: string; topic_id: string }) => void }) {
+  const latest = useRef(handlers);
+  latest.current = handlers;
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    if (!name) return;
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    if (!url || !key) return;
+    let cancelled = false;
+    let stop: (() => void) | null = null;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    void import("@supabase/supabase-js")
+      .then(({ createClient }) => {
+        if (cancelled) return;
+        const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+        const channel = client
+          .channel(name)
+          .on("broadcast", { event: "changed" }, () => {
+            if (debounce) return;
+            debounce = setTimeout(() => {
+              debounce = null;
+              latest.current.onChange();
+            }, 250 + Math.random() * 750);
+          })
+          .on("broadcast", { event: "typing" }, ({ payload }) => latest.current.onTyping?.(payload as { user_id: string; topic_id: string }))
+          .subscribe((status) => setConnected(status === "SUBSCRIBED"));
+        stop = () => void client.removeChannel(channel);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      if (debounce) clearTimeout(debounce);
+      stop?.();
+      setConnected(false);
+    };
+  }, [name]);
+  return connected;
+}
+
+/** Runs `fn` every 30 s while Realtime is connected and every 8 s when it isn't (only while the tab is visible). */
+export function usePoll(fn: () => void, connected: boolean, enabled = true) {
+  const latest = useRef(fn);
+  latest.current = fn;
+  useEffect(() => {
+    if (!enabled) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") latest.current();
+    }, connected ? 30_000 : 8_000);
+    return () => clearInterval(t);
+  }, [connected, enabled]);
+}
+
+/**
+ * One conversation's live state (docs/COMM-HUB.md "Live updates"), modelled on the webinar room's feed: a ping on
+ * `comm-<conversation>` refetches what changed since the last read from our server (RLS applies there); a slow poll
+ * covers missed pings. Also who is typing.
+ */
+export function useCommFeed(initial: { conversation: CommConversation; topicId: string; messages: CommMessage[]; more: boolean; thread: CommThread | null; threadId: string | null; now: string }) {
+  const [conversation, setConversation] = useState(initial.conversation);
+  const [topicId, setTopicId] = useState(initial.topicId);
+  const [messages, setMessages] = useState(initial.messages);
+  const [more, setMore] = useState(initial.more);
+  const [threadId, setThreadId] = useState(initial.threadId);
+  const [thread, setThread] = useState<CommThread | null>(initial.thread);
+  const [typing, setTyping] = useState<Record<string, number>>({});
+  const since = useRef(initial.now);
+  const busy = useRef(false);
+  const again = useRef(false);
+  const view = useRef({ topicId, threadId });
+  view.current = { topicId, threadId };
+
+  const fetchFeed = useCallback(async (params: Record<string, string>) => {
+    const q = new URLSearchParams({ conversation: initial.conversation.id, ...params });
+    const res = await fetch(`/api/comm-hub/feed?${q}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    return (await res.json()) as CommFeed;
+  }, [initial.conversation.id]);
+
+  const refresh = useCallback(async () => {
+    if (busy.current) {
+      again.current = true;
+      return;
+    }
+    busy.current = true;
+    try {
+      const { topicId: t, threadId: th } = view.current;
+      const feed = await fetchFeed({ topic: t, since: since.current, ...(th ? { thread: th } : {}) });
+      if (feed && view.current.topicId === t) {
+        setConversation(feed.conversation);
+        setMessages((cur) => merge(cur, feed.messages, t));
+        if (th && view.current.threadId === th) setThread(feed.thread);
+        since.current = feed.now;
+      }
+    } catch {
+      // the next ping or poll tries again
+    } finally {
+      busy.current = false;
+      if (again.current) {
+        again.current = false;
+        void refresh();
+      }
+    }
+  }, [fetchFeed]);
+
+  const connected = useCommChannel(`comm-${initial.conversation.id}`, {
+    onChange: () => void refresh(),
+    onTyping: (p) => {
+      if (p.topic_id !== view.current.topicId) return;
+      setTyping((cur) => ({ ...cur, [p.user_id]: Date.now() }));
+    },
+  });
+  usePoll(() => void refresh(), connected);
+
+  // Typing marks fade after 4 s.
+  useEffect(() => {
+    if (!Object.keys(typing).length) return;
+    const t = setTimeout(() => setTyping((cur) => Object.fromEntries(Object.entries(cur).filter(([, at]) => Date.now() - at < 4_000))), 1_000);
+    return () => clearTimeout(t);
+  }, [typing]);
+
+  /** Opens another topic (its newest page). */
+  const openTopic = useCallback(async (id: string) => {
+    setTopicId(id);
+    setThreadId(null);
+    setThread(null);
+    setMessages([]);
+    setMore(false);
+    setTyping({});
+    const feed = await fetchFeed({ topic: id }).catch(() => null);
+    if (feed && view.current.topicId === id) {
+      setConversation(feed.conversation);
+      setMessages(feed.messages);
+      setMore(feed.messages.length >= 50);
+      since.current = feed.now;
+    }
+  }, [fetchFeed]);
+
+  const loadEarlier = useCallback(async () => {
+    const first = messages[0];
+    if (!first) return;
+    const feed = await fetchFeed({ topic: topicId, before: first.createdAt }).catch(() => null);
+    if (feed && view.current.topicId === topicId) {
+      setMessages((cur) => merge(feed.messages, cur, topicId));
+      setMore(!!feed.more);
+    }
+  }, [fetchFeed, messages, topicId]);
+
+  const openThread = useCallback(async (id: string | null) => {
+    setThreadId(id);
+    setThread(null);
+    if (!id) return;
+    const feed = await fetchFeed({ topic: view.current.topicId, since: since.current, thread: id }).catch(() => null);
+    if (feed && view.current.threadId === id) setThread(feed.thread);
+  }, [fetchFeed]);
+
+  return { conversation, topicId, messages, more, thread, threadId, typing: Object.keys(typing), connected, refresh, openTopic, loadEarlier, openThread };
+}
