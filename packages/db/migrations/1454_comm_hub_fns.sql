@@ -2,6 +2,14 @@
 -- Reads go through RLS (app.comm_can_read_conversation); every write goes through a SECURITY DEFINER function that
 -- checks the caller first. Realtime pings carry no content (only ids and a time), like app.webinar_ping.
 
+-- ── Live feed indexes ────────────────────────────────────────────────────────────────────────────────────────────
+-- The live feed's refetch (listCommMessagesSince) reads a topic's messages and replies changed since a time, and
+-- messages moved out of it since then.
+CREATE INDEX comm_messages_topic_all_idx ON public.comm_messages (topic_id, created_at);
+--> statement-breakpoint
+CREATE INDEX comm_messages_moved_from_idx ON public.comm_messages (moved_from_topic_id, moved_at) WHERE moved_from_topic_id IS NOT NULL;
+--> statement-breakpoint
+
 -- ── Who may read and post ────────────────────────────────────────────────────────────────────────────────────────
 -- A client's chat: the agency's members and that client account's active users (app.can_access_sub_account).
 -- Internal Team: the agency's members. A group: its members who are still active agency members. A DM: its two people.
