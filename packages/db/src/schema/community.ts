@@ -45,6 +45,11 @@ export const communities = pgTable(
     /** Up to 3 questions people answer when they ask to join. */
     joinQuestions: text("join_questions").array().notNull().default(sql`'{}'::text[]`),
     /**
+     * A group the member can't open (docs/COMMUNITY.md "Locked groups"): 'show' lists it with a lock that opens its
+     * Upgrade page, 'hide' leaves it out of their portal (its address is not found for them).
+     */
+    lockedVisibility: text("locked_visibility").notNull().default("show"),
+    /**
      * The portal it belongs to (docs/MULTI-PORTAL.md). Filled with the account's first portal when left out (the
      * portal_default trigger); a course's group is always in its course's portal.
      */
@@ -63,6 +68,7 @@ export const communities = pgTable(
     // The main community too (docs/COURSES.md "About page"): signed-out visitors join it from the About page.
     check("communities_join_group_check", sql`${t.joinMode} = 'closed' or ${t.courseId} is null`),
     check("communities_join_questions_check", sql`cardinality(${t.joinQuestions}) <= 3`),
+    check("communities_locked_visibility_check", sql`${t.lockedVisibility} in ('show', 'hide')`),
     check("communities_icon_url_check", sql`${t.iconUrl} is null or (${t.iconUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.iconUrl}) <= 1000)`),
     // One main community per portal.
     uniqueIndex("communities_portal_general_key").on(t.portalId).where(sql`kind = 'general'`),
@@ -84,9 +90,28 @@ export const communityChannels = pgTable(
     teamOnly: boolean("team_only").notNull().default(false),
     /** An emoji shown before the channel's name (docs/COMMUNITY.md "Channels"); null shows the # sign. */
     emoji: text("emoji"),
+    /** What the channel is for (docs/COMMUNITY.md "Channels"), shown in its header and Info panel; up to 300 characters. */
+    description: text("description"),
+    /** A Lucide icon name (e.g. "megaphone"); null falls back to the emoji, else the # sign. */
+    icon: text("icon"),
+    /**
+     * Who may start posts (docs/COMMUNITY.md "Posting rules"): 'all' members, members of the tiers in post_tier_ids (or a
+     * higher one), or the 'team' only. team_only above stays in step with 'team' (a trigger), for older code.
+     */
+    postingRule: text("posting_rule").notNull().default("all"),
+    postTierIds: uuid("post_tier_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    /** Read-only: members read but can't post or comment; the team and moderators still can. */
+    readOnly: boolean("read_only").notNull().default(false),
+    readOnlyNote: text("read_only_note"),
+    /** A post shown on top of the channel (its own pin, besides the feed's pinned posts). FK in the custom migration. */
+    pinnedPostId: uuid("pinned_post_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check("community_channels_description_check", sql`${t.description} is null or char_length(${t.description}) <= 300`),
+    check("community_channels_icon_check", sql`${t.icon} is null or ${t.icon} ~ '^[a-z0-9-]{1,40}$'`),
+    check("community_channels_posting_rule_check", sql`${t.postingRule} in ('all', 'tier', 'team')`),
+    check("community_channels_read_only_note_check", sql`${t.readOnlyNote} is null or char_length(${t.readOnlyNote}) <= 200`),
     foreignKey({ name: "community_channels_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_channels_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
     unique("community_channels_id_community_key").on(t.id, t.communityId),
