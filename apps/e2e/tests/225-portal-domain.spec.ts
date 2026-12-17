@@ -74,10 +74,10 @@ test("portal domain: the Domain tab connects it, and members use the portal at t
   // Opened on the portal domain, it signs them in for the whole domain and lands on its root.
   await member.goto(new URL(link).pathname);
   await member.waitForURL((u) => u.pathname === "/");
-  await expect(member.getByRole("link", { name: "Learning" })).toHaveAttribute("href", "/learning");
-  await member.getByRole("link", { name: "Learning" }).click();
+  await expect(member.getByRole("link", { name: "Courses", exact: true }).filter({ visible: true }).first()).toHaveAttribute("href", "/learning");
+  await member.getByRole("link", { name: "Courses", exact: true }).filter({ visible: true }).first().click();
   await member.waitForURL((u) => u.pathname === "/learning");
-  await member.getByRole("link", { name: /Yoga basics/ }).first().click();
+  await member.locator("#portal-main").getByRole("link", { name: /Yoga basics/ }).first().click();
   await member.waitForURL((u) => u.pathname === `/c/${courseId}`);
   await expect(member.getByText("Yoga basics").first()).toBeVisible();
   await ctx.close();

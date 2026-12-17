@@ -70,7 +70,7 @@ beforeAll(async () => {
   group = (await one<{ id: string }>(
     sql`insert into communities (agency_id, sub_account_id, name, kind, status) values (${agencyId}, ${subId}, 'Mastermind', 'group', 'published') returning id`,
   ))!.id;
-  channel = (await one<{ id: string }>(sql`select id from community_channels where community_id = ${general} order by position limit 1`))?.id ??
+  channel = (await one<{ id: string }>(sql`select id from community_channels where community_id = ${general} and not team_only order by position limit 1`))?.id ??
     (await one<{ id: string }>(sql`insert into community_channels (agency_id, sub_account_id, community_id, name) values (${agencyId}, ${subId}, ${general}, 'general') returning id`))!.id;
   groupChannel = (await one<{ id: string }>(sql`select id from community_channels where community_id = ${group} order by position limit 1`))?.id ??
     (await one<{ id: string }>(sql`insert into community_channels (agency_id, sub_account_id, community_id, name) values (${agencyId}, ${subId}, ${group}, 'general') returning id`))!.id;

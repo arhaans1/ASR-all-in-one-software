@@ -45,6 +45,11 @@ test("a group's icon and a channel's emoji show in the member portal", async ({ 
   const icon = student.getByTestId("group-icon");
   await expect(icon).toBeVisible();
   expect(await icon.getAttribute("style")).toContain("https://cdn.example.com/sun-icon.png");
-  await expect(student.getByRole("navigation", { name: "Channels" }).getByRole("link", { name: "🏆 Wins" })).toBeVisible();
-  await expect(student.getByRole("navigation", { name: "Channels" }).getByRole("link", { name: "# General" })).toBeVisible();
+  // On desktop the group's channels are in the sidebar (docs/COMMUNITY.md "Portal shell"): the emoji, or a # without one.
+  const ids = Object.fromEntries((await db<{ id: string; name: string }[]>`select id, name from community_channels where community_id = ${groupId}`).map((c) => [c.name, c.id]));
+  const side = (name: string) => student.locator(`[data-portal-sidebar] [data-sidebar-channel="${ids[name]}"]`);
+  await expect(side("Wins")).toBeVisible();
+  await expect(side("Wins")).toContainText("🏆");
+  await expect(side("General")).toBeVisible();
+  await expect(side("General").locator("svg")).toHaveCount(1);
 });

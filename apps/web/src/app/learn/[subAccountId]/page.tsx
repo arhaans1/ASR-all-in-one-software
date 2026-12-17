@@ -1,4 +1,4 @@
-import { communityFeed, feedView, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
+import { communityFeed, feedView, markChannelRead, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Users } from "lucide-react";
@@ -38,7 +38,7 @@ const GOOGLE_MESSAGES: Record<string, string> = {
   off: "Google sign-in isn't available right now. Use the email link below.",
 };
 
-export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; signedout?: string; next?: string; sort?: string; page?: string }> }) {
+export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; c?: string; compose?: string; signedout?: string; next?: string; sort?: string; page?: string }> }) {
   const { subAccountId } = await params;
   const base = await portalBase(subAccountId);
   const portalId = await portalIdOf(subAccountId);
@@ -157,8 +157,17 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   }
   const { space, color } = portal;
   const general = space.general?.access ? space.general : null;
-  const ch = typeof sp.ch === "string" ? sp.ch : null;
-  const feed = general ? await portalTx((tx) => communityFeed(tx, subAccountId, portal.contactId, general.id, ch, feedView(sp.sort, sp.page))) : null;
+  // A channel: ?c=<id> (older links: ?ch=).
+  const raw = typeof sp.c === "string" ? sp.c : typeof sp.ch === "string" ? sp.ch : null;
+  const ch = raw && /^[0-9a-f-]{36}$/i.test(raw) ? raw : null;
+  const feed = general
+    ? await portalTx(async (tx) => {
+        const f = await communityFeed(tx, subAccountId, portal.contactId, general.id, ch, feedView(sp.sort, sp.page));
+        // Opening a channel marks it read; the whole feed marks every channel read (docs/COMMUNITY.md "Unread").
+        if (f) for (const c of ch ? [ch] : f.channels.map((x) => x.id)) await markChannelRead(tx, subAccountId, portal.contactId, c);
+        return f;
+      })
+    : null;
   const address = feed ? await businessAddressFor(subAccountId) : null;
   const myGroups = space.groups.filter((g) => g.access);
   const myCourses = space.courses.filter((c) => c.access);
@@ -166,32 +175,8 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const nextLesson = new Map(portal.home.courses.map((c) => [c.id, c.next_lesson ?? null]));
   const firstName = portal.home.student.first_name;
   const me = (firstName ?? portal.home.student.email ?? "You").trim() || "You";
-  return (
-    <PortalShell sub={subAccountId} tab="community" home={portal.home}>
-      <div className="mx-auto grid max-w-5xl gap-4 px-4 pt-4 pb-6 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0 space-y-4">
-          <PaidBanner show={sp.paid === "1"} what="your purchase" />
-          <WelcomeCard branding={portal.home.branding} name={firstName} color={color} />
-          {/* The welcome banner (Branding) takes the place of the main community's own banner. */}
-          {feed && !portal.home.branding?.welcomeBannerUrl ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
-          {feed ? (
-            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={portalHome(base)} channel={ch} color={color} me={me} words={portalWords(portal.home.branding)} />
-          ) : (
-            <EmptyState
-              icon={Users}
-              title={`Welcome${firstName ? `, ${firstName}` : ""}`}
-              color={color}
-              action={
-                <Link href={`${base}/learning`} className="inline-flex h-11 items-center rounded-xl px-5 text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: color }}>
-                  See the courses
-                </Link>
-              }
-            >
-              Join a course to get into the community and its groups.
-            </EmptyState>
-          )}
-        </div>
-        <aside className="space-y-4">
+  const rail = (
+    <>
           {portal.home.onboarding?.checklist ? <OnboardingChecklist sub={subAccountId} items={portal.home.onboarding.checklist} base={base} home={portalHome(base)} color={color} /> : null}
           {feed ? (
             <CommunityAboutCard
@@ -264,7 +249,33 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               </ul>
             </section>
           ) : null}
-        </aside>
+    </>
+  );
+  return (
+    <PortalShell sub={subAccountId} tab="community" home={portal.home} active={{ community: general?.id ?? null, channel: ch }} rail={<>{rail}</>}>
+      <div className="mx-auto max-w-[680px] px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
+        <div className="min-w-0 space-y-4">
+          <PaidBanner show={sp.paid === "1"} what="your purchase" />
+          <WelcomeCard branding={portal.home.branding} name={firstName} color={color} />
+          {/* The welcome banner (Branding) takes the place of the main community's own banner. */}
+          {feed && !portal.home.branding?.welcomeBannerUrl ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
+          {feed ? (
+            <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={portalHome(base)} channel={ch} color={color} me={me} words={portalWords(portal.home.branding)} compose={sp.compose === "1"} />
+          ) : (
+            <EmptyState
+              icon={Users}
+              title={`Welcome${firstName ? `, ${firstName}` : ""}`}
+              color={color}
+              action={
+                <Link href={`${base}/learning`} className="inline-flex h-11 items-center rounded-xl px-5 text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: color }}>
+                  See the courses
+                </Link>
+              }
+            >
+              Join a course to get into the community and its groups.
+            </EmptyState>
+          )}
+        </div>
       </div>
     </PortalShell>
   );

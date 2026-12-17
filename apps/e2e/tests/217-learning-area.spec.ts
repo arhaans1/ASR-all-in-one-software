@@ -19,7 +19,7 @@ test("Courses & Community: one menu item, old links redirect, Members & access",
   await expect(nav.getByRole("link", { name: "Courses", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Community", exact: true })).toHaveCount(0);
   const tabs = page.getByRole("navigation", { name: "Courses & Community" });
-  await expect(tabs.getByRole("link")).toHaveText(["Overview", "Courses", "Community", "Members & access", "Communities", "Analytics", "Branding", "Domain", "Settings"]);
+  await expect(tabs.getByRole("link")).toHaveText(["Overview", "Courses", "Community", "Members & access", "Communities", "Analytics", "Branding", "Design", "Domain", "Settings"]);
 
   // A course and a published group to give.
   await tabs.getByRole("link", { name: "Courses" }).click();

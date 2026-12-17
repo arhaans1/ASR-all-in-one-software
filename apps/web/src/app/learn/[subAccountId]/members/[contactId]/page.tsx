@@ -1,4 +1,4 @@
-import { portalWords, safeHref, studentMember } from "@asr/core";
+import { portalWords, safeHref, studentMember, studentTierBadges } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { BookOpen, ChevronLeft, Heart, LayoutGrid, Link2, MessageSquare, MessagesSquare, Pencil } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -6,6 +6,7 @@ import { requirePortal } from "../../_ui/load";
 import { ChatButton } from "../../_ui/member-actions";
 import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../../_ui/member-card";
 import { PortalShell } from "../../_ui/shell";
+import { TierBadge } from "../../_ui/tier-badge";
 import { card } from "../../_ui/ui";
 import { chatSettingsHref, portalTx } from "@/lib/learn";
 import { portalBase, portalHome } from "@/lib/portal-base";
@@ -28,7 +29,11 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const base = await portalBase(sub);
   const portal = await requirePortal(sub, `/members/${id}`);
-  const m = await portalTx((tx) => studentMember(tx, sub, portal.contactId, id));
+  const [m, tier] = await portalTx(async (tx) => {
+    const member = await studentMember(tx, sub, portal.contactId, id);
+    const badges = member ? await studentTierBadges(tx, sub, [member.contact_id]).catch(() => null) : null;
+    return [member, badges?.[id] ?? null] as const;
+  });
   if (!m) notFound();
   const words = portalWords(portal.home.branding);
   const admins = adminWords(portal.home.branding, words.TeamBadge);
@@ -76,6 +81,7 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
                 <h1 className="mt-3 flex flex-wrap items-center gap-2 text-xl leading-tight font-bold sm:text-2xl">
                   {m.name}
                   <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
+                  <TierBadge badge={tier} />
                   {m.me ? <span className="text-sm font-normal text-black/45">(you)</span> : null}
                 </h1>
                 <p className="mt-0.5 text-sm text-black/50">@{m.handle}</p>

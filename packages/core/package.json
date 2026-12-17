@@ -57,6 +57,8 @@
     "./social-networks": "./src/social-networks.ts",
     "./fonts": "./src/fonts.ts",
     "./portal-look": "./src/portal-look.ts",
+    "./portal-theme": "./src/portal-theme.ts",
+    "./upgrade-page": "./src/upgrade-page.ts",
     "./community-levels": "./src/community-levels.ts",
     "./page-tokens": "./src/page-tokens.ts",
     "./ai-providers": "./src/ai-providers.ts",

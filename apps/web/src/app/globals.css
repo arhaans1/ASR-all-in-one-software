@@ -158,6 +158,10 @@ img[data-logo="dark"] {
   from { transform: translateX(100%); }
   to { transform: none; }
 }
+@keyframes portal-drawer-in {
+  from { transform: translateX(-100%); }
+  to { transform: none; }
+}
 
 /* Embeds (forms, booking) in another page's iframe: no page colour of their own, the frame shows the page or the form's background. */
 :root:has([data-embed]),
@@ -426,71 +430,66 @@ main[aria-busy="true"] {
 }
 
 /*
- * The member portal's theme (docs/COURSES.md "Portal branding": Branding → Theme). The portal is drawn in black and
- * white (bg-white, text-black/60…), so its dark theme swaps the two. Anything on the business's colour (an inline
- * background) keeps white text. "system" follows the member's device.
+ * The member portal's one theme (docs/PORTAL-THEME.md). The layout sets the theme's colours as CSS variables on the
+ * [data-portal-theme] wrapper, including Tailwind's white and black (the surface and the text colour), which every
+ * portal page is drawn in (bg-white, text-black/60…). There is no light/dark switch: a dark theme is just dark colours.
+ * Anything filled with the business's colour (an inline background colour) keeps the theme's text-on-primary colour.
  */
 [data-portal-theme] {
   --portal-canvas: #f6f6f8;
   --portal-ink: #0b0b10;
+  /* Readable text (Devanagari too): body at least 1.6, headings at least 1.3. */
+  line-height: 1.6;
+  --text-xs--line-height: 1.6;
+  --text-sm--line-height: 1.6;
+  --text-base--line-height: 1.6;
+  --text-lg--line-height: 1.6;
+  --text-xl--line-height: 1.35;
+  --text-2xl--line-height: 1.3;
+  --text-3xl--line-height: 1.3;
+  --text-4xl--line-height: 1.3;
+  --leading-tight: 1.3;
+  --leading-snug: 1.4;
+}
+[data-portal-theme] :is(h1, h2, h3, h4) {
+  line-height: max(1.3, var(--tw-leading, 1.3));
+}
+[data-portal-theme][data-portal-dark] {
+  color-scheme: dark;
+}
+[data-portal-theme] [style*="background-color"] {
+  --color-white: var(--primary-fg, #ffffff);
 }
 [data-portal-theme] img[data-portal-logo="dark"] {
   display: none;
 }
-[data-portal-theme="dark"] {
-  --portal-canvas: #0e0f13;
-  --portal-ink: #f2f3f5;
-  --color-white: #17181e;
-  --color-black: #f2f3f5;
-  color-scheme: dark;
-}
-[data-portal-theme="dark"] [style*="background"] {
-  --color-white: #ffffff;
-}
-[data-portal-theme="dark"] img[data-portal-logo="light"]:has(+ img[data-portal-logo="dark"]) {
+[data-portal-theme][data-portal-dark] img[data-portal-logo="light"]:has(+ img[data-portal-logo="dark"]) {
   display: none;
 }
-[data-portal-theme="dark"] img[data-portal-logo="dark"] {
+[data-portal-theme][data-portal-dark] img[data-portal-logo="dark"] {
   display: inline-block;
-}
-/*
- * Portal buttons in dark mode (docs/UI.md "Buttons"): a button or link filled with the business's colour (an inline
- * background) turns near-white with dark text, like the app's primary buttons, so a dark colour doesn't look disabled
- * on the dark page. Disabled ones fade and show the not-allowed cursor.
- */
-[data-portal-theme="dark"] :is(button, a)[style*="background-color"] {
-  background-color: #f2f3f5 !important;
-  color: #0b0b10 !important;
-}
-[data-portal-theme="dark"] :is(button, a)[style*="background-color"]:hover:not(:disabled) {
-  background-color: #d4d6dc !important;
 }
 [data-portal-theme] button:disabled {
   cursor: not-allowed;
 }
-@media (prefers-color-scheme: dark) {
-  [data-portal-theme="system"] {
-    --portal-canvas: #0e0f13;
-    --portal-ink: #f2f3f5;
-    --color-white: #17181e;
-    --color-black: #f2f3f5;
-    color-scheme: dark;
-  }
-  [data-portal-theme="system"] [style*="background"] {
-    --color-white: #ffffff;
-  }
-  [data-portal-theme="system"] :is(button, a)[style*="background-color"] {
-    background-color: #f2f3f5 !important;
-    color: #0b0b10 !important;
-  }
-  [data-portal-theme="system"] :is(button, a)[style*="background-color"]:hover:not(:disabled) {
-    background-color: #d4d6dc !important;
-  }
-  [data-portal-theme="system"] img[data-portal-logo="light"]:has(+ img[data-portal-logo="dark"]) {
-    display: none;
-  }
-  [data-portal-theme="system"] img[data-portal-logo="dark"] {
-    display: inline-block;
+[data-portal-theme] :is(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--primary, #4f46e5);
+  outline-offset: 2px;
+}
+/* The page behind the cards: the theme's background colour and its pattern, gradient or image. */
+[data-portal-canvas] {
+  background-color: var(--bg, var(--portal-canvas));
+  background-image: var(--pattern, none);
+  background-size: var(--pattern-size, auto);
+  background-repeat: var(--pattern-repeat, repeat);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-portal-theme] *,
+  [data-portal-theme] *::before,
+  [data-portal-theme] *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

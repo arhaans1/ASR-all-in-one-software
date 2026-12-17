@@ -475,7 +475,22 @@ export async function setMemberStatus(tx: UserTx, subAccountId: string, memberId
 
 type Author = { name: string; team: boolean; contact_id?: string };
 export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; edited_at?: string | null; /** With the "active" sort: the latest post or comment time (1156). */ active_at?: string | null; liked: boolean; mine: boolean; author: Author };
-export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null; icon_url?: string | null }; channels: { id: string; name: string; team_only: boolean; emoji?: string | null }[]; posts: FeedPost[]; /** The page shown (1156). */ sort?: FeedSort; offset?: number; has_more?: boolean };
+/** A channel as the portal's feed sees it (docs/COMMUNITY.md "Channels"; icon, rules and can_post from 1442). */
+export type FeedChannel = {
+  id: string;
+  name: string;
+  team_only: boolean;
+  emoji?: string | null;
+  icon?: string | null;
+  description?: string | null;
+  posting_rule?: "all" | "tier" | "team";
+  read_only?: boolean;
+  read_only_note?: string | null;
+  /** This member may post here (team, read-only and tier rules applied). */
+  can_post?: boolean;
+};
+export type PinnedChannelPost = { id: string; channel_id: string; title: string | null; body: string; image_url: string | null; created_at: string; author: Author };
+export type CommunityFeed = { community: { id: string; name: string; description: string | null; cover_image_url?: string | null; icon_url?: string | null }; channels: FeedChannel[]; /** The selected channel's pinned post. */ pinned_post?: PinnedChannelPost | null; posts: FeedPost[]; /** The page shown (1156). */ sort?: FeedSort; offset?: number; has_more?: boolean };
 export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; /** Theirs, and editable here (1151). */ can_edit?: boolean; /** They get notified of new comments (1154). */ following?: boolean; comments: { id: string; /** A reply: the top-level comment it sits under (1153). */ parent_id?: string | null; body: string; created_at: string; edited_at?: string | null; mine: boolean; like_count?: number; liked?: boolean; author: Author }[] };
 
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;
@@ -491,12 +506,19 @@ export type AccessOffer = {
   interval_count: number | null;
   instalment_count: number | null;
   trial_days: number | null;
+  /** The tier the product gives, when it's on sale through a tier. */
+  tier?: string;
 };
+/** A channel in the portal's sidebar. */
+export type SpaceChannel = { id: string; name: string; emoji: string | null; icon: string | null };
 export type StudentSpace = {
-  general: { id: string; name: string; description: string | null; icon_url?: string | null; access: boolean; members: number } | null;
-  groups: { id: string; name: string; description: string | null; cover_image_url: string | null; icon_url?: string | null; course_id: string | null; members: number; access: boolean; offers: AccessOffer[] }[];
+  general: { id: string; name: string; description: string | null; icon_url?: string | null; access: boolean; members: number; channels?: SpaceChannel[] } | null;
+  /** Locked groups set to hide aren't listed at all for members who can't open them (1442). */
+  groups: { id: string; name: string; description: string | null; cover_image_url: string | null; icon_url?: string | null; course_id: string | null; members: number; access: boolean; locked_visibility?: "show" | "hide"; channels?: SpaceChannel[]; offers: AccessOffer[] }[];
   /** status: "draft" only for the team's own enrollment (docs/COURSES.md "Team in the portal"; shown with a Draft badge). */
   courses: { id: string; status?: "draft" | "published"; title: string; description: string | null; cover_image_url: string | null; access: boolean; group_id: string | null; lessons: number; completed: number; offers: AccessOffer[] }[];
+  /** The member's own tier in the portal, if any (docs/COMMUNITY.md "Tiers"). */
+  tier?: { id: string; name: string; label: string; color: string | null; icon: string | null; image_url: string | null; rank: number } | null;
 };
 
 /** The member portal's whole space: general community, all groups and all courses, locked or not. */
@@ -530,11 +552,25 @@ export async function communityFeed(tx: UserTx, sub: string, contactId: string, 
 export async function communityPost(tx: UserTx, sub: string, contactId: string, postId: string) {
   return uuid(postId) ? one<CommunityPost>(tx, sql`app.community_post(${sub}, ${contactId}, ${postId})`) : null;
 }
+/**
+ * A channel's own rules refused a member's post or comment (app.check_channel_post, docs/COMMUNITY.md "Channels"):
+ * read-only, team only or some tiers only. Rethrows anything else.
+ */
+export function channelRefused(error: unknown): never {
+  if (hasPgCode(error, "22023")) {
+    const e = error as { message?: string; cause?: { message?: string } };
+    const msg = `${e?.message ?? ""} ${e?.cause?.message ?? ""}`;
+    throw new UserFacingError(/read-only/.test(msg) ? "This channel is read-only." : "You can't post in this channel.");
+  }
+  throw error;
+}
+const refusedOk = <T>(p: Promise<T>) => p.catch(channelRefused);
+
 /** A member's post, optionally with an image the server already stored (see community-images.ts). */
 export async function createMemberPost(tx: UserTx, sub: string, contactId: string, input: { channelId: string; title: string; body: string; imageUrl?: string | null }) {
   const imageUrl = input.imageUrl || null;
   const body = imageUrl ? input.body.trim().slice(0, 10_000) : text(10_000).parse(input.body);
-  const id = await one<string>(tx, sql`app.community_create_post(${sub}, ${contactId}, ${input.channelId}::uuid, ${input.title.slice(0, 200)}, ${body}, ${imageUrl}::text)`);
+  const id = await refusedOk(one<string>(tx, sql`app.community_create_post(${sub}, ${contactId}, ${input.channelId}::uuid, ${input.title.slice(0, 200)}, ${body}, ${imageUrl}::text)`));
   if (!id) throw new UserFacingError("You can't post in this channel.");
   return id;
 }
@@ -559,13 +595,13 @@ export async function editOwnComment(tx: UserTx, sub: string, contactId: string,
   if (!result) throw new UserFacingError("You can't edit this comment.");
 }
 export async function addMemberComment(tx: UserTx, sub: string, contactId: string, postId: string, body: string) {
-  const id = await one<string>(tx, sql`app.community_add_comment(${sub}, ${contactId}, ${postId}::uuid, ${text(5000).parse(body)})`);
+  const id = await refusedOk(one<string>(tx, sql`app.community_add_comment(${sub}, ${contactId}, ${postId}::uuid, ${text(5000).parse(body)})`));
   if (!id) throw new UserFacingError("You can't comment here.");
   return id;
 }
 /** A member replies to a comment (one level: a reply to a reply goes under the same comment). Returns the reply's id. */
 export async function replyMemberComment(tx: UserTx, sub: string, contactId: string, commentId: string, body: string) {
-  const id = uuid(commentId) ? await one<string>(tx, sql`app.community_reply_comment(${sub}, ${contactId}, ${commentId}::uuid, ${text(5000).parse(body)})`) : null;
+  const id = uuid(commentId) ? await refusedOk(one<string>(tx, sql`app.community_reply_comment(${sub}, ${contactId}, ${commentId}::uuid, ${text(5000).parse(body)})`)) : null;
   if (!id) throw new UserFacingError("You can't reply here.");
   return id;
 }

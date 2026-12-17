@@ -32,7 +32,7 @@ test("member chat: the team turns it on; one member messages another from Member
   await expect(a.getByRole("link", { name: /^Chat with/ })).toHaveCount(0);
   await a.getByRole("button", { name: /^Chat with Ravi S/ }).click();
   await expect(a.getByRole("status").filter({ hasText: "Chat isn't turned on in this community yet." })).toBeVisible();
-  await expect(a.getByRole("link", { name: /^Chats/ })).toHaveCount(0);
+  await expect(a.getByRole("link", { name: /^Messages/ })).toHaveCount(0);
 
   // The team turns it on in the main community's settings.
   await page.goto(`/s/${subAccountId}/community`);
@@ -64,7 +64,7 @@ test("member chat: the team turns it on; one member messages another from Member
   await studentSignIn(b, subAccountId, emailB);
   await b.goto(`/learn/${subAccountId}/members`);
   await expect(b.locator("[data-chat-unread]").first()).toHaveText("1");
-  await b.getByRole("link", { name: /^Chats/ }).first().click();
+  await b.getByRole("link", { name: /^Messages/ }).filter({ visible: true }).first().click();
   await b.waitForURL(/\/chats$/);
   const row = b.locator('[data-chat="Neha K"]');
   await expect(row.getByText("Hi Ravi, want to study together this week?")).toBeVisible();

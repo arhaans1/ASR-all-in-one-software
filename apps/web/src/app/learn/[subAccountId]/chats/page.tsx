@@ -1,4 +1,4 @@
-import { portalWords, studentChats } from "@asr/core";
+import { portalWords, studentChats, studentTierBadges, type TierBadge as TierBadgeData } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { MessageCircle } from "lucide-react";
@@ -6,6 +6,7 @@ import { AutoRefresh } from "../_ui/auto-refresh";
 import { Avatar } from "../_ui/level";
 import { requirePortal } from "../_ui/load";
 import { PortalShell } from "../_ui/shell";
+import { TierBadge } from "../_ui/tier-badge";
 import { card, EmptyState, PageTitle } from "../_ui/ui";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import { portalTx } from "@/lib/learn";
@@ -20,7 +21,12 @@ export default async function Chats({ params }: { params: Promise<{ subAccountId
   const { subAccountId: sub } = await params;
   const base = await portalBase(sub);
   const portal = await requirePortal(sub, "/chats");
-  const data = await portalTx((tx) => studentChats(tx, sub, portal.contactId));
+  const [data, tiers] = await portalTx(async (tx) => {
+    const d = await studentChats(tx, sub, portal.contactId);
+    const ids = d?.chats.map((c) => c.contact_id) ?? [];
+    const t = ids.length ? await studentTierBadges(tx, sub, ids).catch(() => ({}) as Record<string, TierBadgeData>) : ({} as Record<string, TierBadgeData>);
+    return [d, t] as const;
+  });
   const words = portalWords(portal.home.branding);
   if (!data?.enabled) notFound();
   return (
@@ -44,7 +50,10 @@ export default async function Chats({ params }: { params: Promise<{ subAccountId
                   <Avatar name={c.name} color={portal.color} />
                   <div className="min-w-0 flex-1">
                     <p className="flex items-baseline justify-between gap-2">
-                      <span className={`truncate ${c.unread ? "font-bold" : "font-semibold"}`}>{c.name}</span>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className={`truncate ${c.unread ? "font-bold" : "font-semibold"}`}>{c.name}</span>
+                        <TierBadge badge={tiers[c.contact_id]} />
+                      </span>
                       <span className="shrink-0 text-xs text-black/45">{WHEN.format(new Date(c.last_at))}</span>
                     </p>
                     <p className={`truncate text-sm ${c.unread ? "font-medium text-black" : "text-black/55"}`}>

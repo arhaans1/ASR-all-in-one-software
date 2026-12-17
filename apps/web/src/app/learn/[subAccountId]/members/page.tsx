@@ -1,4 +1,4 @@
-import { MEMBER_PAGE_SIZE, directoryFilter, directorySort, portalWords, studentMemberDirectory, type DirectoryFilter } from "@asr/core";
+import { MEMBER_PAGE_SIZE, directoryFilter, directorySort, portalWords, studentMemberDirectory, studentTierBadges, type DirectoryFilter, type TierBadge as TierBadgeData } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Search, Users, Wifi } from "lucide-react";
 import { businessAddressFor, requirePortal } from "../_ui/load";
@@ -7,6 +7,7 @@ import { MemberRowAction } from "../_ui/member-actions";
 import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../_ui/member-card";
 import { ScrollRow } from "../_ui/scroll-row";
 import { PortalShell } from "../_ui/shell";
+import { TierBadge } from "../_ui/tier-badge";
 import { EmptyState } from "../_ui/ui";
 import { MemberSearch } from "./search";
 import { MemberSort } from "./sort";
@@ -35,9 +36,13 @@ export default async function Members({ params, searchParams }: { params: Promis
   const filter = directoryFilter(sp.f);
   const sort = directorySort(sp.sort);
   const page = Math.min(Math.max(Number.parseInt(sp.page ?? "1", 10) || 1, 1), 1000);
-  const dir = await portalTx((tx) =>
-    studentMemberDirectory(tx, sub, portal.contactId, { q, filter, sort, limit: MEMBER_PAGE_SIZE, offset: (page - 1) * MEMBER_PAGE_SIZE }),
-  );
+  const [dir, tiers] = await portalTx(async (tx) => {
+    const d = await studentMemberDirectory(tx, sub, portal.contactId, { q, filter, sort, limit: MEMBER_PAGE_SIZE, offset: (page - 1) * MEMBER_PAGE_SIZE });
+    const t = d?.members.length
+      ? await studentTierBadges(tx, sub, d.members.map((m) => m.contact_id)).catch(() => ({}) as Record<string, TierBadgeData>)
+      : ({} as Record<string, TierBadgeData>);
+    return [d, t] as const;
+  });
   // Member chat is on: Chat opens a conversation; off, the button says so (not on your own card).
   const chatOn = portal.home.unread_chats != null;
   const settingsHref = chatOn ? null : await chatSettingsHref(sub, portal, base);
@@ -150,6 +155,7 @@ export default async function Members({ params, searchParams }: { params: Promis
                             {m.name}
                           </Link>
                           <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
+                          <TierBadge badge={tiers[m.contact_id]} />
                           {m.me ? <span className="shrink-0 text-xs text-black/45">(you)</span> : null}
                         </p>
                         <p className="truncate text-[13px] leading-5 text-black/50">@{m.handle}</p>

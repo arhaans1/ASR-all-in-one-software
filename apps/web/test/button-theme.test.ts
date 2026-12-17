@@ -81,11 +81,10 @@ describe("buttons in dark mode (docs/UI.md)", () => {
     expect(readFileSync(join(SRC, "components/ui/button.tsx"), "utf8")).not.toMatch(/<Link[^>]*onClick/);
   });
 
-  it("the portal's coloured buttons turn near-white in its dark theme", () => {
-    expect(css).toMatch(/\[data-portal-theme="dark"\] :is\(button, a\)\[style\*="background-color"\] \{\s*background-color: #f2f3f5 !important;\s*color: #0b0b10 !important;/);
-    expect(css).toMatch(/\[data-portal-theme="system"\] :is\(button, a\)\[style\*="background-color"\] \{/);
-    expect(contrastRatio("#0b0b10", "#f2f3f5")).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio("#0b0b10", "#d4d6dc")).toBeGreaterThanOrEqual(4.5);
+  it("the portal's coloured buttons take the theme's text-on-primary colour; no separate dark mode (docs/PORTAL-THEME.md)", () => {
+    expect(css).toMatch(/\[data-portal-theme\] \[style\*="background-color"\] \{\s*--color-white: var\(--primary-fg, #ffffff\);/);
+    expect(css).not.toContain('[data-portal-theme="dark"]');
+    expect(css).not.toContain('[data-portal-theme="system"]');
   });
 
   it("no hand-made button or tab fills itself with the brand colour (use buttonClass or bg-action)", () => {

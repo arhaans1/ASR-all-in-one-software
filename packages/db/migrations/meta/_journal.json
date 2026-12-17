@@ -4866,6 +4866,20 @@
       "when": 1797499648787,
       "tag": "1440_saas_existing_accounts_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 697,
+      "version": "7",
+      "when": 1797511863691,
+      "tag": "1441_community_phase1",
+      "breakpoints": true
+    },
+    {
+      "idx": 698,
+      "version": "7",
+      "when": 1797511882135,
+      "tag": "1442_community_phase1_fns",
+      "breakpoints": true
     }
   ]
 }

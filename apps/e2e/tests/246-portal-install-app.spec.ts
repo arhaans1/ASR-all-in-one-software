@@ -113,7 +113,7 @@ test("portal Install app: the portal's own manifest and service worker, prompt, 
   });
   const installed = await app.newPage();
   await studentSignIn(installed, subAccountId, email);
-  await expect(installed.getByRole("link", { name: "Learning" })).toBeVisible();
+  await expect(installed.getByRole("link", { name: "Courses", exact: true }).filter({ visible: true }).first()).toBeVisible();
   await installed.getByRole("button", { name: "Account menu" }).click();
   await expect(installed.getByRole("menuitem", { name: "My profile" })).toBeVisible();
   await expect(installed.getByRole("menuitem", { name: "Install app" })).toHaveCount(0);

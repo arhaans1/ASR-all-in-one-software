@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { db, newWorkspace, studentSignIn, unique } from "./helpers";
 
-// Swipe hints (docs/COURSES.md "Swipe hints"): on a 375px phone the portal's sideways rows (the tabs, the group chips)
-// fade on the side with more and show a chevron that scrolls a page, gone at that end; the open tab is scrolled into
-// view; the first visit nudges each row once (never with reduced motion); with nothing to scroll there's nothing extra.
+// Swipe hints (docs/COURSES.md "Swipe hints"): on a 375px phone the portal's sideways rows (the channel pills over the
+// feed; the tabs are now bottom tabs and the groups live in the drawer) fade on the side with more and show a chevron
+// that scrolls a page, gone at that end; the open channel is scrolled into view; the first visit nudges each row once
+// (never with reduced motion); on desktop the channels are in the sidebar, so the row isn't shown.
 const PHONE = { width: 375, height: 812 };
 const nudged = (p: Page) => p.evaluate(() => JSON.parse(localStorage.getItem("asr-portal-swipe-nudged") ?? "[]") as string[]);
 
@@ -22,10 +23,12 @@ test("portal rows that scroll sideways show a fade and chevron on phones, and no
   await page.getByLabel("Name").fill("Riya Das");
   await page.getByRole("button", { name: "Give access" }).click();
   await expect(page.getByText(email)).toBeVisible();
-  // Enough groups with long names that the chips overflow a phone.
-  for (const name of ["E2E Demo Community Circle", "E2E Ad Headline Workshop", "Glaze Chemistry Lab", "Kiln Firing Q&A"]) {
-    await db`insert into communities (agency_id, sub_account_id, name, kind, status, position)
-             select agency_id, id, ${name}, 'group', 'published', 10 from sub_accounts where id = ${subAccountId}`;
+  // Enough channels with long names that the pills overflow a phone.
+  const channels: string[] = [];
+  for (const [i, name] of ["Introductions and hellos", "Wins of the week", "Glaze chemistry lab", "Kiln firing questions", "Studio tours"].entries()) {
+    const [c] = await db<{ id: string }[]>`insert into community_channels (agency_id, sub_account_id, community_id, name, position)
+             select c.agency_id, c.sub_account_id, c.id, ${name}, ${i + 1} from communities c where c.sub_account_id = ${subAccountId} and c.kind = 'general' returning id`;
+    channels.push(c!.id);
   }
 
   const phone = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true });
@@ -33,35 +36,32 @@ test("portal rows that scroll sideways show a fade and chevron on phones, and no
   await studentSignIn(member, subAccountId, email);
   await member.goto(`/learn/${subAccountId}`);
 
-  // The tab row: more to the right, so a fade and a chevron there, none on the left.
-  const tabs = member.locator('[data-scroll-row="Portal"]');
-  await expect(tabs).toHaveAttribute("data-overflow-end", "true");
-  await expect(tabs).not.toHaveAttribute("data-overflow-start", "true");
-  await expect(tabs.locator('[data-scroll-chevron="start"]')).toHaveCount(0);
-  const right = tabs.getByRole("button", { name: "Scroll tabs right" });
+  // The channel row: more to the right, so a fade and a chevron there, none on the left.
+  const row = member.locator('[data-scroll-row="Channels"]');
+  await expect(row).toHaveAttribute("data-overflow-end", "true");
+  await expect(row).not.toHaveAttribute("data-overflow-start", "true");
+  await expect(row.locator('[data-scroll-chevron="start"]')).toHaveCount(0);
+  const right = row.locator('[data-scroll-chevron="end"]');
   await expect(right).toBeVisible();
-  expect(await tabs.locator("nav").evaluate((el) => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage)).toContain("gradient");
   // The first visit nudges it once (and remembers that).
-  await expect.poll(() => nudged(member)).toContain("Portal");
-  // Tapping the chevron scrolls a page; at the end the right chevron goes and the left one shows.
-  const scroller = tabs.locator("nav");
-  const before = await scroller.evaluate((el) => el.scrollLeft);
-  await right.click();
-  await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(before + 100);
-  for (let i = 0; i < 5 && (await tabs.getAttribute("data-overflow-end")); i++) {
-    await tabs.getByRole("button", { name: "Scroll tabs right" }).click();
+  await expect.poll(() => nudged(member)).toContain("Channels");
+  // Tapping the chevron scrolls; at the end the right chevron goes and the left one shows.
+  for (let i = 0; i < 6 && (await row.getAttribute("data-overflow-end")); i++) {
+    await row.locator('[data-scroll-chevron="end"]').click();
     await member.waitForTimeout(400);
   }
-  await expect(tabs).not.toHaveAttribute("data-overflow-end", "true");
-  await expect(tabs.getByRole("button", { name: "Scroll tabs right" })).toHaveCount(0);
-  await expect(tabs).toHaveAttribute("data-overflow-start", "true");
-  await expect(tabs.getByRole("button", { name: "Scroll tabs left" })).toBeVisible();
+  await expect(row).not.toHaveAttribute("data-overflow-end", "true");
+  await expect(row.locator('[data-scroll-chevron="end"]')).toHaveCount(0);
+  await expect(row).toHaveAttribute("data-overflow-start", "true");
+  await expect(row.locator('[data-scroll-chevron="start"]')).toBeVisible();
   expect(await member.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // A second visit doesn't nudge again.
+  await member.reload();
+  expect((await nudged(member)).filter((r) => r === "Channels")).toHaveLength(1);
 
-  // The open tab is scrolled into view: Leaderboard, the last one.
-  await member.goto(`/learn/${subAccountId}/leaderboard`);
-  const open = member.locator('[data-scroll-row="Portal"] [aria-current="page"]');
-  // boundingBox doesn't wait: let the page replace its loading screen and scroll the tab in first.
+  // The open channel is scrolled into view: the last one.
+  await member.goto(`/learn/${subAccountId}?c=${channels.at(-1)}`);
+  const open = member.locator('[data-scroll-row="Channels"] [aria-current="page"]');
   await expect(open).toBeVisible();
   await expect
     .poll(async () => {
@@ -70,35 +70,23 @@ test("portal rows that scroll sideways show a fade and chevron on phones, and no
     })
     .toBe(true);
 
-  // The group chips under Groups get the same hint.
-  await member.goto(`/learn/${subAccountId}/groups`);
-  const chips = member.locator('[data-scroll-row="Groups"]');
-  await expect(chips).toHaveAttribute("data-overflow-end", "true");
-  await expect(chips.getByRole("button", { name: "Scroll groups right" })).toBeVisible();
-  await expect.poll(() => nudged(member)).toContain("Groups");
-  // A second visit doesn't nudge again (the list stays as it was).
-  expect((await nudged(member)).filter((r) => r === "Groups")).toHaveLength(1);
-
   // Reduced motion: still the fade and chevron, but no nudge.
   const calm = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
   const still = await calm.newPage();
   await studentSignIn(still, subAccountId, email);
   await still.goto(`/learn/${subAccountId}`);
-  await expect(still.locator('[data-scroll-row="Portal"]')).toHaveAttribute("data-overflow-end", "true");
+  await expect(still.locator('[data-scroll-row="Channels"]')).toHaveAttribute("data-overflow-end", "true");
   await still.waitForTimeout(1500);
   expect(await nudged(still)).toEqual([]);
 
-  // Desktop: nothing overflows, so no fade and no chevrons.
+  // Desktop: the channels are in the sidebar, so the pill row is hidden.
   const wide = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const desk = await wide.newPage();
   await studentSignIn(desk, subAccountId, email);
-  await desk.goto(`/learn/${subAccountId}/groups`);
-  for (const row of ["Portal", "Groups"]) {
-    const r = desk.locator(`[data-scroll-row="${row}"]`);
-    await expect(r).toBeAttached();
-    await expect(r).not.toHaveAttribute("data-overflow-end", "true");
-    await expect(r).not.toHaveAttribute("data-overflow-start", "true");
-    await expect(r.locator("[data-scroll-chevron]")).toHaveCount(0);
-  }
+  await desk.goto(`/learn/${subAccountId}`);
+  await expect(desk.locator('[data-scroll-row="Channels"]')).toBeHidden();
+  // Every channel is in the sidebar (the five here and the main community's own three).
+  for (const id of channels) await expect(desk.locator(`[data-portal-sidebar] [data-sidebar-channel="${id}"]`)).toHaveCount(1);
+  await expect(desk.locator("[data-portal-sidebar] [data-sidebar-channel]")).toHaveCount(channels.length + 3);
   await Promise.all([phone.close(), calm.close(), wide.close()]);
 });

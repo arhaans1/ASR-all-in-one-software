@@ -519,10 +519,22 @@ export const portalSettings = pgTable(
      * the account's id. Unique across all accounts; 3–32 lowercase letters, numbers and hyphens, so never an id.
      */
     slug: text("slug"),
+    /**
+     * The portal's one custom theme (docs/PORTAL-THEME.md): preset, colours, background, radius and font, checked by
+     * core's parsePortalTheme. Null: drawn from brand_color, accent_color, default_theme and font as before.
+     */
+    theme: jsonb("theme"),
+    /** Extra tabs in the portal's top bar (docs/PORTAL-THEME.md "Menu tabs"): [{ label, icon, url }]. */
+    menuTabs: jsonb("menu_tabs").notNull().default(sql`'[]'::jsonb`),
+    /** The card pinned at the bottom of the portal's left sidebar (docs/COMMUNITY.md "Sidebar"); null: none. */
+    sidebarPromo: jsonb("sidebar_promo"),
     ...timestamps,
   },
   (t) => [
     unique("portal_settings_portal_key").on(t.portalId),
+    check("portal_settings_theme_shape_check", sql`${t.theme} is null or jsonb_typeof(${t.theme}) = 'object'`),
+    check("portal_settings_menu_tabs_check", sql`jsonb_typeof(${t.menuTabs}) = 'array' and jsonb_array_length(${t.menuTabs}) <= 12`),
+    check("portal_settings_sidebar_promo_check", sql`${t.sidebarPromo} is null or jsonb_typeof(${t.sidebarPromo}) = 'object'`),
     foreignKey({ name: "portal_settings_portal_fk", columns: [t.portalId, t.subAccountId], foreignColumns: [portals.id, portals.subAccountId] }).onDelete("cascade"),
     uniqueIndex("portal_settings_slug_key").on(t.slug),
     check("portal_settings_slug_check", sql`${t.slug} is null or ${t.slug} ~ '^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$'`),

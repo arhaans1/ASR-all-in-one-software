@@ -1,4 +1,4 @@
-import { studentChat, studentChatUnread } from "@asr/core";
+import { studentChat, studentChatUnread, studentTierBadges } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -8,6 +8,7 @@ import { AutoRefresh } from "../../_ui/auto-refresh";
 import { ConfirmSubmit } from "../../_ui/confirm-submit";
 import { requirePortal } from "../../_ui/load";
 import { PortalShell } from "../../_ui/shell";
+import { TierBadge } from "../../_ui/tier-badge";
 import { portalTx } from "@/lib/learn";
 import { portalBase } from "@/lib/portal-base";
 import { LinkedText } from "@/components/linked-text";
@@ -21,10 +22,11 @@ export default async function Chat({ params }: { params: Promise<{ subAccountId:
   const { subAccountId: sub, contactId } = await params;
   const base = await portalBase(sub);
   const portal = await requirePortal(sub);
-  const { chat, unread } = await portalTx(async (tx) => {
+  const { chat, unread, tier } = await portalTx(async (tx) => {
     const chat = await studentChat(tx, sub, portal.contactId, contactId);
+    const tier = chat ? ((await studentTierBadges(tx, sub, [contactId]).catch(() => null))?.[contactId] ?? null) : null;
     // Opening the chat read it, so the tab's badge is counted again afterwards.
-    return { chat, unread: chat ? await studentChatUnread(tx, sub, portal.contactId) : null };
+    return { chat, unread: chat ? await studentChatUnread(tx, sub, portal.contactId) : null, tier };
   });
   if (!chat) notFound();
   const home = { ...portal.home, unread_chats: unread };
@@ -37,7 +39,10 @@ export default async function Chat({ params }: { params: Promise<{ subAccountId:
             <Link href={`${base}/chats`} className="-my-2 inline-flex h-11 items-center text-sm text-black/55 hover:text-black">
               ← Chats
             </Link>
-            <h1 className="truncate text-[22px] leading-tight font-bold tracking-tight">{chat.other.name}</h1>
+            <h1 className="flex min-w-0 items-center gap-2 text-[22px] leading-tight font-bold tracking-tight">
+              <span className="truncate">{chat.other.name}</span>
+              <TierBadge badge={tier} />
+            </h1>
           </div>
           <form action={blockMemberAction.bind(null, sub, contactId, !chat.blocked_by_me)}>
             {chat.blocked_by_me ? (

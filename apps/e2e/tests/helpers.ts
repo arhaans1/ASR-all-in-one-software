@@ -236,3 +236,11 @@ export async function cleanUpPlatformAdmin(userId: string, demoteTo?: "admin" | 
     else await tx`delete from platform_admins where user_id = ${userId}`;
   });
 }
+
+/** Gives a portal one of the custom theme presets (null: back to the theme from its Branding colours). */
+export async function setPortalTheme(subAccountId: string, preset: "warm-beige" | "soft-blush" | "crisp-white" | "futuristic-dark" | null) {
+  const theme = preset ? db.json({ preset, colors: {} }) : null;
+  const [s] = await db<{ agency_id: string }[]>`select agency_id from sub_accounts where id = ${subAccountId}`;
+  await db`insert into portal_settings (agency_id, sub_account_id, portal_id, theme) values (${s!.agency_id}, ${subAccountId}, ${subAccountId}, ${theme})
+           on conflict (portal_id) do update set theme = excluded.theme`;
+}

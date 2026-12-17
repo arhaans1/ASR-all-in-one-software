@@ -1,26 +1,37 @@
-import type { StudentHome } from "@asr/core";
+import { studentEvents, studentLeaderboard, studentTierBadges, type StudentHome, type StudentSpace } from "@asr/core";
 import { portalWords } from "@asr/core/portal-words";
-import { Bell, BookOpen, Search, CalendarDays, LayoutGrid, MessageCircle, MessagesSquare, Trophy, Users } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, ChevronDown, Ellipsis, ExternalLink, Hash, Lock, MessageCircle, MessagesSquare, Plus, Rss, Search, Trophy, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
-import type { CSSProperties, ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { signOutAction } from "../actions";
-import { ScrollRow } from "./scroll-row";
 import { portalBase, portalHome } from "@/lib/portal-base";
+import { portalTx, portalViewer } from "@/lib/learn";
 import { OnboardingDialog } from "./onboarding";
 import { AccountMenu } from "./account-menu";
+import { portalFor, shellFor } from "./load";
+import { NamedIcon } from "./icon";
+import { Drawer, DrawerButton, MoreTab, ShellProvider, SidebarFrame } from "./shell-client";
+import { LeaderboardWidget } from "./leaderboard-widget";
+import { brandColor } from "./brand-color";
 
 export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile" | "search";
 
-export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
-  const c = home?.branding?.primaryColor;
-  return c && /^#[0-9a-f]{6}$/i.test(c) ? c : "#4f46e5";
-};
+export { brandColor };
+
+const card = "rounded-[var(--radius-card,16px)] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]";
+const count = (n: number) => (n > 99 ? "99+" : String(n));
 
 /**
- * The member portal's frame (docs/COURSES.md "Portal on phones"): one header row (the business's logo and name, search,
- * the bell and the member's avatar, whose menu holds My profile, Install app, Theme and Sign out), a hairline, then the
- * tabs (Community, Groups, Learning, Calendar, Members, Chats when member chat is on, Leaderboard) in a row that scrolls
- * sideways on phones with a swipe hint. Header and tabs stay at the top; both pad for the notch and the home bar.
+ * The member portal's frame (docs/PORTAL-THEME.md "The portal shell"), drawn in the portal's one theme.
+ *
+ * Desktop (1024px and up): a sticky top bar (logo and name, the tabs Feed, Courses, Events and Leaderboard plus the
+ * team's own menu tabs with a More overflow, search, the bell and the avatar menu), a collapsible left sidebar (Create
+ * post, Feed, Messages, Members, Search, the groups with their channels and unread counts, locked groups with a lock
+ * that opens their Upgrade page, the team's links and promo card), the page in the middle and, on feed pages, a right
+ * rail with the leaderboard and upcoming events.
+ *
+ * Phones and tablets: a top bar (menu, logo, search, bell, avatar), the sidebar in a drawer from the left, the right
+ * rail's cards under the page, and bottom tabs (Feed, Courses, Events, Leaderboard, More) above the home bar.
  */
 export async function PortalShell({
   sub,
@@ -28,52 +39,98 @@ export async function PortalShell({
   home,
   children,
   wide = false,
+  rail,
+  active,
 }: {
   sub: string;
   tab: PortalTab;
   home: StudentHome;
   children: ReactNode;
-  /** A course's and the Members tab's wider pages. */
+  /** Pages that use the full width (a course, the Members tab). */
   wide?: boolean;
+  /**
+   * The right rail: the page's own cards, then the leaderboard and upcoming events. Left out on pages without a rail
+   * (`false`); `true` shows only the leaderboard and events.
+   */
+  rail?: ReactNode | boolean;
+  /** The community and channel open in the middle, highlighted in the sidebar. */
+  active?: { community?: string | null; channel?: string | null };
 }) {
   const base = await portalBase(sub);
+  const homeHref = portalHome(base);
   const color = brandColor(home);
-  const tabs: { key: PortalTab; label: string; href: string; icon: typeof BookOpen; badge?: number }[] = [
-    { key: "community", label: "Community", href: portalHome(base), icon: MessagesSquare },
-    { key: "groups", label: "Groups", href: `${base}/groups`, icon: LayoutGrid },
-    { key: "learning", label: "Learning", href: `${base}/learning`, icon: BookOpen },
-    { key: "calendar", label: "Calendar", href: `${base}/calendar`, icon: CalendarDays },
-    { key: "members", label: portalWords(home.branding).Members, href: `${base}/members`, icon: Users },
-    // Member chat, once the team turns it on.
-    ...(home.unread_chats != null ? [{ key: "chats" as const, label: "Chats", href: `${base}/chats`, icon: MessageCircle, badge: home.unread_chats }] : []),
+  const words = portalWords(home.branding);
+  const viewer = await portalViewer(sub);
+  const [{ shell, unread }, portal] = await Promise.all([shellFor(sub), viewer ? portalFor(sub, viewer.contactId, viewer.preview) : Promise.resolve(null)]);
+  const space: StudentSpace = portal?.space ?? { general: null, groups: [], courses: [] };
+  const name = (home.student?.name ?? home.student?.first_name)?.trim() ?? "";
+
+  const mainTabs: { key: PortalTab; label: string; href: string; icon: typeof BookOpen }[] = [
+    { key: "community", label: "Feed", href: homeHref, icon: Rss },
+    { key: "learning", label: "Courses", href: `${base}/learning`, icon: BookOpen },
+    { key: "calendar", label: "Events", href: `${base}/calendar`, icon: CalendarDays },
     { key: "leaderboard", label: "Leaderboard", href: `${base}/leaderboard`, icon: Trophy },
   ];
-  const width = wide ? "max-w-6xl" : "max-w-5xl";
-  const sides = "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(0.25rem,env(safe-area-inset-right))] sm:pl-6 sm:pr-4";
-  // Their full name in the account menu; the team's own from their app login (1160).
-  const name = (home.student?.name ?? home.student?.first_name)?.trim() ?? "";
-  const iconButton = "relative flex size-11 items-center justify-center rounded-full transition hover:bg-black/[0.05] hover:text-black";
+  // The team's own tabs (Branding → Menu tabs, or set_portal_menu_tabs): two show, the rest under More.
+  const menuTabs = shell.menu_tabs.map((t) => ({ ...t, href: t.url.startsWith("/") ? `${base}${t.url === "/" ? "" : t.url}` : t.url, external: !t.url.startsWith("/") }));
+  const shown = menuTabs.slice(0, 2);
+  const overflow = menuTabs.slice(2);
+  const tabClass = (on: boolean) =>
+    `flex h-10 items-center gap-1.5 rounded-full px-3.5 text-sm whitespace-nowrap transition duration-200 ${on ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary)]" : "font-medium text-black/60 hover:bg-black/[0.04] hover:text-black"}`;
+  const iconButton = "relative flex size-11 items-center justify-center rounded-full text-black/60 transition duration-200 hover:bg-black/[0.05] hover:text-black";
+
+  const sidebar = <SidebarNav sub={sub} base={base} homeHref={homeHref} tab={tab} space={space} home={home} unread={unread} shell={shell} active={active} words={words} />;
+  const showRail = rail !== undefined && rail !== false;
+
   return (
-    // --brand: the portal's main buttons (SubmitButton) in the business's own colour.
-    <div className="flex min-h-dvh flex-col bg-[var(--portal-canvas,#f6f6f8)] text-[var(--portal-ink,#0b0b10)]" style={{ "--brand": color } as CSSProperties}>
-      {home.onboarding?.welcome || home.onboarding?.guidelines ? (
-        <OnboardingDialog sub={sub} onboarding={home.onboarding} firstName={home.student?.first_name ?? null} businessName={home.business_name} color={color} />
-      ) : null}
-      <header className="sticky top-0 z-30 border-b border-black/[0.07] bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-        <div className="border-b border-black/[0.06]">
-          <div data-portal-header className={`mx-auto flex h-14 items-center gap-1 ${width} ${sides}`}>
-            <Link href={portalHome(base)} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1.5 pr-2" aria-label={`${home.business_name} home`}>
+    <ShellProvider>
+      <div data-portal-canvas data-portal-shell className="flex min-h-dvh flex-col text-[var(--portal-ink,#0b0b10)]" style={{ "--brand": color } as React.CSSProperties}>
+        <a href="#portal-main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">
+          Skip to content
+        </a>
+        {home.onboarding?.welcome || home.onboarding?.guidelines ? (
+          <OnboardingDialog sub={sub} onboarding={home.onboarding} firstName={home.student?.first_name ?? null} businessName={home.business_name} color={color} />
+        ) : null}
+        <header className="sticky top-0 z-30 border-b border-black/[0.07] bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+          <div data-portal-header className="mx-auto flex h-16 max-w-[1440px] items-center gap-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] lg:px-5">
+            <DrawerButton className={`${iconButton} lg:hidden`} unread={home.unread_chats ?? 0} />
+            <Link href={homeHref} className="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-2 lg:w-[236px] lg:shrink-0" aria-label={`${home.business_name} home`}>
               {home.branding?.logoUrl ? (
-                <PortalLogo logo={home.branding.logoUrl} dark={home.branding.logoDarkUrl} className="h-8 max-w-[96px] shrink-0 rounded-lg object-contain sm:max-w-[140px]" />
+                <PortalLogo logo={home.branding.logoUrl} dark={home.branding.logoDarkUrl} className="h-8 max-w-[110px] shrink-0 rounded-lg object-contain lg:h-11 lg:max-w-[150px]" />
               ) : (
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold text-white" style={{ backgroundColor: color }}>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control,12px)] text-sm font-bold text-white lg:size-10" style={{ backgroundColor: color }}>
                   {home.business_name.charAt(0).toUpperCase()}
                 </span>
               )}
-              <span className="min-w-0 truncate text-[15px] font-semibold tracking-tight sm:text-base">{home.business_name}</span>
+              <span className="min-w-0 truncate text-[15px] font-semibold tracking-tight lg:text-base">{home.business_name}</span>
             </Link>
-            <div className="flex shrink-0 items-center text-black/60">
-              {/* One search across posts, comments, members, courses and lessons (docs/COURSES.md "Portal search"). */}
+            <nav aria-label="Portal" className="hidden min-w-0 flex-1 items-center justify-center gap-1 lg:flex">
+              {mainTabs.map((t) => (
+                <Link key={t.key} href={t.href} aria-current={t.key === tab ? "page" : undefined} className={tabClass(t.key === tab)}>
+                  <t.icon className="size-4" aria-hidden="true" /> {t.label}
+                </Link>
+              ))}
+              {shown.map((t) => (
+                <a key={t.href} href={t.href} target={t.new_tab ? "_blank" : undefined} rel={t.new_tab || t.external ? "noopener noreferrer" : undefined} className={tabClass(false)}>
+                  <NamedIcon name={t.icon} className="size-4" /> {t.label}
+                </a>
+              ))}
+              {overflow.length ? (
+                <details className="relative">
+                  <summary className={`${tabClass(false)} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
+                    More <ChevronDown className="size-3.5" aria-hidden="true" />
+                  </summary>
+                  <div className="absolute top-11 right-0 z-40 w-56 rounded-[var(--radius-card,16px)] bg-white p-1.5 shadow-xl ring-1 ring-black/10">
+                    {overflow.map((t) => (
+                      <a key={t.href} href={t.href} target={t.new_tab ? "_blank" : undefined} rel={t.new_tab || t.external ? "noopener noreferrer" : undefined} className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm hover:bg-black/[0.04]">
+                        <NamedIcon name={t.icon} className="size-4 text-black/50" /> {t.label}
+                      </a>
+                    ))}
+                  </div>
+                </details>
+              ) : null}
+            </nav>
+            <div className="ml-auto flex shrink-0 items-center lg:ml-0">
               <Link href={`${base}/search`} prefetch={false} aria-label="Search" className={`${iconButton} ${tab === "search" ? "text-black" : ""}`}>
                 <Search className="size-[22px]" aria-hidden="true" />
               </Link>
@@ -88,41 +145,321 @@ export async function PortalShell({
               <AccountMenu sub={sub} base={base} name={name} email={home.student?.email ?? null} color={color} business={home.business_name} signOut={signOutAction.bind(null, sub)} />
             </div>
           </div>
+        </header>
+        <Drawer label="Menu">{sidebar}</Drawer>
+        <div className="mx-auto flex w-full max-w-[1440px] flex-1">
+          <SidebarFrame collapsedChildren={<CollapsedNav base={base} homeHref={homeHref} tab={tab} space={space} home={home} />}>{sidebar}</SidebarFrame>
+          <div className="flex min-w-0 flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0">
+            <div className={showRail ? "lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-2 xl:grid-cols-[minmax(0,1fr)_300px] lg:pr-5" : ""}>
+              <main id="portal-main" className={`min-w-0 ${wide || showRail ? "" : ""}`}>
+                {children}
+              </main>
+              {showRail ? (
+                <aside aria-label="More from the community" data-portal-rail className="space-y-4 px-4 pb-6 sm:px-6 lg:sticky lg:top-[calc(4rem+env(safe-area-inset-top))] lg:max-h-[calc(100dvh-4rem)] lg:self-start lg:overflow-y-auto lg:px-0 lg:pt-6">
+                  {rail === true ? null : rail}
+                  <Suspense fallback={<RailSkeleton />}>
+                    <RailWidgets sub={sub} base={base} />
+                  </Suspense>
+                </aside>
+              ) : null}
+            </div>
+            <footer className="mt-auto flex w-full flex-wrap items-center justify-between gap-2 px-4 pt-2 pb-8 text-xs text-black/40 sm:px-6">
+              <span>© {new Date().getFullYear()} {home.business_name}</span>
+              {home.legal ? <LegalLinks legal={home.legal} /> : null}
+            </footer>
+          </div>
         </div>
-        <ScrollRow label="Portal" what="tabs" outerClassName={`mx-auto ${width}`} className="flex gap-1 overflow-x-auto px-2 [scrollbar-width:none] sm:px-4">
-          {tabs.map((t) => {
-            const on = t.key === tab;
-            return (
-              <Link
-                key={t.key}
-                href={t.href}
-                aria-current={on ? "page" : undefined}
-                className={`relative flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm whitespace-nowrap transition ${on ? "font-semibold text-black" : "font-medium text-black/55 hover:text-black"}`}
-              >
-                <t.icon className="hidden size-4 sm:block" aria-hidden="true" /> {t.label}
-                {t.badge ? (
-                  <span data-chat-unread className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white" style={{ backgroundColor: color }} aria-label={`${t.badge} unread`}>
-                    {t.badge > 9 ? "9+" : t.badge}
-                  </span>
-                ) : null}
-                {on ? <span data-tab-indicator aria-hidden="true" className="absolute inset-x-3 bottom-0 h-[3px] rounded-t-full" style={{ backgroundColor: color }} /> : null}
+        {/* Phones and tablets: the main tabs at the bottom, above the home bar. */}
+        <nav aria-label="Portal" data-portal-bottom-tabs className="fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.07] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
+          <div className="mx-auto grid max-w-xl grid-cols-5 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+            {mainTabs.map((t) => {
+              const on = t.key === tab;
+              return (
+                <Link key={t.key} href={t.href} aria-current={on ? "page" : undefined} className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition duration-200 ${on ? "text-[var(--primary)]" : "text-black/55"}`}>
+                  <t.icon className="size-[22px]" aria-hidden="true" />
+                  {t.label}
+                </Link>
+              );
+            })}
+            <MoreTab className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-black/55">
+              <Ellipsis className="size-[22px]" aria-hidden="true" />
+              More
+            </MoreTab>
+          </div>
+        </nav>
+      </div>
+    </ShellProvider>
+  );
+}
+
+type ShellData = Awaited<ReturnType<typeof shellFor>>;
+
+/** The sidebar (desktop) and the drawer (phones): where to go, the groups and their channels, the team's links and promo. */
+function SidebarNav({
+  sub: _sub,
+  base,
+  homeHref,
+  tab,
+  space,
+  home,
+  unread,
+  shell,
+  active,
+  words,
+}: {
+  sub: string;
+  base: string;
+  homeHref: string;
+  tab: PortalTab;
+  space: StudentSpace;
+  home: StudentHome;
+  unread: ShellData["unread"];
+  shell: ShellData["shell"];
+  active?: { community?: string | null; channel?: string | null };
+  words: ReturnType<typeof portalWords>;
+}) {
+  const row = (on: boolean) =>
+    `flex min-h-11 items-center gap-2.5 rounded-[var(--radius-control,12px)] px-3 text-sm transition duration-200 ${on ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary)]" : "font-medium text-black/70 hover:bg-black/[0.04] hover:text-black"}`;
+  const badge = (n: number, label: string, chat = false) =>
+    n > 0 ? (
+      <span data-unread data-chat-unread={chat || undefined} aria-label={`${n} ${label}`} className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-[var(--primary-fg)]">
+        {count(n)}
+      </span>
+    ) : null;
+  const general = space.general?.access ? space.general : null;
+  const channelLink = (communityId: string, channelId: string) => (general && communityId === general.id ? `${homeHref}?c=${channelId}` : `${base}/groups/${communityId}?c=${channelId}`);
+  const channelsOf = (communityId: string, channels: { id: string; name: string; emoji: string | null; icon: string | null }[]) =>
+    channels.length > 1 ? (
+      <ul className="mt-0.5 mb-1 ml-4 space-y-0.5 border-l border-black/[0.07] pl-2">
+        {channels.map((c) => {
+          const n = unread[communityId]?.[c.id] ?? 0;
+          const on = active?.community === communityId && active?.channel === c.id;
+          return (
+            <li key={c.id}>
+              <Link href={channelLink(communityId, c.id)} aria-current={on ? "page" : undefined} data-sidebar-channel={c.id} className={`${row(on)} min-h-10 !text-[13px] ${n ? "!text-black" : ""}`}>
+                <NamedIcon name={c.icon} emoji={c.emoji} fallback={<Hash className="size-3.5 shrink-0 text-black/40" aria-hidden="true" />} className="size-3.5" />
+                <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                {badge(n, "unread")}
               </Link>
-            );
-          })}
-        </ScrollRow>
-      </header>
-      <div className="flex-1">{children}</div>
-      <footer className={`mx-auto flex w-full flex-wrap items-center justify-between gap-2 pt-2 pb-[max(2rem,env(safe-area-inset-bottom))] text-xs text-black/40 ${width} pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pl-6 sm:pr-6`}>
-        <span>© {new Date().getFullYear()} {home.business_name}</span>
-        {home.legal ? <LegalLinks legal={home.legal} /> : null}
-      </footer>
-    </div>
+            </li>
+          );
+        })}
+      </ul>
+    ) : null;
+  const total = (communityId: string) => Object.values(unread[communityId] ?? {}).reduce((a, b) => a + b, 0);
+  return (
+    <nav aria-label="Community" className="flex flex-1 flex-col gap-1 px-3 pb-4">
+      {general ? (
+        <Link href={`${homeHref}?compose=1#compose`} data-create-post className="mb-2 flex h-11 items-center justify-center gap-2 rounded-[var(--radius-control,12px)] text-sm font-semibold text-white shadow-sm hover:opacity-90" style={{ backgroundColor: "var(--primary)" }}>
+          <Plus className="size-4" aria-hidden="true" /> Create post
+        </Link>
+      ) : null}
+      <Link href={homeHref} aria-current={tab === "community" && !active?.channel ? "page" : undefined} className={row(tab === "community" && !active?.channel)}>
+        <Rss className="size-[18px] shrink-0" aria-hidden="true" /> <span className="flex-1">Feed</span>
+        {general ? badge(total(general.id), "unread posts") : null}
+      </Link>
+      {general?.channels ? channelsOf(general.id, general.channels) : null}
+      {home.unread_chats != null ? (
+        <Link href={`${base}/chats`} aria-current={tab === "chats" ? "page" : undefined} className={row(tab === "chats")}>
+          <MessageCircle className="size-[18px] shrink-0" aria-hidden="true" /> <span className="flex-1">Messages</span>
+          {badge(home.unread_chats, "unread messages", true)}
+        </Link>
+      ) : null}
+      <Link href={`${base}/members`} aria-current={tab === "members" ? "page" : undefined} className={row(tab === "members")}>
+        <Users className="size-[18px] shrink-0" aria-hidden="true" /> {words.Members}
+      </Link>
+      <Link href={`${base}/search`} prefetch={false} aria-current={tab === "search" ? "page" : undefined} className={`${row(tab === "search")} lg:hidden`}>
+        <Search className="size-[18px] shrink-0" aria-hidden="true" /> Search
+      </Link>
+      {space.groups.length ? (
+        <>
+          <p className="mt-4 mb-1 px-3 text-[11px] font-semibold tracking-wider text-black/45 uppercase">Groups</p>
+          <ul className="space-y-0.5">
+            {space.groups.map((g) => {
+              const on = active?.community === g.id;
+              const n = g.access ? total(g.id) : 0;
+              const icon = (
+                <span
+                  className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-cover bg-center text-white"
+                  style={g.icon_url || g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.icon_url || g.cover_image_url)})` } : { backgroundColor: g.access ? "var(--primary)" : "#a1a1aa" }}
+                >
+                  {g.icon_url || g.cover_image_url ? null : <Users className="size-3.5" aria-hidden="true" />}
+                </span>
+              );
+              if (!g.access) {
+                return (
+                  <li key={g.id}>
+                    <Link href={`${base}/groups/${g.id}`} data-locked-group aria-label={`${g.name} (locked: see how to join)`} aria-current={on ? "page" : undefined} className={row(on)}>
+                      {icon}
+                      <span className="min-w-0 flex-1 truncate text-black/55">{g.name}</span>
+                      <Lock className="size-3.5 shrink-0 text-black/40" aria-hidden="true" />
+                    </Link>
+                  </li>
+                );
+              }
+              return (
+                <li key={g.id}>
+                  <Link href={`${base}/groups/${g.id}`} aria-current={on && !active?.channel ? "page" : undefined} className={row(on && !active?.channel)}>
+                    {icon}
+                    <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                    {on ? null : badge(n, "unread posts")}
+                  </Link>
+                  {on && g.channels ? channelsOf(g.id, g.channels) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : null}
+      {shell.links.length ? (
+        <>
+          <p className="mt-4 mb-1 px-3 text-[11px] font-semibold tracking-wider text-black/45 uppercase">Links</p>
+          <ul className="space-y-0.5" data-sidebar-links>
+            {shell.links.map((l, i) => {
+              const href = l.url.startsWith("/") ? `${base}${l.url === "/" ? "" : l.url}` : l.url;
+              const external = !l.url.startsWith("/");
+              return (
+                <li key={`${l.url}-${i}`}>
+                  <a href={href} target={l.open_in_new_tab ? "_blank" : undefined} rel={external || l.open_in_new_tab ? "noopener noreferrer" : undefined} className={row(false)}>
+                    <NamedIcon name={l.icon} fallback={<ExternalLink className="size-4 shrink-0 text-black/40" aria-hidden="true" />} className="size-[18px]" />
+                    <span className="min-w-0 flex-1 truncate">{l.label}</span>
+                    {l.open_in_new_tab ? <ExternalLink className="size-3.5 shrink-0 text-black/35" aria-label="Opens in a new tab" /> : null}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : null}
+      {shell.promo ? (
+        <div data-sidebar-promo className={`mt-auto overflow-hidden ${card} !bg-[var(--surface-alt,#f6f6f8)]`}>
+          {shell.promo.image_url ? (
+            // eslint-disable-next-line @next/next/no-img-element -- the team's own image
+            <img src={shell.promo.image_url} alt="" loading="lazy" className="aspect-[16/9] w-full object-cover" />
+          ) : null}
+          <div className="p-3.5">
+            <p className="text-sm font-semibold">{shell.promo.title}</p>
+            {shell.promo.text ? <p className="mt-1 text-[13px] text-black/60">{shell.promo.text}</p> : null}
+            {shell.promo.button_label && shell.promo.button_url ? (
+              <a
+                href={shell.promo.button_url.startsWith("/") ? `${base}${shell.promo.button_url}` : shell.promo.button_url}
+                target={shell.promo.button_url.startsWith("/") ? undefined : "_blank"}
+                rel={shell.promo.button_url.startsWith("/") ? undefined : "noopener noreferrer"}
+                className="mt-3 flex h-10 items-center justify-center rounded-[var(--radius-control,12px)] text-sm font-semibold"
+                style={{ backgroundColor: "var(--primary)", color: "var(--primary-fg)" }}
+              >
+                {shell.promo.button_label}
+              </a>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </nav>
+  );
+}
+
+/** The collapsed sidebar: icons only, each with its name for screen readers and on hover. */
+function CollapsedNav({ base, homeHref, tab, space, home }: { base: string; homeHref: string; tab: PortalTab; space: StudentSpace; home: StudentHome }) {
+  const item = (on: boolean) => `flex size-11 items-center justify-center rounded-[var(--radius-control,12px)] transition duration-200 ${on ? "bg-[var(--primary-soft)] text-[var(--primary)]" : "text-black/60 hover:bg-black/[0.05] hover:text-black"}`;
+  return (
+    <nav aria-label="Community" className="flex flex-col items-center gap-1 px-2 pb-4">
+      <Link href={homeHref} title="Feed" aria-label="Feed" className={item(tab === "community")}>
+        <Rss className="size-5" aria-hidden="true" />
+      </Link>
+      {home.unread_chats != null ? (
+        <Link href={`${base}/chats`} title="Messages" aria-label="Messages" className={item(tab === "chats")}>
+          <MessageCircle className="size-5" aria-hidden="true" />
+        </Link>
+      ) : null}
+      <Link href={`${base}/members`} title="Members" aria-label="Members" className={item(tab === "members")}>
+        <Users className="size-5" aria-hidden="true" />
+      </Link>
+      <Link href={`${base}/groups`} title="Groups" aria-label="Groups" className={item(tab === "groups")}>
+        <MessagesSquare className="size-5" aria-hidden="true" />
+      </Link>
+      {space.groups.slice(0, 8).map((g) => (
+        <Link key={g.id} href={`${base}/groups/${g.id}`} title={g.name} aria-label={g.access ? g.name : `${g.name} (locked)`} className="relative flex size-11 items-center justify-center">
+          <span
+            className="flex size-8 items-center justify-center rounded-lg bg-cover bg-center text-[11px] font-bold text-white"
+            style={g.icon_url || g.cover_image_url ? { backgroundImage: `url(${JSON.stringify(g.icon_url || g.cover_image_url)})` } : { backgroundColor: g.access ? "var(--primary)" : "#a1a1aa" }}
+          >
+            {g.icon_url || g.cover_image_url ? null : g.name.charAt(0).toUpperCase()}
+          </span>
+          {g.access ? null : <Lock className="absolute right-0.5 bottom-0.5 size-3 rounded-full bg-white p-0.5 text-black/60" aria-hidden="true" />}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** The right rail's own widgets: the leaderboard (top 10) and the next few events. Streamed after the page. */
+async function RailWidgets({ sub, base }: { sub: string; base: string }) {
+  const viewer = await portalViewer(sub);
+  if (!viewer) return null;
+  const data = await portalTx(async (tx) => {
+    const board = await studentLeaderboard(tx, sub, viewer.contactId, "7d");
+    const top = (board?.top ?? []).slice(0, 10);
+    const badges = await studentTierBadges(tx, sub, top.map((t) => t.contact_id));
+    const events = await studentEvents(tx, sub, viewer.contactId).catch(() => ({ timezone: "Asia/Kolkata", events: [] }));
+    return { top: top.map((t) => ({ ...t, badge: badges[t.contact_id] ?? null })), events };
+  }).catch((error) => {
+    console.error("portal rail failed", error);
+    return null;
+  });
+  if (!data) return null;
+  const now = Date.now();
+  const upcoming = data.events.events.filter((e) => new Date(e.starts_at).getTime() + e.duration_minutes * 60_000 > now).slice(0, 5);
+  const when = new Intl.DateTimeFormat("en-IN", { timeZone: data.events.timezone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return (
+    <>
+      <LeaderboardWidget sub={sub} initial={data.top} href={`${base}/leaderboard`} />
+      <section aria-labelledby="rail-events" data-rail-events className={`${card} p-4`}>
+        <h2 id="rail-events" className="flex items-center gap-2 text-[15px] font-semibold">
+          <CalendarDays className="size-4 text-[var(--primary)]" aria-hidden="true" /> Upcoming events
+        </h2>
+        {upcoming.length ? (
+          <ul className="mt-2 space-y-1">
+            {upcoming.map((e) => (
+              <li key={`${e.id}-${e.starts_at}`}>
+                <Link href={`${base}/calendar`} className="-mx-1.5 flex min-h-11 flex-col justify-center rounded-lg px-1.5 py-1.5 hover:bg-black/[0.03]">
+                  <span className="truncate text-sm font-medium">{e.title}</span>
+                  <span className="text-xs text-black/55">
+                    {when.format(new Date(e.starts_at))}
+                    {e.kind === "group" ? ` · ${e.community_name}` : ""}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-sm text-black/55">No events coming up.</p>
+        )}
+        <Link href={`${base}/calendar`} className="mt-1 -mb-1 flex h-10 items-center justify-center rounded-[var(--radius-control,12px)] text-[13px] font-medium text-[var(--link,#4f46e5)] hover:bg-black/[0.03]">
+          See the calendar
+        </Link>
+      </section>
+    </>
+  );
+}
+
+function RailSkeleton() {
+  return (
+    <>
+      {[0, 1].map((i) => (
+        <div key={i} className={`${card} space-y-2.5 p-4`} aria-hidden="true">
+          <div className="h-4 w-32 animate-pulse rounded bg-black/[0.07]" />
+          {[0, 1, 2, 3].map((j) => (
+            <div key={j} className="h-8 animate-pulse rounded-lg bg-black/[0.05]" />
+          ))}
+        </div>
+      ))}
+    </>
   );
 }
 
 /**
- * The business's logo, and its dark-mode logo when there is one: the stylesheet shows the one for the portal's theme
- * (globals.css, data-portal-theme).
+ * The business's logo, and its dark logo when there is one: shown only when the portal's theme is dark (globals.css,
+ * data-portal-dark).
  */
 export function PortalLogo({ logo, dark, alt = "", className }: { logo: string; dark?: string | null; alt?: string; className: string }) {
   return (

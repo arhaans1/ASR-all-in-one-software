@@ -1,9 +1,10 @@
 import "server-only";
-import { accountMergeDetails, ensurePortalCommunity, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
+import { accountMergeDetails, ensurePortalCommunity, portalShell, studentChannelUnread, type PortalShellData, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { portalTx, portalViewer, portalService } from "@/lib/learn";
-import { brandColor } from "./shell";
+import { brandColor } from "./brand-color";
+import { effectiveTheme } from "@asr/core/portal-theme";
 import { portalBase, portalHome } from "@/lib/portal-base";
 
 /** The portal's look, plus the names the older brand read used (businessName, primaryColor). */
@@ -19,12 +20,13 @@ export type PortalBrandLook = PortalLook & { businessName: string; primaryColor:
 export const brandFor = cache(async function brandFor(sub: string): Promise<PortalBrandLook | null> {
   if (!/^[0-9a-f-]{36}$/i.test(sub)) return null;
   const look = await portalService((tx) => portalLook(tx, sub)).catch(() => undefined);
-  if (look) return { ...look, businessName: look.name, primaryColor: look.brandColor };
+  // A saved theme decides the colour (brand_color is kept in step with it, but the theme is the source).
+  if (look) return { ...look, businessName: look.name, primaryColor: look.theme ? effectiveTheme(look.theme, look).colors.primary : look.brandColor };
   if (look === null) return null;
   const brand = await portalService((tx) => portalBrand(tx, sub)).catch(() => null);
   if (!brand) return null;
   const none = { tagline: null, logoDarkUrl: null, iconUrl: null, coverUrl: null, welcomeBannerUrl: null, loginBackgroundUrl: null, ogImageUrl: null };
-  return { ...none, ...brand, name: brand.businessName, brandColor: brand.primaryColor, accentColor: null, defaultTheme: "light", font: null, memberAlias: null, teamAlias: null, welcomeMessage: null };
+  return { ...none, ...brand, name: brand.businessName, brandColor: brand.primaryColor, accentColor: null, defaultTheme: "light", font: null, theme: null, memberAlias: null, teamAlias: null, welcomeMessage: null };
 });
 
 /**
@@ -110,3 +112,21 @@ export function brandingOf(brand: PortalBrandLook): NonNullable<StudentHome["bra
     teamAlias: v(brand.teamAlias),
   };
 }
+
+/**
+ * What the portal's frame shows around every page (docs/PORTAL-THEME.md "The portal shell"): the top-bar tabs, sidebar
+ * links and promo card the team published, and the member's unread posts per channel. Once per request; never blocks a
+ * page (empty on failure).
+ */
+export const shellFor = cache(async function shellFor(sub: string): Promise<{ shell: PortalShellData; unread: Record<string, Record<string, number>> }> {
+  const empty = { shell: { menu_tabs: [], promo: null, links: [] }, unread: {} };
+  const viewer = await portalViewer(sub);
+  if (!viewer) return empty;
+  return portalTx(async (tx) => ({
+    shell: await portalShell(tx, sub),
+    unread: await studentChannelUnread(tx, sub, viewer.contactId),
+  })).catch((error) => {
+    console.error("portal shell failed", error);
+    return empty;
+  });
+});
