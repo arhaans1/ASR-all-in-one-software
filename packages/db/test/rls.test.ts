@@ -1858,7 +1858,8 @@ describe("community", () => {
     const fn = sql`select app.community_post(${ids.subA1}, ${ids.subA1}, ${ok!.id})`;
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(fn)))).toBe("42501");
     const def = await t.admin.execute<{ d: string }>(sql`select string_agg(pg_get_functiondef(p.oid), ' ') as d from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app' and p.proname in ('community_feed_page', 'community_post')`);
-    expect(def[0]!.d.match(/'image_url', p\.image_url/g)).toHaveLength(2);
+    // The feed carries it twice since Community Phase 1: its posts and the channel's pinned post.
+    expect(def[0]!.d.match(/'image_url', p\.image_url/g)).toHaveLength(3);
   });
 
   it("community events: moderators manage them in their own account; members read them through the portal only", async () => {

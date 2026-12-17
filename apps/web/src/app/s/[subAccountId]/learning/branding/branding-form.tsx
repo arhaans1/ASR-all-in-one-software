@@ -3,7 +3,7 @@
 import { googleFontHref } from "@asr/core/form-theme";
 import { isDarkTheme, legacyTheme, themeCssVars, type PortalThemeSpec } from "@asr/core/portal-theme";
 import { PORTAL_FONTS, PORTAL_IMAGES, type PortalSettings } from "@asr/core/portal-look";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { useState, type CSSProperties, type FormEvent } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { MediaUrlInput } from "@/components/library-picker";

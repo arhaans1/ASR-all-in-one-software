@@ -538,7 +538,8 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM public.contacts ct WHERE ct.id = NEW.author_contact_id AND ct.team_user_id IS NOT NULL) THEN
       RAISE EXCEPTION 'this channel is read-only' USING ERRCODE = '22023';
     END IF;
-  ELSIF NOT coalesce(app.channel_can_post(NEW.sub_account_id, NEW.author_contact_id, NEW.channel_id), false) THEN
+  -- No channel, or one outside the account (NULL): the foreign keys and policies decide.
+  ELSIF app.channel_can_post(NEW.sub_account_id, NEW.author_contact_id, NEW.channel_id) IS FALSE THEN
     RAISE EXCEPTION 'you can''t post in this channel' USING ERRCODE = '22023';
   END IF;
   RETURN NEW;

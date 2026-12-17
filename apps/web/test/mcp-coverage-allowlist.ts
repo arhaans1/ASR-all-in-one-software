@@ -9,6 +9,7 @@ export const NOT_IN_MCP: Record<string, string> = {
   ...because("A helper inside an action (parsing, checks, paths, pickers, labels), not an action of its own", [
     "aiPromptInput",
     "communityPortalId",
+    "contactIdByEmail",
     "contactSortCookie",
     "contactFileProblem",
     "contactFileType",

@@ -11,7 +11,7 @@ import {
   portalThemeState,
 } from "@asr/core";
 import { effectiveTheme } from "@asr/core/portal-theme";
-import Link from "next/link";
+import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Card, CardBody, CardHeader, Field, Label, Select } from "@/components/ui";
