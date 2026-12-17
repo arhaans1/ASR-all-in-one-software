@@ -11,6 +11,7 @@ import { storedBookDelay } from "./page-book-delay";
 import { isHtmlPage, type PageContent } from "./page-schema";
 import { applySectionsToTree } from "./page-tree/walk";
 import { pageFormIds } from "./funnel-steps";
+import { vslUnlockNote } from "./vsl-note";
 import { PAID_VSL_TAGS } from "./funnel-templates/paid-vsl";
 import { getForm, saveForm } from "./forms";
 import { funnelGatewayWarning, getFunnel, saveFunnelSettings, type FunnelDetail } from "./funnels";
@@ -136,6 +137,9 @@ export async function paidVslOverview(tx: UserTx, subAccountId: string, funnelId
                 ctaHref: player.ctaHref ?? null,
                 unlockTag: player.unlockTag ?? null,
                 lockedText: player.lockedText ?? null,
+                // The line under the video until the button appears: null is the default line, "" hides it.
+                unlockNote: player.unlockNote ?? null,
+                unlockNoteShown: vslUnlockNote(player.unlockNote as string | null | undefined, "{time}"),
               }
             : null,
         }
@@ -174,6 +178,8 @@ export const paidVslUpdateInput = z
         ctaLabel: text(60).min(1).optional(),
         unlockTag: nullableText(50).optional(),
         lockedText: nullableText(300).optional(),
+        // The line under the video until the button appears ({time}: the time left); null: the default line, "": hidden.
+        unlockNote: nullableText(200).optional(),
       })
       .optional(),
     qualifyingQuestions: bookingQuestionsSchema.optional(),

@@ -1,5 +1,6 @@
 "use client";
 
+import { newTabProps, usePageHost } from "./link-target";
 import { fontStack, hasFormTheme, resolveFormTheme, type PageLook } from "@asr/core/form-theme";
 import { safeHref } from "@asr/core/page-links";
 import type { PagePopupEntry } from "@asr/core/page-popups";
@@ -210,6 +211,7 @@ export function PopupDialog({
 /** A pop-up without a form: its text, image and button. */
 function PopupMessageBody({ message, color, titled, preview }: { message: NonNullable<PagePopupEntry["message"]>; color: string; titled: boolean; preview?: boolean }) {
   const href = safeHref(message.ctaHref ?? null);
+  const host = usePageHost();
   return (
     <div className={cn("space-y-4", titled ? "mt-3 text-center" : "mt-3")}>
       {message.imageUrl ? (
@@ -221,7 +223,7 @@ function PopupMessageBody({ message, color, titled, preview }: { message: NonNul
         <a
           href={href}
           onClick={preview ? (e) => e.preventDefault() : undefined}
-          {...(href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          {...newTabProps(href, host)}
           style={{ backgroundColor: color, color: "#fff" }}
           className="inline-flex w-full items-center justify-center rounded-full px-6 py-3 text-sm font-semibold shadow-lg"
         >

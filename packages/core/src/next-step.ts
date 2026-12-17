@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { withCheckoutHandoff } from "./checkout-handoff";
 import { CONTACT_LINK_PARAM, contactLinkToken, isAccountPage } from "./contact-links";
 import { linkOnClientDomain } from "./domain-links";
+import { resolveDomain } from "./domains";
 import { THANK_YOU_PARAM } from "./meta-browser";
 import { CARRY_FBC_PARAM, CARRY_FBP_PARAM, isValidFbc, isValidFbp, isValidValue, type TrackingValues } from "./tracking";
 import { TOUCH_KEYS } from "./tracking-fields";
@@ -186,22 +187,55 @@ export function retryCheckoutUrl(step: Pick<PaymentNextStep, "productId" | "cont
  * The watch page's "Book your call" link for a buyer (docs/FUNNELS.md "Paid VSL call booking"): a page of this account
  * at its app address (/p/<account>/<slug>, relative or on the app) opens at /<slug> on the client's domain, and the
  * account's own pages get the buyer's contact link (asr_c), so the booking form fills them in and books the same
- * contact. Other links come back as they are.
+ * contact. `ownHosts`: the account's own domains (the page's own host on its domain, its site domains; vslBookLink):
+ * a full link there is one of its pages too (on the host the visitor is on, it becomes /<slug> on that host, so it opens
+ * in the same tab). Other links come back as they are.
  */
-export function vslBookHref(href: string | null | undefined, opts: { subAccountId: string; clientDomain: boolean; contactId?: string | null }): string | null {
+export function vslBookHref(
+  href: string | null | undefined,
+  opts: { subAccountId: string; clientDomain: boolean; contactId?: string | null; ownHosts?: string[]; host?: string | null },
+): string | null {
   if (!href) return null;
   if (href.startsWith("#")) return href;
   const p = parse(href);
   if (!p) return href;
   const app = appOrigin();
   const onApp = p.relative || (!!app && p.u.origin === new URL(app).origin);
-  if (!onApp) return href;
+  const host = p.u.host.toLowerCase();
+  const own = !onApp && p.u.protocol === "https:" && !p.u.port && !p.u.username && !p.u.password && (opts.ownHosts ?? []).some((h) => h.toLowerCase() === host);
+  if (!onApp && !own) return href;
   const m = PAGE.exec(p.u.pathname);
   if (m && m[1]!.toLowerCase() !== opts.subAccountId.toLowerCase()) return href;
-  if (m && opts.clientDomain) {
+  if (own) {
+    // The visitor is on that host: the same page, as /<slug> (same tab, same site).
+    if (opts.clientDomain && opts.host && host === opts.host.toLowerCase()) p.relative = true;
+  } else if (m && opts.clientDomain) {
     p.u.pathname = `/${m[2]!.toLowerCase()}`;
     p.relative = true;
   }
-  if (opts.contactId && UUID.test(opts.contactId) && (m || p.relative)) p.u.searchParams.set(CONTACT_LINK_PARAM, contactLinkToken(opts.contactId, opts.subAccountId));
+  if (opts.contactId && UUID.test(opts.contactId) && (m || p.relative || own)) p.u.searchParams.set(CONTACT_LINK_PARAM, contactLinkToken(opts.contactId, opts.subAccountId));
   return format(p);
+}
+
+/**
+ * vslBookHref with the account's own hosts looked up (withService or withAnon): the host the page is on when it's the
+ * client's domain, and the link's host when it's one of the account's site domains (app.resolve_domain).
+ */
+export async function vslBookLink(
+  tx: UserTx,
+  href: string | null | undefined,
+  opts: { subAccountId: string; clientDomain: boolean; contactId?: string | null; host?: string | null },
+): Promise<string | null> {
+  const ownHosts: string[] = [];
+  const host = opts.host?.toLowerCase().replace(/:\d+$/, "") ?? null;
+  if (opts.clientDomain && host && HOST.test(host)) ownHosts.push(host);
+  const p = href && !href.startsWith("#") ? parse(href) : null;
+  if (p && !p.relative && p.u.protocol === "https:" && !ownHosts.includes(p.u.host.toLowerCase())) {
+    const app = appOrigin();
+    if (!app || p.u.origin !== new URL(app).origin) {
+      const d = await tx.transaction((sp) => resolveDomain(sp, p.u.hostname)).catch(() => null);
+      if (d?.purpose === "site" && d.subAccountId.toLowerCase() === opts.subAccountId.toLowerCase()) ownHosts.push(p.u.host.toLowerCase());
+    }
+  }
+  return vslBookHref(href, { ...opts, host, ownHosts });
 }

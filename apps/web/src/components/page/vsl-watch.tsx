@@ -1,11 +1,12 @@
 "use client";
 
 import { videoEmbed, youtubeId } from "@asr/core/course-video";
-import { vslUnlockNote } from "@asr/core/vsl-note";
+import { VSL_UNLOCK_NOTE, vslUnlockNote } from "@asr/core/vsl-note";
 import { Lock, Pause, Play, PlayCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui/cn";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
+import { T } from "./editable";
 import { VideoFrame } from "./page-extras";
 
 /**
@@ -38,7 +39,9 @@ const mmss = (s: number) => {
 
 export function VslWatchBlock({ url, access, editing, lockedText, unlockNote, button, frame = null }: { url: string; access: VslWatchClient | null; editing: boolean; lockedText: string | null; unlockNote?: string | null; button: ReactNode; frame?: string | null }) {
   if (editing) {
-    const note = vslUnlockNote(unlockNote, "m:ss");
+    // The line under the video, edited where it shows (as the heading and button text are): its own words, with {time}
+    // for the time left. Cleared, it's the default line again; hidden ("") only from the section's settings.
+    const note = unlockNote === "" ? null : unlockNote?.trim() ? unlockNote : VSL_UNLOCK_NOTE;
     return (
       <div className="asr-vsl space-y-6">
         <VideoFrame shadow={frame} radius="1rem">
@@ -48,7 +51,7 @@ export function VslWatchBlock({ url, access, editing, lockedText, unlockNote, bu
             <span className="max-w-md text-xs">Only buyers can play it, with no seeking or speed change. The button below appears after the minutes set in the funnel settings.</span>
           </div>
         </VideoFrame>
-        {note ? <p className="asr-vsl-countdown text-center text-sm opacity-70">{note}</p> : null}
+        {note !== null ? <T as="p" value={note} path={["unlockNote"]} optional placeholder="Line under the video: {time} is the time left" className="asr-vsl-countdown text-center text-sm opacity-70" /> : null}
         <div className="asr-vsl-button flex justify-center">{button}</div>
       </div>
     );

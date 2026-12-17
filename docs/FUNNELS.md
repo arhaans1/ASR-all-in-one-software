@@ -484,11 +484,16 @@ really watched for the set time → the booking calendar with qualifying questio
   is live on a verified domain (else the app's address; old links keep working). The watch page's "Book your call"
   button opens the booking page at `/<slug>` on that domain with the buyer's contact link (`vslBookHref`), so the
   booking form is filled in and books the same contact; an old `/p/<account>/<slug>` address on the client's domain
-  308s to `/<slug>`. The video can't be skipped ahead or sped up, pauses when the tab is hidden,
+  308s to `/<slug>`. A full link typed into the button (`https://<domain>/<slug>`) counts as the account's own page
+  when the domain is the page's own or one of the account's connected site domains (`vslBookLink`): it gets the
+  contact link too, and on the same domain it becomes `/<slug>`. Buttons, menu links and pop-up links to a page on the
+  same site open in the same tab (the page's saved contact goes with them); only links to other sites open a new tab
+  (`newTabProps`). The video can't be skipped ahead or sped up, pauses when the tab is hidden,
   and resumes where they left off. Until the button appears a line under the video counts down ("Keep watching: the
   button to book your call appears in 9:41."): the section's `unlockNote` changes it (`{time}` is the time left) or
-  hides it (`""`), in the section's settings ("Line under the video…", "Hide this line") or MCP `update_section` /
-  `update_node`. Its classes for custom CSS: `.asr-vsl`, `.asr-vsl-countdown`, `.asr-vsl-button`, `.asr-vsl-locked`.
+  hides it (`""`), on the canvas (click the line to edit it; cleared, it goes back to the default), in the section's
+  settings ("Line under the video…", "Hide this line"), or MCP `update_section` / `update_node` and the funnel-level
+  `update_paid_vsl_funnel` (`player.unlock_note`; `get_paid_vsl_funnel` returns it and the line shown). Its classes for custom CSS: `.asr-vsl`, `.asr-vsl-countdown`, `.asr-vsl-button`, `.asr-vsl-locked`.
 - **Watch time** is counted in the browser only while it plays and is in view, sent every ~15 s to
   `/api/vsl/watch`, and capped on the server by `app.vsl_watch` (no more than the time since the last beat, at most
   60 s per beat). Progress is kept per contact and page in `vsl_watch_progress` (read by the team with the funnels

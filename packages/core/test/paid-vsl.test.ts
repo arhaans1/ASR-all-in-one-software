@@ -136,6 +136,16 @@ describe("updatePaidVsl", () => {
     expect(o.pipeline?.stages.find((s) => s.key === "watched")?.name).toBe("Watched VSL");
   });
 
+  it("sets the line under the video (unlockNote): its own text with {time}, hidden with \"\", the default again with null", async () => {
+    const note = async (unlockNote: string | null) => {
+      await as((tx) => updatePaidVsl(tx, scope(), funnelId, { player: { unlockNote } }));
+      return (await as((tx) => paidVslOverview(tx, subAccountId, funnelId))).watch?.player;
+    };
+    expect(await note("Your call link unlocks in {time}")).toMatchObject({ unlockNote: "Your call link unlocks in {time}", unlockNoteShown: "Your call link unlocks in {time}" });
+    expect(await note("")).toMatchObject({ unlockNote: "", unlockNoteShown: null });
+    expect(await note(null)).toMatchObject({ unlockNote: null, unlockNoteShown: "Keep watching: the button to book your call appears in {time}." });
+  });
+
   it("warns the owner while the checkout's gateway isn't connected: on the funnel and when publishing", async () => {
     const f = (await as((tx) => getFunnel(tx, subAccountId, funnelId)))!;
     expect(await as((tx) => funnelGateway(tx, subAccountId, f.assets.productId))).toEqual({ provider: "razorpay", connected: [] });

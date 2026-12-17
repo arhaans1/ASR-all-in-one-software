@@ -1,5 +1,5 @@
 import "server-only";
-import { openVslWatch, THANK_YOU_PARAM, VSL_PASS_COOKIE, VSL_THANK_YOU_COOKIE, VSL_THANK_YOU_MINUTES, VSL_WATCH_PARAM, vslPassCookie, type VslWatchAccess } from "@asr/core";
+import { openVslWatch, THANK_YOU_PARAM, VSL_PASS_COOKIE, VSL_THANK_YOU_COOKIE, VSL_THANK_YOU_MINUTES, VSL_WATCH_PARAM, vslBookHref, vslBookLink, vslPassCookie, type VslWatchAccess } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import type { VslWatchClient } from "@/components/page/vsl-watch";
 
@@ -12,6 +12,14 @@ import type { VslWatchClient } from "@/components/page/vsl-watch";
  */
 
 const run = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn);
+
+/**
+ * The watch page's "Book your call" link for this buyer, with their contact link also when it's a full link to the
+ * account's own domain (next-step.ts vslBookLink). If the domain lookup fails: the links it knows without it.
+ */
+export async function bookLink(href: string | null | undefined, opts: { subAccountId: string; clientDomain: boolean; contactId?: string | null; host: string }): Promise<string | null> {
+  return run((tx) => vslBookLink(tx, href, opts)).catch(() => vslBookHref(href, { ...opts, ownHosts: opts.clientDomain ? [opts.host] : [] }));
+}
 
 /** The page's address as the visitor sees it: /<slug> on the client's own domain, else /p/<account>/<slug>. */
 export const cleanPagePath = (subAccountId: string, slug: string, clientDomain: boolean) => (clientDomain ? `/${slug}` : `/p/${subAccountId}/${slug}`);

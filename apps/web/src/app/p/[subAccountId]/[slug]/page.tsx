@@ -1,4 +1,4 @@
-import { CONTACT_LINK_PARAM, decodeFields, getPublishedPageForVisitor, openVslWatch, THANK_YOU_PARAM, TRACKING_HEADER, VSL_WATCH_PARAM, vslBookHref } from "@asr/core";
+import { CONTACT_LINK_PARAM, decodeFields, getPublishedPageForVisitor, openVslWatch, THANK_YOU_PARAM, TRACKING_HEADER, VSL_WATCH_PARAM } from "@asr/core";
 import { pageSlugRedirect } from "@asr/core/domains";
 import { getDatabase, withAnon, withService, type UserTx } from "@asr/db";
 import type { Metadata } from "next";
@@ -9,7 +9,7 @@ import { pageMetadata, PublishedPageBody } from "@/components/page/published-pag
 import { onClientDomain } from "@/lib/cdn-internal";
 import { isAppHost, requestHost } from "@/lib/hosts";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
-import { vslClient, vslCookies } from "@/lib/vsl-pass";
+import { bookLink, vslClient, vslCookies } from "@/lib/vsl-pass";
 
 type Params = Promise<{ subAccountId: string; slug: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -69,7 +69,7 @@ export default async function PublicPage({ params, searchParams }: { params: Par
     redirect(`/api/vsl/pass?${pass.toString()}`);
   }
   const clientDomain = onClientDomain(h, subAccountId);
-  const bookHref = vsl && player?.type === "vsl_watch" ? vslBookHref(player.ctaHref, { subAccountId, clientDomain, contactId: vsl.contactId }) : null;
+  const bookHref = vsl && player?.type === "vsl_watch" ? await bookLink(player.ctaHref, { subAccountId, clientDomain, contactId: vsl.contactId, host }) : null;
   const thankYou = thankYouParam ?? kept?.thankYou ?? null;
   return <PublishedPageBody subAccountId={subAccountId} page={page} thankYou={thankYou} vsl={vsl ? vslClient(page.id, vsl, bookHref) : null} />;
 }

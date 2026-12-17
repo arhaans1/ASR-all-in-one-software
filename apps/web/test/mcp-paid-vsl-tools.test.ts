@@ -89,7 +89,7 @@ describe("Paid VSL MCP tools", () => {
       whatsapp_channel: "qr",
       landing: { heading: "H", subheading: null, cta_label: "Go" },
       popup: { heading: "P", subheading: "S", submit_label: "Pay", success_message: "Thanks" },
-      player: { heading: "W", subheading: null, video_url: null, unlock_minutes: 5, cta_label: "Book", unlock_tag: "t", locked_text: "L" },
+      player: { heading: "W", subheading: null, video_url: null, unlock_minutes: 5, cta_label: "Book", unlock_tag: "t", locked_text: "L", unlock_note: "Your call link unlocks in {time}" },
       qualifying_questions: q,
       stage_names: { paid: "Bought" },
     })) as Record<string, any>;
@@ -105,7 +105,7 @@ describe("Paid VSL MCP tools", () => {
         whatsappChannel: "qr",
         landing: { heading: "H", subheading: null, ctaLabel: "Go" },
         popup: { heading: "P", subheading: "S", submitLabel: "Pay", successMessage: "Thanks" },
-        player: { heading: "W", subheading: null, videoUrl: null, unlockMinutes: 5, ctaLabel: "Book", unlockTag: "t", lockedText: "L" },
+        player: { heading: "W", subheading: null, videoUrl: null, unlockMinutes: 5, ctaLabel: "Book", unlockTag: "t", lockedText: "L", unlockNote: "Your call link unlocks in {time}" },
         qualifyingQuestions: q,
         stageNames: { paid: "Bought" },
       },

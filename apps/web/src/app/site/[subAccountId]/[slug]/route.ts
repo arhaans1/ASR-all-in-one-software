@@ -1,4 +1,4 @@
-import { decodeFields, getPublishedPageForVisitor, openVslWatch, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, TRACKING_HEADER, VSL_WATCH_PARAM, vslBookHref } from "@asr/core";
+import { decodeFields, getPublishedPageForVisitor, openVslWatch, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, TRACKING_HEADER, VSL_WATCH_PARAM } from "@asr/core";
 import { pageSlugRedirect } from "@asr/core/domains";
 import { NOT_FOUND_PAGE_HEADER } from "@asr/core/site-redirects";
 import { getDatabase, withAnon, withService } from "@asr/db";
@@ -7,7 +7,7 @@ import { isAppHost, requestHost } from "@/lib/hosts";
 import { litePageDocument } from "@/lib/page-lite-document";
 import { siteHeaders } from "@/lib/site-html";
 import { siteHtmlDocument } from "@/lib/site-page-html";
-import { vslClient, vslCookies, vslTokenRedirect } from "@/lib/vsl-pass";
+import { bookLink, vslClient, vslCookies, vslTokenRedirect } from "@/lib/vsl-pass";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +59,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
     const vsl = player
       ? await openVslWatch((fn) => withService(getDatabase(), fn), page.id, { watch: query.get(VSL_WATCH_PARAM), thankYou: ref, pass: kept?.pass, host }).catch(() => null)
       : null;
-    const bookHref = vsl && player?.type === "vsl_watch" ? vslBookHref(player.ctaHref, { subAccountId, clientDomain, contactId: vsl.contactId }) : null;
+    const bookHref = vsl && player?.type === "vsl_watch" ? await bookLink(player.ctaHref, { subAccountId, clientDomain, contactId: vsl.contactId, host }) : null;
     const doc = await litePageDocument({ subAccountId, page, clientDomain, fields, thankYou, vsl: vsl ? vslClient(page.id, vsl, bookHref) : null, appHost: isAppHost(host), noindex: notFound });
     const timing = `page;dur=${Math.round(pageMs)}, total;dur=${Math.round(performance.now() - started)};desc="rendered for this visit"`;
     return new Response(doc, {

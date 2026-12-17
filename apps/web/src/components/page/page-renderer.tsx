@@ -24,6 +24,7 @@ import type { BookingCalendarData } from "../booking/booking-widget";
 import { BookedTimeCard } from "../booking/booked-time-card";
 import { CodeBlock } from "./code-block";
 import { VslWatchBlock, type VslWatchClient } from "./vsl-watch";
+import { newTabProps, usePageHost } from "./link-target";
 import { videoFrameShadow } from "@asr/core/page-tree/video";
 import type { PageLook } from "@asr/core/form-theme";
 import { orderHeading, orderMoney, SAMPLE_ORDER, type OrderConfirmation } from "@asr/core/order-summary";
@@ -62,6 +63,7 @@ const ButtonEventsContext = createContext<ButtonEvents | undefined>(undefined);
 function Button({ label, href, path, labelKey, variant = "primary" }: { label: string | null; href: string | null; path: (string | number)[]; labelKey: string; variant?: "primary" | "ghost" }) {
   const editing = useEditing();
   const popup = usePopup();
+  const host = usePageHost();
   const metaEvent = useContext(ButtonEventsContext)?.[[...path, labelKey].join(".")];
   if (!label && !editing) return null;
   const onTrack = metaEvent && !editing ? () => trackClick(metaEvent) : undefined;
@@ -95,7 +97,7 @@ function Button({ label, href, path, labelKey, variant = "primary" }: { label: s
   const safe = safeHref(href);
   if (editing || !safe) return <span className={cls}>{text}</span>;
   return (
-    <a className={cls} href={safe} onClick={onTrack} {...(safe.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+    <a className={cls} href={safe} onClick={onTrack} {...newTabProps(safe, host)}>
       {text}
     </a>
   );
@@ -144,6 +146,7 @@ const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
 function MenuLink({ label, href, path }: { label: string; href: string; path: (string | number)[] }) {
   const editing = useEditing();
   const popup = usePopup();
+  const host = usePageHost();
   const text = <T value={label} path={path} placeholder="Link text" />;
   if (editing) return <span>{text}</span>;
   const popupId = popupIdFromHref(href);
@@ -157,7 +160,7 @@ function MenuLink({ label, href, path }: { label: string; href: string; path: (s
   const safe = safeHref(popupId ? "#contact" : href);
   if (!safe) return <span>{text}</span>;
   return (
-    <a href={safe} className="hover:text-[var(--p-text)]" {...(safe.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+    <a href={safe} className="hover:text-[var(--p-text)]" {...newTabProps(safe, host)}>
       {text}
     </a>
   );
