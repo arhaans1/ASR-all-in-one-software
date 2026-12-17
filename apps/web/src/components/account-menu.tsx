@@ -1,9 +1,11 @@
 "use client";
 
-import { MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
+import type { PlanOptions } from "@asr/core";
+import { CreditCard, MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { ActionState } from "@/lib/actions";
+import type { ActionState, DataResult } from "@/lib/actions";
 import { ActionForm, SubmitButton } from "./action-form";
+import { PlanPaymentLinkPicker } from "./plan-payment-link";
 import { buttonClass } from "./ui/button";
 import { Field, SelectField } from "./ui";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator } from "./ui/overlay";
@@ -84,7 +86,10 @@ export function OnboardingLockField({ id, defaultValue = "open" }: { id?: string
   );
 }
 
-/** The "…" menu on a client account card: Edit, Pause / Resume (SaaS mode) and Delete, each in its own dialog. */
+/**
+ * The "…" menu on a client account card: Edit, Payment link and Pause / Resume (SaaS mode) and Delete, each in its own
+ * dialog.
+ */
 export function AccountMenu({
   account,
   canEdit,
@@ -93,6 +98,7 @@ export function AccountMenu({
   deleteAction,
   deleteNote,
   pause,
+  planLink,
 }: {
   account: AccountSummary;
   canEdit: boolean;
@@ -103,10 +109,12 @@ export function AccountMenu({
   deleteNote?: string;
   /** SaaS mode, client accounts only. */
   pause?: { paused: boolean; scheduled: boolean; action: Action };
+  /** SaaS mode, client accounts only: a signed payment link for one of the agency's client plans, tied to this account. */
+  planLink?: { load: () => Promise<DataResult<PlanOptions>>; makeLink: (productId: string) => Promise<DataResult<string>> };
 }) {
-  const [open, setOpen] = useState<"edit" | "pause" | "delete" | null>(null);
+  const [open, setOpen] = useState<"edit" | "pause" | "delete" | "plan" | null>(null);
   const close = () => setOpen(null);
-  if (!canEdit && !deleteAction && !pause) return null;
+  if (!canEdit && !deleteAction && !pause && !planLink) return null;
   const onOpenChange = (o: boolean) => (o ? undefined : close());
   return (
     <>
@@ -120,6 +128,11 @@ export function AccountMenu({
         {canEdit ? (
           <DropdownItem onSelect={() => setOpen("edit")}>
             <Pencil /> Edit
+          </DropdownItem>
+        ) : null}
+        {planLink ? (
+          <DropdownItem onSelect={() => setOpen("plan")}>
+            <CreditCard /> Payment link
           </DropdownItem>
         ) : null}
         {pause ? (
@@ -143,6 +156,17 @@ export function AccountMenu({
             <SubAccountFields account={account} canChangeKind={canChangeKind} idPrefix="card" />
             <DialogButtons onCancel={close} label="Save" />
           </ActionForm>
+        </Dialog>
+      ) : null}
+
+      {planLink ? (
+        <Dialog
+          open={open === "plan"}
+          onOpenChange={onOpenChange}
+          title={`Payment link for ${account.name}`}
+          description="Pick a client plan and send the link. When it's paid, this account moves to that plan: no new account is created and nobody is invited again."
+        >
+          {open === "plan" ? <PlanPaymentLinkPicker accountName={account.name} load={planLink.load} makeLink={planLink.makeLink} /> : null}
         </Dialog>
       ) : null}
 

@@ -50,6 +50,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     saasOverview: async () => ({ workspaces: [], products: [], graceDays: 3 }),
     setClientGraceDays: rec("grace"),
     setClientPaused: rec("paused"),
+    saasPlanOptions: async (_tx: unknown, id: string) => (calls.push(["planOptions", id]), { kind: "client", planName: "Starter", pausedAt: null, pauseReason: null, subscription: null, products: [{ productId: "p-growth", name: "Growth", planName: "Growth", price: "₹7,000.00 / month", amount: 700000, currency: "INR", billing: "subscription" }] }),
+    saasPlanPaymentLink: async (_tx: unknown, id: string, product: string, origin: string) => (calls.push(["planLink", id, product]), `${origin}/pay/${product}?for=signed`),
     emailUsageByAccount: async () => [{ subAccountId: SUB, name: "Smile Dental", sent: 9, delivered: 9, bounced: 0, complained: 0, opened: 1, clicked: 0, pausedAt: null, pauseReason: null, monthlyCap: 100 }],
     setEmailMonthlyCap: rec("cap"),
     resumeEmailSending: rec("resume"),
@@ -176,6 +178,21 @@ describe("MCP agency extra tools", () => {
     await t("set_client_paused")({ agency_id: AG, sub_account_id: SUB, paused: false });
     expect(calls).toEqual([["grace", AG, 7], ["paused", SUB, false]]);
     await expect(t("set_client_paused")({ agency_id: AG, sub_account_id: OWN, paused: true })).rejects.toThrow(/Only client accounts/);
+  });
+
+  it("gives a client plan payment link tied to an existing client account", async () => {
+    const t = setup();
+    expect(await t("get_client_plan_payment_link")({ agency_id: AG, sub_account_id: SUB })).toEqual({
+      planName: "Starter",
+      subscription: null,
+      products: [{ id: "p-growth", name: "Growth", plan: "Growth", price: "₹7,000.00 / month" }],
+    });
+    const PRODUCT = "11111111-2222-4333-8444-555555555555";
+    const out = (await t("get_client_plan_payment_link")({ agency_id: AG, sub_account_id: SUB, product_id: PRODUCT })) as { url: string };
+    expect(out.url).toMatch(new RegExp(`/pay/${PRODUCT}\\?for=signed$`));
+    expect(calls).toEqual([["planOptions", SUB], ["planLink", SUB, PRODUCT]]);
+    await expect(t("get_client_plan_payment_link")({ agency_id: AG, sub_account_id: OWN })).rejects.toThrow(/Only client accounts/);
+    await expect(t("get_client_plan_payment_link")({ agency_id: AG, sub_account_id: OTHER })).rejects.toThrow(/isn't in this agency/);
   });
 
   it("sets email limits and resumes sending per client account", async () => {

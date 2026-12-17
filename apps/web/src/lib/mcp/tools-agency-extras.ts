@@ -71,6 +71,8 @@ import {
   setClientChatAccounts,
   setClientGraceDays,
   setClientPaused,
+  saasPlanOptions,
+  saasPlanPaymentLink,
   setEmailMonthlyCap,
   setPrice,
   setRoleDefault,
@@ -360,6 +362,23 @@ export function agencyExtraTools(tool: ToolFn, ctx: McpCtx) {
       await ctx.as((tx) => setClientPaused(tx, sub_account_id, paused));
       return { id: sub_account_id, paused };
     },
+  );
+
+  tool(
+    "get_client_plan_payment_link",
+    "Paying for an existing client account (instead of creating a new one): without product_id, the account's plan, the plan subscription paying for it and the agency's client plan products on sale; with product_id, the signed checkout link (valid 30 days) that, once paid, moves this account to that product's plan. No new account is created and nobody is invited. Refused when the account already has a live plan subscription. People who manage client plans.",
+    { agency_id: z.uuid(), sub_account_id: z.uuid(), product_id: z.uuid().optional() },
+    async ({ agency_id, sub_account_id, product_id }) => {
+      const s = await client(agency_id, sub_account_id);
+      if (s.kind !== "client") throw new UserFacingError("Only client accounts pay for client plans, not the agency's own workspaces.");
+      if (!product_id) {
+        const o = await ctx.as((tx) => saasPlanOptions(tx, sub_account_id));
+        return { planName: o.planName, subscription: o.subscription, products: o.products.map((p) => ({ id: p.productId, name: p.name, plan: p.planName, price: p.price })) };
+      }
+      const url = await ctx.as((tx) => saasPlanPaymentLink(tx, sub_account_id, product_id, ctx.origin));
+      return { url, validDays: 30 };
+    },
+    { readOnly: true },
   );
 
   // ── Plan & usage (Agency → Plan & usage) ──

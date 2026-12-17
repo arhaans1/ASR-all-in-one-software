@@ -291,6 +291,7 @@ export * from "./onboarding-steps";
 export * from "./intake-form-builder";
 export * from "./onboarding";
 export * from "./saas";
+export * from "./saas-plan-link";
 export * from "./support";
 export * from "./support-staff";
 export * from "./lead-check";

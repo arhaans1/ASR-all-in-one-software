@@ -257,7 +257,8 @@ export async function issueSubscriptionInvite(tx: UserTx, subscriptionId: string
 export type OnboardingRow = {
   id: string;
   source: "manual" | "snapshot" | "checkout";
-  status: "created" | "duplicate" | "failed";
+  /** attached: a client plan paid for an existing account (no new account, no invitation). */
+  status: "created" | "duplicate" | "failed" | "attached";
   owner_email: string | null;
   owner_name: string | null;
   note: string | null;
@@ -280,8 +281,8 @@ export async function listOnboardings(tx: UserTx, agencyId: string) {
     left join public.invitations i on i.id = o.invitation_id
     where o.agency_id = ${agencyId}::uuid order by o.created_at desc limit 100`);
   return {
-    attention: rows.filter((r) => r.status !== "created" && !r.resolved_at),
-    recent: rows.filter((r) => r.status === "created").slice(0, 20),
+    attention: rows.filter((r) => (r.status === "duplicate" || r.status === "failed") && !r.resolved_at),
+    recent: rows.filter((r) => r.status === "created" || r.status === "attached").slice(0, 20),
   };
 }
 export const resolveOnboarding = (tx: UserTx, id: string) => guarded(async () => void (await tx.execute(sql`select app.resolve_onboarding(${id}::uuid)`)));
