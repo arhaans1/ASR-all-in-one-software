@@ -21,11 +21,13 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 }
 
 /** The phone top bar's menu button. */
-export function DrawerButton({ className = "" }: { className?: string }) {
+export function DrawerButton({ className = "", unread = 0 }: { className?: string; unread?: number }) {
   const { open, setOpen } = useContext(DrawerContext);
   return (
-    <button type="button" aria-label="Open menu" aria-expanded={open} aria-controls="portal-drawer" onClick={() => setOpen(true)} className={className}>
+    <button type="button" aria-label={unread > 0 ? "Open menu, unread messages" : "Open menu"} aria-expanded={open} aria-controls="portal-drawer" onClick={() => setOpen(true)} className={`relative ${className}`}>
       <Menu className="size-[22px]" aria-hidden="true" />
+      {/* Messages live in the drawer on phones: a dot says there's something unread. */}
+      {unread > 0 ? <span data-drawer-unread aria-hidden="true" className="absolute top-2 right-2 size-2.5 rounded-full bg-[var(--primary)] ring-2 ring-white" /> : null}
     </button>
   );
 }

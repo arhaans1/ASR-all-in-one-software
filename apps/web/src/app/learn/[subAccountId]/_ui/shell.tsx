@@ -93,7 +93,7 @@ export async function PortalShell({
         ) : null}
         <header className="sticky top-0 z-30 border-b border-black/[0.07] bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
           <div data-portal-header className="mx-auto flex h-16 max-w-[1440px] items-center gap-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] lg:px-5">
-            <DrawerButton className={`${iconButton} lg:hidden`} />
+            <DrawerButton className={`${iconButton} lg:hidden`} unread={home.unread_chats ?? 0} />
             <Link href={homeHref} className="flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-2 lg:w-[236px] lg:shrink-0" aria-label={`${home.business_name} home`}>
               {home.branding?.logoUrl ? (
                 <PortalLogo logo={home.branding.logoUrl} dark={home.branding.logoDarkUrl} className="h-8 max-w-[110px] shrink-0 rounded-lg object-contain lg:h-11 lg:max-w-[150px]" />
@@ -220,9 +220,9 @@ function SidebarNav({
 }) {
   const row = (on: boolean) =>
     `flex min-h-11 items-center gap-2.5 rounded-[var(--radius-control,12px)] px-3 text-sm transition duration-200 ${on ? "bg-[var(--primary-soft)] font-semibold text-[var(--primary)]" : "font-medium text-black/70 hover:bg-black/[0.04] hover:text-black"}`;
-  const badge = (n: number, label: string) =>
+  const badge = (n: number, label: string, chat = false) =>
     n > 0 ? (
-      <span data-unread aria-label={`${n} ${label}`} className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-[var(--primary-fg)]">
+      <span data-unread data-chat-unread={chat || undefined} aria-label={`${n} ${label}`} className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-[var(--primary-fg)]">
         {count(n)}
       </span>
     ) : null;
@@ -236,7 +236,7 @@ function SidebarNav({
           const on = active?.community === communityId && active?.channel === c.id;
           return (
             <li key={c.id}>
-              <Link href={channelLink(communityId, c.id)} aria-current={on ? "page" : undefined} data-sidebar-channel className={`${row(on)} min-h-10 !text-[13px] ${n ? "!text-black" : ""}`}>
+              <Link href={channelLink(communityId, c.id)} aria-current={on ? "page" : undefined} data-sidebar-channel={c.id} className={`${row(on)} min-h-10 !text-[13px] ${n ? "!text-black" : ""}`}>
                 <NamedIcon name={c.icon} emoji={c.emoji} fallback={<Hash className="size-3.5 shrink-0 text-black/40" aria-hidden="true" />} className="size-3.5" />
                 <span className="min-w-0 flex-1 truncate">{c.name}</span>
                 {badge(n, "unread")}
@@ -262,7 +262,7 @@ function SidebarNav({
       {home.unread_chats != null ? (
         <Link href={`${base}/chats`} aria-current={tab === "chats" ? "page" : undefined} className={row(tab === "chats")}>
           <MessageCircle className="size-[18px] shrink-0" aria-hidden="true" /> <span className="flex-1">Messages</span>
-          {badge(home.unread_chats, "unread messages")}
+          {badge(home.unread_chats, "unread messages", true)}
         </Link>
       ) : null}
       <Link href={`${base}/members`} aria-current={tab === "members" ? "page" : undefined} className={row(tab === "members")}>

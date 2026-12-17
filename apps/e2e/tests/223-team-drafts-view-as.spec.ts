@@ -58,8 +58,8 @@ test("draft courses show to the team with a Draft badge; View as a member or a n
   await page.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await expect(page.getByRole("status").getByText("Preview as member.")).toBeVisible();
   await page.goto(`/learn/${subAccountId}/learning`);
-  await expect(page.getByRole("link", { name: /Live basics/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Coming soon/ })).toHaveCount(0);
+  await expect(page.locator("#portal-main").getByRole("link", { name: /Live basics/ })).toBeVisible();
+  await expect(page.locator("#portal-main").getByRole("link", { name: /Coming soon/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Exit preview" }).click();
   await page.waitForURL(new RegExp(`/s/${subAccountId}/learning$`));
 
@@ -69,8 +69,8 @@ test("draft courses show to the team with a Draft badge; View as a member or a n
   await page.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await expect(page.getByRole("status").getByText("Preview as a new member.")).toBeVisible();
   await page.goto(`/learn/${subAccountId}/learning`);
-  await expect(page.getByRole("link", { name: /Live basics/ }).getByLabel("Locked")).toBeVisible();
-  await expect(page.getByRole("link", { name: /Coming soon/ })).toHaveCount(0);
+  await expect(page.locator("#portal-main").getByRole("link", { name: /Live basics/ }).getByLabel("Locked")).toBeVisible();
+  await expect(page.locator("#portal-main").getByRole("link", { name: /Coming soon/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Exit preview" }).click();
   await page.waitForURL(new RegExp(`/s/${subAccountId}/learning$`));
 });

@@ -194,7 +194,7 @@ test("Community shell: desktop three columns and phone drawer, channels, locked 
     await expect(drawer).toBeVisible();
     await expect(drawer.getByText("Thursday Studio")).toBeVisible();
     await expect(drawer.locator("[data-locked-group]")).toHaveCount(1);
-    await m.screenshot({ path: `${SHOTS}/390-${preset}-drawer.png` });
+    await m.screenshot({ path: `${SHOTS}/390-${preset}-drawer.png`, animations: "disabled" });
     await m.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
   }

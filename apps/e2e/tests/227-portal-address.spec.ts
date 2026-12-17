@@ -55,10 +55,10 @@ test("portal address: /learn/<name> instead of the account's id, old links still
   const member = await ctx.newPage();
   await member.goto(new URL(link).pathname);
   await member.waitForURL((u) => u.pathname === `/learn/${name}`);
-  await expect(member.getByRole("link", { name: "Learning" })).toHaveAttribute("href", `/learn/${name}/learning`);
-  await member.getByRole("link", { name: "Learning" }).click();
+  await expect(member.getByRole("link", { name: "Courses", exact: true }).filter({ visible: true }).first()).toHaveAttribute("href", `/learn/${name}/learning`);
+  await member.getByRole("link", { name: "Courses", exact: true }).filter({ visible: true }).first().click();
   await member.waitForURL((u) => u.pathname === `/learn/${name}/learning`);
-  await member.getByRole("link", { name: /Yoga basics/ }).first().click();
+  await member.locator("#portal-main").getByRole("link", { name: /Yoga basics/ }).first().click();
   await member.waitForURL((u) => u.pathname === `/learn/${name}/c/${courseId}`);
   await expect(member.getByText("Yoga basics").first()).toBeVisible();
 

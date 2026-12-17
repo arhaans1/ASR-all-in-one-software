@@ -45,7 +45,8 @@ describe("portal theme", () => {
 
   it("the theme from older Branding keeps the portal's look: its light greys with the brand colour", () => {
     const light = legacyTheme({ brandColor: "#e11d48", defaultTheme: "light", font: "Poppins" });
-    expect(light.colors).toMatchObject({ bg: "#f6f6f8", surface: "#ffffff", text: "#0b0b10", primary: "#e11d48" });
+    // Pure black, as before: the portal draws faded text with Tailwind black at 40–60%, which must keep its contrast.
+    expect(light.colors).toMatchObject({ bg: "#f6f6f8", surface: "#ffffff", text: "#000000", primary: "#e11d48" });
     expect(light.font).toBe("Poppins");
     // The old default theme no longer switches palettes.
     expect(legacyTheme({ brandColor: "#22c55e", defaultTheme: "dark" }).colors).toMatchObject({ bg: "#f6f6f8", surface: "#ffffff" });

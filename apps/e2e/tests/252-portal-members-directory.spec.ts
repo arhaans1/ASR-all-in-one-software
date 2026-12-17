@@ -73,7 +73,7 @@ async function seed(page: import("@playwright/test").Page) {
   await db`update member_profiles set avatar_url = ${`${IMG}/Priya-400-400-30.svg`} where contact_id = ${people.Priya!}`;
   // Sana moderates; points give levels.
   await db`insert into community_roles ${db({ ...t, community_id: ids!.general, contact_id: people.Sana!, role: "moderator" })}`;
-  const [ch] = await db<{ id: string }[]>`select id from community_channels where community_id = ${ids!.general} order by position limit 1`;
+  const [ch] = await db<{ id: string }[]>`select id from community_channels where community_id = ${ids!.general} and not team_only order by position limit 1`;
   const [post] = await db<{ id: string }[]>`insert into community_posts ${db({ ...t, community_id: ids!.general, channel_id: ch?.id ?? null, author_contact_id: people.Ishita!, title: "Market day", body: "Sold out of mugs!" })} returning id`;
   for (const who of [people.Aarav!, people.Priya!, people.Kabir!, people.Neha!, ids!.riya]) await db`insert into community_likes ${db({ ...t, post_id: post!.id, contact_id: who })}`;
   // The business address (Settings → Account) shows under the name on the About card.

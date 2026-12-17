@@ -189,8 +189,13 @@ test("the portal fits phones from 360 to 430px and desktop: one-row header, avat
     const top = (await bar.boundingBox())!;
     expect(top.y, `header stays on screen at ${width}px`).toBeGreaterThanOrEqual(0);
     expect(top.y).toBeLessThan(60);
-    const tabsBox = (await member.locator("[data-portal-bottom-tabs]").boundingBox())!;
-    expect(tabsBox.y + tabsBox.height, `bottom tabs at ${width}px`).toBeGreaterThan(member.viewportSize()!.height - 2);
+    // Phones and tablets: the tabs at the bottom; desktop has them in the top bar instead.
+    if (width < 1024) {
+      const tabsBox = (await member.locator("[data-portal-bottom-tabs]").boundingBox())!;
+      expect(tabsBox.y + tabsBox.height, `bottom tabs at ${width}px`).toBeGreaterThan(member.viewportSize()!.height - 2);
+    } else {
+      await expect(member.locator("[data-portal-bottom-tabs]")).toBeHidden();
+    }
     await member.screenshot({ path: `${SHOTS}/${width}/scrolled.png` });
 
     // Sign out from the menu.

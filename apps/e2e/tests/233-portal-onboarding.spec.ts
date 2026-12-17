@@ -58,7 +58,7 @@ test("onboarding: welcome, guidelines and checklist on first sign-in, and not af
   await checklist.getByRole("button", { name: "Hide" }).click();
   await expect(member.getByTestId("onboarding-checklist")).toHaveCount(0);
   await member.reload();
-  await expect(member.getByRole("link", { name: "Learning" })).toBeVisible();
+  await expect(member.getByRole("link", { name: "Courses", exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(member.getByTestId("onboarding-checklist")).toHaveCount(0);
 
   // New guidelines: accepted again.

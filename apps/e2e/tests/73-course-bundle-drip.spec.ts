@@ -73,11 +73,11 @@ test("Course bundle, drip and lesson comments: a bundle gives its courses, a lat
   await studentSignIn(student, subAccountId, email);
   await student.goto(`/learn/${subAccountId}/c/${bundle}`);
   await expect(student.getByRole("heading", { name: "Included in this bundle" })).toBeVisible();
-  await expect(student.getByRole("link", { name: /Starter/ })).toBeVisible();
-  await expect(student.getByRole("link", { name: /Advanced/ })).toBeVisible();
+  await expect(student.locator("#portal-main").getByRole("link", { name: /Starter/ })).toBeVisible();
+  await expect(student.locator("#portal-main").getByRole("link", { name: /Advanced/ })).toBeVisible();
 
   // Starter: Module 2 is locked until a week after joining (the date in India).
-  await student.getByRole("link", { name: /Starter/ }).click();
+  await student.locator("#portal-main").getByRole("link", { name: /Starter/ }).click();
   await expect(student).toHaveURL(new RegExp(`/c/${starter}`));
   const opens = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" }).format(new Date(Date.now() + 7 * 86_400_000));
   await expect(student.getByText(`Opens on ${opens}`)).toBeVisible();

@@ -85,6 +85,8 @@ test("portal rows that scroll sideways show a fade and chevron on phones, and no
   await studentSignIn(desk, subAccountId, email);
   await desk.goto(`/learn/${subAccountId}`);
   await expect(desk.locator('[data-scroll-row="Channels"]')).toBeHidden();
-  await expect(desk.locator("[data-portal-sidebar] [data-sidebar-channel]")).toHaveCount(5);
+  // Every channel is in the sidebar (the five here and the main community's own three).
+  for (const id of channels) await expect(desk.locator(`[data-portal-sidebar] [data-sidebar-channel="${id}"]`)).toHaveCount(1);
+  await expect(desk.locator("[data-portal-sidebar] [data-sidebar-channel]")).toHaveCount(channels.length + 3);
   await Promise.all([phone.close(), calm.close(), wide.close()]);
 });

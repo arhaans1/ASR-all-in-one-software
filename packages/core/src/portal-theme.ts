@@ -172,7 +172,7 @@ export function legacyTheme(look: { brandColor?: string | null; accentColor?: st
   const dark = !!opts.dark;
   const base = structuredClone(PORTAL_PRESETS[dark ? "futuristic-dark" : "crisp-white"]);
   if (dark) Object.assign(base.colors, { bg: "#0e0f13", surface: "#17181e", surfaceAlt: "#1d1e25", text: "#f2f3f5", muted: "#a1a3ad", border: "#2a2b33", secondary: "#24252d", secondaryFg: "#f2f3f5" });
-  else Object.assign(base.colors, { bg: "#f6f6f8", surface: "#ffffff", surfaceAlt: "#f6f6f8", text: "#0b0b10", muted: "#5d5d66", border: "#e7e7ec", secondary: "#efeff2", secondaryFg: "#0b0b10" });
+  else Object.assign(base.colors, { bg: "#f6f6f8", surface: "#ffffff", surfaceAlt: "#f6f6f8", text: "#000000", muted: "#5d5d66", border: "#e7e7ec", secondary: "#efeff2", secondaryFg: "#000000" });
   base.background = { type: "flat" };
   base.radius = { card: 16, control: 12 };
   const themed = recolor(base, look.brandColor ?? "#4f46e5", look.accentColor);

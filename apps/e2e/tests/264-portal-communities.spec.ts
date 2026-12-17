@@ -60,11 +60,11 @@ test("two communities in one account: own address, look, courses and sign-in", a
   const member = await ctx.newPage();
   await member.goto(new URL(link!).pathname);
   await member.waitForURL((u) => u.pathname === `/learn/${vip}`);
-  await expect(member.getByRole("link", { name: "Learning" })).toHaveAttribute("href", `/learn/${vip}/learning`);
+  await expect(member.getByRole("link", { name: "Courses", exact: true }).filter({ visible: true }).first()).toHaveAttribute("href", `/learn/${vip}/learning`);
   await member.goto(`/learn/${vip}/learning`);
   await expect(member.getByRole("link", { name: /VIP masterclass/ }).first()).toBeVisible();
   await expect(member.getByText("Main basics")).toHaveCount(0);
-  await member.getByRole("link", { name: /VIP masterclass/ }).first().click();
+  await member.locator("#portal-main").getByRole("link", { name: /VIP masterclass/ }).first().click();
   await member.waitForURL((u) => u.pathname === `/learn/${vip}/c/${vipCourse}`);
   // The main community's course isn't here (the page streams behind its loading screen, so the status stays 200).
   await member.goto(`/learn/${vip}/c/${mainCourse}`);
