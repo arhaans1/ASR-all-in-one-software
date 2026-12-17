@@ -4880,6 +4880,27 @@
       "when": 1797511882135,
       "tag": "1442_community_phase1_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 699,
+      "version": "7",
+      "when": 1797522521035,
+      "tag": "1443_community_phase2",
+      "breakpoints": true
+    },
+    {
+      "idx": 700,
+      "version": "7",
+      "when": 1797522600000,
+      "tag": "1444_community_phase2_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 701,
+      "version": "7",
+      "when": 1797522700000,
+      "tag": "1445_community_phase2_fns",
+      "breakpoints": true
     }
   ]
 }
