@@ -87,9 +87,21 @@ export function diffProps(base: NodeProps, over: NodeProps): NodeProps {
   return out;
 }
 
+/**
+ * "Hide until video unlocks" on a part (docs/FUNNELS.md "Hide until the video unlocks"), never on the locked video itself.
+ * Works for a node and for a v1 section.
+ */
+export const isVslGated = (n: { type: string; hideUntilVideoUnlocks?: boolean }) => n.hideUntilVideoUnlocks === true && n.type !== "vsl_watch";
+
+/** A gated part as the locked page has it: its id and type only (where it goes), never its props or children. */
+export const vslGateMarker = (n: Pick<PageNode, "id" | "type">): PageNode => ({ id: n.id, type: n.type, props: {}, hideUntilVideoUnlocks: true });
+
+/** Whether a node is a withheld part's marker (the locked page's) rather than the part itself. */
+export const isVslGateMarker = (n: PageNode) => isVslGated(n) && Object.keys(n.props).length === 0 && !n.children?.length;
+
 // ---- v1 sections <-> block nodes ----
 
-const SECTION_EXTRAS = ["id", "type", "events", "globalId", "hideOn", "tone"] as const;
+const SECTION_EXTRAS = ["id", "type", "events", "globalId", "hideOn", "hideUntilVideoUnlocks", "tone"] as const;
 
 /** v1 "hideOn" as per-device visibility: phones are < 768 px, "desktop" hid it from 768 px up. */
 export function hiddenFromHideOn(hideOn: unknown): PageNode["hidden"] | undefined {
@@ -116,6 +128,7 @@ export function nodeFromSection(section: StoredSection | (Record<string, unknown
   const node: PageNode = { id: String(s.id), type: String(s.type), props };
   const hidden = hiddenFromHideOn(s.hideOn);
   if (hidden) node.hidden = hidden;
+  if (s.hideUntilVideoUnlocks === true) node.hideUntilVideoUnlocks = true;
   if (typeof s.globalId === "string") node.globalId = s.globalId;
   return node;
 }
@@ -128,6 +141,7 @@ export function sectionFromNode(node: PageNode): StoredSection {
   if (node.globalId) out.globalId = node.globalId;
   const hideOn = hideOnFromHidden(node.hidden);
   if (hideOn) out.hideOn = hideOn;
+  if (node.hideUntilVideoUnlocks === true) out.hideUntilVideoUnlocks = true;
   if (tone !== undefined) out.tone = tone;
   return out as StoredSection;
 }
@@ -158,6 +172,8 @@ export function applySectionsToTree(root: PageNode[], sections: readonly StoredS
     const out: PageNode = { ...old, props: n.props };
     if (n.globalId) out.globalId = n.globalId;
     else delete out.globalId;
+    if (n.hideUntilVideoUnlocks) out.hideUntilVideoUnlocks = true;
+    else delete out.hideUntilVideoUnlocks;
     if (hideOnFromHidden(old.hidden) !== (s.hideOn ?? undefined)) {
       if (n.hidden) out.hidden = n.hidden;
       else delete out.hidden;

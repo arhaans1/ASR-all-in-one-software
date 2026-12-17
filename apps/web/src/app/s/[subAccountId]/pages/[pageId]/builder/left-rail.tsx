@@ -208,7 +208,15 @@ export function LayersPanel({
               className="h-6 min-w-0 flex-1 rounded border border-brand bg-surface px-1 text-xs outline-none"
             />
           ) : (
-            <span className="min-w-0 flex-1 truncate">{nodeLabel(n)}{n.globalId ? <span className="ml-1 text-[10px] text-brand">global</span> : null}</span>
+            <span className="min-w-0 flex-1 truncate">
+              {nodeLabel(n)}
+              {n.globalId ? <span className="ml-1 text-[10px] text-brand">global</span> : null}
+              {n.hideUntilVideoUnlocks && n.type !== "vsl_watch" ? (
+                <span className="ml-1 text-[10px] font-medium text-amber-600" title="Hidden until the video unlocks">
+                  after video
+                </span>
+              ) : null}
+            </span>
           )}
           <button
             type="button"

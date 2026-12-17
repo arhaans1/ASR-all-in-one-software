@@ -191,7 +191,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     }));
   }, { readOnly: true });
 
-  tool("get_page", "A page's full content: theme, SEO and sections (each with an id). popup (the main pop-up, opened by \"#popup\") and popups (every pop-up with its href) are also at the top level.", { ...subArg, page_id: z.uuid() }, async ({ sub_account_id, page_id }) => {
+  tool("get_page", "A page's full content: theme, SEO and sections (each with an id; hideUntilVideoUnlocks: true on one shown only once the page's locked video unlocks). popup (the main pop-up, opened by \"#popup\") and popups (every pop-up with its href) are also at the top level.", { ...subArg, page_id: z.uuid() }, async ({ sub_account_id, page_id }) => {
     const a = await ctx.account(sub_account_id);
     const page = await ctx.as((tx) => getPage(tx, a.scope.subAccountId, page_id));
     if (!page) throw new UserFacingError("No page with that id.");
@@ -335,7 +335,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_section",
-    "Replace one section of a page's draft, insert a new one, or change only a section's settings. Use get_page to find section ids. A section with a globalId is a global section (list_global_sections): replacing it changes it on every page that uses it (their drafts now, live pages when this page is published). To insert a global section, pass global_section_id instead of section. Settings (with or without a new section): tone = the section's own background (soft = light brand tint, brand, dark, light = white; null = the page's), hide_on = leave it out on phones (\"mobile\") or on computers (\"desktop\") (null = show on both), events = Meta events its buttons fire on click, keyed by the button's path (e.g. { \"button\": \"Lead\" } or { \"primaryButton\": { \"name\": \"AddToCart\", \"value\": 1999, \"currency\": \"INR\" } }; null removes them). Settings left out are kept when a section is replaced. The video and vsl_watch (locked video) sections take a border and glow: border: true, glow: true, borderColor (\"brand\" or left out follows the page's brand colour; or \"#f97316\"), borderWidth (1 to 12 px, default 2).",
+    "Replace one section of a page's draft, insert a new one, or change only a section's settings. Use get_page to find section ids. A section with a globalId is a global section (list_global_sections): replacing it changes it on every page that uses it (their drafts now, live pages when this page is published). To insert a global section, pass global_section_id instead of section. Settings (with or without a new section): tone = the section's own background (soft = light brand tint, brand, dark, light = white; null = the page's), hide_on = leave it out on phones (\"mobile\") or on computers (\"desktop\") (null = show on both), events = Meta events its buttons fire on click, keyed by the button's path (e.g. { \"button\": \"Lead\" } or { \"primaryButton\": { \"name\": \"AddToCart\", \"value\": 1999, \"currency\": \"INR\" } }; null removes them). Settings left out are kept when a section is replaced. The video and vsl_watch (locked video) sections take a border and glow: border: true, glow: true, borderColor (\"brand\" or left out follows the page's brand colour; or \"#f97316\"), borderWidth (1 to 12 px, default 2). The vsl_watch section's unlockButtonHtml is your own Book button inside the player (HTML and CSS, {href} for the booking link; empty uses the default button). hide_until_video_unlocks = keep this section off the live page until the page's locked video (vsl_watch) unlocks for the visitor, then show it in place without a reload (false = always shown; get_page shows it as hideUntilVideoUnlocks).",
     {
       ...subArg,
       page_id: z.uuid(),
@@ -346,11 +346,12 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       tone: z.enum(SECTION_TONES).nullable().optional(),
       hide_on: z.enum(["mobile", "desktop"]).nullable().optional(),
       events: z.record(z.string(), z.unknown()).nullable().optional(),
+      hide_until_video_unlocks: z.boolean().optional().describe("true: hidden until the page's locked video unlocks for the visitor (the server leaves it out until then)"),
     },
-    async ({ sub_account_id, page_id, section_id, position, section: given, global_section_id, tone, hide_on, events }) => {
+    async ({ sub_account_id, page_id, section_id, position, section: given, global_section_id, tone, hide_on, events, hide_until_video_unlocks }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
-      const settingsGiven = tone !== undefined || hide_on !== undefined || events !== undefined;
+      const settingsGiven = tone !== undefined || hide_on !== undefined || events !== undefined || hide_until_video_unlocks !== undefined;
       /** Applies the settings that were passed: a value sets it, null clears it, left out keeps it. */
       const withSettings = (s: StoredSection): StoredSection => {
         const out: StoredSection = { ...s };
@@ -367,6 +368,11 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           if (events && !clean) throw new UserFacingError("None of those button events is valid: use { \"<button path>\": \"EventName\" } or { name, value, currency }.");
           if (clean) out.events = clean;
           else delete out.events;
+        }
+        if (hide_until_video_unlocks !== undefined) {
+          if (hide_until_video_unlocks && out.type === "vsl_watch") throw new UserFacingError("The locked video itself can't be hidden until it unlocks.");
+          if (hide_until_video_unlocks) out.hideUntilVideoUnlocks = true;
+          else delete out.hideUntilVideoUnlocks;
         }
         return out;
       };
@@ -387,9 +393,9 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           const i = sections.findIndex((s) => s.id === section_id);
           if (i < 0) throw new UserFacingError("No section with that id on this page.");
           const old = sections[i]!;
-          if (!given && !settingsGiven) throw new UserFacingError("Give the new section, or the settings to change (tone, hide_on, events).");
+          if (!given && !settingsGiven) throw new UserFacingError("Give the new section, or the settings to change (tone, hide_on, events, hide_until_video_unlocks).");
           // A replaced section keeps its global link, background, device setting and button events unless they're passed.
-          const kept = { ...(old.globalId ? { globalId: old.globalId } : {}), ...(old.hideOn ? { hideOn: old.hideOn } : {}), ...(old.tone ? { tone: old.tone } : {}), ...(old.events ? { events: old.events } : {}) };
+          const kept = { ...(old.globalId ? { globalId: old.globalId } : {}), ...(old.hideOn ? { hideOn: old.hideOn } : {}), ...(old.tone ? { tone: old.tone } : {}), ...(old.events ? { events: old.events } : {}), ...(old.hideUntilVideoUnlocks ? { hideUntilVideoUnlocks: true } : {}) };
           sections[i] = withSettings(given ? ({ ...given, id: section_id, ...kept } as StoredSection) : old);
         } else if (!given) {
           throw new UserFacingError("Give the section, or a global_section_id to insert.");

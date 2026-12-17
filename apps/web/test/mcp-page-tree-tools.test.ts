@@ -411,6 +411,51 @@ describe("MCP page tree tools", () => {
     expect(b.props).toMatchObject({ border: true, borderWidth: 3, glow: true });
   });
 
+  it("hides any part until the locked video unlocks (insert_node, update_node, get_page_tree, update_section, get_page)", async () => {
+    const call = setup(owner);
+    const as = <T,>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+    const id = (await as((tx) => createPage(tx, { agencyId, subAccountId, userId: owner }, { title: "Watch", content: { ...emptyPage(), sections: [{ ...blankSection("vsl_watch"), id: "vsl" } as StoredSection, { ...blankSection("faq"), id: "faq" } as StoredSection] } }))).id;
+    // A new node hidden from the start, and an existing one switched on and off.
+    const offer = await call("insert_node", { page_id: id, element: "headline", props: { text: "The offer" }, hide_until_video_unlocks: true });
+    const tree = await call("get_page_tree", { page_id: id });
+    const top = (tree.root as { id: string; hideUntilVideoUnlocks?: boolean }[]).find((n) => n.id === offer.wrappedIn)!;
+    // An element at the top is wrapped in a section: the flag stays on the element itself.
+    expect(top.hideUntilVideoUnlocks).toBeUndefined();
+    let node = ((await call("get_page_tree", { page_id: id, node_id: offer.nodeId as string })).root as { hideUntilVideoUnlocks?: boolean }[])[0]!;
+    expect(node.hideUntilVideoUnlocks).toBe(true);
+    await call("update_node", { page_id: id, node_id: "faq", hide_until_video_unlocks: true });
+    node = ((await call("get_page_tree", { page_id: id, node_id: "faq" })).root as { hideUntilVideoUnlocks?: boolean }[])[0]!;
+    expect(node.hideUntilVideoUnlocks).toBe(true);
+    await call("update_node", { page_id: id, node_id: offer.nodeId, hide_until_video_unlocks: false });
+    node = ((await call("get_page_tree", { page_id: id, node_id: offer.nodeId as string })).root as { hideUntilVideoUnlocks?: boolean }[])[0]!;
+    expect(node.hideUntilVideoUnlocks).toBeUndefined();
+    // The locked video itself can't be hidden behind itself.
+    await expect(call("update_node", { page_id: id, node_id: "vsl", hide_until_video_unlocks: true })).rejects.toThrow(/locked video itself/);
+    // The player's own button HTML is a prop of the vsl_watch block.
+    await call("update_node", { page_id: id, node_id: "vsl", props: { unlockButtonHtml: '<a href="{href}">Book now</a>' } });
+    const player = ((await call("get_page_tree", { page_id: id, node_id: "vsl" })).root as { props: Record<string, unknown> }[])[0]!;
+    expect(player.props.unlockButtonHtml).toBe('<a href="{href}">Book now</a>');
+    await expect(call("update_node", { page_id: id, node_id: "vsl", props: { unlockButtonHtml: "x".repeat(20_001) } })).rejects.toThrow();
+
+    // The sections view (get_page / update_section) shows and changes the same flag.
+    const { pageTools } = await import("../src/lib/mcp/tools-pages");
+    const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+    const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+    pageTools(tool, { userId: owner, origin: "https://crm.example.test", as, service: async () => { throw new Error("not used"); }, account: async () => ({ level: "admin", modules: ["funnels"], features: {}, scope: { agencyId, subAccountId, userId: owner } }) } as never);
+    const page = async () => ((await tools.get("get_page")!({ sub_account_id: subAccountId, page_id: id })) as { content: { sections: { id: string; hideUntilVideoUnlocks?: boolean }[] } }).content.sections;
+    expect((await page()).find((s) => s.id === "faq")!.hideUntilVideoUnlocks).toBe(true);
+    await tools.get("update_section")!({ sub_account_id: subAccountId, page_id: id, section_id: "faq", hide_until_video_unlocks: false });
+    expect((await page()).find((s) => s.id === "faq")!.hideUntilVideoUnlocks).toBeUndefined();
+    await tools.get("update_section")!({ sub_account_id: subAccountId, page_id: id, section_id: "faq", hide_until_video_unlocks: true });
+    // Replacing the section keeps the setting.
+    await tools.get("update_section")!({ sub_account_id: subAccountId, page_id: id, section_id: "faq", section: blankSection("faq") });
+    expect((await page()).find((s) => s.id === "faq")!.hideUntilVideoUnlocks).toBe(true);
+    // And the tree sees it the same way.
+    node = ((await call("get_page_tree", { page_id: id, node_id: "faq" })).root as { hideUntilVideoUnlocks?: boolean }[])[0]!;
+    expect(node.hideUntilVideoUnlocks).toBe(true);
+    await expect(tools.get("update_section")!({ sub_account_id: subAccountId, page_id: id, section_id: "vsl", hide_until_video_unlocks: true })).rejects.toThrow(/locked video itself/);
+  });
+
   it("explains bad changes, and needs the funnels module and access to the page", async () => {
     const call = setup(owner);
     await expect(call("insert_node", { page_id: pageId, parent_id: "nope", element: "button" })).rejects.toThrow(/no node "nope"/);

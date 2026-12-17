@@ -1,4 +1,4 @@
-import { asBuilderContent, getDraftSiteChrome, getPage, previewPage, SAMPLE_ORDER, usesFormsScript, verifyPagePreviewToken, vslPreviewOf, vslWatchPreview } from "@asr/core";
+import { asBuilderContent, getDraftSiteChrome, getPage, previewPage, SAMPLE_ORDER, usesFormsScript, verifyPagePreviewToken, vslButtonHtml, vslPreviewOf, vslWatchPreview, type PageContent } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -40,7 +40,7 @@ export default async function PagePreview({ params, searchParams }: { params: Pa
   if (found.page.content.html !== undefined) redirect(editor);
   // Drawn exactly as the builder draws it (docs/FUNNELS.md "Same as the builder"): a v1 page as its tree of blocks.
   const page = { ...found.page, content: asBuilderContent(found.vsl ? found.vsl.content : found.page.content) };
-  const vsl = found.vsl ? { pageId, token: "", firstName: "", watched: 0, position: 0, unlockSeconds: found.vsl.unlockSeconds, unlocked: found.vsl.unlockSeconds === 0, preview: true } : null;
+  const vsl = found.vsl ? { pageId, token: "", firstName: "", watched: 0, position: 0, unlockSeconds: found.vsl.unlockSeconds, unlocked: found.vsl.unlockSeconds === 0, preview: true, ...previewPlayer(page.content) } : null;
   const [forms, calendars, checkouts, reviews] = await Promise.all([loadPageForms(subAccountId, page.content), loadPageCalendars(subAccountId, page.content), loadPageCheckouts(subAccountId, page.content), loadPageReviews(subAccountId, page.content)]);
   return (
     <>
@@ -78,7 +78,7 @@ async function LinkPreview({ subAccountId, pageId, token }: { subAccountId: stri
   if (found.content.html !== undefined) redirect(`/preview/${subAccountId}/${pageId}/html?pt=${encodeURIComponent(token)}`);
   const v = vslPreviewOf(found.content, found.funnel);
   const content = v ? v.content : found.content;
-  const vsl = v ? { pageId, token: "", firstName: "", watched: 0, position: 0, unlockSeconds: v.unlockSeconds, unlocked: v.unlockSeconds === 0, preview: true } : null;
+  const vsl = v ? { pageId, token: "", firstName: "", watched: 0, position: 0, unlockSeconds: v.unlockSeconds, unlocked: v.unlockSeconds === 0, preview: true, ...previewPlayer(content) } : null;
   const [forms, calendars, checkouts, reviews] = await Promise.all([loadPageForms(subAccountId, content), loadPageCalendars(subAccountId, content), loadPageCheckouts(subAccountId, content), loadPageReviews(subAccountId, content)]);
   return (
     <>
@@ -89,4 +89,16 @@ async function LinkPreview({ subAccountId, pageId, token }: { subAccountId: stri
       {content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(content.root ?? content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
     </>
   );
+}
+
+/**
+ * The preview's "Book your call": the page's own link and the player's own button (cleaned on the server as for buyers,
+ * docs/FUNNELS.md "Your own Book button"). The draft's parts hidden until the video unlocks show once the preview's own
+ * count unlocks it.
+ */
+function previewPlayer(content: PageContent): { bookHref: string | null; buttonHtml: string | null } {
+  const player = content.sections.find((s) => s.type === "vsl_watch");
+  if (!player || player.type !== "vsl_watch") return { bookHref: null, buttonHtml: null };
+  const href = player.ctaHref || null;
+  return { bookHref: href, buttonHtml: vslButtonHtml(player.unlockButtonHtml, href) };
 }

@@ -37,6 +37,7 @@ export type NodeInput = {
   children?: NodeInput[];
   responsive?: PageNode["responsive"];
   hidden?: PageNode["hidden"];
+  hideUntilVideoUnlocks?: boolean;
   globalId?: string;
   name?: string;
 };
@@ -48,6 +49,7 @@ export function createNode(input: NodeInput | NodeTemplate, opts: { freshIds?: b
     const node: PageNode = { id: !opts.freshIds && n.id ? n.id : newNodeId(), type: n.type, props: clone(n.props ?? {}) };
     if (n.responsive) node.responsive = clone(n.responsive);
     if (n.hidden) node.hidden = clone(n.hidden);
+    if (n.hideUntilVideoUnlocks === true) node.hideUntilVideoUnlocks = true;
     if (n.globalId) node.globalId = n.globalId;
     if (n.name) node.name = n.name;
     if (isLayoutType(n.type)) node.children = (n.children ?? []).map(make);
@@ -238,6 +240,16 @@ export function setNodeHidden(root: PageNode[], id: string, device: Device, hidd
   for (const d of Object.keys(h) as Device[]) if (!h[d]) delete h[d];
   if (Object.keys(h).length) node.hidden = h;
   else delete node.hidden;
+  return next;
+}
+
+/** "Hide until video unlocks" on or off for a node (docs/FUNNELS.md "Hide until the video unlocks"). */
+export function setNodeGate(root: PageNode[], id: string, on: boolean): PageNode[] {
+  const next = clone(root);
+  const node = findNode(next, id);
+  if (!node) throw new TreeOpError(`There's no node "${id}" on the page.`);
+  if (on) node.hideUntilVideoUnlocks = true;
+  else delete node.hideUntilVideoUnlocks;
   return next;
 }
 
@@ -443,6 +455,7 @@ export function copyBody(n: PageNode, top = true): Record<string, unknown> {
   const out: Record<string, unknown> = { ...rest };
   if (top) {
     delete out.hidden;
+    delete out.hideUntilVideoUnlocks;
     delete out.name;
   }
   if (children) out.children = children.map((c) => copyBody(c, false));
@@ -459,8 +472,10 @@ export function copyFrom(global: PageNode, existing: PageNode): PageNode {
     const out: PageNode = { ...rest, id: e?.id ?? newNodeId() };
     if (top) {
       delete out.hidden;
+      delete out.hideUntilVideoUnlocks;
       delete out.name;
       if (e?.hidden) out.hidden = e.hidden;
+      if (e?.hideUntilVideoUnlocks) out.hideUntilVideoUnlocks = true;
       if (e?.name) out.name = e.name;
       if (existing.globalId) out.globalId = existing.globalId;
     }

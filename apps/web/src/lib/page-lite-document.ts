@@ -10,6 +10,7 @@ import type { VslWatchClient } from "@/components/page/vsl-watch";
 import { loadSiteChrome } from "@/components/site-chrome";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { loadPageImages } from "@/lib/site-page-html";
+import { visitorContent } from "@/lib/vsl-reveal";
 import type { LitePageData } from "@/page-lite/app";
 import { PAGE_LITE_CSS, PAGE_LITE_PRELOAD, PAGE_LITE_SCRIPT, renderLitePage } from "@/page-lite/generated";
 
@@ -55,7 +56,9 @@ export async function litePageDocument(input: {
   images?: PageImages;
 }): Promise<string> {
   const { subAccountId, page } = input;
-  const content = page.content;
+  // Parts hidden until the video unlocks, and the player's link and own button, only for a visitor whose video is
+  // unlocked (docs/FUNNELS.md "Hide until the video unlocks"); everyone else (and every cached copy) gets their markers.
+  const content = visitorContent(page.content, input.vsl?.unlocked === true);
   const [forms, calendars, reviews, tracking, images, chrome] = await Promise.all([
     loadPageForms(subAccountId, content),
     loadPageCalendars(subAccountId, content, [], page.afterBooking ?? null),
@@ -95,7 +98,7 @@ export async function litePageDocument(input: {
     input.appHost ? "" : '<link rel="icon" href="/site-icon">',
   ].join("");
   const tracker = trackerCode(input.cached ? {} : (input.fields ?? {}), { pageToken: pageEventToken(page.id), lead: tracking.lead, names: tracking.names });
-  const formsScript = content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(content.root ?? content.sections));
+  const formsScript = page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.root ?? page.content.sections));
   // The page tree's style sheet (docs/FUNNELS.md "Page builder"), made here so the page's script doesn't carry its code.
   const treeStyle = content.root ? treeCss(content.root) : "";
   const head = [

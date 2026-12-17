@@ -19,6 +19,7 @@ import {
   removeNodes,
   renameNode,
   setNodeCss,
+  setNodeGate,
   setNodeHidden,
   updateNodeProps,
   walkTree,
@@ -47,8 +48,16 @@ const nodeInput: z.ZodType<NodeInput> = z.lazy(() =>
     responsive: z.object({ tablet: z.record(z.string(), z.unknown()).optional(), mobile: z.record(z.string(), z.unknown()).optional() }).optional(),
     hidden: z.object({ desktop: z.boolean().optional(), tablet: z.boolean().optional(), mobile: z.boolean().optional() }).optional(),
     name: z.string().max(80).optional(),
+    hideUntilVideoUnlocks: z.boolean().optional().describe("true: kept off the page until the visitor's locked video (vsl_watch) unlocks"),
   }),
 );
+
+const gateArg = z
+  .boolean()
+  .optional()
+  .describe(
+    "true: hide it (and everything inside it) until the page's locked video (vsl_watch) unlocks for the visitor; false shows it always. While locked the server leaves its words, links and data out of the page entirely; once the watch time is reached it appears in place without a reload. Not for the vsl_watch block itself.",
+  );
 
 /** A short line of a node's own words (Layers, outlines). */
 function snippet(n: PageNode): string | null {
@@ -124,7 +133,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_page_tree",
-    "A section page as the page builder's tree (content v2): every node with its id, type, props, children, per-device changes (responsive) and per-device hiding. v1 pages come back upgraded (each section a block) and are stored as v2 on their next change. outline: true gives one short line per node instead (fewer tokens); node_id: only that part of the page. place: the page's funnel (with the step showing it and the funnel's pages in step order) or website (with its pages), or null.",
+    "A section page as the page builder's tree (content v2): every node with its id, type, props, children, per-device changes (responsive), per-device hiding and hideUntilVideoUnlocks (shown only once the page's locked video unlocks). v1 pages come back upgraded (each section a block) and are stored as v2 on their next change. outline: true gives one short line per node instead (fewer tokens); node_id: only that part of the page. place: the page's funnel (with the step showing it and the funnel's pages in step order) or website (with its pages), or null.",
     { ...subArg, page_id: z.uuid(), outline: z.boolean().optional(), node_id: z.string().max(64).optional() },
     async ({ sub_account_id, page_id, outline, node_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -174,8 +183,9 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       template_id: z.uuid().optional().describe("A saved section's id (list_section_templates)"),
       global_id: z.uuid().optional().describe("A global section's id (list_global_sections, one with an outline): a linked copy"),
       props: z.record(z.string(), z.unknown()).optional().describe("With element: props to set on the new node (style merges)"),
+      hide_until_video_unlocks: gateArg,
     },
-    async ({ sub_account_id, page_id, parent_id, index, element, node, template_id, global_id, props }) => {
+    async ({ sub_account_id, page_id, parent_id, index, element, node, template_id, global_id, props, hide_until_video_unlocks }) => {
       const sub = await writable(sub_account_id);
       if ([element, node, template_id, global_id].filter(Boolean).length !== 1) throw new UserFacingError("Give one of element (a library key), node, template_id or global_id.");
       let made: PageNode;
@@ -190,6 +200,10 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
         throw new UserFacingError((e as Error).message);
       }
       if (props && element) made = updateNodeProps([made], made.id, props)[0]!;
+      if (hide_until_video_unlocks !== undefined) {
+        if (hide_until_video_unlocks && made.type === "vsl_watch") throw new UserFacingError("The locked video itself can't be hidden until it unlocks.");
+        made = setNodeGate([made], made.id, hide_until_video_unlocks)[0]!;
+      }
       const { root, result, editorUrl } = await change(sub, page_id, (r) => insertNode(r, { parentId: parent_id ?? null, index, node: made }));
       const found = locateNode(root, result.id);
       // Ids inside it (a section's row and column), so the next call can fill them.
@@ -276,7 +290,7 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_node",
-    'Change one node of a section page\'s draft. props: the props to change (style, attrs and a booking block\'s look merge key by key; null removes a key). device: "tablet" or "mobile" makes the change on that device only (e.g. a smaller headline on phones); default desktop, which every device shows unless it changes it. replace: true sets the desktop props to exactly props. hidden: show or hide it per device, e.g. { mobile: true }. name: its name in Layers ("" resets). css: the node\'s own CSS, scoped to it ("" or null removes it; see list_element_types elementCss), e.g. a booking block\'s "& .asr-bk-times::-webkit-scrollbar-thumb { background: #b2f64d }". A booking block\'s look (scrollbar, time buttons, days, card, font, steps, buttons) is props.look (list_element_types bookingLook). A video\'s border and glow (video_embed, and the video and vsl_watch blocks): props border: true, glow: true (a soft glow in the same colour), borderColor ("brand", the default, follows the page\'s brand colour; or "#f97316"), borderWidth (1 to 12 px, default 2); they follow the player\'s corner radius on every screen size, e.g. { "border": true, "glow": true }. detach: true makes a copy of a global section (a node with a globalId) the page\'s own, so it no longer changes with the others. clear_overrides: per-device changes to drop, e.g. ["style.fontSize"] or ["look.accent"] (with device). Publish the page to make it live: the live page and preview links draw exactly what the builder shows.',
+    'Change one node of a section page\'s draft. props: the props to change (style, attrs and a booking block\'s look merge key by key; null removes a key). device: "tablet" or "mobile" makes the change on that device only (e.g. a smaller headline on phones); default desktop, which every device shows unless it changes it. replace: true sets the desktop props to exactly props. hidden: show or hide it per device, e.g. { mobile: true }. name: its name in Layers ("" resets). css: the node\'s own CSS, scoped to it ("" or null removes it; see list_element_types elementCss), e.g. a booking block\'s "& .asr-bk-times::-webkit-scrollbar-thumb { background: #b2f64d }". A booking block\'s look (scrollbar, time buttons, days, card, font, steps, buttons) is props.look (list_element_types bookingLook). A video\'s border and glow (video_embed, and the video and vsl_watch blocks): props border: true, glow: true (a soft glow in the same colour), borderColor ("brand", the default, follows the page\'s brand colour; or "#f97316"), borderWidth (1 to 12 px, default 2); they follow the player\'s corner radius on every screen size, e.g. { "border": true, "glow": true }. detach: true makes a copy of a global section (a node with a globalId) the page\'s own, so it no longer changes with the others. clear_overrides: per-device changes to drop, e.g. ["style.fontSize"] or ["look.accent"] (with device). hide_until_video_unlocks: true keeps the node off the live page until the page\'s locked video (vsl_watch) unlocks for the visitor, then shows it in place without a reload (false: always shown). A vsl_watch block\'s props.unlockButtonHtml is your own Book button (HTML and CSS, {href} for the booking link; see update_paid_vsl_funnel). Publish the page to make it live: the live page and preview links draw exactly what the builder shows.',
     {
       ...subArg,
       page_id: z.uuid(),
@@ -289,10 +303,11 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
       css: z.string().max(5_000).nullable().optional().describe('The node\'s own CSS ("" or null removes it)'),
       clear_overrides: z.array(z.string().max(60)).max(40).optional(),
       detach: z.boolean().optional().describe("true: unlink this copy from its global section"),
+      hide_until_video_unlocks: gateArg,
     },
-    async ({ sub_account_id, page_id, node_id, props, device: d, replace, hidden, name, css, clear_overrides, detach }) => {
+    async ({ sub_account_id, page_id, node_id, props, device: d, replace, hidden, name, css, clear_overrides, detach, hide_until_video_unlocks }) => {
       const sub = await writable(sub_account_id);
-      if (!props && !hidden && name === undefined && css === undefined && !clear_overrides?.length && !detach) throw new UserFacingError("Give props, hidden, name, css, clear_overrides or detach to change.");
+      if (!props && !hidden && name === undefined && css === undefined && !clear_overrides?.length && !detach && hide_until_video_unlocks === undefined) throw new UserFacingError("Give props, hidden, name, css, clear_overrides, detach or hide_until_video_unlocks to change.");
       if (clear_overrides?.length && (d === undefined || d === "desktop")) throw new UserFacingError('clear_overrides needs device "tablet" or "mobile".');
       const { root, editorUrl } = await change(sub, page_id, (r) => {
         let next = r;
@@ -301,6 +316,10 @@ export function pageTreeTools(tool: ToolFn, ctx: McpCtx) {
         for (const [dev, v] of Object.entries(hidden ?? {})) if (typeof v === "boolean") next = setNodeHidden(next, node_id, dev as z.infer<typeof device>, v);
         if (name !== undefined) next = renameNode(next, node_id, name);
         if (css !== undefined) next = setNodeCss(next, node_id, css ?? "");
+        if (hide_until_video_unlocks !== undefined) {
+          if (hide_until_video_unlocks && findNode(next, node_id)?.type === "vsl_watch") throw new UserFacingError("The locked video itself can't be hidden until it unlocks.");
+          next = setNodeGate(next, node_id, hide_until_video_unlocks);
+        }
         if (detach) {
           // Unlinked before saving, so changes made in the same call stay this page's own.
           next = structuredClone(next);

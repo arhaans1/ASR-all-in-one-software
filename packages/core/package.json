@@ -24,6 +24,7 @@
     "./merge-fields": "./src/merge-fields.ts",
     "./page-schema": "./src/page-schema.ts",
     "./vsl-note": "./src/vsl-note.ts",
+    "./vsl-gate": "./src/vsl-gate.ts",
     "./page-popups": "./src/page-popups.ts",
     "./page-popup-links": "./src/page-popup-links.ts",
     "./page-tree": "./src/page-tree/schema.ts",

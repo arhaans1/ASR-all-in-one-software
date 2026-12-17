@@ -189,6 +189,9 @@ export const videoSection = z.object({
   ...videoFrameFields,
 });
 
+/** The most characters a locked video's own button HTML may have. */
+export const VSL_BUTTON_HTML_MAX = 20_000;
+
 /**
  * The locked video of a paid VSL funnel (docs/FUNNELS.md "Paid VSL call booking"): only people who paid (or open their
  * own watch link) can play it; no seeking or speed change, it pauses when the tab is hidden, and the button appears once
@@ -216,6 +219,17 @@ export const vslWatchSection = z.object({
     .nullable()
     .optional()
     .describe('The line under the video until the button appears. Leave out for "Keep watching: the button to book your call appears in {time}."; "" hides it; {time} is the time left (m:ss)'),
+  /**
+   * Your own button in place of "Book your call" (docs/FUNNELS.md "Your own Book button"): HTML and CSS drawn in its own
+   * shadow root (the page's styles can't reach it, its CSS can't reach the page). {href} is the buyer's booking link.
+   * Empty, or without a usable {href} link: the default button. Sent only once the video unlocks.
+   */
+  unlockButtonHtml: z
+    .string()
+    .max(VSL_BUTTON_HTML_MAX)
+    .nullable()
+    .optional()
+    .describe('Your own HTML/CSS for the button that appears when the video unlocks, e.g. <a href="{href}" class="b">Book my call</a><style>.b{…}</style>. {href} becomes the buyer\'s booking link (same tab). Scripts and on* handlers are removed; leave out or "" for the default button'),
   ...videoFrameFields,
 });
 
@@ -574,7 +588,8 @@ export type SectionTone = (typeof SECTION_TONES)[number];
 /** `globalId`: the global section this is a copy of (docs/FUNNELS.md "Global sections"). */
 /** `hideOn`: left out of the live page on phones or on computers (docs/FUNNELS.md "Show on phones or computers"). */
 /** `tone`: the section's own background. */
-export type StoredSection = Section & { id: string; events?: ButtonEvents; globalId?: string; hideOn?: "mobile" | "desktop"; tone?: SectionTone };
+/** `hideUntilVideoUnlocks`: left out of the page until the locked video's button unlocks (docs/FUNNELS.md "Hide until the video unlocks"). */
+export type StoredSection = Section & { id: string; events?: ButtonEvents; globalId?: string; hideOn?: "mobile" | "desktop"; hideUntilVideoUnlocks?: boolean; tone?: SectionTone };
 
 /** A page's popup form: buttons linking to "#popup" open it (a dialog on desktop, a bottom sheet on phones). */
 export const popupSchema = z.object({
@@ -647,7 +662,7 @@ export const MAX_PAGE_SECTIONS = 40;
 
 const storedSectionSchema = z.intersection(
   sectionSchema,
-  z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional(), globalId: z.string().uuid().optional(), hideOn: z.enum(["mobile", "desktop"]).optional(), tone: z.enum(SECTION_TONES).optional() }),
+  z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional(), globalId: z.string().uuid().optional(), hideOn: z.enum(["mobile", "desktop"]).optional(), hideUntilVideoUnlocks: z.boolean().optional(), tone: z.enum(SECTION_TONES).optional() }),
 );
 
 export const pageContentSchema = z.object({
@@ -933,6 +948,7 @@ function parseTree(raw: unknown, mode: TreeMode, issues: string[]): PageNode[] {
       const hidden = Object.fromEntries((["desktop", "tablet", "mobile"] as const).filter((d) => h[d] === true).map((d) => [d, true]));
       if (Object.keys(hidden).length) node.hidden = hidden;
     }
+    if (v.hideUntilVideoUnlocks === true) node.hideUntilVideoUnlocks = true;
     if (typeof v.globalId === "string" && z.string().uuid().safeParse(v.globalId).success) node.globalId = v.globalId;
     if (typeof v.name === "string" && v.name.trim()) node.name = v.name.trim().slice(0, 80);
     // Its own CSS (docs/FUNNELS.md "Element CSS"): kept only while it can be used.

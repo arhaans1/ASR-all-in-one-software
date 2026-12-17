@@ -9,7 +9,8 @@ import { pageMetadata, PublishedPageBody } from "@/components/page/published-pag
 import { onClientDomain } from "@/lib/cdn-internal";
 import { isAppHost, requestHost } from "@/lib/hosts";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
-import { bookLink, vslClient, vslCookies } from "@/lib/vsl-pass";
+import { vslClient, vslCookies } from "@/lib/vsl-pass";
+import { unlockedContent, unlockedPlayer } from "@/lib/vsl-reveal";
 
 type Params = Promise<{ subAccountId: string; slug: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -69,8 +70,12 @@ export default async function PublicPage({ params, searchParams }: { params: Par
     redirect(`/api/vsl/pass?${pass.toString()}`);
   }
   const clientDomain = onClientDomain(h, subAccountId);
-  const bookHref = vsl && player?.type === "vsl_watch" ? await bookLink(player.ctaHref, { subAccountId, clientDomain, contactId: vsl.contactId, host }) : null;
   const thankYou = thankYouParam ?? kept?.thankYou ?? null;
-  return <PublishedPageBody subAccountId={subAccountId} page={page} thankYou={thankYou} vsl={vsl ? vslClient(page.id, vsl, bookHref) : null} />;
+  // Unlocked already (this visit or another device): the whole page, the buyer's links and the player's own button. Until
+  // then the page has none of them (PublishedPageBody withholds them; /api/vsl/watch sends them once it unlocks).
+  const opts = vsl ? { subAccountId, clientDomain, contactId: vsl.contactId, host } : null;
+  const open = vsl?.unlocked && opts ? await Promise.all([unlockedContent(page.content, opts), unlockedPlayer(page.content, opts)]) : null;
+  const shown = open ? { ...page, content: open[0] } : page;
+  return <PublishedPageBody subAccountId={subAccountId} page={shown} thankYou={thankYou} vsl={vsl ? vslClient(page.id, vsl, open?.[1] ?? null, { subAccountId, slug }) : null} />;
 }
 

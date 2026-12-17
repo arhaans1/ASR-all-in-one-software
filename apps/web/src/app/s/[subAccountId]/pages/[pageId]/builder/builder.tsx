@@ -5,7 +5,7 @@ import { FORM_FONTS } from "@asr/core/form-theme";
 import { cleanPageTokens, PAGE_TOKEN_COLORS, PAGE_TOKEN_SIZES, type PageTokens } from "@asr/core/page-tokens";
 import { AI_SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import { nodeLabel, type CatalogItem } from "@asr/core/page-tree/catalog";
-import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, duplicateNodes, findNode, nudgeNodes, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, removeNodes, renameNode, sameCopy, sectionFromNode, setNodeCss, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
+import { clearNodeOverride, createFromCatalog, nodeLook, pasteNodeLook, type NodeLook, createNode, duplicateNode, duplicateNodes, findNode, nudgeNodes, insertNode, globalCopies, locateNode, moveNode, newNodeId, nodeFromSection, removeNode, removeNodes, renameNode, sameCopy, sectionFromNode, setNodeCss, setNodeGate, setNodeHidden, TreeOpError, updateNodeProps } from "@asr/core/page-tree/ops";
 import { applyPagePopups, pagePopups } from "@asr/core/page-popup-links";
 import { treeCss } from "@asr/core/page-tree/style";
 import { customCssProblem } from "@asr/core/page-tree/custom-css";
@@ -1254,6 +1254,7 @@ export function PageBuilder({
                   change((r) => ids.reduce((t, id) => clearNodeOverride(t, id, device, key), r), null, ids);
                 }}
                 onHidden={(d, hidden) => change((r) => setNodeHidden(r, selected.id, d, hidden), null, selected.id)}
+                onGate={(on) => change((r) => setNodeGate(r, selected.id, on), null, selected.id)}
                 onRename={(name) => change((r) => renameNode(r, selected.id, name), `${selected.id}:name`)}
                 onCss={(css) => change((r) => setNodeCss(r, selected.id, css), `${selected.id}:css`, selected.id)}
                 saved={saveFor(selected)}
@@ -1266,7 +1267,7 @@ export function PageBuilder({
                       formOptions={formOptions}
                       calendarOptions={calendarOptions}
                       productOptions={productOptions}
-                      onChange={(s) => change((r) => updateNodeProps(r, selected.id, nodeFromSection({ ...s, id: selected.id }).props, { replace: true }), `${selected.id}:settings`, selected.id)}
+                      onChange={(s) => change((r) => setNodeGate(updateNodeProps(r, selected.id, nodeFromSection({ ...s, id: selected.id }).props, { replace: true }), selected.id, s.hideUntilVideoUnlocks === true && s.type !== "vsl_watch"), `${selected.id}:settings`, selected.id)}
                       bookDelay={
                         bookDelay
                           ? {

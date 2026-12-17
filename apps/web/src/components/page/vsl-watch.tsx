@@ -3,7 +3,8 @@
 import { videoEmbed, youtubeId } from "@asr/core/course-video";
 import { VSL_UNLOCK_NOTE, vslUnlockNote } from "@asr/core/vsl-note";
 import { Lock, Pause, Play, PlayCircle } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { PageNode } from "@asr/core/page-tree/types";
+import { createElement, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui/cn";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { T } from "./editable";
@@ -26,8 +27,29 @@ export type VslWatchClient = {
   unlockSeconds: number;
   unlocked: boolean;
   preview?: boolean;
-  /** "Book your call" for this buyer: on the client's domain when they're on it, with their contact link (next-step.ts vslBookHref). */
+  /**
+   * "Book your call" for this buyer: on the client's domain when they're on it, with their contact link (next-step.ts
+   * vslBookHref). Only once unlocked: a locked page never has it.
+   */
   bookHref?: string | null;
+  /** The player's own button HTML for this buyer ({href} filled in, cleaned: vslButtonHtml), only once unlocked. */
+  buttonHtml?: string | null;
+  /** The page's address (account and slug), so /api/vsl/watch can send the parts hidden until the video unlocks. */
+  address?: { s: string; p: string } | null;
+};
+
+/**
+ * What /api/vsl/watch sends once the video unlocks (docs/FUNNELS.md "Hide until the video unlocks"): the parts hidden
+ * until then (with their style sheet, forms and calendars), the buyer's booking link and the player's own button.
+ */
+export type VslReveal = {
+  nodes: PageNode[];
+  css: string;
+  forms: Record<string, unknown>;
+  calendars: Record<string, unknown>;
+  reviews: unknown;
+  bookHref: string | null;
+  buttonHtml: string | null;
 };
 
 const BEAT_MS = 15_000;
@@ -37,7 +59,7 @@ const mmss = (s: number) => {
   return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
 };
 
-export function VslWatchBlock({ url, access, editing, lockedText, unlockNote, button, frame = null }: { url: string; access: VslWatchClient | null; editing: boolean; lockedText: string | null; unlockNote?: string | null; button: ReactNode; frame?: string | null }) {
+export function VslWatchBlock({ url, access, editing, lockedText, unlockNote, button, frame = null, onReveal }: { url: string; access: VslWatchClient | null; editing: boolean; lockedText: string | null; unlockNote?: string | null; button: ReactNode; frame?: string | null; onReveal?: (reveal: VslReveal | null) => void }) {
   if (editing) {
     // The line under the video, edited where it shows (as the heading and button text are): its own words, with {time}
     // for the time left. Cleared, it's the default line again; hidden ("") only from the section's settings.
@@ -66,23 +88,32 @@ export function VslWatchBlock({ url, access, editing, lockedText, unlockNote, bu
       </VideoFrame>
     );
   }
-  return <VslPlayer url={url} access={access} button={button} unlockNote={unlockNote} frame={frame} />;
+  return <VslPlayer url={url} access={access} button={button} unlockNote={unlockNote} frame={frame} onReveal={onReveal} />;
 }
 
-function VslPlayer({ url, access, button, unlockNote, frame }: { url: string; access: VslWatchClient; button: ReactNode; unlockNote?: string | null; frame: string | null }) {
+function VslPlayer({ url, access, button, unlockNote, frame, onReveal }: { url: string; access: VslWatchClient; button: ReactNode; unlockNote?: string | null; frame: string | null; onReveal?: (reveal: VslReveal | null) => void }) {
   const [watched, setWatched] = useState(access.watched);
   const [unlocked, setUnlocked] = useState(access.unlocked);
   const playing = useRef(false);
   const position = useRef(access.position);
   const pending = useRef(0);
   const sending = useRef(false);
+  // Unlocked on the server but the hidden parts not here yet: ask for them (again) with the next beat.
+  const revealed = useRef(access.unlocked);
+  const unlockedRef = useRef(access.unlocked);
+  const reveal = useRef(onReveal);
+  reveal.current = onReveal;
+  const asked = useRef(0);
 
   const flush = useCallback(
     async (beacon = false) => {
       if (access.preview) return void (pending.current = 0);
-      if (pending.current <= 0 || (sending.current && !beacon)) return;
-      const body = JSON.stringify({ page: access.pageId, t: access.token, s: pending.current, p: Math.floor(position.current) });
+      // At most a few tries for the hidden parts (each beat after the unlock), so a page that can't get them stops asking.
+      const want = !revealed.current && !!access.address && asked.current < 6;
+      if ((pending.current <= 0 && !(want && unlockedRef.current)) || (sending.current && !beacon)) return;
+      const body = JSON.stringify({ page: access.pageId, t: access.token, s: pending.current, p: Math.floor(position.current), ...(want && access.address ? { a: access.address.s, g: access.address.p, r: 1 } : {}) });
       pending.current = 0;
+      if (want && unlockedRef.current) asked.current += 1;
       if (beacon && typeof navigator.sendBeacon === "function") {
         navigator.sendBeacon("/api/vsl/watch", new Blob([body], { type: "application/json" }));
         return;
@@ -91,9 +122,17 @@ function VslPlayer({ url, access, button, unlockNote, frame }: { url: string; ac
       try {
         const res = await fetch("/api/vsl/watch", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true });
         if (res.ok) {
-          const d = (await res.json()) as { watched?: number; unlocked?: boolean };
+          const d = (await res.json()) as { watched?: number; unlocked?: boolean; reveal?: VslReveal | null };
           if (typeof d.watched === "number") setWatched(d.watched);
-          if (d.unlocked) setUnlocked(true);
+          if (!d.unlocked) unlockedRef.current = false;
+          else {
+            unlockedRef.current = true;
+            setUnlocked(true);
+            if (d.reveal && !revealed.current) {
+              revealed.current = true;
+              reveal.current?.(d.reveal);
+            }
+          }
         }
       } catch {
         /* offline: the seconds are lost, the next beat carries on */
@@ -101,7 +140,7 @@ function VslPlayer({ url, access, button, unlockNote, frame }: { url: string; ac
         sending.current = false;
       }
     },
-    [access.pageId, access.token, access.preview],
+    [access.pageId, access.token, access.preview, access.address?.s, access.address?.p],
   );
 
   // Count a second only while it plays and the page is in view; beat every 15 s.
@@ -121,12 +160,18 @@ function VslPlayer({ url, access, button, unlockNote, frame }: { url: string; ac
     };
   }, [flush]);
 
-  // Reaching the unlock time: ask the server straight away (it decides).
+  // Reaching the unlock time: ask the server straight away (it decides, and sends what was hidden until then).
   const due = !unlocked && watched >= access.unlockSeconds;
   useEffect(() => {
     if (!due) return;
-    if (access.preview) setUnlocked(true);
-    else void flush();
+    if (access.preview) {
+      setUnlocked(true);
+      revealed.current = true;
+      reveal.current?.(null);
+    } else {
+      unlockedRef.current = true;
+      void flush();
+    }
   }, [due, flush, access.preview]);
 
   const onPlaying = useCallback(
@@ -171,6 +216,54 @@ function VslPlayer({ url, access, button, unlockNote, frame }: { url: string; ac
     </div>
   );
 }
+
+/**
+ * The player's own button (docs/FUNNELS.md "Your own Book button"): the account's HTML and CSS in a shadow root of its
+ * own, so the page's styles can't reach it and its CSS can't reach the page. `html` came from the server once the video
+ * unlocked (vslButtonHtml: cleaned, {href} filled in). Links open in this tab; a `data-href` element opens its link on
+ * click. When it can't be drawn as a usable link (nothing to click, hidden, an error), the default button shows instead,
+ * so a buyer always has a way to book.
+ */
+export function VslOwnButton({ html, href, fallback }: { html: string | null | undefined; href: string | null | undefined; fallback: ReactNode }) {
+  const host = useRef<HTMLElement>(null);
+  const [failed, setFailed] = useState(!html?.trim() || !href);
+  useEffect(() => {
+    if (!html?.trim() || !href) return void setFailed(true);
+    const el = host.current;
+    if (!el) return;
+    let frame = 0;
+    try {
+      const root = el.shadowRoot ?? el.attachShadow({ mode: "open" });
+      root.innerHTML = `<style>${VSL_OWN_BUTTON_BASE}</style>${html}`;
+      for (const a of root.querySelectorAll("a[target]")) a.removeAttribute("target");
+      const targets = [...root.querySelectorAll<HTMLElement>("a[href],[data-href]")].filter((x) => x.getAttribute(x.tagName === "A" ? "href" : "data-href") === href);
+      for (const t of targets)
+        if (t.tagName !== "A")
+          t.addEventListener("click", (e) => {
+            e.preventDefault();
+            window.location.assign(href);
+          });
+      // Usable: something that links to the booking page, drawn and visible.
+      frame = requestAnimationFrame(() => {
+        const ok = targets.some((t) => {
+          const r = t.getBoundingClientRect();
+          const cs = getComputedStyle(t);
+          return r.width >= 1 && r.height >= 1 && cs.visibility !== "hidden" && cs.display !== "none" && cs.pointerEvents !== "none" && Number(cs.opacity || "1") > 0.05;
+        });
+        if (!ok) setFailed(true);
+      });
+    } catch {
+      setFailed(true);
+    }
+    return () => cancelAnimationFrame(frame);
+  }, [html, href]);
+  if (failed) return <>{fallback}</>;
+  // A custom element, so the page's own CSS for divs or spans doesn't reach the host either; its inline style resets it.
+  return createElement("asr-vsl-button", { ref: host, "data-vsl-own-button": "", style: { all: "initial", display: "block", width: "100%", maxWidth: "100%" } });
+}
+
+/** The shadow root's starting styles: nothing inherited from the page, a plain font, centred; the account's CSS comes after. */
+export const VSL_OWN_BUTTON_BASE = ':host{all:initial;display:block;width:100%;max-width:100%;overflow:visible;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.5;text-align:center}*,*::before,*::after{box-sizing:border-box}img,svg{max-width:100%;height:auto}';
 
 /** Pause when the tab is hidden or the window loses focus (the video frame can't take focus: it sits under a shield). */
 function useAutoPause(pause: () => void) {
