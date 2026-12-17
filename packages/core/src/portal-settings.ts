@@ -137,6 +137,8 @@ export type PortalLook = {
   accentColor: string | null;
   defaultTheme: PortalTheme;
   font: PortalFont | null;
+  /** The portal's one custom theme as stored (docs/PORTAL-THEME.md); null: drawn from the colours above. Use effectiveTheme. */
+  theme: unknown;
   memberAlias: string | null;
   teamAlias: string | null;
   welcomeMessage: string | null;
@@ -158,6 +160,7 @@ type LookRow = {
   accent_color: string | null;
   default_theme: string | null;
   font: string | null;
+  theme?: unknown;
   member_alias: string | null;
   team_alias: string | null;
   welcome_message: string | null;
@@ -188,6 +191,7 @@ export async function portalLook(tx: UserTx, subAccountId: string, fallbackOnly 
     accentColor: l.accent_color,
     defaultTheme: (PORTAL_THEMES as readonly string[]).includes(l.default_theme ?? "") ? (l.default_theme as PortalTheme) : "light",
     font: (PORTAL_FONTS as readonly string[]).includes(l.font ?? "") ? (l.font as PortalFont) : null,
+    theme: l.theme ?? null,
     memberAlias: l.member_alias,
     teamAlias: l.team_alias,
     welcomeMessage: l.welcome_message,

@@ -1,3 +1,4 @@
+import { channelRefused } from "./community";
 import { communities, communityPendingPosts, contacts, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -99,7 +100,7 @@ export async function submitMemberPost(tx: UserTx, subAccountId: string, contact
     );
   } catch (error) {
     if (hasPgCode(error, "54000")) throw new UserFacingError("You have 20 posts waiting for approval here. Please wait until the team has checked them.");
-    throw error;
+    channelRefused(error);
   }
   if (!result) throw new UserFacingError("You can't post in this channel.");
   return result;
