@@ -114,6 +114,21 @@ describe("Paid VSL MCP tools", () => {
     expect(out.funnel.id).toBe(FUNNEL);
   });
 
+  it("update_paid_vsl_funnel passes the player's own button HTML through (null = the default button)", async () => {
+    const html = '<a href="{href}" class="cta">Book my call</a><style>.cta{background:#b2f64d}</style>';
+    await setup("admin").run("update_paid_vsl_funnel")({ funnel_id: FUNNEL, player: { unlock_button_html: html } });
+    await setup("admin").run("update_paid_vsl_funnel")({ funnel_id: FUNNEL, player: { unlock_button_html: null } });
+    expect((calls[0]![2] as { player: Record<string, unknown> }).player.unlockButtonHtml).toBe(html);
+    expect((calls[2]![2] as { player: Record<string, unknown> }).player.unlockButtonHtml).toBeNull();
+  });
+
+  it("the player's button HTML input is limited and blank means the default button", async () => {
+    const { paidVslUpdateInput } = await import("@asr/core");
+    expect(paidVslUpdateInput.parse({ player: { unlockButtonHtml: "   " } }).player?.unlockButtonHtml).toBeNull();
+    expect(paidVslUpdateInput.parse({ player: { unlockButtonHtml: '<a href="{href}">Go</a>' } }).player?.unlockButtonHtml).toBe('<a href="{href}">Go</a>');
+    expect(() => paidVslUpdateInput.parse({ player: { unlockButtonHtml: "x".repeat(20_001) } })).toThrow();
+  });
+
   it("update_paid_vsl_funnel with nothing to change is refused", async () => {
     await expect(setup("admin").run("update_paid_vsl_funnel")({ funnel_id: FUNNEL })).rejects.toThrow("Pass at least one thing to change.");
   });

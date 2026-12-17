@@ -11,6 +11,7 @@ import { onClientDomain } from "@/lib/cdn-internal";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
 import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { loadPageImages } from "@/lib/site-page-html";
+import { visitorContent } from "@/lib/vsl-reveal";
 import type { VslWatchClient } from "./vsl-watch";
 
 type PublishedPage = NonNullable<Awaited<ReturnType<typeof getPublishedPageForVisitor>>>;
@@ -19,7 +20,11 @@ type PublishedPage = NonNullable<Awaited<ReturnType<typeof getPublishedPageForVi
  * A published page built from sections, as visitors see it: the tracker, the sections, forms, calendars and tracking code,
  * and, for a page of a published website, the site's header menu and footer (docs/FUNNELS.md "Websites").
  */
-export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = null, cached = false, appAddress = false }: { subAccountId: string; page: PublishedPage; thankYou: string | null; vsl?: VslWatchClient | null; cached?: boolean; appAddress?: boolean }) {
+export async function PublishedPageBody({ subAccountId, page: whole, thankYou, vsl = null, cached = false, appAddress = false }: { subAccountId: string; page: PublishedPage; thankYou: string | null; vsl?: VslWatchClient | null; cached?: boolean; appAddress?: boolean }) {
+  // Parts hidden until the video unlocks, and the player's link and own button, only for a visitor whose video is
+  // unlocked (docs/FUNNELS.md "Hide until the video unlocks"); everyone else (and every cached copy) gets their markers.
+  const page = { ...whole, content: visitorContent(whole.content, vsl?.unlocked === true) };
+  const usesForms = whole.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(whole.content.root ?? whole.content.sections));
   // On the client's own domain links in the site's menu are "/<slug>"; on the app's address "/p/<account>/<slug>".
   // A cached copy is on the client's domain (/cdn/page) unless it's an app address's copy (`appAddress`, /cdn/p-page).
   const clientDomain = !appAddress && (cached || onClientDomain(await headers(), subAccountId));
@@ -44,7 +49,7 @@ export async function PublishedPageBody({ subAccountId, page, thankYou, vsl = nu
       <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} checkouts={checkouts} reviews={reviews} vsl={vsl} order={order} images={images} treeStyle={page.content.root ? treeCss(page.content.root) : null} plainFooter={!chrome} />
       {chrome ? <SiteFooter chrome={chrome} /> : null}
       {/* "#popup:<form id>" buttons and custom code sections use the forms script (docs/CUSTOM-PAGES.md). */}
-      {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.root ?? page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
+      {usesForms ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
       {tracking.body && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.body }} />}
     </>
   );

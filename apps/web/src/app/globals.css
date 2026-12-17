@@ -493,3 +493,25 @@ main[aria-busy="true"] {
     display: inline-block;
   }
 }
+
+/* The page builder's mark on a part hidden until the locked video unlocks (docs/FUNNELS.md "Hide until the video
+   unlocks"); data-vsl-gated is only set while editing, never on a visitor's page. */
+[data-vsl-gated] {
+  outline: 2px dashed #f59e0b !important;
+  outline-offset: -2px;
+  position: relative;
+}
+[data-vsl-gated]::before {
+  content: "🔒 Hidden until video unlocks";
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 30;
+  pointer-events: none;
+  border-radius: 9999px;
+  background: #f59e0b;
+  color: #1c1917;
+  padding: 2px 10px;
+  font: 600 11px/18px ui-sans-serif, system-ui, sans-serif;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+}

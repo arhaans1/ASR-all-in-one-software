@@ -71,8 +71,11 @@ export function readCookie(header: string | null | undefined, name: string): str
 /** The pass and the after-payment reference this visit's cookies carry. */
 export const vslCookies = (header: string | null | undefined) => ({ pass: readCookie(header, VSL_PASS_COOKIE), thankYou: readCookie(header, VSL_THANK_YOU_COOKIE) });
 
-/** What the page's player gets: the watch state and the buyer's "Book your call" link (never how they got in). */
-export const vslClient = (pageId: string, a: VslWatchAccess, bookHref: string | null): VslWatchClient => ({
+/**
+ * What the page's player gets: the watch state, the page's address (for the parts hidden until the video unlocks) and,
+ * only once the video is unlocked, the buyer's "Book your call" link and the player's own button (never how they got in).
+ */
+export const vslClient = (pageId: string, a: VslWatchAccess, unlocked: { bookHref: string | null; buttonHtml: string | null } | null, address: { subAccountId: string; slug: string }): VslWatchClient => ({
   pageId,
   token: a.token,
   firstName: a.firstName,
@@ -80,5 +83,7 @@ export const vslClient = (pageId: string, a: VslWatchAccess, bookHref: string | 
   position: a.position,
   unlockSeconds: a.unlockSeconds,
   unlocked: a.unlocked,
-  bookHref,
+  bookHref: a.unlocked ? (unlocked?.bookHref ?? null) : null,
+  buttonHtml: a.unlocked ? (unlocked?.buttonHtml ?? null) : null,
+  address: { s: address.subAccountId, p: address.slug },
 });

@@ -7,7 +7,8 @@ import { isAppHost, requestHost } from "@/lib/hosts";
 import { litePageDocument } from "@/lib/page-lite-document";
 import { siteHeaders } from "@/lib/site-html";
 import { siteHtmlDocument } from "@/lib/site-page-html";
-import { bookLink, vslClient, vslCookies, vslTokenRedirect } from "@/lib/vsl-pass";
+import { vslClient, vslCookies, vslTokenRedirect } from "@/lib/vsl-pass";
+import { unlockedContent, unlockedPlayer } from "@/lib/vsl-reveal";
 
 export const dynamic = "force-dynamic";
 
@@ -59,8 +60,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
     const vsl = player
       ? await openVslWatch((fn) => withService(getDatabase(), fn), page.id, { watch: query.get(VSL_WATCH_PARAM), thankYou: ref, pass: kept?.pass, host }).catch(() => null)
       : null;
-    const bookHref = vsl && player?.type === "vsl_watch" ? await bookLink(player.ctaHref, { subAccountId, clientDomain, contactId: vsl.contactId, host }) : null;
-    const doc = await litePageDocument({ subAccountId, page, clientDomain, fields, thankYou, vsl: vsl ? vslClient(page.id, vsl, bookHref) : null, appHost: isAppHost(host), noindex: notFound });
+    // Unlocked already (this visit or another device): the whole page, the buyer's links and the player's own button. Until
+    // then the page has none of them (litePageDocument withholds them; /api/vsl/watch sends them once it unlocks).
+    const opts = vsl ? { subAccountId, clientDomain, contactId: vsl.contactId, host } : null;
+    const open = vsl?.unlocked && opts ? await Promise.all([unlockedContent(page.content, opts), unlockedPlayer(page.content, opts)]) : null;
+    const shown = open ? { ...page, content: open[0] } : page;
+    const doc = await litePageDocument({ subAccountId, page: shown, clientDomain, fields, thankYou, vsl: vsl ? vslClient(page.id, vsl, open?.[1] ?? null, { subAccountId, slug }) : null, appHost: isAppHost(host), noindex: notFound });
     const timing = `page;dur=${Math.round(pageMs)}, total;dur=${Math.round(performance.now() - started)};desc="rendered for this visit"`;
     return new Response(doc, {
       status: notFound ? 404 : 200,

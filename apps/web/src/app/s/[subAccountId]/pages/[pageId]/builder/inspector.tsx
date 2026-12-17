@@ -38,6 +38,7 @@ export function Inspector({
   onProps,
   onClearOverride,
   onHidden,
+  onGate,
   onRename,
   onCss,
   saved,
@@ -57,6 +58,8 @@ export function Inspector({
   onProps: (patch: Props, opts: { device?: Device; key: string; group?: boolean }) => void;
   onClearOverride: (key: string) => void;
   onHidden: (device: Device, hidden: boolean) => void;
+  /** "Hide until video unlocks" on or off (docs/FUNNELS.md "Hide until the video unlocks"). */
+  onGate?: (on: boolean) => void;
   onRename: (name: string) => void;
   /** Sets the part's own CSS (Advanced tab; docs/FUNNELS.md "Element CSS"): only CSS that can be used; "" removes it. */
   onCss: (css: string) => void;
@@ -99,7 +102,7 @@ export function Inspector({
         ) : tab === "style" ? (
           <StyleFields node={node} device={device} swatches={swatches} onProps={onProps} onClearOverride={onClearOverride} />
         ) : (
-          <AdvancedFields node={node} onProps={onProps} onHidden={onHidden} onRename={onRename} onCss={onCss} saved={saved} />
+          <AdvancedFields node={node} onProps={onProps} onHidden={onHidden} onGate={onGate} onRename={onRename} onCss={onCss} saved={saved} />
         )}
       </div>
     </div>
@@ -582,7 +585,7 @@ function SaveForLater({ node, saved }: { node: PageNode; saved: SaveFor }) {
   );
 }
 
-function AdvancedFields({ node, onProps, onHidden, onRename, onCss, saved }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onHidden: (device: Device, hidden: boolean) => void; onRename: (name: string) => void; onCss: (css: string) => void; saved: SaveFor }) {
+function AdvancedFields({ node, onProps, onHidden, onGate, onRename, onCss, saved }: { node: PageNode; onProps: (patch: Props, opts: { key: string }) => void; onHidden: (device: Device, hidden: boolean) => void; onGate?: (on: boolean) => void; onRename: (name: string) => void; onCss: (css: string) => void; saved: SaveFor }) {
   const [attrText, setAttrText] = useState(() => Object.entries((node.props.attrs as Record<string, string> | undefined) ?? {}).map(([k, v]) => `${k}=${v}`).join("\n"));
   const block = isBlockType(node.type);
   return (
@@ -608,6 +611,14 @@ function AdvancedFields({ node, onProps, onHidden, onRename, onCss, saved }: { n
           })}
         </div>
       </Group>
+      {onGate && node.type !== "vsl_watch" ? (
+        <Group title="Locked video">
+          <Toggle id={`a-${node.id}-gate`} label="Hide until video unlocks" checked={node.hideUntilVideoUnlocks === true} onChange={onGate} />
+          <p className="mt-1.5 text-xs text-muted">
+            On a page with a locked video (paid VSL), this part isn&apos;t sent to the visitor until they&apos;ve watched enough to unlock the video&apos;s button; then it appears here, without a reload. Returning buyers see it straight away. The editor marks it with a dashed outline.
+          </p>
+        </Group>
+      ) : null}
       {node.type === "button" ? <HoverFields node={node} onProps={onProps} /> : null}
       {block ? null : <AnimationFields node={node} onProps={onProps} />}
       <Group title="Name in Layers">

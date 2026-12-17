@@ -8,7 +8,7 @@ import { formatWatchDelay, funnelMergeFields, funnelSettingsSchema, parseFunnelS
 import { renderTemplate } from "./merge-fields";
 import { pageFunnelStep } from "./page-funnel-step";
 import { storedBookDelay } from "./page-book-delay";
-import { isHtmlPage, type PageContent } from "./page-schema";
+import { isHtmlPage, VSL_BUTTON_HTML_MAX, type PageContent } from "./page-schema";
 import { applySectionsToTree } from "./page-tree/walk";
 import { pageFormIds } from "./funnel-steps";
 import { vslUnlockNote } from "./vsl-note";
@@ -140,6 +140,10 @@ export async function paidVslOverview(tx: UserTx, subAccountId: string, funnelId
                 // The line under the video until the button appears: null is the default line, "" hides it.
                 unlockNote: player.unlockNote ?? null,
                 unlockNoteShown: vslUnlockNote(player.unlockNote as string | null | undefined, "{time}"),
+                // Your own button once the video unlocks (docs/FUNNELS.md "Your own Book button"): null is the default
+                // button; without {href} it can't link to the booking page, so the default button shows instead.
+                unlockButtonHtml: (player.unlockButtonHtml as string | null | undefined) || null,
+                unlockButtonShown: player.unlockButtonHtml && /\{\s*href\s*\}/i.test(String(player.unlockButtonHtml)) ? "custom" : "default",
               }
             : null,
         }
@@ -180,6 +184,13 @@ export const paidVslUpdateInput = z
         lockedText: nullableText(300).optional(),
         // The line under the video until the button appears ({time}: the time left); null: the default line, "": hidden.
         unlockNote: nullableText(200).optional(),
+        // Your own button HTML/CSS once the video unlocks ({href}: the buyer's booking link); null or "": the default button.
+        unlockButtonHtml: z
+          .string()
+          .max(VSL_BUTTON_HTML_MAX)
+          .nullable()
+          .optional()
+          .transform((v) => (v === undefined ? undefined : v?.trim() ? v : null)),
       })
       .optional(),
     qualifyingQuestions: bookingQuestionsSchema.optional(),

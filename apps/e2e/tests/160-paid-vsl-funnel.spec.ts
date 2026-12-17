@@ -172,12 +172,49 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   const first = await (await beat(600)).json();
   expect(first.watched).toBeLessThanOrEqual(36);
   expect(first.unlocked).toBe(false);
-  await db`update vsl_watch_progress set last_beat_at = now() - interval '2 minutes' where contact_id = ${buyer!.id}`;
-  expect(await (await beat(60)).json()).toMatchObject({ unlocked: true, unlockSeconds: 60 });
 
-  // Reloading (or the emailed link) remembers it: the button is there and leads to the booking page.
+  // A part hidden until the video unlocks and the player's own button (docs/FUNNELS.md "Hide until the video unlocks",
+  // "Your own Book button"), set through MCP. While it's locked the server sends none of it: not the part, not the
+  // button's HTML, not the booking link.
+  const bookingPath = new URL(funnel.booking.liveUrl).pathname;
+  await mcp("insert_node", { sub_account_id: sub, page_id: watchPageId, element: "headline", props: { text: "Bonus: the offer stack" }, hide_until_video_unlocks: true });
+  const ownButton = '<a href="{href}" target="_blank" class="mine">Grab my call slot</a><style>.mine{display:inline-block;padding:14px 28px;background:#111;color:#fff;border-radius:12px}</style>';
+  const withButton = await mcp("update_paid_vsl_funnel", { sub_account_id: sub, funnel_id: funnelId, player: { unlock_button_html: ownButton } });
+  expect(withButton.funnel.watch.player).toMatchObject({ unlockButtonHtml: ownButton, unlockButtonShown: "custom" });
+  await mcp("publish_page", { sub_account_id: sub, page_id: watchPageId });
+  const lockedHtml = await (await visitor.request.get(watchUrl)).text();
+  expect(lockedHtml).toContain("Your training");
+  for (const secret of ["Bonus: the offer stack", "Grab my call slot", "unlockButtonHtml", "{href}", bookingPath]) expect(lockedHtml, secret).not.toContain(secret);
+
+  // The watch time is reached: the page (still locked when it loads) asks at once, the server unlocks it (the watched
+  // tag, the deal's stage) and sends the hidden part and the button, drawn in place without a reload.
+  await db`update vsl_watch_progress set watched_seconds = 60 where contact_id = ${buyer!.id}`;
+  const loaded = await visitor.goto(watchUrl);
+  expect(await loaded!.text()).not.toContain("Bonus: the offer stack");
+  await expect(visitor.getByRole("heading", { name: "Bonus: the offer stack" })).toBeVisible();
+  const own = visitor.getByRole("link", { name: "Grab my call slot" });
+  await expect(own).toBeVisible();
+  expect(await own.getAttribute("href")).toMatch(new RegExp(`${bookingPath}\\?asr_c=[0-9a-z-]{36}\\.`));
+  await expect(own).not.toHaveAttribute("target", /.*/);
+  await expect(visitor.getByRole("link", { name: "Book your call" })).toHaveCount(0);
+  expect(await (await beat(0)).json()).toMatchObject({ unlocked: true, unlockSeconds: 60 });
+  await expect.poll(async () => (await db<{ tags: string[] }[]>`select tags from contacts where id = ${buyer!.id}`)[0]!.tags).toEqual(expect.arrayContaining(["fn-pvsl-watched"]));
+  // It fits a phone and a computer: nothing cut off, no sideways scrolling.
+  for (const width of [390, 1280]) {
+    await visitor.setViewportSize({ width, height: 844 });
+    expect(await visitor.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const box = (await own.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(box.height).toBeGreaterThan(20);
+  }
+  await visitor.setViewportSize({ width: 1280, height: 720 });
+
+  // Reloading (or the emailed link, another device) remembers it: the part and the button are there at once and lead to
+  // the booking page.
   await visitor.goto(`${watchUrl}?v=${encodeURIComponent(token)}`);
-  const book = visitor.getByRole("link", { name: "Book your call" });
+  await expect(visitor.getByRole("heading", { name: "Bonus: the offer stack" })).toBeVisible();
+  const book = visitor.getByRole("link", { name: "Grab my call slot" });
   await expect(book).toBeVisible();
   await book.click();
   // The booking page knows the buyer: their name and email are filled in from the contact link (asr_c), no PII in the address.
@@ -216,7 +253,9 @@ test("MCP: a Paid VSL call booking funnel built, published and run end to end", 
   const onDomain = await (await browser.newContext({ extraHTTPHeaders: { "x-forwarded-host": domain } })).newPage();
   await onDomain.route("https://cdn.e2e.test/**", (r) => r.fulfill({ status: 404, body: "" }));
   await onDomain.goto(`/${watchSlug}?v=${encodeURIComponent(token)}`);
-  const bookHere = onDomain.getByRole("link", { name: "Book your call" });
+  // The player's own button: {href} is the booking page on this domain, with the contact link, in this tab.
+  await expect(onDomain.getByRole("heading", { name: "Bonus: the offer stack" })).toBeVisible();
+  const bookHere = onDomain.getByRole("link", { name: "Grab my call slot" });
   await expect(bookHere).toBeVisible();
   expect(await bookHere.getAttribute("href")).toMatch(new RegExp(`^/${bookingSlug}\\?asr_c=[0-9a-z-]{36}\\.`));
   await expect(bookHere).not.toHaveAttribute("target", /.*/);

@@ -494,6 +494,31 @@ really watched for the set time → the booking calendar with qualifying questio
   hides it (`""`), on the canvas (click the line to edit it; cleared, it goes back to the default), in the section's
   settings ("Line under the video…", "Hide this line"), or MCP `update_section` / `update_node` and the funnel-level
   `update_paid_vsl_funnel` (`player.unlock_note`; `get_paid_vsl_funnel` returns it and the line shown). Its classes for custom CSS: `.asr-vsl`, `.asr-vsl-countdown`, `.asr-vsl-button`, `.asr-vsl-locked`.
+- **Your own Book button.** The player's `unlockButtonHtml` (section settings "Your own button (HTML and CSS)", MCP
+  `update_paid_vsl_funnel` `player.unlock_button_html`, `update_section` / `update_node`; at most 20,000 characters)
+  replaces the default "Book your call" button once the video unlocks. `{href}` in it becomes the same link the default
+  button gets (`vslBookHref`: the funnel's own domain when the page is served there, the buyer's `asr_c` contact link).
+  The server cleans it (`vslButtonHtml` in `packages/core/src/vsl-gate.ts`, sanitize-html: no scripts, event handlers,
+  iframes or `javascript:` links; `target` is removed so it opens in the same tab) and the browser draws it in a shadow
+  root (`<asr-vsl-button>`, `:host { all: initial }`), so the page's CSS and its CSS don't touch each other. It needs
+  `{href}` on an `<a href>` (or `data-href` on any element, e.g. a `<button>`); empty, only spaces, without `{href}`,
+  broken past repair, or drawn invisible / zero-sized / failing in the browser, the default button shows instead.
+  `get_paid_vsl_funnel` returns it and `unlockButtonShown` (`custom` or `default`).
+- **Hide until the video unlocks.** Any block, section, row, column or element on a page (not the locked video itself)
+  can be hidden until the visitor's video unlocks: the node's `hideUntilVideoUnlocks` (builder: Advanced → "Locked
+  video", or a section's settings; MCP `insert_node` / `update_node` / `update_section` `hide_until_video_unlocks`;
+  `get_page_tree` and `get_page` show it). The builder marks such parts with a dashed outline and "Hidden until video
+  unlocks", and Layers with "after video". While the video is locked the server leaves them out of everything it sends
+  (`visitorContent` → `withheldVslContent`: the server HTML, the page data, cached copies): only an empty marker
+  (`{ id, type, props: {} }`) keeps the part's place, and the player's own button and booking link are left out too.
+  Once `app.vsl_watch` says the video is unlocked, the beat to `/api/vsl/watch` that asked for them (`r: 1` with the
+  page's address) gets the published page's gated parts (`vslReveal`: only when the published page at that address is
+  the watch token's page), their style sheet, forms and calendars, the booking link and the cleaned own button; the
+  page draws them in place without a reload (code blocks size themselves as usual). Their links to the account's own
+  pages get the buyer's contact link and the funnel's domain like the Book button (`unlockedContent`). A visitor whose
+  video is already unlocked (a return visit, another device with the watch link) gets the whole page from the server
+  at once. No migration: the unlock is `vsl_watch_progress.unlocked_at`. Order form (checkout) blocks can't be hidden
+  this way (they're drawn on the server).
 - **Watch time** is counted in the browser only while it plays and is in view, sent every ~15 s to
   `/api/vsl/watch`, and capped on the server by `app.vsl_watch` (no more than the time since the last beat, at most
   60 s per beat). Progress is kept per contact and page in `vsl_watch_progress` (read by the team with the funnels

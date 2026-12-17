@@ -6,7 +6,7 @@ import { ANIMATION_SCRIPT, treeHasAnimation } from "@asr/core/page-tree/animatio
 import { TOGGLE_SCRIPT, treeHasToggle } from "@asr/core/page-tree/toggle";
 import { safeCustomCss } from "@asr/core/page-tree/custom-css";
 import type { PageNode } from "@asr/core/page-tree/types";
-import { isBlockType, nodeClass, sectionFromNode } from "@asr/core/page-tree/walk";
+import { isBlockType, isVslGated, isVslGateMarker, nodeClass, sectionFromNode, walkTree } from "@asr/core/page-tree/walk";
 import { TreeRenderContext, type TreeRender } from "./tree-context";
 import { pageFonts } from "@asr/core/fonts";
 import { cleanPageTokens, isDarkHex, pageTokenVars } from "@asr/core/page-tokens";
@@ -19,11 +19,11 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { preconnect } from "react-dom";
-import { createContext, Fragment, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { BookingCalendarData } from "../booking/booking-widget";
 import { BookedTimeCard } from "../booking/booked-time-card";
 import { CodeBlock } from "./code-block";
-import { VslWatchBlock, type VslWatchClient } from "./vsl-watch";
+import { VslOwnButton, VslWatchBlock, type VslReveal, type VslWatchClient } from "./vsl-watch";
 import { newTabProps, usePageHost } from "./link-target";
 import { videoFrameShadow } from "@asr/core/page-tree/video";
 import type { PageLook } from "@asr/core/form-theme";
@@ -171,6 +171,12 @@ function MenuLink({ label, href, path }: { label: string; href: string; path: (s
 const PageThemeContext = createContext<{ dark: boolean; serif: boolean; businessName: string; customCss?: string }>({ dark: false, serif: false, businessName: "" });
 /** The paid VSL watch page: who may watch, worked out on the server (null: locked). */
 const VslContext = createContext<VslWatchClient | null>(null);
+/**
+ * Parts hidden until the video unlocks (docs/FUNNELS.md "Hide until the video unlocks"): what /api/vsl/watch sent once it
+ * unlocked (`reveal`), and `onReveal` for the player to hand it over (null: the owner's preview, whose page has them all).
+ */
+const VslRevealContext = createContext<{ reveal: VslReveal | null; onReveal?: (r: VslReveal | null) => void }>({ reveal: null });
+
 /** Shown reviews (docs/REPUTATION.md "Reviews widget"): null when Reputation is off or the account isn't live. */
 export type PageReviews = { reviews: { name: string; rating: number; text: string | null; date: string }[] } | null;
 
@@ -1032,8 +1038,15 @@ function SectionBody({ s }: { s: StoredSection }) {
 
 function VslWatchSection({ s, editing }: { s: Extract<StoredSection, { type: "vsl_watch" }>; editing: boolean }) {
   const access = useContext(VslContext);
-  // The buyer's own "Book your call": on the client's domain when they're on it, with their contact link (the server's).
-  const button = <Button label={s.ctaLabel} href={(!editing && access?.bookHref) || s.ctaHref} path={[]} labelKey="ctaLabel" />;
+  const { reveal, onReveal } = useContext(VslRevealContext);
+  // The buyer's own "Book your call": on the client's domain when they're on it, with their contact link (the server's,
+  // sent only once the video unlocked: with the page for a visitor who already had, by /api/vsl/watch otherwise).
+  const bookHref = editing ? null : (reveal?.bookHref ?? access?.bookHref ?? null);
+  const fallback = <Button label={s.ctaLabel} href={bookHref || s.ctaHref || "#"} path={[]} labelKey="ctaLabel" />;
+  // The player's own button HTML (docs/FUNNELS.md "Your own Book button"), cleaned on the server, in its own shadow
+  // root; the default button when it's empty or can't be used.
+  const ownHtml = editing ? null : (reveal?.buttonHtml ?? access?.buttonHtml ?? null);
+  const button = ownHtml ? <VslOwnButton html={ownHtml} href={bookHref} fallback={fallback} /> : fallback;
   return (
     <section className="py-16 sm:py-20">
       <div className={cn(wrap, "max-w-4xl")}>
@@ -1041,7 +1054,7 @@ function VslWatchSection({ s, editing }: { s: Extract<StoredSection, { type: "vs
           <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "text-balance")} />
           <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
         </div>
-        <VslWatchBlock url={s.videoUrl} access={access} editing={editing} lockedText={s.lockedText} unlockNote={s.unlockNote} button={button} frame={videoFrameShadow(s)} />
+        <VslWatchBlock url={s.videoUrl} access={access} editing={editing} lockedText={s.lockedText} unlockNote={s.unlockNote} button={button} frame={videoFrameShadow(s)} onReveal={onReveal} />
       </div>
     </section>
   );
@@ -1189,9 +1202,44 @@ export function PageRenderer({
   // The page tree (content v2; docs/FUNNELS.md "Page builder"): its top-level nodes, each a block or a section. v1
   // pages draw their sections as before.
   const root = content.root;
-  const items: { section: StoredSection | null; node: PageNode | null; id: string; type: string }[] = root
-    ? root.map((n) => ({ section: isBlockType(n.type) ? sectionFromNode(n) : null, node: n, id: n.id, type: n.type }))
-    : content.sections.map((s) => ({ section: s, node: null, id: s.id, type: s.type }));
+  const editingPage = frame !== undefined || tree?.editor !== undefined;
+  // Parts hidden until the video unlocks (docs/FUNNELS.md "Hide until the video unlocks"). A locked page has only their
+  // markers (the server's withheldVslContent): each is an empty, hidden slot until /api/vsl/watch sends the part. A
+  // visitor who had already unlocked it gets the whole page from the server; the owner's preview has it all and shows
+  // the parts once its own count unlocks; the editor always shows them, marked.
+  const [reveal, setReveal] = useState<VslReveal | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const onReveal = useCallback((r: VslReveal | null) => (r ? setReveal(r) : setPreviewOpen(true)), []);
+  const gateOpen = editingPage || vsl?.unlocked === true || previewOpen;
+  const revealed = useMemo(() => new Map((reveal?.nodes ?? []).map((n) => [n.id, n])), [reveal]);
+  const gateNode = useCallback(
+    (n: PageNode): PageNode | null => {
+      if (!isVslGated(n) || editingPage) return n;
+      const got = revealed.get(n.id);
+      if (got) return got;
+      return gateOpen && !isVslGateMarker(n) ? n : null;
+    },
+    [editingPage, revealed, gateOpen],
+  );
+  const hasGated = useMemo(() => {
+    let found = false;
+    if (root) walkTree(root, (n) => (isVslGated(n) ? ((found = true), false) : undefined));
+    else found = content.sections.some((x) => isVslGated(x));
+    return found;
+  }, [root, content.sections]);
+  // Revealed parts with animations play straight away (the page's animation script only watched what was there at first).
+  const revealRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!reveal) return;
+    revealRef.current?.querySelectorAll("[data-vsl-revealed] .asr-anim").forEach((el) => el.classList.add("asr-on"));
+  }, [reveal]);
+  const items: { section: StoredSection | null; node: PageNode | null; id: string; type: string; slot?: boolean; revealed?: boolean }[] = root
+    ? root.map((orig) => {
+        const n = gateNode(orig);
+        if (!n) return { section: null, node: null, id: orig.id, type: "slot", slot: true };
+        return { section: isBlockType(n.type) ? sectionFromNode(n) : null, node: n, id: n.id, type: n.type, revealed: n !== orig };
+      })
+    : content.sections.map((s) => (isVslGated(s) && !editingPage && !gateOpen ? { section: null, node: null, id: s.id, type: "slot", slot: true } : { section: s, node: null, id: s.id, type: s.type }));
   // The first section below the menu and announcement bars holds the first screen's main image.
   const main = items.findIndex((s) => s.type !== "header" && s.type !== "bar");
   const editorTree = tree?.editor;
@@ -1204,6 +1252,7 @@ export function PageRenderer({
   const customCss = frame === undefined ? safeCustomCss(content.customCss) : "";
   const treeRender: TreeRender = {
     block: (n) => <BlockInTree node={n} p={p} />,
+    gate: hasGated ? gateNode : undefined,
     toned: (tone, children) => <Toned tone={SECTION_TONES_SET.has(tone ?? "") ? (tone as SectionTone) : undefined} p={p}>{children}</Toned>,
     image: ({ src, alt, style }) => <Img src={src} alt={alt} style={style} className="rounded-none" />,
     ...(editorTree ? { editor: editorTree } : {}),
@@ -1212,10 +1261,12 @@ export function PageRenderer({
     <ImagesContext.Provider value={images}>
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif", businessName, customCss }}>
     <VslContext.Provider value={vsl}>
-    <FormsContext.Provider value={{ forms, calendars, checkouts, color: p, look, reviews, order }}>
+    <VslRevealContext.Provider value={{ reveal, onReveal }}>
+    <FormsContext.Provider value={{ forms: reveal ? { ...forms, ...(reveal.forms as typeof forms) } : forms, calendars: reveal ? { ...calendars, ...(reveal.calendars as typeof calendars) } : calendars, checkouts, color: p, look, reviews: reviews ?? (reveal?.reviews as PageReviews | undefined) ?? null, order }}>
     <PopupProvider popups={pagePopups(content)} forms={forms} calendars={calendars} checkouts={checkouts} color={p} editing={frame !== undefined || editorTree !== undefined} pageLook={look}>
     <TreeRenderContext.Provider value={treeRender}>
     <div
+      ref={revealRef}
       style={style}
       // Visitors always see the page's own colours, never the app's dark mode (globals.css).
       data-light-page={frame === undefined && !editorTree ? "" : undefined}
@@ -1230,11 +1281,15 @@ export function PageRenderer({
       {fontLinks ? <PageFontLinks hrefs={fonts.hrefs} /> : null}
       {css ? <style dangerouslySetInnerHTML={{ __html: css }} /> : null}
       {customCss ? <style data-custom-css="" dangerouslySetInnerHTML={{ __html: customCss }} /> : null}
+      {/* The revealed parts' styles (the tree's style sheet with them in it). The editor marks hidden parts (globals.css). */}
+      {reveal?.css ? <style data-vsl-css="" dangerouslySetInnerHTML={{ __html: reveal.css.replace(/</g, "") }} /> : null}
       {/* Animated parts wait until they're on screen (docs/FUNNELS.md "Animations"); before the parts, so none flashes. */}
       {frame === undefined && !editorTree && root && treeHasAnimation(root) ? <script dangerouslySetInnerHTML={{ __html: ANIMATION_SCRIPT }} /> : null}
       {/* Buttons that show or hide parts (docs/FUNNELS.md "Show and hide on click"). */}
-      {frame === undefined && !editorTree && root && treeHasToggle(root) ? <script dangerouslySetInnerHTML={{ __html: TOGGLE_SCRIPT }} /> : null}
+      {frame === undefined && !editorTree && root && (treeHasToggle(root) || hasGated) ? <script dangerouslySetInnerHTML={{ __html: TOGGLE_SCRIPT }} /> : null}
       {items.map((item, i) => {
+        // A part hidden until the video unlocks: an empty slot keeps its place (nothing of it is on the page yet).
+        if (item.slot) return <div key={item.id} data-vsl-slot={item.id} hidden />;
         const s = item.section;
         const editing = frame !== undefined || editorTree !== undefined;
         // Anchors for in-page links: "#pricing", "#faq"… go to the first section of that type,
@@ -1263,12 +1318,20 @@ export function PageRenderer({
         // v1: shown on phones or computers only (the editor shows every section, marked in its toolbar). v2: the tree's
         // style sheet hides blocks by their class.
         const device = item.node ? nodeClass(item.node.id) : frame ? undefined : s?.hideOn === "mobile" ? "max-md:hidden" : s?.hideOn === "desktop" ? "md:hidden" : undefined;
-        const blockAttrs = item.node && s && editorTree ? { "data-node-id": item.node.id, "data-node-type": item.node.type } : {};
+        const blockAttrs = {
+          ...(item.node && s && editorTree ? { "data-node-id": item.node.id, "data-node-type": item.node.type } : {}),
+          ...(editing && (item.node ? isVslGated(item.node) : s && isVslGated(s)) ? { "data-vsl-gated": "" } : {}),
+        };
         return (
           <Fragment key={item.id}>
             {/* After a booking, the next step shows the booked time (docs/CALENDARS.md "Booking calendar in a funnel"). */}
             {i === Math.max(main, 0) && !editing ? <BookedTimeCard color={p} dark={dark} /> : null}
-            {s ? (
+            {item.revealed ? (
+              // Sent once the video unlocked: drawn in its place (display: contents keeps the page's layout as it is).
+              <div data-vsl-revealed="" style={{ display: "contents" }}>
+                {s ? <div className={cn(sticky && "sticky top-0 z-40", device) || undefined}>{body}</div> : body}
+              </div>
+            ) : s ? (
               <div className={cn(sticky && "sticky top-0 z-40", device) || undefined} data-hide-on={frame || item.node ? undefined : s.hideOn} {...blockAttrs}>
                 {frame ? frame(s, i, body) : body}
               </div>
@@ -1287,6 +1350,7 @@ export function PageRenderer({
     </TreeRenderContext.Provider>
     </PopupProvider>
     </FormsContext.Provider>
+    </VslRevealContext.Provider>
     </VslContext.Provider>
     </PageThemeContext.Provider>
     </ImagesContext.Provider>

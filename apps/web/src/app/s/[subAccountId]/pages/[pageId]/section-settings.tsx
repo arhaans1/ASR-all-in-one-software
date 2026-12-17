@@ -1,7 +1,7 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { buttonEventOf, CODE_SECTION_MAX, VSL_UNLOCK_NOTE, EVERGREEN_MAX_MINUTES, evergreenMinutes, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SectionTone, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, CODE_SECTION_MAX, VSL_BUTTON_HTML_MAX, VSL_UNLOCK_NOTE, EVERGREEN_MAX_MINUTES, evergreenMinutes, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SectionTone, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { formatWatchDelay, parseWatchDelay, watchDelayInput } from "@asr/core/funnel-settings";
@@ -410,6 +410,25 @@ export function SectionSettings(props: {
           <option value="mobile">Computers only</option>
         </Select>
       </div>
+      {section.type === "vsl_watch" ? null : (
+        <div>
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={section.hideUntilVideoUnlocks === true}
+              onChange={(e) => {
+                const { hideUntilVideoUnlocks: _g, ...rest } = section;
+                onChange((e.target.checked ? { ...rest, hideUntilVideoUnlocks: true } : rest) as StoredSection);
+              }}
+              className="size-4 accent-brand"
+            />
+            Hide until video unlocks
+          </label>
+          <p className="mt-1 text-xs text-muted">
+            On a page with a locked video (paid VSL), this section isn&apos;t sent to the visitor until they&apos;ve watched enough to unlock the video&apos;s button; then it appears in place, without a reload. Returning buyers see it straight away.
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -571,6 +590,23 @@ function SectionFields({
             <Label>Button link</Label>
             <Input value={section.ctaHref} onChange={(e) => set("ctaHref", e.target.value)} placeholder="/p/…/book" />
           </div>
+        </div>
+        <div>
+          <Label htmlFor={`vsl-own-${section.id}`} hint="optional">
+            Your own button (HTML and CSS)
+          </Label>
+          <textarea
+            id={`vsl-own-${section.id}`}
+            rows={5}
+            maxLength={VSL_BUTTON_HTML_MAX}
+            value={section.unlockButtonHtml ?? ""}
+            onChange={(e) => set("unlockButtonHtml", e.target.value.trim() ? e.target.value : undefined)}
+            placeholder={'<a href="{href}" class="book">Book my free call</a>\n<style>.book{display:inline-block;padding:16px 32px;border-radius:999px;background:#16a34a;color:#fff;font:700 18px system-ui;text-decoration:none}</style>'}
+            className="w-full rounded-md border border-line bg-surface px-2 py-1.5 font-mono text-xs text-ink outline-none focus:border-brand"
+          />
+          <p className="mt-1 text-xs text-muted">
+            Shown instead of the button above once the video unlocks. Put <code>{"{href}"}</code> where the link goes (<code>{'<a href="{href}">'}</code>): it becomes the buyer&apos;s booking link, on the funnel&apos;s own domain, with their details filled in, opening in the same tab. Its CSS stays inside the button and the page&apos;s can&apos;t change it. Scripts don&apos;t run. Leave it empty (or without {"{href}"}) for the default button.
+          </p>
         </div>
         <div>
           <Label>Tag added when the button unlocks</Label>

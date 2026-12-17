@@ -57,7 +57,7 @@ function useNodeAttrs(node: PageNode, base: string): Record<string, unknown> {
     ...attrs,
     className: cn(base, nodeClass(node.id), nodeAnimation(node) && ANIMATED_CLASS, bgVideo(p.backgroundVideo) && "asr-has-bgv", typeof p.className === "string" && /^[A-Za-z0-9_\- ]*$/.test(p.className) ? p.className : null),
     ...(anchor && /^[A-Za-z][A-Za-z0-9_-]*$/.test(anchor) ? { id: anchor } : {}),
-    ...(ctx?.editor ? { "data-node-id": node.id, "data-node-type": node.type } : {}),
+    ...(ctx?.editor ? { "data-node-id": node.id, "data-node-type": node.type, ...(node.hideUntilVideoUnlocks === true && node.type !== "vsl_watch" ? { "data-vsl-gated": "" } : {}) } : {}),
   };
 }
 
@@ -523,8 +523,24 @@ function BlockNode({ node }: { node: PageNode }) {
   return <div {...attrs}>{ctx.block(node)}</div>;
 }
 
-/** One node of the tree and everything inside it. */
+/**
+ * One node of the tree and everything inside it. A part hidden until the video unlocks (docs/FUNNELS.md "Hide until the
+ * video unlocks") is an empty slot until the page has it (TreeRender.gate), then drawn in its place.
+ */
 export function TreeNode({ node }: { node: PageNode }) {
+  const ctx = useContext(TreeRenderContext);
+  if (!ctx?.gate || node.hideUntilVideoUnlocks !== true) return <NodeBody node={node} />;
+  const shown = ctx.gate(node);
+  if (!shown) return <span data-vsl-slot={node.id} hidden />;
+  if (shown === node) return <NodeBody node={node} />;
+  return (
+    <div data-vsl-revealed="" style={{ display: "contents" }}>
+      <NodeBody node={shown} />
+    </div>
+  );
+}
+
+function NodeBody({ node }: { node: PageNode }) {
   switch (node.type) {
     case "section":
       return <SectionNode node={node} />;

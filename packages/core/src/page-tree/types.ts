@@ -40,6 +40,12 @@ export type PageNode = {
   responsive?: { tablet?: NodeProps; mobile?: NodeProps };
   /** Left out of the live page on these devices. */
   hidden?: { desktop?: boolean; tablet?: boolean; mobile?: boolean };
+  /**
+   * "Hide until video unlocks" (docs/FUNNELS.md "Hide until the video unlocks"): on a page with a locked video (paid VSL),
+   * the server leaves this part (and everything in it) out of the page until the visitor's watch time unlocks the video's
+   * button, then /api/vsl/watch sends it and it appears in place. Ignored on the locked video itself.
+   */
+  hideUntilVideoUnlocks?: boolean;
   /** The saved global section this is a copy of (kept in step across pages). */
   globalId?: string;
   /** Its name in Layers (shown instead of the type). */

@@ -252,6 +252,7 @@ export * from "./tracking-code";
 export * from "./meta-browser";
 export * from "./order-confirmation";
 export * from "./paid-vsl";
+export * from "./vsl-gate";
 export * from "./next-step";
 export * from "./paid-vsl-admin";
 export * from "./tracking";
