@@ -171,7 +171,7 @@ export default async function MemberPost({ params, searchParams }: { params: Pro
             body={post.body}
             save={post.can_edit ? editOwnPostAction.bind(null, subAccountId, post.id, !!post.image_url) : null}
           />
-          {post.link ? null : <PostVideo body={post.body} title={post.title} />}
+          <PostVideo body={post.body} title={post.title} />
           {images.length ? (
             <MediaGrid images={images} alt={post.title || `${post.author.name}'s image`} />
           ) : post.image_url ? (

@@ -140,7 +140,7 @@ export function PostCard({
             {/* eslint-disable-next-line @next/next/no-img-element -- an https image chosen by the team, or a member's upload */}
             <img src={legacyImage} alt="" loading="lazy" className="max-h-96 w-full rounded-[var(--radius-control,12px)] object-cover" />
           </Link>
-        ) : p.link ? null : (
+        ) : (
           <PostVideoPreview body={p.body} />
         )}
         <PostFiles sub={sub} files={files} />

@@ -72,6 +72,7 @@ export function Reactions({ sub, target, initial, size = "md" }: { sub: string; 
   }
 
   const mine = s.mine ? REACTION_EMOJI[s.mine] : null;
+  const noun = target.type === "comment" ? " comment" : "";
   const h = size === "sm" ? "h-9 text-[13px]" : "h-11 text-sm";
   return (
     <div
@@ -87,7 +88,8 @@ export function Reactions({ sub, target, initial, size = "md" }: { sub: string; 
     >
       <button
         type="button"
-        aria-label={s.mine ? `Your reaction: ${mine!.label}. Tap to take it back` : "Like"}
+        // "Like" / "Unlike" (and "… comment") as before reactions, so older tests and screen-reader habits still fit.
+        aria-label={s.mine === "like" ? `Unlike${noun}` : s.mine ? `Your reaction: ${mine!.label}. Tap to take it back` : `Like${noun}`}
         aria-pressed={!!s.mine}
         aria-haspopup="menu"
         className={`inline-flex ${h} items-center gap-1.5 rounded-full px-3 font-medium select-none hover:bg-[var(--surface-alt)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] motion-safe:transition-colors motion-safe:duration-150 ${s.mine ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}
