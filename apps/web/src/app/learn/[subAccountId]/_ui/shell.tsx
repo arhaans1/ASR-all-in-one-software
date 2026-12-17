@@ -260,7 +260,7 @@ function SidebarNav({
       </Link>
       {general?.channels ? channelsOf(general.id, general.channels) : null}
       {home.unread_chats != null ? (
-        <Link href={`${base}/chats`} aria-current={tab === "chats" ? "page" : undefined} className={row(tab === "chats")}>
+        <Link href={`${base}/messages`} aria-current={tab === "chats" ? "page" : undefined} className={row(tab === "chats")}>
           <MessageCircle className="size-[18px] shrink-0" aria-hidden="true" /> <span className="flex-1">Messages</span>
           {badge(home.unread_chats, "unread messages", true)}
         </Link>
@@ -367,7 +367,7 @@ function CollapsedNav({ base, homeHref, tab, space, home }: { base: string; home
         <Rss className="size-5" aria-hidden="true" />
       </Link>
       {home.unread_chats != null ? (
-        <Link href={`${base}/chats`} title="Messages" aria-label="Messages" className={item(tab === "chats")}>
+        <Link href={`${base}/messages`} title="Messages" aria-label="Messages" className={item(tab === "chats")}>
           <MessageCircle className="size-5" aria-hidden="true" />
         </Link>
       ) : null}
