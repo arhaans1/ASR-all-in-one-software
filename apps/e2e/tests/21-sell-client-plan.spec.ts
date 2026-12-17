@@ -141,6 +141,7 @@ test("paying a client plan for an existing client account: the signed payment li
   expect((await sentTo("resend")).filter((r) => JSON.stringify(r.body).includes(buyerEmail))).toHaveLength(0);
 
   // The agency sees the account on the plan.
+  await page.reload();
   await page.getByRole("button", { name: "Actions for Acme Dental" }).click();
   await page.getByRole("menuitem", { name: "Payment link" }).click();
   await expect(page.getByRole("dialog").getByText(/Acme Dental is on/)).toContainText("Growth");
