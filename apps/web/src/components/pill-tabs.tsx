@@ -28,6 +28,7 @@ export function PillTabs({ tabs, label }: { tabs: PillTab[]; label: string }) {
             href={t.href}
             onClick={() => setClicked(t.href)}
             aria-current={t.on ? "page" : undefined}
+            data-warm=""
             className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1 whitespace-nowrap transition-colors", on ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}
           >
             {t.label}
