@@ -182,10 +182,23 @@ function remember<T>(key: string, ttlMs: number, value: T): T {
   cache.set(key, { expires: Date.now() + ttlMs, value });
   return value;
 }
+/**
+ * Loads under way, by key: two renders of the same report at once (the agency's summary and a client's dashboard, a
+ * page fetched ahead and then clicked, two tabs) wait for one set of Meta requests instead of each sending their own.
+ */
+const loading = new Map<string, Promise<unknown>>();
 async function cached<T>(key: string, ttlMs: number, fresh: boolean, load: () => Promise<T>): Promise<T> {
   const hit = fresh ? undefined : cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value as T;
-  return remember(key, ttlMs, await load());
+  const under = loading.get(key);
+  if (under) return under as Promise<T>;
+  const p = load()
+    .then((value) => remember(key, ttlMs, value))
+    .finally(() => {
+      if (loading.get(key) === p) loading.delete(key);
+    });
+  loading.set(key, p);
+  return p;
 }
 
 /**
@@ -209,6 +222,7 @@ async function graphByIds(client: MetaClient, ids: string[], params: Record<stri
 /** For tests. */
 export const clearMetaCache = () => {
   cache.clear();
+  loading.clear();
   adsetGoals.clear();
   adsetLists.clear();
 };

@@ -26,14 +26,39 @@ spinner shows over the old page after 150 ms (a cold start). Don't add a `loadin
 page in `<Suspense>`. Every link in the app is an `IntentLink` (`components/intent-link.tsx`, imported as
 `import { IntentLink as Link } from "@/components/intent-link"`; `apps/web/test/links-intent-only.test.ts` fails on a
 plain `next/link` import): when the pointer rests
-on one for 90 ms (or a finger touches it, or it gets keyboard focus), the whole page, data included, is fetched ahead,
-so the click usually shows it at once; the router keeps it 30 s (`staleTimes.static`). They don't fetch on sight: a
+on one for 60 ms (or a finger touches it, or it gets keyboard focus), the whole page, data included, is fetched ahead,
+so the click usually shows it at once; the router keeps it 30 s (`staleTimes.static`), but only when the page's route
+tree is already in hand (see "Menu clicks: one request" below). They don't fetch on sight: a
 plain `Link` asks the server about every app link that scrolls into view (about 25 menu items on each page load, one
 server request each) and gets only the layout. Each of those requests still runs the account layout and the page's
 `generateMetadata` (two or three database transactions): one funnel page used to send 15 of them on load, about 30
 transactions for nothing. A link with an explicit `prefetch` is a plain `Link` with that setting (`prefetch={false}` on
 CSV downloads fetches nothing, not even on hover). `apps/e2e/perf/scale.perf.ts` measures public pages, app pages and tab switches while one agency
 grows to hundreds of client accounts (synthetic data, local).
+
+**Menu clicks: one request.** Before the router can fetch a page ahead it needs the page's route tree, a separate small
+request (`/_tree`; no database work). Fetching a page ahead without its tree sends the tree request first and the
+page's data only after it arrives; a click in between sends its own request and then waits for that data anyway, so a
+tab switch became three requests one after another (about 0.8-1 s instead of 0.5 s at 400 ms latency, measured with
+`apps/e2e/perf/menu.perf.ts`). So the sidebar (`components/route-warm.ts`, `useRouteWarmup`) fetches the trees of
+the menu items (`data-nav-item`) and page tabs (`data-warm`, set by `LinkTabs` and `PillTabs`) once a page has landed
+and the browser is idle, again when the pointer comes back to the menu or the phone menu opens, and when the tab is
+shown again; `IntentLink` fetches a page ahead only when its tree was asked for 0.7-25 s ago, and pauses the warm-up
+when the pointer reaches a link (the router runs at most 4 fetches ahead at a time, newest first, so a running warm-up
+would keep the hovered page waiting). Otherwise the click is one request. Measured at 400 ms latency (`perf/menu-requests.perf.ts`):
+a click after a 150 ms rest went from 815 ms and three requests to 482 ms and one; after a 400 ms rest, from 570 ms to
+232 ms. Warming is `router.prefetch(path)` (kind auto): on these pages (no partial prerendering) that is the tree
+plus the shared layout's shell, never the page's data, so nothing shown later is stale. It costs, per link, the tree and
+the account layout's title check (one small query), at most 16 links a landing, one every 120 ms, each at most once
+every 25 s; nothing on Save-Data, 2G or a hidden tab. Don't raise `staleTimes.static` to keep trees longer: it also
+decides how long pages fetched ahead are reused.
+
+**Paused accounts' billing code** (`app/s/[subAccountId]/paused-billing.tsx`: the client plans to pay for and the
+agency's pay link) is loaded by the account layout with `await import()` only when the account or its agency is
+paused, so `payments.ts` and the gateway clients aren't in every account page's server bundle. Two other paths
+brought them in and are kept lazy for the same reason: Next loads every server action a route can reach with each of
+its pages, so `settings/billing/actions.ts` imports its core code (`@asr/core/saas-plan-link`) when it runs; and
+`client-intake.ts` (behind the layout's onboarding lock) loads `payments.ts` only when a Razorpay key is connected.
 
 **Cold starts.** A fresh server instance spends most of its first request compiling and running the server code it
 loads, not in the database. Two things keep that small: `@asr/core` is `"sideEffects": false`, so a page loads only

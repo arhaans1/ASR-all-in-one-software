@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { IntentLink } from "../intent-link";
 import { useNavPending } from "../nav-feedback";
+import { useRouteWarmup } from "../route-warm";
 import { cn } from "../ui/cn";
 import { HELP_CHAT_EVENT } from "../support/help-chat-event";
 import { NAV_ICONS, type NavItem, type NavSection } from "./icons";
@@ -90,6 +91,11 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
   const pathname = usePathname();
   const deskNav = useRef<HTMLDivElement>(null);
   const phoneNav = useRef<HTMLDivElement>(null);
+  // The menu's and page tabs' route trees, so hovering an item can fetch its page ahead (components/route-warm.ts).
+  const warm = useRouteWarmup(pathname);
+  useEffect(() => {
+    if (open) warm();
+  }, [open, warm]);
   // Keep the open page's menu item in view in a long menu (on first load, after each move, and when the phone menu opens).
   useEffect(() => {
     const centre = (box: HTMLDivElement | null) => {
@@ -123,7 +129,7 @@ export function Sidebar({ sections, top, bottom }: { sections: NavSection[]; top
 
   return (
     <>
-      <aside data-safe-area="side" className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-line bg-surface lg:block print:hidden!">{content(undefined, deskNav)}</aside>
+      <aside data-safe-area="side" onPointerEnter={warm} className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-line bg-surface lg:block print:hidden!">{content(undefined, deskNav)}</aside>
 
       <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
         <div data-safe-area="topbar" className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur lg:hidden print:hidden">

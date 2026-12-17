@@ -29,11 +29,12 @@ import {
 } from "./client-intake-form";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { getTaxProfile, isValidGstin, saveTaxProfile } from "./gst";
-import { verifyCredentials } from "./payment-providers";
+// Payments code is loaded only when a gateway is connected, so the pages that read intakes (the account layout's
+// onboarding lock, projects) don't carry it (docs/ARCHITECTURE.md "Paused accounts' billing code").
+import type { verifyCredentials } from "./payment-providers";
 import { getCamInputs, patchCamInputs } from "./ai-gen/jobs";
 import { listSubAccountTeam } from "./team";
 import { MEDIA_MAX_BYTES, MEDIA_MIME, MEDIA_VIDEO_MIME } from "./media";
-import { connectPaymentAccount } from "./payments";
 import { accountIntakeForm } from "./delivery";
 
 export * from "./client-intake-form";
@@ -211,7 +212,7 @@ export async function connectIntakeGateway(
   tx: UserTx,
   scope: Scope,
   input: { keyId: string; keySecret: string },
-  verify: typeof verifyCredentials = verifyCredentials,
+  verify?: typeof verifyCredentials,
 ): Promise<"connected" | "sent"> {
   const keyId = input.keyId.trim();
   const keySecret = input.keySecret.trim();
@@ -219,6 +220,7 @@ export async function connectIntakeGateway(
   if (keySecret.length < 10 || keySecret.length > 200) throw new UserFacingError("Paste the whole Key Secret.");
   let status: "connected" | "sent";
   try {
+    const { connectPaymentAccount } = await import("./payments");
     await tx.transaction((sp) => connectPaymentAccount(sp, scope, { provider: "razorpay", publicKey: keyId, secret: keySecret }, verify));
     status = "connected";
   } catch (error) {
@@ -577,7 +579,7 @@ export async function teamApplyIntakeTaxProfile(tx: UserTx, scope: Scope): Promi
  * The team connects Razorpay with the Key ID and the sealed Key Secret the client sent. Needs onboarding.view_secrets
  * to read the secret and the right to connect payment accounts. Once connected, the sealed copy is removed.
  */
-export async function teamConnectIntakeGateway(tx: UserTx, scope: Scope, verify: typeof verifyCredentials = verifyCredentials): Promise<"connected"> {
+export async function teamConnectIntakeGateway(tx: UserTx, scope: Scope, verify?: typeof verifyCredentials): Promise<"connected"> {
   const { answers } = await getClientIntake(tx, scope.subAccountId);
   const keyId = typeof answers.payment?.keyId === "string" ? answers.payment.keyId : "";
   if (!keyId) throw new UserFacingError("The client hasn't shared a Key ID yet.");
