@@ -40,13 +40,12 @@ test("the account menu's theme tick always matches the page, after a switch and 
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("light");
   expect(await themes(page)).toEqual({ ticked: "Light", html: "light" });
 
-  // Through the member portal (its own theme set to Dark) and back.
+  // Through the member portal (one custom theme of its own, no Light / Dark switch) and back.
   await page.getByRole("link", { name: /Open member portal/ }).first().click();
   await page.waitForURL(new RegExp(`/learn/${subAccountId}`));
   await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitemradio", { name: "Dark" }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.locator("[data-portal-theme='dark']").first()).toBeAttached();
   await page.goBack();
   await page.waitForURL(/\/s\//);
   expect(await themes(page)).toEqual({ ticked: "Light", html: "light" });

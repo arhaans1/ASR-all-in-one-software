@@ -1,4 +1,4 @@
-import { defaultUpgradeContent, priceLabel, upgradeCtaHref, upgradeVideo, type StudentUpgradePage, type UpgradeContent } from "@asr/core";
+import { defaultUpgradeContent, parseUpgradeContent, priceLabel, upgradeCtaHref, upgradeVideo, type StudentUpgradePage, type UpgradeContent } from "@asr/core";
 import { ArrowRight, CalendarCheck, Lock, MessageCircle, Quote, ShoppingBag } from "lucide-react";
 import { NamedIcon } from "./icon";
 import { CustomHtml } from "./custom-html";
@@ -13,7 +13,8 @@ const card = "rounded-[var(--radius-card,16px)] bg-white shadow-[0_1px_2px_rgba(
  */
 export function UpgradePage({ page, base, from, bookingOrigin, business, courses = [] }: { page: StudentUpgradePage; base: string; from: string; bookingOrigin: string; business: string; courses?: { title: string }[] }) {
   const g = page.community;
-  const stored = page.page?.content ?? null;
+  // Stored content is checked again (and its defaults filled in); anything unsound falls back to the made-up page.
+  const stored = page.page?.content ? (parseUpgradeContent(page.page.content).content ?? null) : null;
   const content: UpgradeContent | null = stored ?? defaultUpgradeContent({ ...g, courses, offers: page.offers });
   const cta = content ? upgradeCtaHref(content.cta, { base, from, bookingOrigin }) : null;
   // The cheapest way in, shown under a checkout button.

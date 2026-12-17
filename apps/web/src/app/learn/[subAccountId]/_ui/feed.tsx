@@ -246,7 +246,7 @@ export async function Feed({ sub, contactId, feed, base, channel, color, me, wor
         </EmptyState>
       ) : null}
       {feed.posts.map((p) => (
-        <article key={p.id} className="rounded-[var(--radius-card,16px)] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] transition hover:ring-black/10">
+        <article key={p.id} data-post={p.id} className="rounded-[var(--radius-card,16px)] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06] transition hover:ring-black/10">
           {p.pinned ? (
             <p className="flex items-center gap-1.5 border-b border-black/[0.06] px-4 py-2.5 text-xs font-semibold text-black/55 sm:px-5">
               <Pin className="size-3.5" aria-label="Pinned" /> Pinned

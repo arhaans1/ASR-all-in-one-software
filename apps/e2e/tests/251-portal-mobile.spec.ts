@@ -4,8 +4,8 @@ import { db, newWorkspace, studentSignIn, unique } from "./helpers";
 
 // The member portal on phones (docs/COURSES.md "Portal on phones"): a full portal (courses, posts, groups, events,
 // members) at 360, 375, 390 and 430px and on desktop. Every tab fits the screen (nothing scrolls sideways), the header
-// is one row (logo, name, search, bell, avatar) with Sign out, My profile and Theme in the avatar menu, the header and
-// tabs stay at the top while scrolling, and the header's buttons are at least 44px. Screenshots of each go to
+// is one row (logo, name, search, bell, avatar) with Sign out and My profile in the avatar menu (no theme switch: one
+// custom theme per portal), the header stays at the top and the bottom tabs at the bottom while scrolling, and the header's buttons are at least 44px. Screenshots of each go to
 // test-results/portal-shots for review.
 const WIDTHS = [360, 375, 390, 430];
 const SHOTS = process.env.PORTAL_SHOTS ?? "test-results/portal-shots";
@@ -175,37 +175,23 @@ test("the portal fits phones from 360 to 430px and desktop: one-row header, avat
     await expect(menu).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "My profile" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
-    await expect(menu.getByRole("menuitemradio", { name: "Dark" })).toBeVisible();
+    // One custom theme per portal: no Light / Dark choice anywhere.
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
     const m = (await menu.boundingBox())!;
     expect(m.x).toBeGreaterThanOrEqual(0);
     expect(m.x + m.width).toBeLessThanOrEqual(width + 1);
     await member.screenshot({ path: `${SHOTS}/${width}/menu.png` });
     await member.keyboard.press("Escape");
 
-    // Sticky: after scrolling, the header and tabs are still at the top.
+    // Sticky: after scrolling, the header is still at the top and the tabs at the bottom.
     await member.evaluate(() => window.scrollTo(0, 900));
     await member.waitForTimeout(200);
-    const top = (await member.locator('[data-scroll-row="Portal"]').boundingBox())!;
-    expect(top.y, `tabs stay on screen at ${width}px`).toBeGreaterThanOrEqual(0);
-    expect(top.y).toBeLessThan(120);
+    const top = (await bar.boundingBox())!;
+    expect(top.y, `header stays on screen at ${width}px`).toBeGreaterThanOrEqual(0);
+    expect(top.y).toBeLessThan(60);
+    const tabsBox = (await member.locator("[data-portal-bottom-tabs]").boundingBox())!;
+    expect(tabsBox.y + tabsBox.height, `bottom tabs at ${width}px`).toBeGreaterThan(member.viewportSize()!.height - 2);
     await member.screenshot({ path: `${SHOTS}/${width}/scrolled.png` });
-
-    // The member's own theme choice: Dark, and it stays.
-    if (width === 390) {
-      await bar.getByRole("button", { name: "Account menu" }).click();
-      await member.getByRole("menuitemradio", { name: "Dark" }).click();
-      await expect(member.locator("[data-portal-theme]").first()).toHaveAttribute("data-portal-theme", "dark");
-      await member.reload();
-      await expect(member.locator("[data-portal-theme]").first()).toHaveAttribute("data-portal-theme", "dark");
-      for (const [name, path] of tabs(s).slice(0, 5)) {
-        await member.goto(path.replace("/community/x/", `/community/${postPath}/`));
-        await member.waitForLoadState("networkidle");
-        await member.screenshot({ path: `${SHOTS}/${width}/dark-${name}.png`, fullPage: true });
-      }
-      await bar.getByRole("button", { name: "Account menu" }).click();
-      await member.getByRole("menuitemradio", { name: "Light" }).click();
-      await expect(member.locator("[data-portal-theme]").first()).toHaveAttribute("data-portal-theme", "light");
-    }
 
     // Sign out from the menu.
     if (width === 375) {

@@ -13,7 +13,7 @@ export default async function LearningLayout({ children, params }: { children: R
     { path: "/members", label: "Members & access" },
     { path: "/communities", label: "Communities" },
     { path: "/analytics", label: "Analytics" },
-    ...(ctx.manager ? [{ path: "/branding", label: "Branding" }, { path: "/domain", label: "Domain" }] : []),
+    ...(ctx.manager ? [{ path: "/branding", label: "Branding" }, ...(ctx.community ? [{ path: "/design", label: "Design" }] : []), { path: "/domain", label: "Domain" }] : []),
     ...(ctx.manager && ctx.community ? [{ path: "/settings", label: "Settings" }] : []),
   ];
   return (

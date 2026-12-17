@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { db, newWorkspace, studentSignIn, unique } from "./helpers";
+import { db, newWorkspace, setPortalTheme, studentSignIn, unique } from "./helpers";
 
 // Repeating events (docs/COMMUNITY.md "Repeating events"): the team makes an event repeat every week from the Events
 // tab, sees its next dates and skips one; members see each date on the portal's Calendar (not the skipped one) with
@@ -143,7 +143,7 @@ test("a weekly event: the team repeats it and skips a date; members see each dat
   await expect(member.locator(`#event-${event!.id}`)).toHaveCount(1);
   await settle(member);
   await member.screenshot({ path: `${shots}/1440-portal-calendar.png` });
-  // Each date's day, weekday, time and repeats line read clearly in the portal's Light and Dark themes.
+  // Each date's day, weekday, time and repeats line read clearly in a light theme and a dark custom theme.
   const tile = `article[data-event='${event!.id}'] [data-date-tile]`;
   const readable = async () => {
     for (const sel of [`${tile} [data-day]`, `${tile} [data-weekday]`, `article[data-event='${event!.id}'] [data-time]`, `article[data-event='${event!.id}'] [data-repeats]`]) {
@@ -151,16 +151,14 @@ test("a weekly event: the team repeats it and skips a date; members see each dat
     }
   };
   await readable();
-  await member.getByRole("button", { name: "Account menu" }).click();
-  await member.getByRole("menuitemradio", { name: "Dark" }).click();
-  await member.keyboard.press("Escape");
-  await expect(member.locator("[data-portal-theme='dark']").first()).toBeAttached();
+  await setPortalTheme(subAccountId, "futuristic-dark");
+  await member.reload();
+  await expect(member.locator("[data-portal-dark]").first()).toBeAttached();
   await readable();
   await settle(member);
   await member.screenshot({ path: `${shots}/1440-portal-calendar-dark.png` });
-  await member.getByRole("button", { name: "Account menu" }).click();
-  await member.getByRole("menuitemradio", { name: "Light" }).click();
-  await member.keyboard.press("Escape");
+  await setPortalTheme(subAccountId, null);
+  await member.reload();
 
   // Add to calendar: the series.
   await entries.first().getByRole("button", { name: "Add to calendar" }).click();

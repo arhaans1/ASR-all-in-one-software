@@ -1,6 +1,6 @@
 import { expect, test, type Browser } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { db, newWorkspace, studentSignIn, unique, openMemberPortal } from "./helpers";
+import { db, setPortalTheme, newWorkspace, studentSignIn, unique, openMemberPortal } from "./helpers";
 
 // The portal's Members tab as a directory, like Skool's (docs/COMMUNITY.md "Members tab"): chips for Members, Admins and
 // Online whose counts match the About card (titled like the header), search, sort, one column of member rows in a white
@@ -92,10 +92,7 @@ async function signIn(browser: Browser, s: Awaited<ReturnType<typeof seed>>, wid
   const member = await ctx.newPage();
   await studentSignIn(member, s.subAccountId, s.email);
   await member.evaluate(() => localStorage.setItem("asr-portal-swipe-nudged", JSON.stringify(["Portal", "Members filters"])));
-  if (theme) {
-    const url = new URL(member.url());
-    await ctx.addCookies([{ name: `asr_pt_${s.subAccountId.replace(/[^0-9a-z]/gi, "")}`, value: theme, domain: url.hostname, path: "/" }]);
-  }
+  if (theme) await setPortalTheme(s.subAccountId, "futuristic-dark");
   return { ctx, member };
 }
 
@@ -359,15 +356,16 @@ test("Members tab: chips and counts, a Skool-like list, search, sort, filters, p
   await own.close();
   await db`update communities set member_chat = true where sub_account_id = ${s.subAccountId} and kind = 'general'`;
 
-  // ── Dark mode: the buttons stay clearly buttons ──
+  // ── A dark custom theme (Futuristic Dark): the buttons stay clearly buttons ──
   const dark = await signIn(browser, s, 1440, "dark");
   await dark.member.goto(`/learn/${s.subAccountId}/members`);
-  await expect(dark.member.locator("[data-portal-theme]").first()).toHaveAttribute("data-portal-theme", "dark");
+  await expect(dark.member.locator("[data-portal-dark]").first()).toBeAttached();
   await dark.member.waitForLoadState("networkidle");
   await expect(dark.member.locator("li[data-member]")).toHaveCount(10);
   await expect(dark.member.locator('[aria-busy="true"]')).toHaveCount(0);
   await dark.member.screenshot({ path: `${SHOTS}/1440-members-dark.png` });
   await dark.ctx.close();
+  await setPortalTheme(s.subAccountId, null);
 
   // ── Phone, 390 ──
   const phone = await signIn(browser, s, 390);

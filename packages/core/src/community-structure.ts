@@ -936,3 +936,59 @@ export type StudentUpgradePage = {
 export async function studentUpgradePage(tx: UserTx, sub: string, contactId: string, communityId: string) {
   return UUID.test(communityId) ? one<StudentUpgradePage>(tx, sql`app.student_upgrade_page(${sub}::uuid, ${contactId}::uuid, ${communityId}::uuid)`) : null;
 }
+
+// ── Pick-lists for the Design tab and MCP ──────────────────────────────────────────────────────────────────────────
+
+/** What the Design tab offers: the portal's communities and courses, the account's products on sale and calendars. */
+export async function designOptions(tx: UserTx, subAccountId: string, portalId: string = subAccountId) {
+  const [groups, courseRows, productRows, calendarRows] = await Promise.all([
+    tx
+      .select({ id: communities.id, name: communities.name, kind: communities.kind })
+      .from(communities)
+      .where(and(eq(communities.subAccountId, subAccountId), eq(communities.portalId, portalId)))
+      .orderBy(asc(communities.position), asc(communities.createdAt)),
+    tx
+      .select({ id: courses.id, title: courses.title })
+      .from(courses)
+      .where(and(eq(courses.subAccountId, subAccountId), eq(courses.portalId, portalId)))
+      .orderBy(asc(courses.title)),
+    tx
+      .select({ id: products.id, name: products.name, tier: productTierAccess.tierId })
+      .from(products)
+      .leftJoin(productTierAccess, eq(productTierAccess.productId, products.id))
+      .where(and(eq(products.subAccountId, subAccountId), eq(products.status, "active")))
+      .orderBy(asc(products.name)),
+    tx
+      .select({ id: calendars.id, name: calendars.name })
+      .from(calendars)
+      .where(and(eq(calendars.subAccountId, subAccountId), eq(calendars.status, "active")))
+      .orderBy(asc(calendars.name)),
+  ]);
+  return {
+    communities: groups.map((g) => ({ id: g.id, name: g.name, kind: g.kind as "general" | "group" })),
+    courses: courseRows,
+    products: productRows.map((p) => ({ id: p.id, name: p.name, tier_id: p.tier ?? null })),
+    calendars: calendarRows,
+  };
+}
+
+/** A channel's recent posts, for picking the pinned one. */
+export async function channelPosts(tx: UserTx, subAccountId: string, channelId: string, limit = 20) {
+  const rows = await tx
+    .select({ id: communityPosts.id, title: communityPosts.title, body: communityPosts.body, createdAt: communityPosts.createdAt })
+    .from(communityPosts)
+    .where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.channelId, channelId)))
+    .orderBy(desc(communityPosts.createdAt))
+    .limit(limit);
+  return rows.map((r) => ({ id: r.id, label: (r.title?.trim() || r.body.replace(/\s+/g, " ").slice(0, 60)) || "Post" }));
+}
+
+/** The contact with this email in the account (as the user, RLS), for "Change tier" by email. */
+export async function contactIdByEmail(tx: UserTx, subAccountId: string, email: string) {
+  const [c] = await tx
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(and(eq(contacts.subAccountId, subAccountId), sql`lower(${contacts.email}) = ${email.trim().toLowerCase()}`))
+    .limit(1);
+  return c?.id ?? null;
+}
