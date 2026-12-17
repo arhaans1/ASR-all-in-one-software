@@ -27,6 +27,7 @@ import { listTools } from "./tools-lists";
 import { lmsTools } from "./tools-lms";
 import { portalTools } from "./tools-portals";
 import { communityStructureTools } from "./tools-community-structure";
+import { communityEngagementTools } from "./tools-community-engagement";
 import { funnelTypeTools } from "./tools-funnel-types";
 import { libraryTools } from "./tools-library";
 import { lifecycleTools } from "./tools-lifecycle";
@@ -142,6 +143,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   lmsTools(tool, ctx);
   portalTools(tool, ctx);
   communityStructureTools(tool, ctx);
+  communityEngagementTools(tool, ctx);
   productTools(tool, ctx);
   paymentOptionTools(tool, ctx);
   paymentManageTools(tool, ctx);
