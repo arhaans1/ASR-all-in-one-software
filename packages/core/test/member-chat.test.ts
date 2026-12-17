@@ -99,7 +99,7 @@ describe("member chat", () => {
     expect(await server((tx) => studentChatUnread(tx, subAccountId, priya))).toBe(1);
 
     // One conversation per pair, whoever starts it.
-    const [n] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from member_chats`);
+    const [n] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from member_threads where kind = 'dm'`);
     expect(n!.n).toBe(2);
     // Nobody outside the portal, nobody to themselves, nothing empty or too long.
     await expect(send(priya, outsider, "Hi")).rejects.toThrow("You can't message this member.");
@@ -126,7 +126,7 @@ describe("member chat", () => {
     mails.length = 0;
     // Priya opened it just now too (earlier test), so she's "reading": no email.
     expect(await server((tx) => sendChatNotice(tx, first, "https://app.example.com", { transport }))).toBeNull();
-    await t.admin.execute(sql`update member_chats set a_read_at = now() - interval '1 hour', b_read_at = now() - interval '1 hour'`);
+    await t.admin.execute(sql`update member_thread_members set last_read_at = now() - interval '1 hour'`);
     const second = await send(ravi, priya, "Secret plans");
     expect(await server((tx) => sendChatNotice(tx, second, "https://app.example.com", { transport }))).not.toBeNull();
     expect(mails).toHaveLength(1);
@@ -138,13 +138,13 @@ describe("member chat", () => {
   });
 
   it("limits how fast a member can send", async () => {
-    await t.admin.execute(sql`insert into member_chat_messages (agency_id, sub_account_id, chat_id, sender_contact_id, body)
-      select c.agency_id, c.sub_account_id, c.id, ${meera}, 'spam' from member_chats c, generate_series(1, 30) where ${meera} in (c.contact_a, c.contact_b) limit 30`);
+    await t.admin.execute(sql`insert into member_thread_messages (agency_id, sub_account_id, thread_id, sender_contact_id, body)
+      select c.agency_id, c.sub_account_id, c.id, ${meera}, 'spam' from member_threads c, generate_series(1, 30) where ${meera} in (c.contact_a, c.contact_b) limit 30`);
     await expect(send(meera, priya, "One more")).rejects.toThrow("too fast");
   });
 
   it("is private: the team can't read chats, messages or blocks", async () => {
-    for (const table of ["member_chats", "member_chat_messages", "member_blocks"]) {
+    for (const table of ["member_chats", "member_chat_messages", "member_blocks", "member_threads", "member_thread_members", "member_thread_messages", "member_message_attachments", "member_inboxes"]) {
       await expect(as((tx) => tx.execute(sql.raw(`select * from public.${table}`)))).rejects.toMatchObject({ cause: { code: "42501" } });
     }
     for (const q of [sql`select app.student_chats(${subAccountId}, ${priya})`, sql`select app.student_send_chat(${subAccountId}, ${priya}, ${ravi}, 'x')`, sql`select app.member_chat_notice(gen_random_uuid())`]) {
