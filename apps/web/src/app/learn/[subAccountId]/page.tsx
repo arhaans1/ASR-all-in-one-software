@@ -1,4 +1,4 @@
-import { communityFeed, feedView, markChannelRead, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
+import { communityFeedV2, feedFilters, feedView, markChannelRead, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Users } from "lucide-react";
@@ -38,7 +38,7 @@ const GOOGLE_MESSAGES: Record<string, string> = {
   off: "Google sign-in isn't available right now. Use the email link below.",
 };
 
-export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; c?: string; compose?: string; signedout?: string; next?: string; sort?: string; page?: string }> }) {
+export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string; c?: string; compose?: string; signedout?: string; next?: string; sort?: string; page?: string; tag?: string; type?: string; saved?: string }> }) {
   const { subAccountId } = await params;
   const base = await portalBase(subAccountId);
   const portalId = await portalIdOf(subAccountId);
@@ -162,7 +162,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   const ch = raw && /^[0-9a-f-]{36}$/i.test(raw) ? raw : null;
   const feed = general
     ? await portalTx(async (tx) => {
-        const f = await communityFeed(tx, subAccountId, portal.contactId, general.id, ch, feedView(sp.sort, sp.page));
+        const f = await communityFeedV2(tx, subAccountId, portal.contactId, general.id, ch, { ...feedView(sp.sort, sp.page), filters: feedFilters(sp) });
         // Opening a channel marks it read; the whole feed marks every channel read (docs/COMMUNITY.md "Unread").
         if (f) for (const c of ch ? [ch] : f.channels.map((x) => x.id)) await markChannelRead(tx, subAccountId, portal.contactId, c);
         return f;

@@ -744,3 +744,110 @@ the team's comment action after the RLS insert), `community_feed` / `community_f
 / `community_edit_own_post` / `community_edit_own_comment` / `community_toggle_comment_like` / `community_reply_comment` / `community_follow_post`
 (all gated by `community_is_member`), `ensure_general_community`, and moderation: `student_community_roles` and `student_mod_*` (see "Roles and moderation"). Staff use the tables under RLS
 (`community` module; admins manage).
+
+## Rich posts (Community Phase 2)
+
+Migrations 1443–1445; `packages/core/src/community-feed*.ts`, `community-reactions.ts`, `community-tags.ts`,
+`community-reports.ts`; portal UI in `apps/web/src/app/learn/[subAccountId]/_ui/feed/`. Everything is in side tables
+keyed by the post (no new columns on `community_posts`), so older code keeps reading posts as before.
+
+- **Composer.** Title, text with @mention suggestions (the Members directory; picking writes "@Name "), channel, up to
+  3 tags, and a toolbar: images (up to 10, shrunk to 1600 px WebP in the browser and sent one at a time, re-encoded on
+  the server like Phase 1 images), a video link, files (PDF, Word, Excel, PowerPoint; up to 5, 25 MB each), a poll and
+  emoji. Files go straight to the private `community-files` bucket through one-time upload addresses under
+  `<account>/<contact>/`, are read back and checked by their bytes (no macros) when posting, and removed if the post is
+  refused. What's typed is kept in the browser per channel (`localStorage`, `asr-draft:<account>:<community>:<channel>`)
+  until it's posted. Voice notes: the table takes `kind = 'audio'`, but the portal has no recorder yet.
+- **Media.** `community_post_media` (image: an https link; file/audio: a storage path, never public). The first image
+  is also the post's `image_url`, so older readers show it. Cards show 1–4 tiles with "+N" and a full-screen viewer
+  (arrow keys, Escape). A file opens through a 10-minute signed link after the member's own read of the post
+  (`app.student_post_file`).
+- **Link cards.** The first non-video link's Open Graph card is fetched once when posting (`fetchLinkPreview`: http/https
+  only, ports 80/443, every resolved address checked against private ranges, each redirect re-checked, 3 s, 512 KB, HTML
+  only; images https only). If anything fails the post keeps the plain link. Stored in `community_post_links`.
+- **Member polls.** On by default per portal (`community_feed_settings.member_polls`); 2–6 answers, optional closing
+  time and "several answers" (`community_poll_settings`; choices in `community_poll_choices`, single answers stay in
+  `community_poll_votes`). `app.community_polls` returns `multiple`, `closes_at` and `mine_list`; a poll past its closing
+  time is closed.
+- **Cards.** Role and tier badges, tags, text cut at 6 lines with "See more", media, files, link card, poll, reactions,
+  comments, views (`community_post_stats`, counted once per browser session when the post's page opens), share
+  (the device's share sheet, else copy link), bookmark and "…" (save, copy link, hide for me, report). Pinned posts stay
+  first.
+
+## Reactions
+
+Like (heart), love, celebrate, laugh, insightful and support; one per member per post or comment
+(`community_reactions`). The heart is the old like: triggers keep `community_likes` / `community_comment_likes` (and
+their counts) in step both ways, and 1444 copied existing likes in. Tap = heart on or off; hold (or hover on a computer,
+or arrow keys) = the six; the top three and the total show, and tapping the total lists who reacted
+(`app.community_reactors`). `app.community_react` returns the new summary.
+
+## Comments
+
+Reactions on comments, Oldest / Newest / Top (`?sort=`), the first 2 replies under a comment with "View N more
+replies", @mention suggestions in comment and reply boxes, "Edited" on edited ones. A read-only channel shows no comment
+box to members (the database refuses them anyway).
+
+## Tags
+
+Per portal (`community_tags`: name, slug, a theme colour, order; up to 50), up to 3 per post (`community_post_tags`,
+checked by a trigger: same portal, at most 3). Managed by account admins and moderators on **Courses & Community →
+Reports & tags** (`/s/<sub>/learning/reports`) or the MCP tools.
+
+## Filters
+
+The feed takes `?tag=<slug>&type=text|image|video|poll|file&saved=1` (with `c`, `sort`, `page`), in a Filters panel above
+the posts; `app.community_feed_page_v2` applies them (`community_feed_page` is v2 with no filters).
+
+## Reports
+
+Members report a post, comment or member: spam, harassment, inappropriate or other, with a note up to 500 characters
+(`community_reports`; one open report per reporter and target, 30 open at most, never yourself). Moderators see open
+reports at the top of the portal feed's moderator queue (Resolve, Dismiss, Hide, Delete) and the team on **Reports &
+tags** (status filter, Resolve / Dismiss / Hide). The team can read reports (Community module) and change only their
+status. Members never learn who reported them.
+
+## Hiding
+
+A member can hide a post for themselves ("Hide for me", `community_hidden_posts`, private). A moderator can hide a post
+or comment from everyone (`community_moderation_hides`): members stop seeing it (feed, post page, search, profiles);
+moderators still see it marked "Hidden from members" with Unhide. Hiding a reported item resolves its open reports.
+
+## Blocked words
+
+`community_feed_settings.blocked_words` (up to 200): a member's post containing one waits for a moderator, even where
+posts don't need approval, with its images, files, tags and poll kept in `community_pending_post_extras` until it's
+approved or declined.
+
+## Saved posts
+
+The bookmark on a post saves it (`community_saved_posts`, up to 1,000; private: no team policy). **Saved** in the
+sidebar (after Members) and on your own profile opens `/saved`; the feed's Filters panel has "Saved only". A post the
+member can't open any more drops out.
+
+## Search (v2)
+
+`/search` has tabs (All, Posts, Comments, Members, Courses, Events), filters by group and tag, highlights the words, and
+keeps recent searches in the browser. `app.student_search_v2` returns only what the member can open (no locked or
+hidden groups, no hidden posts or comments); `app.student_search` stays for older callers.
+
+## Profiles (Phase 2)
+
+A profile has Overview and Posts tabs (`?tab=posts`: the member's posts as full cards, `app.student_member_posts`),
+Saved on your own profile, Report on someone else's, and an empty slot (`data-profile-slot="achievements"`) for badges
+and streaks.
+
+## Phase 2 database functions (portal, `withService` after the signed session)
+
+`community_feed_page_v2`, `community_submit_rich_post`, `community_react`, `community_reactors`,
+`community_save_post`, `student_saved_posts`, `community_hide_for_me`, `community_post_view`, `community_report`,
+`student_mod_reports`, `student_mod_resolve_report`, `student_mod_hide`, `student_feed_options`,
+`student_member_posts`, `student_post_file`, `student_post_files`, `student_pending_files`, `student_search_v2`.
+`community_post`, `community_polls`, `community_poll_vote`, `community_approve_post` and `student_mod_decide_post` keep
+their signatures and return the extras. Internal helpers (not granted): `community_post_extras`,
+`community_post_card`, `community_post_visible`, `community_reaction_summary`, `community_extras_check`,
+`community_apply_extras`, `community_has_blocked_word`, `community_report_moderator`, `member_polls_on`. `anon` has
+nothing on any Phase 2 table or function.
+
+Not yet: the `community-files` bucket isn't in the jobs tick's orphan sweep (`app.orphan_storage_files`); files are
+removed by the app when a post is deleted or refused.

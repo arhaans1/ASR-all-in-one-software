@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { UserTx } from "@asr/db";
-import { sql } from "drizzle-orm";
+import { communityPostMedia, type UserTx } from "@asr/db";
+import { and, eq, sql } from "drizzle-orm";
 import type { CommunityFeed, FeedPost, FeedSort } from "./community";
 import { FEED_PAGE_SIZE } from "./community";
 import type { LinkPreview } from "./community-feed-links";
@@ -176,6 +176,19 @@ export async function pendingStoredFiles(tx: UserTx, sub: string, contactId: str
   return uuid(pendingId) ? one<{ images: string[]; files: string[] }>(tx, sql`app.student_pending_files(${sub}, ${contactId}, ${pendingId}::uuid)`) : null;
 }
 
+/**
+ * A post's stored images and files, read by the team (RLS: the Community module) before a team delete, so they can be
+ * removed afterwards (the rows go with the post).
+ */
+export async function teamPostStoredFiles(tx: UserTx, subAccountId: string, postId: string): Promise<{ images: string[]; files: string[] }> {
+  if (!uuid(postId)) return { images: [], files: [] };
+  const rows = await tx
+    .select({ kind: communityPostMedia.kind, url: communityPostMedia.url })
+    .from(communityPostMedia)
+    .where(and(eq(communityPostMedia.subAccountId, subAccountId), eq(communityPostMedia.postId, postId)));
+  return { images: rows.filter((r) => r.kind === "image").map((r) => r.url), files: rows.filter((r) => r.kind !== "image").map((r) => r.url) };
+}
+
 // ── Files on posts ────────────────────────────────────────────────────────────────────────────────────────────────
 
 export const COMMUNITY_FILE_ACCEPT = ".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.webp,.gif,application/pdf,image/*";
@@ -236,6 +249,10 @@ export const isCommunityFilePath = (subAccountId: string, contactId: string, pat
 
 export type CommunityFileStore = {
   put(path: string, data: Buffer, type: string): Promise<void>;
+  /** The file's bytes, or null when it's missing or over `maxBytes`. */
+  get(path: string, maxBytes: number): Promise<Buffer | null>;
+  /** A one-time address the browser PUTs one new file to (requests through the app stop at 4.5 MB). */
+  uploadUrl(path: string): Promise<string>;
   signedUrl(path: string, seconds: number, download?: string): Promise<string>;
   remove(paths: string[]): Promise<void>;
 };
@@ -262,6 +279,26 @@ export function communityFileStore(env: Record<string, string | undefined> = pro
         signal: AbortSignal.timeout(60_000),
       });
       if (!res.ok) throw new Error(`Storage upload failed (${res.status})`);
+    },
+    async get(path, maxBytes) {
+      const res = await f(`${base}/storage/v1/object/${COMMUNITY_FILES_BUCKET}/${enc(path)}`, { headers: headers(), signal: AbortSignal.timeout(60_000) });
+      if (res.status === 400 || res.status === 404) return null;
+      if (!res.ok) throw new Error(`Storage read failed (${res.status})`);
+      if (Number(res.headers.get("content-length") ?? 0) > maxBytes) return null;
+      const data = Buffer.from(await res.arrayBuffer());
+      return data.length > maxBytes ? null : data;
+    },
+    async uploadUrl(path) {
+      const res = await f(`${base}/storage/v1/object/upload/sign/${COMMUNITY_FILES_BUCKET}/${enc(path)}`, {
+        method: "POST",
+        headers: { ...headers(), "content-type": "application/json" },
+        body: "{}",
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) throw new Error(`Storage upload address failed (${res.status})`);
+      const { url } = (await res.json()) as { url?: string };
+      if (!url) throw new Error("Storage returned no upload address");
+      return `${base}/storage/v1${url}`;
     },
     async signedUrl(path, seconds, download) {
       const res = await f(`${base}/storage/v1/object/sign/${COMMUNITY_FILES_BUCKET}/${enc(path)}`, {
@@ -298,5 +335,33 @@ export async function removeCommunityFiles(paths: string[], subAccountId: string
     await store.remove(mine);
   } catch (error) {
     console.error("community file delete failed", error);
+  }
+}
+
+/** The upload type and extension of a document a member picked (by its name; its bytes are checked after upload). */
+export function communityUploadKind(name: string): { ext: string; contentType: string } | null {
+  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
+  const entry = Object.entries(FILE_EXT).find(([mime, e]) => e === ext && mime !== "image/webp");
+  return entry ? { ext: entry[1], contentType: entry[0] } : null;
+}
+
+/**
+ * Reads back a document the browser uploaded to one of this member's addresses and checks its bytes. Returns what to
+ * list on the post, or throws UserFacingError after removing it.
+ */
+export async function finishCommunityFileUpload(store: CommunityFileStore, subAccountId: string, contactId: string, path: string, fileName: string) {
+  if (!isCommunityFilePath(subAccountId, contactId, path)) throw new UserFacingError("That upload didn't work. Please attach the file again.");
+  const data = await store.get(path, COMMUNITY_FILE_MAX_BYTES);
+  if (!data) {
+    await removeCommunityFiles([path], subAccountId, store);
+    throw new UserFacingError("A file didn't arrive, or it's over 25 MB. Please attach it again.");
+  }
+  try {
+    const ready = await checkCommunityFile(data, fileName);
+    if (ready.ext !== path.slice(path.lastIndexOf(".") + 1) || ready.mime === "image/webp") throw new UserFacingError(`"${ready.name}" isn't the kind of file its name says. Please attach it again.`);
+    return { path, name: ready.name, size: data.length, mime: ready.mime };
+  } catch (error) {
+    await removeCommunityFiles([path], subAccountId, store);
+    throw error;
   }
 }

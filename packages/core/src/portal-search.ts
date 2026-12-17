@@ -21,7 +21,7 @@ export async function studentSearch(tx: UserTx, subAccountId: string, contactId:
 /** Search v2's tabs (docs/COMMUNITY.md "Search"). */
 export const SEARCH_KINDS = ["all", "posts", "comments", "members", "courses", "events"] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
-export type PortalSearchV2 = PortalSearch & {
+export type PortalSearchV2 = Omit<PortalSearch, "posts"> & {
   kind: SearchKind | "tags";
   posts: (PortalSearch["posts"][number] & { comment_count?: number; like_count?: number; tags?: { name: string; slug: string; color: string }[] })[];
   events: { id: string; title: string; community_id: string; community: string; starts_at: string; repeat: string | null; location: string | null }[];

@@ -195,6 +195,7 @@ export * from "./member-chat";
 export * from "./community-images";
 export * from "./community-feed";
 export * from "./community-feed-links";
+export * from "./community-feed-team";
 export * from "./community-reactions";
 export * from "./community-reports";
 export * from "./community-tags";
