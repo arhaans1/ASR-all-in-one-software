@@ -66,9 +66,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
         ref={ref}
         value={value}
         className={className}
-        role="combobox"
         aria-autocomplete="list"
-        aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
         onChange={(e) => update(e.target.value, e.target.selectionStart ?? e.target.value.length)}

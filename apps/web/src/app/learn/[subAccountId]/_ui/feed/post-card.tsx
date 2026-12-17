@@ -141,7 +141,9 @@ export function PostCard({
             <img src={legacyImage} alt="" loading="lazy" className="max-h-96 w-full rounded-[var(--radius-control,12px)] object-cover" />
           </Link>
         ) : (
-          <PostVideoPreview body={p.body} />
+          <Link href={url} className="block" tabIndex={-1}>
+            <PostVideoPreview body={p.body} />
+          </Link>
         )}
         <PostFiles sub={sub} files={files} />
         {p.link && !legacyImage ? <LinkCard link={p.link} /> : null}
