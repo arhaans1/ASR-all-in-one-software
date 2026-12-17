@@ -515,6 +515,9 @@ one per line (up to 80 characters each, all different). Answers can't be changed
 
 ## Member chat
 
+Since 1446-1448 member chat is **Messages** (next section): one-to-one and group conversations at `/messages`, on new
+tables. What follows is still true of switching it on, limits, blocks and emails; the old `/chats` links redirect.
+
 Members can message each other one to one, as in GHL's and Skool's community chat. It's **off** until the team
 turns on **Let members message each other** in the main community's Settings, or Courses & Community → Settings →
 Member chat (`communities.member_chat`, the main community only). While it's off, the team sees a **Turn on member chat**
@@ -538,6 +541,80 @@ Members page.
 
 Functions (`withService`): `student_chats`, `student_chat` (opens one and marks it read), `student_send_chat`,
 `student_block_member`, `student_chat_unread` (NULL while chat is off), `member_chat_notice`.
+
+## Messages
+
+Members' private messages (1446-1448; `packages/core/src/member-messages.ts`, `member-message-files.ts`,
+`member-messages-view.ts`). Turned on with member chat (above), per community (main community of each portal).
+
+- **Where**: `/learn/<portal>/messages` (and `/messages` on a portal domain): the conversation list, with search and
+  All / Unread / Groups (archived ones under **Archived**); `/messages/<thread>` one conversation; `/messages/new` to
+  pick a member (or `?to=<member>`, the first message to them) or start a group. `/chats` redirects to `/messages`
+  (keeping the query) and `/chats/<member>` to that conversation (or a new one), so old links, emails and the Members
+  tab's Message buttons keep working. The sidebar's **Messages** row (and its icon when collapsed) opens it, with the
+  unread count (muted conversations aren't counted).
+- **Layout**: desktop, the list (about 320 px) beside the open conversation in a centre about 1000 px wide, no right
+  rail; phones, the list full screen and a conversation full screen over the header and bottom tabs, with a back
+  button and the box pinned above the keyboard and home bar. Theme tokens only (docs/PORTAL-THEME.md).
+- **Conversations**: one-to-one (one per pair per portal, `member_threads.kind = 'dm'`, started by the first message)
+  and groups (`'group'`: a name up to 80 characters, an optional photo, the starter and 2 to 49 others from the
+  portal's members). Who can start groups: **Everyone**, **Only the team** (the team's own portal profiles) or **No
+  group chats** (`communities.member_group_chat_mode`, Settings → Member chat or `set_member_chat_settings`); groups
+  already started keep working. In a group the owner and admins rename it, change its photo and add or remove people;
+  the owner makes admins; anyone can leave (the oldest admin, else member, becomes owner when the owner leaves). A
+  group's realtime topic changes whenever someone leaves or is removed, so they stop getting its pings.
+- **Messages**: text up to 2,000 characters with links, emoji, replies (quoted), photos, files and voice notes. Edit
+  your own within 15 minutes ("edited"); delete your own ("Message deleted" for everyone, its files removed). Day
+  separators and times; in groups the sender's name and face. **Seen** under your last message in a one-to-one once
+  they've read it, **Seen by N** (or by everyone) in a group, from each member's `last_read_at`.
+- **Files**: photos (JPG, PNG, WebP, GIF, HEIC, up to 10 MB; re-encoded to WebP, 2400 px at most; GIFs kept), PDF,
+  Word, Excel and PowerPoint (no macros) and audio (up to 25 MB), voice notes (recorded in the browser, up to 5
+  minutes); up to 10 per message. The browser uploads to a one-time address in the private `member-messages` bucket
+  under `<account>/<member>/`; on send the server reads each file back and checks it by its bytes (as Library
+  documents), then the database checks the keys are the sender's own and unused. They're served only through
+  `/messages/file/<id>` (and a group's photo through `/messages/photo/<thread>`) after the signed session and
+  `app.student_message_file` / `app.student_message_photo` (the viewer is in the conversation), as a 5-minute signed
+  link; photos and audio open in the page (a lightbox for photos), documents download. Files never sent and replaced
+  group photos are swept by the jobs tick after a day (`app.orphan_storage_files`).
+- **Live**: the database sends a content-free ping (`realtime.send`) on the thread's topic (`mt-…`) and on each
+  member's inbox topic (`mi-…`, `member_inboxes`) when a message is sent, edited or deleted and when someone reads;
+  the page then fetches what changed through the server. The browser uses Supabase Realtime with the public key (loaded
+  only on these pages); nothing private goes over it. A poll covers missed pings: every 30 s while connected, every
+  6 s when not, paused while the tab is hidden. **Typing**: a broadcast with an opaque per-member key, shown for about
+  4 seconds. **Presence**: "Online" (active in the last 3 minutes) or "Active 5m ago", from `member_profiles.last_active_at`.
+- **Mute** (no emails, not in the unread count), **Pin** (to the top), **Archive** (until a new message), per member.
+  **Block** from a one-to-one's info (as before: neither can message the other; in groups a blocked member's
+  messages are folded away). **Report** a conversation or one message (spam, harassment, inappropriate, scam, other,
+  an optional note; the message's text goes to the team only if the member ticks "Share this message's text"), 10 a
+  day. Limits as member chat's, across groups too: 30 messages in 10 minutes, 20 new conversations a day.
+- **Lost access**: a member who no longer has access to the portal can still read their conversations but not send;
+  a one-to-one with someone who left says so.
+- **Privacy**: the team can't read messages. `member_threads`, `member_thread_members`, `member_thread_messages`,
+  `member_message_attachments` and `member_inboxes` have row-level security with no policies (and nothing granted to
+  `anon` or `authenticated`); only the `app.student_message_*` functions (`app_service`, after the signed session)
+  use them. A team member's "Preview as member" reads but never marks read or sends. `member_message_reports` is
+  readable by the team with the Community module (RLS); resolving needs "Moderate the community".
+- **Emails**: as member chat: "X sent you a message" or "X wrote in <group>", a link to the conversation, never the
+  text; not while they're reading, at most one every 6 hours per conversation, never for muted ones
+  (`app.member_message_notices`). There's no bell entry for messages yet (the sidebar count is the signal) and no Web
+  Push, since portal members can't subscribe to push.
+- **Team side**: Courses & Community → Settings → **Member chat**: on or off, who can start groups, counts (never
+  content: conversations, groups, messages in 7 days, active members) and **Reports** (resolve, dismiss, reopen, with
+  a note). MCP: `get_member_chat_settings`, `set_member_chat_settings`, `get_member_chat_stats`,
+  `list_member_chat_reports`, `resolve_member_chat_report` (docs/MCP-TOOLS.md "Member chat"); no tool reads or sends
+  members' messages.
+- **Moving from member chat**: 1447 copied `member_chats` and their messages into the new tables (same ids) and
+  redefined `student_chats`, `student_chat`, `student_send_chat`, `student_chat_unread` and `member_chat_notice` on
+  them with the same signatures, so the old pages kept working until the new ones deployed. The old tables stay,
+  unused.
+
+Functions (`withService`): `student_message_inbox`, `student_message_thread`, `student_message_read`,
+`student_message_dm`, `student_message_person`, `student_message_people`, `student_message_send`,
+`student_message_send_dm`, `student_message_edit`, `student_message_delete`, `student_message_flag`,
+`student_message_create_group`, `student_message_group_update`, `student_message_group_add`,
+`student_message_group_leave`, `student_message_group_role`, `student_message_file`, `student_message_photo`,
+`student_message_report`, `member_message_notices`. Team (as the person): `member_chat_reports`,
+`resolve_member_chat_report`, `member_chat_stats`.
 
 ## Points and levels
 

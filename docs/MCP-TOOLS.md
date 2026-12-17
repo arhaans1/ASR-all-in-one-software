@@ -1496,3 +1496,18 @@ The form Submissions page's search and delete (docs/FORMS.md "Find and delete su
 |---|---|
 | `find_form_submissions` | A form's responses, newest first: `q` (any answer, any case; 5+ digits also match phone numbers however they were written), `from` / `to` (`YYYY-MM-DD`, inclusive, in the account's time zone), `disqualified`, `limit` (1 to 200, default 50) and `offset`. Returns `total` and `responses` with `id`, `created_at`, `contact_id`, `disqualified` and `answers`. Read-only. |
 | `delete_form_submissions` | Deletes responses of one form by `submission_ids` (up to 500) for good. Admins only ("Only the account's admins can delete responses."). Contacts stay; ids of other forms are left alone. Returns `deleted`. Ask the user first. |
+
+## Member chat
+
+Messages in the member portal (docs/COMMUNITY.md "Messages"; `apps/web/src/lib/mcp/tools-community-messages.ts`): the
+team's side only, as the signed-in person (RLS), with the Community module. **No tool reads or sends members' private
+messages.** `portal_id` (optional, from `list_member_portals`) picks the community; left out, the first.
+
+| Tool | What it does |
+|---|---|
+| `get_member_chat_settings` | `enabled` (members can message each other) and `group_mode` (`everyone`, `team` or `off`: who can start group chats), and the settings page. Read-only. |
+| `set_member_chat_settings` | Account admins: `enabled` and / or `group_mode`. Existing conversations and groups stay. Ask the user before turning it off. |
+| `get_member_chat_stats` | Counts only: `conversations`, `groups`, `messages_7d`, `messages_30d`, `active_members_7d`, `open_reports` (one community, or all without `portal_id`). Read-only. |
+| `list_member_chat_reports` | Members' reports, newest first (`status` open by default, or resolved, dismissed, all; `limit` up to 200): reason, note, who reported whom, `shared_message` only when the member chose to share it, status and resolution. Read-only. |
+| `resolve_member_chat_report` | `status` resolved, dismissed or open again, with an optional `note`. Needs "Moderate the community" or account admin. |
+
