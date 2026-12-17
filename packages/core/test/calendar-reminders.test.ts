@@ -24,6 +24,8 @@ import {
   rescheduleManagedAppointment,
   runAppointmentReminders,
   appointmentAfter,
+  isAccountPage,
+  paidBookingNextUrl,
   setAppointmentAfterUrl,
   setAppointmentOrigin,
   updateCalendar,
@@ -310,5 +312,43 @@ describe("the booking page's host and a paid funnel booking's next step", () => 
     // Visitors and staff can't call either.
     await expect(visitor((tx) => appointmentAfter(tx, id))).rejects.toThrow();
     await expect(as(owner, (tx) => setAppointmentAfterUrl(tx, id, "https://book.test/x"))).rejects.toThrow();
+  });
+
+  it("also keeps a next step on one of the account's own site domains (booked on the app's address), never another's", async () => {
+    const other = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Other Co" }));
+    await t.admin.execute(sql`insert into domains (agency_id, sub_account_id, hostname, status) values
+      (${agencyId}, ${subAccountId}, 'lp.smile.test', 'active'), (${agencyId}, ${subAccountId}, 'pending.smile.test', 'pending'),
+      (${agencyId}, ${other}, 'lp.other.test', 'active')`);
+    let day = 21;
+    const fresh = async () => {
+      const at = new Date(Date.now() + day++ * 86_400_000);
+      const [a] = await t.admin
+        .insert(appointments)
+        .values({ agencyId, subAccountId, calendarId, startsAt: at, endsAt: new Date(at.getTime() + 30 * 60_000), source: "booking page" })
+        .returning({ id: appointments.id });
+      await server((tx) => setAppointmentOrigin(tx, a!.id, "https://crm.example.test"));
+      return a!.id;
+    };
+    // What /api/book keeps (paidBookingNextUrl), and what the database then keeps.
+    const keep = (next: unknown) => server((tx) => paidBookingNextUrl(tx, next, "https://crm.example.test", subAccountId));
+    expect(await keep(`https://crm.example.test/p/${subAccountId}/thanks`)).toBe(`https://crm.example.test/p/${subAccountId}/thanks`);
+    expect(await keep("https://lp.smile.test/thanks?a=1")).toBe("https://lp.smile.test/thanks?a=1");
+    for (const bad of ["https://lp.other.test/thanks", "https://unknown.test/thanks", "http://lp.smile.test/thanks", "https://lp.smile.test:8443/x", "https://x@lp.smile.test/x", "https://lp.smile.test/a b", "/thanks", 42, null])
+      expect(await keep(bad)).toBeNull();
+    // The server's own check of "one of the account's pages" knows its domains too (the contact link after paying).
+    expect(await server((tx) => isAccountPage(tx, "https://lp.smile.test/thanks", subAccountId))).toBe(true);
+    expect(await server((tx) => isAccountPage(tx, "https://lp.other.test/thanks", subAccountId))).toBe(false);
+
+    const id = await fresh();
+    await server((tx) => setAppointmentAfterUrl(tx, id, "https://lp.other.test/thanks"));
+    await server((tx) => setAppointmentAfterUrl(tx, id, "https://pending.smile.test/thanks"));
+    await server((tx) => setAppointmentAfterUrl(tx, id, "https://lp.smile.test.evil.test/thanks"));
+    await server((tx) => setAppointmentAfterUrl(tx, id, "http://lp.smile.test/thanks"));
+    expect(await server((tx) => appointmentAfter(tx, id))).toBeNull();
+    await server((tx) => setAppointmentAfterUrl(tx, id, "https://lp.smile.test/thanks"));
+    expect((await server((tx) => appointmentAfter(tx, id)))?.url).toBe("https://lp.smile.test/thanks");
+    const onApp = await fresh();
+    await server((tx) => setAppointmentAfterUrl(tx, onApp, `https://crm.example.test/p/${subAccountId}/thanks`));
+    expect((await server((tx) => appointmentAfter(tx, onApp)))?.url).toBe(`https://crm.example.test/p/${subAccountId}/thanks`);
   });
 });

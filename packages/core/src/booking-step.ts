@@ -24,13 +24,16 @@ function parse(url: string | null | undefined): URL | null {
   }
 }
 
-/** Where a link goes within the account, comparable across its addresses: a page by its slug, else its path. */
-function stepKey(u: URL, subAccountId: string, siteHost: string, appHost: string | null): string {
+/**
+ * Where a link goes within the account, comparable across its addresses: a page by its slug, else its path.
+ * `siteHosts`: the account's own domains among the addresses compared (the form page's, and the account's site domains).
+ */
+function stepKey(u: URL, subAccountId: string, siteHosts: Set<string>, appHost: string | null): string {
   const page = PAGE_PATH.exec(u.pathname);
   if (page) return page[1]!.toLowerCase() === subAccountId.toLowerCase() ? `page:${page[2]!.toLowerCase()}` : `${u.host}${u.pathname}`;
-  const own = u.host === siteHost || (appHost !== null && u.host === appHost);
+  const own = siteHosts.has(u.host) || (appHost !== null && u.host === appHost);
   if (own && SHARED_PATH.test(u.pathname)) return `path:${u.pathname.replace(/\/+$/, "")}`;
-  const slug = u.host === siteHost && u.host !== appHost ? SITE_PATH.exec(u.pathname)?.[1] : undefined;
+  const slug = siteHosts.has(u.host) && u.host !== appHost ? SITE_PATH.exec(u.pathname)?.[1] : undefined;
   if (slug) return `page:${slug.toLowerCase()}`;
   return `${u.host}${u.pathname.replace(/\/+$/, "")}`;
 }
@@ -67,10 +70,32 @@ export async function formSkipsBooking(tx: UserTx, pageUrl: string | null | unde
       if (!page?.afterBooking || !pageShowsCalendar(page.content)) return false;
       const after = parse(page.afterBooking);
       if (!after) return false;
-      return stepKey(to, at.subAccountId, from.host, appHost) === stepKey(after, at.subAccountId, from.host, appHost);
+      // The next step can be on the account's domain while the form is on the app's address (or the other way round).
+      const siteHosts = new Set([from.host]);
+      for (const u of [to, after]) {
+        if (siteHosts.has(u.host) || u.host === appHost || u.port) continue;
+        const d = await resolveDomain(sp, u.hostname);
+        if (d?.purpose === "site" && d.subAccountId === at.subAccountId) siteHosts.add(u.host);
+      }
+      return stepKey(to, at.subAccountId, siteHosts, appHost) === stepKey(after, at.subAccountId, siteHosts, appHost);
     });
   } catch (error) {
     console.warn("booking step check failed", (error as Error).message);
     return false;
   }
+}
+
+/**
+ * A paid booking's next step as booking.js or the booking widget sent it (the page's afterBooking, or its
+ * data-asr-redirect): kept for /pay/return only when it's on the address they booked on (`origin`) or on one of the
+ * account's own site domains (a page on the app's address whose next step is live on the domain; docs/CALENDARS.md).
+ * app.appointment_set_after_url checks the same. withService or withAnon.
+ */
+export async function paidBookingNextUrl(tx: UserTx, next: unknown, origin: string, subAccountId: string): Promise<string | null> {
+  if (typeof next !== "string" || next.length > 1000 || /\s/.test(next)) return null;
+  if (next.startsWith(`${origin}/`)) return next;
+  const u = parse(next);
+  if (!u || u.protocol !== "https:" || u.port || u.username || u.password || !next.startsWith(`https://${u.host}/`)) return null;
+  const d = await tx.transaction((sp) => resolveDomain(sp, u.hostname)).catch(() => null);
+  return d?.purpose === "site" && d.subAccountId === subAccountId ? next : null;
 }

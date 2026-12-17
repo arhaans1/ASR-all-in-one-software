@@ -87,6 +87,16 @@ describe("forms on custom pages in a funnel", () => {
     expect(await anon((tx) => formSkipsBooking(tx, "https://book.growco.test/booking", "https://book.growco.test/other-page"))).toBe(false);
     expect(await anon((tx) => formSkipsBooking(tx, "https://unknown.example/booking", "https://unknown.example/booking-thank-you"))).toBe(false);
 
+    // The calendar now goes on to the thank-you page on that domain, also from the app's address; a form there that was
+    // pointed at the step (on either address) still stays on the booking page.
+    const onDomain = "https://book.growco.test/booking-thank-you";
+    expect((await anon((tx) => getPublishedPage(tx, subAccountId, "booking")))!.afterBooking).toBe(onDomain);
+    expect(await anon((tx) => formSkipsBooking(tx, from, thankYou))).toBe(true);
+    expect(await anon((tx) => formSkipsBooking(tx, from, `${onDomain}?asr_c=abc`))).toBe(true);
+    expect(await anon((tx) => formSkipsBooking(tx, "https://book.growco.test/booking", thankYou))).toBe(true);
+    expect(await anon((tx) => formSkipsBooking(tx, from, "https://book.growco.test/other-page"))).toBe(false);
+    expect(await anon((tx) => formSkipsBooking(tx, from, "https://unknown.example/booking-thank-you"))).toBe(false);
+
     // Sent from the booking page, the form's redirect to that step is dropped (the calendar goes on once booked);
     // sent from anywhere else it still goes there.
     await t.admin.update(forms).set({ settings: sql`${forms.settings} || ${JSON.stringify({ redirectUrl: thankYou })}::jsonb` }).where(eq(forms.id, formId));

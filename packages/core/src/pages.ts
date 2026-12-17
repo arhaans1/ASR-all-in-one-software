@@ -26,7 +26,7 @@ import { readContentV2, treeStamp } from "./page-tree/ops";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { watchPageBookDelay } from "./page-book-delay";
 import { appOrigin } from "./trigger-links";
-import { firstNextStep, type NextStepCandidate } from "./funnel-next-step";
+import { firstNextStepLink, type NextStepCandidate } from "./funnel-next-step";
 import { webinarJoinPath } from "./webinars";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { descNullsLast } from "./sql-order";
@@ -327,10 +327,13 @@ export type PublishedPage = {
   businessName: string;
   branding: { logoUrl?: string; primaryColor?: string };
   /**
-   * A funnel page with a booking calendar: the funnel's next step (a published page, or a checkout or link step), on
-   * the app's address. Visitors go there once booked instead of seeing "You're booked!" (docs/CALENDARS.md).
+   * A funnel page with a booking calendar: the funnel's next step (a published page, or a checkout or link step).
+   * Visitors go there once booked instead of seeing "You're booked!" (docs/CALENDARS.md). A page step is on the verified
+   * domain its page is live on (https://<domain>/<slug>), else on the app's address (/p/<account>/<slug>).
    */
   afterBooking?: string | null;
+  /** afterBooking is one of the account's own pages (it gets the contact link), not a checkout or outside link. */
+  afterBookingPage?: boolean;
 };
 
 type PageValues = {
@@ -359,6 +362,7 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   // A section that no longer parses is left out rather than taking the whole live page down.
   let content = readPageContent(r.content).content;
   let afterBooking: string | null = null;
+  let afterBookingPage = false;
   // {{custom_values.*}}, {{location.name}} (and .phone, .address) and, on a funnel's pages, {{funnel.*}}; a booking calendar's next step.
   // (HTML pages are served as written; their booking forms still get the funnel's next step.)
   const json = isHtmlPage(content) ? "" : JSON.stringify(content);
@@ -372,7 +376,9 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
     const origin = appOrigin();
     const funnel = values?.funnel ? funnelMergeFields(values.funnel.name, parseFunnelSettings(values.funnel.settings), null, values.funnel.webinar_id && origin ? `${origin}${webinarJoinPath(values.funnel.webinar_id)}` : null) : null;
     if (merges) content = fillPageContent(content, { custom_values: values?.custom_values ?? {}, location: { name: r.sub_account_name, phone: values?.location?.phone ?? undefined, address: values?.location?.address ?? undefined }, ...(funnel ? { funnel } : {}) } as MergeContext);
-    if (booking && funnel) afterBooking = firstNextStep(values?.funnel?.next ?? [], { origin, subAccountId, merge: funnel });
+    const next = booking && funnel ? firstNextStepLink(values?.funnel?.next ?? [], { origin, subAccountId, merge: funnel }) : null;
+    afterBooking = next?.url ?? null;
+    afterBookingPage = next?.page ?? false;
   }
   return {
     id: r.id,
@@ -383,6 +389,7 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
     businessName: r.sub_account_name,
     branding: r.branding ?? {},
     afterBooking,
+    afterBookingPage,
   };
 }
 

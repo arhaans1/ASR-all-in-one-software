@@ -155,4 +155,21 @@ describe("nextStepMeta (a funnel step's booking forms go on to its next step)", 
   it("booking.js uses it only when the form has no data-asr-redirect", () => {
     expect(BOOKING_SCRIPT).toContain(`var next=f.getAttribute('data-asr-redirect');if(!next){var ns=d.querySelector('meta[name="asr-next-step"]')`);
   });
+
+  it("marks one of the account's own pages, which gets the contact link on the account's other address too", () => {
+    expect(nextStepMeta("https://lp.example-coach.test/booked", true)).toBe('<meta name="asr-next-step" content="https://lp.example-coach.test/booked" data-asr-own>');
+    expect(nextStepMeta("https://pay.example.com/o", false)).toBe('<meta name="asr-next-step" content="https://pay.example.com/o">');
+    // booking.js's step after a booking in a frame (onward), run on its own.
+    const src = /function onward\(next,m,own\)\{[\s\S]*?return u\.href\}/.exec(BOOKING_SCRIPT)![0];
+    const onward = (href: string, tok: string, next: string, own: boolean) =>
+      new Function("location", "tok", `${src}; return onward;`)(new URL(href), tok)(next, { start: "", end: "" }, own) as string;
+    const app = "https://crm.example.test/p/s1/book";
+    // On the app's address, a next step on the account's domain: there, with the contact link when it's the account's page.
+    expect(onward(app, "tok1", "https://lp.example-coach.test/booked", true)).toBe("https://lp.example-coach.test/booked?asr_c=tok1");
+    expect(onward(app, "tok1", "https://pay.example.com/o", false)).toBe("https://pay.example.com/o");
+    expect(onward(app, "tok1", "http://lp.example-coach.test/booked", true)).toBe("http://lp.example-coach.test/booked");
+    // On the domain: the same page, and an app address moved onto the domain.
+    expect(onward("https://lp.example-coach.test/book", "tok1", "https://lp.example-coach.test/booked", true)).toBe("https://lp.example-coach.test/booked?asr_c=tok1");
+    expect(onward("https://lp.example-coach.test/book", "", "https://crm.example.test/p/00000000-0000-4000-8000-000000000001/booked", true)).toBe("https://lp.example-coach.test/booked");
+  });
 });

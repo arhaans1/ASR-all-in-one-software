@@ -1,4 +1,4 @@
-import { bookingAnswersByName, contactLinkPerson, getPublicCalendar, isAccountPage, knownVisitorForAppointment, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
+import { bookingAnswersByName, contactLinkPerson, getPublicCalendar, isAccountPage, knownVisitorForAppointment, paidBookingNextUrl, saveConversionTracking, setAppointmentAfterUrl, setAppointmentOrigin, startBookingCheckout, UserFacingError, verifyContactLinkToken, CONTACT_LINK_PARAM } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { after } from "next/server";
 import { ZodError } from "zod";
@@ -87,11 +87,13 @@ async function book(request: Request, { params }: { params: Promise<{ calendarId
         await setAppointmentOrigin(tx, appointmentId, origin).catch((e) => console.error("origin not saved", e));
         await saveConversionTracking(tx, "appointment", appointmentId, tracking).catch((e) => console.error("tracking not saved", e));
       });
-      // On a funnel page: its next step (this site only), where /pay/return sends them once paid. Its own transaction,
-      // so a failure here can't undo the origin and tracking saved above.
-      const next = body.next;
-      if (typeof next === "string" && next.startsWith(`${origin}/`)) {
-        await withService(db, (tx) => setAppointmentAfterUrl(tx, appointmentId, next)).catch((e) => console.error("next step not saved", e));
+      // On a funnel page: its next step (this site, or the account's own domain), where /pay/return sends them once
+      // paid. Its own transaction, so a failure here can't undo the origin and tracking saved above.
+      if (typeof body.next === "string" && cal) {
+        await withService(db, async (tx) => {
+          const next = await paidBookingNextUrl(tx, body.next, origin, cal.subAccountId);
+          if (next) await setAppointmentAfterUrl(tx, appointmentId, next);
+        }).catch((e) => console.error("next step not saved", e));
       }
       // Cancelling on the provider's page comes back to where they booked (this site only).
       const referer = request.headers.get("referer");

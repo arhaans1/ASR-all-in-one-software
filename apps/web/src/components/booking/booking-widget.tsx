@@ -25,8 +25,9 @@ export type BookingCalendarData = AvailabilitySettings & {
   /** Free bookings: the https page the visitor goes to once booked, instead of the confirmation. */
   redirectUrl?: string | null;
   /**
-   * On a funnel page: the funnel's next step, on the app's address (PublishedPage.afterBooking). Free bookings go there
-   * instead of the confirmation; it wins over `redirectUrl`, which still applies on the calendar's own booking page.
+   * On a funnel page: the funnel's next step (PublishedPage.afterBooking): on the verified domain its page is live on,
+   * else on the app's address. Free bookings go there instead of the confirmation; it wins over `redirectUrl`, which
+   * still applies on the calendar's own booking page.
    */
   nextStepUrl?: string | null;
   status: string;

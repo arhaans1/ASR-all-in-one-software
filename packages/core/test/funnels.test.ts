@@ -9,6 +9,7 @@ import {
   addFormToFunnel,
   addFunnelStep,
   firstNextStep,
+  firstNextStepLink,
   moveFunnelStep,
   NOT_A_NEXT_STEP,
   connectEmailChannel,
@@ -264,6 +265,14 @@ describe("after a booking on a funnel's booking page (docs/CALENDARS.md \"Bookin
     expect(firstNextStep([{ key: "a", kind: "page", slug: null, url: null }, { key: "b", kind: "link", url: "{{funnel.offer_link}}", slug: null }], o)).toBe("https://pay.example.com/o");
     expect(firstNextStep([{ key: "b", kind: "link", url: "javascript:alert(1)", slug: null }, { key: "c", kind: "checkout", url: "https://crm.example.test/pay/x", slug: null }], o)).toBe("https://crm.example.test/pay/x");
     expect(firstNextStep([{ key: "w", kind: "webinar", url: "https://x.example.com", slug: null }], o)).toBeNull();
+    // A page live on the account's verified domain: there (https://<domain>/<slug>), else the app's address.
+    expect(firstNextStepLink([{ key: "confirmation", kind: "page", slug: "ok", host: "lp.example-coach.test", url: null }], o)).toEqual({ url: "https://lp.example-coach.test/ok", page: true });
+    expect(firstNextStepLink([{ key: "confirmation", kind: "page", slug: "ok", host: "LP.Example-Coach.test", url: null }], o)).toEqual({ url: "https://lp.example-coach.test/ok", page: true });
+    expect(firstNextStepLink([{ key: "confirmation", kind: "page", slug: "ok", host: null, url: null }], o)).toEqual({ url: "https://crm.example.test/p/s1/ok", page: true });
+    for (const host of ["evil.test/x", "evil.test:8080", "a b.test", "localhost", "-x.test", ""])
+      expect(firstNextStep([{ key: "c", kind: "page", slug: "ok", host, url: null }], o)).toBe("https://crm.example.test/p/s1/ok");
+    expect(firstNextStep([{ key: "c", kind: "page", slug: "ok", host: "lp.example-coach.test", url: null }], { ...o, origin: null })).toBe("https://lp.example-coach.test/ok");
+    expect(firstNextStepLink([{ key: "b", kind: "link", url: "{{funnel.offer_link}}", slug: null }], o)).toEqual({ url: "https://pay.example.com/o", page: false });
   });
 
   it("the live booking page goes on to the confirmation (skipping Not a fit), follows the steps' order, and nothing outside a funnel", async () => {
@@ -276,6 +285,17 @@ describe("after a booking on a funnel's booking page (docs/CALENDARS.md \"Bookin
     await as((tx) => publishFunnel(tx, subAccountId, id, { allowPlaceholders: true }));
     expect((await visit("after-booking-book"))!.afterBooking).toBe(page("after-booking-confirmed"));
     expect((await visit("after-booking"))!.afterBooking).toBeNull(); // the sales page has no booking calendar
+    expect((await visit("after-booking-book"))!.afterBookingPage).toBe(true);
+
+    // With a verified domain the account's pages are live on, the next step is on that domain (any funnel); a domain
+    // still waiting for its DNS changes nothing.
+    await t.admin.execute(sql`insert into domains (agency_id, sub_account_id, hostname, status) values (${agencyId}, ${subAccountId}, 'lp.after-booking.test', 'pending')`);
+    expect((await visit("after-booking-book"))!.afterBooking).toBe(page("after-booking-confirmed"));
+    await t.admin.execute(sql`update domains set status = 'active' where hostname = 'lp.after-booking.test'`);
+    expect((await visit("after-booking-book"))!.afterBooking).toBe("https://lp.after-booking.test/after-booking-confirmed");
+    expect((await visit("after-booking-book"))!.afterBookingPage).toBe(true);
+    await t.admin.execute(sql`delete from domains where hostname = 'lp.after-booking.test'`);
+    expect((await visit("after-booking-book"))!.afterBooking).toBe(page("after-booking-confirmed"));
 
     // A custom HTML booking page (its own booking form, booking.js) gets the same next step; its other HTML, none.
     const live = (html: string) => t.admin.execute(sql`update pages set published_content = ${JSON.stringify({ html })}::jsonb where slug = 'after-booking-book'`);
@@ -295,6 +315,7 @@ describe("after a booking on a funnel's booking page (docs/CALENDARS.md \"Bookin
     // A link step right after it takes over.
     await as((tx) => addFunnelStep(tx, scope(), id, { kind: "link", name: "Next", url: "https://next.example.com/thanks", afterStepId: booking.id }));
     expect((await visit("after-booking-book"))!.afterBooking).toBe("https://next.example.com/thanks");
+    expect((await visit("after-booking-book"))!.afterBookingPage).toBe(false);
 
     // The same calendar on a page outside a funnel: no next step.
     await t.admin.execute(sql`update pages set slug = 'after-booking-solo' where slug = 'after-booking-book'`);

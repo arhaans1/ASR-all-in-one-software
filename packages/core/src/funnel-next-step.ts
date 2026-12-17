@@ -12,6 +12,8 @@ export type NextStepCandidate = {
   kind: string;
   /** Page steps: the page's address (null when it has none, or, where only live pages count, isn't published). */
   slug: string | null;
+  /** Page steps: the verified domain the page is live on (app.page_live_host), when there is one. */
+  host?: string | null;
   /** Checkout and link steps: the link as saved ({{funnel.*}} allowed). */
   url: string | null;
 };
@@ -25,16 +27,33 @@ export function funnelStepLink(url: string | null, merge: Record<string, string>
   return /^https:\/\/\S+$/.test(v) || (origin && /^\S+$/.test(v) && v.startsWith(`${origin}/`)) ? v : null;
 }
 
-/** The first of `steps` (the ones after the current step, in order) that can take a visitor, as a full link. */
-export function firstNextStep(steps: NextStepCandidate[], opts: { origin: string | null; subAccountId: string; merge: Record<string, string> }): string | null {
+const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+/**
+ * The first of `steps` (the ones after the current step, in order) that can take a visitor: its link, and whether it's
+ * one of the account's own pages (on its verified domain, https://<domain>/<slug>, else the app's /p/<account>/<slug>)
+ * rather than a checkout or outside link.
+ */
+export function firstNextStepLink(
+  steps: NextStepCandidate[],
+  opts: { origin: string | null; subAccountId: string; merge: Record<string, string> },
+): { url: string; page: boolean } | null {
   for (const s of steps) {
     if (NOT_A_NEXT_STEP.has(s.key)) continue;
     if (s.kind === "page") {
-      if (s.slug && opts.origin) return `${opts.origin}/p/${opts.subAccountId}/${s.slug}`;
+      if (!s.slug) continue;
+      const host = s.host?.toLowerCase() ?? null;
+      if (host && HOST.test(host) && host.length <= 253) return { url: `https://${host}/${s.slug}`, page: true };
+      if (opts.origin) return { url: `${opts.origin}/p/${opts.subAccountId}/${s.slug}`, page: true };
     } else if (s.kind === "checkout" || s.kind === "link") {
       const link = funnelStepLink(s.url, opts.merge, opts.origin);
-      if (link) return link;
+      if (link) return { url: link, page: false };
     }
   }
   return null;
+}
+
+/** The first of `steps` (the ones after the current step, in order) that can take a visitor, as a full link. */
+export function firstNextStep(steps: NextStepCandidate[], opts: { origin: string | null; subAccountId: string; merge: Record<string, string> }): string | null {
+  return firstNextStepLink(steps, opts)?.url ?? null;
 }
