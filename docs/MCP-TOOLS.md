@@ -970,7 +970,7 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `get_portal_branding` | The member portal's Branding (Courses & Community → Branding): name, tagline, logos, app icon, cover, welcome banner, sign-in background, link preview image, colours, theme, font, member and team names, welcome message. Empty fields fall back to the brand kit. Also `portalAddress` (its /learn/<name>, or null), `portalUrl` (the link members use), the About page (`aboutPage`, `aboutText`) and `aboutStats` (last 30 days' visits, joins, requests), and onboarding (`welcomePopup`, `welcomeTitle`, `welcomeText`, `guidelines`, `guidelinesUpdatedAt`, `checklist`). |
 | `list_portal_links` | The portal's share links (Courses & Community → Overview → Share links): its own link, then each published course, live group and upcoming event (with `startsAt`). Signed-out visitors sign in, then land on that page. |
 | `set_portal_address` | The portal's address name (account admins; Courses & Community → Domain → Portal address): `<app>/learn/<name>` instead of the account's id, old links keep working. 3–32 lowercase letters, numbers and hyphens, unique; `""` goes back to the id. A live portal domain still comes first. |
-| `set_portal_branding` | Change the portal's Branding (account admins); only what's passed changes, `""` or null clears a field. Images are https (sizes in the tool description), colours `#rrggbb`, theme `light` / `dark` / `system`, one of the ten fonts; `about_page` / `about_text` turn on and fill the signed-out About page; `welcome_popup`, `welcome_title`, `welcome_text`, `guidelines` and `checklist` set onboarding (docs/COURSES.md "Onboarding"). |
+| `set_portal_branding` | Change the portal's Branding (account admins); only what's passed changes, `""` or null clears a field. Images are https (sizes in the tool description), colours `#rrggbb`, one of the ten fonts; `theme` (`light` / `dark` / `system`) is still accepted and saved but has **no visual effect**: a portal has one custom theme (below, docs/PORTAL-THEME.md); `about_page` / `about_text` turn on and fill the signed-out About page; `welcome_popup`, `welcome_title`, `welcome_text`, `guidelines` and `checklist` set onboarding (docs/COURSES.md "Onboarding"). |
 | `list_group_courses` | The courses a group gives its members, with `mode` (`included`, `after_days`, `on_date`, `level`, `paid`), `level`, `afterDays` and `opensOn`. |
 | `set_group_course` | Sets how a group gives a course (`mode` `included`, `after_days` with `after_days` 1-365, `on_date` with `opens_on` YYYY-MM-DD, `level` with `level` 2-9, `paid`, or `null` to stop); group access follows membership and leaving removes only what the group gave. |
 | `make_course_private` | No group gives, shows or unlocks the course and its community level is off: only people added, buyers and automations get it (docs/COURSES.md "Who gets a course"). |
@@ -979,6 +979,41 @@ never hand out keys they don't hold. Nobody changes their own access.
 | `set_community_role` | Makes contacts moderators (or admins) of the main community or one group, or takes the role away (`role: null`); they moderate in the member portal. |
 | `delete_community` | Deletes a group (not the main community); reports a delete that wasn't allowed. |
 | `delete_community_channel` | Deletes a channel with every post in it (admins); a community keeps at least one channel. |
+
+## Community design: theme, tiers, channels, Upgrade pages, sidebar and drafts
+
+Community Phase 1 (docs/COMMUNITY.md "Design and drafts", docs/PORTAL-THEME.md; `tools-community-structure.ts`). Every
+tool takes `sub_account_id` and an optional `portal_id` (the first community when left out). Writes are for account
+admins. **Structural writes are drafts**: they answer `{draft: true, unpublished_changes: [{key, what}], next: "Call
+publish_community_draft to make these live, after the agency approves."}` (an agency connection) or "…after the client
+admin approves." (the client account's own connection), and members see nothing until `publish_community_draft`.
+Routine writes (`set_product_tier`, `set_member_tier`) apply at once. The older tools (`set_portal_branding`,
+`update_community`, `delete_community_channel`, …) still change the portal directly.
+
+| Tool | What it does |
+|---|---|
+| `get_portal_theme` | `live` (null: drawn from the Branding colours), `draft`, `effective` and contrast checks. |
+| `set_portal_theme` | The whole theme as a draft: `preset`, `colors` (`#rrggbb`; unknown keys refused), `background`, `radius`, `font`. Failing contrast is refused unless `accept_contrast_warnings: true` (after the admin agrees). |
+| `list_portal_theme_presets` | Warm Beige, Soft Blush, Crisp White, Futuristic Dark with their full values. |
+| `apply_portal_theme_preset` | Starts the theme from a preset (draft). |
+| `check_portal_theme_contrast` | WCAG checks of colours; changes nothing. |
+| `list_portal_menu_tabs` / `set_portal_menu_tabs` | The extra top-bar tabs (up to 12: label, https:// or /page link, Lucide icon, new tab); set is a draft. |
+| `list_community_tiers` | Tiers lowest first: badge, description, `group_ids`, `course_ids`, members, products; `draft` when unpublished. |
+| `create_community_tier` / `update_community_tier` / `reorder_community_tiers` / `delete_community_tier` | Change the tier list (drafts). A higher tier includes the lower ones' groups and courses. |
+| `set_tier_access` | The groups and courses a tier adds (draft). |
+| `set_product_tier` | A product gives buyers a tier (or none); live at once. Refunds: full → the portal goes unless something else gives it; partial or downgrade → only what the higher tier alone gave. |
+| `get_member_tier` / `set_member_tier` | A contact's tier and grants; set applies at once and reports `gained` and `lost` groups and courses. |
+| `list_tier_members` | Members on a tier (or all tiers), `total` and `members`. |
+| `list_community_channels` | Channels in order with description, icon, `posting_rule` (`all`, `tier`, `team`), `post_tier_ids`, `read_only` and note, `pinned_post_id`, and recent posts to pin. |
+| `create_community_channel` / `update_community_channel` / `reorder_community_channels` | Channel changes (drafts). `delete_community_channel` still deletes at once. |
+| `set_group_locked_visibility` | `show` (locked, opens its Upgrade page) or `hide` (not listed, address not found) for members without access (draft). |
+| `list_upgrade_pages` / `get_upgrade_page` | The default and each group's page, live or draft, plus the groups, products and calendars a button can use. |
+| `set_upgrade_page` / `delete_upgrade_page` | Structured content (hero, inside cards, video, stories, one `cta`: checkout / booking / whatsapp) and optional HTML/CSS, cleaned strictly (no scripts or external form posts); drafts. |
+| `list_sidebar_links` / `set_sidebar_links` | The sidebar's links (up to 20); set is a draft. |
+| `get_sidebar_promo` / `set_sidebar_promo` | The promo card (or null to remove it); set is a draft. |
+| `get_community_draft` | The unpublished changes and who approves (`agency` or `client admin`). |
+| `publish_community_draft` | Makes all (or the given `keys`) live together; if any fails nothing is. Call only after approval. |
+| `discard_community_draft` | Drops all (or the given `keys`) without publishing. |
 
 ## Project and custom object details
 

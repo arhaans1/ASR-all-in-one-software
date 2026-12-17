@@ -948,7 +948,7 @@ export function communityTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_portal_branding",
-    `Change a community's member portal branding (account admins; portal_id picks the community, the first one when left out); pass only what changes, "" or null clears a field (it then falls back to the brand kit). Images are https addresses (upload_media or the Library give one); sizes: logo about 480×120, app icon 512×512 square, cover 1600×500, welcome banner 1680×600, sign-in background 1920×1080, link preview 1200×630. Colours are #rrggbb. theme: light, dark or system (the member's device). font: one of ${PORTAL_FONTS.join(", ")}, or "" for the app's own. welcome_message: {first_name} becomes the member's first name.`,
+    `Change a community's member portal branding (account admins; portal_id picks the community, the first one when left out); pass only what changes, "" or null clears a field (it then falls back to the brand kit). Images are https addresses (upload_media or the Library give one); sizes: logo about 480×120, app icon 512×512 square, cover 1600×500, welcome banner 1680×600, sign-in background 1920×1080, link preview 1200×630. Colours are #rrggbb (with no custom theme set, the portal's theme is drawn from them). theme (light, dark or system) is still accepted and saved but has no visual effect: a portal has one custom theme and no light/dark modes (set_portal_theme, apply_portal_theme_preset). font: one of ${PORTAL_FONTS.join(", ")}, or "" for the app's own. welcome_message: {first_name} becomes the member's first name.`,
     {
       ...subArg,
       portal_name: text(80),

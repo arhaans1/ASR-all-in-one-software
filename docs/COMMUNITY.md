@@ -138,14 +138,6 @@ returns `community.icon_url` and `app.student_space` returns each group's and th
 `updateCommunity` takes `iconUrl` ("" removes it, left out keeps it). About 280 × 280 works best. MCP: `icon_url` on
 `create_community` / `update_community`; both return `iconUrl`, as does `list_communities`.
 
-## Channels
-
-A channel can have one emoji (`community_channels.emoji`, 0952: 1 to 16 characters in the table; `channelEmoji` in core
-accepts exactly one emoji, with skin tones and joined emoji). The portal shows it instead of the `#` before the
-channel's name in the channel pills and on posts. Settings → Channels has an emoji box before each name (empty shows `#`);
-`saveChannel` takes `emoji` ("" removes it, left out keeps it). New communities' channels start without one. MCP: each
-channel in `create_community` / `update_community` takes `emoji`; the tools return it.
-
 ## Courses and their groups
 
 - **Every new course gets its own group** (database trigger `course_group`): same name and cover, one
@@ -177,24 +169,102 @@ students".
 products for a course and its group; products granting the group itself), cheapest first, only when
 the product's payment provider is connected.
 
-## Portal tabs
+## Portal shell
 
-Signing in lands on the **Community** tab. The tabs are (`apps/web/src/app/learn/[subAccountId]`):
+The portal's frame (`_ui/shell.tsx`, `shell-client.tsx`), desktop and phones built together. URLs are unchanged.
 
-| Tab | Path | What it shows |
-| --- | --- | --- |
-| Community | `/learn/<sub>` | The main community's feed (channels, post box, posts), plus "Continue learning" and "Your groups". Someone with nothing open sees a pointer to Learning. |
-| Groups | `/learn/<sub>/groups[/<id>]` | Every group down the side (chips on phones); open groups show their feed, locked ones the lock message and Pay buttons. |
-| Learning | `/learn/<sub>/learning` | Every course as a thumbnail: open ones with progress, locked ones with a lock and the lowest price. A locked course (`/c/<id>`) shows its card, the lock message and Pay buttons. |
-| Calendar | `/learn/<sub>/calendar` | Upcoming live events from the community and every group the member can open, by day on the account's clock: Join (highlighted 15 minutes before and while live) and **Add to calendar** ("Add to calendar" below). |
-| Members | `/learn/<sub>/members` | Everyone in the main community, the team too with its **Team** badge ("Members tab" above), most active first: name, level, points, bio and link; search by name. With member chat on, a **Message** button by each name. |
-| Chats | `/learn/<sub>/chats[/<contact>]` | Only with member chat on (below): your conversations with other members, newest first, with a count of unread ones on the tab. |
-| Leaderboard | `/learn/<sub>/leaderboard?p=7d\|30d\|all` | Your level and progress, the top 20 for the period, and how many members are at each level. |
-| My profile | `/learn/<sub>/account` (the account menu, not a tab) | Your level, bio, link and email settings; subscriptions and payment plans (cancel, change plan). |
+**Desktop (1024 px and up):** a sticky top bar with the logo (40–48 px; `logo_dark_url` only on a dark theme) and name,
+the tabs **Feed** (`/`), **Courses** (`/learning`), **Events** (`/calendar`), **Leaderboard** (`/leaderboard`) and the
+admin's menu tabs (two shown, the rest under **More**), the active tab a `primary-soft` pill, then search, the bell with
+its count and the avatar menu (My profile, Install app, Sign out). Under it three columns:
 
-Posts open at `/learn/<sub>/community/<communityId>/p/<postId>`; the older `/community/<id>` links
-redirect to the Community tab or the group. The shared pieces are in `_ui/` (`PortalShell`, `Feed`,
-`Locked`, and `requirePortal`, which loads the member's home and space once per page).
+- **Left sidebar** (260 px, collapsible; remembered in `localStorage` `asr_portal_sidebar`): Create post, Feed with the
+  main community's channels, Messages (with unread), Members, the **Groups** (the open group expands to its channels with
+  unread counts; locked groups shown with a lock that opens their Upgrade page), the sidebar links and the promo card.
+- **Centre** (680 px): the page.
+- **Right rail** (300 px, streamed): the leaderboard widget (top 10, Week / Month / All, medal colours, View all) and
+  the next 3–5 events. Pages that don't pass `rail` use the full width.
+
+**Phones and tablets (below 1024 px):** a top bar (menu button, logo 32 px+, bell, avatar), bottom tabs (Feed, Courses,
+Events, Leaderboard, More) above the safe area, and a drawer from the left holding the sidebar (focus trapped, Escape
+closes). The rail's widgets stack under the page. Tap targets are 44 px.
+
+Paths: `/learn/<sub>` (Feed, `?c=<channel>` opens a channel; the older `?ch=` still works), `/groups/<id>` and
+`/groups/<id>?c=<channel>` or `/groups/<id>/c/<channel>`, `/learning`, `/calendar`, `/members`, `/chats`,
+`/leaderboard`, `/account`, `/search`. Posts open at `/community/<communityId>/p/<postId>`.
+
+## Tiers
+
+Ordered levels of membership per portal (`community_tiers`, rank 1 lowest). A tier adds groups
+(`community_tier_groups`) and courses (`community_tier_courses`); **a higher tier includes every lower tier's**. A
+member's tiers are `community_member_tiers` rows (source `purchase`, `subscription` or `manual`); their tier is the
+highest active one. A product gives a tier with `product_tier_access`.
+
+One decision point: `app.tier_access(portal, contact)` returns the groups and courses the member's tier gives;
+`app.sync_member_tier` makes them real memberships and enrollments with source `tier` and removes the `tier` ones the
+tier no longer gives. Nothing another purchase, enrollment or the team gave is touched.
+
+- A purchase of a tier product grants the tier (trigger on `orders`); a subscription's status keeps it or ends it.
+- **Downgrade or partial refund:** the member keeps the lower tier and loses only what the higher tier alone gave.
+- **Full refund:** the tier grant ends and the member loses the whole portal community, unless another valid purchase or
+  enrollment gives it. Their posts stay. Refunds of products without a tier behave as before.
+- The team, admins and moderators see everything.
+
+Badges (`app.student_tier_badges`) show on post cards, comments, the members directory and profiles, the leaderboard
+and chats. Admin: Design → Tiers (drag to reorder, badge preview, groups and courses, products, Change a member's tier).
+
+## Channels
+
+A channel can have one emoji (`community_channels.emoji`, 0952: 1 to 16 characters in the table; `channelEmoji` in core
+accepts exactly one emoji, with skin tones and joined emoji). The portal shows it instead of the `#` before the
+channel's name in the channel pills and on posts. Settings → Channels has an emoji box before each name (empty shows `#`);
+`saveChannel` takes `emoji` ("" removes it, left out keeps it). New communities' channels start without one. MCP: each
+channel in `create_community` / `update_community` takes `emoji`; the tools return it.
+
+Phase 1 adds (1441): `description` (up to 300), `icon` (a Lucide name, shown before the emoji), `posting_rule`
+(`all`, `tier` with `post_tier_ids`, or `team`; `team_only` is kept in step), `read_only` with `read_only_note` (nobody
+posts or comments, the team included) and `pinned_post_id` (one of its own posts, shown at its top). The database
+refuses posts and comments that break the rule (`app.check_channel_post`: "This channel is read-only." / "You can't
+post in this channel.").
+
+**Unread** = posts by others after the member's last read (`community_channel_reads`); opening a channel (or the All
+view) marks it read. Muted channels (`community_channel_mutes`) show no count. The channel header has the icon, name and
+description, Mute, and an Info panel (description, member count and people).
+
+## Locked groups
+
+`communities.locked_visibility`: `show` (default) lists a group the member can't open with a lock; it opens the group's
+Upgrade page, never its posts, channels or members. `hide` leaves it out of every list and its address is not found for
+that member. This is enforced in the database functions (`app.student_space`, `app.community_feed_page`,
+`app.space_channels`, `app.student_upgrade_page`), not only the UI.
+
+## Upgrade pages
+
+`community_upgrade_pages`: one per group, plus a default (no group). Content (`parseUpgradeContent` in
+`packages/core/src/upgrade-page.ts`): hero (eyebrow, title, subtitle, image), what's-inside cards (Lucide icon, title,
+text), a video (YouTube, Vimeo or Bunny), member stories and **one** button: `checkout` →
+`/learn/<portal>/buy/<product>?from=…` (a product on sale in the account), `booking` → the calendar's public booking
+page, or `whatsapp` → `https://wa.me/<n>?text=…`. Optional HTML and CSS replace the cards and stories, cleaned strictly
+(`upgrade-page-html.ts`: no scripts, forms, iframes, event handlers, outside styles or fixed positioning) and shown in a
+shadow root. A group without a page uses the default one, or one made from the group (name, description, courses and
+the cheapest offer). Made by AI through MCP or Design → Upgrade pages, not the page builder.
+
+## Design and drafts
+
+Courses & Community → **Design** (account admins): theme (docs/PORTAL-THEME.md), menu tabs, sidebar links and promo
+card, tiers, channels, locked groups and Upgrade pages. Every one of these is **structural**: saving keeps it in
+`portal_drafts` (one row per item key: `theme`, `menu_tabs`, `sidebar_links`, `sidebar_promo`, `tiers`,
+`channels:<community>`, `group:<community>`, `upgrade:<community|default>`), and members see only the published state.
+The tab shows **Draft — unpublished changes** with each change, Publish / Discard for each or all, and the theme preview.
+Publishing (`publishCommunityDraft`) applies them in one transaction (tiers first), deletes the drafts and re-syncs
+tier access; the audit trigger logs publish and discard with whoever did it.
+
+MCP structural writes answer `{draft: true, unpublished_changes: [...], next: "Call publish_community_draft to make these
+live, after the <agency|client admin> approves."}`: on an agency connection the agency approves and publishes; on the
+client account's own connection the client admin approves through their AI tool. Routine items apply at once: scheduled
+posts, a product's tier, a member's tier. The older tools and forms (Branding, Settings → Channels,
+`set_portal_branding`, `update_community`) still change the portal directly, and community Publish / Unpublish works as
+before.
 
 ## Paying from the portal
 

@@ -236,10 +236,12 @@ async function draftValue<T>(tx: UserTx, subAccountId: string, portalId: string,
 /** Saves an item's whole new state as a draft (account admins, RLS). Returns every unpublished change. */
 export async function saveDraft(tx: UserTx, scope: PortalScope, key: DraftKey, value: unknown) {
   const portalId = portalOf(scope);
+  // As jsonb text, so a null (e.g. "remove the promo card") is stored as JSON null, not SQL NULL.
+  const json = sql`${JSON.stringify(value ?? null)}::jsonb`;
   await tx
     .insert(portalDrafts)
-    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId, key, value: value as object, updatedBy: scope.userId })
-    .onConflictDoUpdate({ target: [portalDrafts.portalId, portalDrafts.key], set: { value: value as object, updatedBy: scope.userId, updatedAt: sql`now()` } })
+    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId, key, value: json, updatedBy: scope.userId })
+    .onConflictDoUpdate({ target: [portalDrafts.portalId, portalDrafts.key], set: { value: json, updatedBy: scope.userId, updatedAt: sql`now()` } })
     .catch(denied);
   return (await getCommunityDraft(tx, scope.subAccountId, portalId)).changes;
 }
