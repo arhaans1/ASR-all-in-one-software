@@ -13,7 +13,7 @@ import {
   parseBlockedWords,
   postReactionCounts,
   reorderCommunityTags,
-  REPORT_REASON_LABELS,
+  POST_REPORT_REASON_LABELS,
   resolveCommunityReport,
   searchCommunityContent,
   setCommunityHidden,
@@ -191,7 +191,7 @@ export function communityFeedTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id);
       return inPortal(a, portal_id, async (tx, p) => {
         const rows = await listCommunityReports(tx, a.scope.subAccountId, { status: status ?? "open", portalId: portal_id ? p : undefined, limit: limit ?? 50 });
-        return { reports: rows.map((r) => ({ ...r, reasonLabel: REPORT_REASON_LABELS[r.reason] })), url: reportsUrl(a.scope.subAccountId) };
+        return { reports: rows.map((r) => ({ ...r, reasonLabel: POST_REPORT_REASON_LABELS[r.reason] })), url: reportsUrl(a.scope.subAccountId) };
       });
     },
     { readOnly: true },

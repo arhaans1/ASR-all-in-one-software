@@ -25,7 +25,7 @@ import {
   removeCommunityFiles,
   removeCommunityImage,
   reportContent,
-  REPORT_REASONS,
+  POST_REPORT_REASONS,
   savePost,
   studentMemberDirectory,
   submitRichPost,
@@ -33,7 +33,7 @@ import {
   UserFacingError,
   type ReactionSummary,
   type Reactor,
-  type ReportReason,
+  type PostReportReason,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -221,9 +221,9 @@ export async function hideForMeAction(subAccountId: string, postId: string, hidd
 export async function reportAction(subAccountId: string, target: { type: "post" | "comment" | "member"; id: string }, reason: string, note: string): Promise<{ ok: true; again: boolean } | { error: string }> {
   const contactId = await member(subAccountId);
   try {
-    if (!REPORT_REASONS.includes(reason as ReportReason)) throw new UserFacingError("Pick a reason.");
+    if (!POST_REPORT_REASONS.includes(reason as PostReportReason)) throw new UserFacingError("Pick a reason.");
     const type = target?.type === "comment" ? "comment" : target?.type === "member" ? "member" : "post";
-    const r = await portalService((tx) => reportContent(tx, subAccountId, contactId, { type, id: String(target?.id ?? "") }, reason as ReportReason, String(note ?? "")));
+    const r = await portalService((tx) => reportContent(tx, subAccountId, contactId, { type, id: String(target?.id ?? "") }, reason as PostReportReason, String(note ?? "")));
     return { ok: true, again: !r.created };
   } catch (error) {
     return fail(error, "report");

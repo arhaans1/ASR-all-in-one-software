@@ -352,3 +352,5 @@ export * from "./kb-retrieval";
 export * from "./support-tickets";
 export * from "./super-admins";
 export * from "./support-chat";
+export * from "./member-messages";
+export * from "./member-message-files";

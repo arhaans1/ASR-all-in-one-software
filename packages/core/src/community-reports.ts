@@ -8,9 +8,9 @@ import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
  * content stays in the database and is left out by the portal's functions for everyone but moderators.
  */
 
-export const REPORT_REASONS = ["spam", "harassment", "inappropriate", "other"] as const;
-export type ReportReason = (typeof REPORT_REASONS)[number];
-export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
+export const POST_REPORT_REASONS = ["spam", "harassment", "inappropriate", "other"] as const;
+export type PostReportReason = (typeof POST_REPORT_REASONS)[number];
+export const POST_REPORT_REASON_LABELS: Record<PostReportReason, string> = {
   spam: "Spam or selling",
   harassment: "Harassment or bullying",
   inappropriate: "Inappropriate content",
@@ -24,9 +24,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // ── Portal (withService after the signed student session) ───────────────────────────────────────────────────────────
 
 /** A member reports something. A second report of the same thing while the first is open just answers the first. */
-export async function reportContent(tx: UserTx, sub: string, contactId: string, target: { type: ReportTarget; id: string }, reason: ReportReason, note?: string | null) {
+export async function reportContent(tx: UserTx, sub: string, contactId: string, target: { type: ReportTarget; id: string }, reason: PostReportReason, note?: string | null) {
   if (!UUID.test(target.id) || !["post", "comment", "member"].includes(target.type)) throw new UserFacingError("That's gone.");
-  if (!REPORT_REASONS.includes(reason)) throw new UserFacingError("Pick a reason.");
+  if (!POST_REPORT_REASONS.includes(reason)) throw new UserFacingError("Pick a reason.");
   try {
     const r = await one<{ id: string; created: boolean }>(
       tx,
@@ -47,7 +47,7 @@ export type ModReport = {
   target_id: string;
   post_id: string | null;
   reports: number;
-  reasons: ReportReason[];
+  reasons: PostReportReason[];
   note: string | null;
   first_at: string;
   hidden: boolean;
@@ -75,7 +75,7 @@ export type CommunityReportRow = {
   postId: string | null;
   commentId: string | null;
   memberContactId: string | null;
-  reason: ReportReason;
+  reason: PostReportReason;
   note: string | null;
   status: "open" | "resolved" | "dismissed";
   createdAt: Date;

@@ -1,6 +1,6 @@
 "use client";
 
-import type { PostMedia, ReactionSummary, ReportReason } from "@asr/core";
+import type { PostMedia, ReactionSummary, PostReportReason } from "@asr/core";
 import { Bookmark, ChevronLeft, ChevronRight, Download, EyeOff, Eye, FileText, Flag, Link2, MessageCircle, MoreHorizontal, Share2, X } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { useRouter } from "next/navigation";
@@ -163,7 +163,7 @@ export function CountView({ sub, postId }: { sub: string; postId: string }) {
   return null;
 }
 
-const REASONS: { id: ReportReason; label: string; hint: string }[] = [
+const REASONS: { id: PostReportReason; label: string; hint: string }[] = [
   { id: "spam", label: "Spam", hint: "Ads, scams or the same thing posted again and again" },
   { id: "harassment", label: "Harassment", hint: "Bullying, threats or attacks on someone" },
   { id: "inappropriate", label: "Inappropriate", hint: "Offensive, explicit or off-topic content" },
@@ -172,7 +172,7 @@ const REASONS: { id: ReportReason; label: string; hint: string }[] = [
 
 /** "Report" for a post, comment or member: a reason and an optional note for the moderators. */
 export function ReportDialog({ sub, target, onClose }: { sub: string; target: { type: "post" | "comment" | "member"; id: string }; onClose: () => void }) {
-  const [reason, setReason] = useState<ReportReason>("spam");
+  const [reason, setReason] = useState<PostReportReason>("spam");
   const [note, setNote] = useState("");
   const [busy, start] = useTransition();
   useEffect(() => {

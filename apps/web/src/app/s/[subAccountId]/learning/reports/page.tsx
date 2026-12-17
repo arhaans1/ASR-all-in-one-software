@@ -1,4 +1,4 @@
-import { canManage, getFeedSettings, listCommunityReports, listCommunityTags, MAX_TAGS_PER_PORTAL, REPORT_REASON_LABELS, TAG_COLORS, type CommunityReportRow } from "@asr/core";
+import { canManage, getFeedSettings, listCommunityReports, listCommunityTags, MAX_TAGS_PER_PORTAL, POST_REPORT_REASON_LABELS, TAG_COLORS, type CommunityReportRow } from "@asr/core";
 import { ArrowDown, ArrowUp, Flag } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -61,7 +61,7 @@ export default async function ReportsPage({ params, searchParams }: { params: Pr
               <article key={r.id} data-report-row={r.id} className="rounded-lg border border-line p-4">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Badge tone={r.status === "open" ? "danger" : r.status === "resolved" ? "success" : "neutral"}>{r.status}</Badge>
-                  <span className="font-medium">{REPORT_REASON_LABELS[r.reason]}</span>
+                  <span className="font-medium">{POST_REPORT_REASON_LABELS[r.reason]}</span>
                   <span className="text-muted">
                     · {r.targetType} · by {r.reporter} · {zoneTime(r.createdAt, tz)}
                   </span>
