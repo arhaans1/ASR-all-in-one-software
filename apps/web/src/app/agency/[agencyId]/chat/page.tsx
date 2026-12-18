@@ -10,6 +10,8 @@ import {
   getTeamChat,
   listAgencyFunnelTypes,
   listAgencyTeam,
+  listClientTickets,
+  listCommCards,
   listCommGroups,
   listCommMessages,
   listProjects,
@@ -21,6 +23,8 @@ import {
 import { ArrowLeft, ExternalLink, MessagesSquare, NotebookPen } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
+import { CommHubExtras } from "@/components/comm-hub/hub-extras";
+import { ClientTickets } from "@/components/comm-hub/client-tickets";
 import { GroupEditor, GroupMenu } from "@/components/comm-hub/group-menu";
 import { HubRail } from "@/components/comm-hub/hub-rail";
 import { LibraryPage, type LibrarySearch } from "@/components/library/library-page";
@@ -120,7 +124,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
       const threadId = sp.thread && UUID.test(sp.thread) ? sp.thread : null;
       const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
       const group = conversation.kind === "internal_group" && rail.can_manage_groups ? (await listCommGroups(tx, agencyId)).find((g) => g.id === conversation.id) ?? null : null;
-      return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, group };
+      return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, group, cards: await listCommCards(tx, conversation.id) };
     });
     if (data) {
       const conv = data.conversation;
@@ -132,6 +136,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
       main = (
         <>
         {data.group ? <GroupEditor agencyId={agencyId} group={data.group} teammates={rail.teammates} me={rail.me} /> : null}
+        <CommHubExtras key={conv.id}>
         <ChatPane
           key={conv.id}
           agencyId={agencyId}
@@ -152,6 +157,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
             ) : null
           }
         />
+        </CommHubExtras>
         </>
       );
     }
@@ -195,14 +201,17 @@ function ClientTabs({ base, client, tab }: { base: string; client: string; tab: 
   );
 }
 
-/** The client's current project (ProjectPeek) and, later, their tickets (docs/COMM-HUB.md "Extension slots"). */
+/** The client's current project (ProjectPeek) and their tickets from the chat (docs/COMM-HUB.md "Tickets"). */
 async function ProjectsTab({ agencyId, client }: { agencyId: string; client: string }) {
-  const data = await asUser(async (tx) => {
+  const [data, tickets] = await asUser(async (tx) => {
+    const tickets = await listClientTickets(tx, client);
     const projects = (await listProjects(tx, { subAccountId: client })).filter((p) => p.status !== "archived");
     const pick = projects[0];
-    if (!pick) return null;
-    const [project, team, { types }] = [await getProject(tx, client, pick.id), await listAgencyTeam(tx, agencyId), await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })];
-    return project ? { project, team, types, count: projects.length } : null;
+    const team = await listAgencyTeam(tx, agencyId);
+    const people = Object.fromEntries(team.map((m) => [m.userId, m.name || m.email]));
+    if (!pick) return [null, { list: tickets, people }] as const;
+    const [project, { types }] = [await getProject(tx, client, pick.id), await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })];
+    return [project ? { project, team, types, count: projects.length } : null, { list: tickets, people }] as const;
   });
   return (
     <div className="mx-auto max-w-5xl space-y-4">
@@ -221,7 +230,9 @@ async function ProjectsTab({ agencyId, client }: { agencyId: string; client: str
           <Link href={`/agency/${agencyId}/projects`} className="font-medium text-brand hover:underline">Start one in Projects</Link> to plan this client&apos;s work.
         </EmptyState>
       )}
-      <div data-comm-slot="tickets" />
+      <div data-comm-slot="tickets">
+        <ClientTickets agencyId={agencyId} subAccountId={client} tickets={tickets.list} people={tickets.people} />
+      </div>
     </div>
   );
 }

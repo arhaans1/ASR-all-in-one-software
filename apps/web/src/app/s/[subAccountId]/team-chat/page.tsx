@@ -1,7 +1,8 @@
-import { ensureCommClientConversation, getCommConversation, getCommThread, listCommMessages, pickCommTopic } from "@asr/core";
+import { ensureCommClientConversation, getCommConversation, getCommThread, listCommCards, listCommMessages, pickCommTopic } from "@asr/core";
 import { MessagesSquare } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
+import { CommHubExtras } from "@/components/comm-hub/hub-extras";
 import { IntentLink as Link } from "@/components/intent-link";
 import { DropdownItem } from "@/components/ui/overlay";
 import { asUser, requireSubAccount } from "@/lib/session";
@@ -30,11 +31,12 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
     const page = await listCommMessages(tx, topic.id, viewer);
     const threadId = sp.thread && UUID.test(sp.thread) ? sp.thread : null;
     const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
-    return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread };
+    return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, cards: await listCommCards(tx, id, { clientView: true }) };
   });
   if (!data) notFound();
   return (
     <div data-wide className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] min-h-[28rem] flex-col bg-surface sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
+      <CommHubExtras>
       <ChatPane
         agencyId={ctx.agency.id}
         me={ctx.userId}
@@ -50,6 +52,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
           ) : null
         }
       />
+      </CommHubExtras>
     </div>
   );
 }

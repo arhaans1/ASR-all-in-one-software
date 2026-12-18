@@ -514,3 +514,6 @@ main[aria-busy="true"] {
   font: 600 11px/18px ui-sans-serif, system-ui, sans-serif;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
 }
+
+/* Client Hub: a message opened from a ticket's "View chat message" (?m=) lights up for a moment. */
+.comm-flash { background-color: color-mix(in oklab, var(--color-warning) 18%, transparent); }

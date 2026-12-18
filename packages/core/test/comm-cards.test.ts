@@ -121,11 +121,11 @@ describe("tickets and meetings as people use them", () => {
   it("schedules a meeting: without a calendar the card offers the .ics; with Google, guests get invites and a Meet link", async () => {
     const date = "2030-03-04";
     const noCal = await as(owner, (tx) =>
-      createCommMeeting(tx, { topicId, title: "Kick-off call", date, time: "15:30", minutes: 45, agencyGuests: [staff], clientGuests: [client], timeZone: "Asia/Kolkata" }),
+      createCommMeeting(tx, { topicId, title: "Kick-off call", date, time: "15:30", minutes: 45, agencyGuests: [staff], clientGuests: [client], timeZone: "Asia/Calcutta" }),
     );
     expect(await withService(t.admin, (tx) => sendCommMeetingInvite(tx, noCal))).toBe("no_calendar");
     expect(await withService(t.admin, (tx) => sendCommMeetingInvite(tx, noCal))).toBe("skipped");
-    expect(await as(client, (tx) => getCommMeeting(tx, noCal))).toMatchObject({ startsAt: "2030-03-04T10:00:00.000Z", endsAt: "2030-03-04T10:45:00.000Z", inviteStatus: "no_calendar", meetUrl: null });
+    expect(await as(client, (tx) => getCommMeeting(tx, noCal))).toMatchObject({ startsAt: "2030-03-04T10:00:00.000Z", endsAt: "2030-03-04T10:45:00.000Z", timeZone: "Asia/Kolkata", inviteStatus: "no_calendar", meetUrl: null });
 
     await as(owner, (tx) => saveMyCalendarConnection(tx, owner, "google", { refreshToken: "r", accessToken: "a", expiresAt: new Date(0), email: "owner@gmail.com" }));
     const calls: { url: string; body: string }[] = [];

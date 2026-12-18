@@ -1,6 +1,7 @@
 "use client";
 
-import { commMentionToken, type CommFile, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
+import type { CommCards } from "@asr/core/comm-cards-client";
+import { commMentionToken, type CommConversation, type CommFile, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
 import { FileText, Film, Paperclip } from "lucide-react";
 import { createContext, Fragment, useContext, type ReactNode } from "react";
 import { cn } from "@/components/ui";
@@ -21,15 +22,35 @@ export function dayLabel(iso: string, now = new Date()) {
 
 /**
  * Extension points for later phases (docs/COMM-HUB.md "Extension slots"): a client wrapper can provide these, and the
- * chat renders them in place (the ⋯ menu's extra items, the header's actions, under each message).
+ * chat renders them in place (the header's actions, the header ⋯ menu's extra items, each message's ⋯ menu, under each
+ * message). A wrapper merges with the one around it (`useCommExtensions()`), so phases compose.
  */
 export type CommExtensions = {
   headerActions?: ReactNode;
   menuItems?: ReactNode;
+  messageMenuItems?: (m: CommMessage) => ReactNode;
   messageFooter?: (m: CommMessage) => ReactNode;
 };
 export const CommExtensionsContext = createContext<CommExtensions>({});
 export const useCommExtensions = () => useContext(CommExtensionsContext);
+
+/**
+ * What the open chat is, for things rendered in its slots (they render inside the ChatPane, so they can read this):
+ * the conversation as this person sees it (`clientView` already applied), the open topic, its tickets and meetings,
+ * and a refresh after a change.
+ */
+export type CommPane = {
+  conversation: CommConversation;
+  topicId: string;
+  me: string;
+  clientView: boolean;
+  cards: CommCards;
+  refresh: () => Promise<void>;
+  /** Shows a line above the messages (null clears it). */
+  notify: (text: string | null) => void;
+};
+export const CommPaneContext = createContext<CommPane | null>(null);
+export const useCommPane = () => useContext(CommPaneContext);
 
 const URL_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
 
@@ -69,7 +90,7 @@ export function MessageText({ body, people, me }: { body: string; people: CommPe
       k++;
     }
   });
-  return <div className="text-sm leading-relaxed break-words whitespace-pre-wrap text-ink">{parts}</div>;
+  return <div className="min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere] break-words whitespace-pre-wrap text-ink">{parts}</div>;
 }
 
 const sizeOf = (n: number) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);

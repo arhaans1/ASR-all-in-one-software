@@ -107,15 +107,60 @@ a day.
 `comm_hub_create_topic`, `comm_hub_move_message`, `comm_hub_list_groups`, `comm_hub_create_group`
 (docs/MCP-TOOLS.md "Client Hub"). Files, edits, deletes, DMs and group changes stay in the app in Phase A.
 
-## Extension slots (Phase B/C)
+## Tickets (Phase B)
 
-- `data-comm-slot="header-actions"` in the chat header; `data-comm-slot="menu"` in the ⋯ menu, and `menuItems` from
-  `CommExtensionsContext`.
-- `data-comm-slot="message-footer"` under each message, with the `messageFooter(message)` render hook.
-- `data-comm-slot="tickets"` in the Projects & Tasks tab.
+The agency's team turns a client's chat message into a ticket from the message's ⋯ menu ("Turn into Ticket"; only
+in client chats, only user messages that aren't deleted, never in the client's Team Chat view).
+
+- `comm_tickets` (migrations 1457–1458) holds it: number (`#TK-1001`, per agency), title, priority (low, medium, high,
+  urgent), status (open, in progress, done), the message, an optional project task, the assignee's My board card,
+  `show_to_client` and `include_context`. It is separate from `support_threads`.
+- RLS: people in the chat read it (`app.comm_can_read_conversation`), and a client only when `show_to_client` is on.
+  Nobody writes the table directly. `app.comm_create_ticket` and `app.comm_set_ticket_status` (SECURITY DEFINER,
+  `search_path = ''`, granted to `authenticated` only) check the person is the agency's team in that chat.
+- With a project (`createCommTicket` in packages/core/src/comm-cards.ts, as the person): a team task goes in the
+  project's "Tickets" phase (made the first time) and is assigned, so the assignee's My board card comes with it (the
+  project board's own trigger). The function then names it `#TK-<n> <title>` and writes the card's notes: where it came
+  from, a "View chat message" link and, with "Attach the message's files and thread", the message, its thread replies and
+  file names. Without a project, the card goes straight on the assignee's My board.
+- Status stays in step both ways: the card (todo / doing / done) or the project task's done box moves the ticket
+  (`app.comm_ticket_sync_card`, `app.comm_ticket_sync_task`), and a status change from the chat moves them.
+- The card under the message shows the number, title, status and priority (the team changes the status there); the
+  client sees it when "Post the ticket status on the message" was on. The Client Hub's Projects & Tasks tab lists every
+  ticket of the client with its assignee, board and a "View chat message" link (`?m=<message>`: the chat scrolls to it,
+  loading earlier pages if needed, opens its thread for a reply, and highlights it).
+
+## Meetings (Phase B)
+
+"Schedule Meeting" in the chat header (the agency's team): title, date, start time, duration, agency and client guests,
+"Auto-generate Google Meet link" (on by default) and notes. "Send Invites & Post in Chat":
+
+1. `app.comm_create_meeting` (as the person; migration 1459) checks them, the guests (people in the chat, on the right
+   side; client guests only in client chats), the time (not more than an hour ago, 5 minutes to 12 hours, a real time
+   zone), posts a "📅 title · when" message in the open topic mentioning the guests, and stores `comm_meetings`.
+2. Then the server sends the invites from the organiser's own connected calendar (`sendCommMeetingInvite`, service
+   role, only for the meeting just made and only while its invites are pending): `app.comm_meeting_invite` gives the
+   guests' emails, `createGuestEvent` in calendar-sync.ts makes the event with `attendees` and `sendUpdates=all` (Google
+   emails every guest; with `conferenceDataVersion=1` it makes the Meet link; Microsoft 365 sends its own invites, with
+   no Meet link) and `app.comm_meeting_invite_result` records `sent`, `no_calendar` or `failed`.
+3. Without a connected calendar the meeting is still posted: its card offers Add to calendar (Google's add-event link)
+   and an .ics file (`/api/comm-hub/meetings/<id>/ics`, read as the person: RLS).
+
+The meeting card shows the title, the time in the meeting's time zone, the guests, Join (the Meet link) and Add to
+calendar. RLS: people in the chat read meetings; nobody writes the table directly.
+
+## Extension slots
+
+- `data-comm-slot="header-actions"` in the chat header (`headerActions`); `data-comm-slot="menu"` in the header's ⋯
+  menu (`menuItems`); each message's ⋯ menu (`messageMenuItems(message)`); `data-comm-slot="message-footer"` under each
+  message (`messageFooter(message)`); `data-comm-slot="tickets"` in the Projects & Tasks tab.
+- A wrapper provides them with `CommExtensionsContext` and merges with the one around it (`useCommExtensions()`), as
+  `CommHubExtras` (components/comm-hub/hub-extras.tsx) does, so later phases compose. Things rendered in the slots can
+  read the open chat with `useCommPane()`: the conversation (the client's view already applied), the open topic, its
+  tickets and meetings (`cards`, from the feed), `refresh()` and `notify()`.
 
 ## URLs
 
-- `?c=<sub>&tab=chat|projects|library&topic=<id>&thread=<id>`
+- `?c=<sub>&tab=chat|projects|library&topic=<id>&thread=<id>&m=<message>` (`m`: scroll to and highlight a message)
 - `?team=internal|group:<id>|dm:<userId>&topic=<id>&thread=<id>`
 - `?notes=<sub>` (and `&old=1` for the earlier team chat)

@@ -11,6 +11,22 @@ export type CommTicketStatus = (typeof COMM_TICKET_STATUSES)[number];
 export const TICKET_PRIORITY_LABEL: Record<CommTicketPriority, string> = { low: "Low", medium: "Medium", high: "High", urgent: "Urgent" };
 export const TICKET_STATUS_LABEL: Record<CommTicketStatus, string> = { open: "Open", in_progress: "In progress", done: "Done" };
 
+/** Old names browsers still report (Chrome says Asia/Calcutta) for zones the database knows by their current name. */
+const ZONE_ALIASES: Record<string, string> = {
+  "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Asia/Dacca": "Asia/Dhaka",
+  "Asia/Thimbu": "Asia/Thimphu",
+  "Europe/Kiev": "Europe/Kyiv",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+  "Pacific/Truk": "Pacific/Chuuk",
+  "Pacific/Ponape": "Pacific/Pohnpei",
+};
+export const canonicalZone = (zone: string) => ZONE_ALIASES[zone] ?? zone;
+
 /** "#TK-1001". */
 export const ticketLabel = (n: number) => `#TK-${n}`;
 

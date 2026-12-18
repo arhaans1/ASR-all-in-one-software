@@ -9,7 +9,7 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { zonedTimeToUtc } from "./availability";
 import { createGuestEvent, type GuestEventResult } from "./calendar-sync";
-import { COMM_TICKET_PRIORITIES, COMM_TICKET_STATUSES, type CommCards, type CommMeetingCard, type CommTicketCard } from "./comm-cards-client";
+import { canonicalZone, COMM_TICKET_PRIORITIES, COMM_TICKET_STATUSES, type CommCards, type CommMeetingCard, type CommTicketCard } from "./comm-cards-client";
 import { hasPgCode, UserFacingError } from "./errors";
 import { applyBoardOp } from "./projects";
 
@@ -158,7 +158,8 @@ export type CommMeetingInput = z.input<typeof commMeetingInput>;
 
 /** Schedules a meeting in a topic (the agency's team) and posts it there. Returns its id; the invite is sent next. */
 export async function createCommMeeting(tx: UserTx, raw: CommMeetingInput): Promise<string> {
-  const v = commMeetingInput.parse(raw);
+  const parsed = commMeetingInput.parse(raw);
+  const v = { ...parsed, timeZone: canonicalZone(parsed.timeZone) };
   let startsAt: Date;
   try {
     startsAt = zonedTimeToUtc(v.date, v.time, v.timeZone);

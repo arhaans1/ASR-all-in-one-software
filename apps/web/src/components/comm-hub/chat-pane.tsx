@@ -1,7 +1,9 @@
 "use client";
 
+import type { CommCards } from "@asr/core/comm-cards-client";
 import { pickCommTopic, type CommConversation, type CommMessage, type CommPerson, type CommTopic } from "@asr/core/comm-hub-client";
 import { Archive, ArrowRightLeft, BellOff, Bell, Copy, Hash, MessageSquareReply, MoreHorizontal, Pencil, Plus, Trash2, Users, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Avatar, Button, cn, Input } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
@@ -17,7 +19,7 @@ import {
   setCommMutedAction,
 } from "./actions";
 import { Composer } from "./composer";
-import { dayKey, dayLabel, MessageFiles, MessageText, timeOf, useCommExtensions } from "./message-parts";
+import { CommPaneContext, dayKey, dayLabel, MessageFiles, MessageText, timeOf, useCommExtensions, type CommPane } from "./message-parts";
 import { useCommFeed, type CommThread } from "./use-comm-feed";
 
 export type ChatPaneInitial = {
@@ -28,6 +30,8 @@ export type ChatPaneInitial = {
   threadId: string | null;
   thread: CommThread | null;
   now: string;
+  /** The chat's tickets and meetings (the cards under their messages). */
+  cards?: CommCards;
 };
 
 /** Keeps `topic` and `thread` in the address without a reload (back and links keep working). */
@@ -38,6 +42,13 @@ function writeUrl(topicId: string, threadId: string | null) {
   if (threadId) url.searchParams.set("thread", threadId);
   else url.searchParams.delete("thread");
   window.history.replaceState(window.history.state, "", url);
+}
+
+/** Highlights a message for a moment (a "View chat message" link: `?m=<id>`). */
+function flash(el: Element) {
+  el.scrollIntoView({ block: "center" });
+  el.classList.add("comm-flash");
+  setTimeout(() => el.classList.remove("comm-flash"), 2_500);
 }
 
 /**
@@ -71,6 +82,40 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const isDm = conv.kind === "dm";
+  const refresh = feed.refresh;
+  const pane = useMemo<CommPane>(() => ({ conversation: conv, topicId, me, clientView, cards: feed.cards, refresh, notify: setNotice }), [conv, topicId, me, clientView, feed.cards, refresh]);
+
+  // `?m=<id>` (a ticket's "View chat message"): scroll to the message and highlight it, loading earlier pages until
+  // it's there (up to 10). A reply opens in its thread (the page opened it from `?thread=`).
+  const jumpPage = useRef(-1);
+  const asked = useSearchParams().get("m");
+  const [jump, setJump] = useState<{ id: string; tries: number } | null>(null);
+  useEffect(() => {
+    if (asked) setJump({ id: asked, tries: 0 });
+  }, [asked]);
+  useEffect(() => {
+    if (!jump) return;
+    const found = [...document.querySelectorAll(`[data-message-id="${CSS.escape(jump.id)}"]`)].at(-1);
+    const done = () => {
+      setJump(null);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("m");
+      window.history.replaceState(window.history.state, "", url);
+    };
+    if (found) {
+      stick.current = false;
+      flash(found);
+      done();
+    } else if (feed.more && jump.tries < 10) {
+      if (jumpPage.current === messages.length) return; // the earlier page is still on its way
+      jumpPage.current = messages.length;
+      stick.current = false;
+      setJump({ id: jump.id, tries: jump.tries + 1 });
+      void feed.loadEarlier();
+    } else if (!threadId || thread) {
+      done();
+    }
+  }, [jump, messages, thread, threadId, feed.more, feed.loadEarlier]);
 
   // Read while looking: on open and whenever new messages arrive in the open topic.
   const newest = messages.at(-1)?.id;
@@ -113,18 +158,19 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   const online = people.filter((p) => p.current && p.online && p.id !== me).length;
 
   return (
+    <CommPaneContext.Provider value={pane}>
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={typeof title === "string" ? title : "Chat"} data-comm-conversation={conv.id}>
-      <header className="flex items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
+      <header className="flex min-w-0 items-center gap-1 border-b border-line px-2 py-2 sm:gap-2 sm:px-4">
         {back}
         <div className="min-w-0 flex-1">
           <h2 className="truncate font-semibold text-ink">{title}</h2>
           {subtitle ? <p className="truncate text-xs text-muted">{subtitle}</p> : null}
         </div>
-        <div data-comm-slot="header-actions" className="flex items-center gap-1">
+        <div data-comm-slot="header-actions" className="flex shrink-0 items-center gap-1">
           {ext.headerActions}
         </div>
         <PeopleButton people={people} me={me} online={online} />
-        <DropdownMenu trigger={<button type="button" className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink" aria-label="More"><MoreHorizontal className="size-4" /></button>}>
+        <DropdownMenu trigger={<button type="button" className="shrink-0 rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-ink" aria-label="More"><MoreHorizontal className="size-4" /></button>}>
           <DropdownItem onSelect={() => void run(setCommMutedAction(conv.id, !conv.muted))}>
             {conv.muted ? <Bell /> : <BellOff />} {conv.muted ? "Unmute notifications" : "Mute notifications"}
           </DropdownItem>
@@ -203,6 +249,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
       </div>
       {moving ? <MoveDialog message={moving} topics={conv.topics.filter((t) => t.id !== topicId && !t.archived)} onClose={() => setMoving(null)} run={run} /> : null}
     </section>
+    </CommPaneContext.Provider>
   );
 }
 
@@ -309,14 +356,14 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   const name = person?.name ?? m.authorName;
   const isReplyShown = !!m.parentId;
   return (
-    <article className={cn("group relative flex gap-2.5 rounded-lg px-2 hover:bg-surface-muted/60", grouped ? "py-0.5" : "pt-2 pb-0.5")} data-message-id={m.id}>
+    <article className={cn("group relative flex min-w-0 gap-2.5 rounded-lg px-2 transition-colors hover:bg-surface-muted/60 [@media(hover:none)]:pr-16", grouped ? "py-0.5" : "pt-2 pb-0.5")} data-message-id={m.id}>
       <div className="w-8 shrink-0">{grouped ? null : <Avatar name={name} size="md" />}</div>
       <div className="min-w-0 flex-1">
         {grouped ? null : (
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-sm font-semibold text-ink">{name}</span>
-            {person?.label ? <span className={cn("text-xs", person.side === "client" ? "text-muted" : "text-brand")}>{person.label}</span> : null}
-            <time dateTime={m.createdAt} className="text-xs text-subtle">{timeOf(m.createdAt)}</time>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <span className="min-w-0 text-sm font-semibold break-words text-ink">{name}</span>
+            {person?.label ? <span className={cn("min-w-0 text-xs break-words", person.side === "client" ? "text-muted" : "text-brand")}>{person.label}</span> : null}
+            <time dateTime={m.createdAt} className="min-w-0 shrink-0 text-xs whitespace-nowrap text-subtle">{timeOf(m.createdAt)}</time>
           </div>
         )}
         {isReplyShown ? <p className="text-xs text-muted">replied in a thread</p> : null}
@@ -352,12 +399,13 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
         <div data-comm-slot="message-footer">{ext.messageFooter?.(m)}</div>
       </div>
       {!m.deleted && !editing ? (
-        <div className="absolute top-0 right-2 hidden -translate-y-1/2 items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-xs group-focus-within:flex group-hover:flex">
+        <div className="absolute top-0 right-2 hidden -translate-y-1/2 items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-xs group-focus-within:flex group-hover:flex [@media(hover:none)]:top-1 [@media(hover:none)]:right-0 [@media(hover:none)]:flex [@media(hover:none)]:translate-y-0 [@media(hover:none)]:border-0 [@media(hover:none)]:bg-transparent [@media(hover:none)]:shadow-none">
           <button type="button" onClick={onThread} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Reply in thread" title="Reply in thread">
             <MessageSquareReply className="size-4" />
           </button>
           <DropdownMenu trigger={<button type="button" className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Message options"><MoreHorizontal className="size-4" /></button>}>
             <DropdownItem onSelect={() => void navigator.clipboard?.writeText(m.body)}><Copy /> Copy text</DropdownItem>
+            {ext.messageMenuItems?.(m)}
             {conv.canManageTopics && !m.parentId && conv.topics.length > 1 ? (
               <DropdownItem onSelect={onMove}><ArrowRightLeft /> Move to another topic</DropdownItem>
             ) : null}
