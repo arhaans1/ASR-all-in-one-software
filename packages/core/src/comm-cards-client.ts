@@ -3,6 +3,8 @@
  * types and pure helpers, safe for the browser. The server's reads and writes are in comm-cards.ts.
  */
 
+import { zonedTimeToUtc } from "./availability";
+
 export const COMM_TICKET_PRIORITIES = ["low", "medium", "high", "urgent"] as const;
 export type CommTicketPriority = (typeof COMM_TICKET_PRIORITIES)[number];
 export const COMM_TICKET_STATUSES = ["open", "in_progress", "done"] as const;
@@ -26,6 +28,49 @@ const ZONE_ALIASES: Record<string, string> = {
   "Pacific/Ponape": "Pacific/Pohnpei",
 };
 export const canonicalZone = (zone: string) => ZONE_ALIASES[zone] ?? zone;
+
+/** A zone the browser can format in: the given one, else Asia/Kolkata (an unknown name would make Intl throw). */
+export function safeZone(zone: string | null | undefined): string {
+  const z = canonicalZone(zone || "Asia/Kolkata");
+  try {
+    new Intl.DateTimeFormat("en-IN", { timeZone: z });
+    return z;
+  } catch {
+    return "Asia/Kolkata";
+  }
+}
+
+/** The zone's short name at that instant ("IST", "GMT+4"), shown next to times so nobody reads them in their own. */
+export function zoneLabel(zone: string, at: Date = new Date()): string {
+  const part = new Intl.DateTimeFormat("en-IN", { timeZone: safeZone(zone), timeZoneName: "short" }).formatToParts(at).find((p) => p.type === "timeZoneName");
+  return part?.value ?? zone;
+}
+
+/** "Fri, 18 Dec, 11:00 am IST": an instant on the account's clock (Communication Hub cards), whatever the viewer's device says. */
+export function formatInZone(at: Date | string, zone: string): string {
+  const d = new Date(at);
+  const tz = safeZone(zone);
+  const when = new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(d);
+  return `${when} ${zoneLabel(tz, d)}`;
+}
+
+/** A datetime-local input's value ("2026-12-18T11:00") for an instant, on the zone's clock. */
+export function zonedInputValue(at: Date, zone: string): string {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: safeZone(zone), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(at)
+      .map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+/** The instant a datetime-local value means on the zone's clock (null when it isn't one). */
+export function fromZonedInput(value: string, zone: string): Date | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value);
+  if (!m) return null;
+  const d = zonedTimeToUtc(m[1]!, m[2]!, safeZone(zone));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
 
 /** "#TK-1001". */
 export const ticketLabel = (n: number) => `#TK-${n}`;
@@ -133,9 +178,11 @@ export function googleCalendarAddLink(m: Pick<CommMeetingCard, "title" | "notes"
   return `https://calendar.google.com/calendar/render?${p.toString()}`;
 }
 
-/** "Wed 4 Mar 2030 · 3:30 – 4:15 pm" in the meeting's time zone. */
+/** "Mon, 4 Mar 2030 · 3:30 pm – 4:15 pm IST" on the given zone's clock (the chat shows meetings on the account's). */
 export function meetingWhen(m: Pick<CommMeetingCard, "startsAt" | "endsAt" | "timeZone">): string {
-  const day = new Intl.DateTimeFormat("en-IN", { timeZone: m.timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(m.startsAt));
-  const time = new Intl.DateTimeFormat("en-IN", { timeZone: m.timeZone, hour: "numeric", minute: "2-digit" });
-  return `${day} · ${time.format(new Date(m.startsAt))} – ${time.format(new Date(m.endsAt))}`;
+  const tz = safeZone(m.timeZone);
+  const start = new Date(m.startsAt);
+  const day = new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(start);
+  const time = new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+  return `${day} · ${time.format(start)} – ${time.format(new Date(m.endsAt))} ${zoneLabel(tz, start)}`;
 }

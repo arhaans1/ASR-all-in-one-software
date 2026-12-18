@@ -10,11 +10,16 @@ import {
   createCommTicket,
   createSubAccount,
   ensureCommClientConversation,
+  formatInZone,
+  fromZonedInput,
   getCommConversation,
   getCommMeeting,
+  getCommMeetingCard,
+  getCommTicketCard,
   googleCalendarAddLink,
   listClientTickets,
   listCommCards,
+  markCommMeetingInviteFailed,
   meetingIcs,
   meetingWhen,
   pickCommTopic,
@@ -22,8 +27,10 @@ import {
   saveMyCalendarConnection,
   sendCommMeetingInvite,
   setCommTicketStatus,
+  safeZone,
   ticketLabel,
   ticketMessageHref,
+  zonedInputValue,
 } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
@@ -56,7 +63,19 @@ describe("ticket and meeting helpers (no database)", () => {
     expect(url.origin).toBe("https://calendar.google.com");
     expect(url.searchParams.get("dates")).toBe("20300304T100000Z/20300304T104500Z");
     expect(url.searchParams.get("details")).toContain(`Join: ${MEET}`);
-    expect(meetingWhen(m)).toMatch(/Mon.*4 Mar.*2030 · 3:30.*– 4:15/i);
+    expect(meetingWhen(m)).toMatch(/Mon.*4 Mar.*2030 · 3:30.*– 4:15 pm IST$/i);
+  });
+
+  it("shows and reads times on the account's clock, whatever the device's zone", () => {
+    expect(formatInZone("2026-12-18T05:30:00Z", "Asia/Kolkata")).toMatch(/Fri.*18 Dec.*11:00 am IST$/);
+    expect(zonedInputValue(new Date("2026-12-18T05:30:00Z"), "Asia/Kolkata")).toBe("2026-12-18T11:00");
+    expect(fromZonedInput("2026-12-18T11:00", "Asia/Kolkata")!.toISOString()).toBe("2026-12-18T05:30:00.000Z");
+    // Summer time: 9:00 in New York in July is 13:00 UTC.
+    expect(fromZonedInput("2030-07-01T09:00", "America/New_York")!.toISOString()).toBe("2030-07-01T13:00:00.000Z");
+    expect(fromZonedInput("", "Asia/Kolkata")).toBeNull();
+    expect(safeZone("Asia/Calcutta")).toBe("Asia/Kolkata");
+    expect(safeZone("Nowhere/Land")).toBe("Asia/Kolkata");
+    expect(safeZone(null)).toBe("Asia/Kolkata");
   });
 });
 
@@ -99,6 +118,9 @@ describe("tickets and meetings as people use them", () => {
     expect(ticket).toMatchObject({ id, number: 1001, status: "open", priority: "high", projectName: "Funnel launch", assigneeId: staff, messageId: msg, topicId });
     const phases = await t.admin.execute<{ name: string; task: string }>(sql`select ph.name, pt.name as task from project_tasks pt join project_phases ph on ph.id = pt.phase_id where pt.project_id = ${project!.id}`);
     expect([...phases]).toEqual([{ name: "Tickets", task: "#TK-1001 Fix the checkout button" }]);
+    // The action hands the chat this card straight back (read as the person: RLS).
+    expect(await as(owner, (tx) => getCommTicketCard(tx, id))).toMatchObject({ id, number: 1001, messageId: msg, status: "open" });
+    expect((await as(client, (tx) => getCommConversation(tx, conv)))!.timeZone).toBe("Asia/Kolkata");
     const [card] = await t.admin.select().from(teamTasks).where(eq(teamTasks.boardUserId, staff));
     expect(card!.notes).toContain("The checkout button is broken on mobile");
 
@@ -116,6 +138,7 @@ describe("tickets and meetings as people use them", () => {
     expect((await as(owner, (tx) => listCommCards(tx, conv))).tickets.map((k) => k.id)).toContain(id);
     expect((await as(owner, (tx) => listCommCards(tx, conv, { clientView: true }))).tickets.map((k) => k.id)).not.toContain(id);
     expect((await as(client, (tx) => listCommCards(tx, conv))).tickets.map((k) => k.id)).not.toContain(id);
+    expect(await as(client, (tx) => getCommTicketCard(tx, id))).toBeNull();
   });
 
   it("schedules a meeting: without a calendar the card offers the .ics; with Google, guests get invites and a Meet link", async () => {
@@ -123,6 +146,7 @@ describe("tickets and meetings as people use them", () => {
     const noCal = await as(owner, (tx) =>
       createCommMeeting(tx, { topicId, title: "Kick-off call", date, time: "15:30", minutes: 45, agencyGuests: [staff], clientGuests: [client], timeZone: "Asia/Calcutta" }),
     );
+    expect(await as(owner, (tx) => getCommMeetingCard(tx, noCal))).toMatchObject({ id: noCal, inviteStatus: "pending" });
     expect(await withService(t.admin, (tx) => sendCommMeetingInvite(tx, noCal))).toBe("no_calendar");
     expect(await withService(t.admin, (tx) => sendCommMeetingInvite(tx, noCal))).toBe("skipped");
     expect(await as(client, (tx) => getCommMeeting(tx, noCal))).toMatchObject({ startsAt: "2030-03-04T10:00:00.000Z", endsAt: "2030-03-04T10:45:00.000Z", timeZone: "Asia/Kolkata", inviteStatus: "no_calendar", meetUrl: null });
@@ -145,6 +169,13 @@ describe("tickets and meetings as people use them", () => {
     expect(body.conferenceData).toBeTruthy();
     const cards = await as(client, (tx) => listCommCards(tx, conv));
     expect(cards.meetings.find((x) => x.id === withCal)).toMatchObject({ inviteStatus: "sent", meetUrl: MEET });
+
+    // Sending broke before its result was saved: the card says the invites failed (a result already saved stays).
+    const broken = await as(owner, (tx) => createCommMeeting(tx, { topicId, title: "Broken", date, time: "12:00", minutes: 30, clientGuests: [client] }));
+    await withService(t.admin, (tx) => markCommMeetingInviteFailed(tx, broken, new Error("Google was down")));
+    await withService(t.admin, (tx) => markCommMeetingInviteFailed(tx, withCal, new Error("late")));
+    expect(await as(owner, (tx) => getCommMeetingCard(tx, broken))).toMatchObject({ inviteStatus: "failed" });
+    expect(await as(owner, (tx) => getCommMeetingCard(tx, withCal))).toMatchObject({ inviteStatus: "sent" });
 
     await expect(as(client, (tx) => createCommMeeting(tx, { topicId, title: "Mine", date, time: "10:00", minutes: 30, clientGuests: [client] }))).rejects.toThrow();
     await expect(as(owner, (tx) => createCommMeeting(tx, { topicId, title: "Bad", date: "2030-03-04", time: "10:00", minutes: 2, clientGuests: [client] }))).rejects.toThrow("Meetings are at least 5 minutes.");

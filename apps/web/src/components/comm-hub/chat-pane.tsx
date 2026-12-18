@@ -83,7 +83,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   const stick = useRef(true);
   const isDm = conv.kind === "dm";
   const refresh = feed.refresh;
-  const pane = useMemo<CommPane>(() => ({ conversation: conv, topicId, me, clientView, cards: feed.cards, refresh, notify: setNotice }), [conv, topicId, me, clientView, feed.cards, refresh]);
+  const pane = useMemo<CommPane>(() => ({ conversation: conv, topicId, me, clientView, cards: feed.cards, putCards: feed.putCards, refresh, notify: setNotice }), [conv, topicId, me, clientView, feed.cards, feed.putCards, refresh]);
 
   // `?m=<id>` (a ticket's "View chat message"): scroll to the message and highlight it, loading earlier pages until
   // it's there (up to 10). A reply opens in its thread (the page opened it from `?thread=`).
@@ -398,8 +398,9 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
         ) : null}
         <div data-comm-slot="message-footer">{ext.messageFooter?.(m)}</div>
       </div>
+      {/* Shown on hover or focus, and while its menu is open: hidden, the menu would lose its anchor and open at the top left. */}
       {!m.deleted && !editing ? (
-        <div className="absolute top-0 right-2 hidden -translate-y-1/2 items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-xs group-focus-within:flex group-hover:flex [@media(hover:none)]:top-1 [@media(hover:none)]:right-0 [@media(hover:none)]:flex [@media(hover:none)]:translate-y-0 [@media(hover:none)]:border-0 [@media(hover:none)]:bg-transparent [@media(hover:none)]:shadow-none">
+        <div className="absolute top-0 right-2 hidden -translate-y-1/2 items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-xs group-focus-within:flex group-hover:flex has-[[data-state=open]]:flex [@media(hover:none)]:top-1 [@media(hover:none)]:right-0 [@media(hover:none)]:flex [@media(hover:none)]:translate-y-0 [@media(hover:none)]:border-0 [@media(hover:none)]:bg-transparent [@media(hover:none)]:shadow-none">
           <button type="button" onClick={onThread} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Reply in thread" title="Reply in thread">
             <MessageSquareReply className="size-4" />
           </button>

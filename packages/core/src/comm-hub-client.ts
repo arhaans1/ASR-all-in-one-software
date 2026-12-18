@@ -54,6 +54,8 @@ export type CommConversation = {
   agencyId: string;
   subAccountId: string | null;
   name: string;
+  /** The client account's time zone (Asia/Kolkata for the team's own chats): times on cards and in dialogs use it. */
+  timeZone: string;
   archived: boolean;
   /** The other person in a DM. */
   otherUserId: string | null;

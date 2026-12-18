@@ -39,7 +39,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
   if (!data) notFound();
   return (
     <div data-wide className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] min-h-[28rem] flex-col bg-surface sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
-      <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} initialAvailability={data.availability} initialCallbacks={data.callbacks}>
+      <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} timeZone={data.conversation.timeZone} initialAvailability={data.availability} initialCallbacks={data.callbacks}>
       <CommHubExtras>
       <ChatPane
         agencyId={ctx.agency.id}

@@ -6,13 +6,18 @@ import {
   commTicketProjects,
   createCommMeeting,
   createCommTicket,
+  getCommMeetingCard,
+  getCommTicketCard,
+  markCommMeetingInviteFailed,
   sendCommMeetingInvite,
   setCommTicketStatus,
   UserFacingError,
   type CommMeetingInput,
   type CommTicketInput,
 } from "@asr/core";
+import type { CommMeetingCard, CommTicketCard } from "@asr/core/comm-cards-client";
 import { getDatabase, withService } from "@asr/db";
+import { after } from "next/server";
 import { z } from "zod";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { asUser } from "@/lib/session";
@@ -35,27 +40,51 @@ export async function commTicketProjectsAction(subAccountId: string): Promise<Da
   return runDataAction(() => asUser((tx) => commTicketProjects(tx, id(subAccountId, "that client"))));
 }
 
-/** "Create Ticket & Link to Chat". */
-export async function createCommTicketAction(input: CommTicketInput): Promise<DataResult<string>> {
-  return runDataAction(() => asUser((tx) => createCommTicket(tx, commTicketInput.parse(input))), "createCommTicket");
+/** "Create Ticket & Link to Chat": the new ticket's card comes back with it, so the chat shows it at once. */
+export async function createCommTicketAction(input: CommTicketInput): Promise<DataResult<CommTicketCard>> {
+  return runDataAction(
+    () =>
+      asUser(async (tx) => {
+        const card = await getCommTicketCard(tx, await createCommTicket(tx, commTicketInput.parse(input)));
+        if (!card) throw new UserFacingError("Couldn't create the ticket.");
+        return card;
+      }),
+    "createCommTicket",
+  );
 }
 
-export async function setCommTicketStatusAction(ticketId: string, status: string): Promise<DataResult<null>> {
-  return runDataAction(async () => (await asUser((tx) => setCommTicketStatus(tx, id(ticketId, "that ticket"), String(status))), null));
+/** The ticket's new status, with its card as saved (the chat shows the change before the save and settles on this). */
+export async function setCommTicketStatusAction(ticketId: string, status: string): Promise<DataResult<CommTicketCard | null>> {
+  return runDataAction(() =>
+    asUser(async (tx) => {
+      const tid = id(ticketId, "that ticket");
+      await setCommTicketStatus(tx, tid, String(status));
+      return getCommTicketCard(tx, tid);
+    }),
+  );
 }
 
 /**
- * "Send Invites & Post in Chat": the meeting is made and posted as the person (app.comm_create_meeting checks them),
- * then the invites go from their own connected calendar (service role, only for the meeting they just made). Without
- * a calendar the card offers the .ics file and Add to calendar.
+ * "Send Invites & Post in Chat": the meeting is made and posted as the person (app.comm_create_meeting checks them) and
+ * its card comes back at once. The invites then go from their own connected calendar after the reply (service role,
+ * only for the meeting they just made): the card says "Sending invites…" until the result lands (a realtime ping
+ * refreshes it). Without a calendar the card offers the .ics file and Add to calendar.
  */
-export async function createCommMeetingAction(input: CommMeetingInput): Promise<DataResult<{ id: string; invites: "sent" | "no_calendar" | "failed" | "skipped" }>> {
+export async function createCommMeetingAction(input: CommMeetingInput): Promise<DataResult<CommMeetingCard>> {
   return runDataAction(async () => {
-    const meetingId = await asUser((tx) => createCommMeeting(tx, commMeetingInput.parse(input)));
-    const invites = await withService(getDatabase(), (tx) => sendCommMeetingInvite(tx, meetingId)).catch((error) => {
-      console.error("meeting invites failed", error);
-      return "failed" as const;
+    const card = await asUser(async (tx) => {
+      const meetingId = await createCommMeeting(tx, commMeetingInput.parse(input));
+      return getCommMeetingCard(tx, meetingId);
     });
-    return { id: meetingId, invites };
+    if (!card) throw new UserFacingError("Couldn't post the meeting.");
+    after(async () => {
+      try {
+        await withService(getDatabase(), (tx) => sendCommMeetingInvite(tx, card.id));
+      } catch (error) {
+        console.error("meeting invites failed", error);
+        await withService(getDatabase(), (tx) => markCommMeetingInviteFailed(tx, card.id, error)).catch(() => undefined);
+      }
+    });
+    return card;
   }, "createCommMeeting");
 }

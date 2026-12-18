@@ -9,6 +9,7 @@ import { type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { mediaPublicUrl } from "./ai-gen/images";
+import { canonicalZone } from "./comm-cards-client";
 import {
   CHAT_FILE_MAX_BYTES,
   CHAT_IMAGE_MAX_BYTES,
@@ -77,11 +78,12 @@ export function openCommDm(tx: UserTx, agencyId: string, otherUserId: string): P
 export async function getCommConversation(tx: UserTx, conversationId: string, opts: { includeArchivedTopics?: boolean } = {}): Promise<CommConversation | null> {
   const [c] = await tx.execute<{
     id: string; kind: CommKind; agency_id: string; sub_account_id: string | null; name: string | null; archived: boolean; other: string | null;
-    client_name: string | null; muted: boolean; manage: boolean; can_post: boolean; operator: boolean; people: CommPerson[];
+    client_name: string | null; time_zone: string | null; muted: boolean; manage: boolean; can_post: boolean; operator: boolean; people: CommPerson[];
   }>(sql`
     select c.id, c.kind, c.agency_id, c.sub_account_id, c.name, c.archived_at is not null as archived,
       case when c.kind = 'dm' then case when c.dm_user_a = auth.uid() then c.dm_user_b else c.dm_user_a end end as other,
       (select s.name from sub_accounts s where s.id = c.sub_account_id) as client_name,
+      (select s.timezone from sub_accounts s where s.id = c.sub_account_id) as time_zone,
       coalesce((select m.muted from comm_conversation_members m where m.conversation_id = c.id and m.user_id = auth.uid()), false) as muted,
       app.comm_can_manage_topics(c.id) as manage, app.comm_can_post(c.id) as can_post, app.comm_is_operator(c.id) as operator,
       app.comm_people(c.id) as people
@@ -102,7 +104,7 @@ export async function getCommConversation(tx: UserTx, conversationId: string, op
     : c.kind === "internal_group" ? (c.name ?? "Group")
     : (people.find((p) => p.id === c.other)?.name ?? "Teammate");
   return {
-    id: c.id, kind: c.kind, agencyId: c.agency_id, subAccountId: c.sub_account_id, name, archived: c.archived, otherUserId: c.other,
+    id: c.id, kind: c.kind, agencyId: c.agency_id, subAccountId: c.sub_account_id, name, timeZone: canonicalZone(c.time_zone || "Asia/Kolkata"), archived: c.archived, otherUserId: c.other,
     muted: c.muted, canManageTopics: c.manage, canPost: c.can_post, isOperator: c.operator,
     topics: [...topics].map((t) => ({ id: t.id, name: t.name, isDefault: t.is_default, archived: t.archived, position: t.position, unread: t.unread, lastAt: t.last_at })),
     people,

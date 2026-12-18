@@ -199,5 +199,15 @@ export function useCommFeed(
     if (feed && view.current.threadId === id && view.current.topicId === topic) showThread(id, feed.thread, topic);
   }, [fetchFeed, showThread]);
 
-  return { conversation, topicId, messages, more, thread, threadId, cards, typing: Object.keys(typing), connected, refresh, openTopic, loadEarlier, openThread };
+  /** Shows cards the person just made or changed straight away (by id); the next refresh brings the saved copies. */
+  const putCards = useCallback((update: Partial<CommCards>) => {
+    const upsert = <T extends { id: string }>(list: T[], add: T[] | undefined) => {
+      if (!add?.length) return list;
+      const byId = new Map(add.map((x) => [x.id, x]));
+      return [...add.filter((x) => !list.some((y) => y.id === x.id)), ...list.map((x) => byId.get(x.id) ?? x)];
+    };
+    setCards((c) => ({ tickets: upsert(c.tickets, update.tickets), meetings: upsert(c.meetings, update.meetings) }));
+  }, []);
+
+  return { conversation, topicId, messages, more, thread, threadId, cards, putCards, typing: Object.keys(typing), connected, refresh, openTopic, loadEarlier, openThread };
 }
