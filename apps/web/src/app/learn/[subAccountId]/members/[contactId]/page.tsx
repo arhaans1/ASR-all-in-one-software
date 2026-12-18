@@ -1,4 +1,4 @@
-import { memberPosts, portalWords, safeHref, studentMember, studentPolls, studentTierBadges } from "@asr/core";
+import { memberPosts, portalWords, safeHref, studentEngagement, studentMember, studentPolls, studentTierBadges } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Bookmark, BookOpen, ChevronLeft, ChevronRight, Heart, LayoutGrid, Link2, MessageSquare, MessagesSquare, Pencil } from "lucide-react";
 import { PostCard } from "../../_ui/feed/post-card";
@@ -6,6 +6,7 @@ import { ReportButton } from "../../_ui/feed/comment-parts";
 import { notFound } from "next/navigation";
 import { requirePortal } from "../../_ui/load";
 import { ChatButton } from "../../_ui/member-actions";
+import { ProfileAchievements } from "../../_ui/engagement/profile-achievements";
 import { adminWords, MemberAvatar, MemberMeta, RolePill } from "../../_ui/member-card";
 import { PortalShell } from "../../_ui/shell";
 import { TierBadge } from "../../_ui/tier-badge";
@@ -35,10 +36,14 @@ export default async function MemberProfilePage({ params, searchParams }: { para
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const base = await portalBase(sub);
   const portal = await requirePortal(sub, `/members/${id}`);
-  const [m, tier] = await portalTx(async (tx) => {
+  const [m, tier, achievements] = await portalTx(async (tx) => {
     const member = await studentMember(tx, sub, portal.contactId, id);
     const badges = member ? await studentTierBadges(tx, sub, [member.contact_id]).catch(() => null) : null;
-    return [member, badges?.[id] ?? null] as const;
+    // Badges and streaks (Community Phases 4+5), read only after studentMember showed this member to the viewer; the
+    // team's own profiles don't earn them.
+    const staffProfile = !member || member.team || member.role === "owner" || member.role === "admin";
+    const e = staffProfile ? null : await studentEngagement(tx, sub, member.contact_id);
+    return [member, badges?.[id] ?? null, e ? { badges: e.badges, streaks: e.streaks } : null] as const;
   });
   if (!m) notFound();
   const words = portalWords(portal.home.branding);
@@ -102,8 +107,10 @@ export default async function MemberProfilePage({ params, searchParams }: { para
                   </p>
                 ) : null}
                 <MemberMeta m={m} stacked />
-                {/* Room for badges and streaks (a later phase fills it). */}
-                <div data-profile-slot="achievements" className="empty:hidden" />
+                {/* Badges and streaks (docs/COMMUNITY.md "Badges"). */}
+                <div data-profile-slot="achievements" className="empty:hidden">
+                  <ProfileAchievements e={achievements} me={m.me} />
+                </div>
                 <dl className="mt-4 grid divide-x divide-black/5 rounded-xl bg-black/[0.03] py-2.5 text-center" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
                   {stats.map((s) => (
                     <div key={s.key} data-stat={s.key}>
