@@ -59,7 +59,7 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
 
   // Neha: 3 points, first; Arjun: 1 point, second.
   await neha.goto(`/learn/${subAccountId}/leaderboard?p=7d`);
-  await expect(neha.getByText("3 points · #1 in the last 7 days")).toBeVisible();
+  await expect(neha.getByText("3 points · #1 this week")).toBeVisible();
   await expect(neha.getByText("2 points to level 2")).toBeVisible();
   const rows = board(neha).getByRole("listitem");
   await expect(rows).toHaveCount(2);

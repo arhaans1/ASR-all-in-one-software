@@ -1554,3 +1554,26 @@ decided by the `app.comm_*` functions. Files, edits, deletes, DMs and group chan
 | `comm_hub_move_message` | Moves `message_id` (and its thread) to `to_topic_id` in the same conversation. The team sees a note of the move; the client doesn't. |
 | `comm_hub_list_groups` | The agency's private team groups: `name`, `member_user_ids`, `you_are_member`, `archived`. Read-only. |
 | `comm_hub_create_group` | Agency owners: a private group (`name`, `member_user_ids` from `list_agency_team`; you're added). Clients never see it. |
+
+## Community engagement (docs/COMMUNITY.md "Engagement")
+
+`apps/web/src/lib/mcp/tools-community-engagement.ts`. Every tool takes `sub_account_id` and, with several portals,
+`portal_id` (the portal in view otherwise). Reads need the Community module; changes need "Moderate the community" or
+managing the account, and are recorded in the activity log.
+
+| Tool | What it does |
+|---|---|
+| `get_community_points_rules` / `set_community_points_rules` | What each activity earns, its daily cap and whether it's on; changes apply from now on (nothing is recounted). |
+| `get_member_points_log` / `adjust_member_points` | A member's total and dated points log; add or take away points with a note the member sees. |
+| `list_community_levels` / `create_community_level` / `update_community_level` / `delete_community_level` | The portal's levels (the default nine until changed; `levels` replaces them all at once). |
+| `list_community_badges` / `create_community_badge` / `update_community_badge` / `delete_community_badge` | Badges with their criteria and threshold, and how many members hold each. |
+| `award_community_badge` / `revoke_community_badge` / `list_member_badges` | Give or take a badge; a member's badges. |
+| `list_community_teams` / `create_community_team` / `update_community_team` / `delete_community_team` / `set_team_members` | Teams (houses, cohorts) and who is on them (one team per member). |
+| `get_community_leaderboard` | The ranking members see: `period` week / month / all on the account's clock, `filter` group / tier / badge / team. |
+| `update_community_event_live` | An event's cover, join type (link, YouTube live, place), RSVPs and limit, replay link and channel (posted once), series name. |
+| `list_event_rsvps` / `list_event_attendance` | Who RSVP'd (per date) and who watched the live room (2 minutes counts as attended). |
+| `list_community_challenges` / `create_community_challenge` / `update_community_challenge` / `delete_community_challenge` | Challenges (draft, published, archived); publishing needs at least one task. |
+| `set_challenge_tasks` / `list_challenge_progress` | A challenge's daily tasks (ids keep members' ticks) and each member's progress. |
+| `get_community_feed_widgets` / `set_community_feed_widgets` | Hero banner, live countdown, events carousel, the replay channel, the Recordings page and daily check-ins. |
+| `get_community_engagement_analytics` / `get_upgrade_funnel_analytics` | Engagement over the last days, and the upgrade funnel (locked content → Upgrade page → checkout → bought) by tier. |
+| `list_community_moderation_queue` | Posts waiting for approval and open reports, oldest first. |
