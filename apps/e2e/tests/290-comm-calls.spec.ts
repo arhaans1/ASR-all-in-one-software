@@ -1,0 +1,162 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { createECDH, randomBytes } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
+import { db, newWorkspace, sentTo, signUp, unique } from "./helpers";
+
+// Communication Hub Phase C (docs/COMM-HUB.md "Calls, callbacks and voice notes"): calling settings on the Team page,
+// "Call Account Manager" in the client's Team Chat, a real in-browser call (WebRTC, with Chromium's fake microphone),
+// the Busy fallback (a callback request with its live card, and a recorded voice note), and the Client Hub's card
+// actions. Screenshots go to test-results/comm-calls/.
+const SHOTS = join(process.cwd(), "test-results", "comm-calls");
+mkdirSync(SHOTS, { recursive: true });
+const shot = (p: Page, name: string) => p.screenshot({ path: join(SHOTS, `${name}.png`) });
+
+test.use({
+  launchOptions: {
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"],
+    ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}),
+  },
+  permissions: ["microphone"],
+});
+
+test("client calls: settings, a call that connects, Busy → callback and voice note, and the Client Hub's card", async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { agencyId, subAccountId } = await newWorkspace(page, "Ringo");
+  const [owner] = await db<{ user_id: string }[]>`select user_id from agency_members where agency_id = ${agencyId} and role = 'owner'`;
+
+  // A person on the client's own team.
+  const email = `${unique("cleo")}@e2e.test`;
+  await page.goto(`/s/${subAccountId}/team`);
+  await page.getByRole("button", { name: "Invite" }).first().click();
+  const inv = page.getByRole("dialog");
+  await inv.getByLabel("Email").fill(email);
+  await inv.getByRole("button", { name: "Create invite link" }).click();
+  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
+  await expect.poll(linkIn).not.toBeNull();
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ["microphone"] });
+  const cleo = await ctx.newPage();
+  await signUp(cleo, "Cleo Client", email);
+  await cleo.goto(new URL((await linkIn())!).pathname);
+  await cleo.getByRole("button", { name: "Accept invitation" }).click();
+  await cleo.waitForURL(new RegExp(`/s/${subAccountId}`));
+
+  // No Account Manager yet: no call button.
+  await cleo.goto(`/s/${subAccountId}/team-chat`);
+  await expect(cleo.getByRole("heading", { name: "Team Chat" })).toBeVisible();
+  await expect(cleo.locator("[data-call-manager]")).toHaveCount(0);
+
+  // The owner runs the client's project (their Account Manager) and turns calls on, every day, all day.
+  await db`insert into projects (agency_id, sub_account_id, name, operator_id) values (${agencyId}, ${subAccountId}, 'Launch', ${owner!.user_id})`;
+  await page.goto(`/agency/${agencyId}/team`);
+  await page.locator(`[data-call-settings="${owner!.user_id}"]`).click();
+  const settings = page.getByRole("dialog");
+  await expect(settings).toContainText("No phone numbers");
+  await settings.getByLabel("Enable client voice calls").check();
+  for (const d of ["Sat", "Sun"]) await settings.getByRole("button", { name: d, exact: true }).click();
+  await settings.getByLabel("From").fill("00:00");
+  await settings.getByLabel("To").fill("23:59");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings).toHaveCount(0);
+  await expect(page.locator(`[data-call-settings="${owner!.user_id}"]`)).toContainText("Every day");
+  await shot(page, "01-team-calling-settings");
+
+  // ── A call that connects (the owner rings on any agency page) ──
+  await page.goto(`/agency/${agencyId}`);
+  await cleo.goto(`/s/${subAccountId}/team-chat`);
+  const callButton = cleo.locator('[data-call-manager="online"]');
+  await expect(callButton).toContainText("Call Account Manager");
+  await expect(callButton).toContainText("Online");
+  await shot(cleo, "02-client-call-button");
+  await callButton.click();
+  await expect(cleo.locator('[data-call-dock="outgoing"]')).toContainText("Ringing");
+  const ring = page.locator('[data-call-dock="incoming"]');
+  await expect(ring).toContainText("Ringo Clinic", { timeout: 20_000 });
+  await expect(ring).toContainText("is calling");
+  await shot(page, "03-agency-incoming-call");
+  await ring.getByRole("button", { name: "Accept" }).click();
+  await expect.poll(async () => (await db<{ status: string }[]>`select status from comm_calls where sub_account_id = ${subAccountId} order by created_at desc limit 1`)[0]?.status).toBe("accepted");
+  await expect(cleo.locator('[data-call-dock="connected"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-call-dock="connected"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("[data-call-timer]")).toHaveText(/^0:0[0-9]$/);
+  await page.getByRole("button", { name: "Mute" }).click();
+  await expect(page.getByRole("button", { name: "Unmute" })).toHaveAttribute("aria-pressed", "true");
+  await shot(page, "04-agency-connected");
+  await cleo.getByRole("button", { name: "Hang up" }).click();
+  await expect(page.locator("[data-call-dock]")).toHaveCount(0, { timeout: 20_000 });
+  expect((await db<{ status: string }[]>`select status from comm_calls where sub_account_id = ${subAccountId} order by created_at desc limit 1`)[0]?.status).toBe("ended");
+  expect(await db`select 1 from comm_call_signals s join comm_calls c on c.id = s.call_id where c.sub_account_id = ${subAccountId}`).toHaveLength(0);
+
+  // ── Busy: the client gets a callback or a voice note instead ──
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const endpoint = `https://fcm.googleapis.com/fcm/send/e2e-${randomBytes(6).toString("hex")}`;
+  await db`insert into push_subscriptions (user_id, endpoint, p256dh, auth) values (${owner!.user_id}, ${endpoint}, ${ecdh.getPublicKey("base64url")}, ${randomBytes(16).toString("base64url")})`;
+  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}`);
+  await page.locator("[data-call-status]").click();
+  await page.getByRole("menuitem", { name: "Busy" }).click();
+  await expect(page.locator('[data-call-status="busy"]')).toBeVisible();
+
+  await cleo.reload();
+  const busy = cleo.locator('[data-call-manager="busy"]');
+  await expect(busy).toContainText("Busy");
+  await busy.click();
+  const fallback = cleo.getByRole("dialog");
+  await expect(fallback).toContainText("can't take your call right now");
+  await expect(fallback).toContainText("busy right now");
+  await fallback.getByLabel("What's it about?").fill("Questions about the ad budget");
+  await shot(cleo, "05-client-fallback-callback");
+  await fallback.getByRole("button", { name: "Request callback" }).click();
+  await expect(fallback).toContainText("We've let");
+  await fallback.getByRole("button", { name: "Done" }).click();
+  const messages = cleo.getByTestId("comm-messages");
+  await expect(messages.getByText(/^Requested a callback for /)).toBeVisible();
+  const cleoCard = messages.locator('[data-callback-card="pending"]');
+  await expect(cleoCard).toContainText("Pending");
+  await expect(cleoCard.getByRole("button", { name: "Call back now" })).toHaveCount(0);
+  await expect.poll(async () => (await sentTo("fcm")).filter((r) => r.path.includes(endpoint.split("/").pop()!)).length).toBeGreaterThan(0);
+
+  // A voice note, recorded with the fake microphone.
+  await busy.click();
+  await fallback.getByRole("tab", { name: "Send a voice note" }).click();
+  await fallback.getByRole("button", { name: "Start recording" }).click();
+  await expect(fallback.locator('[data-voice-recorder="recording"]')).toBeVisible();
+  await cleo.waitForTimeout(1500);
+  await fallback.getByRole("button", { name: "Stop" }).click();
+  await expect(fallback.getByLabel("Your voice note")).toBeVisible();
+  await shot(cleo, "06-client-voice-note-preview");
+  await fallback.getByRole("button", { name: "Send voice note" }).click();
+  await expect(fallback).toContainText("Your voice note is in # General");
+  await fallback.getByRole("button", { name: "Done" }).click();
+  await expect(messages.locator("[data-comm-voice-note]")).toHaveCount(1);
+  const notes = await db<{ mime: string; folder: string; for_user_id: string }[]>`
+    select m.mime, f.name as folder, v.for_user_id from comm_voice_notes v join comm_attachments a on a.id = v.attachment_id
+    join media_assets m on m.id = a.media_asset_id join media_folders f on f.id = m.folder_id where v.sub_account_id = ${subAccountId}`;
+  expect(notes).toEqual([{ mime: "audio/webm", folder: "# General", for_user_id: owner!.user_id }]);
+  await shot(cleo, "07-client-chat-with-card-and-voice-note");
+
+  // ── Client Hub: the card's "Schedule" and "Call back now" ──
+  await page.reload();
+  const hubCard = page.getByTestId("comm-messages").locator("[data-callback-card]");
+  await expect(hubCard).toContainText("Callback request");
+  await expect(hubCard.getByRole("button", { name: "Call back now" })).toBeVisible();
+  await expect(page.getByTestId("comm-messages").locator("[data-comm-voice-note]")).toHaveCount(1);
+  await hubCard.getByRole("button", { name: "Schedule" }).click();
+  await hubCard.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("comm-messages").locator('[data-callback-card="scheduled"]')).toContainText("Scheduled for");
+  await shot(page, "08-agency-callback-card-scheduled");
+  await expect(cleo.getByTestId("comm-messages").locator('[data-callback-card="scheduled"]')).toBeVisible({ timeout: 30_000 });
+
+  // "Call back now" rings the client; their answer closes the card.
+  await page.getByTestId("comm-messages").locator("[data-callback-card]").getByRole("button", { name: "Call back now" }).click();
+  const back = cleo.locator('[data-call-dock="incoming"]');
+  await expect(back).toContainText("is calling you back", { timeout: 20_000 });
+  await back.getByRole("button", { name: "Accept" }).click();
+  await expect.poll(async () => (await db<{ status: string }[]>`select status from comm_callbacks where sub_account_id = ${subAccountId}`)[0]?.status).toBe("done");
+  await page.getByRole("button", { name: "Hang up" }).click();
+  await expect(cleo.locator("[data-call-dock]")).toHaveCount(0, { timeout: 20_000 });
+
+
+  await ctx.close();
+});

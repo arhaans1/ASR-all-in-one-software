@@ -114,6 +114,48 @@ a day.
 - `data-comm-slot="message-footer"` under each message, with the `messageFooter(message)` render hook.
 - `data-comm-slot="tickets"` in the Projects & Tasks tab.
 
+## Calls, callbacks and voice notes (Phase C)
+
+Clients call their Account Manager from Team Chat in the browser (WebRTC, audio only). No phone number is stored,
+shown or dialled anywhere.
+
+- **Account Manager**: `app.comm_account_manager(sub)`, the operator of the client's latest non-archived project, if
+  they're still an agency-wide member. No manager means no call button.
+- **Settings** (`comm_call_settings`, one row per agency and person): "Enable client voice calls", office hours (days,
+  from / to, time zone; default Mon–Fri 10:00–19:00, Asia/Kolkata) and a status (Online / Busy / Offline). People set
+  their own on the Team page ("Client calls"); owners and people who manage the team can set anyone's
+  (`app.comm_call_save_settings`). The status picker sits in the Client Hub header (`app.comm_call_set_status`).
+- **Availability**: `app.comm_call_availability(sub)` gives the client the manager's name, state (`available`, `busy`,
+  `offline`, `after_hours`, `off`) and hours, never their contact details. The button
+  (`[data-call-manager=<state>]`) only shows when calls are on, and re-checks every 30 s.
+- **Calls** (`comm_calls`, `comm_call_signals`): `app.comm_call_start` (client → manager) and `app.comm_call_back`
+  (manager → client, from a callback) refuse when the other side isn't available (hint `unavailable`; the client then
+  gets the fallback dialog). Signalling is non-trickle: each side gathers ICE for about 2.5 s and sends its whole SDP
+  with `app.comm_call_answer` / the start call; the SDP rows are deleted when the call ends. Realtime broadcasts on
+  `comm-call-<userId>` (event `call`) carry ids only; the dock reads the call with `app.comm_call_get` and polls
+  (1.5 s while ringing, 5 s while connected, and incoming every 20 s, or 8 s without Realtime).
+  `app.comm_call_expire` marks rings over 60 s missed and calls over 4 h ended. The client gives up after a 25 s ring.
+  ICE: Google STUN, plus TURN when `NEXT_PUBLIC_TURN_URL`, `TURN_USERNAME` and `TURN_CREDENTIAL` are set (given only
+  to signed-in people, by `callIceAction`).
+- **Call dock** (`apps/web/src/components/comm-calls/call-dock.tsx`, in both layouts): the ringing / connected overlay
+  (`[data-call-dock=<phase>]`, Accept, Decline, Mute, Hang up, timer), a ringtone, and `?call=<id>`, which answers the
+  call a push notification was tapped for.
+- **Callbacks** (`comm_callbacks`): "Request a callback" (a time and a note, up to 500 characters) posts a message
+  in # General and links the row to it (`app.comm_request_callback`). The message shows a live card
+  (`[data-callback-card=<status>]`, `app.comm_callback_cards`) with the status; the team gets "Call back now",
+  "Schedule", "Mark done" and "Cancel" (`app.comm_callback_update`), and the client can cancel their own request.
+  A callback call that connects marks it done.
+- **Voice notes** (`comm_voice_notes`): the browser records (MediaRecorder, up to 5 min and 10 MB) and plays it back
+  before sending. `startVoiceNoteAction` gives a one-time upload address only after `app.comm_can_post` for the
+  client's chat, in the private `library` bucket under `<account>/chat/`; `sendVoiceNoteAction` reads it back, checks
+  it by its bytes (WebM, MP4 / M4A or Ogg), posts it in # General (so it lands in Library → Chat Uploads like other
+  chat files) and records it, removing the file if refused. Messages play it inline (`audio[data-comm-voice-note]`).
+- **Push**: right after a call, callback request or voice note, `after()` sends a push to the other side
+  (`sendCallAlert`: `app.comm_call_alert_claim` as `app_service` claims the row once, then Web Push; calls use urgency
+  high, a 60 s TTL and stay on screen until tapped).
+- The extension providers merge with any parent `CommExtensionsContext`, so other phases' buttons and footers still
+  show next to these.
+
 ## URLs
 
 - `?c=<sub>&tab=chat|projects|library&topic=<id>&thread=<id>`
