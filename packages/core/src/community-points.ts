@@ -1,0 +1,429 @@
+import { communityLevels, communityPointsLedger, communityPointsRules, communityPointsTotals, contacts, profiles, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import { z } from "zod";
+import { LEVEL_POINTS } from "./community-levels";
+import { isPermissionDenied, UserFacingError } from "./errors";
+
+// Community points (docs/COMMUNITY.md "Points"): a ledger per portal. Triggers and the portal's functions award and
+// take back points by each portal's rules; the team changes the rules and adds manual adjustments. Points start fresh
+// per portal: what members had under the old live count only keeps courses unlocked by level (see "Start fresh").
+
+/** `portalId` left out: the account's first portal (whose id is the account's). */
+export type EngagementScope = { agencyId: string; subAccountId: string; userId: string; portalId?: string };
+export const portalIdOf = (s: { subAccountId: string; portalId?: string }) => s.portalId ?? s.subAccountId;
+
+const MODERATE = "You need \"Moderate the community\" to change points, levels and badges.";
+export function engagementDenied(error: unknown): never {
+  if (isPermissionDenied(error)) throw new UserFacingError(MODERATE);
+  throw error;
+}
+
+/** What earns points, with the defaults a portal starts with (app.points_rule_defaults matches). */
+export const POINTS_RULES = [
+  { key: "post", label: "Write a post", points: 2 },
+  { key: "comment", label: "Write a comment", points: 1 },
+  { key: "like_received", label: "Get a like on your post or comment", points: 1 },
+  { key: "lesson_completed", label: "Finish a lesson", points: 1 },
+  { key: "daily_check_in", label: "Check in for the day", points: 1 },
+  { key: "event_rsvp", label: "RSVP to an event", points: 1 },
+  { key: "event_attended", label: "Join a live event", points: 5 },
+  { key: "challenge_task_done", label: "Finish a challenge task", points: 2 },
+  { key: "challenge_completed", label: "Complete a challenge", points: 10 },
+] as const;
+export type PointsRuleKey = (typeof POINTS_RULES)[number]["key"];
+export const POINTS_RULE_KEYS = POINTS_RULES.map((r) => r.key) as [PointsRuleKey, ...PointsRuleKey[]];
+
+export type PointsRule = { key: PointsRuleKey; label: string; points: number; dailyCap: number | null; enabled: boolean; isDefault: boolean };
+
+/** A portal's rules: its own over the defaults, in the defaults' order. */
+export async function getPointsRules(tx: UserTx, subAccountId: string, portalId: string = subAccountId): Promise<PointsRule[]> {
+  const rows = await tx
+    .select()
+    .from(communityPointsRules)
+    .where(and(eq(communityPointsRules.subAccountId, subAccountId), eq(communityPointsRules.portalId, portalId)));
+  return POINTS_RULES.map((d) => {
+    const r = rows.find((x) => x.ruleKey === d.key);
+    return r
+      ? { key: d.key, label: r.label, points: r.points, dailyCap: r.dailyCap, enabled: r.enabled, isDefault: false }
+      : { key: d.key, label: d.label, points: d.points, dailyCap: null, enabled: true, isDefault: true };
+  });
+}
+
+const ruleInput = z.object({
+  key: z.enum(POINTS_RULE_KEYS),
+  label: z.string().trim().min(1, "Give the rule a label").max(60, "Keep labels under 60 characters").optional(),
+  points: z.coerce.number().int("Points are whole numbers").min(0, "Points can't be negative").max(1000, "At most 1,000 points").optional(),
+  /** null or 0: no daily cap. */
+  dailyCap: z.union([z.coerce.number().int().min(0).max(100000), z.null()]).optional(),
+  enabled: z.boolean().optional(),
+});
+export type PointsRuleInput = z.input<typeof ruleInput>;
+
+/** Changes some of a portal's rules (the rest keep their values). New points apply from now on; nothing is recounted. */
+export async function setPointsRules(tx: UserTx, scope: EngagementScope, input: PointsRuleInput[]) {
+  const list = z.array(ruleInput).max(20).parse(input);
+  const portalId = portalIdOf(scope);
+  const current = await getPointsRules(tx, scope.subAccountId, portalId);
+  try {
+    for (const v of list) {
+      const was = current.find((r) => r.key === v.key)!;
+      const next = {
+        label: v.label ?? was.label,
+        points: v.points ?? was.points,
+        dailyCap: v.dailyCap === undefined ? was.dailyCap : v.dailyCap || null,
+        enabled: v.enabled ?? was.enabled,
+      };
+      await tx
+        .insert(communityPointsRules)
+        .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, portalId, ruleKey: v.key, ...next })
+        .onConflictDoUpdate({ target: [communityPointsRules.portalId, communityPointsRules.ruleKey], set: next });
+    }
+  } catch (error) {
+    engagementDenied(error);
+  }
+  return getPointsRules(tx, scope.subAccountId, portalId);
+}
+
+export type PointsLogEntry = {
+  id: number;
+  rule: string;
+  label: string;
+  points: number;
+  source: string;
+  sourceId: string | null;
+  day: string;
+  at: Date;
+  note: string | null;
+  by: string | null;
+};
+
+/** One member's points log in a portal, newest first (25 a page, before an id). */
+export async function memberPointsLog(tx: UserTx, subAccountId: string, contactId: string, opts: { portalId?: string; before?: number; limit?: number } = {}) {
+  const portalId = opts.portalId ?? subAccountId;
+  const rules = await getPointsRules(tx, subAccountId, portalId);
+  const rows = await tx
+    .select({
+      id: communityPointsLedger.id,
+      rule: communityPointsLedger.ruleKey,
+      points: communityPointsLedger.points,
+      source: communityPointsLedger.sourceType,
+      sourceId: communityPointsLedger.sourceId,
+      day: communityPointsLedger.day,
+      at: communityPointsLedger.createdAt,
+      note: communityPointsLedger.note,
+      by: profiles.fullName,
+    })
+    .from(communityPointsLedger)
+    .leftJoin(profiles, eq(profiles.id, communityPointsLedger.createdBy))
+    .where(
+      and(
+        eq(communityPointsLedger.subAccountId, subAccountId),
+        eq(communityPointsLedger.portalId, portalId),
+        eq(communityPointsLedger.contactId, contactId),
+        opts.before ? lt(communityPointsLedger.id, opts.before) : undefined,
+      ),
+    )
+    .orderBy(desc(communityPointsLedger.id))
+    .limit(Math.min(Math.max(opts.limit ?? 25, 1), 100));
+  const [total] = await tx
+    .select({ points: communityPointsTotals.points })
+    .from(communityPointsTotals)
+    .where(and(eq(communityPointsTotals.portalId, portalId), eq(communityPointsTotals.contactId, contactId)));
+  const entries: PointsLogEntry[] = rows.map((r) => ({
+    ...r,
+    label: r.rule === "manual" ? "From the team" : (rules.find((x) => x.key === r.rule)?.label ?? r.rule),
+  }));
+  return { total: total?.points ?? 0, entries, nextBefore: rows.length ? rows[rows.length - 1]!.id : null };
+}
+
+const adjustInput = z.object({
+  contactId: z.uuid(),
+  points: z.coerce
+    .number()
+    .int("Points are whole numbers")
+    .min(-100000, "At most 100,000 points at a time")
+    .max(100000, "At most 100,000 points at a time")
+    .refine((n) => n !== 0, "Add or take away at least 1 point"),
+  note: z.string().trim().max(200, "Keep the note under 200 characters").optional().default(""),
+});
+
+/** Adds (or takes away) points by hand, with a note the member sees in their log. Audited. Returns the new total. */
+export async function adjustMemberPoints(tx: UserTx, scope: EngagementScope, input: z.input<typeof adjustInput>) {
+  const v = adjustInput.parse(input);
+  const portalId = portalIdOf(scope);
+  const [c] = await tx.select({ id: contacts.id, team: contacts.teamUserId }).from(contacts).where(and(eq(contacts.id, v.contactId), eq(contacts.subAccountId, scope.subAccountId)));
+  if (!c) throw new UserFacingError("That member isn't in this account.");
+  if (c.team) throw new UserFacingError("The team's own profiles don't earn points.");
+  try {
+    await tx.insert(communityPointsLedger).values({
+      agencyId: scope.agencyId,
+      subAccountId: scope.subAccountId,
+      portalId,
+      contactId: v.contactId,
+      ruleKey: "manual",
+      sourceType: "manual",
+      points: v.points,
+      note: v.note || null,
+      createdBy: scope.userId,
+      day: new Date().toISOString().slice(0, 10), // the trigger sets the account's day
+    });
+  } catch (error) {
+    if (error instanceof Error && /portal not in this account/.test(`${error.message} ${(error as { cause?: Error }).cause?.message ?? ""}`)) {
+      throw new UserFacingError("That portal isn't in this account.");
+    }
+    engagementDenied(error);
+  }
+  const [t] = await tx
+    .select({ points: communityPointsTotals.points })
+    .from(communityPointsTotals)
+    .where(and(eq(communityPointsTotals.portalId, portalId), eq(communityPointsTotals.contactId, v.contactId)));
+  return { total: t?.points ?? 0 };
+}
+
+/** A portal's levels as the team sees them: its own, or the default nine. */
+export type LevelRow = { id: string | null; level: number; name: string; icon: string | null; minPoints: number };
+export const DEFAULT_LEVEL_NAMES = ["Newcomer", "Explorer", "Contributor", "Regular", "Insider", "Expert", "Mentor", "Champion", "Legend"] as const;
+
+export async function getLevels(tx: UserTx, subAccountId: string, portalId: string = subAccountId): Promise<{ custom: boolean; levels: LevelRow[] }> {
+  const rows = await tx
+    .select()
+    .from(communityLevels)
+    .where(and(eq(communityLevels.subAccountId, subAccountId), eq(communityLevels.portalId, portalId)))
+    .orderBy(asc(communityLevels.level));
+  if (rows.length) return { custom: true, levels: rows.map((r) => ({ id: r.id, level: r.level, name: r.name, icon: r.icon, minPoints: r.minPoints })) };
+  return { custom: false, levels: LEVEL_POINTS.map((p, i) => ({ id: null, level: i + 1, name: DEFAULT_LEVEL_NAMES[i] ?? `Level ${i + 1}`, icon: null, minPoints: p })) };
+}
+
+/** The level for a points total under a portal's levels (the database's app.portal_level matches). */
+export function levelOf(levels: Pick<LevelRow, "level" | "minPoints">[], points: number) {
+  let best = 1;
+  for (const l of levels) if (points >= l.minPoints && l.level > best) best = l.level;
+  return best;
+}
+
+// ── The portal (withService, after the signed student session) ───────────────────────────────────────────────────
+
+export type StudentEngagement = {
+  portal_id: string;
+  today: string;
+  /** The account's time zone (dates in the points log). */
+  timezone: string;
+  points: number;
+  level: number;
+  level_name: string | null;
+  level_icon: string | null;
+  level_from: number | null;
+  next_level: { level: number; name: string; at: number } | null;
+  this_week: number;
+  rules: { key: string; label: string; points: number; daily_cap: number | null }[];
+  streaks: Partial<Record<"activity" | "checkin", { current: number; longest: number; last_day: string | null }>>;
+  checkins_enabled: boolean;
+  checked_in_today: boolean;
+  badges: StudentBadge[];
+  team: { id: string; name: string; color: string | null; icon: string | null } | null;
+  hide_name: boolean;
+  celebrate: { level: { level: number; name: string; icon: string | null } | null; badges: StudentBadge[] };
+};
+export type StudentBadge = { id: string; name: string; description: string | null; icon: string | null; color: string | null; image_url: string | null; awarded_at?: string };
+
+export async function studentEngagement(tx: UserTx, subAccountId: string, contactId: string): Promise<StudentEngagement | null> {
+  const [r] = await tx.execute<{ r: StudentEngagement | null }>(sql`select app.student_engagement(${subAccountId}, ${contactId}) as r`);
+  return r?.r ?? null;
+}
+
+export type StudentPointsLogEntry = { id: number; rule: string; points: number; source: string; source_id: string | null; day: string; at: string; note: string | null; label: string };
+export async function studentPointsLog(tx: UserTx, subAccountId: string, contactId: string, before: number | null = null, limit = 25): Promise<StudentPointsLogEntry[]> {
+  const [r] = await tx.execute<{ r: StudentPointsLogEntry[] | null }>(
+    sql`select app.student_points_log(${subAccountId}, ${contactId}, ${before}::bigint, ${limit}::int) as r`,
+  );
+  return r?.r ?? [];
+}
+
+export type CheckinResult = { ok: boolean; reason?: "off"; new?: boolean; points?: number; streak?: number };
+export async function studentCheckin(tx: UserTx, subAccountId: string, contactId: string): Promise<CheckinResult | null> {
+  const [r] = await tx.execute<{ r: CheckinResult | null }>(sql`select app.student_checkin(${subAccountId}, ${contactId}) as r`);
+  return r?.r ?? null;
+}
+
+/** The celebration was shown: the level congratulated, the badges seen (each shows once). */
+export async function studentCelebrated(tx: UserTx, subAccountId: string, contactId: string, level: number | null, badgeIds: string[]) {
+  const ids = badgeIds.filter((b) => z.uuid().safeParse(b).success).slice(0, 50);
+  await tx.execute(
+    sql`select app.student_celebrated(${subAccountId}, ${contactId}, ${level}::int, ${ids.length ? sql`array[${sql.join(ids.map((b) => sql`${b}::uuid`), sql`, `)}]` : sql`null::uuid[]`})`,
+  );
+}
+
+export async function studentSetBoardPrefs(tx: UserTx, subAccountId: string, contactId: string, hideName: boolean) {
+  const [r] = await tx.execute<{ r: boolean }>(sql`select app.student_set_board_prefs(${subAccountId}, ${contactId}, ${hideName}) as r`);
+  return r?.r ?? false;
+}
+
+// ── Leaderboard ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const BOARD_PERIODS = ["week", "month", "all"] as const;
+export type BoardPeriod = (typeof BOARD_PERIODS)[number];
+export const BOARD_FILTERS = ["group", "tier", "badge", "team"] as const;
+export type BoardFilter = (typeof BOARD_FILTERS)[number];
+
+/** ?p= on the leaderboard: week, month or all (this month when left out); the old 7d / 30d still work (as this week / this month). */
+export function boardPeriod(p: string | undefined | null): BoardPeriod {
+  if (p === "week" || p === "7d") return "week";
+  if (p === "all") return "all";
+  return "month";
+}
+
+export type BoardRow = { contact_id: string | null; name: string; hidden: boolean; points: number; rank: number; me: boolean; level: number; avatar_url: string | null };
+export type Board = {
+  period: BoardPeriod;
+  since: string | null;
+  filter: BoardFilter | null;
+  filter_id: string | null;
+  members: number;
+  ranked: number;
+  rows: BoardRow[];
+  me: { points: number; rank: number | null; in_board: boolean; total: number; level: number; hide_name: boolean };
+  levels: { level: number; name: string; icon: string | null; min_points: number; members: number }[];
+  filters: {
+    groups: { id: string; name: string }[];
+    tiers: { id: string; name: string }[];
+    badges: { id: string; name: string }[];
+    teams: { id: string; name: string; color: string | null }[];
+  };
+};
+
+/** The leaderboard for a member (the team never ranks; hidden names show as "Anonymous"). */
+export async function studentBoard(
+  tx: UserTx,
+  subAccountId: string,
+  contactId: string,
+  opts: { period?: BoardPeriod; filter?: BoardFilter | null; filterId?: string | null; limit?: number } = {},
+): Promise<Board | null> {
+  const filter = opts.filter && BOARD_FILTERS.includes(opts.filter) && opts.filterId && z.uuid().safeParse(opts.filterId).success ? opts.filter : null;
+  const [r] = await tx.execute<{ r: Board | null }>(
+    sql`select app.student_board(${subAccountId}, ${contactId}, ${opts.period ?? "all"}, ${filter}, ${filter ? opts.filterId! : null}::uuid, ${opts.limit ?? 50}::int) as r`,
+  );
+  return r?.r ?? null;
+}
+
+/**
+ * The leaderboard as the team sees it (RLS): the same ranking as members' board (portal members only, never the
+ * team), with real names and a `hidden` flag for members who hide their name from other members.
+ */
+export async function teamBoard(
+  tx: UserTx,
+  subAccountId: string,
+  portalId: string = subAccountId,
+  opts: { period?: string; filter?: BoardFilter; filterId?: string; limit?: number } = {},
+) {
+  const period = boardPeriod(opts.period);
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+  const f = opts.filter && opts.filterId ? opts.filter : null;
+  const id = f ? opts.filterId! : null;
+  const rows = await tx.execute<{ contact_id: string; name: string; hidden: boolean; points: number; total: number; rank: number; avatar_url: string | null }>(sql`
+    with tz as (select coalesce(nullif(s.timezone, ''), 'Asia/Kolkata') as tz from public.sub_accounts s where s.id = ${subAccountId}),
+    since as (select case ${period}::text when 'week' then date_trunc('week', (now() at time zone (select tz from tz)))::date
+                                    when 'month' then date_trunc('month', (now() at time zone (select tz from tz)))::date end as d),
+    pts as (
+      select t.contact_id, t.points from public.community_points_totals t where (select d from since) is null and t.portal_id = ${portalId}
+      union all
+      select d.contact_id, sum(d.points)::int from public.community_points_daily d
+      where (select d from since) is not null and d.portal_id = ${portalId} and d.day >= (select d from since) group by d.contact_id),
+    m as (
+      select p.contact_id, p.points from pts p join public.contacts c on c.id = p.contact_id and c.team_user_id is null
+      where p.points > 0 and case ${f}::text
+        when 'group' then exists (select 1 from public.community_members cm where cm.community_id = ${id}::uuid and cm.contact_id = p.contact_id and cm.status = 'active')
+        when 'tier' then exists (select 1 from public.community_member_tiers mt where mt.portal_id = ${portalId} and mt.tier_id = ${id}::uuid and mt.contact_id = p.contact_id and mt.status = 'active')
+        when 'badge' then exists (select 1 from public.community_member_badges mb where mb.badge_id = ${id}::uuid and mb.contact_id = p.contact_id)
+        when 'team' then exists (select 1 from public.community_team_members tm where tm.portal_id = ${portalId} and tm.team_id = ${id}::uuid and tm.contact_id = p.contact_id)
+        else true end)
+    select m.contact_id, coalesce(nullif(trim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email, 'Member') as name,
+      coalesce(b.hide_name, false) as hidden, m.points, coalesce(t.points, 0) as total,
+      (rank() over (order by m.points desc))::int as rank, mp.avatar_url
+    from m join public.contacts c on c.id = m.contact_id
+    left join public.community_leaderboard_prefs b on b.portal_id = ${portalId} and b.contact_id = m.contact_id
+    left join public.community_points_totals t on t.portal_id = ${portalId} and t.contact_id = m.contact_id
+    left join public.member_profiles mp on mp.contact_id = m.contact_id
+    order by m.points desc, m.contact_id limit ${limit}`);
+  const { levels } = await getLevels(tx, subAccountId, portalId);
+  return { period, filter: f, filterId: id, rows: rows.map((r) => ({ ...r, level: levelOf(levels, r.total) })) };
+}
+
+// ── The portal's engagement settings ────────────────────────────────────────────────────────────────────────────
+
+const widgetText = (max: number) => z.string().trim().max(max).optional();
+const widgetUrl = z.union([z.string().trim().max(1000).regex(/^(https:\/\/[^\s"<>]+|\/[A-Za-z0-9/_?=&.%-]*)$/, "Use an https:// link or a page of the portal (/calendar)"), z.literal("")]).optional();
+export const feedWidgetsInput = z.object({
+  hero: z
+    .object({
+      enabled: z.boolean().optional(),
+      title: widgetText(80),
+      body: widgetText(300),
+      imageUrl: z.union([z.string().trim().max(1000).regex(/^https:\/\/[^\s"<>]+$/, "Use an https:// image link"), z.literal("")]).optional(),
+      ctaLabel: widgetText(40),
+      ctaUrl: widgetUrl,
+    })
+    .optional(),
+  countdown: z.object({ enabled: z.boolean().optional() }).optional(),
+  events: z.object({ enabled: z.boolean().optional() }).optional(),
+});
+export type FeedWidgetsInput = z.input<typeof feedWidgetsInput>;
+
+export type EngagementSettings = {
+  widgets: z.output<typeof feedWidgetsInput>;
+  replayChannelId: string | null;
+  recordingsPage: boolean;
+  checkinsEnabled: boolean;
+};
+
+export async function getEngagementSettings(tx: UserTx, subAccountId: string, portalId: string = subAccountId): Promise<EngagementSettings> {
+  const [row] = await tx.execute<{ widgets: unknown; replay_channel_id: string | null; recordings_page: boolean; checkins_enabled: boolean }>(sql`
+    select widgets, replay_channel_id, recordings_page, checkins_enabled from public.community_engagement_settings
+    where sub_account_id = ${subAccountId} and portal_id = ${portalId}`);
+  const widgets = feedWidgetsInput.safeParse(row?.widgets ?? {});
+  return {
+    widgets: widgets.success ? widgets.data : {},
+    replayChannelId: row?.replay_channel_id ?? null,
+    recordingsPage: row?.recordings_page ?? false,
+    checkinsEnabled: row?.checkins_enabled ?? true,
+  };
+}
+
+const settingsInput = z.object({
+  widgets: feedWidgetsInput.optional(),
+  replayChannelId: z.union([z.uuid(), z.literal(""), z.null()]).optional(),
+  recordingsPage: z.boolean().optional(),
+  checkinsEnabled: z.boolean().optional(),
+});
+
+/** Changes some engagement settings of a portal (widgets merge with what's there). */
+export async function setEngagementSettings(tx: UserTx, scope: EngagementScope, input: z.input<typeof settingsInput>) {
+  const v = settingsInput.parse(input);
+  const portalId = portalIdOf(scope);
+  const now = await getEngagementSettings(tx, scope.subAccountId, portalId);
+  const widgets = v.widgets
+    ? {
+        hero: { ...now.widgets.hero, ...v.widgets.hero },
+        countdown: { ...now.widgets.countdown, ...v.widgets.countdown },
+        events: { ...now.widgets.events, ...v.widgets.events },
+      }
+    : now.widgets;
+  const next = {
+    widgets,
+    replayChannelId: v.replayChannelId === undefined ? now.replayChannelId : v.replayChannelId || null,
+    recordingsPage: v.recordingsPage ?? now.recordingsPage,
+    checkinsEnabled: v.checkinsEnabled ?? now.checkinsEnabled,
+  };
+  try {
+    await tx.execute(sql`
+      insert into public.community_engagement_settings (agency_id, sub_account_id, portal_id, widgets, replay_channel_id, recordings_page, checkins_enabled)
+      values (${scope.agencyId}, ${scope.subAccountId}, ${portalId}, ${JSON.stringify(next.widgets)}::jsonb, ${next.replayChannelId}::uuid, ${next.recordingsPage}, ${next.checkinsEnabled})
+      on conflict (portal_id) do update set widgets = excluded.widgets, replay_channel_id = excluded.replay_channel_id,
+        recordings_page = excluded.recordings_page, checkins_enabled = excluded.checkins_enabled`);
+  } catch (error) {
+    if (error instanceof Error && /replay channel/i.test(`${error.message} ${(error as { cause?: Error }).cause?.message ?? ""}`)) {
+      throw new UserFacingError("Pick a channel in this account for replays.");
+    }
+    engagementDenied(error);
+  }
+  return getEngagementSettings(tx, scope.subAccountId, portalId);
+}

@@ -1,4 +1,4 @@
-import { COMPLETION_BANDS, courseAnalytics, courseWatchReport, learningOverviewStats, lessonRetention } from "@asr/core";
+import { COMPLETION_BANDS, courseAnalytics, courseWatchReport, engagementAnalytics, learningOverviewStats, lessonRetention, POINTS_RULES, upgradeFunnelAnalytics } from "@asr/core";
 import { Download } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { DailyBars, Heatmap, RankedBars, StatTile } from "@/components/charts";
@@ -23,15 +23,15 @@ export default async function LearningAnalyticsPage({
   searchParams,
 }: {
   params: Promise<{ subAccountId: string }>;
-  searchParams: Promise<{ view?: string; course?: string; lesson?: string }>;
+  searchParams: Promise<{ view?: string; course?: string; lesson?: string; days?: string }>;
 }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
   const ctx = await requireLearning(subAccountId);
-  const view = sp.view === "courses" && ctx.courses ? "courses" : "overview";
+  const view = sp.view === "courses" && ctx.courses ? "courses" : sp.view === "engagement" && ctx.community ? "engagement" : "overview";
   const base = `/s/${subAccountId}/learning/analytics`;
   const tz = ctx.subAccount.timezone ?? "Asia/Kolkata";
-  const views = [{ key: "overview", label: "Overview" }, ...(ctx.courses ? [{ key: "courses", label: "Courses" }] : [])];
+  const views = [{ key: "overview", label: "Overview" }, ...(ctx.courses ? [{ key: "courses", label: "Courses" }] : []), ...(ctx.community ? [{ key: "engagement", label: "Engagement" }] : [])];
 
   return (
     <div className="space-y-6" data-testid="learning-analytics">
@@ -49,6 +49,7 @@ export default async function LearningAnalyticsPage({
       </nav>
       {view === "overview" ? <Overview subAccountId={subAccountId} tz={tz} courses={ctx.courses} community={ctx.community} /> : null}
       {view === "courses" ? <Courses subAccountId={subAccountId} base={base} courseId={sp.course} lessonId={sp.lesson} /> : null}
+      {view === "engagement" ? <Engagement subAccountId={subAccountId} portalId={ctx.portal.id} base={base} tz={tz} days={sp.days === "7" ? 7 : sp.days === "90" ? 90 : 30} /> : null}
     </div>
   );
 }
@@ -227,4 +228,98 @@ function change(now: number, before: number) {
   if (!before) return "";
   const d = Math.round(((now - before) / before) * 100);
   return ` (${d >= 0 ? "▲" : "▼"} ${Math.abs(d)}%)`;
+}
+
+const RULE_LABELS: Record<string, string> = Object.fromEntries(POINTS_RULES.map((r) => [r.key, r.label]));
+
+/** Engagement (docs/COMMUNITY.md "Engagement analytics"): points, check-ins, events, challenges and the upgrade funnel. */
+async function Engagement({ subAccountId, portalId, base, tz, days }: { subAccountId: string; portalId: string; base: string; tz: string; days: number }) {
+  const [e, f] = await asUser(async (tx) => [await engagementAnalytics(tx, subAccountId, { portalId, days, timeZone: tz }), await upgradeFunnelAnalytics(tx, subAccountId, { portalId, days })] as const);
+  const dayLabel = (key: string) => weekLabel.format(new Date(`${key}T00:00:00Z`));
+  return (
+    <div className="space-y-6" data-testid="engagement-analytics">
+      <nav aria-label="Period" className="flex gap-1">
+        {[7, 30, 90].map((d) => (
+          <Link
+            key={d}
+            href={`${base}?view=engagement&days=${d}`}
+            aria-current={days === d ? "page" : undefined}
+            className={cn("rounded-lg px-3 py-1.5 text-sm", days === d ? "bg-brand/10 font-medium text-brand" : "text-muted hover:bg-surface-muted hover:text-ink")}
+          >
+            Last {d} days
+          </Link>
+        ))}
+      </nav>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile label="Members who earned points" value={num(e.activeMembers)} />
+        <StatTile label="Points given" value={num(e.points)} hint="After take-backs" />
+        <StatTile label="Check-ins" value={num(e.checkins)} hint={`${num(e.onStreak)} on a 7-day streak now`} />
+        <StatTile label="Badges earned" value={num(e.badgesAwarded)} />
+        <StatTile label="Event RSVPs" value={num(e.rsvps)} />
+        <StatTile label="Joined a live room" value={num(e.attended)} />
+        <StatTile label="Joined a challenge" value={num(e.challengeJoins)} />
+        <StatTile label="Completed a challenge" value={num(e.challengeCompletions)} />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader title="Active members" description="Members who earned points each day, on your account's clock" />
+          <CardBody>
+            <DailyBars points={e.daily.map((d) => ({ day: d.day, value: d.active }))} format={num} label="Active members each day" xLabel={dayLabel} every={Math.max(1, Math.round(days / 6))} />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Where points come from" />
+          <CardBody>
+            <RankedBars rows={e.byRule.map((r) => ({ label: RULE_LABELS[r.rule] ?? (r.rule === "manual" ? "Given by the team" : r.rule), value: r.points, note: `${num(r.members)} members` }))} format={(v) => `${num(v)} points`} />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Most points" description="Top members in the period" />
+          <CardBody>
+            <RankedBars rows={e.topMembers.map((m) => ({ label: m.name, value: m.points }))} format={(v) => `${num(v)} points`} />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Upgrade funnel" description="Members at each step, and the share who went on from the step before" />
+          <CardBody>
+            <ol className="space-y-2.5" data-testid="upgrade-funnel">
+              {f.steps.map((s) => (
+                <li key={s.step} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-ink">{s.label}</span>
+                  <span className="tabular-nums text-muted">
+                    <span className="font-semibold text-ink">{num(s.members)}</span>
+                    {s.rate == null ? "" : ` · ${pct(s.rate)}`}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {f.byTier.length ? (
+              <div className="mt-4 overflow-x-auto">
+                <table className={table.table}>
+                  <thead className={table.head}>
+                    <tr>
+                      <th className={table.th}>Tier</th>
+                      <th className={table.th}>Upgrade page</th>
+                      <th className={table.th}>Checkout</th>
+                      <th className={table.th}>Bought</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {f.byTier.map((t) => (
+                      <tr key={t.tierId ?? "any"} className={table.row}>
+                        <td className={table.td}>{t.tier}</td>
+                        <td className={table.td}>{num(t.upgradeViews)}</td>
+                        <td className={table.td}>{num(t.checkouts)}</td>
+                        <td className={table.td}>{num(t.purchases)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </CardBody>
+        </Card>
+      </div>
+    </div>
+  );
 }

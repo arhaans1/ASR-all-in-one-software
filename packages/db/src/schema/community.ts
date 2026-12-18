@@ -507,6 +507,16 @@ export const communityEvents = pgTable(
     repeatUntil: date("repeat_until"),
     /** Days the series skips (the account's clock). */
     skippedDates: date("skipped_dates").array().notNull().default(sql`'{}'::date[]`),
+    // Community Phase 5 (docs/COMMUNITY.md "Event RSVPs and live rooms"): cover, how members join, RSVPs and the replay.
+    coverUrl: text("cover_url"),
+    joinType: text("join_type").notNull().default("link"),
+    youtubeUrl: text("youtube_url"),
+    rsvpEnabled: boolean("rsvp_enabled").notNull().default(false),
+    rsvpLimit: integer("rsvp_limit"),
+    replayUrl: text("replay_url"),
+    replayChannelId: uuid("replay_channel_id").references(() => communityChannels.id, { onDelete: "set null" }),
+    replayPostedAt: timestamp("replay_posted_at", { withTimezone: true }),
+    seriesLabel: text("series_label"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -525,6 +535,13 @@ export const communityEvents = pgTable(
     check("community_events_skipped_check", sql`cardinality(${t.skippedDates}) <= 100`),
     index("community_events_community_idx").on(t.communityId, t.startsAt),
     index("community_events_sub_account_idx").on(t.subAccountId, t.startsAt),
+    unique("community_events_id_sub_account_key").on(t.id, t.subAccountId),
+    check("community_events_cover_check", sql`${t.coverUrl} is null or (${t.coverUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.coverUrl}) <= 1000)`),
+    check("community_events_join_type_check", sql`${t.joinType} in ('link', 'youtube_live', 'place')`),
+    check("community_events_youtube_check", sql`${t.youtubeUrl} is null or (${t.youtubeUrl} ~ '^https://' and length(${t.youtubeUrl}) <= 500)`),
+    check("community_events_rsvp_limit_check", sql`${t.rsvpLimit} is null or ${t.rsvpLimit} between 1 and 100000`),
+    check("community_events_replay_check", sql`${t.replayUrl} is null or (${t.replayUrl} ~ '^https://' and length(${t.replayUrl}) <= 500)`),
+    check("community_events_series_check", sql`${t.seriesLabel} is null or char_length(${t.seriesLabel}) <= 60`),
   ],
 );
 

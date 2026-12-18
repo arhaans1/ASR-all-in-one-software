@@ -618,6 +618,9 @@ Functions (`withService`): `student_message_inbox`, `student_message_thread`, `s
 
 ## Points and levels
 
+> Since Phase 4 (1449–1452) points come from a stored ledger with per-portal rules: see "Engagement: points" below.
+> What follows is the original live count, kept only so courses unlocked by level stay unlocked.
+
 Points are worked out from activity (no stored totals), so deleting a post, unliking or unticking a
 lesson takes its points away (`app.community_points(sub, since)`):
 
@@ -928,3 +931,110 @@ nothing on any Phase 2 table or function.
 
 Not yet: the `community-files` bucket isn't in the jobs tick's orphan sweep (`app.orphan_storage_files`); files are
 removed by the app when a post is deleted or refused.
+
+## Engagement: points (Phase 4, 1449–1452)
+
+Points are a stored ledger per portal (`community_points_ledger`, one row per award or reversal). Triggers on posts,
+comments, likes and finished lessons award the portal's rule and take it back when the row goes away; the portal's own
+functions award check-ins, RSVPs, live attendance and challenges. Each source earns at most once (idempotent), and a
+rule's **daily cap** is the most its net can reach in one day on the account's clock (`sub_accounts.timezone`).
+
+| Rule (`community_points_rules.rule`) | Default |
+| --- | --- |
+| `post` | 2 |
+| `comment` | 1 |
+| `like_received` (not your own) | 1 |
+| `lesson_completed` | 1 |
+| `daily_check_in` | 1 |
+| `event_rsvp` | 1 |
+| `event_attended` (2 minutes in the live room) | 5 |
+| `challenge_task_done` | 2 |
+| `challenge_completed` | 10 |
+
+- **Start fresh.** The ledger starts empty in every portal. What members had under the old live count is kept in
+  `community_points_grandfather` and used only so courses unlocked by level stay unlocked (`app.member_unlock_level`).
+- Same signatures, new source: `app.community_points`, `app.community_level`, `app.student_leaderboard`,
+  `app.student_level_unlocks`, `app.student_unlock_course`, `app.run_level_reached_triggers`.
+- Totals per day and overall (`community_points_daily`, `community_points_totals`) are kept by a trigger on the ledger,
+  with streaks and automatic badges.
+- The team changes rules in **Courses & Community → Engagement → Points** ("New activity earns the new amounts"; nothing
+  is recounted) and adds or takes away points with a note the member sees (audited by `app.audit_points_manual`).
+- Members see **How to earn**, **My points** (a dated log) and a daily **Check in** on the Leaderboard tab; a "+N" toast
+  appears when points land (the page polls `studentEngagement`, no shell change).
+
+## Engagement: levels, badges, streaks and teams
+
+- **Levels:** the default nine (0, 5, 20, 65, 155, 515, 2015, 8015, 33015) until the team saves its own (up to 20; level 1
+  at 0 points). `community_levels`, `app.portal_levels`.
+- **Badges:** `community_badges` with criteria `points`, `level`, `streak`, `posts`, `comments`, `lessons`,
+  `challenges`, `events` (a threshold each) or `manual` (the team gives it). Automatic badges are checked on the member's
+  next activity (`app.award_auto_badges`). Built-in streak badges at 7, 21 and 45 days, once per portal.
+- **Streaks:** days in a row with any points (`community_member_streaks`), on the account's clock.
+- **Celebrations:** a new level or badge shows a 1-second confetti and a Share card once (`app.student_celebrated`);
+  no confetti under reduced motion.
+- **Teams:** houses or cohorts (`community_teams`, `community_team_members`), one team per member; the leaderboard can
+  rank within a team.
+
+## Engagement: leaderboard
+
+- Podium (top three) and table. **Week** (calendar week from Monday), **Month** (calendar month, the default) and **All
+  time**, on the account's clock. The old `?p=7d` / `?p=30d` map to week and month.
+- **My rank** ("3 points · #1 this month"), and mini-boards by group, tier, badge or team.
+- **Hide my name** (`community_leaderboard_prefs`): other members see "Anonymous"; the team still sees the name. The
+  team never ranks. The rail widget (`_ui/leaderboard-widget.tsx`) reads the same board.
+
+## Event RSVPs and live rooms
+
+New `community_events` columns (additive): `cover_url`, `join_type` (`link` | `youtube_live` | `place`), `youtube_url`,
+`rsvp_enabled`, `rsvp_limit`, `replay_url`, `replay_channel_id`, `series_label`.
+
+- **Calendar** tab: Upcoming (the next 120 days) and Completed (the last 120 days). Each date opens
+  `/learn/<portal>/calendar/<eventId>?at=<start>`; the `.ics` and `/join` routes are unchanged.
+- **RSVP** (`community_event_rsvps`, per date of a repeating event, with an optional limit). With RSVPs on, reminders go
+  only to members who RSVP'd (`app.community_event_reminders_due`, which replaces the old due query). Reminders are
+  email; WhatsApp only through a channel the account already has (a follow-up).
+- **YouTube live room** (`join_type = youtube_live`): a `youtube-nocookie.com` embed with polled chat and Q&A
+  (`community_event_messages`), open from 15 minutes before until an hour after. Two minutes in the room while live
+  counts as attended (`community_event_attendance`) and earns `event_attended`. Rs 0/month: no paid provider.
+
+## Replays
+
+When the team first adds a replay link, it is posted once to the event's replay channel (or the community's). With the
+**Recordings** page on, `/learn/<portal>/recordings` lists every replay the member's groups have.
+
+## Feed widgets
+
+`_ui/engagement/`: `HeroBanner`, `LiveCountdown` (to the next YouTube live session) and `EventsCarousel`, set in
+**Engagement → Feed widgets** (`community_engagement_settings.widgets`) and read with `app.student_feed_widgets`.
+`EngagementFeedWidgets` is ready to mount above the feed; it is not mounted yet (the feed belongs to Phase 2).
+
+## Challenges
+
+`community_challenges` (draft → published → archived) with daily tasks (`community_challenge_tasks`, "day | title |
+details" lines in the builder), members' joins (`community_challenge_members`) and ticks (`community_challenge_checkins`).
+A day's tasks open on that day of the challenge, on the account's clock. Each tick earns `challenge_task_done`; all
+ticks earn `challenge_completed` once. Members: `/learn/<portal>/challenges` (Happening now, Coming up, Finished) and
+`/challenges/<id>` with everyone's progress (names and counts; notes stay with the member and the team).
+
+## Engagement (team side)
+
+`/s/<sub>/learning/engagement` (the Engagement tab in Courses & Community): Points, Levels & badges, Teams, Challenges,
+Events & replays, Feed widgets and Moderation. `/learning/engagement/moderation` opens the Moderation tab: members' posts
+waiting for approval, and reports when Phase 2's reports table exists (`to_regclass` check). Reading needs the community
+module; changes need `community.moderate` (or managing the account), as in 1442.
+
+## Engagement analytics
+
+**Courses & Community → Analytics → Engagement** (7, 30 or 90 days on the account's clock): active members, points given,
+check-ins, badges, RSVPs, attendance, challenge joins and finishes, streaks, daily active members, points by rule, top
+members, and the **upgrade funnel** (`community_funnel_events`: saw locked content → opened an Upgrade page → started
+checkout → bought, split by tier; `app.record_funnel_event`). Hooks for the Upgrade page view and checkout start are a
+follow-up (Phase 1 files).
+
+## Engagement functions (portal, `withService` after the signed session)
+
+`student_engagement`, `student_points_log`, `student_checkin`, `student_celebrated`, `student_set_board_prefs`,
+`student_board`, `student_event_list`, `student_event`, `student_event_rsvp`, `student_event_room`, `student_event_post`,
+`student_event_beat`, `student_recordings`, `student_feed_widgets`, `student_challenges`, `student_challenge`,
+`student_challenge_join`, `student_challenge_check`. Each is SECURITY DEFINER (`search_path ''`), granted to `app_service`
+only, and checks membership itself.

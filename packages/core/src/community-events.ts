@@ -1,5 +1,14 @@
-import { communityEvents, subAccounts, type UserTx } from "@asr/db";
-import { and, eq, getTableColumns, sql } from "drizzle-orm";
+import {
+  communityEventAttendance,
+  communityEventMessages,
+  communityEventRsvps,
+  communityEvents,
+  communityPosts,
+  contacts,
+  subAccounts,
+  type UserTx,
+} from "@asr/db";
+import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import { z } from "zod";
 import { zonedTimeToUtc } from "./availability";
 import { deliverMessage } from "./conversations";
@@ -448,4 +457,338 @@ export const isEventLink = (location: string | null | undefined) => !!location &
 export function eventInputValue(date: Date, tz: string) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date).map((x) => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+// ── Event extras: cover, how members join, RSVPs, the replay (docs/COMMUNITY.md "Event RSVPs and live rooms") ────
+
+export const EVENT_JOIN_TYPES = ["link", "youtube_live", "place"] as const;
+export type EventJoinType = (typeof EVENT_JOIN_TYPES)[number];
+
+/** The video id in a YouTube link (watch?v=, youtu.be/, /live/, /embed/, /shorts/), or null. */
+export function youtubeVideoId(url: string | null | undefined): string | null {
+  if (!url) return null;
+  let u: URL;
+  try {
+    u = new URL(url.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:") return null;
+  const host = u.hostname.replace(/^(www|m|music)\./, "");
+  const id =
+    host === "youtu.be" ? u.pathname.slice(1).split("/")[0]
+    : host === "youtube.com" || host === "youtube-nocookie.com" ?
+      u.pathname === "/watch" ? u.searchParams.get("v")
+      : (/^\/(live|embed|shorts)\/([^/?#]+)/.exec(u.pathname)?.[2] ?? null)
+    : null;
+  return id && /^[A-Za-z0-9_-]{6,20}$/.test(id) ? id : null;
+}
+
+/** The privacy-friendly player (no cookies until play) for a YouTube link, or null. */
+export function youtubeEmbedUrl(url: string | null | undefined, origin?: string) {
+  const id = youtubeVideoId(url);
+  if (!id) return null;
+  const q = new URLSearchParams({ autoplay: "1", rel: "0", modestbranding: "1", playsinline: "1" });
+  if (origin) q.set("origin", origin);
+  return `https://www.youtube-nocookie.com/embed/${id}?${q}`;
+}
+
+const httpsUrl = (max: number, message: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, message)
+    .regex(/^https:\/\/[^\s"<>]+$/, message);
+
+const liveInput = z
+  .object({
+    coverUrl: z.union([httpsUrl(1000, "Use an https:// image link"), z.literal(""), z.null()]).optional(),
+    joinType: z.enum(EVENT_JOIN_TYPES).optional(),
+    youtubeUrl: z.union([httpsUrl(500, "Use the YouTube link of the stream (https://…)"), z.literal(""), z.null()]).optional(),
+    rsvpEnabled: z.boolean().optional(),
+    /** null or 0: no limit. */
+    rsvpLimit: z.union([z.coerce.number().int().min(0).max(100000), z.null()]).optional(),
+    replayUrl: z.union([httpsUrl(500, "Use an https:// link for the replay"), z.literal(""), z.null()]).optional(),
+    /** The channel the replay is posted to (else the portal's replay channel); "" or null: none. */
+    replayChannelId: z.union([z.uuid(), z.literal(""), z.null()]).optional(),
+    seriesLabel: z.union([z.string().trim().max(60, "Keep the series name under 60 characters"), z.null()]).optional(),
+  })
+  .refine((v) => !v.youtubeUrl || youtubeVideoId(v.youtubeUrl), { message: "That isn't a YouTube video or live link", path: ["youtubeUrl"] });
+export type EventLiveInput = z.input<typeof liveInput>;
+
+/**
+ * Changes an event's extras. A YouTube Live event needs its link. Adding a replay link posts it once to the replay
+ * channel (the event's, else the portal's), as the person saving (RLS), and takes nothing else.
+ */
+export async function updateEventLive(tx: UserTx, scope: Scope, eventId: string, input: EventLiveInput) {
+  const v = liveInput.parse(input);
+  const [ev] = await tx
+    .select({ id: communityEvents.id, joinType: communityEvents.joinType, youtubeUrl: communityEvents.youtubeUrl, communityId: communityEvents.communityId })
+    .from(communityEvents)
+    .where(and(eq(communityEvents.id, eventId), eq(communityEvents.subAccountId, scope.subAccountId)));
+  if (!ev) throw new UserFacingError("That event is gone.");
+  const joinType = v.joinType ?? (ev.joinType as EventJoinType);
+  const youtubeUrl = v.youtubeUrl === undefined ? ev.youtubeUrl : v.youtubeUrl || null;
+  if (joinType === "youtube_live" && !youtubeUrl) throw new UserFacingError("Add the YouTube link of the live stream.");
+  const set = {
+    ...(v.coverUrl === undefined ? {} : { coverUrl: v.coverUrl || null }),
+    ...(v.joinType === undefined ? {} : { joinType }),
+    ...(v.youtubeUrl === undefined ? {} : { youtubeUrl }),
+    ...(v.rsvpEnabled === undefined ? {} : { rsvpEnabled: v.rsvpEnabled }),
+    ...(v.rsvpLimit === undefined ? {} : { rsvpLimit: v.rsvpLimit || null }),
+    ...(v.replayUrl === undefined ? {} : { replayUrl: v.replayUrl || null }),
+    ...(v.replayChannelId === undefined ? {} : { replayChannelId: v.replayChannelId || null }),
+    ...(v.seriesLabel === undefined ? {} : { seriesLabel: v.seriesLabel || null }),
+  };
+  try {
+    if (Object.keys(set).length) {
+      const rows = await tx.update(communityEvents).set(set).where(and(eq(communityEvents.id, eventId), eq(communityEvents.subAccountId, scope.subAccountId))).returning({ id: communityEvents.id });
+      if (!rows.length) throw new UserFacingError("You need \"Moderate the community\" to manage events.");
+    }
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You need \"Moderate the community\" to manage events.");
+    if (error instanceof Error && /replay channel/i.test(`${error.message} ${(error as { cause?: Error }).cause?.message ?? ""}`)) {
+      throw new UserFacingError("Pick a channel in this account for the replay.");
+    }
+    throw error;
+  }
+  const posted = await postReplayOnce(tx, scope, eventId);
+  return { replayPosted: posted };
+}
+
+/** Posts an event's replay link once (when it has one and a replay channel). Returns the post id, or null. */
+export async function postReplayOnce(tx: UserTx, scope: Scope, eventId: string): Promise<string | null> {
+  const [row] = await tx.execute<{ title: string; replay_url: string | null; posted: string | null; channel_id: string | null; community_id: string | null; series_label: string | null }>(sql`
+    select ev.title, ev.replay_url, ev.replay_posted_at as posted, ev.series_label, ch.id as channel_id, ch.community_id
+    from public.community_events ev
+    join public.communities cm on cm.id = ev.community_id
+    left join public.community_engagement_settings s on s.portal_id = cm.portal_id
+    left join public.community_channels ch on ch.id = coalesce(ev.replay_channel_id, s.replay_channel_id) and ch.sub_account_id = ev.sub_account_id
+    where ev.id = ${eventId} and ev.sub_account_id = ${scope.subAccountId}`);
+  if (!row?.replay_url || row.posted || !row.channel_id || !row.community_id) return null;
+  // Claim first, so two saves at once post it once.
+  const claimed = await tx
+    .update(communityEvents)
+    .set({ replayPostedAt: sql`now()` })
+    .where(and(eq(communityEvents.id, eventId), sql`${communityEvents.replayPostedAt} is null`))
+    .returning({ id: communityEvents.id });
+  if (!claimed.length) return null;
+  const title = `Replay: ${row.series_label ? `${row.series_label} · ` : ""}${row.title}`.slice(0, 200);
+  const [post] = await tx
+    .insert(communityPosts)
+    .values({
+      agencyId: scope.agencyId,
+      subAccountId: scope.subAccountId,
+      communityId: row.community_id,
+      channelId: row.channel_id,
+      authorUserId: scope.userId,
+      title,
+      body: `Missed it, or want to watch again? The recording is here:\n\n${row.replay_url}`,
+    })
+    .returning({ id: communityPosts.id });
+  return post?.id ?? null;
+}
+
+/** The people going to one start of an event (or every start), newest first. */
+export async function listEventRsvps(tx: UserTx, subAccountId: string, eventId: string, occursAt?: Date | null) {
+  return tx
+    .select({
+      contactId: communityEventRsvps.contactId,
+      occursAt: communityEventRsvps.occursAt,
+      at: communityEventRsvps.createdAt,
+      firstName: contacts.firstName,
+      lastName: contacts.lastName,
+      email: contacts.email,
+    })
+    .from(communityEventRsvps)
+    .innerJoin(contacts, eq(contacts.id, communityEventRsvps.contactId))
+    .where(
+      and(
+        eq(communityEventRsvps.subAccountId, subAccountId),
+        eq(communityEventRsvps.eventId, eventId),
+        occursAt ? eq(communityEventRsvps.occursAt, occursAt) : undefined,
+      ),
+    )
+    .orderBy(desc(communityEventRsvps.occursAt), desc(communityEventRsvps.createdAt))
+    .limit(2000);
+}
+
+/** Who was in the live room, and for how long (seconds while it was live). */
+export async function listEventAttendance(tx: UserTx, subAccountId: string, eventId: string, occursAt?: Date | null) {
+  return tx
+    .select({
+      contactId: communityEventAttendance.contactId,
+      occursAt: communityEventAttendance.occursAt,
+      firstSeen: communityEventAttendance.firstSeen,
+      lastSeen: communityEventAttendance.lastSeen,
+      seconds: communityEventAttendance.seconds,
+      firstName: contacts.firstName,
+      lastName: contacts.lastName,
+      email: contacts.email,
+    })
+    .from(communityEventAttendance)
+    .innerJoin(contacts, eq(contacts.id, communityEventAttendance.contactId))
+    .where(
+      and(
+        eq(communityEventAttendance.subAccountId, subAccountId),
+        eq(communityEventAttendance.eventId, eventId),
+        occursAt ? eq(communityEventAttendance.occursAt, occursAt) : undefined,
+      ),
+    )
+    .orderBy(desc(communityEventAttendance.occursAt), desc(communityEventAttendance.seconds))
+    .limit(2000);
+}
+
+/** The live room's messages for the team (hidden ones too), oldest first. */
+export async function listEventMessages(tx: UserTx, subAccountId: string, eventId: string, occursAt: Date) {
+  const rows = await tx.execute<{ id: string; kind: string; body: string; at: string; answered: boolean; hidden: boolean; team: boolean; name: string }>(sql`
+    select m.id, m.kind, m.body, m.created_at as at, m.answered, m.hidden, m.contact_id is null as team,
+      case when m.contact_id is null then coalesce(nullif(btrim(p.full_name), ''), 'Team')
+           else coalesce(nullif(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), 'Member') end as name
+    from public.community_event_messages m
+    left join public.contacts c on c.id = m.contact_id
+    left join public.profiles p on p.id = m.author_user_id
+    where m.sub_account_id = ${subAccountId} and m.event_id = ${eventId} and m.occurs_at = ${occursAt.toISOString()}::timestamptz
+    order by m.created_at, m.id limit 500`);
+  return [...rows];
+}
+
+/** The team answers in the live room (shown as the team). */
+export async function postEventMessage(tx: UserTx, scope: Scope, eventId: string, occursAt: Date, body: string) {
+  const text = z.string().trim().min(1, "Write something").max(500, "Keep it under 500 characters").parse(body);
+  try {
+    const [row] = await tx
+      .insert(communityEventMessages)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, eventId, occursAt, contactId: null, authorUserId: scope.userId, kind: "chat", body: text })
+      .returning({ id: communityEventMessages.id });
+    return row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You need Community to answer in the live room.");
+    throw error;
+  }
+}
+
+/** Marks a question answered, or hides (or shows) a message. */
+export async function moderateEventMessage(tx: UserTx, subAccountId: string, messageId: string, set: { answered?: boolean; hidden?: boolean }) {
+  try {
+    const rows = await tx
+      .update(communityEventMessages)
+      .set(set)
+      .where(and(eq(communityEventMessages.id, messageId), eq(communityEventMessages.subAccountId, subAccountId)))
+      .returning({ id: communityEventMessages.id });
+    if (!rows.length) throw new UserFacingError("That message is gone, or you need \"Moderate the community\".");
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You need \"Moderate the community\" to manage the live room.");
+    throw error;
+  }
+}
+
+// ── The portal's events (withService, after the signed student session) ─────────────────────────────────────────
+
+export type EventCard = {
+  id: string;
+  community_id: string;
+  community_name: string;
+  title: string;
+  description: string | null;
+  starts_at: string;
+  ends_at: string;
+  duration_minutes: number;
+  location: string | null;
+  join_type: EventJoinType;
+  cover_url: string | null;
+  series_label: string | null;
+  repeat: EventRepeat | null;
+  repeat_until: string | null;
+  skipped_dates: string[] | null;
+  series_starts_at: string;
+  has_youtube: boolean;
+  replay_url: string | null;
+  live: boolean;
+  ended: boolean;
+  rsvp_enabled: boolean;
+  rsvp_limit: number | null;
+  rsvps: number;
+  going: boolean;
+  attended: boolean;
+};
+export type EventPage = EventCard & { timezone: string | null; room_open: boolean; next_dates: string[] };
+
+/** The Calendar's Upcoming or Completed tab. */
+export async function studentEventList(tx: UserTx, subAccountId: string, contactId: string, scope: "upcoming" | "past"): Promise<{ timezone: string; events: EventCard[] }> {
+  const [r] = await tx.execute<{ r: { timezone: string | null; events: EventCard[] } | null }>(
+    sql`select app.student_event_list(${subAccountId}, ${contactId}, ${scope === "past" ? "past" : "upcoming"}) as r`,
+  );
+  return { timezone: r?.r?.timezone || "Asia/Kolkata", events: r?.r?.events ?? [] };
+}
+
+/** One event's page at a start (?at=), else its next (or latest) one. Null: not the member's to see. */
+export async function studentEvent(tx: UserTx, subAccountId: string, contactId: string, eventId: string, at?: Date | null): Promise<EventPage | null> {
+  const [r] = await tx.execute<{ r: EventPage | null }>(
+    sql`select app.student_event(${subAccountId}, ${contactId}, ${eventId}, ${at && !Number.isNaN(at.getTime()) ? at.toISOString() : null}::timestamptz) as r`,
+  );
+  return r?.r ?? null;
+}
+
+const RSVP_REASONS: Record<string, string> = {
+  not_found: "That event isn't available.",
+  off: "This event doesn't take RSVPs.",
+  past: "This date has passed.",
+  full: "Sorry, it's full.",
+};
+export async function studentEventRsvp(tx: UserTx, subAccountId: string, contactId: string, eventId: string, at: Date, going: boolean) {
+  const [r] = await tx.execute<{ r: { ok: boolean; reason?: string; points?: number; rsvps?: number } }>(
+    sql`select app.student_event_rsvp(${subAccountId}, ${contactId}, ${eventId}, ${at.toISOString()}::timestamptz, ${going}) as r`,
+  );
+  if (!r?.r.ok) throw new UserFacingError(RSVP_REASONS[r?.r.reason ?? ""] ?? "That didn't work. Try again.");
+  return { points: r.r.points ?? 0, rsvps: r.r.rsvps ?? 0 };
+}
+
+export type RoomMessage = { id: string; kind: "chat" | "question"; body: string; at: string; answered: boolean; mine: boolean; team: boolean; name: string };
+export type EventRoomState = { youtube_url: string | null; live: boolean; open: boolean; messages: RoomMessage[] };
+export async function studentEventRoom(tx: UserTx, subAccountId: string, contactId: string, eventId: string, at: Date, after?: Date | null): Promise<EventRoomState | null> {
+  const [r] = await tx.execute<{ r: EventRoomState | null }>(
+    sql`select app.student_event_room(${subAccountId}, ${contactId}, ${eventId}, ${at.toISOString()}::timestamptz, ${after ? after.toISOString() : null}::timestamptz) as r`,
+  );
+  return r?.r ?? null;
+}
+
+const POST_REASONS: Record<string, string> = {
+  not_found: "That event isn't available.",
+  closed: "The room isn't open right now.",
+  length: "Write up to 500 characters.",
+  slow_down: "You're sending messages quickly. Wait a moment.",
+};
+export async function studentEventPost(tx: UserTx, subAccountId: string, contactId: string, eventId: string, at: Date, kind: "chat" | "question", body: string) {
+  const [r] = await tx.execute<{ r: { ok: boolean; reason?: string; id?: string } }>(
+    sql`select app.student_event_post(${subAccountId}, ${contactId}, ${eventId}, ${at.toISOString()}::timestamptz, ${kind}, ${body.slice(0, 2000)}) as r`,
+  );
+  if (!r?.r.ok) throw new UserFacingError(POST_REASONS[r?.r.reason ?? ""] ?? "That didn't send. Try again.");
+  return r.r.id!;
+}
+
+/** The room's heartbeat; returns points earned by this beat (the attended points, once). */
+export async function studentEventBeat(tx: UserTx, subAccountId: string, contactId: string, eventId: string, at: Date) {
+  const [r] = await tx.execute<{ r: { ok: boolean; points?: number; seconds?: number } | null }>(
+    sql`select app.student_event_beat(${subAccountId}, ${contactId}, ${eventId}, ${at.toISOString()}::timestamptz) as r`,
+  );
+  return { ok: !!r?.r?.ok, points: r?.r?.points ?? 0, seconds: r?.r?.seconds ?? 0 };
+}
+
+export type Recording = { id: string; title: string; description: string | null; cover_url: string | null; replay_url: string; series_label: string | null; starts_at: string; community_name: string };
+/** The Recordings page (null when the portal hasn't turned it on). */
+export async function studentRecordings(tx: UserTx, subAccountId: string, contactId: string): Promise<Recording[] | null> {
+  const [r] = await tx.execute<{ r: Recording[] | null }>(sql`select app.student_recordings(${subAccountId}, ${contactId}) as r`);
+  return r?.r ?? null;
+}
+
+export type FeedWidgetSettings = {
+  hero?: { enabled?: boolean; title?: string; body?: string; imageUrl?: string; ctaLabel?: string; ctaUrl?: string };
+  countdown?: { enabled?: boolean };
+  events?: { enabled?: boolean };
+};
+export type FeedWidgets = { widgets: FeedWidgetSettings; next_live: EventCard | null; next: EventCard | null; events: EventCard[] };
+export async function studentFeedWidgets(tx: UserTx, subAccountId: string, contactId: string): Promise<FeedWidgets | null> {
+  const [r] = await tx.execute<{ r: FeedWidgets | null }>(sql`select app.student_feed_widgets(${subAccountId}, ${contactId}) as r`);
+  return r?.r ?? null;
 }

@@ -106,7 +106,14 @@ describe("points, levels and the leaderboard", () => {
     expect((await server((tx) => studentLeaderboard(tx, subAccountId, priya, "7d")))!.me).toEqual({ points: 8, level: 2, period_points: 8, rank: 1 });
 
     // Older activity drops out of the 7- and 30-day boards but stays in all time.
+    // Points are dated when they were earned (the ledger and its daily rollup), so move those back too.
     await t.admin.execute(sql`update community_posts set created_at = now() - interval '40 days' where author_contact_id = ${priya}`);
+    await t.admin.execute(sql`update community_points_ledger set day = day - 40, created_at = created_at - interval '40 days'
+      where contact_id = ${priya} and source_type = 'post'`);
+    await t.admin.execute(sql`delete from community_points_daily where contact_id = ${priya}`);
+    await t.admin.execute(sql`insert into community_points_daily (agency_id, sub_account_id, portal_id, contact_id, day, points)
+      select agency_id, sub_account_id, portal_id, contact_id, day, sum(points)::int from community_points_ledger
+      where contact_id = ${priya} group by 1, 2, 3, 4, 5`);
     expect((await server((tx) => studentLeaderboard(tx, subAccountId, priya, "30d")))!.me).toMatchObject({ points: 8, period_points: 4 });
 
     // Taking it back takes the points away.
