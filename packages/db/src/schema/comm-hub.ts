@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { mediaAssets } from "./ai-gen";
+import { projects, projectTasks } from "./projects";
+import { teamTasks } from "./team-workspace";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
@@ -232,3 +234,103 @@ export const commPushQueue = pgTable(
   },
   (t) => [index("comm_push_queue_due_idx").on(t.createdAt).where(sql`${t.claimedAt} is null`)],
 );
+
+/**
+ * A ticket made from a client chat message (Phase B, docs/COMM-HUB.md "Tickets"): the agency's work item for it, kept
+ * apart from support tickets. With a project it is a team task in that project's "Tickets" phase (the assignee's My
+ * board card comes with it); without one it is a card straight on the assignee's board. Its status follows that card
+ * (app.comm_ticket_sync_*). The client sees it under the message only when `show_to_client` is on.
+ */
+export const commTickets = pgTable(
+  "comm_tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    subAccountId: uuid("sub_account_id").notNull(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => commConversations.id, { onDelete: "cascade" }),
+    /** The chat message it was made from (it can move topics; it stays linked). */
+    messageId: uuid("message_id").references(() => commMessages.id, { onDelete: "set null" }),
+    /** Per agency, shown as #TK-<number>. */
+    number: integer("number").notNull(),
+    title: text("title").notNull(),
+    priority: text("priority").notNull().default("medium"),
+    status: text("status").notNull().default("open"),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    projectTaskId: uuid("project_task_id").references(() => projectTasks.id, { onDelete: "set null" }),
+    /** The board card when there's no project task. */
+    teamTaskId: uuid("team_task_id").references(() => teamTasks.id, { onDelete: "set null" }),
+    assigneeId: uuid("assignee_id").references(() => profiles.id, { onDelete: "set null" }),
+    showToClient: boolean("show_to_client").notNull().default(false),
+    /** The message's files and thread were copied into the card's notes. */
+    includeContext: boolean("include_context").notNull().default(false),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "comm_tickets_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    uniqueIndex("comm_tickets_number_idx").on(t.agencyId, t.number),
+    index("comm_tickets_message_idx").on(t.messageId),
+    index("comm_tickets_conversation_idx").on(t.conversationId, t.createdAt),
+    index("comm_tickets_sub_account_idx").on(t.subAccountId, t.createdAt),
+    index("comm_tickets_project_task_idx").on(t.projectTaskId),
+    index("comm_tickets_team_task_idx").on(t.teamTaskId),
+    check("comm_tickets_priority_check", sql`${t.priority} in ('low', 'medium', 'high', 'urgent')`),
+    check("comm_tickets_status_check", sql`${t.status} in ('open', 'in_progress', 'done')`),
+    check("comm_tickets_title_check", sql`length(${t.title}) between 1 and 200`),
+  ],
+);
+
+/**
+ * A meeting scheduled in a chat (Phase B, docs/COMM-HUB.md "Meetings"): posted as a message in the topic (the card
+ * under it), with the agency's and the client's guests. The event (with a Google Meet link and invites from Google)
+ * is made in the organiser's own connected calendar; without one, the card offers an .ics file and Add to calendar.
+ */
+export const commMeetings = pgTable(
+  "comm_meetings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => commConversations.id, { onDelete: "cascade" }),
+    topicId: uuid("topic_id").references(() => commTopics.id, { onDelete: "set null" }),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    /** The client account (client chats only). */
+    subAccountId: uuid("sub_account_id"),
+    messageId: uuid("message_id").references(() => commMessages.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    notes: text("notes").notNull().default(""),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    timeZone: text("time_zone").notNull().default("Asia/Kolkata"),
+    agencyGuestIds: uuid("agency_guest_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    clientGuestIds: uuid("client_guest_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    wantMeet: boolean("want_meet").notNull().default(true),
+    meetUrl: text("meet_url"),
+    calendarEventId: text("calendar_event_id"),
+    calendarLink: text("calendar_link"),
+    /** pending → sent (the organiser's calendar sent the invites), no_calendar (none connected), failed. */
+    inviteStatus: text("invite_status").notNull().default("pending"),
+    inviteError: text("invite_error"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "comm_meetings_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("comm_meetings_message_idx").on(t.messageId),
+    index("comm_meetings_conversation_idx").on(t.conversationId, t.startsAt),
+    check("comm_meetings_times_check", sql`${t.endsAt} > ${t.startsAt} and ${t.endsAt} <= ${t.startsAt} + interval '12 hours'`),
+    check("comm_meetings_title_check", sql`length(${t.title}) between 1 and 200`),
+    check("comm_meetings_invite_status_check", sql`${t.inviteStatus} in ('pending', 'sent', 'no_calendar', 'failed')`),
+    check("comm_meetings_meet_url_check", sql`${t.meetUrl} is null or ${t.meetUrl} like 'https://%'`),
+  ],
+);
+

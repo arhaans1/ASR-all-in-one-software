@@ -20,6 +20,8 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   const sessionId = page.url().split("/").at(-1)!;
   const chat = page.getByRole("region", { name: "Chat" });
   await expect(chat.getByText("Done. Have a look at the preview.")).toBeVisible({ timeout: 60_000 });
+  // The reply streams before the turn is saved: its Undo button shows once the version is (the session is idle again).
+  await expect(chat.getByRole("button", { name: "Undo this change" })).toHaveCount(1, { timeout: 30_000 });
 
   // The page, its form (made from the HTML's inputs) and the build's first version.
   const [built] = await db<
@@ -62,6 +64,7 @@ test("Build with AI: page with a form, a targeted edit, versions and undo", asyn
   await chat.getByLabel("Message").fill("Change the headline to say evening instead.");
   await chat.getByRole("button", { name: "Send" }).click();
   await expect(chat.getByText("Done. Have a look at the preview.")).toHaveCount(2, { timeout: 60_000 });
+  await expect(chat.getByRole("button", { name: "Undo this change" })).toHaveCount(2, { timeout: 30_000 });
   await expect(preview.getByRole("heading", { name: "Evening yoga in Bandra" })).toBeVisible({ timeout: 30_000 });
   // The new version loaded hidden over the old one and replaced it (no blank reload): one preview frame is left.
   await expect(page.locator('iframe[title^="Loading"]')).toHaveCount(0);

@@ -541,6 +541,86 @@ export async function pushAppointment(
   }
 }
 
+/** A meeting with guests, for `createGuestEvent`. */
+export type GuestEvent = {
+  title: string;
+  description: string;
+  start: Date;
+  end: Date;
+  timeZone: string;
+  attendees: { email: string; name?: string }[];
+  /** Ask Google for a Meet link. */
+  meet: boolean;
+  /** Same id, same conference request (Google's idempotency key for the Meet link). */
+  requestId: string;
+};
+export type GuestEventResult =
+  | { status: "sent"; eventId: string; meetUrl: string | null; link: string | null }
+  | { status: "no_calendar" }
+  | { status: "failed"; error: string };
+
+/**
+ * Makes a meeting in a person's own connected calendar with guests (docs/COMM-HUB.md "Meetings"): Google gets the
+ * `attendees` with `sendUpdates=all`, so Google emails every guest the invite, and a Meet link when `meet` is asked
+ * (`conferenceDataVersion=1`); Microsoft 365 gets the attendees too (it sends its own invites; no Meet link). Service
+ * role, after the person's own checks; never throws (problems are noted on the connection and returned).
+ */
+export async function createGuestEvent(tx: UserTx, userId: string, ev: GuestEvent, f: typeof fetch = fetch): Promise<GuestEventResult> {
+  const conn = await userConnection(tx, userId);
+  if (!conn) return { status: "no_calendar" };
+  const attendees = ev.attendees.filter((a) => /^[^@\s]+@[^@\s]+$/.test(a.email)).slice(0, 50);
+  try {
+    if (conn.provider === "google") {
+      const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all${ev.meet ? "&conferenceDataVersion=1" : ""}`;
+      const res = await calendarApi(
+        tx,
+        conn,
+        "POST",
+        url,
+        {
+          summary: ev.title,
+          description: ev.description,
+          start: { dateTime: ev.start.toISOString(), timeZone: ev.timeZone },
+          end: { dateTime: ev.end.toISOString(), timeZone: ev.timeZone },
+          attendees: attendees.map((a) => ({ email: a.email, ...(a.name ? { displayName: a.name } : {}) })),
+          guestsCanSeeOtherGuests: true,
+          ...(ev.meet ? { conferenceData: { createRequest: { requestId: ev.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {}),
+        },
+        f,
+      );
+      if (!res.ok) throw new Error(`Google returned ${res.status}`);
+      const event = (res.data ?? {}) as { id?: string; htmlLink?: string; hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] } };
+      if (!event.id) throw new Error("Google returned no event");
+      await noteResult(tx, conn, null);
+      return { status: "sent", eventId: event.id, meetUrl: ev.meet ? meetLinkOf(event) : null, link: event.htmlLink ?? null };
+    }
+    const res = await calendarApi(
+      tx,
+      conn,
+      "POST",
+      "https://graph.microsoft.com/v1.0/me/events",
+      {
+        subject: ev.title,
+        body: { contentType: "text", content: ev.description },
+        start: { dateTime: ev.start.toISOString().replace("Z", ""), timeZone: "UTC" },
+        end: { dateTime: ev.end.toISOString().replace("Z", ""), timeZone: "UTC" },
+        attendees: attendees.map((a) => ({ emailAddress: { address: a.email, ...(a.name ? { name: a.name } : {}) }, type: "required" })),
+      },
+      f,
+    );
+    if (!res.ok) throw new Error(`Microsoft returned ${res.status}`);
+    const event = (res.data ?? {}) as { id?: string; webLink?: string };
+    if (!event.id) throw new Error("Microsoft returned no event");
+    await noteResult(tx, conn, null);
+    return { status: "sent", eventId: event.id, meetUrl: null, link: event.webLink ?? null };
+  } catch (error) {
+    console.error("guest event failed", error);
+    const text = errorText(error);
+    await noteResult(tx, conn, text).catch(() => {});
+    return { status: "failed", error: text };
+  }
+}
+
 /** Which hosts of a calendar have connected their own calendar, and how (service role; no tokens returned). */
 export async function hostCalendarStatus(tx: UserTx, calendarId: string): Promise<{ userId: string; provider: SyncProvider; connection: CalendarConnectionProvider }[]> {
   const rows = await hostConnections(tx, calendarId);

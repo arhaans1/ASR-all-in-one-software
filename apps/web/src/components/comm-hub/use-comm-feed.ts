@@ -1,10 +1,13 @@
 "use client";
 
+import type { CommCards } from "@asr/core/comm-cards-client";
 import type { CommConversation, CommMessage } from "@asr/core/comm-hub-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type CommThread = { root: CommMessage; replies: CommMessage[] };
-export type CommFeed = { now: string; conversation: CommConversation; messages: CommMessage[]; more: boolean | null; thread: CommThread | null };
+export type CommFeed = { now: string; conversation: CommConversation; messages: CommMessage[]; more: boolean | null; thread: CommThread | null; cards?: CommCards };
+
+const NO_CARDS: CommCards = { tickets: [], meetings: [] };
 
 const sortMessages = (list: CommMessage[]) => list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
@@ -82,7 +85,7 @@ export function usePoll(fn: () => void, connected: boolean, enabled = true) {
  * even for the agency's own team on the client's Team Chat page.
  */
 export function useCommFeed(
-  initial: { conversation: CommConversation; topicId: string; messages: CommMessage[]; more: boolean; thread: CommThread | null; threadId: string | null; now: string },
+  initial: { conversation: CommConversation; topicId: string; messages: CommMessage[]; more: boolean; thread: CommThread | null; threadId: string | null; now: string; cards?: CommCards },
   opts: { clientView?: boolean } = {},
 ) {
   const clientView = !!opts.clientView;
@@ -92,6 +95,7 @@ export function useCommFeed(
   const [more, setMore] = useState(initial.more);
   const [threadId, setThreadId] = useState(initial.threadId);
   const [thread, setThread] = useState<CommThread | null>(initial.thread);
+  const [cards, setCards] = useState<CommCards>(initial.cards ?? NO_CARDS);
   const [typing, setTyping] = useState<Record<string, number>>({});
   const since = useRef(initial.now);
   const busy = useRef(false);
@@ -126,6 +130,7 @@ export function useCommFeed(
       const feed = await fetchFeed({ topic: t, since: since.current, ...(th ? { thread: th } : {}) });
       if (feed && view.current.topicId === t) {
         setConversation(feed.conversation);
+        if (feed.cards) setCards(feed.cards);
         setMessages((cur) => merge(cur, feed.messages, t));
         if (th && view.current.threadId === th) showThread(th, feed.thread, t);
         since.current = feed.now;
@@ -168,6 +173,7 @@ export function useCommFeed(
     const feed = await fetchFeed({ topic: id }).catch(() => null);
     if (feed && view.current.topicId === id) {
       setConversation(feed.conversation);
+      if (feed.cards) setCards(feed.cards);
       setMessages(feed.messages);
       setMore(feed.messages.length >= 50);
       since.current = feed.now;
@@ -193,5 +199,5 @@ export function useCommFeed(
     if (feed && view.current.threadId === id && view.current.topicId === topic) showThread(id, feed.thread, topic);
   }, [fetchFeed, showThread]);
 
-  return { conversation, topicId, messages, more, thread, threadId, typing: Object.keys(typing), connected, refresh, openTopic, loadEarlier, openThread };
+  return { conversation, topicId, messages, more, thread, threadId, cards, typing: Object.keys(typing), connected, refresh, openTopic, loadEarlier, openThread };
 }

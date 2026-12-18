@@ -20,6 +20,8 @@ test("Build with AI: a builder-blocks funnel recoloured in one call, and Undo pu
   await page.waitForURL(new RegExp(`/s/${subAccountId}/build/[0-9a-f-]{36}$`));
   const chat = page.getByRole("region", { name: "Chat" });
   await expect(chat.getByText("Done. The funnel is ready.")).toBeVisible({ timeout: 60_000 });
+  // The reply streams before the turn is saved: its Undo button shows once the version is.
+  await expect(chat.getByRole("button", { name: "Undo this change" })).toHaveCount(1, { timeout: 30_000 });
 
   const [funnel] = await db<{ id: string }[]>`select id from funnels where sub_account_id = ${subAccountId} and name = 'Yoga guide funnel'`;
   expect(funnel, "the build made the funnel").toBeTruthy();
@@ -35,6 +37,8 @@ test("Build with AI: a builder-blocks funnel recoloured in one call, and Undo pu
   await page.getByLabel("Message", { exact: true }).fill("Make the whole funnel green.");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(chat.getByText("Done. The whole funnel is green now.")).toBeVisible({ timeout: 60_000 });
+  // Wait for this turn's version (v2) too, or "Undo this change" below would still be the first turn's (before the build).
+  await expect(chat.getByRole("button", { name: "Undo this change" })).toHaveCount(2, { timeout: 30_000 });
   expect(await colours()).toEqual(before.map(() => "#16a34a"));
   await expect(chat.getByText("Changed the funnel's look")).toBeVisible();
 
