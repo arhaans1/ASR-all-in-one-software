@@ -32,6 +32,7 @@ import {
   updateCallback,
   UserFacingError,
   voiceNoteType,
+  microphoneProblem,
   voiceNoteUploadTarget,
   type ChatFileStore,
 } from "../src";
@@ -76,6 +77,16 @@ describe("calls without a database", () => {
     });
     expect(() => voiceNoteUploadTarget({ kind: "internal_team", subAccountId: null }, "audio/webm")).toThrow(UserFacingError);
     expect(() => voiceNoteUploadTarget({ kind: "client", subAccountId: sub }, "audio/wav")).toThrow(UserFacingError);
+  });
+
+  it("explains why the microphone didn't start", () => {
+    expect(microphoneProblem("NotAllowedError")).toMatch(/blocked/);
+    expect(microphoneProblem("SecurityError")).toMatch(/blocked/);
+    expect(microphoneProblem("NotFoundError")).toMatch(/No microphone was found/);
+    expect(microphoneProblem("no-device")).toMatch(/No microphone was found/);
+    expect(microphoneProblem("NotReadableError")).toMatch(/in use by another app/);
+    expect(microphoneProblem("unsupported")).toMatch(/https/);
+    expect(microphoneProblem(undefined)).toMatch(/couldn't start/);
   });
 });
 
