@@ -131,3 +131,29 @@ export function voiceNoteType(mime: string): { mime: "audio/webm" | "audio/mp4" 
   if (base === "audio/ogg") return { mime: "audio/ogg", ext: "ogg" };
   return null;
 }
+
+/**
+ * What to tell someone whose microphone couldn't start (a getUserMedia error's name, "no-device" when the browser lists
+ * none, or "unsupported" when the page can't use one at all).
+ */
+export function microphoneProblem(name: string | null | undefined): string {
+  switch (name) {
+    case "unsupported":
+      return "This browser can't use a microphone here. Open the app over https in Chrome, Safari, Edge or Firefox.";
+    case "no-device":
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+    case "OverconstrainedError":
+      return "No microphone was found. Connect one (or check it's switched on), then try again.";
+    case "NotAllowedError":
+    case "PermissionDeniedError":
+    case "SecurityError":
+      return "Microphone access is blocked. Allow the microphone for this site in your browser's settings, then try again.";
+    case "NotReadableError":
+    case "TrackStartError":
+    case "AbortError":
+      return "Your microphone couldn't start. It may be in use by another app; close it and try again.";
+    default:
+      return "Your microphone couldn't start. Check it's connected and allowed for this site, then try again.";
+  }
+}

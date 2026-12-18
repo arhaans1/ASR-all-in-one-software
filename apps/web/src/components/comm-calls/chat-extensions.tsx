@@ -5,6 +5,7 @@ import {
   CALLBACK_NOTE_MAX,
   formatCallDuration,
   formatCallHours,
+  microphoneProblem,
   VOICE_NOTE_MAX_MS,
   type CallAvailability,
   type CallbackCard,
@@ -368,7 +369,7 @@ function recorderType(): string {
 
 /** Records in the browser, plays it back, and sends it (checked by its bytes on the server, then kept in the Library). */
 export function VoiceNoteRecorder({ subAccountId, onDone }: { subAccountId: string; onDone: () => void }) {
-  const [state, setState] = useState<"idle" | "recording" | "recorded" | "sending">("idle");
+  const [state, setState] = useState<"idle" | "starting" | "recording" | "recorded" | "sending">("idle");
   const [error, setError] = useState<string | null>(null);
   const [ms, setMs] = useState(0);
   const [clip, setClip] = useState<{ blob: Blob; url: string; ms: number } | null>(null);
@@ -391,29 +392,52 @@ export function VoiceNoteRecorder({ subAccountId, onDone }: { subAccountId: stri
 
   const start = async () => {
     setError(null);
+    const media = typeof navigator === "undefined" ? undefined : navigator.mediaDevices;
+    if (!media?.getUserMedia) return setError(microphoneProblem("unsupported"));
     const type = recorderType();
-    if (!type) return setError("This browser can't record voice notes. Try Chrome, Safari or Firefox.");
+    if (!type) return setError("This browser can't record voice notes. Try Chrome, Safari, Edge or Firefox.");
+    // A browser that lists its devices but no microphone: say so instead of waiting on a prompt that can't work.
+    try {
+      const devices = await media.enumerateDevices();
+      if (devices.length > 0 && !devices.some((d) => d.kind === "audioinput")) return setError(microphoneProblem("no-device"));
+    } catch {
+      // Some browsers won't list devices; getUserMedia below still says what's wrong.
+    }
+    setState("starting");
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    } catch {
-      return setError("Allow the microphone to record a voice note.");
+      stream = await media.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (e) {
+      setState("idle");
+      return setError(microphoneProblem(e instanceof Error ? e.name : null));
+    }
+    if (!stream.getAudioTracks().length) {
+      stream.getTracks().forEach((t) => t.stop());
+      setState("idle");
+      return setError(microphoneProblem("no-device"));
     }
     const chunks: Blob[] = [];
-    const r = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 48_000 });
-    rec.current = r;
-    r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    r.onstop = () => {
-      stopTimer();
+    let r: MediaRecorder;
+    try {
+      r = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 48_000 });
+      rec.current = r;
+      r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      r.onstop = () => {
+        stopTimer();
+        stream.getTracks().forEach((t) => t.stop());
+        const length = Date.now() - started.current;
+        const blob = new Blob(chunks, { type: r.mimeType || type });
+        setClip({ blob, url: URL.createObjectURL(blob), ms: Math.min(length, VOICE_NOTE_MAX_MS) });
+        setState("recorded");
+      };
+      started.current = Date.now();
+      setMs(0);
+      r.start(1000);
+    } catch {
       stream.getTracks().forEach((t) => t.stop());
-      const length = Date.now() - started.current;
-      const blob = new Blob(chunks, { type: r.mimeType || type });
-      setClip({ blob, url: URL.createObjectURL(blob), ms: Math.min(length, VOICE_NOTE_MAX_MS) });
-      setState("recorded");
-    };
-    started.current = Date.now();
-    setMs(0);
-    r.start(1000);
+      setState("idle");
+      return setError("The recording couldn't start in this browser. Please try again, or use Chrome, Safari, Edge or Firefox.");
+    }
     setState("recording");
     timer.current = setInterval(() => {
       const t = Date.now() - started.current;
@@ -456,6 +480,11 @@ export function VoiceNoteRecorder({ subAccountId, onDone }: { subAccountId: stri
           <>
             <audio src={clip.url} controls className="h-10 min-w-0 flex-1" aria-label="Your voice note" />
             <Button size="sm" variant="ghost" onClick={() => { setClip(null); void start(); }} disabled={state === "sending"} aria-label="Record again"><RotateCcw /></Button>
+          </>
+        ) : state === "starting" ? (
+          <>
+            <Button size="sm" disabled><Mic /> Waiting for the microphone…</Button>
+            <span className="text-xs text-muted">If your browser asks, choose Allow.</span>
           </>
         ) : (
           <Button size="sm" onClick={() => void start()}><Mic /> Start recording</Button>
