@@ -115,7 +115,7 @@ test("Client Hub: Turn into Ticket, the client follows it, Projects & Tasks link
   await meet.getByLabel("Date").fill("2030-03-04");
   await meet.getByLabel("Start time").fill("15:30");
   await meet.getByLabel("Duration").selectOption("45");
-  await expect(meet).toContainText("Times are in Asia/Kolkata (IST)");
+  await expect(page.getByRole("dialog", { name: "Schedule Meeting" })).toContainText("Times are in Asia/Kolkata (IST)");
   await expect(meet.getByLabel("Tina Client")).toBeChecked();
   await expect(meet.getByLabel("Auto-generate Google Meet link")).toBeChecked();
   await meet.getByLabel(/Notes/).fill("Agenda: launch plan");
