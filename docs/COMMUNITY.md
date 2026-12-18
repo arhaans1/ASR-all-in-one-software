@@ -914,8 +914,10 @@ hidden groups, no hidden posts or comments); `app.student_search` stays for olde
 ## Profiles (Phase 2)
 
 A profile has Overview and Posts tabs (`?tab=posts`: the member's posts as full cards, `app.student_member_posts`),
-Saved on your own profile, Report on someone else's, and an empty slot (`data-profile-slot="achievements"`) for badges
-and streaks.
+Saved on your own profile, Report on someone else's, and a slot (`data-profile-slot="achievements"`) with the member's
+earned badges and current streaks (`ProfileAchievements`). On a member's (not a team member's) profile, once
+`app.student_member` showed the viewer can see them, the page reads `app.student_engagement` for that member and shows
+only their badges and streaks; nothing else from it.
 
 ## Phase 2 database functions (portal, `withService` after the signed session)
 
@@ -1006,7 +1008,14 @@ When the team first adds a replay link, it is posted once to the event's replay 
 
 `_ui/engagement/`: `HeroBanner`, `LiveCountdown` (to the next YouTube live session) and `EventsCarousel`, set in
 **Engagement → Feed widgets** (`community_engagement_settings.widgets`) and read with `app.student_feed_widgets`.
-`EngagementFeedWidgets` is ready to mount above the feed; it is not mounted yet (the feed belongs to Phase 2).
+`EngagementFeedWidgets` sits above the main feed's first page (not in a channel, not on later pages); the events row
+uses the account's time zone.
+
+## Portal menu
+
+The sidebar (and the phone's menu drawer) links to **Challenges** always and to **Recordings** only while
+**Engagement → Events & replays → Recordings page** is on (`recordingsOnFor`, `app.student_recordings` returns null when
+off). On those pages the top tab bar highlights Leaderboard (Challenges) and Events (Recordings).
 
 ## Challenges
 

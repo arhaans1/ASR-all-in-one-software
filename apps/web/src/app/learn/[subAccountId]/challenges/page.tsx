@@ -33,7 +33,7 @@ export default async function Challenges({ params }: { params: Promise<{ subAcco
     ["Finished", list.filter((c) => c.state === "ended")],
   ];
   return (
-    <PortalShell sub={sub} tab="leaderboard" home={home}>
+    <PortalShell sub={sub} tab="challenges" home={home}>
       <div className="mx-auto max-w-4xl space-y-5 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
         <PageTitle title="Challenges" sub="Do a little every day with everyone else, and earn points as you go." />
         {list.length === 0 ? (

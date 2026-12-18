@@ -1,5 +1,5 @@
 import "server-only";
-import { accountMergeDetails, ensurePortalCommunity, portalShell, studentChannelUnread, type PortalShellData, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
+import { accountMergeDetails, ensurePortalCommunity, portalShell, studentRecordings, studentChannelUnread, type PortalShellData, portalBrand, portalLook, PREVIEW_NEW_MEMBER, recordPortalVisit, safePortalNext, studentChatUnread, studentHome, studentOnboarding, studentNotifications, studentSpace, type PortalLook, type StudentHome, type StudentSpace } from "@asr/core";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { portalTx, portalViewer, portalService } from "@/lib/learn";
@@ -129,4 +129,14 @@ export const shellFor = cache(async function shellFor(sub: string): Promise<{ sh
     console.error("portal shell failed", error);
     return empty;
   });
+});
+
+/**
+ * Whether the portal's Recordings page is on (Engagement → Events & replays), for its link in the portal's navigation.
+ * Once per request; off when signed out or if the read fails.
+ */
+export const recordingsOnFor = cache(async function recordingsOnFor(sub: string): Promise<boolean> {
+  const viewer = await portalViewer(sub);
+  if (!viewer) return false;
+  return portalTx(async (tx) => (await studentRecordings(tx, sub, viewer.contactId)) !== null).catch(() => false);
 });

@@ -29,7 +29,7 @@ export default async function Challenge({ params }: { params: Promise<{ subAccou
   const c = await portalTx((tx) => studentChallenge(tx, sub, contactId, challengeId));
   if (!c) {
     return (
-      <PortalShell sub={sub} tab="leaderboard" home={home}>
+      <PortalShell sub={sub} tab="challenges" home={home}>
         <div className="mx-auto max-w-3xl px-4 pt-4 pb-6 sm:px-6 sm:pt-6">
           <div className={`${eCard} px-6 py-10 text-center`}>
             <Flag className="mx-auto size-8 text-[var(--primary)]" aria-hidden="true" />
@@ -45,7 +45,7 @@ export default async function Challenge({ params }: { params: Promise<{ subAccou
   const ended = c.state === "ended";
   const pct = c.tasks ? Math.round((c.done / c.tasks) * 100) : 0;
   return (
-    <PortalShell sub={sub} tab="leaderboard" home={home}>
+    <PortalShell sub={sub} tab="challenges" home={home}>
       <div className="mx-auto max-w-5xl space-y-4 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
         <Link href={`${base}/challenges`} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-[var(--link)] hover:underline">
           <ArrowLeft className="size-4" aria-hidden="true" /> Challenges
