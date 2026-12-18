@@ -14,6 +14,7 @@ import {
 } from "@asr/core";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
+import { CallDock } from "@/components/comm-calls/call-dock";
 import type { NavIcon, NavItem, NavSection } from "@/components/shell/icons";
 import { TeamAlerts } from "@/components/team-alerts";
 import { AgencyPausedPage, AgencyPauseBanner } from "@/components/agency-billing-pause";
@@ -363,7 +364,8 @@ export default async function SubAccountLayout({
               link: a.link,
             }))}
           />
-          {children}
+          {/* Calls with the Account Manager ring on any page of the account (docs/COMM-HUB.md "Calls"). */}
+          <CallDock me={ctx.userId}>{children}</CallDock>
           {onboardingVideo?.url ? <OnboardingVideoOverlay subAccountId={subAccountId} url={onboardingVideo.url} posterUrl={onboardingVideo.posterUrl} initiallyOpen={!onboardingVideo.seen} dismiss={dismissOnboardingVideoAction} /> : null}
         </>
       )}

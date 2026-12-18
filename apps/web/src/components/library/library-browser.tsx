@@ -122,7 +122,7 @@ type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 const failed = <T,>(r: Result<T>): r is { error: string } => "error" in r;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const sizeLabel = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-const kindLabel = (m: string) => (m.startsWith("image/") ? "Image" : m.startsWith("video/") ? "Video" : (LIBRARY_DOC_MIMES[m as keyof typeof LIBRARY_DOC_MIMES]?.label ?? "File"));
+const kindLabel = (m: string) => (m.startsWith("image/") ? "Image" : m.startsWith("video/") ? "Video" : m.startsWith("audio/") ? "Voice note" : (LIBRARY_DOC_MIMES[m as keyof typeof LIBRARY_DOC_MIMES]?.label ?? "File"));
 /** "11 Dec 2026", in India time like the rest of the app. */
 const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 const dateLabel = (iso: string) => DATE.format(new Date(iso));
@@ -1092,7 +1092,7 @@ function PreviewDialog({ subAccountId, item, onClose }: { subAccountId: string; 
     const add = (part: { open?: string; download?: string }) => live && setLinks((l) => (l.id === item.id ? { ...l, ...part } : { id: item.id, ...part }));
     void (async () => {
       // The PDF's frame first (it's what's on screen), then the download link.
-      if (item.mime === "application/pdf") {
+      if (item.mime === "application/pdf" || item.mime.startsWith("audio/")) {
         const open = await fileLinkAction(subAccountId, item.id, false);
         if (!failed(open)) add({ open: open.data.url });
       }
@@ -1115,6 +1115,8 @@ function PreviewDialog({ subAccountId, item, onClose }: { subAccountId: string; 
           <div className="flex max-h-[70vh] min-h-48 items-center justify-center overflow-hidden rounded-lg bg-surface-muted">
             {item.mime.startsWith("video/") && url ? (
               <video src={url} controls className="max-h-[70vh] w-full" aria-label={item.name} />
+            ) : item.mime.startsWith("audio/") && url ? (
+              <audio src={url} controls className="w-full max-w-md p-6" aria-label={item.name} />
             ) : item.mime.startsWith("image/") && url ? (
               <div className="grid max-h-[70vh] place-items-center">
                 {/* The grid's thumbnail (in the browser's cache) at the full image's size, until the full image is in. */}

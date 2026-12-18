@@ -1,4 +1,5 @@
-import { listAgencyStaffAccess, listAgencyTeam, listPendingInvitations, listRoles, listSubAccounts } from "@asr/core";
+import { listAgencyStaffAccess, listAgencyTeam, listCallSettings, listPendingInvitations, listRoles, listSubAccounts } from "@asr/core";
+import { CallSettingsButton } from "@/components/comm-calls/call-settings";
 import { StaffAccess } from "@/components/permissions/staff-access";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
@@ -19,12 +20,14 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
       staff: await listAgencyStaffAccess(tx, agencyId),
       roles: (await listRoles(tx, agencyId)).filter((r) => r.level === "agency"),
       subs: await listSubAccounts(tx, agencyId),
+      calls: await listCallSettings(tx, agencyId),
     })),
   );
   const ctx = await requireAgencySection(agencyId, "team");
   const isOwner = ctx.role !== "staff";
   const canManageTeam = ctx.role === "platform_admin" || ctx.permissions.includes("team.manage");
-  const { team, invites, staff, roles, subs } = await data();
+  const { team, invites, staff, roles, subs, calls } = await data();
+  const callsOf = (userId: string) => calls.find((c) => c.userId === userId) ?? null;
   const accessOf = (userId: string) => staff.find((p) => p.userId === userId);
   // The agency always keeps an owner (the database refuses too): its only owner can't be demoted or removed.
   const owners = team.filter((m) => m.role === "owner").length;
@@ -72,6 +75,7 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
               <th className={table.th}>Member</th>
               <th className={table.th}>Role</th>
               <th className={table.th}>Client accounts</th>
+              <th className={table.th}>Client calls</th>
               {isOwner ? <th className={`${table.th} text-right`}>
                 <span className="sr-only">Actions</span>
               </th> : null}
@@ -148,6 +152,13 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                       />
                     ) : null}
                   </div>
+                </td>
+                <td className={table.td}>
+                  {canManageTeam || isOwner || m.userId === ctx.userId ? (
+                    <CallSettingsButton agencyId={agencyId} userId={m.userId} name={m.name ?? m.email ?? "Teammate"} settings={callsOf(m.userId)} />
+                  ) : (
+                    <span className="text-xs text-muted">{callsOf(m.userId)?.enabled ? "On" : "Off"}</span>
+                  )}
                 </td>
                 {isOwner ? (
                   <td className={`${table.td} text-right`}>

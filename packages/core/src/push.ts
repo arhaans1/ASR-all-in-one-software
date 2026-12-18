@@ -87,7 +87,7 @@ export function encryptPushPayload(sub: { p256dh: string; auth: string }, payloa
 export type WebPushResult = { ok: boolean; gone: boolean; status: number };
 
 /** Sends one notification to one device. Never throws for the service's answer; `gone` means remove the device. */
-export async function sendPush(sub: PushSubscriptionKeys, message: PushMessage, opts: { fetch?: typeof fetch; ttl?: number } = {}): Promise<WebPushResult> {
+export async function sendPush(sub: PushSubscriptionKeys, message: PushMessage, opts: { fetch?: typeof fetch; ttl?: number; urgency?: "normal" | "high" } = {}): Promise<WebPushResult> {
   const publicKey = process.env.VAPID_PUBLIC_KEY?.trim();
   const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
   if (!publicKey || !privateKey) throw new Error("Push notifications aren't set up (VAPID keys).");
@@ -102,7 +102,7 @@ export async function sendPush(sub: PushSubscriptionKeys, message: PushMessage, 
       "content-encoding": "aes128gcm",
       "content-type": "application/octet-stream",
       ttl: String(opts.ttl ?? 86_400),
-      urgency: "normal",
+      urgency: opts.urgency ?? "normal",
     },
     body: new Uint8Array(encryptPushPayload(sub, payload)),
     signal: AbortSignal.timeout(10_000),

@@ -1,0 +1,342 @@
+/**
+ * Client calls, callbacks and voice notes (docs/COMM-HUB.md "Calls, callbacks and voice notes"; migrations 1460–1462).
+ * Everything here runs as the signed-in person: reads go through row-level security and every change through an
+ * app.comm_call_* / app.comm_*callback* function that checks them first. Calls are browser to browser (WebRTC); the
+ * database only relays the two session descriptions and says who may call whom. No phone numbers anywhere.
+ *
+ * The one server step is the push right after the person's own write went through: `sendCallAlert` runs
+ * app.comm_call_alert_claim with withService (app_service; see CLAUDE.md), which hands out each call, callback or voice
+ * note once, with the one person's devices.
+ */
+import { type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { CHAT_FILE_MAX_BYTES, type CommKind } from "./comm-hub-client";
+import {
+  CALL_DAYS,
+  CALL_SDP_MAX,
+  CALLBACK_NOTE_MAX,
+  VOICE_NOTE_MAX_BYTES,
+  VOICE_NOTE_MAX_MS,
+  voiceNoteType,
+  type CallAvailability,
+  type CallbackCard,
+  type CallbackStatus,
+  type CallDay,
+  type CallSettings,
+  type CallStatus,
+  type CallView,
+} from "./comm-calls-client";
+import { ensureCommClientConversation, isChatUploadPath, type ChatFileStore, type CheckedChatFile } from "./comm-hub";
+import { hasPgCode, UserFacingError } from "./errors";
+import { pushPublicKey, sendPush, type PushSubscriptionKeys } from "./push";
+
+export * from "./comm-calls-client";
+
+/** The database's own checks as messages people see (42501 not allowed, 22023 bad input). */
+function friendly(error: unknown): never {
+  if (hasPgCode(error, "42501") || hasPgCode(error, "22023")) {
+    const raw = pgMessage(error);
+    const text = hasPgCode(error, "42501") && (!raw || raw === "not allowed") ? "You can't do that here." : raw || "That didn't work.";
+    throw new UserFacingError(sentence(text));
+  }
+  throw error;
+}
+function pgMessage(error: unknown): string {
+  const e = error as { message?: string; cause?: { message?: string } };
+  return String(e.cause?.message ?? e.message ?? "").replace(/^.*?:\s*/, "").trim();
+}
+function pgHint(error: unknown): string | undefined {
+  const e = error as { hint?: string; cause?: { hint?: string } };
+  return e.cause?.hint ?? e.hint;
+}
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
+
+async function call<T>(tx: UserTx, query: ReturnType<typeof sql>): Promise<T> {
+  try {
+    const rows = await tx.execute<{ v: T }>(query);
+    return rows[0]!.v;
+  } catch (error) {
+    friendly(error);
+  }
+}
+
+// ── Settings and availability ────────────────────────────────────────────────────────────────────────────────────
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const callSettingsInput = z
+  .object({
+    agencyId: z.uuid(),
+    userId: z.uuid(),
+    enabled: z.boolean(),
+    days: z.array(z.enum(CALL_DAYS)).min(1, "Pick the days you take calls.").max(7),
+    from: z.string().regex(HHMM, "Pick a start time."),
+    to: z.string().regex(HHMM, "Pick an end time."),
+    timezone: z.string().trim().min(1, "Pick a time zone.").max(64),
+  })
+  .refine((v) => v.from < v.to, { message: "Office hours must end after they start.", path: ["to"] });
+export type CallSettingsInput = z.input<typeof callSettingsInput>;
+
+/** "Enable client voice calls" and office hours, for yourself (or, for the owner and team managers, a teammate). */
+export async function saveCallSettings(tx: UserTx, input: CallSettingsInput): Promise<void> {
+  const r = callSettingsInput.safeParse(input);
+  if (!r.success) throw new UserFacingError(r.error.issues[0]?.message ?? "Check the office hours.");
+  const v = r.data;
+  await call(tx, sql`select app.comm_call_save_settings(${v.agencyId}::uuid, ${v.userId}::uuid, ${v.enabled}, ${`{${v.days.join(",")}}`}::text[], ${v.from}, ${v.to}, ${v.timezone}) as v`);
+}
+
+/** Online, Busy or Offline, for yourself. */
+export async function setCallStatus(tx: UserTx, agencyId: string, status: CallStatus): Promise<void> {
+  if (!["online", "busy", "offline"].includes(status)) throw new UserFacingError("Pick Online, Busy or Offline.");
+  await call(tx, sql`select app.comm_call_set_status(${agencyId}::uuid, ${status}) as v`);
+}
+
+type SettingsRow = { user_id: string; enabled: boolean; days: string[]; from_time: string; to_time: string; timezone: string; status: CallStatus };
+const toSettings = (r: SettingsRow): CallSettings => ({
+  userId: r.user_id,
+  enabled: r.enabled,
+  days: r.days.filter((d): d is CallDay => (CALL_DAYS as readonly string[]).includes(d)).sort((a, b) => CALL_DAYS.indexOf(a) - CALL_DAYS.indexOf(b)),
+  from: r.from_time,
+  to: r.to_time,
+  timezone: r.timezone,
+  status: r.status,
+});
+
+/** Everyone's calling settings in the agency (the agency's own team reads them; RLS). Missing people have the defaults. */
+export async function listCallSettings(tx: UserTx, agencyId: string): Promise<CallSettings[]> {
+  const rows = await tx.execute<SettingsRow>(sql`
+    select user_id, enabled, days, from_time, to_time, timezone, status from public.comm_call_settings where agency_id = ${agencyId}::uuid`);
+  return [...rows].map(toSettings);
+}
+
+/** What the person sees next to "Call Account Manager" (null when they can't open the client's chat). */
+export async function getCallAvailability(tx: UserTx, subAccountId: string): Promise<CallAvailability | null> {
+  const v = await call<{ enabled: boolean; manager: { id: string; name: string } | null; state: CallAvailability["state"]; can_call: boolean; hours: CallAvailability["hours"] } | null>(
+    tx,
+    sql`select app.comm_call_availability(${subAccountId}::uuid) as v`,
+  );
+  if (!v) return null;
+  return { enabled: v.enabled, manager: v.manager ?? null, state: v.state, canCall: !!v.can_call, hours: v.hours ?? null };
+}
+
+// ── Calls ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A call that couldn't start because the other person isn't free (show the callback / voice note choices). */
+export type CallStartResult = { ok: true; id: string } | { ok: false; unavailable: true; message: string };
+
+function checkSdp(sdp: string, what: string) {
+  if (typeof sdp !== "string" || !sdp.trim() || sdp.length > CALL_SDP_MAX || !sdp.startsWith("v=0")) throw new UserFacingError(`The ${what} couldn't start. Please try again.`);
+}
+
+async function starting(tx: UserTx, query: ReturnType<typeof sql>): Promise<CallStartResult> {
+  try {
+    // A savepoint, so "not available" leaves the person's transaction usable.
+    const id = await tx.transaction(async (sp) => (await sp.execute<{ v: string }>(query))[0]!.v);
+    return { ok: true, id };
+  } catch (error) {
+    if (hasPgCode(error, "P0001") && pgHint(error) === "unavailable") return { ok: false, unavailable: true, message: sentence(pgMessage(error)) };
+    friendly(error);
+  }
+}
+
+/** A client calls their Account Manager with their WebRTC offer. */
+export function startCall(tx: UserTx, subAccountId: string, offer: string): Promise<CallStartResult> {
+  checkSdp(offer, "call");
+  return starting(tx, sql`select app.comm_call_start(${subAccountId}::uuid, ${offer}) as v`);
+}
+
+/** The team calls back the person who asked for a callback ("Call back now"). */
+export function callBack(tx: UserTx, callbackId: string, offer: string): Promise<CallStartResult> {
+  checkSdp(offer, "call");
+  return starting(tx, sql`select app.comm_call_back(${callbackId}::uuid, ${offer}) as v`);
+}
+
+type CallJson = {
+  id: string; agency_id: string; sub_account_id: string; conversation_id: string; direction: CallView["direction"]; status: CallView["status"]; role: CallView["role"];
+  caller: { id: string; name: string }; callee: { id: string; name: string }; client_name: string; callback_id: string | null;
+  created_at: string; answered_at: string | null; ended_at: string | null; offer: string | null; answer: string | null;
+};
+const toCall = (c: CallJson): CallView => ({
+  id: c.id,
+  agencyId: c.agency_id,
+  subAccountId: c.sub_account_id,
+  conversationId: c.conversation_id,
+  direction: c.direction,
+  status: c.status,
+  role: c.role,
+  caller: c.caller,
+  callee: c.callee,
+  clientName: c.client_name,
+  callbackId: c.callback_id,
+  createdAt: c.created_at,
+  answeredAt: c.answered_at,
+  endedAt: c.ended_at,
+  offer: c.offer,
+  answer: c.answer,
+});
+
+/** One call as one of its two people sees it, or null. */
+export async function getCall(tx: UserTx, callId: string): Promise<CallView | null> {
+  const c = await call<CallJson | null>(tx, sql`select app.comm_call_get(${callId}::uuid) as v`);
+  return c ? toCall(c) : null;
+}
+
+/** Calls ringing for the signed-in person now (newest first). */
+export async function incomingCalls(tx: UserTx): Promise<CallView[]> {
+  return (await call<CallJson[]>(tx, sql`select app.comm_call_incoming() as v`)).map(toCall);
+}
+
+/** The callee picks up with their answer. */
+export async function answerCall(tx: UserTx, callId: string, answer: string): Promise<void> {
+  checkSdp(answer, "call");
+  await call(tx, sql`select app.comm_call_answer(${callId}::uuid, ${answer}) as v`);
+}
+
+/** Declines, hangs up, or marks a ring nobody answered ('missed') or a dropped connection ('failed'). Returns the call's status. */
+export function endCall(tx: UserTx, callId: string, reason: "missed" | "failed" | null = null): Promise<string> {
+  return call<string>(tx, sql`select app.comm_call_end(${callId}::uuid, ${reason}) as v`);
+}
+
+// ── Callbacks ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const callbackRequestInput = z.object({
+  subAccountId: z.uuid(),
+  preferredAt: z.iso.datetime({ offset: true, message: "Pick a time." }),
+  note: z.string().max(CALLBACK_NOTE_MAX, `Keep the note under ${CALLBACK_NOTE_MAX} characters.`).default(""),
+});
+
+/** A client asks to be called back: a message in the chat's # General, with a live card under it. */
+export async function requestCallback(tx: UserTx, input: z.input<typeof callbackRequestInput>): Promise<string> {
+  const r = callbackRequestInput.safeParse(input);
+  if (!r.success) throw new UserFacingError(r.error.issues[0]?.message ?? "Pick a time.");
+  return call<string>(tx, sql`select app.comm_request_callback(${r.data.subAccountId}::uuid, ${r.data.preferredAt}::timestamptz, ${r.data.note}) as v`);
+}
+
+/** The team schedules, closes or reopens a callback; the person who asked can cancel their own. */
+export async function updateCallback(tx: UserTx, callbackId: string, status: CallbackStatus, scheduledFor: string | null = null): Promise<void> {
+  if (!["pending", "scheduled", "done", "cancelled"].includes(status)) throw new UserFacingError("That isn't a callback status.");
+  if (status === "scheduled" && (!scheduledFor || Number.isNaN(Date.parse(scheduledFor)))) throw new UserFacingError("Pick a time.");
+  await call(tx, sql`select app.comm_callback_update(${callbackId}::uuid, ${status}, ${status === "scheduled" ? scheduledFor : null}::timestamptz) as v`);
+}
+
+/** A conversation's callback cards (whoever reads the chat), newest first. */
+export async function listCallbacks(tx: UserTx, conversationId: string): Promise<CallbackCard[]> {
+  const rows = await call<{
+    id: string; message_id: string; status: CallbackStatus; preferred_at: string; scheduled_for: string | null; note: string;
+    requested_by: string | null; requester: string; assignee: string | null; done_at: string | null; done_by: string | null;
+  }[]>(tx, sql`select app.comm_callback_cards(${conversationId}::uuid) as v`);
+  const iso = (d: string | null) => (d == null ? null : new Date(d).toISOString());
+  return rows.map((r) => ({
+    id: r.id,
+    messageId: r.message_id,
+    status: r.status,
+    preferredAt: iso(r.preferred_at)!,
+    scheduledFor: iso(r.scheduled_for),
+    note: r.note,
+    requestedBy: r.requested_by,
+    requesterName: r.requester,
+    assigneeName: r.assignee,
+    doneAt: iso(r.done_at),
+    doneByName: r.done_by,
+  }));
+}
+
+/** The client chat of an account and its # General, when the person can post there (for callbacks' and voice notes' messages). */
+export async function clientChatGeneral(tx: UserTx, subAccountId: string): Promise<{ id: string; kind: CommKind; agencyId: string; subAccountId: string; topicId: string } | null> {
+  const conv = await ensureCommClientConversation(tx, subAccountId);
+  const [row] = await tx.execute<{ id: string; agency_id: string; topic_id: string; ok: boolean }>(sql`
+    select c.id, c.agency_id, t.id as topic_id, app.comm_can_post(c.id) as ok
+    from public.comm_conversations c join public.comm_topics t on t.conversation_id = c.id and t.is_default
+    where c.id = ${conv}::uuid and c.kind = 'client'`);
+  return row?.ok ? { id: row.id, kind: "client", agencyId: row.agency_id, subAccountId, topicId: row.topic_id } : null;
+}
+
+// ── Voice notes ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A recording's real type from its bytes (WebM, MP4/M4A or Ogg), or null. */
+export function sniffVoiceNote(data: Uint8Array): "audio/webm" | "audio/mp4" | "audio/ogg" | null {
+  if (data.length < 12) return null;
+  const ascii = (a: number, b: number) => String.fromCharCode(...data.subarray(a, b));
+  if (data[0] === 0x1a && data[1] === 0x45 && data[2] === 0xdf && data[3] === 0xa3) {
+    // EBML: a WebM (not a Matroska file of another kind).
+    return ascii(0, Math.min(data.length, 64)).includes("webm") ? "audio/webm" : null;
+  }
+  if (ascii(0, 4) === "OggS") return "audio/ogg";
+  if (ascii(4, 8) === "ftyp") return "audio/mp4";
+  return null;
+}
+
+/** Where a voice note goes: the client account's private Library files, like the chat's documents. */
+export function voiceNoteUploadTarget(conv: { kind: CommKind; subAccountId: string | null }, mime: string, id: string = crypto.randomUUID()) {
+  const type = voiceNoteType(mime);
+  if (!type) throw new UserFacingError("This browser records in a format we can't keep. Try Chrome, Safari or Firefox.");
+  if (conv.kind !== "client" || !conv.subAccountId) throw new UserFacingError("Voice notes are for a client's chat.");
+  return { bucket: "library" as const, path: `${conv.subAccountId}/chat/${id}.${type.ext}`, mime: type.mime };
+}
+
+export const voiceNoteFileInput = z.object({
+  storage: z.enum(["supabase", "r2"]),
+  path: z.string().min(1).max(300),
+  mime: z.string().max(100),
+  durationMs: z.number().int().min(0).max(VOICE_NOTE_MAX_MS + 5_000),
+});
+export type VoiceNoteFile = z.infer<typeof voiceNoteFileInput>;
+
+/** Reads the uploaded recording back and checks it by its bytes (removing it if it's refused). */
+export async function finishVoiceNote(store: ChatFileStore, conv: { id: string; kind: CommKind; agencyId: string; subAccountId: string | null }, file: VoiceNoteFile): Promise<CheckedChatFile> {
+  if (!isChatUploadPath(conv, "library", file.path) || conv.kind !== "client") throw new UserFacingError("That recording isn't one of this chat's uploads.");
+  try {
+    const data = await store.read("library", file.storage, file.path, Math.min(VOICE_NOTE_MAX_BYTES, CHAT_FILE_MAX_BYTES));
+    if (!data?.length) throw new UserFacingError("The recording didn't arrive, or is too long. Please record it again.");
+    const mime = sniffVoiceNote(data);
+    if (!mime || mime !== voiceNoteType(file.mime)?.mime) throw new UserFacingError("That isn't a recording we can keep.");
+    const stamp = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date());
+    return { bucket: "library", storage: file.storage, path: file.path, name: `Voice note ${stamp}.${voiceNoteType(mime)!.ext}`.replace(/[/\\]/g, "-"), mime, size: data.length, width: null, height: null };
+  } catch (error) {
+    await store.remove("library", file.storage, file.path);
+    throw error;
+  }
+}
+
+/** Marks the person's own just-sent message as a voice note (for the Account Manager's push). Null when it already was. */
+export function recordVoiceNote(tx: UserTx, messageId: string, durationMs: number): Promise<string | null> {
+  return call<string | null>(tx, sql`select app.comm_voice_note_record(${messageId}::uuid, ${Math.round(Math.max(0, Math.min(durationMs, VOICE_NOTE_MAX_MS)))}::int) as v`);
+}
+
+// ── Push right away (withService) ────────────────────────────────────────────────────────────────────────────────
+
+type AlertRow = { user_id: string; title: string; body: string; link: string; tag: string; subs: PushSubscriptionKeys[] | null };
+
+/**
+ * Pushes an incoming call ("<Client> is calling"), a callback request or a voice note to its one person's devices, once.
+ * `run` is withService; call it only right after the person's own write went through. Never throws (push is a bonus).
+ */
+export async function sendCallAlert(
+  run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  kind: "call" | "callback" | "voice_note",
+  id: string,
+  opts: { fetch?: typeof fetch } = {},
+): Promise<{ sent: number }> {
+  if (!pushPublicKey()) return { sent: 0 };
+  try {
+    const rows = [...(await run((tx) => tx.execute<AlertRow>(sql`select * from app.comm_call_alert_claim(${kind}, ${id}::uuid)`)))];
+    const outcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
+    // A ring only matters for a minute; it goes out at once.
+    const push = kind === "call" ? { ttl: 60, urgency: "high" as const } : { ttl: 86_400 };
+    for (const r of rows) {
+      for (const s of r.subs ?? []) {
+        const res = await sendPush(s, { title: r.title, body: r.body, link: r.link, tag: r.tag }, { fetch: opts.fetch, ...push }).catch(() => ({ ok: false, gone: false, status: 0 }));
+        outcomes.push({ endpoint: s.endpoint, ok: res.ok, gone: res.gone });
+      }
+    }
+    if (outcomes.length) {
+      await run(async (tx) => {
+        for (const o of outcomes) await tx.execute(sql`select app.push_sent(${o.endpoint}, ${o.ok}, ${o.gone})`);
+      });
+    }
+    return { sent: outcomes.filter((o) => o.ok).length };
+  } catch (error) {
+    console.error("call push failed", error instanceof Error ? error.message : "error");
+    return { sent: 0 };
+  }
+}

@@ -105,6 +105,9 @@ export function MessageFiles({ files }: { files: CommFile[] }) {
           <span key={f.id} className="inline-flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-2 text-xs text-muted">
             <Paperclip className="size-3.5" /> {f.name}: file removed from Library
           </span>
+        ) : f.mime.startsWith("audio/") ? (
+          // A voice note plays here (docs/COMM-HUB.md "Voice notes"); the link is the person's own RLS read.
+          <audio key={f.id} src={`/api/comm-hub/files/${f.id}`} controls preload="metadata" className="h-10 w-full max-w-xs" aria-label={f.name} data-comm-voice-note />
         ) : f.image ? (
           <a key={f.id} href={`/api/comm-hub/files/${f.id}`} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-lg border border-line bg-surface-muted">
             {/* eslint-disable-next-line @next/next/no-img-element -- a private redirecting link, not a static image */}

@@ -246,6 +246,8 @@ export const MEDIA_DOC_MIMES = [
   "application/vnd.ms-powerpoint",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ] as const;
+/** Voice notes recorded in the Client Hub (docs/COMM-HUB.md "Voice notes"), kept in the private "library" bucket like documents. */
+export const MEDIA_AUDIO_MIMES = ["audio/webm", "audio/mp4", "audio/ogg", "audio/mpeg"] as const;
 export const mediaAssets = pgTable(
   "media_assets",
   {
@@ -291,7 +293,7 @@ export const mediaAssets = pgTable(
     foreignKey({ name: "media_assets_folder_fk", columns: [t.folderId, t.subAccountId], foreignColumns: [mediaFolders.id, mediaFolders.subAccountId] }),
     check("media_assets_folder_check", sql`${t.folder} in (${sql.raw(MEDIA_FOLDERS.map((f) => `'${f}'`).join(", "))})`),
     check("media_assets_path_check", sql`split_part(${t.path}, '/', 1) = ${t.subAccountId}::text`),
-    check("media_assets_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', ${sql.raw(MEDIA_DOC_MIMES.map((m) => `'${m}'`).join(", "))})`),
+    check("media_assets_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', ${sql.raw([...MEDIA_DOC_MIMES, ...MEDIA_AUDIO_MIMES].map((m) => `'${m}'`).join(", "))})`),
     check("media_assets_storage_check", sql`${t.storage} in ('supabase', 'r2')`),
     check("media_assets_bucket_check", sql`(${t.bucket} = 'media' and (${t.mime} like 'image/%' or ${t.mime} like 'video/%')) or (${t.bucket} = 'library' and ${t.mime} not like 'image/%' and ${t.mime} not like 'video/%')`),
     index("media_assets_sub_account_idx").on(t.subAccountId, t.folder, t.createdAt.desc()),

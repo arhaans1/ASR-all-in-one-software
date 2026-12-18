@@ -12,6 +12,8 @@ import {
   listAgencyTeam,
   listClientTickets,
   listCommCards,
+  listCallbacks,
+  listCallSettings,
   listCommGroups,
   listCommMessages,
   listProjects,
@@ -22,6 +24,7 @@ import {
 } from "@asr/core";
 import { ArrowLeft, ExternalLink, MessagesSquare, NotebookPen } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { HubCallExtensions } from "@/components/comm-calls/chat-extensions";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { CommHubExtras } from "@/components/comm-hub/hub-extras";
 import { ClientTickets } from "@/components/comm-hub/client-tickets";
@@ -124,7 +127,11 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
       const threadId = sp.thread && UUID.test(sp.thread) ? sp.thread : null;
       const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
       const group = conversation.kind === "internal_group" && rail.can_manage_groups ? (await listCommGroups(tx, agencyId)).find((g) => g.id === conversation.id) ?? null : null;
-      return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, group, cards: await listCommCards(tx, conversation.id) };
+      // A client's chat: its callback cards and the person's own calling status (docs/COMM-HUB.md "Calls, callbacks and voice notes").
+      const calls = conversation.kind === "client"
+        ? { callbacks: await listCallbacks(tx, conversation.id), mine: (await listCallSettings(tx, agencyId)).find((x) => x.userId === ctx.userId) ?? null }
+        : null;
+      return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, group, calls, cards: await listCommCards(tx, conversation.id) };
     });
     if (data) {
       const conv = data.conversation;
@@ -133,9 +140,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
         conv.kind === "internal_team" ? "Your whole agency team. Clients never see this." :
         conv.kind === "internal_group" ? `Private group · ${conv.people.filter((p) => p.current).length} members${conv.archived ? " · archived" : ""}` :
         "Direct message";
-      main = (
-        <>
-        {data.group ? <GroupEditor agencyId={agencyId} group={data.group} teammates={rail.teammates} me={rail.me} /> : null}
+      const pane = (
         <CommHubExtras key={conv.id}>
         <ChatPane
           key={conv.id}
@@ -158,6 +163,15 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
           }
         />
         </CommHubExtras>
+      );
+      main = (
+        <>
+        {data.group ? <GroupEditor agencyId={agencyId} group={data.group} teammates={rail.teammates} me={rail.me} /> : null}
+        {data.calls ? (
+          <HubCallExtensions key={conv.id} agencyId={agencyId} conversationId={conv.id} me={ctx.userId} callsEnabled={!!data.calls.mine?.enabled} initialStatus={data.calls.mine?.status ?? "online"} initialCallbacks={data.calls.callbacks}>
+            {pane}
+          </HubCallExtensions>
+        ) : pane}
         </>
       );
     }

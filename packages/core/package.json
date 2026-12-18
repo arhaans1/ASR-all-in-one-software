@@ -21,6 +21,7 @@
     "./group-course-rules": "./src/group-course-rules.ts",
     "./portal-words": "./src/portal-words.ts",
     "./member-messages-view": "./src/member-messages-view.ts",
+    "./comm-calls-client": "./src/comm-calls-client.ts",
     "./goal-metrics": "./src/goal-metrics.ts",
     "./gst-states": "./src/gst-states.ts",
     "./custom-field-sections": "./src/custom-field-sections.ts",
