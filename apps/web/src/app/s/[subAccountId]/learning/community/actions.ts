@@ -32,6 +32,8 @@ import {
   setEventDateSkipped,
   deletePost,
   removeCommunityImage,
+  removeCommunityFiles,
+  teamPostStoredFiles,
   removePostImage,
   linkGroupToCourse,
   sendReplyNotice,
@@ -227,7 +229,14 @@ export async function deletePostAction(sub: string, id: string, postId: string, 
   const state = await runAction(async () => {
     await scope(sub);
     // A member's uploaded image goes with the post (the file is removed with the server key once RLS allowed the delete).
-    await removeCommunityImage(await asUser((tx) => deletePost(tx, sub, postId)), sub);
+    // Phase 2: its other images and files too, read (RLS) before the delete.
+    const extra = await asUser((tx) => teamPostStoredFiles(tx, sub, postId)).catch(() => null);
+    const image = await asUser((tx) => deletePost(tx, sub, postId));
+    await removeCommunityImage(image, sub);
+    if (extra) {
+      for (const url of extra.images) if (url !== image) await removeCommunityImage(url, sub);
+      await removeCommunityFiles(extra.files, sub);
+    }
   });
   if (state?.error) return state;
   redirect(path(sub, id));

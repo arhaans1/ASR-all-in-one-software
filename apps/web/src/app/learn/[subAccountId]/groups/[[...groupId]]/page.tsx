@@ -1,4 +1,4 @@
-import { communityFeed, feedView, markChannelRead, portalWords, studentGroupCourses, studentJoinInfo, studentUpgradePage } from "@asr/core";
+import { communityFeedV2, feedFilters, feedView, markChannelRead, portalWords, studentGroupCourses, studentJoinInfo, studentUpgradePage } from "@asr/core";
 import { Lock, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -23,7 +23,7 @@ export const metadata = { title: "Groups", robots: { index: false } };
  * opens its discussion, a channel at /groups/<id>?c=<channel> or /groups/<id>/c/<channel>; a locked one shows its
  * Upgrade page, never its posts, channels or members. A hidden locked group isn't listed and its address is not found.
  */
-export default async function Groups({ params, searchParams }: { params: Promise<{ subAccountId: string; groupId?: string[] }>; searchParams: Promise<{ ch?: string; c?: string; paid?: string; sort?: string; page?: string }> }) {
+export default async function Groups({ params, searchParams }: { params: Promise<{ subAccountId: string; groupId?: string[] }>; searchParams: Promise<{ ch?: string; c?: string; paid?: string; sort?: string; page?: string; tag?: string; type?: string; saved?: string }> }) {
   const { subAccountId: sub, groupId: path } = await params;
   const base = await portalBase(sub);
   // /groups, /groups/<id> or /groups/<id>/c/<channel>.
@@ -40,7 +40,7 @@ export default async function Groups({ params, searchParams }: { params: Promise
   if (path?.[2] && !ch) notFound();
   const feed = selected?.access
     ? await portalTx(async (tx) => {
-        const f = await communityFeed(tx, sub, portal.contactId, selected.id, ch, feedView(sp.sort, sp.page));
+        const f = await communityFeedV2(tx, sub, portal.contactId, selected.id, ch, { ...feedView(sp.sort, sp.page), filters: feedFilters(sp) });
         if (f) for (const c of ch ? [ch] : f.channels.map((x) => x.id)) await markChannelRead(tx, sub, portal.contactId, c);
         return f;
       })

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, studentSignIn, unique } from "./helpers";
+import { db, eventually, newWorkspace, studentSignIn, unique } from "./helpers";
 
 test("member chat: the team turns it on; one member messages another from Members; the other sees it, replies, and blocks", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Chat");
@@ -43,50 +43,56 @@ test("member chat: the team turns it on; one member messages another from Member
   await page.getByRole("button", { name: "Save member chat" }).click();
   await expect(page.getByText("Members can message each other.")).toBeVisible();
 
-  // Member A messages member B from the Members page.
+  // Member A messages member B from the Members page: the old /chats/<member> link opens a new conversation in Messages.
   await a.reload();
   await a.getByRole("listitem").filter({ hasText: "Ravi S" }).getByRole("link", { name: "Chat with Ravi S" }).click();
-  await a.waitForURL(/\/chats\/[0-9a-f-]{36}/);
-  await expect(a.getByRole("heading", { name: "Ravi S" })).toBeVisible();
+  await a.waitForURL(/\/messages\/new\?to=[0-9a-f-]{36}/);
   await a.getByRole("textbox", { name: "Message" }).fill("Hi Ravi, want to study together this week?");
   await a.getByRole("button", { name: "Send" }).click();
-  const threadA = a.getByRole("list", { name: "Messages with Ravi S" });
-  await expect(threadA.locator('[data-chat-message="mine"]').getByText("Hi Ravi, want to study together this week?")).toBeVisible();
+  await a.waitForURL(/\/messages\/[0-9a-f-]{36}$/);
+  const threadA = a.locator('[data-thread="Ravi S"]');
+  await expect(threadA.locator('[data-message="mine"]').getByText("Hi Ravi, want to study together this week?")).toBeVisible();
 
   // B was emailed, without the message text (besides the invite to the portal sent when the team added them).
-  const mails = await db`select m.body from messages m join conversations c on c.id = m.conversation_id join contacts k on k.id = c.contact_id
-    where k.sub_account_id = ${subAccountId} and lower(k.email) = ${emailB} and m.direction = 'outbound' and m.body not like '%has given you access to%'`;
+  const mails = await eventually(async () => {
+    const rows = await db`select m.body from messages m join conversations c on c.id = m.conversation_id join contacts k on k.id = c.contact_id
+      where k.sub_account_id = ${subAccountId} and lower(k.email) = ${emailB} and m.direction = 'outbound' and m.body not like '%has given you access to%'`;
+    return rows.length ? rows : null;
+  }, "the message notice");
   expect(mails.length).toBe(1);
   expect(String(mails[0]!.body)).not.toContain("study together");
+  expect(String(mails[0]!.body)).toMatch(/\/messages\/[0-9a-f-]{36}/);
 
-  // B sees the unread badge, opens the chat, and replies.
+  // B sees the unread badge, opens Messages, and replies.
   const b = await browser.newPage();
   await studentSignIn(b, subAccountId, emailB);
   await b.goto(`/learn/${subAccountId}/members`);
   await expect(b.locator("[data-chat-unread]").first()).toHaveText("1");
   await b.getByRole("link", { name: /^Messages/ }).filter({ visible: true }).first().click();
-  await b.waitForURL(/\/chats$/);
-  const row = b.locator('[data-chat="Neha K"]');
+  await b.waitForURL(/\/messages$/);
+  const row = b.locator('[data-thread-row="Neha K"]');
   await expect(row.getByText("Hi Ravi, want to study together this week?")).toBeVisible();
   await expect(row.getByLabel("1 unread")).toBeVisible();
   await row.getByRole("link").click();
   await b.getByRole("textbox", { name: "Message" }).fill("Yes! Thursday evening?");
   await b.getByRole("button", { name: "Send" }).click();
-  await expect(b.getByRole("list", { name: "Messages with Neha K" }).locator('[data-chat-message="mine"]').getByText("Yes! Thursday evening?")).toBeVisible();
+  await expect(b.locator('[data-thread="Neha K"] [data-message="mine"]').getByText("Yes! Thursday evening?")).toBeVisible();
   await expect(b.locator("[data-chat-unread]")).toHaveCount(0);
 
-  // A sees the reply (the page refreshes itself).
-  await expect(threadA.locator('[data-chat-message="theirs"]').getByText("Yes! Thursday evening?")).toBeVisible({ timeout: 20_000 });
+  // A sees the reply (the page updates itself).
+  await expect(threadA.locator('[data-message="theirs"]').getByText("Yes! Thursday evening?")).toBeVisible({ timeout: 20_000 });
 
-  // B blocks A: neither can message the other until it's undone.
+  // B blocks A from the conversation's info: neither can message the other until it's undone.
+  await b.getByRole("button", { name: "Conversation info" }).click();
   b.once("dialog", (d) => d.accept());
-  await b.getByRole("button", { name: "Block" }).click();
-  await expect(b.getByText("You blocked Neha K. Unblock to message them.")).toBeVisible();
+  await b.locator("[data-block]").click();
+  await b.getByRole("button", { name: "Close info" }).click();
+  await expect(b.locator('[data-cant-send="blocked_by_me"]')).toContainText("You blocked Neha.");
   await a.reload();
-  await expect(a.getByText("You can't message Ravi S right now.")).toBeVisible();
+  await expect(a.locator("[data-cant-send]")).toContainText("You can't message Ravi.");
   await expect(a.getByRole("textbox", { name: "Message" })).toHaveCount(0);
-  await b.getByRole("button", { name: "Unblock" }).click();
-  await expect(b.getByRole("textbox", { name: "Message" })).toBeVisible();
+  await b.locator('[data-cant-send="blocked_by_me"]').getByRole("button", { name: "Unblock" }).click();
+  await expect(b.getByRole("textbox", { name: "Message" })).toBeVisible({ timeout: 20_000 });
 
   // The team can't see the chats anywhere: nothing about them in the account's conversations.
   const [leak] = await db`select count(*)::int as n from messages m join conversations c on c.id = m.conversation_id

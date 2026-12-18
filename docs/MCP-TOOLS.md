@@ -1497,6 +1497,47 @@ The form Submissions page's search and delete (docs/FORMS.md "Find and delete su
 | `find_form_submissions` | A form's responses, newest first: `q` (any answer, any case; 5+ digits also match phone numbers however they were written), `from` / `to` (`YYYY-MM-DD`, inclusive, in the account's time zone), `disqualified`, `limit` (1 to 200, default 50) and `offset`. Returns `total` and `responses` with `id`, `created_at`, `contact_id`, `disqualified` and `answers`. Read-only. |
 | `delete_form_submissions` | Deletes responses of one form by `submission_ids` (up to 500) for good. Admins only ("Only the account's admins can delete responses."). Contacts stay; ids of other forms are left alone. Returns `deleted`. Ask the user first. |
 
+## Community Phase 2: tags, rich posts, reports
+
+docs/COMMUNITY.md "Rich posts", "Tags", "Reports" (`tools-community-feed.ts`). As the person (RLS): the Community module
+reads; account admins or staff with "Moderate the community" change tags, posting rules, reports and hiding. Pass
+`portal_id` for another community of the account. Members' saved posts are private: no tool.
+
+| Tool | What it does |
+|---|---|
+| `list_community_tags` | A community's tags in order (`name`, `slug`, `color`, `posts`). Read-only. |
+| `create_community_tag` | Adds a tag (`name`, `color`: primary, secondary, success, warning, danger, link, muted; up to 50). Idempotent by name. |
+| `update_community_tag` | Renames a tag or changes its colour. |
+| `delete_community_tag` | Deletes a tag; it comes off every post. Destructive. |
+| `reorder_community_tags` | Puts tags in the order of `tag_ids`. |
+| `set_post_tags` | Replaces a post's tags (up to 3, of its own community). |
+| `create_rich_community_post` | A team post with up to 10 `images` (https), `tags` (ids or names), a `poll` (`answers`, `multiple`, `closes_at`) and a link card for the first non-video link (`link_preview: false` skips it). |
+| `get_post_reactions` | Counts of each reaction and the total. Read-only. |
+| `list_post_media` | A post's images (links) and files (name, type, size, storage path). Read-only. |
+| `list_community_reports` | Reports (`status`: open, resolved, dismissed, all) with reason, note, reporter, target and whether it's hidden. Read-only. |
+| `resolve_community_report` | Closes a report as `resolved` or `dismissed`. |
+| `hide_community_post` / `unhide_community_post` | Hides a post from members, or shows it again. Moderators still see it. |
+| `hide_community_comment` | Hides a comment (`hidden: false` shows it again). |
+| `search_portal_content` | Posts and comments matching `q` and/or `tag`, optionally in one `community_id`. Read-only. |
+| `get_member_poll_settings` | `memberPolls` and `blockedWords` for a community. Read-only. |
+| `set_member_poll_settings` | Changes `member_polls` and/or `blocked_words` (replaces the list, up to 200). |
+
+`delete_community_post` also removes the post's Phase 2 images and files.
+
+## Member chat
+
+Messages in the member portal (docs/COMMUNITY.md "Messages"; `apps/web/src/lib/mcp/tools-community-messages.ts`): the
+team's side only, as the signed-in person (RLS), with the Community module. **No tool reads or sends members' private
+messages.** `portal_id` (optional, from `list_member_portals`) picks the community; left out, the first.
+
+| Tool | What it does |
+|---|---|
+| `get_member_chat_settings` | `enabled` (members can message each other) and `group_mode` (`everyone`, `team` or `off`: who can start group chats), and the settings page. Read-only. |
+| `set_member_chat_settings` | Account admins: `enabled` and / or `group_mode`. Existing conversations and groups stay. Ask the user before turning it off. |
+| `get_member_chat_stats` | Counts only: `conversations`, `groups`, `messages_7d`, `messages_30d`, `active_members_7d`, `open_reports` (one community, or all without `portal_id`). Read-only. |
+| `list_member_chat_reports` | Members' reports, newest first (`status` open by default, or resolved, dismissed, all; `limit` up to 200): reason, note, who reported whom, `shared_message` only when the member chose to share it, status and resolution. Read-only. |
+| `resolve_member_chat_report` | `status` resolved, dismissed or open again, with an optional `note`. Needs "Moderate the community" or account admin. |
+
 ## Community engagement (docs/COMMUNITY.md "Engagement")
 
 `apps/web/src/lib/mcp/tools-community-engagement.ts`. Every tool takes `sub_account_id` and, with several portals,

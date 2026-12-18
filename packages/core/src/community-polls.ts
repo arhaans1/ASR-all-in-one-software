@@ -38,7 +38,21 @@ export async function setPollClosed(tx: UserTx, subAccountId: string, postId: st
   }
 }
 
-export type StudentPoll = { post_id: string; options: string[]; counts: number[]; total: number; mine: number | null; closed: boolean };
+export type StudentPoll = {
+  post_id: string;
+  options: string[];
+  counts: number[];
+  /** Members who answered (with several answers each counted once). */
+  total: number;
+  mine: number | null;
+  closed: boolean;
+  /** Several answers allowed (Community Phase 2). */
+  multiple?: boolean;
+  /** Closes by itself at this time. */
+  closes_at?: string | null;
+  /** All the member's answers (several on a multiple-choice poll). */
+  mine_list?: number[];
+};
 
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

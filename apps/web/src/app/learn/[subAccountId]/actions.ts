@@ -74,6 +74,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
 import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
+import { cleanUpPostFiles, storedPostFiles } from "./_ui/feed/cleanup";
 import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, portalService, portalTx, portalViewer } from "@/lib/learn";
 
 const recent = new Map<string, number[]>();
@@ -582,8 +583,10 @@ export async function unlockCourseAction(subAccountId: string, courseId: string)
 export async function deleteOwnAction(subAccountId: string, communityId: string, kind: "post" | "comment", id: string, postId: string): Promise<void> {
   const contactId = await member(subAccountId);
   if (kind === "post") {
+    const extra = await storedPostFiles(subAccountId, contactId, "post", id); // Phase 2: all its images and files
     const image = await portalService((tx) => deleteOwnPost(tx, subAccountId, contactId, id));
     await removeCommunityImage(image, subAccountId);
+    if (image !== null) await cleanUpPostFiles(subAccountId, extra);
   } else await portalService((tx) => deleteOwn(tx, subAccountId, contactId, kind, id));
   // Before the redirect (which throws): otherwise the feed it lands on still shows the post.
   revalidatePath(`/learn/${subAccountId}`, "layout");
@@ -614,8 +617,10 @@ export async function cancelJoinAction(subAccountId: string, communityId: string
 /** A member deletes their own post that's still waiting for approval (docs/COMMUNITY.md "Post approval"). */
 export async function deletePendingAction(subAccountId: string, id: string): Promise<void> {
   const contactId = await member(subAccountId);
+  const extra = await storedPostFiles(subAccountId, contactId, "pending", id); // Phase 2: all its images and files
   const image = await portalService((tx) => deleteOwnPendingPost(tx, subAccountId, contactId, id));
   await removeCommunityImage(image, subAccountId);
+  if (image !== null) await cleanUpPostFiles(subAccountId, extra);
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
@@ -709,8 +714,10 @@ export async function modClosePollAction(subAccountId: string, postId: string, c
 
 export async function modDeletePostAction(subAccountId: string, postId: string) {
   return moderate(subAccountId, async (me) => {
+    const extra = await storedPostFiles(subAccountId, me, "post", postId); // Phase 2: all its images and files
     const image = await portalService((tx) => moderatorDeletePost(tx, subAccountId, me, postId));
     await removeCommunityImage(image, subAccountId);
+    if (image !== null) await cleanUpPostFiles(subAccountId, extra);
   });
 }
 
@@ -720,8 +727,10 @@ export async function modDeleteCommentAction(subAccountId: string, commentId: st
 
 export async function modDecidePostAction(subAccountId: string, pendingId: string, approve: boolean) {
   return moderate(subAccountId, async (me) => {
+    const extra = approve ? null : await storedPostFiles(subAccountId, me, "pending", pendingId); // Phase 2
     const r = await portalService((tx) => moderatorDecidePost(tx, subAccountId, me, pendingId, approve));
     if (!approve) await removeCommunityImage(r.imageUrl, subAccountId);
+    if (!approve) await cleanUpPostFiles(subAccountId, extra);
   });
 }
 

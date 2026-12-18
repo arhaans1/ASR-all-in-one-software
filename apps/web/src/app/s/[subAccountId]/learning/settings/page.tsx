@@ -5,7 +5,8 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader } from "@/components/ui";
 import { asPortalUser } from "@/lib/learning-portal";
 import { requireLearning } from "../access";
-import { memberChatAction, postApprovalAction } from "../community/actions";
+import { postApprovalAction } from "../community/actions";
+import { MemberChatCard } from "./member-chat-card";
 
 export const metadata = { title: "Settings · Courses & Community" };
 
@@ -26,18 +27,7 @@ export default async function LearningSettingsPage({ params }: { params: Promise
   return (
     <div className="grid max-w-3xl gap-6">
       {main ? (
-        <Card id="member-chat">
-          <CardHeader title="Member chat" description="Private messages between members in the portal." />
-          <CardBody>
-            <ActionForm action={memberChatAction.bind(null, subAccountId, main.id)} className="space-y-3">
-              <label className="flex items-start gap-2 text-sm text-ink">
-                <input type="checkbox" name="memberChat" defaultChecked={main.memberChat} className="mt-0.5 accent-brand" />
-                <span>Let members message each other<span className="block text-xs text-muted">Members get a Chats tab and a Message button on the Members page. Chats are private between the two members: your team doesn&apos;t see them. Members can block someone, and get an email when a new message waits.</span></span>
-              </label>
-              <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
-            </ActionForm>
-          </CardBody>
-        </Card>
+        <MemberChatCard subAccountId={subAccountId} portalId={ctx.portal.id} />
       ) : null}
       <Card>
         <CardHeader title="Post approval" description="Spaces where members' new posts wait under “Waiting for approval” until an admin or moderator approves them. Comments and your team's posts aren't checked." />

@@ -64,7 +64,7 @@ describe("community polls", () => {
     await server((tx) => votePoll(tx, subAccountId, asha, postId, 0)); // changed her mind
     let polls = await server((tx) => studentPolls(tx, subAccountId, asha, [postId, plain]));
     expect([...polls.keys()]).toEqual([postId]);
-    expect(polls.get(postId)).toEqual({ post_id: postId, options: ["Morning", "Evening", "Weekend"], counts: [1, 1, 0], total: 2, mine: 0, closed: false });
+    expect(polls.get(postId)).toEqual({ post_id: postId, options: ["Morning", "Evening", "Weekend"], counts: [1, 1, 0], total: 2, mine: 0, mine_list: [0], multiple: false, closes_at: null, closed: false });
 
     // Not a member of this community: no poll and no vote.
     expect((await server((tx) => studentPolls(tx, subAccountId, outsider, [postId]))).size).toBe(0);

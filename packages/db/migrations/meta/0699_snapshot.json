@@ -1,5 +1,5 @@
 {
-  "id": "1b2046af-2bf6-4778-bd7a-bce7ea7315c5",
+  "id": "0a8165a7-3663-421a-8280-c07259a91cf6",
   "prevId": "c1fed835-e368-4fe3-8baa-7f764dc21f1d",
   "version": "7",
   "dialect": "postgresql",
@@ -19393,6 +19393,13 @@
           "notNull": true,
           "default": false
         },
+        "member_group_chat_mode": {
+          "name": "member_group_chat_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'everyone'"
+        },
         "post_approval": {
           "name": "post_approval",
           "type": "boolean",
@@ -19567,6 +19574,10 @@
         "communities_member_chat_check": {
           "name": "communities_member_chat_check",
           "value": "not \"communities\".\"member_chat\" or \"communities\".\"kind\" = 'general'"
+        },
+        "communities_member_group_chat_mode_check": {
+          "name": "communities_member_group_chat_mode_check",
+          "value": "\"communities\".\"member_group_chat_mode\" in ('everyone', 'team', 'off')"
         },
         "communities_join_mode_check": {
           "name": "communities_join_mode_check",
@@ -20460,62 +20471,6 @@
           "notNull": true,
           "default": "'{}'::date[]"
         },
-        "cover_url": {
-          "name": "cover_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "join_type": {
-          "name": "join_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'link'"
-        },
-        "youtube_url": {
-          "name": "youtube_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "rsvp_enabled": {
-          "name": "rsvp_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "rsvp_limit": {
-          "name": "rsvp_limit",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "replay_url": {
-          "name": "replay_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "replay_channel_id": {
-          "name": "replay_channel_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "replay_posted_at": {
-          "name": "replay_posted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "series_label": {
-          "name": "series_label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -20582,19 +20537,6 @@
         }
       },
       "foreignKeys": {
-        "community_events_replay_channel_id_community_channels_id_fk": {
-          "name": "community_events_replay_channel_id_community_channels_id_fk",
-          "tableFrom": "community_events",
-          "tableTo": "community_channels",
-          "columnsFrom": [
-            "replay_channel_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
         "community_events_created_by_profiles_id_fk": {
           "name": "community_events_created_by_profiles_id_fk",
           "tableFrom": "community_events",
@@ -20640,16 +20582,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "community_events_id_sub_account_key": {
-          "name": "community_events_id_sub_account_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "sub_account_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "community_events_title_check": {
@@ -20687,30 +20620,6 @@
         "community_events_skipped_check": {
           "name": "community_events_skipped_check",
           "value": "cardinality(\"community_events\".\"skipped_dates\") <= 100"
-        },
-        "community_events_cover_check": {
-          "name": "community_events_cover_check",
-          "value": "\"community_events\".\"cover_url\" is null or (\"community_events\".\"cover_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"community_events\".\"cover_url\") <= 1000)"
-        },
-        "community_events_join_type_check": {
-          "name": "community_events_join_type_check",
-          "value": "\"community_events\".\"join_type\" in ('link', 'youtube_live', 'place')"
-        },
-        "community_events_youtube_check": {
-          "name": "community_events_youtube_check",
-          "value": "\"community_events\".\"youtube_url\" is null or (\"community_events\".\"youtube_url\" ~ '^https://' and length(\"community_events\".\"youtube_url\") <= 500)"
-        },
-        "community_events_rsvp_limit_check": {
-          "name": "community_events_rsvp_limit_check",
-          "value": "\"community_events\".\"rsvp_limit\" is null or \"community_events\".\"rsvp_limit\" between 1 and 100000"
-        },
-        "community_events_replay_check": {
-          "name": "community_events_replay_check",
-          "value": "\"community_events\".\"replay_url\" is null or (\"community_events\".\"replay_url\" ~ '^https://' and length(\"community_events\".\"replay_url\") <= 500)"
-        },
-        "community_events_series_check": {
-          "name": "community_events_series_check",
-          "value": "\"community_events\".\"series_label\" is null or char_length(\"community_events\".\"series_label\") <= 60"
         }
       },
       "isRLSEnabled": false
@@ -43593,268 +43502,34 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.community_badges": {
-      "name": "community_badges",
+    "public.member_inboxes": {
+      "name": "member_inboxes",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "icon": {
-          "name": "icon",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "color": {
-          "name": "color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "image_url": {
-          "name": "image_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "criteria": {
-          "name": "criteria",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "threshold": {
-          "name": "threshold",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "builtin_key": {
-          "name": "builtin_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_badges_portal_idx": {
-          "name": "community_badges_portal_idx",
-          "columns": [
-            {
-              "expression": "portal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "position",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_badges_sub_account_fk": {
-          "name": "community_badges_sub_account_fk",
-          "tableFrom": "community_badges",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_badges_portal_fk": {
-          "name": "community_badges_portal_fk",
-          "tableFrom": "community_badges",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "community_badges_id_sub_account_key": {
-          "name": "community_badges_id_sub_account_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "sub_account_id"
-          ]
-        },
-        "community_badges_builtin_key": {
-          "name": "community_badges_builtin_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "portal_id",
-            "builtin_key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "community_badges_name_check": {
-          "name": "community_badges_name_check",
-          "value": "char_length(btrim(\"community_badges\".\"name\")) between 1 and 60"
-        },
-        "community_badges_description_check": {
-          "name": "community_badges_description_check",
-          "value": "\"community_badges\".\"description\" is null or char_length(\"community_badges\".\"description\") <= 300"
-        },
-        "community_badges_icon_check": {
-          "name": "community_badges_icon_check",
-          "value": "\"community_badges\".\"icon\" is null or char_length(\"community_badges\".\"icon\") between 1 and 40"
-        },
-        "community_badges_color_check": {
-          "name": "community_badges_color_check",
-          "value": "\"community_badges\".\"color\" is null or \"community_badges\".\"color\" ~ '^#[0-9a-f]{6}$'"
-        },
-        "community_badges_image_check": {
-          "name": "community_badges_image_check",
-          "value": "\"community_badges\".\"image_url\" is null or (\"community_badges\".\"image_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"community_badges\".\"image_url\") <= 1000)"
-        },
-        "community_badges_criteria_check": {
-          "name": "community_badges_criteria_check",
-          "value": "\"community_badges\".\"criteria\" in ('points', 'level', 'streak', 'posts', 'comments', 'lessons', 'challenges', 'events', 'manual')"
-        },
-        "community_badges_threshold_check": {
-          "name": "community_badges_threshold_check",
-          "value": "(\"community_badges\".\"criteria\" = 'manual' and \"community_badges\".\"threshold\" is null) or (\"community_badges\".\"criteria\" <> 'manual' and \"community_badges\".\"threshold\" between 1 and 100000000)"
-        },
-        "community_badges_builtin_check": {
-          "name": "community_badges_builtin_check",
-          "value": "\"community_badges\".\"builtin_key\" is null or \"community_badges\".\"builtin_key\" in ('streak_7', 'streak_21', 'streak_45')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_challenge_checkins": {
-      "name": "community_challenge_checkins",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "challenge_id": {
-          "name": "challenge_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
         "contact_id": {
           "name": "contact_id",
           "type": "uuid",
-          "primaryKey": false,
+          "primaryKey": true,
           "notNull": true
         },
-        "task_id": {
-          "name": "task_id",
+        "agency_id": {
+          "name": "agency_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "day": {
-          "name": "day",
-          "type": "date",
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "note": {
-          "name": "note",
+        "realtime_topic": {
+          "name": "realtime_topic",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')"
         },
         "created_at": {
           "name": "created_at",
@@ -43866,9 +43541,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "community_challenge_checkins_sub_account_fk": {
-          "name": "community_challenge_checkins_sub_account_fk",
-          "tableFrom": "community_challenge_checkins",
+        "member_inboxes_sub_account_fk": {
+          "name": "member_inboxes_sub_account_fk",
+          "tableFrom": "member_inboxes",
           "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
@@ -43881,150 +43556,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "community_challenge_checkins_member_fk": {
-          "name": "community_challenge_checkins_member_fk",
-          "tableFrom": "community_challenge_checkins",
-          "tableTo": "community_challenge_members",
-          "columnsFrom": [
-            "challenge_id",
-            "contact_id"
-          ],
-          "columnsTo": [
-            "challenge_id",
-            "contact_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_challenge_checkins_task_fk": {
-          "name": "community_challenge_checkins_task_fk",
-          "tableFrom": "community_challenge_checkins",
-          "tableTo": "community_challenge_tasks",
-          "columnsFrom": [
-            "task_id",
-            "challenge_id"
-          ],
-          "columnsTo": [
-            "id",
-            "challenge_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_challenge_checkins_pkey": {
-          "name": "community_challenge_checkins_pkey",
-          "columns": [
-            "challenge_id",
-            "contact_id",
-            "task_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "community_challenge_checkins_note_check": {
-          "name": "community_challenge_checkins_note_check",
-          "value": "\"community_challenge_checkins\".\"note\" is null or char_length(\"community_challenge_checkins\".\"note\") <= 280"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_challenge_members": {
-      "name": "community_challenge_members",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "challenge_id": {
-          "name": "challenge_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "completed_at": {
-          "name": "completed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_challenge_members_contact_idx": {
-          "name": "community_challenge_members_contact_idx",
-          "columns": [
-            {
-              "expression": "contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_challenge_members_sub_account_fk": {
-          "name": "community_challenge_members_sub_account_fk",
-          "tableFrom": "community_challenge_members",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_challenge_members_challenge_fk": {
-          "name": "community_challenge_members_challenge_fk",
-          "tableFrom": "community_challenge_members",
-          "tableTo": "community_challenges",
-          "columnsFrom": [
-            "challenge_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_challenge_members_contact_fk": {
-          "name": "community_challenge_members_contact_fk",
-          "tableFrom": "community_challenge_members",
+        "member_inboxes_contact_fk": {
+          "name": "member_inboxes_contact_fk",
+          "tableFrom": "member_inboxes",
           "tableTo": "contacts",
           "columnsFrom": [
             "contact_id",
@@ -44038,22 +43572,22 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {
-        "community_challenge_members_pkey": {
-          "name": "community_challenge_members_pkey",
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "member_inboxes_topic_key": {
+          "name": "member_inboxes_topic_key",
+          "nullsNotDistinct": false,
           "columns": [
-            "challenge_id",
-            "contact_id"
+            "realtime_topic"
           ]
         }
       },
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.community_challenge_tasks": {
-      "name": "community_challenge_tasks",
+    "public.member_message_attachments": {
+      "name": "member_message_attachments",
       "schema": "",
       "columns": {
         "id": {
@@ -44075,36 +43609,65 @@
           "primaryKey": false,
           "notNull": true
         },
-        "challenge_id": {
-          "name": "challenge_id",
+        "thread_id": {
+          "name": "thread_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "day": {
-          "name": "day",
+        "message_id": {
+          "name": "message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "storage_key": {
+          "name": "storage_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mime": {
+          "name": "mime",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size_bytes": {
+          "name": "size_bytes",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
+        "width": {
+          "name": "width",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "position": {
-          "name": "position",
+        "height": {
+          "name": "height",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
+        },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -44112,33 +43675,29 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {
-        "community_challenge_tasks_challenge_idx": {
-          "name": "community_challenge_tasks_challenge_idx",
+        "member_message_attachments_message_idx": {
+          "name": "member_message_attachments_message_idx",
           "columns": [
             {
-              "expression": "challenge_id",
+              "expression": "message_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            },
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "member_message_attachments_thread_idx": {
+          "name": "member_message_attachments_thread_idx",
+          "columns": [
             {
-              "expression": "day",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "position",
+              "expression": "thread_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -44151,9 +43710,9 @@
         }
       },
       "foreignKeys": {
-        "community_challenge_tasks_sub_account_fk": {
-          "name": "community_challenge_tasks_sub_account_fk",
-          "tableFrom": "community_challenge_tasks",
+        "member_message_attachments_sub_account_fk": {
+          "name": "member_message_attachments_sub_account_fk",
+          "tableFrom": "member_message_attachments",
           "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
@@ -44166,12 +43725,27 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "community_challenge_tasks_challenge_fk": {
-          "name": "community_challenge_tasks_challenge_fk",
-          "tableFrom": "community_challenge_tasks",
-          "tableTo": "community_challenges",
+        "member_message_attachments_message_fk": {
+          "name": "member_message_attachments_message_fk",
+          "tableFrom": "member_message_attachments",
+          "tableTo": "member_thread_messages",
           "columnsFrom": [
-            "challenge_id",
+            "message_id",
+            "thread_id"
+          ],
+          "columnsTo": [
+            "id",
+            "thread_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "member_message_attachments_thread_fk": {
+          "name": "member_message_attachments_thread_fk",
+          "tableFrom": "member_message_attachments",
+          "tableTo": "member_threads",
+          "columnsFrom": [
+            "thread_id",
             "sub_account_id"
           ],
           "columnsTo": [
@@ -44184,34 +43758,33 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "community_challenge_tasks_id_challenge_key": {
-          "name": "community_challenge_tasks_id_challenge_key",
+        "member_message_attachments_key_key": {
+          "name": "member_message_attachments_key_key",
           "nullsNotDistinct": false,
           "columns": [
-            "id",
-            "challenge_id"
+            "storage_key"
           ]
         }
       },
       "policies": {},
       "checkConstraints": {
-        "community_challenge_tasks_day_check": {
-          "name": "community_challenge_tasks_day_check",
-          "value": "\"community_challenge_tasks\".\"day\" between 1 and 365"
+        "member_message_attachments_kind_check": {
+          "name": "member_message_attachments_kind_check",
+          "value": "\"member_message_attachments\".\"kind\" in ('image', 'file', 'voice')"
         },
-        "community_challenge_tasks_title_check": {
-          "name": "community_challenge_tasks_title_check",
-          "value": "char_length(btrim(\"community_challenge_tasks\".\"title\")) between 1 and 200"
+        "member_message_attachments_name_check": {
+          "name": "member_message_attachments_name_check",
+          "value": "length(\"member_message_attachments\".\"file_name\") between 1 and 200"
         },
-        "community_challenge_tasks_description_check": {
-          "name": "community_challenge_tasks_description_check",
-          "value": "\"community_challenge_tasks\".\"description\" is null or char_length(\"community_challenge_tasks\".\"description\") <= 2000"
+        "member_message_attachments_size_check": {
+          "name": "member_message_attachments_size_check",
+          "value": "\"member_message_attachments\".\"size_bytes\" between 1 and 26214400"
         }
       },
       "isRLSEnabled": false
     },
-    "public.community_challenges": {
-      "name": "community_challenges",
+    "public.member_message_reports": {
+      "name": "member_message_reports",
       "schema": "",
       "columns": {
         "id": {
@@ -44239,20 +43812,44 @@
           "primaryKey": false,
           "notNull": true
         },
-        "title": {
-          "name": "title",
+        "reporter_contact_id": {
+          "name": "reporter_contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reported_contact_id": {
+          "name": "reported_contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "description": {
-          "name": "description",
+        "note": {
+          "name": "note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "cover_url": {
-          "name": "cover_url",
+        "snapshot": {
+          "name": "snapshot",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -44262,30 +43859,23 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'draft'"
+          "default": "'open'"
         },
-        "starts_on": {
-          "name": "starts_on",
-          "type": "date",
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "days": {
-          "name": "days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "allow_notes": {
-          "name": "allow_notes",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "created_by": {
-          "name": "created_by",
+        "resolved_by": {
+          "name": "resolved_by",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolution_note": {
+          "name": "resolution_note",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -44305,17 +43895,38 @@
         }
       },
       "indexes": {
-        "community_challenges_portal_idx": {
-          "name": "community_challenges_portal_idx",
+        "member_message_reports_sub_account_idx": {
+          "name": "member_message_reports_sub_account_idx",
           "columns": [
             {
-              "expression": "portal_id",
+              "expression": "sub_account_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "starts_on",
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "member_message_reports_thread_idx": {
+          "name": "member_message_reports_thread_idx",
+          "columns": [
+            {
+              "expression": "thread_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -44328,12 +43939,25 @@
         }
       },
       "foreignKeys": {
-        "community_challenges_created_by_profiles_id_fk": {
-          "name": "community_challenges_created_by_profiles_id_fk",
-          "tableFrom": "community_challenges",
+        "member_message_reports_message_id_member_thread_messages_id_fk": {
+          "name": "member_message_reports_message_id_member_thread_messages_id_fk",
+          "tableFrom": "member_message_reports",
+          "tableTo": "member_thread_messages",
+          "columnsFrom": [
+            "message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "member_message_reports_resolved_by_profiles_id_fk": {
+          "name": "member_message_reports_resolved_by_profiles_id_fk",
+          "tableFrom": "member_message_reports",
           "tableTo": "profiles",
           "columnsFrom": [
-            "created_by"
+            "resolved_by"
           ],
           "columnsTo": [
             "id"
@@ -44341,9 +43965,9 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "community_challenges_sub_account_fk": {
-          "name": "community_challenges_sub_account_fk",
-          "tableFrom": "community_challenges",
+        "member_message_reports_sub_account_fk": {
+          "name": "member_message_reports_sub_account_fk",
+          "tableFrom": "member_message_reports",
           "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
@@ -44356,9 +43980,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "community_challenges_portal_fk": {
-          "name": "community_challenges_portal_fk",
-          "tableFrom": "community_challenges",
+        "member_message_reports_portal_fk": {
+          "name": "member_message_reports_portal_fk",
+          "tableFrom": "member_message_reports",
           "tableTo": "portals",
           "columnsFrom": [
             "portal_id",
@@ -44370,46 +43994,80 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "member_message_reports_thread_fk": {
+          "name": "member_message_reports_thread_fk",
+          "tableFrom": "member_message_reports",
+          "tableTo": "member_threads",
+          "columnsFrom": [
+            "thread_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "member_message_reports_reporter_fk": {
+          "name": "member_message_reports_reporter_fk",
+          "tableFrom": "member_message_reports",
+          "tableTo": "contacts",
+          "columnsFrom": [
+            "reporter_contact_id",
+            "sub_account_id"
+          ],
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "member_message_reports_reported_fk": {
+          "name": "member_message_reports_reported_fk",
+          "tableFrom": "member_message_reports",
+          "tableTo": "contacts",
+          "columnsFrom": [
+            "reported_contact_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "community_challenges_id_sub_account_key": {
-          "name": "community_challenges_id_sub_account_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "sub_account_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "community_challenges_title_check": {
-          "name": "community_challenges_title_check",
-          "value": "char_length(btrim(\"community_challenges\".\"title\")) between 1 and 120"
+        "member_message_reports_reason_check": {
+          "name": "member_message_reports_reason_check",
+          "value": "\"member_message_reports\".\"reason\" in ('spam', 'harassment', 'inappropriate', 'scam', 'other')"
         },
-        "community_challenges_description_check": {
-          "name": "community_challenges_description_check",
-          "value": "\"community_challenges\".\"description\" is null or char_length(\"community_challenges\".\"description\") <= 5000"
+        "member_message_reports_status_check": {
+          "name": "member_message_reports_status_check",
+          "value": "\"member_message_reports\".\"status\" in ('open', 'resolved', 'dismissed')"
         },
-        "community_challenges_cover_check": {
-          "name": "community_challenges_cover_check",
-          "value": "\"community_challenges\".\"cover_url\" is null or (\"community_challenges\".\"cover_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"community_challenges\".\"cover_url\") <= 1000)"
+        "member_message_reports_note_check": {
+          "name": "member_message_reports_note_check",
+          "value": "\"member_message_reports\".\"note\" is null or char_length(\"member_message_reports\".\"note\") <= 1000"
         },
-        "community_challenges_status_check": {
-          "name": "community_challenges_status_check",
-          "value": "\"community_challenges\".\"status\" in ('draft', 'published', 'archived')"
+        "member_message_reports_snapshot_check": {
+          "name": "member_message_reports_snapshot_check",
+          "value": "\"member_message_reports\".\"snapshot\" is null or char_length(\"member_message_reports\".\"snapshot\") <= 2000"
         },
-        "community_challenges_days_check": {
-          "name": "community_challenges_days_check",
-          "value": "\"community_challenges\".\"days\" between 1 and 365"
+        "member_message_reports_resolution_check": {
+          "name": "member_message_reports_resolution_check",
+          "value": "\"member_message_reports\".\"resolution_note\" is null or char_length(\"member_message_reports\".\"resolution_note\") <= 1000"
         }
       },
       "isRLSEnabled": false
     },
-    "public.community_checkins": {
-      "name": "community_checkins",
+    "public.member_thread_members": {
+      "name": "member_thread_members",
       "schema": "",
       "columns": {
         "agency_id": {
@@ -44424,8 +44082,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "portal_id": {
-          "name": "portal_id",
+        "thread_id": {
+          "name": "thread_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -44436,301 +44094,66 @@
           "primaryKey": false,
           "notNull": true
         },
-        "day": {
-          "name": "day",
-          "type": "date",
+        "role": {
+          "name": "role",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": "'member'"
         },
-        "created_at": {
-          "name": "created_at",
+        "joined_at": {
+          "name": "joined_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_checkins_day_idx": {
-          "name": "community_checkins_day_idx",
-          "columns": [
-            {
-              "expression": "portal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "day",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_checkins_sub_account_fk": {
-          "name": "community_checkins_sub_account_fk",
-          "tableFrom": "community_checkins",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
         },
-        "community_checkins_portal_fk": {
-          "name": "community_checkins_portal_fk",
-          "tableFrom": "community_checkins",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_checkins_contact_fk": {
-          "name": "community_checkins_contact_fk",
-          "tableFrom": "community_checkins",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_checkins_pkey": {
-          "name": "community_checkins_pkey",
-          "columns": [
-            "portal_id",
-            "contact_id",
-            "day"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.community_engagement_settings": {
-      "name": "community_engagement_settings",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "widgets": {
-          "name": "widgets",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "replay_channel_id": {
-          "name": "replay_channel_id",
-          "type": "uuid",
+        "last_read_at": {
+          "name": "last_read_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "recordings_page": {
-          "name": "recordings_page",
+        "muted": {
+          "name": "muted",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
         },
-        "checkins_enabled": {
-          "name": "checkins_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "badges_seeded": {
-          "name": "badges_seeded",
+        "pinned": {
+          "name": "pinned",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
+        "archived": {
+          "name": "archived",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": false
         },
-        "updated_at": {
-          "name": "updated_at",
+        "left_at": {
+          "name": "left_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "community_engagement_settings_replay_channel_id_community_channels_id_fk": {
-          "name": "community_engagement_settings_replay_channel_id_community_channels_id_fk",
-          "tableFrom": "community_engagement_settings",
-          "tableTo": "community_channels",
-          "columnsFrom": [
-            "replay_channel_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "notNull": false
         },
-        "community_engagement_settings_sub_account_fk": {
-          "name": "community_engagement_settings_sub_account_fk",
-          "tableFrom": "community_engagement_settings",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_engagement_settings_portal_fk": {
-          "name": "community_engagement_settings_portal_fk",
-          "tableFrom": "community_engagement_settings",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "community_engagement_settings_widgets_check": {
-          "name": "community_engagement_settings_widgets_check",
-          "value": "jsonb_typeof(\"community_engagement_settings\".\"widgets\") = 'object' and length(\"community_engagement_settings\".\"widgets\"::text) <= 20000"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_event_attendance": {
-      "name": "community_event_attendance",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event_id": {
-          "name": "event_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurs_at": {
-          "name": "occurs_at",
+        "emailed_at": {
+          "name": "emailed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true
-        },
-        "first_seen": {
-          "name": "first_seen",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_seen": {
-          "name": "last_seen",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "seconds": {
-          "name": "seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
         }
       },
       "indexes": {
-        "community_event_attendance_occurs_idx": {
-          "name": "community_event_attendance_occurs_idx",
+        "member_thread_members_contact_idx": {
+          "name": "member_thread_members_contact_idx",
           "columns": [
             {
-              "expression": "event_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "occurs_at",
+              "expression": "contact_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -44743,9 +44166,9 @@
         }
       },
       "foreignKeys": {
-        "community_event_attendance_sub_account_fk": {
-          "name": "community_event_attendance_sub_account_fk",
-          "tableFrom": "community_event_attendance",
+        "member_thread_members_sub_account_fk": {
+          "name": "member_thread_members_sub_account_fk",
+          "tableFrom": "member_thread_members",
           "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
@@ -44758,12 +44181,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "community_event_attendance_event_fk": {
-          "name": "community_event_attendance_event_fk",
-          "tableFrom": "community_event_attendance",
-          "tableTo": "community_events",
+        "member_thread_members_thread_fk": {
+          "name": "member_thread_members_thread_fk",
+          "tableFrom": "member_thread_members",
+          "tableTo": "member_threads",
           "columnsFrom": [
-            "event_id",
+            "thread_id",
             "sub_account_id"
           ],
           "columnsTo": [
@@ -44773,9 +44196,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "community_event_attendance_contact_fk": {
-          "name": "community_event_attendance_contact_fk",
-          "tableFrom": "community_event_attendance",
+        "member_thread_members_contact_fk": {
+          "name": "member_thread_members_contact_fk",
+          "tableFrom": "member_thread_members",
           "tableTo": "contacts",
           "columnsFrom": [
             "contact_id",
@@ -44790,27 +44213,26 @@
         }
       },
       "compositePrimaryKeys": {
-        "community_event_attendance_pkey": {
-          "name": "community_event_attendance_pkey",
+        "member_thread_members_pkey": {
+          "name": "member_thread_members_pkey",
           "columns": [
-            "event_id",
-            "contact_id",
-            "occurs_at"
+            "thread_id",
+            "contact_id"
           ]
         }
       },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "community_event_attendance_seconds_check": {
-          "name": "community_event_attendance_seconds_check",
-          "value": "\"community_event_attendance\".\"seconds\" between 0 and 86400"
+        "member_thread_members_role_check": {
+          "name": "member_thread_members_role_check",
+          "value": "\"member_thread_members\".\"role\" in ('owner', 'admin', 'member')"
         }
       },
       "isRLSEnabled": false
     },
-    "public.community_event_messages": {
-      "name": "community_event_messages",
+    "public.member_thread_messages": {
+      "name": "member_thread_messages",
       "schema": "",
       "columns": {
         "id": {
@@ -44832,56 +44254,48 @@
           "primaryKey": false,
           "notNull": true
         },
-        "event_id": {
-          "name": "event_id",
+        "thread_id": {
+          "name": "thread_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "occurs_at": {
-          "name": "occurs_at",
-          "type": "timestamp with time zone",
+        "sender_contact_id": {
+          "name": "sender_contact_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "author_user_id": {
-          "name": "author_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'chat'"
         },
         "body": {
           "name": "body",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "answered": {
-          "name": "answered",
-          "type": "boolean",
+        "reply_to_id": {
+          "name": "reply_to_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": false
+          "default": "'text'"
         },
-        "hidden": {
-          "name": "hidden",
-          "type": "boolean",
+        "edited_at": {
+          "name": "edited_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -44892,17 +44306,32 @@
         }
       },
       "indexes": {
-        "community_event_messages_room_idx": {
-          "name": "community_event_messages_room_idx",
+        "member_thread_messages_thread_idx": {
+          "name": "member_thread_messages_thread_idx",
           "columns": [
             {
-              "expression": "event_id",
+              "expression": "thread_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "occurs_at",
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "member_thread_messages_sender_idx": {
+          "name": "member_thread_messages_sender_idx",
+          "columns": [
+            {
+              "expression": "sender_contact_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -44921,12 +44350,12 @@
         }
       },
       "foreignKeys": {
-        "community_event_messages_author_user_id_profiles_id_fk": {
-          "name": "community_event_messages_author_user_id_profiles_id_fk",
-          "tableFrom": "community_event_messages",
-          "tableTo": "profiles",
+        "member_thread_messages_reply_to_id_member_thread_messages_id_fk": {
+          "name": "member_thread_messages_reply_to_id_member_thread_messages_id_fk",
+          "tableFrom": "member_thread_messages",
+          "tableTo": "member_thread_messages",
           "columnsFrom": [
-            "author_user_id"
+            "reply_to_id"
           ],
           "columnsTo": [
             "id"
@@ -44934,9 +44363,9 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "community_event_messages_sub_account_fk": {
-          "name": "community_event_messages_sub_account_fk",
-          "tableFrom": "community_event_messages",
+        "member_thread_messages_sub_account_fk": {
+          "name": "member_thread_messages_sub_account_fk",
+          "tableFrom": "member_thread_messages",
           "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
@@ -44949,12 +44378,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "community_event_messages_event_fk": {
-          "name": "community_event_messages_event_fk",
-          "tableFrom": "community_event_messages",
-          "tableTo": "community_events",
+        "member_thread_messages_thread_fk": {
+          "name": "member_thread_messages_thread_fk",
+          "tableFrom": "member_thread_messages",
+          "tableTo": "member_threads",
           "columnsFrom": [
-            "event_id",
+            "thread_id",
             "sub_account_id"
           ],
           "columnsTo": [
@@ -44964,12 +44393,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "community_event_messages_contact_fk": {
-          "name": "community_event_messages_contact_fk",
-          "tableFrom": "community_event_messages",
+        "member_thread_messages_sender_fk": {
+          "name": "member_thread_messages_sender_fk",
+          "tableFrom": "member_thread_messages",
           "tableTo": "contacts",
           "columnsFrom": [
-            "contact_id",
+            "sender_contact_id",
             "sub_account_id"
           ],
           "columnsTo": [
@@ -44981,422 +44410,35 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "community_event_messages_kind_check": {
-          "name": "community_event_messages_kind_check",
-          "value": "\"community_event_messages\".\"kind\" in ('chat', 'question')"
-        },
-        "community_event_messages_body_check": {
-          "name": "community_event_messages_body_check",
-          "value": "char_length(btrim(\"community_event_messages\".\"body\")) between 1 and 500"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_event_rsvps": {
-      "name": "community_event_rsvps",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event_id": {
-          "name": "event_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurs_at": {
-          "name": "occurs_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_event_rsvps_occurs_idx": {
-          "name": "community_event_rsvps_occurs_idx",
+      "uniqueConstraints": {
+        "member_thread_messages_id_thread_key": {
+          "name": "member_thread_messages_id_thread_key",
+          "nullsNotDistinct": false,
           "columns": [
-            {
-              "expression": "event_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "occurs_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_event_rsvps_sub_account_fk": {
-          "name": "community_event_rsvps_sub_account_fk",
-          "tableFrom": "community_event_rsvps",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
             "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_event_rsvps_event_fk": {
-          "name": "community_event_rsvps_event_fk",
-          "tableFrom": "community_event_rsvps",
-          "tableTo": "community_events",
-          "columnsFrom": [
-            "event_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_event_rsvps_contact_fk": {
-          "name": "community_event_rsvps_contact_fk",
-          "tableFrom": "community_event_rsvps",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_event_rsvps_pkey": {
-          "name": "community_event_rsvps_pkey",
-          "columns": [
-            "event_id",
-            "contact_id",
-            "occurs_at"
+            "thread_id"
           ]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.community_funnel_events": {
-      "name": "community_funnel_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "community_funnel_events_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "step": {
-          "name": "step",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tier_id": {
-          "name": "tier_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ref": {
-          "name": "ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_funnel_events_portal_idx": {
-          "name": "community_funnel_events_portal_idx",
-          "columns": [
-            {
-              "expression": "portal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_funnel_events_sub_account_fk": {
-          "name": "community_funnel_events_sub_account_fk",
-          "tableFrom": "community_funnel_events",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_funnel_events_portal_fk": {
-          "name": "community_funnel_events_portal_fk",
-          "tableFrom": "community_funnel_events",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_funnel_events_contact_fk": {
-          "name": "community_funnel_events_contact_fk",
-          "tableFrom": "community_funnel_events",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "community_funnel_events_step_check": {
-          "name": "community_funnel_events_step_check",
-          "value": "\"community_funnel_events\".\"step\" in ('locked_view', 'upgrade_view', 'checkout_start', 'purchase')"
+        "member_thread_messages_kind_check": {
+          "name": "member_thread_messages_kind_check",
+          "value": "\"member_thread_messages\".\"kind\" in ('text', 'image', 'file', 'voice', 'system')"
         },
-        "community_funnel_events_ref_check": {
-          "name": "community_funnel_events_ref_check",
-          "value": "\"community_funnel_events\".\"ref\" is null or char_length(\"community_funnel_events\".\"ref\") <= 200"
+        "member_thread_messages_body_check": {
+          "name": "member_thread_messages_body_check",
+          "value": "\"member_thread_messages\".\"body\" is null or char_length(\"member_thread_messages\".\"body\") between 1 and 2000"
+        },
+        "member_thread_messages_content_check": {
+          "name": "member_thread_messages_content_check",
+          "value": "\"member_thread_messages\".\"body\" is not null or \"member_thread_messages\".\"kind\" in ('image', 'file', 'voice') or \"member_thread_messages\".\"deleted_at\" is not null"
         }
       },
       "isRLSEnabled": false
     },
-    "public.community_leaderboard_prefs": {
-      "name": "community_leaderboard_prefs",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hide_name": {
-          "name": "hide_name",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "last_level_seen": {
-          "name": "last_level_seen",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "community_leaderboard_prefs_sub_account_fk": {
-          "name": "community_leaderboard_prefs_sub_account_fk",
-          "tableFrom": "community_leaderboard_prefs",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_leaderboard_prefs_portal_fk": {
-          "name": "community_leaderboard_prefs_portal_fk",
-          "tableFrom": "community_leaderboard_prefs",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_leaderboard_prefs_contact_fk": {
-          "name": "community_leaderboard_prefs_contact_fk",
-          "tableFrom": "community_leaderboard_prefs",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_leaderboard_prefs_pkey": {
-          "name": "community_leaderboard_prefs_pkey",
-          "columns": [
-            "portal_id",
-            "contact_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "community_leaderboard_prefs_level_check": {
-          "name": "community_leaderboard_prefs_level_check",
-          "value": "\"community_leaderboard_prefs\".\"last_level_seen\" between 1 and 20"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_levels": {
-      "name": "community_levels",
+    "public.member_threads": {
+      "name": "member_threads",
       "schema": "",
       "columns": {
         "id": {
@@ -45420,311 +44462,6 @@
         },
         "portal_id": {
           "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "level": {
-          "name": "level",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "icon": {
-          "name": "icon",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "min_points": {
-          "name": "min_points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "community_levels_sub_account_fk": {
-          "name": "community_levels_sub_account_fk",
-          "tableFrom": "community_levels",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_levels_portal_fk": {
-          "name": "community_levels_portal_fk",
-          "tableFrom": "community_levels",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "community_levels_key": {
-          "name": "community_levels_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "portal_id",
-            "level"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "community_levels_level_check": {
-          "name": "community_levels_level_check",
-          "value": "\"community_levels\".\"level\" between 1 and 20"
-        },
-        "community_levels_name_check": {
-          "name": "community_levels_name_check",
-          "value": "char_length(btrim(\"community_levels\".\"name\")) between 1 and 40"
-        },
-        "community_levels_icon_check": {
-          "name": "community_levels_icon_check",
-          "value": "\"community_levels\".\"icon\" is null or char_length(\"community_levels\".\"icon\") between 1 and 40"
-        },
-        "community_levels_points_check": {
-          "name": "community_levels_points_check",
-          "value": "\"community_levels\".\"min_points\" between 0 and 100000000 and (\"community_levels\".\"level\" > 1 or \"community_levels\".\"min_points\" = 0)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_member_badges": {
-      "name": "community_member_badges",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "badge_id": {
-          "name": "badge_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "awarded_by": {
-          "name": "awarded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "automatic": {
-          "name": "automatic",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "seen_at": {
-          "name": "seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_member_badges_member_idx": {
-          "name": "community_member_badges_member_idx",
-          "columns": [
-            {
-              "expression": "portal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_member_badges_awarded_by_profiles_id_fk": {
-          "name": "community_member_badges_awarded_by_profiles_id_fk",
-          "tableFrom": "community_member_badges",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "awarded_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "community_member_badges_sub_account_fk": {
-          "name": "community_member_badges_sub_account_fk",
-          "tableFrom": "community_member_badges",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_member_badges_badge_fk": {
-          "name": "community_member_badges_badge_fk",
-          "tableFrom": "community_member_badges",
-          "tableTo": "community_badges",
-          "columnsFrom": [
-            "badge_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_member_badges_contact_fk": {
-          "name": "community_member_badges_contact_fk",
-          "tableFrom": "community_member_badges",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_member_badges_portal_fk": {
-          "name": "community_member_badges_portal_fk",
-          "tableFrom": "community_member_badges",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_member_badges_pkey": {
-          "name": "community_member_badges_pkey",
-          "columns": [
-            "badge_id",
-            "contact_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.community_member_streaks": {
-      "name": "community_member_streaks",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -45735,25 +44472,56 @@
           "primaryKey": false,
           "notNull": true
         },
-        "current": {
-          "name": "current",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "longest": {
-          "name": "longest",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "last_day": {
-          "name": "last_day",
-          "type": "date",
+        "contact_a": {
+          "name": "contact_a",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "contact_b": {
+          "name": "contact_b",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "photo_key": {
+          "name": "photo_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_contact_id": {
+          "name": "created_by_contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "realtime_topic": {
+          "name": "realtime_topic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')"
+        },
+        "last_message_at": {
+          "name": "last_message_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
@@ -45763,119 +44531,9 @@
           "default": "now()"
         }
       },
-      "indexes": {},
-      "foreignKeys": {
-        "community_member_streaks_sub_account_fk": {
-          "name": "community_member_streaks_sub_account_fk",
-          "tableFrom": "community_member_streaks",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_member_streaks_portal_fk": {
-          "name": "community_member_streaks_portal_fk",
-          "tableFrom": "community_member_streaks",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_member_streaks_contact_fk": {
-          "name": "community_member_streaks_contact_fk",
-          "tableFrom": "community_member_streaks",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_member_streaks_pkey": {
-          "name": "community_member_streaks_pkey",
-          "columns": [
-            "portal_id",
-            "contact_id",
-            "kind"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "community_member_streaks_kind_check": {
-          "name": "community_member_streaks_kind_check",
-          "value": "\"community_member_streaks\".\"kind\" in ('activity', 'checkin')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_points_daily": {
-      "name": "community_points_daily",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "day": {
-          "name": "day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "points": {
-          "name": "points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
       "indexes": {
-        "community_points_daily_day_idx": {
-          "name": "community_points_daily_day_idx",
+        "member_threads_dm_key": {
+          "name": "member_threads_dm_key",
           "columns": [
             {
               "expression": "portal_id",
@@ -45884,7 +44542,50 @@
               "nulls": "last"
             },
             {
-              "expression": "day",
+              "expression": "contact_a",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "contact_b",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "kind = 'dm'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "member_threads_sub_account_idx": {
+          "name": "member_threads_sub_account_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_message_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "member_threads_contact_b_idx": {
+          "name": "member_threads_contact_b_idx",
+          "columns": [
+            {
+              "expression": "contact_b",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -45897,371 +44598,12 @@
         }
       },
       "foreignKeys": {
-        "community_points_daily_sub_account_fk": {
-          "name": "community_points_daily_sub_account_fk",
-          "tableFrom": "community_points_daily",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_points_daily_portal_fk": {
-          "name": "community_points_daily_portal_fk",
-          "tableFrom": "community_points_daily",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_points_daily_contact_fk": {
-          "name": "community_points_daily_contact_fk",
-          "tableFrom": "community_points_daily",
+        "member_threads_created_by_contact_id_contacts_id_fk": {
+          "name": "member_threads_created_by_contact_id_contacts_id_fk",
+          "tableFrom": "member_threads",
           "tableTo": "contacts",
           "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_points_daily_pkey": {
-          "name": "community_points_daily_pkey",
-          "columns": [
-            "portal_id",
-            "contact_id",
-            "day"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.community_points_grandfather": {
-      "name": "community_points_grandfather",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "points": {
-          "name": "points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "level": {
-          "name": "level",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "community_points_grandfather_sub_account_fk": {
-          "name": "community_points_grandfather_sub_account_fk",
-          "tableFrom": "community_points_grandfather",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_points_grandfather_portal_fk": {
-          "name": "community_points_grandfather_portal_fk",
-          "tableFrom": "community_points_grandfather",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_points_grandfather_contact_fk": {
-          "name": "community_points_grandfather_contact_fk",
-          "tableFrom": "community_points_grandfather",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_points_grandfather_pkey": {
-          "name": "community_points_grandfather_pkey",
-          "columns": [
-            "portal_id",
-            "contact_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.community_points_ledger": {
-      "name": "community_points_ledger",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "community_points_ledger_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rule_key": {
-          "name": "rule_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "points": {
-          "name": "points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_type": {
-          "name": "source_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_key": {
-          "name": "source_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "day": {
-          "name": "day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_points_ledger_member_idx": {
-          "name": "community_points_ledger_member_idx",
-          "columns": [
-            {
-              "expression": "portal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "community_points_ledger_day_idx": {
-          "name": "community_points_ledger_day_idx",
-          "columns": [
-            {
-              "expression": "portal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "day",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "community_points_ledger_source_idx": {
-          "name": "community_points_ledger_source_idx",
-          "columns": [
-            {
-              "expression": "source_type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "community_points_ledger_contact_idx": {
-          "name": "community_points_ledger_contact_idx",
-          "columns": [
-            {
-              "expression": "contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_points_ledger_created_by_profiles_id_fk": {
-          "name": "community_points_ledger_created_by_profiles_id_fk",
-          "tableFrom": "community_points_ledger",
-          "tableTo": "profiles",
-          "columnsFrom": [
-            "created_by"
+            "created_by_contact_id"
           ],
           "columnsTo": [
             "id"
@@ -46269,9 +44611,9 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "community_points_ledger_sub_account_fk": {
-          "name": "community_points_ledger_sub_account_fk",
-          "tableFrom": "community_points_ledger",
+        "member_threads_sub_account_fk": {
+          "name": "member_threads_sub_account_fk",
+          "tableFrom": "member_threads",
           "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
@@ -46284,9 +44626,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "community_points_ledger_portal_fk": {
-          "name": "community_points_ledger_portal_fk",
-          "tableFrom": "community_points_ledger",
+        "member_threads_portal_fk": {
+          "name": "member_threads_portal_fk",
+          "tableFrom": "member_threads",
           "tableTo": "portals",
           "columnsFrom": [
             "portal_id",
@@ -46299,12 +44641,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "community_points_ledger_contact_fk": {
-          "name": "community_points_ledger_contact_fk",
-          "tableFrom": "community_points_ledger",
+        "member_threads_contact_a_fk": {
+          "name": "member_threads_contact_a_fk",
+          "tableFrom": "member_threads",
           "tableTo": "contacts",
           "columnsFrom": [
-            "contact_id",
+            "contact_a",
             "sub_account_id"
           ],
           "columnsTo": [
@@ -46313,125 +44655,13 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "community_points_ledger_points_check": {
-          "name": "community_points_ledger_points_check",
-          "value": "\"community_points_ledger\".\"points\" between -100000 and 100000 and \"community_points_ledger\".\"points\" <> 0"
         },
-        "community_points_ledger_note_check": {
-          "name": "community_points_ledger_note_check",
-          "value": "\"community_points_ledger\".\"note\" is null or char_length(\"community_points_ledger\".\"note\") <= 200"
-        },
-        "community_points_ledger_source_key_check": {
-          "name": "community_points_ledger_source_key_check",
-          "value": "\"community_points_ledger\".\"source_key\" is null or char_length(\"community_points_ledger\".\"source_key\") <= 100"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_points_rules": {
-      "name": "community_points_rules",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rule_key": {
-          "name": "rule_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "points": {
-          "name": "points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "daily_cap": {
-          "name": "daily_cap",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "community_points_rules_sub_account_fk": {
-          "name": "community_points_rules_sub_account_fk",
-          "tableFrom": "community_points_rules",
-          "tableTo": "sub_accounts",
+        "member_threads_contact_b_fk": {
+          "name": "member_threads_contact_b_fk",
+          "tableFrom": "member_threads",
+          "tableTo": "contacts",
           "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_points_rules_portal_fk": {
-          "name": "community_points_rules_portal_fk",
-          "tableFrom": "community_points_rules",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
+            "contact_b",
             "sub_account_id"
           ],
           "columnsTo": [
@@ -46444,426 +44674,35 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "community_points_rules_key": {
-          "name": "community_points_rules_key",
+        "member_threads_id_sub_account_key": {
+          "name": "member_threads_id_sub_account_key",
           "nullsNotDistinct": false,
           "columns": [
-            "portal_id",
-            "rule_key"
+            "id",
+            "sub_account_id"
+          ]
+        },
+        "member_threads_topic_key": {
+          "name": "member_threads_topic_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "realtime_topic"
           ]
         }
       },
       "policies": {},
       "checkConstraints": {
-        "community_points_rules_rule_check": {
-          "name": "community_points_rules_rule_check",
-          "value": "\"community_points_rules\".\"rule_key\" in ('post', 'comment', 'like_received', 'lesson_completed', 'daily_check_in', 'event_rsvp', 'event_attended', 'challenge_task_done', 'challenge_completed')"
+        "member_threads_kind_check": {
+          "name": "member_threads_kind_check",
+          "value": "\"member_threads\".\"kind\" in ('dm', 'group')"
         },
-        "community_points_rules_label_check": {
-          "name": "community_points_rules_label_check",
-          "value": "char_length(btrim(\"community_points_rules\".\"label\")) between 1 and 60"
+        "member_threads_shape_check": {
+          "name": "member_threads_shape_check",
+          "value": "(\"member_threads\".\"kind\" = 'dm' and \"member_threads\".\"contact_a\" is not null and \"member_threads\".\"contact_b\" is not null and \"member_threads\".\"contact_a\" < \"member_threads\".\"contact_b\" and \"member_threads\".\"title\" is null)\n        or (\"member_threads\".\"kind\" = 'group' and \"member_threads\".\"contact_a\" is null and \"member_threads\".\"contact_b\" is null and length(btrim(\"member_threads\".\"title\")) between 1 and 80)"
         },
-        "community_points_rules_points_check": {
-          "name": "community_points_rules_points_check",
-          "value": "\"community_points_rules\".\"points\" between 0 and 1000"
-        },
-        "community_points_rules_cap_check": {
-          "name": "community_points_rules_cap_check",
-          "value": "\"community_points_rules\".\"daily_cap\" is null or \"community_points_rules\".\"daily_cap\" between 1 and 100000"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_points_totals": {
-      "name": "community_points_totals",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "points": {
-          "name": "points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_points_totals_rank_idx": {
-          "name": "community_points_totals_rank_idx",
-          "columns": [
-            {
-              "expression": "portal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "points",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_points_totals_sub_account_fk": {
-          "name": "community_points_totals_sub_account_fk",
-          "tableFrom": "community_points_totals",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_points_totals_portal_fk": {
-          "name": "community_points_totals_portal_fk",
-          "tableFrom": "community_points_totals",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_points_totals_contact_fk": {
-          "name": "community_points_totals_contact_fk",
-          "tableFrom": "community_points_totals",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_points_totals_pkey": {
-          "name": "community_points_totals_pkey",
-          "columns": [
-            "portal_id",
-            "contact_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.community_team_members": {
-      "name": "community_team_members",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "team_id": {
-          "name": "team_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_team_members_team_idx": {
-          "name": "community_team_members_team_idx",
-          "columns": [
-            {
-              "expression": "team_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_team_members_sub_account_fk": {
-          "name": "community_team_members_sub_account_fk",
-          "tableFrom": "community_team_members",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_team_members_team_fk": {
-          "name": "community_team_members_team_fk",
-          "tableFrom": "community_team_members",
-          "tableTo": "community_teams",
-          "columnsFrom": [
-            "team_id",
-            "portal_id"
-          ],
-          "columnsTo": [
-            "id",
-            "portal_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_team_members_contact_fk": {
-          "name": "community_team_members_contact_fk",
-          "tableFrom": "community_team_members",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "community_team_members_pkey": {
-          "name": "community_team_members_pkey",
-          "columns": [
-            "portal_id",
-            "contact_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.community_teams": {
-      "name": "community_teams",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "portal_id": {
-          "name": "portal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "color": {
-          "name": "color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "icon": {
-          "name": "icon",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_teams_portal_idx": {
-          "name": "community_teams_portal_idx",
-          "columns": [
-            {
-              "expression": "portal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_teams_sub_account_fk": {
-          "name": "community_teams_sub_account_fk",
-          "tableFrom": "community_teams",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_teams_portal_fk": {
-          "name": "community_teams_portal_fk",
-          "tableFrom": "community_teams",
-          "tableTo": "portals",
-          "columnsFrom": [
-            "portal_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "community_teams_id_sub_account_key": {
-          "name": "community_teams_id_sub_account_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "sub_account_id"
-          ]
-        },
-        "community_teams_id_portal_key": {
-          "name": "community_teams_id_portal_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "portal_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "community_teams_name_check": {
-          "name": "community_teams_name_check",
-          "value": "char_length(btrim(\"community_teams\".\"name\")) between 1 and 60"
-        },
-        "community_teams_color_check": {
-          "name": "community_teams_color_check",
-          "value": "\"community_teams\".\"color\" is null or \"community_teams\".\"color\" ~ '^#[0-9a-f]{6}$'"
-        },
-        "community_teams_icon_check": {
-          "name": "community_teams_icon_check",
-          "value": "\"community_teams\".\"icon\" is null or char_length(\"community_teams\".\"icon\") between 1 and 40"
+        "member_threads_photo_check": {
+          "name": "member_threads_photo_check",
+          "value": "\"member_threads\".\"photo_key\" is null or length(\"member_threads\".\"photo_key\") <= 300"
         }
       },
       "isRLSEnabled": false

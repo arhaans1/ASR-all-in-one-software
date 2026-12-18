@@ -515,6 +515,9 @@ one per line (up to 80 characters each, all different). Answers can't be changed
 
 ## Member chat
 
+Since 1446-1448 member chat is **Messages** (next section): one-to-one and group conversations at `/messages`, on new
+tables. What follows is still true of switching it on, limits, blocks and emails; the old `/chats` links redirect.
+
 Members can message each other one to one, as in GHL's and Skool's community chat. It's **off** until the team
 turns on **Let members message each other** in the main community's Settings, or Courses & Community → Settings →
 Member chat (`communities.member_chat`, the main community only). While it's off, the team sees a **Turn on member chat**
@@ -538,6 +541,80 @@ Members page.
 
 Functions (`withService`): `student_chats`, `student_chat` (opens one and marks it read), `student_send_chat`,
 `student_block_member`, `student_chat_unread` (NULL while chat is off), `member_chat_notice`.
+
+## Messages
+
+Members' private messages (1446-1448; `packages/core/src/member-messages.ts`, `member-message-files.ts`,
+`member-messages-view.ts`). Turned on with member chat (above), per community (main community of each portal).
+
+- **Where**: `/learn/<portal>/messages` (and `/messages` on a portal domain): the conversation list, with search and
+  All / Unread / Groups (archived ones under **Archived**); `/messages/<thread>` one conversation; `/messages/new` to
+  pick a member (or `?to=<member>`, the first message to them) or start a group. `/chats` redirects to `/messages`
+  (keeping the query) and `/chats/<member>` to that conversation (or a new one), so old links, emails and the Members
+  tab's Message buttons keep working. The sidebar's **Messages** row (and its icon when collapsed) opens it, with the
+  unread count (muted conversations aren't counted).
+- **Layout**: desktop, the list (about 320 px) beside the open conversation in a centre about 1000 px wide, no right
+  rail; phones, the list full screen and a conversation full screen over the header and bottom tabs, with a back
+  button and the box pinned above the keyboard and home bar. Theme tokens only (docs/PORTAL-THEME.md).
+- **Conversations**: one-to-one (one per pair per portal, `member_threads.kind = 'dm'`, started by the first message)
+  and groups (`'group'`: a name up to 80 characters, an optional photo, the starter and 2 to 49 others from the
+  portal's members). Who can start groups: **Everyone**, **Only the team** (the team's own portal profiles) or **No
+  group chats** (`communities.member_group_chat_mode`, Settings → Member chat or `set_member_chat_settings`); groups
+  already started keep working. In a group the owner and admins rename it, change its photo and add or remove people;
+  the owner makes admins; anyone can leave (the oldest admin, else member, becomes owner when the owner leaves). A
+  group's realtime topic changes whenever someone leaves or is removed, so they stop getting its pings.
+- **Messages**: text up to 2,000 characters with links, emoji, replies (quoted), photos, files and voice notes. Edit
+  your own within 15 minutes ("edited"); delete your own ("Message deleted" for everyone, its files removed). Day
+  separators and times; in groups the sender's name and face. **Seen** under your last message in a one-to-one once
+  they've read it, **Seen by N** (or by everyone) in a group, from each member's `last_read_at`.
+- **Files**: photos (JPG, PNG, WebP, GIF, HEIC, up to 10 MB; re-encoded to WebP, 2400 px at most; GIFs kept), PDF,
+  Word, Excel and PowerPoint (no macros) and audio (up to 25 MB), voice notes (recorded in the browser, up to 5
+  minutes); up to 10 per message. The browser uploads to a one-time address in the private `member-messages` bucket
+  under `<account>/<member>/`; on send the server reads each file back and checks it by its bytes (as Library
+  documents), then the database checks the keys are the sender's own and unused. They're served only through
+  `/messages/file/<id>` (and a group's photo through `/messages/photo/<thread>`) after the signed session and
+  `app.student_message_file` / `app.student_message_photo` (the viewer is in the conversation), as a 5-minute signed
+  link; photos and audio open in the page (a lightbox for photos), documents download. Files never sent and replaced
+  group photos are swept by the jobs tick after a day (`app.orphan_storage_files`).
+- **Live**: the database sends a content-free ping (`realtime.send`) on the thread's topic (`mt-…`) and on each
+  member's inbox topic (`mi-…`, `member_inboxes`) when a message is sent, edited or deleted and when someone reads;
+  the page then fetches what changed through the server. The browser uses Supabase Realtime with the public key (loaded
+  only on these pages); nothing private goes over it. A poll covers missed pings: every 30 s while connected, every
+  6 s when not, paused while the tab is hidden. **Typing**: a broadcast with an opaque per-member key, shown for about
+  4 seconds. **Presence**: "Online" (active in the last 3 minutes) or "Active 5m ago", from `member_profiles.last_active_at`.
+- **Mute** (no emails, not in the unread count), **Pin** (to the top), **Archive** (until a new message), per member.
+  **Block** from a one-to-one's info (as before: neither can message the other; in groups a blocked member's
+  messages are folded away). **Report** a conversation or one message (spam, harassment, inappropriate, scam, other,
+  an optional note; the message's text goes to the team only if the member ticks "Share this message's text"), 10 a
+  day. Limits as member chat's, across groups too: 30 messages in 10 minutes, 20 new conversations a day.
+- **Lost access**: a member who no longer has access to the portal can still read their conversations but not send;
+  a one-to-one with someone who left says so.
+- **Privacy**: the team can't read messages. `member_threads`, `member_thread_members`, `member_thread_messages`,
+  `member_message_attachments` and `member_inboxes` have row-level security with no policies (and nothing granted to
+  `anon` or `authenticated`); only the `app.student_message_*` functions (`app_service`, after the signed session)
+  use them. A team member's "Preview as member" reads but never marks read or sends. `member_message_reports` is
+  readable by the team with the Community module (RLS); resolving needs "Moderate the community".
+- **Emails**: as member chat: "X sent you a message" or "X wrote in <group>", a link to the conversation, never the
+  text; not while they're reading, at most one every 6 hours per conversation, never for muted ones
+  (`app.member_message_notices`). There's no bell entry for messages yet (the sidebar count is the signal) and no Web
+  Push, since portal members can't subscribe to push.
+- **Team side**: Courses & Community → Settings → **Member chat**: on or off, who can start groups, counts (never
+  content: conversations, groups, messages in 7 days, active members) and **Reports** (resolve, dismiss, reopen, with
+  a note). MCP: `get_member_chat_settings`, `set_member_chat_settings`, `get_member_chat_stats`,
+  `list_member_chat_reports`, `resolve_member_chat_report` (docs/MCP-TOOLS.md "Member chat"); no tool reads or sends
+  members' messages.
+- **Moving from member chat**: 1447 copied `member_chats` and their messages into the new tables (same ids) and
+  redefined `student_chats`, `student_chat`, `student_send_chat`, `student_chat_unread` and `member_chat_notice` on
+  them with the same signatures, so the old pages kept working until the new ones deployed. The old tables stay,
+  unused.
+
+Functions (`withService`): `student_message_inbox`, `student_message_thread`, `student_message_read`,
+`student_message_dm`, `student_message_person`, `student_message_people`, `student_message_send`,
+`student_message_send_dm`, `student_message_edit`, `student_message_delete`, `student_message_flag`,
+`student_message_create_group`, `student_message_group_update`, `student_message_group_add`,
+`student_message_group_leave`, `student_message_group_role`, `student_message_file`, `student_message_photo`,
+`student_message_report`, `member_message_notices`. Team (as the person): `member_chat_reports`,
+`resolve_member_chat_report`, `member_chat_stats`.
 
 ## Points and levels
 
@@ -747,6 +824,113 @@ the team's comment action after the RLS insert), `community_feed` / `community_f
 / `community_edit_own_post` / `community_edit_own_comment` / `community_toggle_comment_like` / `community_reply_comment` / `community_follow_post`
 (all gated by `community_is_member`), `ensure_general_community`, and moderation: `student_community_roles` and `student_mod_*` (see "Roles and moderation"). Staff use the tables under RLS
 (`community` module; admins manage).
+
+## Rich posts (Community Phase 2)
+
+Migrations 1443–1445; `packages/core/src/community-feed*.ts`, `community-reactions.ts`, `community-tags.ts`,
+`community-reports.ts`; portal UI in `apps/web/src/app/learn/[subAccountId]/_ui/feed/`. Everything is in side tables
+keyed by the post (no new columns on `community_posts`), so older code keeps reading posts as before.
+
+- **Composer.** Title, text with @mention suggestions (the Members directory; picking writes "@Name "), channel, up to
+  3 tags, and a toolbar: images (up to 10, shrunk to 1600 px WebP in the browser and sent one at a time, re-encoded on
+  the server like Phase 1 images), a video link, files (PDF, Word, Excel, PowerPoint; up to 5, 25 MB each), a poll and
+  emoji. Files go straight to the private `community-files` bucket through one-time upload addresses under
+  `<account>/<contact>/`, are read back and checked by their bytes (no macros) when posting, and removed if the post is
+  refused. What's typed is kept in the browser per channel (`localStorage`, `asr-draft:<account>:<community>:<channel>`)
+  until it's posted. Voice notes: the table takes `kind = 'audio'`, but the portal has no recorder yet.
+- **Media.** `community_post_media` (image: an https link; file/audio: a storage path, never public). The first image
+  is also the post's `image_url`, so older readers show it. Cards show 1–4 tiles with "+N" and a full-screen viewer
+  (arrow keys, Escape). A file opens through a 10-minute signed link after the member's own read of the post
+  (`app.student_post_file`).
+- **Link cards.** The first non-video link's Open Graph card is fetched once when posting (`fetchLinkPreview`: http/https
+  only, ports 80/443, every resolved address checked against private ranges, each redirect re-checked, 3 s, 512 KB, HTML
+  only; images https only). If anything fails the post keeps the plain link. Stored in `community_post_links`.
+- **Member polls.** On by default per portal (`community_feed_settings.member_polls`); 2–6 answers, optional closing
+  time and "several answers" (`community_poll_settings`; choices in `community_poll_choices`, single answers stay in
+  `community_poll_votes`). `app.community_polls` returns `multiple`, `closes_at` and `mine_list`; a poll past its closing
+  time is closed.
+- **Cards.** Role and tier badges, tags, text cut at 6 lines with "See more", media, files, link card, poll, reactions,
+  comments, views (`community_post_stats`, counted once per browser session when the post's page opens), share
+  (the device's share sheet, else copy link), bookmark and "…" (save, copy link, hide for me, report). Pinned posts stay
+  first.
+
+## Reactions
+
+Like (heart), love, celebrate, laugh, insightful and support; one per member per post or comment
+(`community_reactions`). The heart is the old like: triggers keep `community_likes` / `community_comment_likes` (and
+their counts) in step both ways, and 1444 copied existing likes in. Tap = heart on or off; hold (or hover on a computer,
+or arrow keys) = the six; the top three and the total show, and tapping the total lists who reacted
+(`app.community_reactors`). `app.community_react` returns the new summary.
+
+## Comments
+
+Reactions on comments, Oldest / Newest / Top (`?sort=`), the first 2 replies under a comment with "View N more
+replies", @mention suggestions in comment and reply boxes, "Edited" on edited ones. A read-only channel shows no comment
+box to members (the database refuses them anyway).
+
+## Tags
+
+Per portal (`community_tags`: name, slug, a theme colour, order; up to 50), up to 3 per post (`community_post_tags`,
+checked by a trigger: same portal, at most 3). Managed by account admins and moderators on **Courses & Community →
+Reports & tags** (`/s/<sub>/learning/reports`) or the MCP tools.
+
+## Filters
+
+The feed takes `?tag=<slug>&type=text|image|video|poll|file&saved=1` (with `c`, `sort`, `page`), in a Filters panel above
+the posts; `app.community_feed_page_v2` applies them (`community_feed_page` is v2 with no filters).
+
+## Reports
+
+Members report a post, comment or member: spam, harassment, inappropriate or other, with a note up to 500 characters
+(`community_reports`; one open report per reporter and target, 30 open at most, never yourself). Moderators see open
+reports at the top of the portal feed's moderator queue (Resolve, Dismiss, Hide, Delete) and the team on **Reports &
+tags** (status filter, Resolve / Dismiss / Hide). The team can read reports (Community module) and change only their
+status. Members never learn who reported them.
+
+## Hiding
+
+A member can hide a post for themselves ("Hide for me", `community_hidden_posts`, private). A moderator can hide a post
+or comment from everyone (`community_moderation_hides`): members stop seeing it (feed, post page, search, profiles);
+moderators still see it marked "Hidden from members" with Unhide. Hiding a reported item resolves its open reports.
+
+## Blocked words
+
+`community_feed_settings.blocked_words` (up to 200): a member's post containing one waits for a moderator, even where
+posts don't need approval, with its images, files, tags and poll kept in `community_pending_post_extras` until it's
+approved or declined.
+
+## Saved posts
+
+The bookmark on a post saves it (`community_saved_posts`, up to 1,000; private: no team policy). **Saved** in the
+sidebar (after Members) and on your own profile opens `/saved`; the feed's Filters panel has "Saved only". A post the
+member can't open any more drops out.
+
+## Search (v2)
+
+`/search` has tabs (All, Posts, Comments, Members, Courses, Events), filters by group and tag, highlights the words, and
+keeps recent searches in the browser. `app.student_search_v2` returns only what the member can open (no locked or
+hidden groups, no hidden posts or comments); `app.student_search` stays for older callers.
+
+## Profiles (Phase 2)
+
+A profile has Overview and Posts tabs (`?tab=posts`: the member's posts as full cards, `app.student_member_posts`),
+Saved on your own profile, Report on someone else's, and an empty slot (`data-profile-slot="achievements"`) for badges
+and streaks.
+
+## Phase 2 database functions (portal, `withService` after the signed session)
+
+`community_feed_page_v2`, `community_submit_rich_post`, `community_react`, `community_reactors`,
+`community_save_post`, `student_saved_posts`, `community_hide_for_me`, `community_post_view`, `community_report`,
+`student_mod_reports`, `student_mod_resolve_report`, `student_mod_hide`, `student_feed_options`,
+`student_member_posts`, `student_post_file`, `student_post_files`, `student_pending_files`, `student_search_v2`.
+`community_post`, `community_polls`, `community_poll_vote`, `community_approve_post` and `student_mod_decide_post` keep
+their signatures and return the extras. Internal helpers (not granted): `community_post_extras`,
+`community_post_card`, `community_post_visible`, `community_reaction_summary`, `community_extras_check`,
+`community_apply_extras`, `community_has_blocked_word`, `community_report_moderator`, `member_polls_on`. `anon` has
+nothing on any Phase 2 table or function.
+
+Not yet: the `community-files` bucket isn't in the jobs tick's orphan sweep (`app.orphan_storage_files`); files are
+removed by the app when a post is deleted or refused.
 
 ## Engagement: points (Phase 4, 1449–1452)
 
