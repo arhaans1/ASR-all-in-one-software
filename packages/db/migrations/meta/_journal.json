@@ -5020,6 +5020,13 @@
       "when": 1797565051848,
       "tag": "1459_comm_meetings_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 719,
+      "version": "7",
+      "when": 1797565200000,
+      "tag": "1463_lesson_video_copies",
+      "breakpoints": true
     }
   ]
 }

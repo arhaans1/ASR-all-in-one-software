@@ -118,6 +118,18 @@ export function r2Client(cfg: R2Config, f: typeof fetch = fetch) {
       return bytes.byteLength > max ? null : bytes;
     },
 
+    /**
+     * Copies a file inside R2, from one bucket to the other (S3 CopyObject; the bytes stay in R2). Used for lesson
+     * videos' private copies (packages/core/src/lesson-videos.ts). Throws when the source isn't there.
+     */
+    async copy(from: R2Kind, fromKey: string, to: R2Kind, toKey: string) {
+      if (!isSafeKey(fromKey)) throw new Error("Unsafe storage key");
+      const res = await send(objectUrl(to, toKey), { method: "PUT", headers: { "x-amz-copy-source": `/${bucketOf(from)}/${encodeKey(fromKey)}` }, timeout: 120_000 });
+      const xml = await res.text();
+      // S3 can answer 200 and still fail, with an <Error> in the body.
+      if (!res.ok || /<Error>/.test(xml)) throw new Error(`R2 copy failed (${res.status})`);
+    },
+
     /** Removes files (missing ones are fine). */
     async remove(kind: R2Kind, keys: string[]) {
       for (const key of keys) {

@@ -1,4 +1,4 @@
-import { formatCertificateCode, portalWords, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
+import { formatCertificateCode, lessonVideoLink, portalWords, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
 import { isImageUrl } from "@asr/core/lesson-images";
 import { ArrowLeft, Award, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -40,7 +40,9 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
     const sp = await searchParams;
     const [preview, levels] = await portalTx(async (tx) => [await studentCoursePreview(tx, subAccountId, contactId, courseId, sp.l), await studentLevelUnlocks(tx, subAccountId, contactId)] as const);
     const unlockAt = levels?.courses[courseId] ?? null;
-    const shown = preview?.lesson ?? null;
+    const previewLesson = preview?.lesson ?? null;
+    // A Library video plays from a signed link to its private copy (docs/COURSES.md "Private lesson videos").
+    const shown = previewLesson ? { ...previewLesson, video_url: await lessonVideoLink(subAccountId, previewLesson.video_url) } : null;
     const shownEmbed = videoEmbed(shown?.video_url);
     return (
       <PortalShell sub={subAccountId} tab="learning" home={home}>
@@ -111,14 +113,22 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const firstOpen = unlockedLessons.find((l) => !l.completed) ?? unlockedLessons[0];
   const lessonId = requested ?? firstOpen?.id;
   const lesson = lessonId ? await portalTx((tx) => studentLesson(tx, subAccountId, contactId, lessonId)) : null;
+  // Only after the member's own read of the lesson: a Library video becomes a signed link to its private copy, one per
+  // lesson open (docs/COURSES.md "Private lesson videos"); other videos stay as they are. Made alongside the lesson's
+  // comments, so the link costs no extra wait.
+  const [comments, videoUrl] = await Promise.all([
+    lesson ? portalTx((tx) => studentLessonComments(tx, subAccountId, contactId, lesson.id)) : null,
+    lesson ? lessonVideoLink(subAccountId, lesson.video_url) : null,
+  ]);
+
   const all = course.modules.flatMap((m) => m.lessons);
   const done = all.filter((l) => l.completed).length;
   const idx = unlockedLessons.findIndex((l) => l.id === lesson?.id);
   const next = idx >= 0 ? unlockedLessons[idx + 1] : undefined;
   const prev = idx > 0 ? unlockedLessons[idx - 1] : undefined;
-  const embed = videoEmbed(lesson?.video_url);
+  const embed = videoEmbed(videoUrl);
   // "Lessons with a video" (docs/COURSES.md "Completing with the video"): only players that tell us the video ended.
-  const followVideo = !!lesson && embed?.kind !== "link" && videoEndTrackable(lesson.video_url);
+  const followVideo = !!lesson && embed?.kind !== "link" && videoEndTrackable(videoUrl);
   const doneForm = lesson ? (
     <form action={setLessonDoneAction.bind(null, subAccountId, courseId, lesson.id, !lesson.completed)}>
       <button
@@ -130,7 +140,6 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
     </form>
   ) : null;
   const finished = all.length > 0 && done === all.length;
-  const comments = lesson ? await portalTx((tx) => studentLessonComments(tx, subAccountId, contactId, lesson.id)) : null;
   const certificate = finished ? await portalTx((tx) => studentCertificate(tx, subAccountId, contactId, courseId)) : null;
 
   const pctDone = all.length ? Math.round((done / all.length) * 100) : 0;
@@ -258,10 +267,10 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
           {lesson ? (
             <div className="space-y-6">
             <article className="overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ring-1 ring-black/[0.06]">
-              {embed && embed.kind !== "link" && lesson.video_url ? (
+              {embed && embed.kind !== "link" && videoUrl ? (
                 <LessonVideo
                   key={lesson.id}
-                  url={lesson.video_url}
+                  url={videoUrl}
                   title={lesson.title}
                   subAccountId={subAccountId}
                   resumeAt={followVideo ? lesson.resume_at : 0}
