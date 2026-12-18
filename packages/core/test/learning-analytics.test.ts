@@ -94,7 +94,8 @@ describe("Analytics", () => {
   it("members table: completed courses, modules and lessons, watch time, active days, level, sort and filters", async () => {
     const { members } = await as(owner, (tx) => listPortalMembers(tx, subAccountId, { sort: "watch" }));
     expect(members.map((m) => m.name)).toEqual(["Asha", "Ravi"]);
-    expect(members[0]!.stats).toMatchObject({ coursesCompleted: 1, modulesCompleted: 1, lessonsCompleted: 2, watchSeconds: 300, activeDays: 0, posts: 0, level: 1, points: 2 });
+    expect(members[0]!.stats).toMatchObject({ coursesCompleted: 1, modulesCompleted: 1, lessonsCompleted: 2, watchSeconds: 300, activeDays: 1, posts: 0, level: 1, points: 2 });
+    // Completing lessons counts as an active day too (both on the same day here).
     expect(members[0]!.stats.joinedAt).toBeInstanceOf(Date);
     expect(members[1]!.stats).toMatchObject({ coursesCompleted: 0, modulesCompleted: 0, lessonsCompleted: 0, watchSeconds: 0, activeDays: 1 });
     // A portal visit counts as activity.

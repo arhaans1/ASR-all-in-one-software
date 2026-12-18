@@ -72,6 +72,12 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
   };
   const pointsWord = (n: number) => `${n} ${n === 1 ? "point" : "points"}`;
   const total = Math.max(board?.members ?? 0, 1);
+  // "Level 2 · Explorer": the portal's own level names (docs/COMMUNITY.md "Levels").
+  const levelName = new Map((board?.levels ?? []).map((l) => [l.level, l.name]));
+  const levelLabel = (n: number) => {
+    const name = levelName.get(n);
+    return name && name !== `Level ${n}` ? `Level ${n} · ${name}` : `Level ${n}`;
+  };
 
   return (
     <PortalShell sub={sub} tab="leaderboard" home={home}>
@@ -154,7 +160,7 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
                         </span>
                       ) : null}
                       {r.me ? <span className={`ml-1.5 text-xs font-normal ${eMuted}`}>(you)</span> : null}
-                      <span className={`block text-xs font-normal ${eMuted}`}>Level {r.level}</span>
+                      <span className={`block text-xs font-normal ${eMuted}`}>{levelLabel(r.level)}</span>
                     </span>
                     <span className="shrink-0 text-sm font-semibold text-[var(--primary)] tabular-nums">+{r.points}</span>
                   </li>

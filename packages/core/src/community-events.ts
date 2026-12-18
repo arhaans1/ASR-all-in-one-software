@@ -54,6 +54,8 @@ const eventInput = z.object({
   repeat: z.union([z.enum(EVENT_REPEATS), z.literal(""), z.null()]).optional(),
   /** The last day it can fall on, "YYYY-MM-DD" on the account's clock; "" or null for no end. */
   repeatUntil: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the last day"), z.literal(""), z.null()]).optional(),
+  /** Members RSVP ("Going"); reminders then go only to them (docs/COMMUNITY.md "Event RSVPs and live rooms"). */
+  rsvpEnabled: z.boolean().optional(),
   /** Days a repeating event skips ("YYYY-MM-DD"). */
   skippedDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(100, "Skip at most 100 days").optional(),
 });
@@ -195,6 +197,7 @@ export async function saveCommunityEvent(tx: UserTx, scope: Scope, communityId: 
     location: v.location || null,
     ...(v.reminders === undefined ? {} : { reminders: [...new Set(v.reminders)].sort() }),
     ...(v.origin === undefined ? {} : { origin: v.origin }),
+    ...(v.rsvpEnabled === undefined ? {} : { rsvpEnabled: v.rsvpEnabled }),
     ...(v.repeat === undefined ? {} : { repeat, repeatUntil }),
     ...(v.repeat !== undefined && !repeat ? { skippedDates: [] } : v.skippedDates === undefined ? {} : { skippedDates: [...new Set(v.skippedDates)].sort() }),
   };

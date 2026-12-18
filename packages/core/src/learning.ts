@@ -1,7 +1,8 @@
 import { communityMembers, contacts, courseEnrollments, type UserTx } from "@asr/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { levelFor, POINTS_FOR } from "./community";
+import { levelFor } from "./community";
+import { getLevels, levelOf } from "./community-points";
 import { hasPgCode, isPermissionDenied, UserFacingError } from "./errors";
 import { GROUP_COURSE_RULE_LABEL, GROUP_COURSE_RULES, type GroupCourseRule } from "./group-course-rules";
 
@@ -226,17 +227,27 @@ export async function listPortalMembers(
     `),
   );
   const stats = await memberStatsFor(tx, subAccountId);
+  // Levels as the portal in view names and counts them (its own levels, else the default nine).
+  const [scope] = rows<{ portal: string | null }>(await tx.execute(sql`select coalesce(app.current_portal(), app.portal_or_first(${subAccountId})) as portal`));
+  const levels = scope?.portal ? (await getLevels(tx, subAccountId, scope.portal)).levels : null;
+  // Everyone in the portal is in its main community, with or without a membership row (members join groups; the main
+  // community is the portal's own), so it's listed with their groups.
+  const [main] = scope?.portal
+    ? rows<{ id: string; name: string }>(await tx.execute(sql`select x.id, x.name from communities x where x.sub_account_id = ${subAccountId} and x.portal_id = ${scope.portal} and x.kind = 'general' order by x.created_at limit 1`))
+    : [];
   const monthAgo = now.getTime() - 30 * 86_400_000;
   const time = (d: string | null | undefined) => (d ? new Date(d).getTime() : null);
   const all: PortalMember[] = people.map((p) => {
     const mine = enrolled.filter((e) => e.contact_id === p.id);
-    const groups = grouped.filter((g) => g.contact_id === p.id);
+    const own = grouped.filter((g) => g.contact_id === p.id);
+    const groups = main && !own.some((g) => g.community_id === main.id) ? [{ contact_id: p.id, community_id: main.id, name: main.name, kind: "general", source: p.team ? "team" : "portal", joined_at: "" }, ...own] : own;
     const withLessons = mine.filter((e) => e.total > 0);
     const s = stats.get(p.id);
-    const seen = [p.posted_at, s?.visited_at, ...mine.map((e) => e.last_seen_at)].map(time).filter((t): t is number => t != null);
-    const joined = [...mine.map((e) => e.enrolled_at), ...groups.map((g) => g.joined_at)].map(time).filter((t): t is number => t != null);
+    const seen = [p.posted_at, s?.posted_at, s?.visited_at, ...mine.map((e) => e.last_seen_at)].map(time).filter((t): t is number => t != null);
+    const joined = [...mine.map((e) => e.enrolled_at), ...own.map((g) => g.joined_at)].map(time).filter((t): t is number => t != null);
     const lessonsCompleted = mine.reduce((n, e) => n + Math.min(e.done, e.total), 0);
-    const points = (s?.posts ?? 0) * POINTS_FOR.post + (s?.comments ?? 0) * POINTS_FOR.comment + (s?.likes ?? 0) * POINTS_FOR.likeReceived + (s?.lessons_ever ?? 0) * POINTS_FOR.lesson;
+    // The points ledger's total (team profiles never earn), so the level matches the portal's.
+    const points = s?.points ?? 0;
     return {
       contactId: p.id,
       name: p.name,
@@ -257,7 +268,7 @@ export async function listPortalMembers(
         posts: s?.posts ?? 0,
         comments: s?.comments ?? 0,
         likesReceived: s?.likes ?? 0,
-        level: levelFor(points).level,
+        level: levels ? levelOf(levels, points) : levelFor(points).level,
         points,
         joinedAt: joined.length ? new Date(Math.min(...joined)) : null,
         lastPostAt: s?.posted_at ? new Date(s.posted_at) : null,
@@ -311,7 +322,7 @@ function memberOrder(sort: MemberSort, dir: "asc" | "desc" | undefined) {
   };
 }
 
-type StatRow = { contact_id: string; modules: number; lessons_ever: number; watch: number; days: number; visited_at: string | null; posts: number; comments: number; likes: number; posted_at: string | null };
+type StatRow = { contact_id: string; modules: number; lessons_ever: number; watch: number; days: number; visited_at: string | null; posts: number; comments: number; likes: number; posted_at: string | null; points: number | null };
 
 /**
  * Per contact in the account: modules completed, lessons ever completed (for points), watch time, portal days, posts,
@@ -320,7 +331,9 @@ type StatRow = { contact_id: string; modules: number; lessons_ever: number; watc
 async function memberStatsFor(tx: UserTx, subAccountId: string): Promise<Map<string, StatRow>> {
   const r = rows<StatRow>(
     await tx.execute(sql`
-      with modules as (
+      with tz as (
+        select coalesce((select nullif(s.timezone, '') from sub_accounts s where s.id = ${subAccountId}), 'Asia/Kolkata') as z
+      ), modules as (
         select x.contact_id, count(*)::int as n from (
           select e.contact_id
           from course_enrollments e
@@ -341,41 +354,69 @@ async function memberStatsFor(tx: UserTx, subAccountId: string): Promise<Map<str
         where w.sub_account_id = ${subAccountId}
         group by e.contact_id
       ), visits as (
-        select v.contact_id, count(*)::int as n, max(v.last_at) as last
+        select v.contact_id, max(v.last_at) as last
         from portal_visits v where v.sub_account_id = ${subAccountId}
         group by v.contact_id
-      ), posts as (
-        select p.author_contact_id as contact_id, count(*)::int as n, max(p.created_at) as last
+      ), post_rows as (
+        -- Posts and comments by the contact in the portal, and the team's own written in the app (by their login,
+        -- author_user_id), counted for their team contact.
+        select p.author_contact_id as contact_id, p.id, p.created_at
         from community_posts p where p.sub_account_id = ${subAccountId} and p.author_contact_id is not null
-        group by p.author_contact_id
-      ), comments as (
-        select k.author_contact_id as contact_id, count(*)::int as n
+        union all
+        select c.id, p.id, p.created_at
+        from community_posts p join contacts c on c.sub_account_id = p.sub_account_id and c.team_user_id = p.author_user_id
+        where p.sub_account_id = ${subAccountId} and p.author_contact_id is null and p.author_user_id is not null
+      ), comment_rows as (
+        select k.author_contact_id as contact_id, k.id, k.created_at
         from community_comments k where k.sub_account_id = ${subAccountId} and k.author_contact_id is not null
-        group by k.author_contact_id
+        union all
+        select c.id, k.id, k.created_at
+        from community_comments k join contacts c on c.sub_account_id = k.sub_account_id and c.team_user_id = k.author_user_id
+        where k.sub_account_id = ${subAccountId} and k.author_contact_id is null and k.author_user_id is not null
+      ), posts as (
+        select contact_id, count(*)::int as n, max(created_at) as last from post_rows group by contact_id
+      ), comments as (
+        select contact_id, count(*)::int as n from comment_rows group by contact_id
       ), likes as (
-        -- Likes on their posts and comments from other people (1152).
+        -- Reactions of any kind (a like, love, celebrate...) on their posts and comments from other people.
         select x.contact_id, count(*)::int as n from (
-          select p.author_contact_id as contact_id
-          from community_likes l join community_posts p on p.id = l.post_id
-          where l.sub_account_id = ${subAccountId} and p.author_contact_id is not null and p.author_contact_id <> l.contact_id
+          select pr.contact_id from community_reactions r join post_rows pr on pr.id = r.post_id
+          where r.sub_account_id = ${subAccountId} and r.contact_id <> pr.contact_id
           union all
-          select k.author_contact_id
-          from community_comment_likes l join community_comments k on k.id = l.comment_id
-          where l.sub_account_id = ${subAccountId} and k.author_contact_id is not null and k.author_contact_id <> l.contact_id
+          select cr.contact_id from community_reactions r join comment_rows cr on cr.id = r.comment_id
+          where r.sub_account_id = ${subAccountId} and r.contact_id <> cr.contact_id
         ) x group by x.contact_id
+      ), days as (
+        -- Days with any activity, in the account's time zone: a portal visit, a post, a comment or a finished lesson
+        -- (the team's own portal visits aren't recorded, so their posts count).
+        select d.contact_id, count(distinct d.day)::int as n from (
+          select v.contact_id, v.day from portal_visits v where v.sub_account_id = ${subAccountId}
+          union all
+          select contact_id, (created_at at time zone (select z from tz))::date from post_rows
+          union all
+          select contact_id, (created_at at time zone (select z from tz))::date from comment_rows
+          union all
+          select e.contact_id, (p.completed_at at time zone (select z from tz))::date
+          from lesson_progress p join course_enrollments e on e.id = p.enrollment_id where p.sub_account_id = ${subAccountId}
+        ) d group by d.contact_id
+      ), points as (
+        -- The points ledger's totals in the portal in view (docs/COMMUNITY.md "Points"), as the portal shows them.
+        select t.contact_id, t.points from community_points_totals t
+        where t.sub_account_id = ${subAccountId} and t.portal_id = coalesce(app.current_portal(), app.portal_or_first(${subAccountId}))
       ), ids as (
         select contact_id from modules union select contact_id from lessons union select contact_id from watch
         union select contact_id from visits union select contact_id from posts union select contact_id from comments
-        union select contact_id from likes
+        union select contact_id from likes union select contact_id from days union select contact_id from points
       )
       select ids.contact_id,
         coalesce(modules.n, 0) as modules, coalesce(lessons.n, 0) as lessons_ever, coalesce(watch.n, 0) as watch,
-        coalesce(visits.n, 0) as days, visits.last as visited_at,
-        coalesce(posts.n, 0) as posts, coalesce(comments.n, 0) as comments, coalesce(likes.n, 0) as likes, posts.last as posted_at
+        coalesce(days.n, 0) as days, visits.last as visited_at,
+        coalesce(posts.n, 0) as posts, coalesce(comments.n, 0) as comments, coalesce(likes.n, 0) as likes, posts.last as posted_at,
+        points.points as points
       from ids
       left join modules using (contact_id) left join lessons using (contact_id) left join watch using (contact_id)
       left join visits using (contact_id) left join posts using (contact_id) left join comments using (contact_id)
-      left join likes using (contact_id)
+      left join likes using (contact_id) left join days using (contact_id) left join points using (contact_id)
     `),
   );
   return new Map(r.map((x) => [x.contact_id, x]));

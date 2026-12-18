@@ -1,4 +1,4 @@
-import { ASSIGNMENT_STATUS_LABELS, fileSizeLabel, canManage, courseProducts, groupCourseRuleText, formatMoney, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl, setPortalScope } from "@asr/core";
+import { ASSIGNMENT_STATUS_LABELS, fileSizeLabel, canManage, courseProducts, groupCourseRuleText, formatMoney, listCommunities, listCourseGroups, listImportableLessons, canRemoveMembers, listBlockedMembers, countCourseComments, courseAssignmentSubmissions, courseProgress, courseQuizResults, formatCertificateCode, getCourse, getLevels, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne, portalUrl, setPortalScope } from "@asr/core";
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle, Paperclip } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
@@ -36,7 +36,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
           if (!course) return null;
           // Bundles and included groups stay within the course's own community (docs/MULTI-PORTAL.md).
           await setPortalScope(tx, course.portalId);
-          const [students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers] = await oneByOne(
+          const [students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers, levels] = await oneByOne(
             () => tab === "students" ? listStudents(tx, courseId) : [],
             () => tab === "progress" ? courseProgress(tx, courseId) : null,
             () => tab === "quizzes" ? courseQuizResults(tx, courseId) : [],
@@ -50,8 +50,10 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             () => tab === "settings" ? listCourseGroups(tx, courseId).catch(() => []) : [],
             () => tab === "content" ? listImportableLessons(tx, subAccountId, courseId) : [],
             () => tab === "settings" ? courseProducts(tx, subAccountId, courseId).catch(() => []) : [],
+            // The course's community levels, with their names, for "At a community level".
+            () => tab === "settings" ? getLevels(tx, subAccountId, course.portalId).catch(() => null) : null,
           );
-          return { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers };
+          return { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers, levels };
         })
       : Promise.resolve(null),
   );
@@ -60,7 +62,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   const { portals } = tab === "settings" ? await learningPortals(subAccountId) : { portals: [] };
   const data = await loaded();
   if (!data) notFound();
-  const { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers } = data;
+  const { course, students, progress, quizResults, assignments, comments, commentCount, others, canRemove, blocked, groups, givenBy, importable, sellers, levels } = data;
   const included = course.bundleCourseIds.map((id) => others.find((c) => c.id === id)).filter((c) => c !== undefined);
   const hasQuizzes = course.modules.some((m) => m.lessons.some((l) => storedQuiz(l.quiz)));
   const hasAssignments = course.modules.some((m) => m.lessons.some((l) => storedAssignment(l.assignment)));
@@ -414,8 +416,8 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                 <ActionForm action={setUnlockLevelAction.bind(null, subAccountId, courseId)} className="flex flex-wrap items-center gap-2">
                   <Select id="unlockLevel" name="unlockLevel" defaultValue={course.unlockLevel ? String(course.unlockLevel) : ""} aria-label="Unlock at a community level" className="h-9 w-auto">
                     <option value="">Off</option>
-                    {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                      <option key={n} value={n}>Level {n} ({LEVEL_POINTS[n - 1]!.toLocaleString("en-IN")} points)</option>
+                    {(levels?.levels.filter((l) => l.level >= 2 && l.level <= 9) ?? [2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ level: n, name: `Level ${n}`, minPoints: LEVEL_POINTS[n - 1]! }))).map((l) => (
+                      <option key={l.level} value={l.level}>Level {l.level}{l.name && l.name !== `Level ${l.level}` ? `: ${l.name}` : ""} ({l.minPoints.toLocaleString("en-IN")} points)</option>
                     ))}
                   </Select>
                   <SubmitButton variant="secondary" size="sm">Save level</SubmitButton>

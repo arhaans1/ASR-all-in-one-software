@@ -209,6 +209,8 @@ export type StudentEngagement = {
   /** The account's time zone (dates in the points log). */
   timezone: string;
   points: number;
+  /** False for a team-only profile, which never earns points (since 1464; missing before: true). */
+  earns?: boolean;
   level: number;
   level_name: string | null;
   level_icon: string | null;

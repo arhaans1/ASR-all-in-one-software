@@ -255,7 +255,8 @@ function Results({ found, q, base, memberLabel, teamBadge, tagHref }: { found: P
         q={q}
         items={(found.events ?? []).map((e) => ({
           key: e.id,
-          href: `${base}/calendar`,
+          // The event's own page (a repeating one opens on its next date).
+          href: `${base}/calendar/${e.id}${e.repeat ? "" : `?at=${encodeURIComponent(new Date(e.starts_at).toISOString())}`}`,
           icon: <CalendarDays className={ic} aria-hidden="true" />,
           title: e.title,
           detail: `${WHEN.format(new Date(e.starts_at))}${e.repeat ? " · repeats" : ""} · ${e.community}`,

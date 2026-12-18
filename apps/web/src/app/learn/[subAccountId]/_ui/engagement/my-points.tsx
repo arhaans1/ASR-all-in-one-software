@@ -2,6 +2,7 @@
 
 import type { StudentEngagement, StudentPointsLogEntry } from "@asr/core";
 import { CalendarCheck, EyeOff, Flame, History } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { checkinAction, hideNameAction, pointsLogAction } from "./actions";
 import { eCard, eChip, eMuted, ePrimary, eSecondary } from "./styles";
@@ -11,18 +12,34 @@ import { eCard, eChip, eMuted, ePrimary, eSecondary } from "./styles";
  * a dated log of what earned (or took away) points, 25 at a time (docs/COMMUNITY.md "Points").
  */
 export function MyPoints({ sub, e, log: first, timeZone }: { sub: string; e: StudentEngagement; log: StudentPointsLogEntry[]; timeZone: string }) {
+  const router = useRouter();
   const [log, setLog] = useState(first);
   const [more, setMore] = useState(first.length >= 25);
   const [checked, setChecked] = useState(e.checked_in_today);
   const [streak, setStreak] = useState(e.streaks.checkin?.current ?? 0);
   const [hide, setHide] = useState(e.hide_name);
   const [note, setNote] = useState<string | null>(null);
+  // The check-in's point shows in the total right away; the page's fresh numbers replace it after router.refresh().
+  const [bonus, setBonus] = useState(0);
+  const [fromServer, setFromServer] = useState(e);
+  if (e !== fromServer) {
+    setFromServer(e);
+    setBonus(0);
+    setChecked(e.checked_in_today);
+    setStreak(e.streaks.checkin?.current ?? 0);
+    setHide(e.hide_name);
+  }
   const [pending, start] = useTransition();
+  // "Hide my name" has its own busy state, so a check-in never leaves it disabled.
+  const [hiding, startHiding] = useTransition();
+  const points = e.points + bonus;
+  const earns = e.earns !== false;
   const day = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone });
   const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone });
   const from = e.level_from ?? 0;
-  const pct = e.next_level ? Math.min(100, Math.max(0, Math.round(((e.points - from) / Math.max(1, e.next_level.at - from)) * 100))) : 100;
-  const activity = e.streaks.activity?.current ?? 0;
+  const pct = e.next_level ? Math.min(100, Math.max(0, Math.round(((points - from) / Math.max(1, e.next_level.at - from)) * 100))) : 100;
+  // A check-in that earned a point is activity too (until the page's fresh numbers arrive).
+  const activity = Math.max(e.streaks.activity?.current ?? 0, bonus > 0 ? 1 : 0);
 
   const checkIn = () =>
     start(async () => {
@@ -30,8 +47,11 @@ export function MyPoints({ sub, e, log: first, timeZone }: { sub: string; e: Stu
       if ("error" in r) return setNote(r.error ?? null);
       setChecked(true);
       setStreak(r.streak);
+      if (r.new && r.points) setBonus(r.points);
       setNote(r.new ? (r.points ? `Checked in: +${r.points} ${r.points === 1 ? "point" : "points"}` : "Checked in") : "Already checked in today");
       if (r.new) setLog(await pointsLogAction(sub, null));
+      // Total, level, streaks and the leaderboard around this panel.
+      if (r.new) router.refresh();
     });
   const loadMore = () =>
     start(async () => {
@@ -40,7 +60,7 @@ export function MyPoints({ sub, e, log: first, timeZone }: { sub: string; e: Stu
       setMore(next.length >= 25);
     });
   const toggleHide = () =>
-    start(async () => {
+    startHiding(async () => {
       const r = await hideNameAction(sub, !hide);
       if (!("error" in r)) setHide(!hide);
     });
@@ -50,8 +70,8 @@ export function MyPoints({ sub, e, log: first, timeZone }: { sub: string; e: Stu
       <h2 id="my-points" className="text-[15px] font-semibold">My points</h2>
       <div className="mt-2 flex items-end justify-between gap-3">
         <p>
-          <span data-my-total className="text-3xl font-bold tabular-nums">{e.points}</span>{" "}
-          <span className={`ml-1 text-sm ${eMuted}`}>{e.points === 1 ? "point" : "points"}</span>
+          <span data-my-total className="text-3xl font-bold tabular-nums">{points}</span>{" "}
+          <span className={`ml-1 text-sm ${eMuted}`}>{points === 1 ? "point" : "points"}</span>
         </p>
         <p className={`text-right text-sm ${eMuted}`}>+{e.this_week} this week</p>
       </div>
@@ -63,7 +83,7 @@ export function MyPoints({ sub, e, log: first, timeZone }: { sub: string; e: Stu
         <div className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-200 motion-reduce:transition-none" style={{ width: `${pct}%` }} />
       </div>
       <p className={`mt-1.5 text-xs ${eMuted}`}>
-        {e.next_level ? `${e.next_level.at - e.points} ${e.next_level.at - e.points === 1 ? "point" : "points"} to level ${e.next_level.level}${e.next_level.name && e.next_level.name !== `Level ${e.next_level.level}` ? ` (${e.next_level.name})` : ""}` : "Top level. Amazing!"}
+        {e.next_level ? `${Math.max(0, e.next_level.at - points)} ${e.next_level.at - points === 1 ? "point" : "points"} to level ${e.next_level.level}${e.next_level.name && e.next_level.name !== `Level ${e.next_level.level}` ? ` (${e.next_level.name})` : ""}` : "Top level. Amazing!"}
       </p>
       <div className="mt-4 flex flex-wrap gap-1.5">
         <span className={eChip} title="Days in a row with a post, comment, lesson or check-in">
@@ -91,7 +111,7 @@ export function MyPoints({ sub, e, log: first, timeZone }: { sub: string; e: Stu
         </p>
       ) : null}
       <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-        <input type="checkbox" checked={hide} onChange={toggleHide} disabled={pending} className="size-5 accent-[var(--primary)]" data-hide-name />
+        <input type="checkbox" checked={hide} onChange={toggleHide} disabled={hiding} className="size-5 accent-[var(--primary)]" data-hide-name />
         <span className="flex items-center gap-1.5">
           <EyeOff className={`size-4 ${eMuted}`} aria-hidden="true" /> Hide my name on the leaderboard
         </span>
@@ -116,7 +136,7 @@ export function MyPoints({ sub, e, log: first, timeZone }: { sub: string; e: Stu
           ))}
         </ol>
       ) : (
-        <p className={`mt-2 text-sm ${eMuted}`}>Nothing yet. Your points start counting from your next post, comment or lesson.</p>
+        <p className={`mt-2 text-sm ${eMuted}`}>{earns ? "Nothing yet. Your points start counting from your next post, comment or lesson." : "Team accounts don't earn points, so they aren't on the leaderboard."}</p>
       )}
       {more ? (
         <button type="button" onClick={loadMore} disabled={pending} className={`mt-2 w-full ${eSecondary}`}>
