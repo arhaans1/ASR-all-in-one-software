@@ -49,8 +49,9 @@ jobs:
   # a fake Supabase Auth and mocks for Razorpay, Amazon SES/SNS and Resend. No paid services are called.
   e2e:
     runs-on: ubuntu-latest
-    # The suite takes 24-28 minutes on a normal runner; a slow one (about 20% slower) needs the margin.
-    timeout-minutes: 35
+    # The suite (465 tests, Dec 2026) takes 33-37 minutes with setup and the build on a normal runner;
+    # a slow one (about 20% slower) needs the margin.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
