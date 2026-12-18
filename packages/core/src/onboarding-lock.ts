@@ -17,7 +17,8 @@ export const ONBOARDING_LOCK_NOTE = "Complete your onboarding first to continue.
 export const onboardingLockHref = (subAccountId: string) => `/s/${subAccountId}/dashboard/onboarding?locked=1`;
 
 /**
- * Whether a locked client may open this path of the account: the Onboarding tab (and its old address) only; Help waits
+ * Whether a locked client may open this path of the account: the Onboarding tab (and its old address) and Team Chat
+ * (docs/COMM-HUB.md) only; Help waits
  * too. Paths outside the account's pages (API routes, other places) aren't the page guard's to judge; the database
  * still refuses their data, and My profile has its own check ({@link onboardingHoldFor}).
  */
@@ -26,7 +27,7 @@ export function onboardingLockAllows(path: string, subAccountId: string): boolea
   const base = `/s/${subAccountId}`;
   if (p !== base && !p.startsWith(`${base}/`)) return true;
   const rest = p.slice(base.length);
-  return ["/dashboard/onboarding", "/onboarding"].some((a) => rest === a || rest.startsWith(`${a}/`));
+  return ["/dashboard/onboarding", "/onboarding", "/team-chat"].some((a) => rest === a || rest.startsWith(`${a}/`));
 }
 
 export type OnboardingLockState = {

@@ -34,3 +34,4 @@ export * from "./ai-build";
 export * from "./community-tiers";
 export * from "./community-feed";
 export * from "./member-messages";
+export * from "./comm-hub";

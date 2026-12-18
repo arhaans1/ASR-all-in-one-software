@@ -1,0 +1,151 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { db, newWorkspace, signUp, unique } from "./helpers";
+
+// Communication Hub Phase A (docs/COMM-HUB.md): the agency's Client Hub and the client's Team Chat, at desktop (1440)
+// and phone (390) width. Screenshots go to test-results/comm-hub/.
+const SHOTS = join(process.cwd(), "test-results", "comm-hub");
+mkdirSync(SHOTS, { recursive: true });
+const shot = (p: Page, name: string) => p.screenshot({ path: join(SHOTS, `${name}.png`) });
+
+// A 2×2 PNG (the chat checks files by their bytes).
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==", "base64");
+
+const noSideScroll = async (p: Page) => expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await p.evaluate(() => window.innerWidth));
+
+test("Client Hub: topics, threads, moves the client never sees, chat files saved to the Library, the client's Team Chat, and phone width", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { agencyId, subAccountId } = await newWorkspace(page, "Relay");
+
+  // A person on the client's own team.
+  const email = `${unique("cara")}@e2e.test`;
+  await page.goto(`/s/${subAccountId}/team`);
+  await page.getByRole("button", { name: "Invite" }).first().click();
+  const inv = page.getByRole("dialog");
+  await inv.getByLabel("Email").fill(email);
+  await inv.getByRole("button", { name: "Create invite link" }).click();
+  const linkIn = async () => (await inv.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
+  await expect.poll(linkIn).not.toBeNull();
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const cara = await ctx.newPage();
+  await signUp(cara, "Cara Client", email);
+  await cara.goto(new URL((await linkIn())!).pathname);
+  await cara.getByRole("button", { name: "Accept invitation" }).click();
+  await cara.waitForURL(new RegExp(`/s/${subAccountId}`));
+
+  // ── Agency: the client's chat in the Client Hub ──
+  await page.goto(`/agency/${agencyId}/chat`);
+  await expect(page.getByRole("heading", { name: "Client Hub" })).toBeVisible();
+  const clientRow = page.getByRole("region", { name: "Client accounts" }).getByRole("link", { name: /Relay Clinic/ });
+  await clientRow.click();
+  await expect(page.getByRole("heading", { name: "Relay Clinic" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Client" }).getByRole("link")).toHaveText(["Chat", "Projects & Tasks", "Library"]);
+  await expect(page.locator('[data-comm-slot="header-actions"]')).toHaveCount(1);
+  const general = page.getByRole("textbox", { name: "Message #General" });
+  await general.fill("Welcome! Share anything with us here.");
+  await general.press("Enter");
+  const list = page.getByTestId("comm-messages");
+  await expect(list.getByText("Welcome! Share anything with us here.")).toBeVisible();
+  await expect(general).toHaveValue("");
+
+  // Shift+Enter is a new line, not send.
+  await general.fill("Line one");
+  await general.press("Shift+Enter");
+  await general.pressSequentially("line two");
+  await expect(general).toHaveValue("Line one\nline two");
+  await general.fill("");
+
+  // A topic, and a file in it (saved to the client's Library under Chat Uploads / # Ads).
+  await page.getByRole("button", { name: "New topic" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Ads");
+  await page.getByRole("dialog").getByRole("button", { name: "Add topic" }).click();
+  const ads = page.getByRole("textbox", { name: "Message #Ads" });
+  await expect(ads).toBeVisible();
+  await page.locator('input[type="file"]').first().setInputFiles({ name: "creative.png", mimeType: "image/png", buffer: PNG });
+  await expect(page.getByRole("list", { name: "Files to send" })).toContainText("creative.png");
+  await ads.fill("First ad creative");
+  await ads.press("Enter");
+  await expect(list.getByText("First ad creative")).toBeVisible();
+  await expect(list.getByRole("img", { name: "creative.png" })).toBeVisible();
+  const asset = await db`select m.name, f.name as folder, p.name as parent from media_assets m join media_folders f on f.id = m.folder_id left join media_folders p on p.id = f.parent_id where m.sub_account_id = ${subAccountId}`;
+  expect(asset).toEqual([expect.objectContaining({ name: "creative.png", folder: "# Ads", parent: "Chat Uploads" })]);
+  await shot(page, "01-agency-client-chat-1440");
+
+  // ── Client: Team Chat (sidebar badge, both topics, a thread reply) ──
+  await cara.goto(`/s/${subAccountId}/dashboard`);
+  const nav = cara.getByRole("link", { name: /Team Chat/ });
+  await expect(nav).toContainText("2");
+  await nav.click();
+  await expect(cara.getByRole("heading", { name: "Team Chat" })).toBeVisible();
+  const caraList = cara.getByTestId("comm-messages");
+  await expect(caraList.getByText("Welcome! Share anything with us here.")).toBeVisible();
+  await expect(cara.getByRole("navigation", { name: "Topics" }).getByRole("button", { name: /Ads/ })).toContainText("1");
+  await expect(cara.getByRole("button", { name: "New topic" })).toHaveCount(0);
+  const welcome = caraList.locator("article", { hasText: "Welcome! Share anything" });
+  await welcome.hover();
+  await welcome.getByRole("button", { name: "Reply in thread" }).click();
+  const thread = cara.getByRole("complementary", { name: "Thread" });
+  await thread.getByRole("textbox", { name: "Reply…" }).fill("Thanks! Here's our logo brief.");
+  await thread.getByRole("textbox", { name: "Reply…" }).press("Enter");
+  await expect(thread.getByText("Thanks! Here's our logo brief.")).toBeVisible();
+  await shot(cara, "02-client-team-chat-thread-1440");
+
+  // ── Agency: the reply count, and a move to #Ads that leaves a note for the team only ──
+  await page.getByRole("navigation", { name: "Topics" }).getByRole("button", { name: /General/ }).click();
+  const ownWelcome = list.locator("article", { hasText: "Welcome! Share anything" });
+  await expect(ownWelcome.getByRole("button", { name: "1 reply" })).toBeVisible();
+  await ownWelcome.hover();
+  await ownWelcome.getByRole("button", { name: "Message options" }).click();
+  await page.getByRole("menuitem", { name: "Move to another topic" }).click();
+  await page.getByRole("dialog").getByLabel("#Ads").check();
+  await page.getByRole("dialog").getByRole("button", { name: "Move" }).click();
+  await expect(list.getByTestId("comm-moved")).toContainText("moved a message to");
+  await expect(list.getByText("Welcome! Share anything with us here.")).toHaveCount(0);
+  await shot(page, "03-agency-move-breadcrumb-1440");
+
+  await cara.goto(`/s/${subAccountId}/team-chat`);
+  await expect(cara.getByText("This is the start of #General.")).toBeVisible();
+  await expect(cara.getByTestId("comm-moved")).toHaveCount(0);
+  await cara.getByRole("navigation", { name: "Topics" }).getByRole("button", { name: /Ads/ }).click();
+  await expect(caraList.getByText("Welcome! Share anything with us here.")).toBeVisible();
+  await expect(caraList.getByText(/Moved from/)).toHaveCount(0);
+
+  // The client can't open the agency's hub (internal chats stay internal).
+  await cara.goto(`/agency/${agencyId}/chat`);
+  await expect(cara.getByText("Internal Team")).toHaveCount(0);
+
+  // ── Agency: Projects & Tasks (tickets slot) and Library tabs ──
+  await page.getByRole("link", { name: "Projects & Tasks" }).click();
+  await expect(page.locator('[data-comm-slot="tickets"]')).toHaveCount(1);
+  await page.getByRole("link", { name: "Library" }).click();
+  await expect(page.getByText("Chat Uploads").first()).toBeVisible();
+  await shot(page, "04-agency-library-tab-1440");
+
+  // Search finds messages.
+  await page.goto(`/agency/${agencyId}/chat`);
+  await page.getByRole("searchbox").fill("logo brief");
+  await expect(page.getByRole("region", { name: "Messages" })).toContainText("Thanks! Here's our logo brief.");
+
+  // ── Phone width ──
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/agency/${agencyId}/chat`);
+  await expect(clientRow).toBeVisible();
+  await noSideScroll(page);
+  await shot(page, "05-agency-rail-390");
+  await clientRow.click();
+  await expect(page.getByRole("heading", { name: "Relay Clinic" })).toBeVisible();
+  await expect(clientRow).toBeHidden();
+  await noSideScroll(page);
+  await shot(page, "06-agency-chat-390");
+  await page.getByRole("link", { name: "All chats" }).click();
+  await expect(clientRow).toBeVisible();
+
+  await cara.setViewportSize({ width: 390, height: 844 });
+  await cara.goto(`/s/${subAccountId}/team-chat`);
+  await expect(cara.getByRole("heading", { name: "Team Chat" })).toBeVisible();
+  await noSideScroll(cara);
+  await shot(cara, "07-client-team-chat-390");
+  await ctx.close();
+});
