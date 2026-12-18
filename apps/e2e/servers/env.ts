@@ -50,8 +50,8 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     // The older specs drive the classic page editor; the builder's own spec opens it with ?builder=new.
     PAGE_BUILDER: "off",
     E2E_MOCK_URL: `http://127.0.0.1:${MOCK_PORT}`,
-    // Form file uploads and Messages' files talk to fake-auth's Storage with this key (packages/core/src/form-files.ts,
-    // member-message-files.ts); SUPABASE_SECRET_KEY stays unset.
+    // Form uploads, Messages' files and Client Hub chat files talk to fake-auth's Storage with this key (packages/core/src/form-files.ts,
+    // member-message-files.ts, comm-hub.ts); SUPABASE_SECRET_KEY stays unset.
     E2E_FORM_FILES_KEY: "e2e-form-files",
     // Like Vercel's runtime: require() of an ES module fails (ERR_REQUIRE_ESM), so a dependency that only works with
     // Node's require(esm) breaks the e2e run instead of production (the 7 Dec PDF export outage, #477 / #478).

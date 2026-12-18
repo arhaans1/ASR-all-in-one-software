@@ -1,0 +1,114 @@
+# Communication Hub
+
+One place for an agency to talk with every client and with its own team. Phase A (this document) is the agency's
+**Client Hub** and the client's **Team Chat**. Phase B (tickets, more MCP tools) and Phase C plug into the extension
+slots below; nothing here references the Community (docs/COMMUNITY.md) or member chat.
+
+- Agency: **Client Hub**, `/agency/<id>/chat` (the agency menu's former "Team chat", same section key `chat`).
+- Client account: **Team Chat**, `/s/<sub>/team-chat` (Workspace menu, every person on the account, open during the
+  onboarding lock, with an unread badge).
+
+Code: `packages/db/src/schema/comm-hub.ts`, migrations `1453_comm_hub` (tables), `1454_comm_hub_fns` (RLS, functions,
+triggers), `1455_comm_hub_backfill`; `packages/core/src/comm-hub.ts` (server) and `comm-hub-client.ts` (browser-safe
+types and helpers); `apps/web/src/components/comm-hub/*`; `apps/web/src/app/api/comm-hub/*`;
+`apps/web/src/lib/mcp/tools-comm-hub.ts`.
+
+## Conversations
+
+| Kind | Who reads and posts | Made |
+|---|---|---|
+| `client` | The agency's team (agency-wide members, or a support grant) and everyone on the client account (`app.can_access_sub_account`) | One per client account, by a trigger on `sub_accounts` insert (and the 1455 backfill) |
+| `internal_team` | Every agency-wide member | One per agency, by a trigger on `agencies` insert (and the backfill) |
+| `internal_group` | Its members (who are still active agency members) | By an agency owner (`app.comm_create_group`) |
+| `dm` | The two people (both agency members) | On first open (`app.comm_open_dm`, one per pair: `dm_user_a < dm_user_b`) |
+
+Clients never see internal kinds: they fail `app.comm_can_read_conversation`. Team notes (`team_notes`) stay
+agency-only and open from the Client Hub at `?notes=<sub>` (the old `?c=<sub>&tab=notes` still works); the old
+per-client team chat (`team_chat_messages`) stays readable there as "Earlier team chat".
+
+Archived groups are read-only (`app.comm_can_post` is false). Removing someone from the agency removes them from every
+chat at once, because every check reads live memberships.
+
+## Topics, threads and moves
+
+- Every conversation has a default **# General** topic (`is_default`), which can't be archived or renamed. DMs have
+  only General (the topic bar is hidden).
+- Operators (agency members) add, rename and archive topics in a client chat; in internal chats anyone who can post
+  can. Clients can't (`app.comm_can_manage_topics`).
+- **Threads** are one level deep: a reply's `parent_id` is a top-level message of the same topic. "Also send to
+  #Topic" (`also_in_topic`) shows the reply in the topic too.
+- **Move** (operators): the message and its thread go to another topic of the same conversation, and the old place
+  gets a system line ("moved to #Ads by Priya"). Clients see neither the system line nor where it came from
+  (`isOperator` decides what `listCommMessages` returns).
+
+## Messages and files
+
+All writes go through SECURITY DEFINER functions (`app.comm_post_message`, `comm_edit_message`,
+`comm_delete_message`, `comm_move_message`, `comm_mark_read`, …), granted to `authenticated`. Tables have SELECT
+policies only; `anon` has nothing, and `authenticated` has no INSERT, UPDATE or DELETE on any `comm_*` table.
+
+Files go **straight from the browser to storage** (Vercel's request limit is ~4.5 MB):
+
+1. `startChatUploadsAction` checks `app.comm_can_post` as the person, and the type and size (images 15 MB, videos and
+   documents 25 MB, at most 10 a message), then makes one upload address per file with the server's keys: R2
+   (`presignPut`) when the Library uses R2, else a Supabase signed upload URL (`SUPABASE_SECRET_KEY`).
+   - Client chats: images and videos in the `media` bucket, documents in the private `library` bucket, both at
+     `<sub>/chat/<uuid>.<ext>`.
+   - Internal chats: the private `library` bucket at `<agency>/comm/<conversation>/<uuid>.<ext>`.
+2. `postCommMessageAction` reads each file back, checks its bytes (`checkChatFileBytes`: images, MP4/WebM, PDF and
+   Office files without macros), then calls `app.comm_post_message` as the person, which checks the path again. If
+   anything is refused, every file of that message is removed.
+3. **Library auto-save**: in a client chat each file also becomes a Library item (`media_assets`) in
+   **Chat Uploads / # Topic** (made if missing), so the client and the team find it in the Library. Deleting it in the
+   Library marks the chat attachment "removed".
+4. Reading: `/api/comm-hub/files/<attachment>` reads the attachment row as the person (RLS) and then redirects to its
+   public address (media) or a 10-minute signed link.
+
+Known limitation: a file uploaded but never posted (the tab closed between upload and send) stays in storage.
+
+## Rail, unread and search
+
+`app.comm_hub_rail` returns the rail in one call: the Internal Team, groups, teammates (DMs) and clients, each with
+the latest message and the person's unread count. Clients bump to the top when a message arrives (WhatsApp style).
+Filters: All, My clients (the person is the operator of one of the client's projects that isn't archived), Unread. The TEAM
+section shows 6 rows, then "See more (N)". Search (`app.comm_search`) covers client names, teammates and message text
+the person can read.
+
+Unread is per topic (`comm_reads`); opening a topic marks it read.
+
+## Live updates
+
+`app.comm_ping` sends a broadcast with **no content** (only ids) on `comm-<conversation>` and
+`comm-rail-<agency>` through `realtime.send` (skipped when Realtime isn't there). The browser
+(`use-comm-feed.ts`) then refetches through the API routes, which read as the person (RLS). It also polls: every 30 s
+while the channel is connected, every 8 s when not. Typing sends `{user_id, topic_id}` on the same channel; online
+dots come from `app.comm_heartbeat` every 30 s (`comm_presence`, online for 90 s).
+
+## Push
+
+App push only (Web Push, docs/PUSH.md). A trigger on `comm_messages` puts each new user message in `comm_push_queue`;
+the jobs tick calls `runCommPush`, which claims due messages with `app.comm_push_due` (role `app_service`; a message
+waits 2 s, so quick edits and deletes win) and sends to each recipient's devices. Recipients: everyone in the
+conversation but the author; for a thread reply only people in that thread, mentioned, or when it's also sent to the
+topic; muted chats only for mentions; nobody who has that topic open right now. Links go to the Client Hub for the
+team and to `/s/<sub>/team-chat` for the client. Rows older than an hour are skipped, claimed rows are deleted after
+a day.
+
+## MCP tools (agency section "chat")
+
+`comm_hub_list_conversations`, `comm_hub_list_topics`, `comm_hub_read_messages`, `comm_hub_post_message`,
+`comm_hub_create_topic`, `comm_hub_move_message`, `comm_hub_list_groups`, `comm_hub_create_group`
+(docs/MCP-TOOLS.md "Client Hub"). Files, edits, deletes, DMs and group changes stay in the app in Phase A.
+
+## Extension slots (Phase B/C)
+
+- `data-comm-slot="header-actions"` in the chat header; `data-comm-slot="menu"` in the ⋯ menu, and `menuItems` from
+  `CommExtensionsContext`.
+- `data-comm-slot="message-footer"` under each message, with the `messageFooter(message)` render hook.
+- `data-comm-slot="tickets"` in the Projects & Tasks tab.
+
+## URLs
+
+- `?c=<sub>&tab=chat|projects|library&topic=<id>&thread=<id>`
+- `?team=internal|group:<id>|dm:<userId>&topic=<id>&thread=<id>`
+- `?notes=<sub>` (and `&old=1` for the earlier team chat)

@@ -34,6 +34,15 @@ export const AGENCY_TOOL_SECTIONS: Record<string, AgencySectionId> = {
   list_team_chats: "chat",
   get_team_chat: "chat",
   post_team_chat: "chat",
+  // Client Hub (docs/COMM-HUB.md)
+  comm_hub_list_conversations: "chat",
+  comm_hub_list_topics: "chat",
+  comm_hub_read_messages: "chat",
+  comm_hub_post_message: "chat",
+  comm_hub_create_topic: "chat",
+  comm_hub_move_message: "chat",
+  comm_hub_list_groups: "chat",
+  comm_hub_create_group: "chat",
   // Plans & features
   list_client_plans: "plans",
   save_client_plan: "plans",

@@ -1,0 +1,102 @@
+"use client";
+
+import { commMentionToken, type CommFile, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
+import { FileText, Film, Paperclip } from "lucide-react";
+import { createContext, Fragment, useContext, type ReactNode } from "react";
+import { cn } from "@/components/ui";
+
+const ZONE = "Asia/Kolkata";
+const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: ZONE, hour: "numeric", minute: "2-digit" });
+const DAY = new Intl.DateTimeFormat("en-IN", { timeZone: ZONE, weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const DAY_KEY = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+
+export const timeOf = (iso: string) => TIME.format(new Date(iso));
+export const dayKey = (iso: string) => DAY_KEY.format(new Date(iso));
+export function dayLabel(iso: string, now = new Date()) {
+  const k = dayKey(iso);
+  if (k === DAY_KEY.format(now)) return "Today";
+  if (k === DAY_KEY.format(new Date(now.getTime() - 86_400_000))) return "Yesterday";
+  return DAY.format(new Date(iso));
+}
+
+/**
+ * Extension points for later phases (docs/COMM-HUB.md "Extension slots"): a client wrapper can provide these, and the
+ * chat renders them in place (the ⋯ menu's extra items, the header's actions, under each message).
+ */
+export type CommExtensions = {
+  headerActions?: ReactNode;
+  menuItems?: ReactNode;
+  messageFooter?: (m: CommMessage) => ReactNode;
+};
+export const CommExtensionsContext = createContext<CommExtensions>({});
+export const useCommExtensions = () => useContext(CommExtensionsContext);
+
+const URL_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
+
+/** A message's text: line breaks kept, links clickable, @mentions of people in the chat highlighted. */
+export function MessageText({ body, people, me }: { body: string; people: CommPerson[]; me: string }) {
+  const tokens = people.map((p) => ({ id: p.id, token: commMentionToken(p.name) })).sort((a, b) => b.token.length - a.token.length);
+  const parts: ReactNode[] = [];
+  body.split(URL_RE).forEach((chunk, i) => {
+    if (i % 2 === 1) {
+      parts.push(
+        <a key={`u${i}`} href={chunk} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-brand underline underline-offset-2">
+          {chunk}
+        </a>,
+      );
+      return;
+    }
+    let rest = chunk;
+    let k = 0;
+    while (rest) {
+      const lower = rest.toLowerCase();
+      let hit: { at: number; len: number; id: string } | null = null;
+      for (const t of tokens) {
+        const at = lower.indexOf(t.token.toLowerCase());
+        if (at >= 0 && (!hit || at < hit.at)) hit = { at, len: t.token.length, id: t.id };
+      }
+      if (!hit) {
+        parts.push(<Fragment key={`t${i}-${k}`}>{rest}</Fragment>);
+        break;
+      }
+      if (hit.at) parts.push(<Fragment key={`t${i}-${k}`}>{rest.slice(0, hit.at)}</Fragment>);
+      parts.push(
+        <span key={`m${i}-${k}`} className={cn("rounded px-0.5 font-medium", hit.id === me ? "bg-warning/20 text-ink" : "bg-brand-soft text-brand")}>
+          {rest.slice(hit.at, hit.at + hit.len)}
+        </span>,
+      );
+      rest = rest.slice(hit.at + hit.len);
+      k++;
+    }
+  });
+  return <div className="text-sm leading-relaxed break-words whitespace-pre-wrap text-ink">{parts}</div>;
+}
+
+const sizeOf = (n: number) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** A message's files: images as thumbnails, everything else as a chip. Opened through /api/comm-hub/files (RLS first). */
+export function MessageFiles({ files }: { files: CommFile[] }) {
+  if (!files.length) return null;
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-2">
+      {files.map((f) =>
+        f.removed ? (
+          <span key={f.id} className="inline-flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-2 text-xs text-muted">
+            <Paperclip className="size-3.5" /> {f.name}: file removed from Library
+          </span>
+        ) : f.image ? (
+          <a key={f.id} href={`/api/comm-hub/files/${f.id}`} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-lg border border-line bg-surface-muted">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a private redirecting link, not a static image */}
+            <img src={`/api/comm-hub/files/${f.id}`} alt={f.name} loading="lazy" className="max-h-56 max-w-[min(100%,20rem)] object-contain" width={f.width ?? undefined} height={f.height ?? undefined} />
+          </a>
+        ) : (
+          <a key={f.id} href={`/api/comm-hub/files/${f.id}?download=1`} className="inline-flex max-w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm hover:bg-surface-muted">
+            {f.video ? <Film className="size-4 shrink-0 text-muted" /> : <FileText className="size-4 shrink-0 text-muted" />}
+            <span className="min-w-0 truncate font-medium text-ink">{f.name}</span>
+            <span className="shrink-0 text-xs text-muted">{sizeOf(f.size)}</span>
+          </a>
+        ),
+      )}
+    </div>
+  );
+}

@@ -294,7 +294,7 @@ export function LibraryBrowser({
     const next = typed.trim().slice(0, 100);
     if (next === query) return;
     const t = window.setTimeout(() => {
-      const href = next ? `${base}?q=${encodeURIComponent(next)}` : libraryHref(base, view.kind === "responses" ? null : view);
+      const href = next ? `${base}${base.includes("?") ? "&" : "?"}q=${encodeURIComponent(next)}` : libraryHref(base, view.kind === "responses" ? null : view);
       if (query && next) window.history.replaceState(null, "", href);
       else window.history.pushState(null, "", href);
     }, 300);
@@ -418,7 +418,7 @@ export function LibraryBrowser({
           onSubmit={(e) => {
             e.preventDefault();
             const next = typed.trim().slice(0, 100);
-            if (next && next !== query) window.history.pushState(null, "", `${base}?q=${encodeURIComponent(next)}`);
+            if (next && next !== query) window.history.pushState(null, "", `${base}${base.includes("?") ? "&" : "?"}q=${encodeURIComponent(next)}`);
           }}
         >
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle" aria-hidden />

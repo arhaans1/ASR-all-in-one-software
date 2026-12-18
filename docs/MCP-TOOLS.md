@@ -1538,6 +1538,23 @@ messages.** `portal_id` (optional, from `list_member_portals`) picks the communi
 | `list_member_chat_reports` | Members' reports, newest first (`status` open by default, or resolved, dismissed, all; `limit` up to 200): reason, note, who reported whom, `shared_message` only when the member chose to share it, status and resolution. Read-only. |
 | `resolve_member_chat_report` | `status` resolved, dismissed or open again, with an optional `note`. Needs "Moderate the community" or account admin. |
 
+## Client Hub
+
+The agency's Client Hub and the client's Team Chat (docs/COMM-HUB.md; `apps/web/src/lib/mcp/tools-comm-hub.ts`).
+Agency section "chat". Everything runs as the person: who may read, post, add topics, move messages and make groups is
+decided by the `app.comm_*` functions. Files, edits, deletes, DMs and group changes stay in the app.
+
+| Tool | What it does |
+|---|---|
+| `comm_hub_list_conversations` | `clients` (each client account's chat: `conversation_id`, `sub_account_id`, `name`, `mine`, `unread`, `last`), `internal_team`, `groups` and `direct_messages` (teammates, `online`, their DM's `conversation_id` once there is one), newest first. Read-only. |
+| `comm_hub_list_topics` | A conversation's `topics` (`id`, `name`, `general`, `archived`, `unread`, `last_at`), its current `people` and whether you `can_post` / `can_manage_topics`. Pass `conversation_id`, or `sub_account_id` for a client's chat. Read-only. |
+| `comm_hub_read_messages` | Messages of one topic (`topic_id`, default General), oldest first, up to `limit` (1–100, default 50); `before` (ISO time) for earlier ones (`more_earlier`); `thread_id` for a thread's `root` and `replies`. Each message has `author`, `text`, `at`, `replies`, `files` (with an app link) and, for the team, `moved_from` / `moved`. Doesn't change your unread counts. Read-only. |
+| `comm_hub_post_message` | Posts `message` in a topic (default General), or as a thread reply with `parent_id` (`also_in_topic` to show it in the topic too). `@Full Name` mentions people in the conversation. In a client's chat the client sees it: only when the user asks. |
+| `comm_hub_create_topic` | Adds a topic (`name`, up to 40 characters). In a client's chat only the agency's team can, and the client sees it. |
+| `comm_hub_move_message` | Moves `message_id` (and its thread) to `to_topic_id` in the same conversation. The team sees a note of the move; the client doesn't. |
+| `comm_hub_list_groups` | The agency's private team groups: `name`, `member_user_ids`, `you_are_member`, `archived`. Read-only. |
+| `comm_hub_create_group` | Agency owners: a private group (`name`, `member_user_ids` from `list_agency_team`; you're added). Clients never see it. |
+
 ## Community engagement (docs/COMMUNITY.md "Engagement")
 
 `apps/web/src/lib/mcp/tools-community-engagement.ts`. Every tool takes `sub_account_id` and, with several portals,

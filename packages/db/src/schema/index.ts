@@ -35,3 +35,4 @@ export * from "./community-tiers";
 export * from "./community-engagement";
 export * from "./community-feed";
 export * from "./member-messages";
+export * from "./comm-hub";

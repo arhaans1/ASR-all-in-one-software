@@ -5,7 +5,7 @@ import { createClientAccount, db, gotoSettled, newWorkspace, signUp, unique } fr
 // agency menu. Its holder sees those in the sidebar, gets "You don't have access" on the others' addresses, and works
 // in every client account; the owner keeps everything.
 const sidebar = (page: Page) => page.locator("aside").first();
-const SHOWN = ["Client accounts", "My board", "Projects", "Team chat", "Meta Ads"];
+const SHOWN = ["Client accounts", "My board", "Projects", "Client Hub", "Meta Ads"];
 const HIDDEN = ["Plans & features", "Templates", "Client delivery", "Prospecting", "Reports", "SaaS income", "Activity", "Team", "Roles", "Client tickets", "Support access", "Help", "Agency settings", "Email sending", "AI settings", "AI spend", "Plan & usage"];
 
 test("agency sections: a limited custom agency role sees only its sections and every client account", async ({ page, browser }) => {
@@ -13,7 +13,7 @@ test("agency sections: a limited custom agency role sees only its sections and e
   await db`update agencies set plan = 'starter' where id = ${agencyId}`; // room for a second client account
   const gym = await createClientAccount(page, agencyId, "Limited Gym");
 
-  // The role: from Agency staff (My board, Projects, Team chat), plus the Client accounts list and Meta Ads.
+  // The role: from Agency staff (My board, Projects, Client Hub), plus the Client accounts list and Meta Ads.
   await page.goto(`/agency/${agencyId}/roles`);
   await page.getByRole("button", { name: "New role" }).click();
   const dlg = page.getByRole("dialog");

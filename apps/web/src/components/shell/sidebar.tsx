@@ -67,6 +67,7 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
                     <Icon className="size-4 shrink-0" />
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
                     {item.locked ? <Lock className="size-3.5 shrink-0 opacity-60" aria-label="(locked until onboarding is complete)" /> : null}
+                    {item.badge ? <span className="shrink-0 rounded-full bg-brand px-1.5 text-[11px] font-semibold leading-5 text-on-brand" aria-label={`${item.badge} unread`}>{item.badge > 99 ? "99+" : item.badge}</span> : null}
                     <ItemPending />
                   </IntentLink>
                 </li>

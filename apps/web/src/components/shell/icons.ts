@@ -67,6 +67,7 @@ export const NAV_ICONS = {
   calendars: CalendarDays,
   payments: CreditCard,
   conversations: MessagesSquare,
+  team_chat: MessagesSquare,
   automations: Zap,
   broadcasts: Megaphone,
   courses: GraduationCap,
@@ -101,5 +102,5 @@ export type NavIcon = keyof typeof NAV_ICONS;
  * Settings item for every settings tab). `locked`: shown with a lock, never lit (the onboarding lock sends it to the
  * Onboarding tab; docs/ONBOARDING-REVAMP.md "Onboarding lock").
  */
-export type NavItem = { href: string; label: string; icon: NavIcon; exact?: boolean; external?: boolean; also?: string[]; locked?: boolean };
+export type NavItem = { href: string; label: string; icon: NavIcon; exact?: boolean; external?: boolean; also?: string[]; locked?: boolean; badge?: number };
 export type NavSection = { label?: string; items: NavItem[] };

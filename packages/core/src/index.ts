@@ -274,6 +274,7 @@ export * from "./tracking-fields";
 export * from "./tracking-coverage";
 export * from "./oauth";
 export * from "./team-workspace";
+export * from "./comm-hub";
 export * from "./funnel-settings";
 export * from "./funnels";
 export { assertNoPlaceholders, findPlaceholders, listPlaceholders } from "./placeholders";

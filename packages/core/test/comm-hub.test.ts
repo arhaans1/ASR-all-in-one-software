@@ -1,0 +1,209 @@
+import { agencyMembers, subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
+import { createECDH } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  chatFileType,
+  chatUploadTarget,
+  checkChatFileBytes,
+  commClientUnread,
+  commHubHref,
+  commTeamRows,
+  createAgency,
+  createCommGroup,
+  createCommTopic,
+  createSubAccount,
+  ensureCommClientConversation,
+  filterCommClients,
+  findCommMentions,
+  finishChatUploads,
+  getCommConversation,
+  getCommHubRail,
+  getCommThread,
+  isChatUploadPath,
+  listCommMessages,
+  markCommRead,
+  listCommMessagesSince,
+  moveCommMessage,
+  pickCommTopic,
+  postCommMessage,
+  pushVapidKeys,
+  runCommPush,
+  UserFacingError,
+  type ChatFileStore,
+  type CommRail,
+} from "../src";
+
+// A 1×1 PNG.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+describe("chat files (no database)", () => {
+  it("says what a file will be, or why it can't be sent", () => {
+    expect(chatFileType({ name: "a.png", type: "image/png", size: 10 })).toMatchObject({ mime: "image/png", ext: "png", kind: "image" });
+    expect(chatFileType({ name: "deck.pptx", type: "", size: 10 })).toMatchObject({ ext: "pptx", kind: "doc" });
+    expect(chatFileType({ name: "big.png", type: "image/png", size: 16 * 1024 * 1024 })).toEqual({ problem: "Images can be up to 15 MB." });
+    expect(chatFileType({ name: "x.exe", type: "application/x-msdownload", size: 10 })).toHaveProperty("problem");
+    expect(chatFileType({ name: "empty.pdf", type: "application/pdf", size: 0 })).toHaveProperty("problem");
+  });
+
+  it("puts a client chat's images in media and documents in the Library; internal files under the agency", () => {
+    const client = { id: "c1", kind: "client" as const, agencyId: "a1", subAccountId: "11111111-1111-1111-1111-111111111111" };
+    const img = chatUploadTarget(client, { ext: "png", kind: "image" }, "22222222-2222-2222-2222-222222222222");
+    expect(img).toEqual({ bucket: "media", path: "11111111-1111-1111-1111-111111111111/chat/22222222-2222-2222-2222-222222222222.png" });
+    expect(chatUploadTarget(client, { ext: "pdf", kind: "doc" }).bucket).toBe("library");
+    expect(isChatUploadPath(client, img.bucket, img.path)).toBe(true);
+    expect(isChatUploadPath(client, "media", "99999999-1111-1111-1111-111111111111/chat/22222222-2222-2222-2222-222222222222.png")).toBe(false);
+    const internal = { id: "33333333-3333-3333-3333-333333333333", kind: "internal_team" as const, agencyId: "44444444-4444-4444-4444-444444444444", subAccountId: null };
+    const doc = chatUploadTarget(internal, { ext: "png", kind: "image" });
+    expect(doc.bucket).toBe("library");
+    expect(doc.path.startsWith("44444444-4444-4444-4444-444444444444/comm/33333333-3333-3333-3333-333333333333/")).toBe(true);
+    expect(isChatUploadPath(internal, "media", doc.path)).toBe(false);
+  });
+
+  it("checks a file by its bytes", async () => {
+    expect(await checkChatFileBytes(PNG, "dot.png", { mime: "image/png", bucket: "media" })).toEqual({ mime: "image/png", width: 1, height: 1 });
+    await expect(checkChatFileBytes(PNG, "dot.jpg", { mime: "image/jpeg", bucket: "media" })).rejects.toThrow(UserFacingError);
+    await expect(checkChatFileBytes(Buffer.from("not a pdf at all"), "x.pdf", { mime: "application/pdf", bucket: "library" })).rejects.toThrow(UserFacingError);
+  });
+
+  it("finds @mentions by full name, longest first", () => {
+    const people = [{ id: "a", name: "Priya" }, { id: "b", name: "Priya Shah" }, { id: "c", name: "Ravi" }];
+    expect(findCommMentions("Hi @Priya Shah, can you check?", people)).toEqual(["b"]);
+    expect(findCommMentions("@priya and @Ravi", people).sort()).toEqual(["a", "c"]);
+    expect(findCommMentions("email me at ravi@example.com", people)).toEqual([]);
+  });
+
+  it("orders the TEAM rows and filters clients", () => {
+    const s = (at: string | null, unread = 0) => ({ last: null, unread, last_message_at: at, conversation_id: at ? `conv-${at}` : null });
+    const rail: CommRail = {
+      me: "me", can_manage_groups: false, team: { ...s("2026-01-01"), members: 3 },
+      groups: [{ ...s("2026-01-03"), name: "Design", members: 2 }],
+      teammates: [{ ...s(null), user_id: "u1", name: "Asha", online: false }, { ...s("2026-01-05", 2), user_id: "u2", name: "Zed", online: true }],
+      clients: [{ ...s("2026-01-02", 1), sub_account_id: "s1", name: "Acme", mine: true }, { ...s(null), sub_account_id: "s2", name: "Bravo", mine: false }],
+    };
+    expect(commTeamRows(rail).map((r) => r.key)).toEqual(["internal", "dm:u2", "group:conv-2026-01-03", "dm:u1"]);
+    expect(filterCommClients(rail.clients, "mine").map((c) => c.name)).toEqual(["Acme"]);
+    expect(filterCommClients(rail.clients, "unread").map((c) => c.name)).toEqual(["Acme"]);
+    expect(filterCommClients(rail.clients, "all", "bra").map((c) => c.name)).toEqual(["Bravo"]);
+    expect(commHubHref("ag", { kind: "client", id: "c", subAccountId: "s1" }, { topic: "t1", thread: "m1" })).toBe("/agency/ag/chat?c=s1&topic=t1&thread=m1");
+    expect(commHubHref("ag", { kind: "dm", id: "c", otherUserId: "u1" })).toBe("/agency/ag/chat?team=dm%3Au1");
+  });
+});
+
+describe("the hub as people use it", () => {
+  let t: TestDb;
+  let owner: string;
+  let staff: string;
+  let client: string;
+  let agencyId: string;
+  let subAccountId: string;
+  let conv: string;
+  const as = <T>(u: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: u }, fn);
+
+  beforeAll(async () => {
+    t = await createTestDb();
+    owner = await t.createUser("hub-owner@example.com");
+    staff = await t.createUser("priya@example.com");
+    client = await t.createUser("client@example.com");
+    agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr-hub" }));
+    subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Dr Mehta" }));
+    await t.admin.insert(agencyMembers).values({ agencyId, userId: staff, role: "staff" });
+    await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId, userId: client, role: "user", modules: ["contacts"] });
+    conv = await as(client, (tx) => ensureCommClientConversation(tx, subAccountId));
+  });
+
+  afterAll(async () => {
+    await t?.cleanup();
+  });
+
+  it("a client and the team talk in # General; the client's unread badge clears on read", async () => {
+    const view = (await as(client, (tx) => getCommConversation(tx, conv)))!;
+    expect(view).toMatchObject({ kind: "client", name: "Dr Mehta", canManageTopics: false, isOperator: false, canPost: true });
+    const general = pickCommTopic(view)!;
+    expect(general.name).toBe("General");
+    await as(staff, (tx) => postCommMessage(tx, { topicId: general.id, body: "Welcome aboard!" }));
+    expect(await as(client, (tx) => commClientUnread(tx, subAccountId))).toBe(1);
+    await as(client, (tx) => markCommRead(tx, general.id));
+    expect(await as(client, (tx) => commClientUnread(tx, subAccountId))).toBe(0);
+    const rail = await as(owner, (tx) => getCommHubRail(tx, agencyId));
+    expect(rail.clients[0]).toMatchObject({ sub_account_id: subAccountId, last: { body: "Welcome aboard!", author: "priya" } });
+  });
+
+  it("refusals come back as plain messages", async () => {
+    await expect(as(client, (tx) => createCommTopic(tx, conv, "Ads"))).rejects.toThrow("Only the agency team can add topics here.");
+    await expect(as(staff, (tx) => createCommGroup(tx, agencyId, "Design", [staff]))).rejects.toThrow("Only the agency owner can make groups.");
+    const view = (await as(staff, (tx) => getCommConversation(tx, conv)))!;
+    await expect(as(staff, (tx) => postCommMessage(tx, { topicId: pickCommTopic(view)!.id, body: "   " }))).rejects.toThrow("Write a message.");
+  });
+
+  it("moving a thread hides the breadcrumb from the client but shows it to the team", async () => {
+    const ads = await as(staff, (tx) => createCommTopic(tx, conv, "Ads"));
+    const general = pickCommTopic((await as(staff, (tx) => getCommConversation(tx, conv)))!)!.id;
+    const root = await as(client, (tx) => postCommMessage(tx, { topicId: general, body: "What's our ad budget?" }));
+    await as(staff, (tx) => postCommMessage(tx, { topicId: general, body: "Checking", parentId: root }));
+    const beforeMove = new Date(Date.now() - 1000).toISOString();
+    await as(staff, (tx) => moveCommMessage(tx, root, ads));
+    // The live feed's refetch of General hands back the moved message with its new topic (so the browser drops it),
+    // and #Ads's refetch picks it up.
+    const sinceGeneral = await as(client, (tx) => listCommMessagesSince(tx, general, beforeMove, { isOperator: false }));
+    expect(sinceGeneral.find((m) => m.id === root)?.topicId).toBe(ads);
+    const sinceAds = await as(client, (tx) => listCommMessagesSince(tx, ads, beforeMove, { isOperator: false }));
+    expect(sinceAds.some((m) => m.id === root && m.topicId === ads)).toBe(true);
+    const forTeam = await as(staff, (tx) => listCommMessages(tx, general, { isOperator: true }));
+    const forClient = await as(client, (tx) => listCommMessages(tx, general, { isOperator: false }));
+    expect(forTeam.messages.some((m) => m.kind === "system" && m.systemEvent?.to_name === "Ads")).toBe(true);
+    expect(forClient.messages.some((m) => m.kind === "system")).toBe(false);
+    const inAds = await as(client, (tx) => listCommMessages(tx, ads, { isOperator: false }));
+    expect(inAds.messages.map((m) => [m.body, m.replyCount, m.movedFromName])).toEqual([["What's our ad budget?", 1, null]]);
+    const thread = (await as(staff, (tx) => getCommThread(tx, root, { isOperator: true })))!;
+    expect(thread.replies.map((r) => r.body)).toEqual(["Checking"]);
+    expect(thread.root.movedFromName).toBe("General");
+  });
+
+  it("uploaded files are checked by their bytes and become Library files", async () => {
+    const view = (await as(client, (tx) => getCommConversation(tx, conv)))!;
+    const target = chatUploadTarget(view, { ext: "png", kind: "image" });
+    const removed: string[] = [];
+    const store = {
+      read: async (_b: string, _s: string, path: string) => (path === target.path ? PNG : Buffer.from("not a document")),
+      remove: async (_b: string, _s: string, path: string) => void removed.push(path),
+    } as unknown as ChatFileStore;
+    const files = await finishChatUploads(store, view, [{ bucket: target.bucket, storage: "supabase", path: target.path, name: "logo.png", mime: "image/png" }]);
+    expect(files[0]).toMatchObject({ mime: "image/png", width: 1, height: 1, size: PNG.length });
+    await as(client, (tx) => postCommMessage(tx, { topicId: pickCommTopic(view)!.id, body: "" }, files));
+    const [asset] = await t.admin.execute<{ name: string }>(sql`select f.name from media_assets a join media_folders f on f.id = a.folder_id where a.path = ${target.path}`);
+    expect(asset?.name).toBe("# General");
+    // A file that isn't what it says is refused and removed again.
+    const bad = chatUploadTarget(view, { ext: "pdf", kind: "doc" });
+    await expect(finishChatUploads(store, view, [{ bucket: bad.bucket, storage: "supabase", path: bad.path, name: "x.pdf", mime: "application/pdf" }])).rejects.toThrow(UserFacingError);
+    expect(removed).toEqual([bad.path]);
+  });
+
+  it("sends push to the people who weren't looking", async () => {
+    const keys = pushVapidKeys();
+    Object.assign(process.env, { VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, VAPID_SUBJECT: "mailto:support@example.test" });
+    try {
+      await t.admin.execute(sql`update comm_push_queue set claimed_at = now()`);
+      const ecdh = createECDH("prime256v1");
+      ecdh.generateKeys();
+      const p256dh = ecdh.getPublicKey().toString("base64url");
+      await t.admin.execute(sql`insert into push_subscriptions (user_id, endpoint, p256dh, auth) values (${client}, 'https://fcm.googleapis.com/fcm/send/client', ${p256dh}, ${Buffer.alloc(16, 2).toString("base64url")})`);
+      const general = pickCommTopic((await as(staff, (tx) => getCommConversation(tx, conv)))!)!.id;
+      await as(staff, (tx) => postCommMessage(tx, { topicId: general, body: "Your page is live" }));
+      await t.admin.execute(sql`update comm_push_queue set created_at = now() - interval '5 seconds' where claimed_at is null`);
+      const sent: string[] = [];
+      const fakeFetch = (async (url: string) => {
+        sent.push(String(url));
+        return new Response(null, { status: 201 });
+      }) as unknown as typeof fetch;
+      const out = await runCommPush((fn) => withService(t.admin, fn), { fetch: fakeFetch });
+      expect(out.notifications).toBe(1);
+      expect(sent).toEqual(["https://fcm.googleapis.com/fcm/send/client"]);
+    } finally {
+      delete process.env.VAPID_PUBLIC_KEY;
+      delete process.env.VAPID_PRIVATE_KEY;
+      delete process.env.VAPID_SUBJECT;
+    }
+  });
+});
