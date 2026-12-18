@@ -6,6 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, cn } from "@/components/ui";
 import { commTypingAction, postCommMessageAction, startChatUploadsAction } from "./actions";
 
+/** Sends in flight, by draft (topic and thread), across composers: a box remounted by a topic switch can't send it twice. */
+const inFlight = new Set<string>();
+
 type Uploaded = { bucket: "media" | "library"; storage: "supabase" | "r2"; path: string; name: string; mime: string };
 
 /** Sends each file straight to storage on its one-time address (the app's server never carries the bytes). */
@@ -56,6 +59,7 @@ export function Composer({
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const lastTyping = useRef(0);
+  const sending = useRef(false);
   const draftKey = `comm-draft:${topicId}:${parentId ?? ""}`;
 
   // Drafts survive switching topics and reloads (this browser only).
@@ -122,24 +126,42 @@ export function Composer({
     });
   }
 
+  /**
+   * One send at a time per box (Enter and a Send click, or Enter twice, are one message). The box empties at once (and
+   * so does its saved draft, so a box remounted by a topic switch doesn't bring the text back); on an error what was
+   * typed comes back, unless something new was typed meanwhile.
+   */
   async function send() {
-    if (busy || disabled) return;
-    const body = text.trim();
-    if (!body && !files.length) return;
+    if (sending.current || inFlight.has(draftKey) || disabled) return;
+    const raw = text;
+    const body = raw.trim();
+    const sent = files;
+    const alsoSent = !!parentId && also;
+    if (!body && !sent.length) return;
+    sending.current = true;
+    inFlight.add(draftKey);
     setBusy(true);
     setError(null);
+    setText("");
+    setFiles([]);
+    setAlso(false);
+    setMention(null);
+    sessionStorage.removeItem(draftKey);
     try {
-      const uploaded = files.length ? await upload(topicId, files) : [];
-      const res = await postCommMessageAction({ topicId, body, parentId, alsoInTopic: !!parentId && also, mentions: findCommMentions(body, people.filter((p) => p.id !== me)), files: uploaded });
+      const uploaded = sent.length ? await upload(topicId, sent) : [];
+      const res = await postCommMessageAction({ topicId, body, parentId, alsoInTopic: alsoSent, mentions: findCommMentions(body, people.filter((p) => p.id !== me)), files: uploaded });
       if (!res.ok) throw new Error(res.error);
-      setText("");
-      setFiles([]);
-      setAlso(false);
-      sessionStorage.removeItem(draftKey);
       onSent();
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't send. Please try again.");
+      // Kept as the draft too, so it's back even when this box was replaced by a topic switch meanwhile.
+      if (!sessionStorage.getItem(draftKey)) sessionStorage.setItem(draftKey, raw);
+      setText((cur) => cur || raw);
+      setFiles((cur) => (cur.length ? cur : sent));
+      setAlso(alsoSent);
     } finally {
+      sending.current = false;
+      inFlight.delete(draftKey);
       setBusy(false);
       area.current?.focus();
     }

@@ -6,7 +6,7 @@ import { agencyMembers, subAccountMembers, subAccounts } from "../src/schema";
 import { createTestDb, type TestDb } from "./helpers";
 
 /**
- * Communication Hub (1453–1455, docs/COMM-HUB.md): who can read and post in client chats, Internal Team, groups and
+ * Communication Hub (1453–1456, docs/COMM-HUB.md): who can read and post in client chats, Internal Team, groups and
  * DMs; topics, moving messages, unread counts, the rail's order, the push queue and the backfill.
  */
 
@@ -227,6 +227,11 @@ describe("topics, threads and moving", () => {
     expect([...moved].every((m) => m.topic_id === ads && m.moved_from_topic_id === topic)).toBe(true);
     const crumb = await one<{ topic_id: string; kind: string; system_event: Record<string, unknown> }>(sql`select topic_id, kind, system_event from comm_messages where id = ${line}`);
     expect(crumb).toMatchObject({ topic_id: topic, kind: "system", system_event: { type: "moved", from_name: "General", to_name: "Ads", message_id: root } });
+    // The note is the team's only: row-level security hides it from the client's own session (1456).
+    const seen = (u: string) => as(u, async (tx) => (await tx.execute(sql`select 1 from comm_messages where id = ${line}`)).length);
+    expect(await seen(U.staff)).toBe(1);
+    expect(await seen(U.clientA)).toBe(0);
+    expect(await as(U.clientA, async (tx) => (await tx.execute(sql`select 1 from comm_messages where id = ${root}`)).length)).toBe(1);
   });
 });
 

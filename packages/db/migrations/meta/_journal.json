@@ -4971,6 +4971,13 @@
       "when": 1797523800000,
       "tag": "1452_community_engagement_events",
       "breakpoints": true
+    },
+    {
+      "idx": 712,
+      "version": "7",
+      "when": 1797563000000,
+      "tag": "1456_comm_hub_client_view",
+      "breakpoints": true
     }
   ]
 }
