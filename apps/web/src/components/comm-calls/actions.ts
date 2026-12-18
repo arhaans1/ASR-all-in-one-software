@@ -1,0 +1,160 @@
+"use server";
+
+import {
+  answerCall,
+  callBack,
+  callIceServers,
+  chatFileStore,
+  clientChatGeneral,
+  endCall,
+  finishVoiceNote,
+  getCall,
+  getCallAvailability,
+  incomingCalls,
+  listCallbacks,
+  postCommMessage,
+  recordVoiceNote,
+  requestCallback,
+  saveCallSettings,
+  sendCallAlert,
+  setCallStatus,
+  startCall,
+  updateCallback,
+  UserFacingError,
+  voiceNoteFileInput,
+  voiceNoteUploadTarget,
+  type CallAvailability,
+  type CallbackCard,
+  type CallbackStatus,
+  type CallSettingsInput,
+  type CallStartResult,
+  type CallStatus,
+  type CallView,
+  type ChatUpload,
+  type IceServer,
+} from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
+import { after } from "next/server";
+import { z } from "zod";
+import { runDataAction, type DataResult } from "@/lib/actions";
+import { asUser, requireUser } from "@/lib/session";
+
+/**
+ * Client calls, callbacks and voice notes (docs/COMM-HUB.md "Calls, callbacks and voice notes"). Everything runs as the
+ * signed-in person; the app.comm_call_* functions decide who may call whom. The one server step is the push right
+ * after the person's own write went through (sendCallAlert, withService: app.comm_call_alert_claim; CLAUDE.md).
+ */
+
+const uuid = z.uuid();
+const id = (v: unknown, what: string) => {
+  const r = uuid.safeParse(v);
+  if (!r.success) throw new UserFacingError(`Couldn't find ${what}.`);
+  return r.data;
+};
+/** The push goes out once the response is on its way (never slows the call down). */
+const alert = (kind: "call" | "callback" | "voice_note", itemId: string) =>
+  after(() => sendCallAlert((fn) => withService(getDatabase(), fn), kind, itemId).then(() => undefined));
+
+/** STUN, plus TURN when the server has one (its credentials only reach signed-in people, when they make or take a call). */
+export async function callIceAction(): Promise<DataResult<IceServer[]>> {
+  return runDataAction(async () => {
+    await requireUser();
+    return callIceServers({ url: process.env.NEXT_PUBLIC_TURN_URL, username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL });
+  }, "callIce");
+}
+
+export async function callAvailabilityAction(subAccountId: string): Promise<DataResult<CallAvailability | null>> {
+  return runDataAction(() => asUser((tx) => getCallAvailability(tx, id(subAccountId, "that account"))), "callAvailability");
+}
+
+export async function startCallAction(subAccountId: string, offer: string): Promise<DataResult<CallStartResult>> {
+  return runDataAction(async () => {
+    const r = await asUser((tx) => startCall(tx, id(subAccountId, "that account"), String(offer ?? "")));
+    if (r.ok) alert("call", r.id);
+    return r;
+  }, "startCall");
+}
+
+export async function callBackAction(callbackId: string, offer: string): Promise<DataResult<CallStartResult>> {
+  return runDataAction(async () => {
+    const r = await asUser((tx) => callBack(tx, id(callbackId, "that callback"), String(offer ?? "")));
+    if (r.ok) alert("call", r.id);
+    return r;
+  }, "callBack");
+}
+
+export async function getCallAction(callId: string): Promise<DataResult<CallView | null>> {
+  return runDataAction(() => asUser((tx) => getCall(tx, id(callId, "that call"))), "getCall");
+}
+
+export async function incomingCallsAction(): Promise<DataResult<CallView[]>> {
+  return runDataAction(() => asUser((tx) => incomingCalls(tx)), "incomingCalls");
+}
+
+export async function answerCallAction(callId: string, answer: string): Promise<DataResult<null>> {
+  return runDataAction(async () => (await asUser((tx) => answerCall(tx, id(callId, "that call"), String(answer ?? ""))), null), "answerCall");
+}
+
+export async function endCallAction(callId: string, reason: "missed" | "failed" | null = null): Promise<DataResult<string>> {
+  return runDataAction(() => asUser((tx) => endCall(tx, id(callId, "that call"), reason === "missed" || reason === "failed" ? reason : null)), "endCall");
+}
+
+export async function requestCallbackAction(input: { subAccountId: string; preferredAt: string; note: string }): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const cb = await asUser((tx) => requestCallback(tx, { subAccountId: String(input?.subAccountId ?? ""), preferredAt: String(input?.preferredAt ?? ""), note: String(input?.note ?? "") }));
+    alert("callback", cb);
+    return cb;
+  }, "requestCallback");
+}
+
+export async function updateCallbackAction(callbackId: string, status: CallbackStatus, scheduledFor: string | null = null): Promise<DataResult<null>> {
+  return runDataAction(async () => (await asUser((tx) => updateCallback(tx, id(callbackId, "that callback"), status, scheduledFor)), null), "updateCallback");
+}
+
+export async function listCallbacksAction(conversationId: string): Promise<DataResult<CallbackCard[]>> {
+  return runDataAction(() => asUser((tx) => listCallbacks(tx, id(conversationId, "that chat"))), "listCallbacks");
+}
+
+export async function setCallStatusAction(agencyId: string, status: CallStatus): Promise<DataResult<null>> {
+  return runDataAction(async () => (await asUser((tx) => setCallStatus(tx, id(agencyId, "that agency"), status)), null), "setCallStatus");
+}
+
+export async function saveCallSettingsAction(input: CallSettingsInput): Promise<DataResult<null>> {
+  return runDataAction(async () => (await asUser((tx) => saveCallSettings(tx, input)), null), "saveCallSettings");
+}
+
+// ── Voice notes ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A one-time address for one recording, only after the person may post in the client's chat (app.comm_can_post). */
+export async function startVoiceNoteAction(subAccountId: string, mime: string): Promise<DataResult<ChatUpload & { mime: string }>> {
+  return runDataAction(async () => {
+    const conv = await asUser((tx) => clientChatGeneral(tx, id(subAccountId, "that account")));
+    if (!conv) throw new UserFacingError("You can't send voice notes here.");
+    const target = voiceNoteUploadTarget(conv, String(mime ?? ""));
+    return { ...(await chatFileStore().startUpload(target.bucket, target.path, target.mime)), mime: target.mime };
+  }, "startVoiceNote");
+}
+
+/** Reads the recording back, checks it by its bytes, posts it in # General (kept in the Library) and tells the Account Manager. */
+export async function sendVoiceNoteAction(subAccountId: string, file: z.input<typeof voiceNoteFileInput>): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const sub = id(subAccountId, "that account");
+    const f = voiceNoteFileInput.parse(file);
+    const conv = await asUser((tx) => clientChatGeneral(tx, sub));
+    if (!conv) throw new UserFacingError("You can't send voice notes here.");
+    const store = chatFileStore();
+    const checked = await finishVoiceNote(store, conv, f);
+    try {
+      const note = await asUser(async (tx) => {
+        const message = await postCommMessage(tx, { topicId: conv.topicId, body: "" }, [checked]);
+        return recordVoiceNote(tx, message, f.durationMs);
+      });
+      if (note) alert("voice_note", note);
+      return note ?? "";
+    } catch (error) {
+      // Refused: the recording goes again (nothing points at it).
+      await store.remove(checked.bucket, checked.storage, checked.path);
+      throw error;
+    }
+  }, "sendVoiceNote");
+}
