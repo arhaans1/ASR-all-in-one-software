@@ -5,13 +5,14 @@ import { db, newWorkspace, signUp, unique } from "./helpers";
 
 // Communication Hub Phase B (docs/COMM-HUB.md "Tickets" and "Meetings"): turning a client's message into a ticket the
 // client can follow, the Projects & Tasks list with its link back to the message, scheduling a meeting without a
-// connected calendar (card + .ics), and phone width (390). Screenshots go to test-results/comm-hub-b/.
+// connected calendar (card + .ics), and phone width (390). Screenshots go to test-results/comm-hub-b/. The agency's
+// browser is on UTC: every time in the chat is on the account's clock (Asia/Kolkata) all the same.
 const SHOTS = join(process.cwd(), "test-results", "comm-hub-b");
 mkdirSync(SHOTS, { recursive: true });
 const shot = (p: Page, name: string) => p.screenshot({ path: join(SHOTS, `${name}.png`) });
 const noSideScroll = async (p: Page) => expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await p.evaluate(() => window.innerWidth));
 
-test.use({ timezoneId: "Asia/Kolkata" });
+test.use({ timezoneId: "UTC" });
 
 test("Client Hub: Turn into Ticket, the client follows it, Projects & Tasks links back; Schedule Meeting posts a card with .ics; 390 px", async ({ page, browser }) => {
   test.setTimeout(180_000);
@@ -52,6 +53,14 @@ test("Client Hub: Turn into Ticket, the client follows it, Projects & Tasks link
   const report = list.locator("article", { hasText: "The checkout button is broken" });
   await report.hover();
   await report.getByRole("button", { name: "Message options" }).click();
+  // The menu opens next to its message and stays there when the pointer moves onto it (it used to jump to the top left).
+  const menu = page.getByRole("menu");
+  await page.getByRole("menuitem", { name: "Copy text" }).hover();
+  await page.getByRole("menuitem", { name: "Turn into Ticket" }).hover();
+  const [menuBox, dots] = [(await menu.boundingBox())!, (await report.getByRole("button", { name: "Message options" }).boundingBox())!];
+  const gap = Math.min(Math.abs(menuBox.y - (dots.y + dots.height)), Math.abs(dots.y - (menuBox.y + menuBox.height)));
+  expect(gap, "the menu sits just below or above its ⋯").toBeLessThan(16);
+  expect(Math.abs(menuBox.x + menuBox.width - (dots.x + dots.width)), "aligned to its ⋯").toBeLessThan(16);
   await page.getByRole("menuitem", { name: "Turn into Ticket" }).click();
   const form = page.getByTestId("comm-ticket-form");
   await expect(form.getByLabel("Ticket title")).toHaveValue(/^The checkout button is broken on mobile/);
@@ -63,6 +72,8 @@ test("Client Hub: Turn into Ticket, the client follows it, Projects & Tasks link
   await shot(page, "01-ticket-modal-1440");
   await form.getByRole("button", { name: "Create Ticket & Link to Chat" }).click();
   await expect(form).toHaveCount(0);
+  // The card comes back with the action (no wait for a reload), with a confirmation.
+  await expect(page.getByText("#TK-1001 created and linked to the message.")).toBeVisible();
   const card = report.getByTestId("comm-ticket-card");
   await expect(card).toContainText("#TK-1001");
   await expect(card).toContainText("Fix the mobile checkout button");
@@ -73,6 +84,9 @@ test("Client Hub: Turn into Ticket, the client follows it, Projects & Tasks link
 
   // The team moves it along from the card; the client sees the status on their message.
   await card.getByLabel("Status of #TK-1001").selectOption("in_progress");
+  // It shows the new status straight away (it used to flip back to Open for a few seconds), then confirms.
+  await expect(card.getByLabel("Status of #TK-1001")).toHaveValue("in_progress", { timeout: 500 });
+  await expect(page.getByText("#TK-1001 is in progress.")).toBeVisible();
   await expect.poll(async () => (await db<{ status: string }[]>`select status from comm_tickets where sub_account_id = ${subAccountId}`)[0]?.status).toBe("in_progress");
   await tina.reload();
   const tinaCard = tinaList.locator("article", { hasText: "The checkout button is broken" }).getByTestId("comm-ticket-card");
@@ -101,17 +115,20 @@ test("Client Hub: Turn into Ticket, the client follows it, Projects & Tasks link
   await meet.getByLabel("Date").fill("2030-03-04");
   await meet.getByLabel("Start time").fill("15:30");
   await meet.getByLabel("Duration").selectOption("45");
+  await expect(page.getByRole("dialog", { name: "Schedule Meeting" })).toContainText("Times are in Asia/Kolkata (IST)");
   await expect(meet.getByLabel("Tina Client")).toBeChecked();
   await expect(meet.getByLabel("Auto-generate Google Meet link")).toBeChecked();
   await meet.getByLabel(/Notes/).fill("Agenda: launch plan");
   await shot(page, "04-meeting-modal-1440");
   await meet.getByRole("button", { name: "Send Invites & Post in Chat" }).click();
   await expect(meet).toHaveCount(0);
-  await expect(page.getByText("Your calendar isn't connected")).toBeVisible();
+  await expect(page.getByText("Meeting posted. Sending the invites…")).toBeVisible();
   const meetingCard = list.getByTestId("comm-meeting-card");
+  // The invites go after the reply; without a calendar the card then says so (the row's update pings the chat).
+  await expect(meetingCard).toContainText("No invites emailed: connect your calendar", { timeout: 15_000 });
   await expect(meetingCard).toContainText("Kick-off call");
   await expect(meetingCard).toContainText(/4 Mar,? 2030/);
-  await expect(meetingCard).toContainText(/3:30/);
+  await expect(meetingCard).toContainText(/3:30 pm – 4:15 pm IST/);
   await expect(meetingCard).toContainText("2 guests");
   await meetingCard.getByRole("button", { name: "Add to calendar" }).click();
   const icsHref = await page.getByRole("menuitem", { name: /Download \.ics/ }).getAttribute("href");

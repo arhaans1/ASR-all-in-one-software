@@ -130,6 +130,9 @@ test("client calls: settings, a call that connects, Busy → callback and voice 
   await expect(messages.getByText(/^Requested a callback for /)).toBeVisible();
   const cleoCard = messages.locator('[data-callback-card="pending"]');
   await expect(cleoCard).toContainText("Pending");
+  // The card's time is the message's (the account's clock, IST), not this device's (UTC in CI).
+  const asked = /(\d{1,2}:\d{2} [ap]m)/.exec((await messages.getByText(/^Requested a callback for /).innerText()) ?? "")![1]!;
+  await expect(cleoCard).toContainText(`${asked} IST`);
   await expect(cleoCard.getByRole("button", { name: "Call back now" })).toHaveCount(0);
   await expect.poll(async () => (await sentTo("fcm")).filter((r) => r.path.includes(endpoint.split("/").pop()!)).length).toBeGreaterThan(0);
 

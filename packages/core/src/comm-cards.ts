@@ -208,6 +208,12 @@ export async function sendCommMeetingInvite(tx: UserTx, meetingId: string, f: ty
   return result.status;
 }
 
+/** When sending the invites broke before its result was saved: the card says they couldn't be sent, not "Sending invites…" for ever. */
+export async function markCommMeetingInviteFailed(tx: UserTx, meetingId: string, error: unknown): Promise<void> {
+  const message = (error instanceof Error ? error.message : String(error)).slice(0, 300) || "Couldn't send the invites.";
+  await tx.execute(sql`select app.comm_meeting_invite_result(${meetingId}::uuid, 'failed', null, null, null, ${message})`);
+}
+
 type MeetingRow = {
   id: string;
   message_id: string | null;
@@ -251,6 +257,18 @@ export async function getCommMeeting(tx: UserTx, meetingId: string): Promise<Com
 
 // ── The cards under messages ─────────────────────────────────────────────────────────────────────────────────────
 
+/** One ticket's card, read as the person (RLS): the chat shows it straight after "Create Ticket" without reloading the feed. */
+export async function getCommTicketCard(tx: UserTx, ticketId: string): Promise<CommTicketCard | null> {
+  const [row] = await tx.execute<TicketRow>(sql`
+    select ${ticketColumns} from comm_tickets k left join comm_messages m on m.id = k.message_id where k.id = ${ticketId}::uuid`);
+  return row ? toTicket(row) : null;
+}
+
+/** One meeting's card, read as the person (RLS), for the chat right after "Send Invites & Post in Chat". */
+export async function getCommMeetingCard(tx: UserTx, meetingId: string): Promise<CommMeetingCard | null> {
+  const [row] = await tx.execute<MeetingRow>(sql`select ${meetingColumns} from comm_meetings x where x.id = ${meetingId}::uuid`);
+  return row ? toMeeting(row) : null;
+}
 /**
  * A chat's tickets and meetings for the cards under their messages (RLS: a client sees only tickets posted on the
  * message). `clientView` shows the agency's team the client's view (the client's Team Chat page).

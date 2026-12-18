@@ -129,6 +129,8 @@ in client chats, only user messages that aren't deleted, never in the client's T
   client sees it when "Post the ticket status on the message" was on. The Client Hub's Projects & Tasks tab lists every
   ticket of the client with its assignee, board and a "View chat message" link (`?m=<message>`: the chat scrolls to it,
   loading earlier pages if needed, opens its thread for a reply, and highlights it).
+- No waiting: "Create Ticket" returns the new card, which shows under the message at once with a toast; a status
+  change shows straight away and goes back (with the error) if the save is refused (`getCommTicketCard`, as the person).
 
 ## Meetings (Phase B)
 
@@ -138,15 +140,20 @@ in client chats, only user messages that aren't deleted, never in the client's T
 1. `app.comm_create_meeting` (as the person; migration 1459) checks them, the guests (people in the chat, on the right
    side; client guests only in client chats), the time (not more than an hour ago, 5 minutes to 12 hours, a real time
    zone), posts a "📅 title · when" message in the open topic mentioning the guests, and stores `comm_meetings`.
-2. Then the server sends the invites from the organiser's own connected calendar (`sendCommMeetingInvite`, service
+2. The action returns the meeting's card at once (`getCommMeetingCard`, as the person), and after the reply (`after()`)
+   the server sends the invites from the organiser's own connected calendar (`sendCommMeetingInvite`, service
    role, only for the meeting just made and only while its invites are pending): `app.comm_meeting_invite` gives the
    guests' emails, `createGuestEvent` in calendar-sync.ts makes the event with `attendees` and `sendUpdates=all` (Google
    emails every guest; with `conferenceDataVersion=1` it makes the Meet link; Microsoft 365 sends its own invites, with
-   no Meet link) and `app.comm_meeting_invite_result` records `sent`, `no_calendar` or `failed`.
+   no Meet link) and `app.comm_meeting_invite_result` records `sent`, `no_calendar` or `failed` (also `failed` when the
+   step broke before that, `markCommMeetingInviteFailed`). The row's update pings the chat, so the card's "Sending
+   invites…" turns into the result (or the Meet link) without a reload.
 3. Without a connected calendar the meeting is still posted: its card offers Add to calendar (Google's add-event link)
    and an .ics file (`/api/comm-hub/meetings/<id>/ics`, read as the person: RLS).
 
-The meeting card shows the title, the time in the meeting's time zone, the guests, Join (the Meet link) and Add to
+Times: the dialog asks for the date and time on the client account's clock (`sub_accounts.timezone`, the
+conversation's `timeZone`; Asia/Kolkata for the team's own chats), not the device's, and the card shows them on that
+clock with its short name ("IST"). The meeting card shows the title, the time, the guests, Join (the Meet link) and Add to
 calendar. RLS: people in the chat read meetings; nobody writes the table directly.
 
 ## Extension slots
@@ -157,7 +164,8 @@ calendar. RLS: people in the chat read meetings; nobody writes the table directl
 - A wrapper provides them with `CommExtensionsContext` and merges with the one around it (`useCommExtensions()`), as
   `CommHubExtras` (components/comm-hub/hub-extras.tsx) does, so later phases compose. Things rendered in the slots can
   read the open chat with `useCommPane()`: the conversation (the client's view already applied), the open topic, its
-  tickets and meetings (`cards`, from the feed), `refresh()` and `notify()`.
+  tickets and meetings (`cards`, from the feed), `putCards()` (show a card just made or changed before the next refresh),
+  `refresh()` and `notify()`.
 
 ## Calls, callbacks and voice notes (Phase C)
 
@@ -189,7 +197,8 @@ shown or dialled anywhere.
   in # General and links the row to it (`app.comm_request_callback`). The message shows a live card
   (`[data-callback-card=<status>]`, `app.comm_callback_cards`) with the status; the team gets "Call back now",
   "Schedule", "Mark done" and "Cancel" (`app.comm_callback_update`), and the client can cancel their own request.
-  A callback call that connects marks it done.
+  A callback call that connects marks it done. The card, "Schedule" and the request form show and take times on the
+  account's clock (as the message does), with its short name, whatever the viewer's device says.
 - **Voice notes** (`comm_voice_notes`): the browser records (MediaRecorder, up to 5 min and 10 MB) and plays it back
   before sending. `startVoiceNoteAction` gives a one-time upload address only after `app.comm_can_post` for the
   client's chat, in the private `library` bucket under `<account>/chat/`; `sendVoiceNoteAction` reads it back, checks

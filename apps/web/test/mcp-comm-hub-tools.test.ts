@@ -14,7 +14,7 @@ const calls: unknown[][] = [];
 let convAgency = AGENCY;
 
 const conv = () => ({
-  id: CONV, kind: "client", agencyId: convAgency, subAccountId: "55555555-0000-4000-8000-000000000001", name: "Acme", archived: false, otherUserId: null, muted: false,
+  id: CONV, kind: "client", agencyId: convAgency, subAccountId: "55555555-0000-4000-8000-000000000001", name: "Acme", timeZone: "Asia/Kolkata", archived: false, otherUserId: null, muted: false,
   canManageTopics: true, canPost: true, isOperator: true,
   topics: [
     { id: GENERAL, name: "General", isDefault: true, archived: false, position: 0, unread: 2, lastAt: null },

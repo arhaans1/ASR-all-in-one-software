@@ -11,12 +11,13 @@ import {
   type CallbackCard,
   type CallStatus,
 } from "@asr/core/comm-calls-client";
+import { formatInZone, fromZonedInput, zoneLabel, zonedInputValue } from "@asr/core/comm-cards-client";
 import type { CommMessage } from "@asr/core/comm-hub-client";
 import { CalendarClock, Check, Mic, Phone, PhoneCall, RotateCcw, Send, Square, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, cn, Input, Label, Textarea } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
-import { CommExtensionsContext, useCommExtensions, type CommExtensions } from "@/components/comm-hub/message-parts";
+import { CommExtensionsContext, useCommExtensions, useCommPane, type CommExtensions } from "@/components/comm-hub/message-parts";
 import { useCommChannel } from "@/components/comm-hub/use-comm-feed";
 import {
   callAvailabilityAction,
@@ -89,15 +90,11 @@ function useCallbacks(conversationId: string, initial: CallbackCard[]) {
   return { byMessage, reload, missing };
 }
 
-const WHEN = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const STATUS_TONE = { pending: "warning", scheduled: "brand", done: "success", cancelled: "neutral" } as const;
 const STATUS_LABEL = { pending: "Pending", scheduled: "Scheduled", done: "Done", cancelled: "Cancelled" } as const;
 
-/** "2026-12-18T16:30" in the browser's own time, for a datetime-local input. */
-function localInput(d: Date) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+/** Callback times are on the account's clock (as in the request's message), never the viewer's device. */
+const FALLBACK_ZONE = "Asia/Kolkata";
 /** The next quarter hour, at least 30 minutes away. */
 function soon() {
   const d = new Date(Date.now() + 30 * 60_000);
@@ -108,8 +105,9 @@ function soon() {
 /** The live card under a callback request: its status, and (for the agency's team) "Call back now" and "Schedule". */
 function CallbackCardView({ card, me, agency, onChanged }: { card: CallbackCard; me: string; agency: boolean; onChanged: () => void }) {
   const calls = useCalls();
+  const zone = useCommPane()?.conversation.timeZone ?? FALLBACK_ZONE;
   const [scheduling, setScheduling] = useState(false);
-  const [at, setAt] = useState(() => localInput(new Date(card.preferredAt)));
+  const [at, setAt] = useState(() => zonedInputValue(new Date(card.preferredAt), zone));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const open = card.status === "pending" || card.status === "scheduled";
@@ -131,8 +129,8 @@ function CallbackCardView({ card, me, agency, onChanged }: { card: CallbackCard;
       </div>
       <p className="mt-1 text-muted">
         {card.status === "scheduled" && card.scheduledFor
-          ? <>Scheduled for <span className="text-ink">{WHEN.format(new Date(card.scheduledFor))}</span></>
-          : <>Preferred time: <span className="text-ink">{WHEN.format(new Date(card.preferredAt))}</span></>}
+          ? <>Scheduled for <span className="text-ink">{formatInZone(card.scheduledFor, zone)}</span></>
+          : <>Preferred time: <span className="text-ink">{formatInZone(card.preferredAt, zone)}</span></>}
         {card.assigneeName && open ? <> · for {card.assigneeName}</> : null}
         {card.status === "done" && card.doneByName ? <> · called back by {card.doneByName}</> : null}
       </p>
@@ -167,11 +165,13 @@ function CallbackCardView({ card, me, agency, onChanged }: { card: CallbackCard;
           className="mt-3 flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            void update("scheduled", new Date(at).toISOString());
+            const when = fromZonedInput(at, zone);
+            if (!when) return setError("Pick a time.");
+            void update("scheduled", when.toISOString());
           }}
         >
           <div>
-            <Label htmlFor={`cb-at-${card.id}`}>Call them at</Label>
+            <Label htmlFor={`cb-at-${card.id}`}>Call them at ({zoneLabel(zone)})</Label>
             <Input id={`cb-at-${card.id}`} type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} required className="w-56" />
           </div>
           <Button size="sm" type="submit" disabled={pending}>Save</Button>
@@ -197,8 +197,10 @@ const STATE_DOT: Record<CallAvailability["state"], string> = {
  * when they can't answer (Busy, Offline, after hours, or 25 seconds of ringing) "Request a callback" or "Send a voice
  * note" instead. Callback cards under their messages.
  */
-export function ClientCallExtensions({ subAccountId, conversationId, me, initialAvailability, initialCallbacks, children }: {
+export function ClientCallExtensions({ subAccountId, conversationId, me, timeZone, initialAvailability, initialCallbacks, children }: {
   subAccountId: string;
+  /** The account's time zone: the callback form asks for a time on its clock. */
+  timeZone: string;
   conversationId: string;
   me: string;
   initialAvailability: CallAvailability | null;
@@ -274,6 +276,7 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, initial
         reason={fallback ?? ""}
         managerName={managerName}
         subAccountId={subAccountId}
+        timeZone={timeZone}
         onClose={() => setFallback(null)}
         onSent={() => void reload()}
       />
@@ -282,11 +285,12 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, initial
 }
 
 /** "Request a callback" or "Send a voice note", when the Account Manager can't take a call. */
-function FallbackDialog({ open, reason, managerName, subAccountId, onClose, onSent }: {
+function FallbackDialog({ open, reason, managerName, subAccountId, timeZone, onClose, onSent }: {
   open: boolean;
   reason: string;
   managerName: string;
   subAccountId: string;
+  timeZone: string;
   onClose: () => void;
   onSent: () => void;
 }) {
@@ -315,7 +319,7 @@ function FallbackDialog({ open, reason, managerName, subAccountId, onClose, onSe
             ))}
           </div>
           {tab === "callback" ? (
-            <CallbackForm subAccountId={subAccountId} onDone={() => { onSent(); setDone(`We've let ${managerName} know. You'll see the request in # General.`); }} />
+            <CallbackForm subAccountId={subAccountId} timeZone={timeZone} onDone={() => { onSent(); setDone(`We've let ${managerName} know. You'll see the request in # General.`); }} />
           ) : (
             <VoiceNoteRecorder subAccountId={subAccountId} onDone={() => { onSent(); setDone(`Your voice note is in # General, and ${managerName} has been told.`); }} />
           )}
@@ -325,8 +329,8 @@ function FallbackDialog({ open, reason, managerName, subAccountId, onClose, onSe
   );
 }
 
-function CallbackForm({ subAccountId, onDone }: { subAccountId: string; onDone: () => void }) {
-  const [at, setAt] = useState(() => localInput(soon()));
+function CallbackForm({ subAccountId, timeZone, onDone }: { subAccountId: string; timeZone: string; onDone: () => void }) {
+  const [at, setAt] = useState(() => zonedInputValue(soon(), timeZone));
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -335,8 +339,8 @@ function CallbackForm({ subAccountId, onDone }: { subAccountId: string; onDone: 
       className="space-y-3"
       onSubmit={async (e) => {
         e.preventDefault();
-        const when = new Date(at);
-        if (Number.isNaN(when.getTime())) return setError("Pick a time.");
+        const when = fromZonedInput(at, timeZone);
+        if (!when) return setError("Pick a time.");
         setPending(true);
         const r = await requestCallbackAction({ subAccountId, preferredAt: when.toISOString(), note });
         setPending(false);
@@ -345,8 +349,8 @@ function CallbackForm({ subAccountId, onDone }: { subAccountId: string; onDone: 
       }}
     >
       <div>
-        <Label htmlFor="callback-at">When should they call you?</Label>
-        <Input id="callback-at" type="datetime-local" value={at} min={localInput(new Date())} onChange={(e) => setAt(e.target.value)} required />
+        <Label htmlFor="callback-at">When should they call you? ({zoneLabel(timeZone)})</Label>
+        <Input id="callback-at" type="datetime-local" value={at} min={zonedInputValue(new Date(), timeZone)} onChange={(e) => setAt(e.target.value)} required />
       </div>
       <div>
         <Label htmlFor="callback-note" hint="Optional">What's it about?</Label>

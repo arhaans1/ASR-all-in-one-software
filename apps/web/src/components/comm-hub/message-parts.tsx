@@ -45,6 +45,8 @@ export type CommPane = {
   me: string;
   clientView: boolean;
   cards: CommCards;
+  /** Shows cards the person just made or changed at once, before the next refresh. */
+  putCards: (update: Partial<CommCards>) => void;
   refresh: () => Promise<void>;
   /** Shows a line above the messages (null clears it). */
   notify: (text: string | null) => void;
