@@ -70,7 +70,9 @@ test("community: a live group with a team post and an event; a member posts, lik
   await main.getByRole("link", { name: "1 comment" }).click();
   await expect(page.getByText("Thanks for having me!")).toBeVisible();
   // …and how many members follow the post (docs/COMMUNITY.md "Following posts").
-  await expect(page.getByText(/· 1 like · \d+ members? following$/)).toBeVisible();
+  // Reactions show by kind (one heart here).
+  await expect(page.getByLabel("1 reaction: 1 Like")).toBeVisible();
+  await expect(page.getByText(/· \d+ members? following$/)).toBeVisible();
 
   // Moderation: the member's post is removed and disappears for members.
   await page.goto(`/s/${subAccountId}/community/${communityId}?tab=feed`);
