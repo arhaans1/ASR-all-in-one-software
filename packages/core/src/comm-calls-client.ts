@@ -1,0 +1,133 @@
+/**
+ * Client calls, callbacks and voice notes (docs/COMM-HUB.md "Calls, callbacks and voice notes"): types and small
+ * helpers the browser uses too (no database or server code here). Calls are browser to browser (WebRTC); nobody's
+ * phone number is kept or shown anywhere.
+ */
+
+export const CALL_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+export type CallDay = (typeof CALL_DAYS)[number];
+export const CALL_DAY_LABELS: Record<CallDay, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+
+/** Whether the Account Manager can take a call now. */
+export type CallState = "disabled" | "online" | "busy" | "offline" | "after_hours";
+/** What a teammate sets for themselves. */
+export type CallStatus = "online" | "busy" | "offline";
+export const CALL_STATUSES: CallStatus[] = ["online", "busy", "offline"];
+
+export type CallHours = { days: CallDay[]; from: string; to: string; timezone: string };
+export type CallSettings = CallHours & { userId: string; enabled: boolean; status: CallStatus };
+/** Office hours until someone changes them: Monday to Friday, 10 am to 7 pm, India time. */
+export const DEFAULT_CALL_HOURS: CallHours = { days: ["mon", "tue", "wed", "thu", "fri"], from: "10:00", to: "19:00", timezone: "Asia/Kolkata" };
+
+export type CallAvailability = {
+  enabled: boolean;
+  manager: { id: string; name: string } | null;
+  state: CallState;
+  /** Whether this person sees "Call Account Manager" (the client's people only). */
+  canCall: boolean;
+  hours: CallHours | null;
+};
+
+export type CallRole = "caller" | "callee";
+export type CallStatusValue = "ringing" | "accepted" | "declined" | "missed" | "cancelled" | "ended" | "failed";
+export type CallView = {
+  id: string;
+  agencyId: string;
+  subAccountId: string;
+  conversationId: string;
+  direction: "to_agency" | "to_client";
+  status: CallStatusValue;
+  role: CallRole;
+  caller: { id: string; name: string };
+  callee: { id: string; name: string };
+  clientName: string;
+  callbackId: string | null;
+  createdAt: string;
+  answeredAt: string | null;
+  endedAt: string | null;
+  /** The other side's session description (callee: the offer while ringing; caller: the answer once accepted). */
+  offer: string | null;
+  answer: string | null;
+};
+
+export type CallbackStatus = "pending" | "scheduled" | "done" | "cancelled";
+export type CallbackCard = {
+  id: string;
+  messageId: string;
+  status: CallbackStatus;
+  preferredAt: string;
+  scheduledFor: string | null;
+  note: string;
+  requestedBy: string | null;
+  requesterName: string;
+  assigneeName: string | null;
+  doneAt: string | null;
+  doneByName: string | null;
+};
+
+/** Ringing this long with no answer offers a callback or a voice note instead. */
+export const CALL_RING_TIMEOUT_MS = 25_000;
+export const CALLBACK_NOTE_MAX = 500;
+export const VOICE_NOTE_MAX_MS = 5 * 60_000;
+export const VOICE_NOTE_MAX_BYTES = 10 * 1024 * 1024;
+/** Longest session description we send (the database allows 20,000 characters). */
+export const CALL_SDP_MAX = 20_000;
+
+export const CALL_STATE_LABELS: Record<CallState, string> = {
+  online: "Online",
+  busy: "Busy",
+  offline: "Offline",
+  after_hours: "After hours",
+  disabled: "Calls off",
+};
+
+/** 75000 → "1:15". */
+export function formatCallDuration(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** "10:00" → "10 am", "19:30" → "7:30 pm". */
+export function formatHourLabel(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number) as [number, number];
+  const suffix = h >= 12 ? "pm" : "am";
+  const h12 = h % 12 || 12;
+  return m ? `${h12}:${String(m).padStart(2, "0")} ${suffix}` : `${h12} ${suffix}`;
+}
+
+/** "Mon–Fri, 10 am–7 pm (Asia/Kolkata)". Consecutive days are shown as a range. */
+export function formatCallHours(hours: CallHours): string {
+  const idx = [...new Set(hours.days)].map((d) => CALL_DAYS.indexOf(d)).filter((i) => i >= 0).sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < idx.length; ) {
+    let j = i;
+    while (j + 1 < idx.length && idx[j + 1] === idx[j]! + 1) j++;
+    const a = CALL_DAY_LABELS[CALL_DAYS[idx[i]!]!];
+    const b = CALL_DAY_LABELS[CALL_DAYS[idx[j]!]!];
+    parts.push(j - i >= 2 ? `${a}–${b}` : j > i ? `${a}, ${b}` : a);
+    i = j + 1;
+  }
+  const days = idx.length === 7 ? "Every day" : parts.join(", ");
+  return `${days}, ${formatHourLabel(hours.from)}–${formatHourLabel(hours.to)} (${hours.timezone})`;
+}
+
+/** STUN always; a TURN server too when the server has one set up (NEXT_PUBLIC_TURN_URL, TURN_USERNAME, TURN_CREDENTIAL). */
+export type IceServer = { urls: string | string[]; username?: string; credential?: string };
+export function callIceServers(turn: { url?: string | null; username?: string | null; credential?: string | null } = {}): IceServer[] {
+  const servers: IceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
+  const urls = (turn.url ?? "").split(",").map((u) => u.trim()).filter((u) => /^turns?:/.test(u));
+  if (urls.length) servers.push({ urls, ...(turn.username ? { username: turn.username } : {}), ...(turn.credential ? { credential: turn.credential } : {}) });
+  return servers;
+}
+
+/** A recording's type as the browser reports it ("audio/webm;codecs=opus") → what we store, or null when it isn't one we keep. */
+export function voiceNoteType(mime: string): { mime: "audio/webm" | "audio/mp4" | "audio/ogg"; ext: "webm" | "m4a" | "ogg" } | null {
+  const base = mime.split(";")[0]!.trim().toLowerCase();
+  if (base === "audio/webm" || base === "video/webm") return { mime: "audio/webm", ext: "webm" };
+  if (base === "audio/mp4" || base === "audio/x-m4a" || base === "audio/aac") return { mime: "audio/mp4", ext: "m4a" };
+  if (base === "audio/ogg") return { mime: "audio/ogg", ext: "ogg" };
+  return null;
+}

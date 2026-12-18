@@ -66,6 +66,8 @@ self.addEventListener("push", (event) => {
         badge: "/icon-192.png",
         tag: data.tag ? String(data.tag) : undefined,
         renotify: Boolean(data.tag),
+        // An incoming call stays on screen until it's answered or dismissed (docs/COMM-HUB.md "Calls").
+        requireInteraction: typeof data.tag === "string" && data.tag.startsWith("call-"),
         data: { link },
       })
       .then(updateBadge),

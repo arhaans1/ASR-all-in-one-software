@@ -446,6 +446,20 @@ BEGIN
 END; $$;
 --> statement-breakpoint
 
+-- A chat's callback cards (newest first) with the people's names, for whoever reads the chat.
+CREATE FUNCTION app.comm_callback_cards(p_conversation uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'id', cb.id, 'message_id', cb.message_id, 'status', cb.status, 'preferred_at', cb.preferred_at, 'scheduled_for', cb.scheduled_for,
+      'note', cb.note, 'requested_by', cb.requested_by, 'requester', app.comm_person_name(cb.requested_by),
+      'assignee', CASE WHEN cb.assignee_user_id IS NULL THEN NULL ELSE app.comm_person_name(cb.assignee_user_id) END,
+      'done_at', cb.done_at, 'done_by', CASE WHEN cb.done_by IS NULL THEN NULL ELSE app.comm_person_name(cb.done_by) END
+    ) ORDER BY cb.created_at DESC), '[]'::jsonb)
+  FROM (SELECT * FROM public.comm_callbacks x WHERE x.conversation_id = p_conversation AND app.comm_can_read_conversation(p_conversation)
+        ORDER BY x.created_at DESC LIMIT 200) cb;
+$$;
+--> statement-breakpoint
+
 -- ── Voice notes ──────────────────────────────────────────────────────────────────────────────────────────────────
 -- Marks the person's own just-sent message (one audio file, in a client's chat) as a voice note for the Account Manager.
 CREATE FUNCTION app.comm_voice_note_record(p_message uuid, p_duration_ms int) RETURNS uuid
@@ -536,7 +550,7 @@ REVOKE ALL ON FUNCTION
   app.comm_call_set_status(uuid, text), app.comm_call_availability(uuid), app.comm_call_start(uuid, text), app.comm_call_back(uuid, text),
   app.comm_call_get(uuid), app.comm_call_incoming(), app.comm_call_answer(uuid, text), app.comm_call_end(uuid, text),
   app.comm_request_callback(uuid, timestamptz, text), app.comm_callback_update(uuid, text, timestamptz),
-  app.comm_voice_note_record(uuid, int), app.comm_call_alert_claim(text, uuid)
+  app.comm_callback_cards(uuid), app.comm_voice_note_record(uuid, int), app.comm_call_alert_claim(text, uuid)
 FROM public, anon, authenticated;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION
@@ -544,7 +558,8 @@ GRANT EXECUTE ON FUNCTION
   app.comm_call_save_settings(uuid, uuid, boolean, text[], text, text, text), app.comm_call_set_status(uuid, text),
   app.comm_call_availability(uuid), app.comm_call_start(uuid, text), app.comm_call_back(uuid, text), app.comm_call_get(uuid),
   app.comm_call_incoming(), app.comm_call_answer(uuid, text), app.comm_call_end(uuid, text),
-  app.comm_request_callback(uuid, timestamptz, text), app.comm_callback_update(uuid, text, timestamptz), app.comm_voice_note_record(uuid, int)
+  app.comm_request_callback(uuid, timestamptz, text), app.comm_callback_update(uuid, text, timestamptz), app.comm_callback_cards(uuid),
+  app.comm_voice_note_record(uuid, int)
 TO authenticated;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.comm_call_alert_claim(text, uuid) TO app_service;

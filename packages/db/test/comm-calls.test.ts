@@ -257,6 +257,9 @@ describe("callbacks", () => {
     expect(await as(U.am, async (tx) => (await tx.execute(sql`select 1 from comm_callbacks where id = ${callback}`)).length)).toBe(1);
     expect(await as(U.clientA2, async (tx) => (await tx.execute(sql`select 1 from comm_callbacks where id = ${callback}`)).length)).toBe(1);
     expect(await as(U.clientB, async (tx) => (await tx.execute(sql`select 1 from comm_callbacks where id = ${callback}`)).length)).toBe(0);
+    const conv = await clientConv(subA);
+    expect(await val(U.clientB, sql`select app.comm_callback_cards(${conv}::uuid) as v`)).toEqual([]);
+    expect(await val(U.clientA2, sql`select app.comm_callback_cards(${conv}::uuid) as v`)).toMatchObject([{ id: callback, requester: "calls-clienta", assignee: "calls-am", status: "pending" }]);
     // It pushes to the Account Manager once.
     const claim = () => withService(t.admin, (tx) => tx.execute<{ user_id: string; title: string; link: string }>(sql`select * from app.comm_call_alert_claim('callback', ${callback}::uuid)`));
     const rows = [...(await claim())];

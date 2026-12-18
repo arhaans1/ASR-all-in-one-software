@@ -1,0 +1,198 @@
+import { agencyMembers, subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
+import { createECDH } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  answerCall,
+  callBack,
+  callIceServers,
+  clientChatGeneral,
+  createAgency,
+  createSubAccount,
+  endCall,
+  finishVoiceNote,
+  formatCallDuration,
+  formatCallHours,
+  formatHourLabel,
+  getCall,
+  getCallAvailability,
+  incomingCalls,
+  listCallbacks,
+  listCallSettings,
+  postCommMessage,
+  pushVapidKeys,
+  recordVoiceNote,
+  requestCallback,
+  saveCallSettings,
+  sendCallAlert,
+  setCallStatus,
+  sniffVoiceNote,
+  startCall,
+  updateCallback,
+  UserFacingError,
+  voiceNoteType,
+  voiceNoteUploadTarget,
+  type ChatFileStore,
+} from "../src";
+
+const WEBM = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, 0x84]), Buffer.from("webm"), Buffer.alloc(64, 0)]);
+const OGG = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(40, 0)]);
+const M4A = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from("ftypM4A "), Buffer.alloc(40, 0)]);
+const SDP = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n";
+
+describe("calls without a database", () => {
+  it("formats durations and office hours", () => {
+    expect(formatCallDuration(0)).toBe("0:00");
+    expect(formatCallDuration(75_000)).toBe("1:15");
+    expect(formatCallDuration(3_725_000)).toBe("1:02:05");
+    expect(formatHourLabel("10:00")).toBe("10 am");
+    expect(formatHourLabel("19:30")).toBe("7:30 pm");
+    expect(formatHourLabel("00:00")).toBe("12 am");
+    expect(formatCallHours({ days: ["mon", "tue", "wed", "thu", "fri"], from: "10:00", to: "19:00", timezone: "Asia/Kolkata" })).toBe("Mon–Fri, 10 am–7 pm (Asia/Kolkata)");
+    expect(formatCallHours({ days: ["sat", "mon", "tue"], from: "09:00", to: "12:00", timezone: "UTC" })).toBe("Mon, Tue, Sat, 9 am–12 pm (UTC)");
+    expect(formatCallHours({ days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], from: "00:00", to: "23:59", timezone: "UTC" })).toMatch(/^Every day/);
+  });
+
+  it("uses STUN, and TURN only when it's set up", () => {
+    expect(callIceServers()).toHaveLength(1);
+    expect(callIceServers({ url: "turn:turn.example.com:3478, turns:turn.example.com:5349,http://nope", username: "u", credential: "c" })[1]).toEqual({
+      urls: ["turn:turn.example.com:3478", "turns:turn.example.com:5349"], username: "u", credential: "c",
+    });
+  });
+
+  it("knows recordings by their type and their bytes", () => {
+    expect(voiceNoteType("audio/webm;codecs=opus")).toEqual({ mime: "audio/webm", ext: "webm" });
+    expect(voiceNoteType("audio/mp4")).toEqual({ mime: "audio/mp4", ext: "m4a" });
+    expect(voiceNoteType("audio/ogg; codecs=opus")).toEqual({ mime: "audio/ogg", ext: "ogg" });
+    expect(voiceNoteType("audio/wav")).toBeNull();
+    expect(sniffVoiceNote(WEBM)).toBe("audio/webm");
+    expect(sniffVoiceNote(OGG)).toBe("audio/ogg");
+    expect(sniffVoiceNote(M4A)).toBe("audio/mp4");
+    expect(sniffVoiceNote(Buffer.from("%PDF-1.7 not audio at all"))).toBeNull();
+    const sub = "11111111-1111-1111-1111-111111111111";
+    expect(voiceNoteUploadTarget({ kind: "client", subAccountId: sub }, "audio/webm", "22222222-2222-2222-2222-222222222222")).toEqual({
+      bucket: "library", path: `${sub}/chat/22222222-2222-2222-2222-222222222222.webm`, mime: "audio/webm",
+    });
+    expect(() => voiceNoteUploadTarget({ kind: "internal_team", subAccountId: null }, "audio/webm")).toThrow(UserFacingError);
+    expect(() => voiceNoteUploadTarget({ kind: "client", subAccountId: sub }, "audio/wav")).toThrow(UserFacingError);
+  });
+});
+
+describe("calls, callbacks and voice notes", () => {
+  let t: TestDb;
+  let owner: string;
+  let am: string;
+  let client: string;
+  let agencyId: string;
+  let subAccountId: string;
+  const as = <T>(u: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: u }, fn);
+  const service = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+
+  beforeAll(async () => {
+    t = await createTestDb();
+    owner = await t.createUser("calls-owner@example.com");
+    am = await t.createUser("asha@example.com");
+    client = await t.createUser("calls-client@example.com");
+    agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr-calls" }));
+    subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Dr Rao" }));
+    await t.admin.insert(agencyMembers).values({ agencyId, userId: am, role: "staff" });
+    await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId, userId: client, role: "user", modules: ["contacts"] });
+    await t.admin.execute(sql`insert into projects (agency_id, sub_account_id, name, operator_id) values (${agencyId}, ${subAccountId}, 'Launch', ${am})`);
+  });
+
+  afterAll(async () => {
+    await t?.cleanup();
+  });
+
+  it("settings: checked before they reach the database", async () => {
+    await expect(as(am, (tx) => saveCallSettings(tx, { agencyId, userId: am, enabled: true, days: [], from: "10:00", to: "19:00", timezone: "Asia/Kolkata" }))).rejects.toThrow("Pick the days");
+    await expect(as(am, (tx) => saveCallSettings(tx, { agencyId, userId: am, enabled: true, days: ["mon"], from: "19:00", to: "10:00", timezone: "Asia/Kolkata" }))).rejects.toThrow("end after");
+    await expect(as(client, (tx) => saveCallSettings(tx, { agencyId, userId: client, enabled: true, days: ["mon"], from: "10:00", to: "19:00", timezone: "Asia/Kolkata" }))).rejects.toThrow(UserFacingError);
+    expect(await as(client, (tx) => getCallAvailability(tx, subAccountId))).toMatchObject({ enabled: false, canCall: false, manager: { id: am } });
+    await as(am, (tx) => saveCallSettings(tx, { agencyId, userId: am, enabled: true, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], from: "00:00", to: "23:59", timezone: "Asia/Kolkata" }));
+    expect(await as(owner, (tx) => listCallSettings(tx, agencyId))).toEqual([expect.objectContaining({ userId: am, enabled: true, status: "online", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] })]);
+    expect(await as(client, (tx) => listCallSettings(tx, agencyId))).toEqual([]);
+    expect(await as(client, (tx) => getCallAvailability(tx, subAccountId))).toMatchObject({ enabled: true, state: "online", canCall: true });
+  });
+
+  it("an unavailable manager is an answer, not an error", async () => {
+    await as(am, (tx) => setCallStatus(tx, agencyId, "busy"));
+    const r = await as(client, (tx) => startCall(tx, subAccountId, SDP));
+    expect(r).toEqual({ ok: false, unavailable: true, message: "Your Account Manager isn't available right now." });
+    await as(am, (tx) => setCallStatus(tx, agencyId, "online"));
+    await expect(as(client, (tx) => startCall(tx, subAccountId, "not sdp"))).rejects.toThrow(UserFacingError);
+  });
+
+  it("a call rings, connects and ends, and pushes once to the manager", async () => {
+    const keys = pushVapidKeys();
+    Object.assign(process.env, { VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, VAPID_SUBJECT: "mailto:support@example.test" });
+    try {
+      const ecdh = createECDH("prime256v1");
+      ecdh.generateKeys();
+      await t.admin.execute(sql`insert into push_subscriptions (user_id, endpoint, p256dh, auth) values (${am}, 'https://fcm.googleapis.com/fcm/send/am', ${ecdh.getPublicKey().toString("base64url")}, ${Buffer.alloc(16, 3).toString("base64url")})`);
+      const r = await as(client, (tx) => startCall(tx, subAccountId, SDP));
+      if (!r.ok) throw new Error("expected the call to start");
+      const sent: { url: string; ttl: string | null; urgency: string | null }[] = [];
+      const fakeFetch = (async (url: string, init: RequestInit) => {
+        const h = new Headers(init.headers);
+        sent.push({ url: String(url), ttl: h.get("ttl"), urgency: h.get("urgency") });
+        return new Response(null, { status: 201 });
+      }) as unknown as typeof fetch;
+      expect(await sendCallAlert(service, "call", r.id, { fetch: fakeFetch })).toEqual({ sent: 1 });
+      expect(sent).toEqual([{ url: "https://fcm.googleapis.com/fcm/send/am", ttl: "60", urgency: "high" }]);
+      expect(await sendCallAlert(service, "call", r.id, { fetch: fakeFetch })).toEqual({ sent: 0 });
+
+      const ringing = await as(am, (tx) => incomingCalls(tx));
+      expect(ringing).toMatchObject([{ id: r.id, role: "callee", clientName: "Dr Rao", offer: SDP, status: "ringing" }]);
+      await as(am, (tx) => answerCall(tx, r.id, SDP.replace("o=- 1", "o=- 9")));
+      expect(await as(client, (tx) => getCall(tx, r.id))).toMatchObject({ status: "accepted", role: "caller", answer: expect.stringContaining("o=- 9") });
+      expect(await as(am, (tx) => endCall(tx, r.id))).toBe("ended");
+    } finally {
+      delete process.env.VAPID_PUBLIC_KEY;
+      delete process.env.VAPID_PRIVATE_KEY;
+      delete process.env.VAPID_SUBJECT;
+    }
+  });
+
+  it("callbacks: requested by the client, shown as cards, called back by the team", async () => {
+    const at = new Date(Date.now() + 3 * 3600_000).toISOString();
+    await expect(as(client, (tx) => requestCallback(tx, { subAccountId, preferredAt: "tomorrow", note: "" }))).rejects.toThrow("Pick a time");
+    const id = await as(client, (tx) => requestCallback(tx, { subAccountId, preferredAt: at, note: "About ads" }));
+    const general = (await as(client, (tx) => clientChatGeneral(tx, subAccountId)))!;
+    const cards = await as(am, (tx) => listCallbacks(tx, general.id));
+    expect(cards).toMatchObject([{ id, status: "pending", note: "About ads", requestedBy: client, requesterName: "calls-client", assigneeName: "asha" }]);
+    expect(cards[0]!.preferredAt).toBe(new Date(at).toISOString());
+    await expect(as(am, (tx) => updateCallback(tx, id, "scheduled", null))).rejects.toThrow("Pick a time");
+    await as(am, (tx) => updateCallback(tx, id, "scheduled", new Date(Date.now() + 86400_000).toISOString()));
+    expect((await as(client, (tx) => listCallbacks(tx, general.id)))[0]).toMatchObject({ status: "scheduled", scheduledFor: expect.any(String) });
+    // Wait out the 5-second spacing between calls from the same person.
+    await t.admin.execute(sql`update comm_calls set created_at = created_at - interval '1 minute'`);
+    const back = await as(am, (tx) => callBack(tx, id, SDP));
+    if (!back.ok) throw new Error("expected the call back to start");
+    await as(client, (tx) => answerCall(tx, back.id, SDP));
+    expect((await as(am, (tx) => listCallbacks(tx, general.id)))[0]).toMatchObject({ status: "done", doneByName: "asha" });
+    await as(client, (tx) => endCall(tx, back.id));
+  });
+
+  it("voice notes: checked by their bytes, posted in # General and kept in the Library", async () => {
+    const general = (await as(client, (tx) => clientChatGeneral(tx, subAccountId)))!;
+    const target = voiceNoteUploadTarget(general, "audio/webm;codecs=opus");
+    const bad = voiceNoteUploadTarget(general, "audio/ogg");
+    const removed: string[] = [];
+    const store = {
+      read: async (_b: string, _s: string, path: string) => (path === target.path ? WEBM : Buffer.from("not audio, just text padding")),
+      remove: async (_b: string, _s: string, path: string) => void removed.push(path),
+    } as unknown as ChatFileStore;
+    await expect(finishVoiceNote(store, general, { storage: "supabase", path: bad.path, mime: "audio/ogg", durationMs: 1000 })).rejects.toThrow(UserFacingError);
+    expect(removed).toEqual([bad.path]);
+    const file = await finishVoiceNote(store, general, { storage: "supabase", path: target.path, mime: "audio/webm;codecs=opus", durationMs: 4200 });
+    expect(file).toMatchObject({ bucket: "library", mime: "audio/webm", size: WEBM.length });
+    expect(file.name).toMatch(/^Voice note .+\.webm$/);
+    const message = await as(client, (tx) => postCommMessage(tx, { topicId: general.topicId, body: "" }, [file]));
+    const note = await as(client, (tx) => recordVoiceNote(tx, message, 4200));
+    expect(note).toEqual(expect.any(String));
+    const [asset] = await t.admin.execute<{ mime: string; folder: string }>(sql`select a.mime, f.name as folder from media_assets a join media_folders f on f.id = a.folder_id where a.path = ${target.path}`);
+    expect(asset).toEqual({ mime: "audio/webm", folder: "# General" });
+  });
+});
