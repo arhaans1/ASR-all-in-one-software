@@ -890,6 +890,29 @@ members, courses and lessons, 2–100 characters, case ignored, up to 10 of each
   name, the course, or the lesson (`/c/<course>?l=<lesson>`).
 - Code: `packages/core/src/portal-search.ts`, `apps/web/src/app/learn/[subAccountId]/search/page.tsx`.
 
+## Private lesson videos
+
+A lesson's video picked from the Library is a paid file, so members never get its public address (the Library keeps
+images and videos in public storage so pages can show them):
+
+- When a member opens the lesson (their signed session is checked and `app.student_lesson`, or
+  `app.student_course_preview` for a free preview, returned it), the server gives the player a **signed link valid for
+  4 hours** to a **private copy** of the video. One link per lesson open: playing, pausing and seeking use the same link
+  (range requests), so the video loads as fast as before. A link copied out of the page stops working after 4 hours.
+- The private copy is made the first time the lesson opens, also for videos added to lessons before this: Supabase
+  Storage copies it from the public `media` bucket into the private `library` bucket, R2 from the public bucket into
+  the private one (CopyObject), both at `<account>/course-videos/<path>`. The bytes never pass through the app. Later
+  opens only sign (Supabase: one call; R2: signed on the server, no call). Files of deleted accounts go with the
+  account's other files (the jobs tick's purges).
+- Only the account's own Library videos are copied (the path's first folder must be the lesson's account). YouTube,
+  Vimeo, Loom, Bunny, Google Drive and other links play as they are.
+- If a Library video can't be served privately (storage not set up, or the copy failed), the lesson shows no video
+  rather than the public address; the error is logged.
+- The team's Library file itself keeps its public address (pages may use it). Members only ever see the signed link.
+- Code: `packages/core/src/lesson-videos.ts` (`lessonVideoLink`), used by the lesson page
+  (`apps/web/src/app/learn/[subAccountId]/c/[courseId]/page.tsx`). Migration 1463 lets the `library` bucket take video
+  types. Tests: `packages/core/test/lesson-videos.test.ts`.
+
 ## Google Drive videos
 
 A Google Drive link (`/file/d/<id>/view`, `open?id=`, `uc?id=`; `driveFileId` in `packages/core/src/course-video.ts`)
