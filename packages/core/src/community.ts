@@ -218,6 +218,13 @@ const authorName = sql<string>`case when ${communityPosts.authorUserId} is not n
  * "Sorting and older posts"): New (pinned first, newest), Active (pinned first, latest post or comment) or Top (most
  * likes, then comments). Up to `limit` posts (default 100) after `offset`.
  */
+// A post's reactions and tags for the team's feed (RLS: the community module). The outer post by its table's name, as
+// in activeAt below.
+const postReactions = sql<{ emoji: string; n: number }[]>`coalesce((select json_agg(json_build_object('emoji', x.emoji, 'n', x.n) order by x.n desc, x.emoji)
+  from (select r.emoji, count(*)::int as n from public.community_reactions r where r.post_id = "community_posts"."id" group by r.emoji) x), '[]'::json)`;
+const postTags = sql<{ name: string; color: string | null }[]>`coalesce((select json_agg(json_build_object('name', t.name, 'color', t.color) order by t.position, t.name)
+  from public.community_post_tags pt join public.community_tags t on t.id = pt.tag_id where pt.post_id = "community_posts"."id"), '[]'::json)`;
+
 export async function listPosts(tx: UserTx, communityId: string, channelId?: string, view: { sort?: FeedSort; offset?: number; limit?: number } = {}) {
   const sort = view.sort ?? "new";
   // Qualified by hand: in a one-table select drizzle writes bare column names, which inside the subquery would be the comment's.
@@ -238,6 +245,10 @@ export async function listPosts(tx: UserTx, communityId: string, channelId?: str
       pinned: communityPosts.pinned,
       commentCount: communityPosts.commentCount,
       likeCount: communityPosts.likeCount,
+      /** Every reaction (like, love, celebrate...) by kind, most first; the heart alone is likeCount. */
+      reactions: postReactions,
+      /** The post's tags, in the community's order. */
+      tags: postTags,
       broadcastId: communityPosts.broadcastId,
       pollOptions: communityPosts.pollOptions,
       pollClosedAt: communityPosts.pollClosedAt,

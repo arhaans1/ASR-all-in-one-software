@@ -652,7 +652,9 @@ the team's announcement emails (below).
 ## Notifications
 
 A bell in the portal header shows how many notifications are new; it opens `/learn/<sub>/notifications`, and opening
-that page marks them all as seen. Notifications come from the last 30 days (newest 30):
+that page marks them all as seen. Nobody is told about their own posts or events: a team member's portal profile (a
+contact with their user id) gets no "posted in" or new-event item for what they wrote or made (1464). Notifications
+come from the last 30 days (newest 30):
 
 - someone commented on your post (not your own comments);
 - someone replied under your comment on another member's post ("Replies to comments");
@@ -909,7 +911,7 @@ member can't open any more drops out.
 
 `/search` has tabs (All, Posts, Comments, Members, Courses, Events), filters by group and tag, highlights the words, and
 keeps recent searches in the browser. `app.student_search_v2` returns only what the member can open (no locked or
-hidden groups, no hidden posts or comments); `app.student_search` stays for older callers.
+hidden groups, no hidden posts or comments); `app.student_search` stays for older callers. Members are found by their full name or their community name (1464), so "Reviewer" finds "Google Reviewer".
 
 ## Profiles (Phase 2)
 
@@ -967,7 +969,8 @@ rule's **daily cap** is the most its net can reach in one day on the account's c
 ## Engagement: levels, badges, streaks and teams
 
 - **Levels:** the default nine (0, 5, 20, 65, 155, 515, 2015, 8015, 33015) until the team saves its own (up to 20; level 1
-  at 0 points). `community_levels`, `app.portal_levels`.
+  at 0 points). `community_levels`, `app.portal_levels`. Without saved levels the names are the defaults (Newcomer, Explorer, Contributor, Regular, Insider, Expert,
+  Mentor, Champion, Legend) everywhere: level-ups, the leaderboard, profiles and a course's unlock level (1464).
 - **Badges:** `community_badges` with criteria `points`, `level`, `streak`, `posts`, `comments`, `lessons`,
   `challenges`, `events` (a threshold each) or `manual` (the team gives it). Automatic badges are checked on the member's
   next activity (`app.award_auto_badges`). Built-in streak badges at 7, 21 and 45 days, once per portal.
@@ -989,6 +992,9 @@ rule's **daily cap** is the most its net can reach in one day on the account's c
 
 New `community_events` columns (additive): `cover_url`, `join_type` (`link` | `youtube_live` | `place`), `youtube_url`,
 `rsvp_enabled`, `rsvp_limit`, `replay_url`, `replay_channel_id`, `series_label`.
+
+RSVPs are switched on per event: "Members can RSVP" on the community's event form (on for new events) or on the
+Engagement page. With it on, the event page shows **Going** and reminders go only to people going.
 
 - **Calendar** tab: Upcoming (the next 120 days) and Completed (the last 120 days). Each date opens
   `/learn/<portal>/calendar/<eventId>?at=<start>`; the `.ics` and `/join` routes are unchanged.

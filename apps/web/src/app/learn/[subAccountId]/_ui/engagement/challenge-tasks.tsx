@@ -46,6 +46,12 @@ export function ChallengeJoin({ sub, challengeId, joined, ended }: { sub: string
 export function ChallengeTasks({ sub, challengeId, tasks: first, joined, allowNotes }: { sub: string; challengeId: string; tasks: ChallengeTask[]; joined: boolean; allowNotes: boolean }) {
   const router = useRouter();
   const [tasks, setTasks] = useState(first);
+  // The page's fresh tasks after router.refresh() replace the ticks shown here.
+  const [fromServer, setFromServer] = useState(first);
+  if (first !== fromServer) {
+    setFromServer(first);
+    setTasks(first);
+  }
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -59,7 +65,8 @@ export function ChallengeTasks({ sub, challengeId, tasks: first, joined, allowNo
       setBusy(null);
       if ("error" in r) return setError(r.error ?? null);
       setTasks((all) => all.map((x) => (x.id === t.id ? { ...x, done: !t.done, note: !t.done ? note : null } : x)));
-      if (r.completed) router.refresh();
+      // "Your progress" and "Everyone's progress" are on the page around this list: load them again.
+      router.refresh();
     });
   const days = [...new Set(tasks.map((t) => t.day))].sort((a, b) => a - b);
   return (

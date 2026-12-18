@@ -3,7 +3,7 @@
 import type { FeedChannel, PostTag } from "@asr/core";
 import { BarChart3, FileText, ImagePlus, Loader2, Paperclip, Smile, Tag, Video, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { discardUploadsAction, richPostAction, startPostFilesAction, uploadPostImageAction } from "./actions";
 import { MentionTextarea } from "./mention-textarea";
@@ -81,6 +81,12 @@ export function Composer({
   const [video, setVideo] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The post just sent, shown as "Posting…" until the refreshed feed has it (no blank gap while the page reloads).
+  const [sent, setSent] = useState<{ title: string; body: string } | null>(null);
+  const [refreshing, startRefresh] = useTransition();
+  useEffect(() => {
+    if (!refreshing) setSent(null);
+  }, [refreshing]);
   const imageInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -219,7 +225,8 @@ export function Composer({
       setPanel(null);
       setOpen(false);
       if (r.message) toast.success(r.message);
-      router.refresh();
+      setSent({ title: title.trim(), body: body.trim() });
+      startRefresh(() => router.refresh());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't post. Please try again.");
       if (uploadedImages.length || uploadedFiles.length) void discardUploadsAction(sub, { images: uploadedImages.map((i) => i.url), files: uploadedFiles.map((f) => f.path) });
@@ -229,8 +236,18 @@ export function Composer({
   }
 
   const tool = "inline-flex size-11 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] motion-safe:transition-colors motion-safe:duration-200 disabled:opacity-40";
+  const sending = sent && refreshing ? (
+    <article data-sending-post aria-live="polite" className="rounded-[var(--radius-card,16px)] border border-dashed border-[var(--border)] bg-[var(--surface)] p-4 opacity-80">
+      <p className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+        <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden="true" /> Posting…
+      </p>
+      {sent.title ? <p className="mt-2 font-semibold text-[var(--text)]">{sent.title}</p> : null}
+      {sent.body ? <p className="mt-1 line-clamp-4 whitespace-pre-wrap text-[15px] text-[var(--text)]">{sent.body}</p> : null}
+    </article>
+  ) : null;
   if (!open) {
     return (
+      <>
       <button
         type="button"
         data-composer
@@ -246,6 +263,8 @@ export function Composer({
           <ImagePlus className="size-5" /> <Paperclip className="size-5" /> {memberPolls ? <BarChart3 className="size-5" /> : null}
         </span>
       </button>
+      {sending}
+      </>
     );
   }
   return (

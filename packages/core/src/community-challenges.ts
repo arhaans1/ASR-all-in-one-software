@@ -35,12 +35,14 @@ export type ChallengeTaskInput = z.input<typeof taskInput>;
 export type ChallengeRow = typeof communityChallenges.$inferSelect & { tasks: number; participants: number; completed: number };
 
 export async function listChallenges(tx: UserTx, subAccountId: string, portalId: string = subAccountId): Promise<ChallengeRow[]> {
+  // The outer row by its table's name: in a one-table select Drizzle writes a column as a bare "id", which the
+  // subquery's own table (it has an id too) answers, so every count was 0.
   const rows = await tx
     .select({
       c: communityChallenges,
-      tasks: sql<number>`(select count(*) from public.community_challenge_tasks t where t.challenge_id = ${communityChallenges.id})`.mapWith(Number),
-      participants: sql<number>`(select count(*) from public.community_challenge_members m where m.challenge_id = ${communityChallenges.id})`.mapWith(Number),
-      completed: sql<number>`(select count(*) from public.community_challenge_members m where m.challenge_id = ${communityChallenges.id} and m.completed_at is not null)`.mapWith(Number),
+      tasks: sql<number>`(select count(*) from public.community_challenge_tasks t where t.challenge_id = "community_challenges"."id")`.mapWith(Number),
+      participants: sql<number>`(select count(*) from public.community_challenge_members m where m.challenge_id = "community_challenges"."id")`.mapWith(Number),
+      completed: sql<number>`(select count(*) from public.community_challenge_members m where m.challenge_id = "community_challenges"."id" and m.completed_at is not null)`.mapWith(Number),
     })
     .from(communityChallenges)
     .where(and(eq(communityChallenges.subAccountId, subAccountId), eq(communityChallenges.portalId, portalId)))

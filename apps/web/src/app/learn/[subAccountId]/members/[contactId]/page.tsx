@@ -43,7 +43,7 @@ export default async function MemberProfilePage({ params, searchParams }: { para
     // team's own profiles don't earn them.
     const staffProfile = !member || member.team || member.role === "owner" || member.role === "admin";
     const e = staffProfile ? null : await studentEngagement(tx, sub, member.contact_id);
-    return [member, badges?.[id] ?? null, e ? { badges: e.badges, streaks: e.streaks } : null] as const;
+    return [member, badges?.[id] ?? null, e ? { badges: e.badges, streaks: e.streaks, levelName: e.level_name } : null] as const;
   });
   if (!m) notFound();
   const words = portalWords(portal.home.branding);
@@ -57,7 +57,7 @@ export default async function MemberProfilePage({ params, searchParams }: { para
   const courses = m.courses ?? [];
   const posts = m.posts ?? [];
   const stats = [
-    ...(staff ? [] : [{ key: "level", n: m.level, label: "Level" }, { key: "points", n: m.points, label: m.points === 1 ? "Point" : "Points" }]),
+    ...(staff ? [] : [{ key: "level", n: m.level, label: achievements?.levelName && achievements.levelName !== `Level ${m.level}` ? `Level · ${achievements.levelName}` : "Level" }, { key: "points", n: m.points, label: m.points === 1 ? "Point" : "Points" }]),
     { key: "posts", n: m.post_count ?? 0, label: m.post_count === 1 ? "Post" : "Posts" },
     { key: "comments", n: m.comment_count ?? 0, label: m.comment_count === 1 ? "Comment" : "Comments" },
     { key: "likes", n: m.likes_received ?? 0, label: m.likes_received === 1 ? "Like" : "Likes" },

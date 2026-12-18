@@ -5027,6 +5027,13 @@
       "when": 1797565200000,
       "tag": "1463_lesson_video_copies",
       "breakpoints": true
+    },
+    {
+      "idx": 720,
+      "version": "7",
+      "when": 1797565300000,
+      "tag": "1464_community_qa_fixes",
+      "breakpoints": true
     }
   ]
 }

@@ -443,7 +443,7 @@ async function RailWidgets({ sub, base }: { sub: string; base: string }) {
           <ul className="mt-2 space-y-1">
             {upcoming.map((e) => (
               <li key={`${e.id}-${e.starts_at}`}>
-                <Link href={`${base}/calendar`} className="-mx-1.5 flex min-h-11 flex-col justify-center rounded-lg px-1.5 py-1.5 hover:bg-black/[0.03]">
+                <Link href={`${base}/calendar/${e.id}?at=${encodeURIComponent(new Date(e.starts_at).toISOString())}`} className="-mx-1.5 flex min-h-11 flex-col justify-center rounded-lg px-1.5 py-1.5 hover:bg-black/[0.03]">
                   <span className="truncate text-sm font-medium">{e.title}</span>
                   <span className="text-xs text-black/55">
                     {when.format(new Date(e.starts_at))}

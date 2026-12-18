@@ -507,6 +507,7 @@ export async function saveEventAction(sub: string, communityId: string, eventId:
         // Repeating events (docs/COMMUNITY.md "Repeating events"); "" turns repeating off.
         repeat: ((v) => (EVENT_REPEATS as readonly string[]).includes(v) ? (v as EventRepeat) : "")(formText(form, "repeat")),
         repeatUntil: formText(form, "repeatUntil"),
+        rsvpEnabled: form.get("rsvpEnabled") === "on",
       }),
     );
     revalidatePath(path(sub, communityId));

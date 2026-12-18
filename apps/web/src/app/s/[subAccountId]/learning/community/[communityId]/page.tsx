@@ -1,5 +1,6 @@
 import { FEED_PAGE_SIZE, feedView, type FeedSort, aboutStats, getPortalSettings, accountTimeZone, canManage, listGroupCourses, canRemoveMembers, listBlockedMembers, eventInputValue, eventDates, EVENT_REPEAT_LABELS, EVENT_REPEATS, repeatLabel, getCommunity, listCommunityEvents, portalTarget, listCommunityRoles, communityTeamCount, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne, portalUrl, listInvites, inviteUrl, recentInviteJoins, setPortalScope } from "@asr/core";
-import { ArrowLeft, ChevronLeft, ChevronRight, Heart, Mail, MessageCircle, Pin } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Mail, MessageCircle, Pin } from "lucide-react";
+import { ReactionCounts } from "@/components/community/reaction-counts";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -187,7 +188,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                           <SubmitButton variant="ghost" size="sm" className="h-8 text-xs">Post now</SubmitButton>
                         </ActionForm>
                         <ActionForm action={deleteScheduledAction.bind(null, subAccountId, communityId, sp.id)}>
-                          <SubmitButton variant="ghost" size="sm" className="h-8 text-xs text-danger">Delete</SubmitButton>
+                          <SubmitButton variant="ghost" size="sm" className="h-8 text-xs text-danger" confirm="Delete this scheduled post? It won't go out.">Delete</SubmitButton>
                         </ActionForm>
                       </div>
                     </li>
@@ -262,6 +263,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     {p.pinned ? <span className="inline-flex items-center gap-1 self-start text-xs font-medium text-brand"><Pin className="size-3" /> Pinned</span> : null}
                   </div>
                   {p.title ? <p className="font-semibold text-ink">{p.title}</p> : null}
+                  {p.tags.length ? (
+                    <p className="flex flex-wrap gap-1.5" aria-label="Tags">
+                      {p.tags.map((t) => <span key={t.name} className="rounded-full border border-line px-2 py-0.5 text-xs text-muted" style={t.color ? { color: t.color, borderColor: t.color } : undefined}>#{t.name}</span>)}
+                    </p>
+                  ) : null}
                   <LinkedText text={p.body} className="text-sm whitespace-pre-wrap break-words text-ink" linkClassName="text-brand underline underline-offset-2 [overflow-wrap:anywhere]" />
                   {p.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
@@ -269,7 +275,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   ) : null}
                   {p.pollOptions ? <PollResults options={p.pollOptions} counts={p.pollCounts ?? []} closed={Boolean(p.pollClosedAt)} /> : null}
                   <div className="flex items-center gap-4 border-t border-line pt-3 text-xs text-muted">
-                    <span className="inline-flex items-center gap-1"><Heart className="size-3.5" /> {p.likeCount}</span>
+                    <ReactionCounts reactions={p.reactions} />
                     <Link href={`${base}/p/${p.id}`} className="inline-flex items-center gap-1 hover:text-ink"><MessageCircle className="size-3.5" /> {plural(p.commentCount, "comment")}</Link>
                     {p.broadcastId ? <span className="inline-flex items-center gap-1" title="Emailed to members"><Mail className="size-3.5" /> Emailed</span> : null}
                     {moderator ? (
@@ -288,7 +294,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                           <SubmitButton variant="ghost" size="sm" className="h-6 text-xs">{p.pinned ? "Unpin" : "Pin"}</SubmitButton>
                         </ActionForm>
                         <ActionForm action={deletePostAction.bind(null, subAccountId, communityId, p.id)}>
-                          <SubmitButton variant="ghost" size="sm" className="h-6 text-xs text-danger">Delete</SubmitButton>
+                          <SubmitButton variant="ghost" size="sm" className="h-6 text-xs text-danger" confirm="Delete this post with its comments? It can't be undone.">Delete</SubmitButton>
                         </ActionForm>
                       </div>
                     ) : null}
@@ -795,6 +801,10 @@ function EventForm({ action, tz, event, submitLabel }: { action: (state: { error
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reminders" value="1h" defaultChecked={event?.reminders.includes("1h") ?? false} className="size-4" /> An hour before</label>
         <p className="text-xs text-muted">Sent from your email to members with access who haven&apos;t turned off announcement emails.</p>
       </fieldset>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="rsvpEnabled" defaultChecked={event?.rsvpEnabled ?? true} className="size-4" /> Members can RSVP (&ldquo;Going&rdquo;)
+        <span className="text-xs text-muted">reminders then go only to people going</span>
+      </label>
       <SubmitButton>{submitLabel}</SubmitButton>
     </ActionForm>
   );

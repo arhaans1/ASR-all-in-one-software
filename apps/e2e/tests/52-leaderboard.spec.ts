@@ -35,7 +35,8 @@ test("leaderboard: points for posts, comments and likes from others (not your ow
   // Nobody has points yet.
   await neha.goto(`/learn/${subAccountId}/leaderboard`);
   await expect(neha.getByText("No points yet in this period")).toBeVisible();
-  await expect(neha.getByText("Level 1", { exact: true })).toBeVisible();
+  // The default level names show with the number (docs/COMMUNITY.md "Engagement").
+  await expect(neha.getByText("Level 1 · Newcomer", { exact: true })).toBeVisible();
   await expect(neha.getByText("0 points", { exact: true })).toBeVisible();
   await expect(neha.getByText("5 points to level 2")).toBeVisible();
 
