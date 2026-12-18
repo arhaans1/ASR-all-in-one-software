@@ -20,7 +20,14 @@ function timeZones(current: string): string[] {
  */
 export function CallSettingsButton({ agencyId, userId, name, settings }: { agencyId: string; userId: string; name: string; settings: CallSettings | null }) {
   const router = useRouter();
-  const start = settings ?? { ...DEFAULT_CALL_HOURS, userId, enabled: false, status: "online" as const };
+  // What the row shows: the saved settings right away after Save, and the server's copy whenever a fresh one arrives.
+  const [shown, setShown] = useState<CallSettings | null>(settings);
+  const [fromServer, setFromServer] = useState(settings);
+  if (settings !== fromServer) {
+    setFromServer(settings);
+    setShown(settings);
+  }
+  const start = shown ?? { ...DEFAULT_CALL_HOURS, userId, enabled: false, status: "online" as const };
   const [open, setOpen] = useState(false);
   const [enabled, setEnabled] = useState(start.enabled);
   const [days, setDays] = useState<CallDay[]>(start.days);
@@ -34,9 +41,18 @@ export function CallSettingsButton({ agencyId, userId, name, settings }: { agenc
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 text-left text-xs text-muted hover:text-ink" data-call-settings={userId}>
-        <Phone className={cn("size-3.5 shrink-0", settings?.enabled ? "text-success" : "text-subtle")} aria-hidden />
-        <span>{settings?.enabled ? formatCallHours(settings) : "Off"}</span>
+      <button type="button" onClick={() => {
+        // Open with what's saved now (the dialog's own edits from an earlier, cancelled open don't linger).
+        setEnabled(start.enabled);
+        setDays(start.days);
+        setFrom(start.from);
+        setTo(start.to);
+        setTimezone(start.timezone);
+        setError(null);
+        setOpen(true);
+      }} className="inline-flex items-center gap-1.5 text-left text-xs text-muted hover:text-ink" data-call-settings={userId}>
+        <Phone className={cn("size-3.5 shrink-0", shown?.enabled ? "text-success" : "text-subtle")} aria-hidden />
+        <span>{shown?.enabled ? formatCallHours(shown) : "Off"}</span>
         <span className="font-medium text-brand">Edit</span>
       </button>
       <Dialog open={open} onOpenChange={setOpen} title={`Client calls · ${name}`} description="Clients call their Account Manager from Team Chat, in the app. No phone numbers are used or shown.">
@@ -49,6 +65,7 @@ export function CallSettingsButton({ agencyId, userId, name, settings }: { agenc
             setPending(false);
             if (!r.ok) return setError(r.error);
             setError(null);
+            setShown({ userId, enabled, days: [...days], from, to, timezone, status: shown?.status ?? "online" });
             setOpen(false);
             router.refresh();
           }}

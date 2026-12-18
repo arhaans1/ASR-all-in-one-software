@@ -34,6 +34,7 @@ import {
   type IceServer,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
+import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
 import { runDataAction, type DataResult } from "@/lib/actions";
@@ -120,7 +121,11 @@ export async function setCallStatusAction(agencyId: string, status: CallStatus):
 }
 
 export async function saveCallSettingsAction(input: CallSettingsInput): Promise<DataResult<null>> {
-  return runDataAction(async () => (await asUser((tx) => saveCallSettings(tx, input)), null), "saveCallSettings");
+  return runDataAction(async () => {
+    await asUser((tx) => saveCallSettings(tx, input));
+    revalidatePath(`/agency/${input.agencyId}/team`);
+    return null;
+  }, "saveCallSettings");
 }
 
 // ── Voice notes ──────────────────────────────────────────────────────────────────────────────────────────────────

@@ -50,16 +50,32 @@ test("client calls: settings, a call that connects, Busy → callback and voice 
   // The owner runs the client's project (their Account Manager) and turns calls on, every day, all day.
   await db`insert into projects (agency_id, sub_account_id, name, operator_id) values (${agencyId}, ${subAccountId}, 'Launch', ${owner!.user_id})`;
   await page.goto(`/agency/${agencyId}/team`);
-  await page.locator(`[data-call-settings="${owner!.user_id}"]`).click();
+  const callsCell = page.locator(`[data-call-settings="${owner!.user_id}"]`);
+  await expect(callsCell).toContainText("Off");
   const settings = page.getByRole("dialog");
+  // Turned on with the default hours: the row shows them at once, no reload.
+  await callsCell.click();
   await expect(settings).toContainText("No phone numbers");
+  await settings.getByLabel("Enable client voice calls").check();
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings).toHaveCount(0);
+  await expect(callsCell).toContainText("Mon–Fri");
+  // Turned off again: "Off" at once.
+  await callsCell.click();
+  await expect(settings.getByLabel("Enable client voice calls")).toBeChecked();
+  await settings.getByLabel("Enable client voice calls").uncheck();
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings).toHaveCount(0);
+  await expect(callsCell).toContainText("Off");
+  // On, every day, all day.
+  await callsCell.click();
   await settings.getByLabel("Enable client voice calls").check();
   for (const d of ["Sat", "Sun"]) await settings.getByRole("button", { name: d, exact: true }).click();
   await settings.getByLabel("From").fill("00:00");
   await settings.getByLabel("To").fill("23:59");
   await settings.getByRole("button", { name: "Save" }).click();
   await expect(settings).toHaveCount(0);
-  await expect(page.locator(`[data-call-settings="${owner!.user_id}"]`)).toContainText("Every day");
+  await expect(callsCell).toContainText("Every day");
   await shot(page, "01-team-calling-settings");
 
   // ── A call that connects (the owner rings on any agency page) ──
@@ -120,6 +136,28 @@ test("client calls: settings, a call that connects, Busy → callback and voice 
   // A voice note, recorded with the fake microphone.
   await busy.click();
   await fallback.getByRole("tab", { name: "Send a voice note" }).click();
+  // No microphone, then a blocked one: each says so in the dialog instead of doing nothing.
+  await cleo.evaluate(() => {
+    const md = navigator.mediaDevices;
+    const real = md.enumerateDevices.bind(md);
+    md.enumerateDevices = async () => {
+      md.enumerateDevices = real;
+      return [{ kind: "videoinput", deviceId: "cam", groupId: "g", label: "" } as MediaDeviceInfo];
+    };
+  });
+  await fallback.getByRole("button", { name: "Start recording" }).click();
+  await expect(fallback.getByRole("alert")).toContainText("No microphone was found");
+  await cleo.evaluate(() => {
+    const md = navigator.mediaDevices;
+    const real = md.getUserMedia.bind(md);
+    md.getUserMedia = async () => {
+      md.getUserMedia = real;
+      throw new DOMException("Permission denied", "NotAllowedError");
+    };
+  });
+  await fallback.getByRole("button", { name: "Start recording" }).click();
+  await expect(fallback.getByRole("alert")).toContainText("Microphone access is blocked");
+  await expect(fallback.locator('[data-voice-recorder="idle"]')).toBeVisible();
   await fallback.getByRole("button", { name: "Start recording" }).click();
   await expect(fallback.locator('[data-voice-recorder="recording"]')).toBeVisible();
   await cleo.waitForTimeout(1500);
