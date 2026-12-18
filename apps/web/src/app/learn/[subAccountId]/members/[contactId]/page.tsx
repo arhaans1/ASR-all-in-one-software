@@ -1,6 +1,8 @@
-import { portalWords, safeHref, studentMember, studentTierBadges } from "@asr/core";
+import { memberPosts, portalWords, safeHref, studentMember, studentPolls, studentTierBadges } from "@asr/core";
 import { IntentLink as Link } from "@/components/intent-link";
-import { BookOpen, ChevronLeft, Heart, LayoutGrid, Link2, MessageSquare, MessagesSquare, Pencil } from "lucide-react";
+import { Bookmark, BookOpen, ChevronLeft, ChevronRight, Heart, LayoutGrid, Link2, MessageSquare, MessagesSquare, Pencil } from "lucide-react";
+import { PostCard } from "../../_ui/feed/post-card";
+import { ReportButton } from "../../_ui/feed/comment-parts";
 import { notFound } from "next/navigation";
 import { requirePortal } from "../../_ui/load";
 import { ChatButton } from "../../_ui/member-actions";
@@ -24,8 +26,12 @@ const DAY = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day:
  * (bio and links, shown only when filled), recent posts,
  * and the groups and courses you're both in.
  */
-export default async function MemberProfilePage({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
+export default async function MemberProfilePage({ params, searchParams }: { params: Promise<{ subAccountId: string; contactId: string }>; searchParams: Promise<{ tab?: string; page?: string }> }) {
   const { subAccountId: sub, contactId: id } = await params;
+  const sp = await searchParams;
+  // The Posts tab (Community Phase 2): every post of theirs this member can open, as full cards.
+  const postsTab = sp.tab === "posts";
+  const page = Math.max(1, Math.min(500, Number.parseInt(sp.page ?? "1", 10) || 1));
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const base = await portalBase(sub);
   const portal = await requirePortal(sub, `/members/${id}`);
@@ -52,6 +58,10 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
     { key: "likes", n: m.likes_received ?? 0, label: m.likes_received === 1 ? "Like" : "Likes" },
   ];
   const first = m.name.split(" ")[0] || m.name;
+  const all = postsTab ? await portalTx((tx) => memberPosts(tx, sub, portal.contactId, m.contact_id, page, 10)) : null;
+  const polls = all?.posts.some((p) => p.has_poll) ? await portalTx((tx) => studentPolls(tx, sub, portal.contactId, all.posts.filter((p) => p.has_poll).map((p) => p.id))) : null;
+  const here = `${base}/members/${m.contact_id}`;
+  const tabCls = (on: boolean) => `inline-flex h-11 items-center rounded-full px-4 text-sm font-medium motion-safe:transition-colors motion-safe:duration-150 ${on ? "bg-[var(--primary)] text-[var(--primary-fg)]" : "text-[var(--muted)] hover:bg-[var(--surface-alt)] hover:text-[var(--text)]"}`;
 
   return (
     <PortalShell sub={sub} tab="members" home={portal.home} wide>
@@ -83,6 +93,7 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
                   <RolePill role={m.role} color={color} teamLabel={admins.Admin} />
                   <TierBadge badge={tier} />
                   {m.me ? <span className="text-sm font-normal text-black/45">(you)</span> : null}
+                  {!m.me && !staff ? <ReportButton sub={sub} target={{ type: "member", id: m.contact_id }} label="" className="ml-auto flex size-11 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--surface-alt)] hover:no-underline" /> : null}
                 </h1>
                 <p className="mt-0.5 text-sm text-black/50">@{m.handle}</p>
                 {m.headline ? (
@@ -91,6 +102,8 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
                   </p>
                 ) : null}
                 <MemberMeta m={m} stacked />
+                {/* Room for badges and streaks (a later phase fills it). */}
+                <div data-profile-slot="achievements" className="empty:hidden" />
                 <dl className="mt-4 grid divide-x divide-black/5 rounded-xl bg-black/[0.03] py-2.5 text-center" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
                   {stats.map((s) => (
                     <div key={s.key} data-stat={s.key}>
@@ -103,7 +116,61 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
               </div>
             </article>
 
-            {m.bio || links.length ? (
+            <nav aria-label="Profile" data-profile-tabs className="flex gap-1">
+              <Link href={here} aria-current={!postsTab ? "page" : undefined} className={tabCls(!postsTab)}>
+                Overview
+              </Link>
+              <Link href={`${here}?tab=posts`} aria-current={postsTab ? "page" : undefined} className={tabCls(postsTab)} data-profile-posts-tab>
+                Posts
+              </Link>
+              {m.me ? (
+                <Link href={`${base}/saved`} className={`${tabCls(false)} ml-auto gap-1.5`} data-profile-saved>
+                  <Bookmark className="size-4" aria-hidden="true" /> Saved
+                </Link>
+              ) : null}
+            </nav>
+
+            {postsTab ? (
+              <section aria-label="Posts" className="space-y-4" data-member-posts-tab>
+                {all?.posts.length ? (
+                  all.posts.map((p) => (
+                    <PostCard
+                      key={p.id}
+                      sub={sub}
+                      post={p}
+                      url={`${base}/community/${p.community_id}/p/${p.id}`}
+                      color={color}
+                      poll={polls?.get(p.id) ?? null}
+                      communityId={p.community_id}
+                      badges={<TierBadge badge={tier} />}
+                      meta={p.community ? <> · <span className="font-medium">{p.community}</span></> : null}
+                    />
+                  ))
+                ) : (
+                  <p data-empty-state="member-posts-tab" className={`${card} p-5 text-sm text-black/50`}>
+                    {page > 1 ? "No more posts." : m.me ? "You haven't posted yet." : `${first} hasn't posted where you can see yet.`}
+                  </p>
+                )}
+                {page > 1 || all?.has_more ? (
+                  <nav aria-label="Pages" className="flex items-center justify-between text-sm">
+                    {page > 1 ? (
+                      <Link href={`${here}?tab=posts${page > 2 ? `&page=${page - 1}` : ""}`} className={tabCls(false)}>
+                        <ChevronLeft className="size-4" aria-hidden="true" /> Newer
+                      </Link>
+                    ) : (
+                      <span />
+                    )}
+                    {all?.has_more ? (
+                      <Link href={`${here}?tab=posts&page=${page + 1}`} className={tabCls(false)}>
+                        Older <ChevronRight className="size-4" aria-hidden="true" />
+                      </Link>
+                    ) : null}
+                  </nav>
+                ) : null}
+              </section>
+            ) : null}
+
+            {postsTab ? null : m.bio || links.length ? (
               <section data-testid="member-about" aria-labelledby="member-about" className={`${card} p-4 sm:p-5`}>
                 <h2 id="member-about" className="text-[15px] font-semibold">
                   About
@@ -146,6 +213,7 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
               </section>
             ) : null}
 
+            {postsTab ? null : (
             <section aria-labelledby="recent-posts" className={`${card} p-4 sm:p-5`}>
               <h2 id="recent-posts" className="text-[15px] font-semibold">
                 Recent posts
@@ -178,7 +246,13 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
                   {m.me ? "You haven't posted yet." : `${first} hasn't posted where you can see yet.`}
                 </p>
               )}
+              {posts.length ? (
+                <Link href={`${here}?tab=posts`} className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold" style={{ color }}>
+                  See all posts <ChevronRight className="size-4" aria-hidden="true" />
+                </Link>
+              ) : null}
             </section>
+            )}
           </div>
 
           <aside className="space-y-4">

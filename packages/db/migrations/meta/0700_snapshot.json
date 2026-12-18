@@ -1,6 +1,6 @@
 {
-  "id": "5fec9996-2f9f-42d9-b14e-c28c11125c0b",
-  "prevId": "5f0b04e5-938a-4382-b035-f411c77f1232",
+  "id": "cb28d137-9ee7-407f-a971-26fad0e1b4a4",
+  "prevId": "0a8165a7-3663-421a-8280-c07259a91cf6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19393,6 +19393,13 @@
           "notNull": true,
           "default": false
         },
+        "member_group_chat_mode": {
+          "name": "member_group_chat_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'everyone'"
+        },
         "post_approval": {
           "name": "post_approval",
           "type": "boolean",
@@ -19567,6 +19574,10 @@
         "communities_member_chat_check": {
           "name": "communities_member_chat_check",
           "value": "not \"communities\".\"member_chat\" or \"communities\".\"kind\" = 'general'"
+        },
+        "communities_member_group_chat_mode_check": {
+          "name": "communities_member_group_chat_mode_check",
+          "value": "\"communities\".\"member_group_chat_mode\" in ('everyone', 'team', 'off')"
         },
         "communities_join_mode_check": {
           "name": "communities_join_mode_check",
@@ -43491,27 +43502,14 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.comm_attachments": {
-      "name": "comm_attachments",
+    "public.member_inboxes": {
+      "name": "member_inboxes",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
+        "contact_id": {
+          "name": "contact_id",
           "type": "uuid",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "message_id": {
-          "name": "message_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
           "notNull": true
         },
         "agency_id": {
@@ -43524,28 +43522,113 @@
           "name": "sub_account_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "media_asset_id": {
-          "name": "media_asset_id",
+        "realtime_topic": {
+          "name": "realtime_topic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "member_inboxes_sub_account_fk": {
+          "name": "member_inboxes_sub_account_fk",
+          "tableFrom": "member_inboxes",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "tableTo": "sub_accounts",
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_inboxes_contact_fk": {
+          "name": "member_inboxes_contact_fk",
+          "tableFrom": "member_inboxes",
+          "columnsFrom": [
+            "contact_id",
+            "sub_account_id"
+          ],
+          "tableTo": "contacts",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "member_inboxes_topic_key": {
+          "name": "member_inboxes_topic_key",
+          "columns": [
+            "realtime_topic"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.member_message_attachments": {
+      "name": "member_message_attachments",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "bucket": {
-          "name": "bucket",
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "storage": {
-          "name": "storage",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "path": {
-          "name": "path",
+        "storage_key": {
+          "name": "storage_key",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -43564,10 +43647,9 @@
         },
         "size_bytes": {
           "name": "size_bytes",
-          "type": "bigint",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": true
         },
         "width": {
           "name": "width",
@@ -43581,9 +43663,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "removed_at": {
-          "name": "removed_at",
-          "type": "timestamp with time zone",
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -43596,29 +43678,8 @@
         }
       },
       "indexes": {
-        "comm_attachments_path_key": {
-          "name": "comm_attachments_path_key",
-          "columns": [
-            {
-              "expression": "bucket",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "path",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "comm_attachments_message_idx": {
-          "name": "comm_attachments_message_idx",
+        "member_message_attachments_message_idx": {
+          "name": "member_message_attachments_message_idx",
           "columns": [
             {
               "expression": "message_id",
@@ -43632,32 +43693,11 @@
           "method": "btree",
           "concurrently": false
         },
-        "comm_attachments_conversation_idx": {
-          "name": "comm_attachments_conversation_idx",
+        "member_message_attachments_thread_idx": {
+          "name": "member_message_attachments_thread_idx",
           "columns": [
             {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "comm_attachments_media_idx": {
-          "name": "comm_attachments_media_idx",
-          "columns": [
-            {
-              "expression": "media_asset_id",
+              "expression": "thread_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -43670,61 +43710,9 @@
         }
       },
       "foreignKeys": {
-        "comm_attachments_message_id_comm_messages_id_fk": {
-          "name": "comm_attachments_message_id_comm_messages_id_fk",
-          "tableFrom": "comm_attachments",
-          "columnsFrom": [
-            "message_id"
-          ],
-          "tableTo": "comm_messages",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_attachments_conversation_id_comm_conversations_id_fk": {
-          "name": "comm_attachments_conversation_id_comm_conversations_id_fk",
-          "tableFrom": "comm_attachments",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "tableTo": "comm_conversations",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_attachments_agency_id_agencies_id_fk": {
-          "name": "comm_attachments_agency_id_agencies_id_fk",
-          "tableFrom": "comm_attachments",
-          "columnsFrom": [
-            "agency_id"
-          ],
-          "tableTo": "agencies",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_attachments_media_asset_id_media_assets_id_fk": {
-          "name": "comm_attachments_media_asset_id_media_assets_id_fk",
-          "tableFrom": "comm_attachments",
-          "columnsFrom": [
-            "media_asset_id"
-          ],
-          "tableTo": "media_assets",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
-        },
-        "comm_attachments_sub_account_fk": {
-          "name": "comm_attachments_sub_account_fk",
-          "tableFrom": "comm_attachments",
+        "member_message_attachments_sub_account_fk": {
+          "name": "member_message_attachments_sub_account_fk",
+          "tableFrom": "member_message_attachments",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
@@ -43736,150 +43724,67 @@
           ],
           "onUpdate": "no action",
           "onDelete": "cascade"
+        },
+        "member_message_attachments_message_fk": {
+          "name": "member_message_attachments_message_fk",
+          "tableFrom": "member_message_attachments",
+          "columnsFrom": [
+            "message_id",
+            "thread_id"
+          ],
+          "tableTo": "member_thread_messages",
+          "columnsTo": [
+            "id",
+            "thread_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_message_attachments_thread_fk": {
+          "name": "member_message_attachments_thread_fk",
+          "tableFrom": "member_message_attachments",
+          "columnsFrom": [
+            "thread_id",
+            "sub_account_id"
+          ],
+          "tableTo": "member_threads",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "member_message_attachments_key_key": {
+          "name": "member_message_attachments_key_key",
+          "columns": [
+            "storage_key"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
       "policies": {},
       "checkConstraints": {
-        "comm_attachments_bucket_check": {
-          "name": "comm_attachments_bucket_check",
-          "value": "\"comm_attachments\".\"bucket\" in ('media', 'library')"
+        "member_message_attachments_kind_check": {
+          "name": "member_message_attachments_kind_check",
+          "value": "\"member_message_attachments\".\"kind\" in ('image', 'file', 'voice')"
         },
-        "comm_attachments_storage_check": {
-          "name": "comm_attachments_storage_check",
-          "value": "\"comm_attachments\".\"storage\" in ('supabase', 'r2')"
+        "member_message_attachments_name_check": {
+          "name": "member_message_attachments_name_check",
+          "value": "length(\"member_message_attachments\".\"file_name\") between 1 and 200"
         },
-        "comm_attachments_name_check": {
-          "name": "comm_attachments_name_check",
-          "value": "length(\"comm_attachments\".\"file_name\") between 1 and 200"
+        "member_message_attachments_size_check": {
+          "name": "member_message_attachments_size_check",
+          "value": "\"member_message_attachments\".\"size_bytes\" between 1 and 26214400"
         }
       },
       "isRLSEnabled": false
     },
-    "public.comm_conversation_members": {
-      "name": "comm_conversation_members",
-      "schema": "",
-      "columns": {
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'member'"
-        },
-        "muted": {
-          "name": "muted",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "joined_at": {
-          "name": "joined_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "comm_conversation_members_user_idx": {
-          "name": "comm_conversation_members_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "comm_conversation_members_conversation_id_comm_conversations_id_fk": {
-          "name": "comm_conversation_members_conversation_id_comm_conversations_id_fk",
-          "tableFrom": "comm_conversation_members",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "tableTo": "comm_conversations",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_conversation_members_user_id_profiles_id_fk": {
-          "name": "comm_conversation_members_user_id_profiles_id_fk",
-          "tableFrom": "comm_conversation_members",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "tableTo": "profiles",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_conversation_members_agency_id_agencies_id_fk": {
-          "name": "comm_conversation_members_agency_id_agencies_id_fk",
-          "tableFrom": "comm_conversation_members",
-          "columnsFrom": [
-            "agency_id"
-          ],
-          "tableTo": "agencies",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "comm_conversation_members_conversation_id_user_id_pk": {
-          "name": "comm_conversation_members_conversation_id_user_id_pk",
-          "columns": [
-            "conversation_id",
-            "user_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "comm_conversation_members_role_check": {
-          "name": "comm_conversation_members_role_check",
-          "value": "\"comm_conversation_members\".\"role\" in ('member', 'manager', 'setting')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.comm_conversations": {
-      "name": "comm_conversations",
+    "public.member_message_reports": {
+      "name": "member_message_reports",
       "schema": "",
       "columns": {
         "id": {
@@ -43895,51 +43800,82 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "sub_account_id": {
           "name": "sub_account_id",
           "type": "uuid",
           "primaryKey": false,
+          "notNull": true
+        },
+        "portal_id": {
+          "name": "portal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reporter_contact_id": {
+          "name": "reporter_contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reported_contact_id": {
+          "name": "reported_contact_id",
+          "type": "uuid",
+          "primaryKey": false,
           "notNull": false
         },
-        "name": {
-          "name": "name",
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "dm_user_a": {
-          "name": "dm_user_a",
-          "type": "uuid",
+        "snapshot": {
+          "name": "snapshot",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "dm_user_b": {
-          "name": "dm_user_b",
-          "type": "uuid",
+        "status": {
+          "name": "status",
+          "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'open'"
         },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_at": {
-          "name": "archived_at",
+        "resolved_at": {
+          "name": "resolved_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "last_message_at": {
-          "name": "last_message_at",
-          "type": "timestamp with time zone",
+        "resolved_by": {
+          "name": "resolved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolution_note": {
+          "name": "resolution_note",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -43959,77 +43895,38 @@
         }
       },
       "indexes": {
-        "comm_conversations_client_key": {
-          "name": "comm_conversations_client_key",
+        "member_message_reports_sub_account_idx": {
+          "name": "member_message_reports_sub_account_idx",
           "columns": [
             {
               "expression": "sub_account_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "where": "\"comm_conversations\".\"kind\" = 'client'",
-          "concurrently": false
-        },
-        "comm_conversations_team_key": {
-          "name": "comm_conversations_team_key",
-          "columns": [
+            },
             {
-              "expression": "agency_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "where": "\"comm_conversations\".\"kind\" = 'internal_team'",
-          "concurrently": false
-        },
-        "comm_conversations_dm_key": {
-          "name": "comm_conversations_dm_key",
-          "columns": [
-            {
-              "expression": "agency_id",
+              "expression": "status",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "dm_user_a",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "dm_user_b",
+              "expression": "created_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "with": {},
           "method": "btree",
-          "where": "\"comm_conversations\".\"kind\" = 'dm'",
           "concurrently": false
         },
-        "comm_conversations_agency_idx": {
-          "name": "comm_conversations_agency_idx",
+        "member_message_reports_thread_idx": {
+          "name": "member_message_reports_thread_idx",
           "columns": [
             {
-              "expression": "agency_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
+              "expression": "thread_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -44042,50 +43939,24 @@
         }
       },
       "foreignKeys": {
-        "comm_conversations_agency_id_agencies_id_fk": {
-          "name": "comm_conversations_agency_id_agencies_id_fk",
-          "tableFrom": "comm_conversations",
+        "member_message_reports_message_id_member_thread_messages_id_fk": {
+          "name": "member_message_reports_message_id_member_thread_messages_id_fk",
+          "tableFrom": "member_message_reports",
           "columnsFrom": [
-            "agency_id"
+            "message_id"
           ],
-          "tableTo": "agencies",
+          "tableTo": "member_thread_messages",
           "columnsTo": [
             "id"
           ],
           "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "set null"
         },
-        "comm_conversations_dm_user_a_profiles_id_fk": {
-          "name": "comm_conversations_dm_user_a_profiles_id_fk",
-          "tableFrom": "comm_conversations",
+        "member_message_reports_resolved_by_profiles_id_fk": {
+          "name": "member_message_reports_resolved_by_profiles_id_fk",
+          "tableFrom": "member_message_reports",
           "columnsFrom": [
-            "dm_user_a"
-          ],
-          "tableTo": "profiles",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_conversations_dm_user_b_profiles_id_fk": {
-          "name": "comm_conversations_dm_user_b_profiles_id_fk",
-          "tableFrom": "comm_conversations",
-          "columnsFrom": [
-            "dm_user_b"
-          ],
-          "tableTo": "profiles",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_conversations_created_by_profiles_id_fk": {
-          "name": "comm_conversations_created_by_profiles_id_fk",
-          "tableFrom": "comm_conversations",
-          "columnsFrom": [
-            "created_by"
+            "resolved_by"
           ],
           "tableTo": "profiles",
           "columnsTo": [
@@ -44094,9 +43965,9 @@
           "onUpdate": "no action",
           "onDelete": "set null"
         },
-        "comm_conversations_sub_account_fk": {
-          "name": "comm_conversations_sub_account_fk",
-          "tableFrom": "comm_conversations",
+        "member_message_reports_sub_account_fk": {
+          "name": "member_message_reports_sub_account_fk",
+          "tableFrom": "member_message_reports",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
@@ -44108,37 +43979,260 @@
           ],
           "onUpdate": "no action",
           "onDelete": "cascade"
+        },
+        "member_message_reports_portal_fk": {
+          "name": "member_message_reports_portal_fk",
+          "tableFrom": "member_message_reports",
+          "columnsFrom": [
+            "portal_id",
+            "sub_account_id"
+          ],
+          "tableTo": "portals",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_message_reports_thread_fk": {
+          "name": "member_message_reports_thread_fk",
+          "tableFrom": "member_message_reports",
+          "columnsFrom": [
+            "thread_id",
+            "sub_account_id"
+          ],
+          "tableTo": "member_threads",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_message_reports_reporter_fk": {
+          "name": "member_message_reports_reporter_fk",
+          "tableFrom": "member_message_reports",
+          "columnsFrom": [
+            "reporter_contact_id",
+            "sub_account_id"
+          ],
+          "tableTo": "contacts",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_message_reports_reported_fk": {
+          "name": "member_message_reports_reported_fk",
+          "tableFrom": "member_message_reports",
+          "columnsFrom": [
+            "reported_contact_id"
+          ],
+          "tableTo": "contacts",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "comm_conversations_kind_check": {
-          "name": "comm_conversations_kind_check",
-          "value": "\"comm_conversations\".\"kind\" in ('client', 'internal_team', 'internal_group', 'dm')"
+        "member_message_reports_reason_check": {
+          "name": "member_message_reports_reason_check",
+          "value": "\"member_message_reports\".\"reason\" in ('spam', 'harassment', 'inappropriate', 'scam', 'other')"
         },
-        "comm_conversations_client_check": {
-          "name": "comm_conversations_client_check",
-          "value": "(\"comm_conversations\".\"kind\" = 'client') = (\"comm_conversations\".\"sub_account_id\" is not null)"
+        "member_message_reports_status_check": {
+          "name": "member_message_reports_status_check",
+          "value": "\"member_message_reports\".\"status\" in ('open', 'resolved', 'dismissed')"
         },
-        "comm_conversations_name_check": {
-          "name": "comm_conversations_name_check",
-          "value": "(\"comm_conversations\".\"kind\" = 'internal_group') = (\"comm_conversations\".\"name\" is not null) and (\"comm_conversations\".\"name\" is null or (length(\"comm_conversations\".\"name\") between 1 and 60 and \"comm_conversations\".\"name\" = btrim(\"comm_conversations\".\"name\")))"
+        "member_message_reports_note_check": {
+          "name": "member_message_reports_note_check",
+          "value": "\"member_message_reports\".\"note\" is null or char_length(\"member_message_reports\".\"note\") <= 1000"
         },
-        "comm_conversations_dm_check": {
-          "name": "comm_conversations_dm_check",
-          "value": "(\"comm_conversations\".\"kind\" = 'dm') = (\"comm_conversations\".\"dm_user_a\" is not null and \"comm_conversations\".\"dm_user_b\" is not null) and (\"comm_conversations\".\"dm_user_a\" is null or \"comm_conversations\".\"dm_user_a\" < \"comm_conversations\".\"dm_user_b\")"
+        "member_message_reports_snapshot_check": {
+          "name": "member_message_reports_snapshot_check",
+          "value": "\"member_message_reports\".\"snapshot\" is null or char_length(\"member_message_reports\".\"snapshot\") <= 2000"
         },
-        "comm_conversations_archived_check": {
-          "name": "comm_conversations_archived_check",
-          "value": "\"comm_conversations\".\"archived_at\" is null or \"comm_conversations\".\"kind\" = 'internal_group'"
+        "member_message_reports_resolution_check": {
+          "name": "member_message_reports_resolution_check",
+          "value": "\"member_message_reports\".\"resolution_note\" is null or char_length(\"member_message_reports\".\"resolution_note\") <= 1000"
         }
       },
       "isRLSEnabled": false
     },
-    "public.comm_messages": {
-      "name": "comm_messages",
+    "public.member_thread_members": {
+      "name": "member_thread_members",
+      "schema": "",
+      "columns": {
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact_id": {
+          "name": "contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'member'"
+        },
+        "joined_at": {
+          "name": "joined_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_read_at": {
+          "name": "last_read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "muted": {
+          "name": "muted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "pinned": {
+          "name": "pinned",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "archived": {
+          "name": "archived",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "left_at": {
+          "name": "left_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "emailed_at": {
+          "name": "emailed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "member_thread_members_contact_idx": {
+          "name": "member_thread_members_contact_idx",
+          "columns": [
+            {
+              "expression": "contact_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "member_thread_members_sub_account_fk": {
+          "name": "member_thread_members_sub_account_fk",
+          "tableFrom": "member_thread_members",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "tableTo": "sub_accounts",
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_thread_members_thread_fk": {
+          "name": "member_thread_members_thread_fk",
+          "tableFrom": "member_thread_members",
+          "columnsFrom": [
+            "thread_id",
+            "sub_account_id"
+          ],
+          "tableTo": "member_threads",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_thread_members_contact_fk": {
+          "name": "member_thread_members_contact_fk",
+          "tableFrom": "member_thread_members",
+          "columnsFrom": [
+            "contact_id",
+            "sub_account_id"
+          ],
+          "tableTo": "contacts",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "member_thread_members_pkey": {
+          "name": "member_thread_members_pkey",
+          "columns": [
+            "thread_id",
+            "contact_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "member_thread_members_role_check": {
+          "name": "member_thread_members_role_check",
+          "value": "\"member_thread_members\".\"role\" in ('owner', 'admin', 'member')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.member_thread_messages": {
+      "name": "member_thread_messages",
       "schema": "",
       "columns": {
         "id": {
@@ -44147,18 +44241,6 @@
           "primaryKey": true,
           "notNull": true,
           "default": "gen_random_uuid()"
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "topic_id": {
-          "name": "topic_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
         },
         "agency_id": {
           "name": "agency_id",
@@ -44170,10 +44252,28 @@
           "name": "sub_account_id",
           "type": "uuid",
           "primaryKey": false,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_contact_id": {
+          "name": "sender_contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
           "notNull": false
         },
-        "author_user_id": {
-          "name": "author_user_id",
+        "reply_to_id": {
+          "name": "reply_to_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -44183,58 +44283,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'user'"
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "also_in_topic": {
-          "name": "also_in_topic",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "mentions": {
-          "name": "mentions",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
-        "system_event": {
-          "name": "system_event",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "moved_from_topic_id": {
-          "name": "moved_from_topic_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "moved_by": {
-          "name": "moved_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "moved_at": {
-          "name": "moved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
+          "default": "'text'"
         },
         "edited_at": {
           "name": "edited_at",
@@ -44257,33 +44306,11 @@
         }
       },
       "indexes": {
-        "comm_messages_topic_idx": {
-          "name": "comm_messages_topic_idx",
+        "member_thread_messages_thread_idx": {
+          "name": "member_thread_messages_thread_idx",
           "columns": [
             {
-              "expression": "topic_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "where": "\"comm_messages\".\"parent_id\" is null",
-          "concurrently": false
-        },
-        "comm_messages_parent_idx": {
-          "name": "comm_messages_parent_idx",
-          "columns": [
-            {
-              "expression": "parent_id",
+              "expression": "thread_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -44300,11 +44327,11 @@
           "method": "btree",
           "concurrently": false
         },
-        "comm_messages_conversation_idx": {
-          "name": "comm_messages_conversation_idx",
+        "member_thread_messages_sender_idx": {
+          "name": "member_thread_messages_sender_idx",
           "columns": [
             {
-              "expression": "conversation_id",
+              "expression": "sender_contact_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -44312,113 +44339,33 @@
             {
               "expression": "created_at",
               "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "comm_messages_search_idx": {
-          "name": "comm_messages_search_idx",
-          "columns": [
-            {
-              "expression": "to_tsvector('simple', \"body\")",
-              "isExpression": true,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
           "with": {},
-          "method": "gin",
+          "method": "btree",
           "concurrently": false
         }
       },
       "foreignKeys": {
-        "comm_messages_conversation_id_comm_conversations_id_fk": {
-          "name": "comm_messages_conversation_id_comm_conversations_id_fk",
-          "tableFrom": "comm_messages",
+        "member_thread_messages_reply_to_id_member_thread_messages_id_fk": {
+          "name": "member_thread_messages_reply_to_id_member_thread_messages_id_fk",
+          "tableFrom": "member_thread_messages",
           "columnsFrom": [
-            "conversation_id"
+            "reply_to_id"
           ],
-          "tableTo": "comm_conversations",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_messages_topic_id_comm_topics_id_fk": {
-          "name": "comm_messages_topic_id_comm_topics_id_fk",
-          "tableFrom": "comm_messages",
-          "columnsFrom": [
-            "topic_id"
-          ],
-          "tableTo": "comm_topics",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_messages_agency_id_agencies_id_fk": {
-          "name": "comm_messages_agency_id_agencies_id_fk",
-          "tableFrom": "comm_messages",
-          "columnsFrom": [
-            "agency_id"
-          ],
-          "tableTo": "agencies",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_messages_author_user_id_profiles_id_fk": {
-          "name": "comm_messages_author_user_id_profiles_id_fk",
-          "tableFrom": "comm_messages",
-          "columnsFrom": [
-            "author_user_id"
-          ],
-          "tableTo": "profiles",
+          "tableTo": "member_thread_messages",
           "columnsTo": [
             "id"
           ],
           "onUpdate": "no action",
           "onDelete": "set null"
         },
-        "comm_messages_parent_id_comm_messages_id_fk": {
-          "name": "comm_messages_parent_id_comm_messages_id_fk",
-          "tableFrom": "comm_messages",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "tableTo": "comm_messages",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_messages_moved_by_profiles_id_fk": {
-          "name": "comm_messages_moved_by_profiles_id_fk",
-          "tableFrom": "comm_messages",
-          "columnsFrom": [
-            "moved_by"
-          ],
-          "tableTo": "profiles",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
-        },
-        "comm_messages_sub_account_fk": {
-          "name": "comm_messages_sub_account_fk",
-          "tableFrom": "comm_messages",
+        "member_thread_messages_sub_account_fk": {
+          "name": "member_thread_messages_sub_account_fk",
+          "tableFrom": "member_thread_messages",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
@@ -44430,265 +44377,68 @@
           ],
           "onUpdate": "no action",
           "onDelete": "cascade"
+        },
+        "member_thread_messages_thread_fk": {
+          "name": "member_thread_messages_thread_fk",
+          "tableFrom": "member_thread_messages",
+          "columnsFrom": [
+            "thread_id",
+            "sub_account_id"
+          ],
+          "tableTo": "member_threads",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_thread_messages_sender_fk": {
+          "name": "member_thread_messages_sender_fk",
+          "tableFrom": "member_thread_messages",
+          "columnsFrom": [
+            "sender_contact_id",
+            "sub_account_id"
+          ],
+          "tableTo": "contacts",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "member_thread_messages_id_thread_key": {
+          "name": "member_thread_messages_id_thread_key",
+          "columns": [
+            "id",
+            "thread_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
       "policies": {},
       "checkConstraints": {
-        "comm_messages_kind_check": {
-          "name": "comm_messages_kind_check",
-          "value": "\"comm_messages\".\"kind\" in ('user', 'system')"
+        "member_thread_messages_kind_check": {
+          "name": "member_thread_messages_kind_check",
+          "value": "\"member_thread_messages\".\"kind\" in ('text', 'image', 'file', 'voice', 'system')"
         },
-        "comm_messages_body_check": {
-          "name": "comm_messages_body_check",
-          "value": "length(\"comm_messages\".\"body\") <= 5000"
+        "member_thread_messages_body_check": {
+          "name": "member_thread_messages_body_check",
+          "value": "\"member_thread_messages\".\"body\" is null or char_length(\"member_thread_messages\".\"body\") between 1 and 2000"
         },
-        "comm_messages_author_check": {
-          "name": "comm_messages_author_check",
-          "value": "\"comm_messages\".\"kind\" = 'user' or \"comm_messages\".\"author_user_id\" is null"
+        "member_thread_messages_content_check": {
+          "name": "member_thread_messages_content_check",
+          "value": "\"member_thread_messages\".\"body\" is not null or \"member_thread_messages\".\"kind\" in ('image', 'file', 'voice') or \"member_thread_messages\".\"deleted_at\" is not null"
         }
       },
       "isRLSEnabled": false
     },
-    "public.comm_presence": {
-      "name": "comm_presence",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_seen_at": {
-          "name": "last_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "active_topic_id": {
-          "name": "active_topic_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "comm_presence_user_id_profiles_id_fk": {
-          "name": "comm_presence_user_id_profiles_id_fk",
-          "tableFrom": "comm_presence",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "tableTo": "profiles",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_presence_agency_id_agencies_id_fk": {
-          "name": "comm_presence_agency_id_agencies_id_fk",
-          "tableFrom": "comm_presence",
-          "columnsFrom": [
-            "agency_id"
-          ],
-          "tableTo": "agencies",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.comm_push_queue": {
-      "name": "comm_push_queue",
-      "schema": "",
-      "columns": {
-        "message_id": {
-          "name": "message_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "claimed_at": {
-          "name": "claimed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "comm_push_queue_due_idx": {
-          "name": "comm_push_queue_due_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "where": "\"comm_push_queue\".\"claimed_at\" is null",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "comm_push_queue_message_id_comm_messages_id_fk": {
-          "name": "comm_push_queue_message_id_comm_messages_id_fk",
-          "tableFrom": "comm_push_queue",
-          "columnsFrom": [
-            "message_id"
-          ],
-          "tableTo": "comm_messages",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.comm_reads": {
-      "name": "comm_reads",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "topic_id": {
-          "name": "topic_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_read_at": {
-          "name": "last_read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "comm_reads_conversation_idx": {
-          "name": "comm_reads_conversation_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "comm_reads_user_id_profiles_id_fk": {
-          "name": "comm_reads_user_id_profiles_id_fk",
-          "tableFrom": "comm_reads",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "tableTo": "profiles",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_reads_topic_id_comm_topics_id_fk": {
-          "name": "comm_reads_topic_id_comm_topics_id_fk",
-          "tableFrom": "comm_reads",
-          "columnsFrom": [
-            "topic_id"
-          ],
-          "tableTo": "comm_topics",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_reads_conversation_id_comm_conversations_id_fk": {
-          "name": "comm_reads_conversation_id_comm_conversations_id_fk",
-          "tableFrom": "comm_reads",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "tableTo": "comm_conversations",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "comm_reads_user_id_topic_id_pk": {
-          "name": "comm_reads_user_id_topic_id_pk",
-          "columns": [
-            "user_id",
-            "topic_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.comm_topics": {
-      "name": "comm_topics",
+    "public.member_threads": {
+      "name": "member_threads",
       "schema": "",
       "columns": {
         "id": {
@@ -44698,49 +44448,73 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
         "agency_id": {
           "name": "agency_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "name": {
-          "name": "name",
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "portal_id": {
+          "name": "portal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "is_default": {
-          "name": "is_default",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_by": {
-          "name": "created_by",
+        "contact_a": {
+          "name": "contact_a",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
+        "contact_b": {
+          "name": "contact_b",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "photo_key": {
+          "name": "photo_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_contact_id": {
+          "name": "created_by_contact_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "realtime_topic": {
+          "name": "realtime_topic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')"
+        },
+        "last_message_at": {
+          "name": "last_message_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         },
         "created_at": {
           "name": "created_at",
@@ -44748,36 +44522,33 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {
-        "comm_topics_name_key": {
-          "name": "comm_topics_name_key",
+        "member_threads_dm_key": {
+          "name": "member_threads_dm_key",
           "columns": [
             {
-              "expression": "conversation_id",
+              "expression": "portal_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "lower(\"name\")",
-              "isExpression": true,
+              "expression": "contact_a",
+              "isExpression": false,
               "asc": true,
               "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "where": "\"comm_topics\".\"archived_at\" is null",
-          "concurrently": false
-        },
-        "comm_topics_default_key": {
-          "name": "comm_topics_default_key",
-          "columns": [
+            },
             {
-              "expression": "conversation_id",
+              "expression": "contact_b",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -44786,20 +44557,35 @@
           "isUnique": true,
           "with": {},
           "method": "btree",
-          "where": "\"comm_topics\".\"is_default\"",
+          "where": "kind = 'dm'",
           "concurrently": false
         },
-        "comm_topics_conversation_idx": {
-          "name": "comm_topics_conversation_idx",
+        "member_threads_sub_account_idx": {
+          "name": "member_threads_sub_account_idx",
           "columns": [
             {
-              "expression": "conversation_id",
+              "expression": "sub_account_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "position",
+              "expression": "last_message_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "member_threads_contact_b_idx": {
+          "name": "member_threads_contact_b_idx",
+          "columns": [
+            {
+              "expression": "contact_b",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -44812,53 +44598,111 @@
         }
       },
       "foreignKeys": {
-        "comm_topics_conversation_id_comm_conversations_id_fk": {
-          "name": "comm_topics_conversation_id_comm_conversations_id_fk",
-          "tableFrom": "comm_topics",
+        "member_threads_created_by_contact_id_contacts_id_fk": {
+          "name": "member_threads_created_by_contact_id_contacts_id_fk",
+          "tableFrom": "member_threads",
           "columnsFrom": [
-            "conversation_id"
+            "created_by_contact_id"
           ],
-          "tableTo": "comm_conversations",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_topics_agency_id_agencies_id_fk": {
-          "name": "comm_topics_agency_id_agencies_id_fk",
-          "tableFrom": "comm_topics",
-          "columnsFrom": [
-            "agency_id"
-          ],
-          "tableTo": "agencies",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "comm_topics_created_by_profiles_id_fk": {
-          "name": "comm_topics_created_by_profiles_id_fk",
-          "tableFrom": "comm_topics",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "tableTo": "profiles",
+          "tableTo": "contacts",
           "columnsTo": [
             "id"
           ],
           "onUpdate": "no action",
           "onDelete": "set null"
+        },
+        "member_threads_sub_account_fk": {
+          "name": "member_threads_sub_account_fk",
+          "tableFrom": "member_threads",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "tableTo": "sub_accounts",
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_threads_portal_fk": {
+          "name": "member_threads_portal_fk",
+          "tableFrom": "member_threads",
+          "columnsFrom": [
+            "portal_id",
+            "sub_account_id"
+          ],
+          "tableTo": "portals",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_threads_contact_a_fk": {
+          "name": "member_threads_contact_a_fk",
+          "tableFrom": "member_threads",
+          "columnsFrom": [
+            "contact_a",
+            "sub_account_id"
+          ],
+          "tableTo": "contacts",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "member_threads_contact_b_fk": {
+          "name": "member_threads_contact_b_fk",
+          "tableFrom": "member_threads",
+          "columnsFrom": [
+            "contact_b",
+            "sub_account_id"
+          ],
+          "tableTo": "contacts",
+          "columnsTo": [
+            "id",
+            "sub_account_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "member_threads_id_sub_account_key": {
+          "name": "member_threads_id_sub_account_key",
+          "columns": [
+            "id",
+            "sub_account_id"
+          ],
+          "nullsNotDistinct": false
+        },
+        "member_threads_topic_key": {
+          "name": "member_threads_topic_key",
+          "columns": [
+            "realtime_topic"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
       "policies": {},
       "checkConstraints": {
-        "comm_topics_name_check": {
-          "name": "comm_topics_name_check",
-          "value": "length(\"comm_topics\".\"name\") between 1 and 40 and \"comm_topics\".\"name\" = btrim(\"comm_topics\".\"name\") and left(\"comm_topics\".\"name\", 1) <> '#' and strpos(\"comm_topics\".\"name\", '/') = 0"
+        "member_threads_kind_check": {
+          "name": "member_threads_kind_check",
+          "value": "\"member_threads\".\"kind\" in ('dm', 'group')"
+        },
+        "member_threads_shape_check": {
+          "name": "member_threads_shape_check",
+          "value": "(\"member_threads\".\"kind\" = 'dm' and \"member_threads\".\"contact_a\" is not null and \"member_threads\".\"contact_b\" is not null and \"member_threads\".\"contact_a\" < \"member_threads\".\"contact_b\" and \"member_threads\".\"title\" is null)\n        or (\"member_threads\".\"kind\" = 'group' and \"member_threads\".\"contact_a\" is null and \"member_threads\".\"contact_b\" is null and length(btrim(\"member_threads\".\"title\")) between 1 and 80)"
+        },
+        "member_threads_photo_check": {
+          "name": "member_threads_photo_check",
+          "value": "\"member_threads\".\"photo_key\" is null or length(\"member_threads\".\"photo_key\") <= 300"
         }
       },
       "isRLSEnabled": false

@@ -1,6 +1,6 @@
 import { studentEvents, studentLeaderboard, studentTierBadges, type StudentHome, type StudentSpace } from "@asr/core";
 import { portalWords } from "@asr/core/portal-words";
-import { Bell, BookOpen, CalendarDays, ChevronDown, Ellipsis, ExternalLink, Hash, Lock, MessageCircle, MessagesSquare, Plus, Rss, Search, Trophy, Users } from "lucide-react";
+import { Bell, BookOpen, Bookmark, CalendarDays, ChevronDown, Ellipsis, ExternalLink, Hash, Lock, MessageCircle, MessagesSquare, Plus, Rss, Search, Trophy, Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { Suspense, type ReactNode } from "react";
 import { signOutAction } from "../actions";
@@ -14,7 +14,7 @@ import { Drawer, DrawerButton, MoreTab, ShellProvider, SidebarFrame } from "./sh
 import { LeaderboardWidget } from "./leaderboard-widget";
 import { brandColor } from "./brand-color";
 
-export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile" | "search";
+export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile" | "search" | "saved";
 
 export { brandColor };
 
@@ -260,7 +260,7 @@ function SidebarNav({
       </Link>
       {general?.channels ? channelsOf(general.id, general.channels) : null}
       {home.unread_chats != null ? (
-        <Link href={`${base}/chats`} aria-current={tab === "chats" ? "page" : undefined} className={row(tab === "chats")}>
+        <Link href={`${base}/messages`} aria-current={tab === "chats" ? "page" : undefined} className={row(tab === "chats")}>
           <MessageCircle className="size-[18px] shrink-0" aria-hidden="true" /> <span className="flex-1">Messages</span>
           {badge(home.unread_chats, "unread messages", true)}
         </Link>
@@ -268,6 +268,7 @@ function SidebarNav({
       <Link href={`${base}/members`} aria-current={tab === "members" ? "page" : undefined} className={row(tab === "members")}>
         <Users className="size-[18px] shrink-0" aria-hidden="true" /> {words.Members}
       </Link>
+      <Link href={`${base}/saved`} data-saved-link aria-current={tab === "saved" ? "page" : undefined} className={row(tab === "saved")}><Bookmark className="size-[18px] shrink-0" aria-hidden="true" /> Saved</Link>
       <Link href={`${base}/search`} prefetch={false} aria-current={tab === "search" ? "page" : undefined} className={`${row(tab === "search")} lg:hidden`}>
         <Search className="size-[18px] shrink-0" aria-hidden="true" /> Search
       </Link>
@@ -367,7 +368,7 @@ function CollapsedNav({ base, homeHref, tab, space, home }: { base: string; home
         <Rss className="size-5" aria-hidden="true" />
       </Link>
       {home.unread_chats != null ? (
-        <Link href={`${base}/chats`} title="Messages" aria-label="Messages" className={item(tab === "chats")}>
+        <Link href={`${base}/messages`} title="Messages" aria-label="Messages" className={item(tab === "chats")}>
           <MessageCircle className="size-5" aria-hidden="true" />
         </Link>
       ) : null}

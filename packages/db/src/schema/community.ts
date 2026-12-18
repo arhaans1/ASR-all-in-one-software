@@ -33,6 +33,8 @@ export const communities = pgTable(
     position: integer("position").notNull().default(0),
     /** Main community only: members can message each other in the portal (docs/COMMUNITY.md "Member chat"). */
     memberChat: boolean("member_chat").notNull().default(false),
+    /** Main community only: who can start group chats in Messages (docs/COMMUNITY.md "Messages"): everyone, team, off. */
+    memberGroupChatMode: text("member_group_chat_mode").notNull().default("everyone"),
     /** Members' new posts wait for the team's approval before anyone sees them (docs/COMMUNITY.md "Post approval"). */
     postApproval: boolean("post_approval").notNull().default(false),
     /**
@@ -64,6 +66,7 @@ export const communities = pgTable(
     check("communities_status_check", sql`${t.status} in ('draft', 'published')`),
     check("communities_kind_check", sql`${t.kind} = 'group' or (${t.kind} = 'general' and ${t.courseId} is null)`),
     check("communities_member_chat_check", sql`not ${t.memberChat} or ${t.kind} = 'general'`),
+    check("communities_member_group_chat_mode_check", sql`${t.memberGroupChatMode} in ('everyone', 'team', 'off')`),
     check("communities_join_mode_check", sql`${t.joinMode} in ('closed', 'open', 'request')`),
     // The main community too (docs/COURSES.md "About page"): signed-out visitors join it from the About page.
     check("communities_join_group_check", sql`${t.joinMode} = 'closed' or ${t.courseId} is null`),
