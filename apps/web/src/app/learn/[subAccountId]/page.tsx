@@ -1,6 +1,6 @@
 import { communityFeedV2, feedFilters, feedView, markChannelRead, portalAbout, portalWords, recordAboutVisit, safePortalNext } from "@asr/core";
 import type { Metadata } from "next";
-import type { CSSProperties } from "react";
+import { Suspense, type CSSProperties } from "react";
 import { Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound, redirect } from "next/navigation";
@@ -13,6 +13,7 @@ import { CommunityAboutCard } from "./_ui/community-about-card";
 import { brandFor, businessAddressFor, portalFor } from "./_ui/load";
 import { brandColor, LegalLinks, PaidBanner, PortalLogo, PortalShell } from "./_ui/shell";
 import { WelcomeCard } from "./_ui/welcome";
+import { EngagementFeedWidgets } from "./_ui/engagement/feed-widgets";
 import { OnboardingChecklist } from "./_ui/onboarding";
 import { AboutPage } from "./_ui/about";
 import { EmptyState } from "./_ui/ui";
@@ -259,6 +260,12 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
           <WelcomeCard branding={portal.home.branding} name={firstName} color={color} />
           {/* The welcome banner (Branding) takes the place of the main community's own banner. */}
           {feed && !portal.home.branding?.welcomeBannerUrl ? <CommunityBanner url={feed.community.cover_image_url} name={feed.community.name} /> : null}
+          {/* Engagement → Widgets (hero banner, live countdown, events row): the main feed's first page only. */}
+          {feed && !ch && feedView(sp.sort, sp.page).page === 1 ? (
+            <Suspense fallback={null}>
+              <EngagementFeedWidgets sub={subAccountId} contactId={portal.contactId} />
+            </Suspense>
+          ) : null}
           {feed ? (
             <Feed sub={subAccountId} contactId={portal.contactId} feed={feed} base={portalHome(base)} channel={ch} color={color} me={me} words={portalWords(portal.home.branding)} compose={sp.compose === "1"} />
           ) : (

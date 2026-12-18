@@ -24,7 +24,7 @@ export default async function Recordings({ params }: { params: Promise<{ subAcco
   if (!list) notFound();
   const when = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: tz });
   return (
-    <PortalShell sub={sub} tab="calendar" home={home}>
+    <PortalShell sub={sub} tab="recordings" home={home}>
       <div className="mx-auto max-w-5xl space-y-5 px-4 pt-4 pb-6 text-[var(--text)] sm:px-6 sm:pt-6">
         <PageTitle title="Recordings" count={list.length} sub="Missed a live session? Catch up here." />
         {list.length === 0 ? (
