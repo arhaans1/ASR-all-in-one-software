@@ -1,0 +1,534 @@
+"use client";
+
+import {
+  CALL_STATE_LABELS,
+  CALLBACK_NOTE_MAX,
+  formatCallDuration,
+  formatCallHours,
+  VOICE_NOTE_MAX_MS,
+  type CallAvailability,
+  type CallbackCard,
+  type CallStatus,
+} from "@asr/core/comm-calls-client";
+import type { CommMessage } from "@asr/core/comm-hub-client";
+import { CalendarClock, Check, Mic, Phone, PhoneCall, RotateCcw, Send, Square, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Badge, Button, cn, Input, Label, Textarea } from "@/components/ui";
+import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
+import { CommExtensionsContext, useCommExtensions, type CommExtensions } from "@/components/comm-hub/message-parts";
+import { useCommChannel } from "@/components/comm-hub/use-comm-feed";
+import {
+  callAvailabilityAction,
+  listCallbacksAction,
+  requestCallbackAction,
+  sendVoiceNoteAction,
+  setCallStatusAction,
+  startVoiceNoteAction,
+  updateCallbackAction,
+} from "./actions";
+import { useCalls } from "./call-dock";
+
+/**
+ * Calls, callbacks and voice notes in the Communication Hub's chats (docs/COMM-HUB.md "Calls, callbacks and voice
+ * notes"), through its extension slots: the header's actions and the space under each message. These providers add to
+ * any extensions from further out (they don't replace them), so later phases can wrap the same chat.
+ */
+
+/** Adds this provider's header actions and message footers to the ones already provided. */
+function Extend({ headerActions, messageFooter, children }: { headerActions?: ReactNode; messageFooter?: (m: CommMessage) => ReactNode; children: ReactNode }) {
+  const parent = useCommExtensions();
+  const value = useMemo<CommExtensions>(
+    () => ({
+      ...parent,
+      headerActions: parent.headerActions || headerActions ? <>{parent.headerActions}{headerActions}</> : undefined,
+      messageFooter:
+        parent.messageFooter || messageFooter
+          ? (m) => {
+              const a = parent.messageFooter?.(m);
+              const b = messageFooter?.(m);
+              return a || b ? <>{a}{b}</> : null;
+            }
+          : undefined,
+    }),
+    [parent, headerActions, messageFooter],
+  );
+  return <CommExtensionsContext.Provider value={value}>{children}</CommExtensionsContext.Provider>;
+}
+
+/** A chat's callback cards by message, kept live with the chat's own Realtime pings (and a poll). */
+function useCallbacks(conversationId: string, initial: CallbackCard[]) {
+  const [cards, setCards] = useState(initial);
+  const loading = useRef(false);
+  const reload = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
+    try {
+      const r = await listCallbacksAction(conversationId);
+      if (r.ok) setCards(r.data);
+    } finally {
+      loading.current = false;
+    }
+  }, [conversationId]);
+  const connected = useCommChannel(`comm-${conversationId}`, { onChange: () => void reload() });
+  useEffect(() => {
+    const t = setInterval(() => document.visibilityState === "visible" && void reload(), connected ? 60_000 : 15_000);
+    return () => clearInterval(t);
+  }, [connected, reload]);
+  const byMessage = useMemo(() => new Map(cards.map((c) => [c.messageId, c])), [cards]);
+  // A request that just arrived (its message is in before its card): read the cards again, once per message.
+  const checked = useRef(new Set<string>());
+  const missing = useCallback(
+    (messageId: string) => {
+      if (checked.current.has(messageId)) return;
+      checked.current.add(messageId);
+      queueMicrotask(() => void reload());
+    },
+    [reload],
+  );
+  return { byMessage, reload, missing };
+}
+
+const WHEN = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const STATUS_TONE = { pending: "warning", scheduled: "brand", done: "success", cancelled: "neutral" } as const;
+const STATUS_LABEL = { pending: "Pending", scheduled: "Scheduled", done: "Done", cancelled: "Cancelled" } as const;
+
+/** "2026-12-18T16:30" in the browser's own time, for a datetime-local input. */
+function localInput(d: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+/** The next quarter hour, at least 30 minutes away. */
+function soon() {
+  const d = new Date(Date.now() + 30 * 60_000);
+  d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+  return d;
+}
+
+/** The live card under a callback request: its status, and (for the agency's team) "Call back now" and "Schedule". */
+function CallbackCardView({ card, me, agency, onChanged }: { card: CallbackCard; me: string; agency: boolean; onChanged: () => void }) {
+  const calls = useCalls();
+  const [scheduling, setScheduling] = useState(false);
+  const [at, setAt] = useState(() => localInput(new Date(card.preferredAt)));
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const open = card.status === "pending" || card.status === "scheduled";
+  const update = async (status: CallbackCard["status"], scheduledFor: string | null = null) => {
+    setPending(true);
+    const r = await updateCallbackAction(card.id, status, scheduledFor);
+    setPending(false);
+    if (!r.ok) return setError(r.error);
+    setError(null);
+    setScheduling(false);
+    onChanged();
+  };
+  return (
+    <div data-callback-card={card.status} className="mt-1.5 max-w-md rounded-xl border border-line bg-surface-muted/60 p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <PhoneCall className="size-4 text-brand" aria-hidden />
+        <span className="font-medium text-ink">Callback request</span>
+        <Badge tone={STATUS_TONE[card.status]}>{STATUS_LABEL[card.status]}</Badge>
+      </div>
+      <p className="mt-1 text-muted">
+        {card.status === "scheduled" && card.scheduledFor
+          ? <>Scheduled for <span className="text-ink">{WHEN.format(new Date(card.scheduledFor))}</span></>
+          : <>Preferred time: <span className="text-ink">{WHEN.format(new Date(card.preferredAt))}</span></>}
+        {card.assigneeName && open ? <> · for {card.assigneeName}</> : null}
+        {card.status === "done" && card.doneByName ? <> · called back by {card.doneByName}</> : null}
+      </p>
+      {agency && open ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            disabled={!calls || calls.busy || !card.requestedBy}
+            onClick={() => void calls?.callBack(card.id, { name: card.requesterName, onError: setError })}
+          >
+            <Phone /> Call back now
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setScheduling((s) => !s)} aria-expanded={scheduling}>
+            <CalendarClock /> Schedule
+          </Button>
+          <DropdownMenu trigger={<Button size="sm" variant="ghost" aria-label="More callback actions">More</Button>}>
+            <DropdownItem onSelect={() => void update("done")}><Check /> Mark done</DropdownItem>
+            <DropdownItem onSelect={() => void update("cancelled")}><X /> Cancel request</DropdownItem>
+          </DropdownMenu>
+        </div>
+      ) : !agency && open && card.requestedBy === me ? (
+        <button type="button" onClick={() => void update("cancelled")} disabled={pending} className="mt-2 text-xs font-medium text-muted underline-offset-2 hover:text-ink hover:underline">
+          Cancel my request
+        </button>
+      ) : agency && !open ? (
+        <button type="button" onClick={() => void update("pending")} disabled={pending} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-ink">
+          <RotateCcw className="size-3" /> Reopen
+        </button>
+      ) : null}
+      {scheduling ? (
+        <form
+          className="mt-3 flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void update("scheduled", new Date(at).toISOString());
+          }}
+        >
+          <div>
+            <Label htmlFor={`cb-at-${card.id}`}>Call them at</Label>
+            <Input id={`cb-at-${card.id}`} type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} required className="w-56" />
+          </div>
+          <Button size="sm" type="submit" disabled={pending}>Save</Button>
+        </form>
+      ) : null}
+      {error ? <p role="alert" className="mt-2 text-xs text-danger">{error}</p> : null}
+    </div>
+  );
+}
+
+// ── The client's side (Team Chat) ────────────────────────────────────────────────────────────────────────────────
+
+const STATE_DOT: Record<CallAvailability["state"], string> = {
+  online: "bg-success",
+  busy: "bg-warning",
+  offline: "bg-subtle",
+  after_hours: "bg-subtle",
+  disabled: "bg-subtle",
+};
+
+/**
+ * The client's Team Chat: "Call Account Manager" with their live status (only when the manager turned calls on), and
+ * when they can't answer (Busy, Offline, after hours, or 25 seconds of ringing) "Request a callback" or "Send a voice
+ * note" instead. Callback cards under their messages.
+ */
+export function ClientCallExtensions({ subAccountId, conversationId, me, initialAvailability, initialCallbacks, children }: {
+  subAccountId: string;
+  conversationId: string;
+  me: string;
+  initialAvailability: CallAvailability | null;
+  initialCallbacks: CallbackCard[];
+  children: ReactNode;
+}) {
+  const calls = useCalls();
+  const [availability, setAvailability] = useState(initialAvailability);
+  const [fallback, setFallback] = useState<string | null>(null);
+  const { byMessage, reload, missing } = useCallbacks(conversationId, initialCallbacks);
+
+  // The manager's status follows them (every 30 s while the chat is open).
+  useEffect(() => {
+    const t = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      const r = await callAvailabilityAction(subAccountId);
+      if (r.ok) setAvailability(r.data);
+    }, 30_000);
+    return () => clearInterval(t);
+  }, [subAccountId]);
+
+  const a = availability;
+  const managerName = a?.manager?.name ?? "your Account Manager";
+  const first = managerName.split(" ")[0];
+  const call = () => {
+    if (!a) return;
+    if (a.state !== "online") {
+      setFallback(
+        a.state === "after_hours"
+          ? `${first} takes calls ${a.hours ? formatCallHours(a.hours) : "in office hours"}.`
+          : `${first} is ${a.state === "busy" ? "busy" : "offline"} right now.`,
+      );
+      return;
+    }
+    void calls?.placeCall(subAccountId, {
+      name: managerName,
+      onFallback: (_reason, message) => {
+        setFallback(message);
+        void callAvailabilityAction(subAccountId).then((r) => r.ok && setAvailability(r.data));
+      },
+    });
+  };
+
+  const headerActions =
+    a?.enabled && a.canCall ? (
+      <Button size="sm" variant={a.state === "online" ? "primary" : "secondary"} onClick={call} disabled={!calls || calls.busy} data-call-manager={a.state}
+        title={a.hours ? `Calls: ${formatCallHours(a.hours)}` : undefined}>
+        <Phone />
+        <span className="hidden sm:inline">Call Account Manager</span>
+        <span className="sm:hidden">Call</span>
+        <span className="inline-flex items-center gap-1 text-xs font-normal opacity-90">
+          <span className={cn("size-2 rounded-full", STATE_DOT[a.state])} aria-hidden />
+          {CALL_STATE_LABELS[a.state]}
+        </span>
+      </Button>
+    ) : null;
+
+  const messageFooter = useCallback(
+    (m: CommMessage) => {
+      const card = byMessage.get(m.id);
+      if (card) return <CallbackCardView card={card} me={me} agency={false} onChanged={() => void reload()} />;
+      if (m.body.startsWith("Requested a callback for ")) missing(m.id);
+      return null;
+    },
+    [byMessage, me, reload, missing],
+  );
+
+  return (
+    <Extend headerActions={headerActions} messageFooter={messageFooter}>
+      {children}
+      <FallbackDialog
+        open={fallback !== null}
+        reason={fallback ?? ""}
+        managerName={managerName}
+        subAccountId={subAccountId}
+        onClose={() => setFallback(null)}
+        onSent={() => void reload()}
+      />
+    </Extend>
+  );
+}
+
+/** "Request a callback" or "Send a voice note", when the Account Manager can't take a call. */
+function FallbackDialog({ open, reason, managerName, subAccountId, onClose, onSent }: {
+  open: boolean;
+  reason: string;
+  managerName: string;
+  subAccountId: string;
+  onClose: () => void;
+  onSent: () => void;
+}) {
+  const [tab, setTab] = useState<"callback" | "voice">("callback");
+  const [done, setDone] = useState<string | null>(null);
+  const close = () => {
+    setDone(null);
+    setTab("callback");
+    onClose();
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && close()} title={`${managerName.split(" ")[0]} can't take your call right now`} description={reason || undefined}>
+      {done ? (
+        <div className="space-y-4" role="status">
+          <p className="text-sm text-ink">{done}</p>
+          <div className="flex justify-end"><Button onClick={close}>Done</Button></div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" role="tablist">
+            {(["callback", "voice"] as const).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                className={cn("inline-flex items-center gap-1.5 rounded-md px-3 py-1.5", tab === k ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}>
+                {k === "callback" ? <><CalendarClock className="size-4" /> Request a callback</> : <><Mic className="size-4" /> Send a voice note</>}
+              </button>
+            ))}
+          </div>
+          {tab === "callback" ? (
+            <CallbackForm subAccountId={subAccountId} onDone={() => { onSent(); setDone(`We've let ${managerName} know. You'll see the request in # General.`); }} />
+          ) : (
+            <VoiceNoteRecorder subAccountId={subAccountId} onDone={() => { onSent(); setDone(`Your voice note is in # General, and ${managerName} has been told.`); }} />
+          )}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+function CallbackForm({ subAccountId, onDone }: { subAccountId: string; onDone: () => void }) {
+  const [at, setAt] = useState(() => localInput(soon()));
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const when = new Date(at);
+        if (Number.isNaN(when.getTime())) return setError("Pick a time.");
+        setPending(true);
+        const r = await requestCallbackAction({ subAccountId, preferredAt: when.toISOString(), note });
+        setPending(false);
+        if (!r.ok) return setError(r.error);
+        onDone();
+      }}
+    >
+      <div>
+        <Label htmlFor="callback-at">When should they call you?</Label>
+        <Input id="callback-at" type="datetime-local" value={at} min={localInput(new Date())} onChange={(e) => setAt(e.target.value)} required />
+      </div>
+      <div>
+        <Label htmlFor="callback-note" hint="Optional">What's it about?</Label>
+        <Textarea id="callback-note" rows={3} maxLength={CALLBACK_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} placeholder="A quick question about this week's ads" />
+      </div>
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
+      <div className="flex justify-end">
+        <Button type="submit" disabled={pending}><PhoneCall /> {pending ? "Sending…" : "Request callback"}</Button>
+      </div>
+    </form>
+  );
+}
+
+/** The best recording type this browser makes (Chrome and Firefox: Opus in WebM / Ogg; Safari: MP4). */
+function recorderType(): string {
+  if (typeof MediaRecorder === "undefined") return "";
+  for (const t of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]) if (MediaRecorder.isTypeSupported(t)) return t;
+  return "";
+}
+
+/** Records in the browser, plays it back, and sends it (checked by its bytes on the server, then kept in the Library). */
+export function VoiceNoteRecorder({ subAccountId, onDone }: { subAccountId: string; onDone: () => void }) {
+  const [state, setState] = useState<"idle" | "recording" | "recorded" | "sending">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [ms, setMs] = useState(0);
+  const [clip, setClip] = useState<{ blob: Blob; url: string; ms: number } | null>(null);
+  const rec = useRef<MediaRecorder | null>(null);
+  const started = useRef(0);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopTimer = () => {
+    if (timer.current) clearInterval(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => () => {
+    stopTimer();
+    if (rec.current?.state === "recording") rec.current.stop();
+    rec.current?.stream.getTracks().forEach((t) => t.stop());
+  }, []);
+  useEffect(() => () => {
+    if (clip) URL.revokeObjectURL(clip.url);
+  }, [clip]);
+
+  const start = async () => {
+    setError(null);
+    const type = recorderType();
+    if (!type) return setError("This browser can't record voice notes. Try Chrome, Safari or Firefox.");
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch {
+      return setError("Allow the microphone to record a voice note.");
+    }
+    const chunks: Blob[] = [];
+    const r = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 48_000 });
+    rec.current = r;
+    r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    r.onstop = () => {
+      stopTimer();
+      stream.getTracks().forEach((t) => t.stop());
+      const length = Date.now() - started.current;
+      const blob = new Blob(chunks, { type: r.mimeType || type });
+      setClip({ blob, url: URL.createObjectURL(blob), ms: Math.min(length, VOICE_NOTE_MAX_MS) });
+      setState("recorded");
+    };
+    started.current = Date.now();
+    setMs(0);
+    r.start(1000);
+    setState("recording");
+    timer.current = setInterval(() => {
+      const t = Date.now() - started.current;
+      setMs(t);
+      if (t >= VOICE_NOTE_MAX_MS && r.state === "recording") r.stop();
+    }, 250);
+  };
+  const stop = () => rec.current?.state === "recording" && rec.current.stop();
+  const send = async () => {
+    if (!clip) return;
+    setState("sending");
+    setError(null);
+    try {
+      const up = await startVoiceNoteAction(subAccountId, clip.blob.type);
+      if (!up.ok) throw new Error(up.error);
+      const res = await fetch(up.data.url, { method: "PUT", headers: up.data.headers, body: clip.blob });
+      if (!res.ok) throw new Error("The voice note didn't upload. Please try again.");
+      const sent = await sendVoiceNoteAction(subAccountId, { storage: up.data.storage, path: up.data.path, mime: up.data.mime, durationMs: clip.ms });
+      if (!sent.ok) throw new Error(sent.error);
+      setClip(null);
+      setState("idle");
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The voice note didn't send.");
+      setState("recorded");
+    }
+  };
+
+  return (
+    <div className="space-y-3" data-voice-recorder={state}>
+      <p className="text-sm text-muted">Up to {VOICE_NOTE_MAX_MS / 60_000} minutes. It's posted in # General and kept in your Library.</p>
+      <div className="flex min-h-14 items-center gap-3 rounded-xl border border-line bg-surface-muted/60 p-3">
+        {state === "recording" ? (
+          <>
+            <span className="size-3 animate-pulse rounded-full bg-danger" aria-hidden />
+            <span className="font-mono text-sm text-ink" aria-live="polite">{formatCallDuration(ms)}</span>
+            <Button size="sm" variant="secondary" onClick={stop} className="ml-auto"><Square /> Stop</Button>
+          </>
+        ) : clip ? (
+          <>
+            <audio src={clip.url} controls className="h-10 min-w-0 flex-1" aria-label="Your voice note" />
+            <Button size="sm" variant="ghost" onClick={() => { setClip(null); void start(); }} disabled={state === "sending"} aria-label="Record again"><RotateCcw /></Button>
+          </>
+        ) : (
+          <Button size="sm" onClick={() => void start()}><Mic /> Start recording</Button>
+        )}
+      </div>
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
+      <div className="flex justify-end">
+        <Button onClick={() => void send()} disabled={!clip || state === "sending"}><Send /> {state === "sending" ? "Sending…" : "Send voice note"}</Button>
+      </div>
+    </div>
+  );
+}
+
+// ── The agency's side (Client Hub) ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A client's chat in the Client Hub: callback cards with "Call back now" and "Schedule", and (for teammates who take
+ * client calls) their own Online / Busy / Offline in the header.
+ */
+export function HubCallExtensions({ agencyId, conversationId, me, callsEnabled, initialStatus, initialCallbacks, children }: {
+  agencyId: string;
+  conversationId: string;
+  me: string;
+  callsEnabled: boolean;
+  initialStatus: CallStatus;
+  initialCallbacks: CallbackCard[];
+  children: ReactNode;
+}) {
+  const { byMessage, reload, missing } = useCallbacks(conversationId, initialCallbacks);
+  const messageFooter = useCallback(
+    (m: CommMessage) => {
+      const card = byMessage.get(m.id);
+      if (card) return <CallbackCardView card={card} me={me} agency onChanged={() => void reload()} />;
+      if (m.body.startsWith("Requested a callback for ")) missing(m.id);
+      return null;
+    },
+    [byMessage, me, reload, missing],
+  );
+  const headerActions = callsEnabled ? <CallStatusPicker agencyId={agencyId} initial={initialStatus} /> : null;
+  return <Extend headerActions={headerActions} messageFooter={messageFooter}>{children}</Extend>;
+}
+
+const STATUS_DOT: Record<CallStatus, string> = { online: "bg-success", busy: "bg-warning", offline: "bg-subtle" };
+
+/** Your own Online / Busy / Offline for client calls. */
+export function CallStatusPicker({ agencyId, initial }: { agencyId: string; initial: CallStatus }) {
+  const [status, setStatus] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const pick = async (s: CallStatus) => {
+    const before = status;
+    setStatus(s);
+    const r = await setCallStatusAction(agencyId, s);
+    if (!r.ok) {
+      setStatus(before);
+      setError(r.error);
+    } else setError(null);
+  };
+  return (
+    <DropdownMenu
+      trigger={
+        <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted hover:bg-surface-muted hover:text-ink" aria-label={`Calls: ${CALL_STATE_LABELS[status]}`} title={error ?? "Your status for client calls"} data-call-status={status}>
+          <span className={cn("size-2 rounded-full", STATUS_DOT[status])} aria-hidden />
+          <Phone className="size-3.5" />
+          <span className="hidden sm:inline">{CALL_STATE_LABELS[status]}</span>
+        </button>
+      }
+    >
+      {(["online", "busy", "offline"] as const).map((s) => (
+        <DropdownItem key={s} onSelect={() => void pick(s)}>
+          <span className={cn("size-2 rounded-full", STATUS_DOT[s])} aria-hidden /> {CALL_STATE_LABELS[s]}
+          {s === status ? <Check className="ml-auto" /> : null}
+        </DropdownItem>
+      ))}
+    </DropdownMenu>
+  );
+}

@@ -1,6 +1,7 @@
-import { ensureCommClientConversation, getCommConversation, getCommThread, listCommMessages, pickCommTopic } from "@asr/core";
+import { ensureCommClientConversation, getCallAvailability, getCommConversation, getCommThread, listCallbacks, listCommMessages, pickCommTopic } from "@asr/core";
 import { MessagesSquare } from "lucide-react";
 import { notFound } from "next/navigation";
+import { ClientCallExtensions } from "@/components/comm-calls/chat-extensions";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { IntentLink as Link } from "@/components/intent-link";
 import { DropdownItem } from "@/components/ui/overlay";
@@ -30,11 +31,14 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
     const page = await listCommMessages(tx, topic.id, viewer);
     const threadId = sp.thread && UUID.test(sp.thread) ? sp.thread : null;
     const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
-    return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread };
+    // Calls, callbacks and voice notes (docs/COMM-HUB.md "Calls, callbacks and voice notes").
+    const [availability, callbacks] = [await getCallAvailability(tx, subAccountId), await listCallbacks(tx, id)];
+    return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, availability, callbacks };
   });
   if (!data) notFound();
   return (
     <div data-wide className="-mx-4 -my-6 flex h-[calc(100dvh-3.5rem)] min-h-[28rem] flex-col bg-surface sm:-mx-6 lg:-mx-8 lg:-my-8 lg:h-dvh">
+      <ClientCallExtensions subAccountId={subAccountId} conversationId={data.conversation.id} me={ctx.userId} initialAvailability={data.availability} initialCallbacks={data.callbacks}>
       <ChatPane
         agencyId={ctx.agency.id}
         me={ctx.userId}
@@ -50,6 +54,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
           ) : null
         }
       />
+      </ClientCallExtensions>
     </div>
   );
 }

@@ -8147,3 +8147,31 @@ describe("agency Meta: Connect Meta and link ad accounts (agency_meta.connect)",
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.can_agency_meta(${M.agency}::uuid)`)))).toBe("42501");
   });
 });
+
+describe("client calls, callbacks and voice notes (Communication Hub Phase C)", () => {
+  it("stay inside the agency and the client account; nothing is written directly", async () => {
+    const run = <T>(user: string, q: ReturnType<typeof sql>) => as(user, async (tx) => [...(await tx.execute<{ v: T }>(q))][0]!.v);
+    await run(ids.ownerA, sql`select app.comm_call_save_settings(${ids.agencyA}::uuid, ${ids.ownerA}::uuid, true, '{mon,tue,wed,thu,fri,sat,sun}', '00:00', '23:59', 'Asia/Kolkata') as v`);
+    await t.admin.execute(sql`insert into projects (agency_id, sub_account_id, name, operator_id) values (${ids.agencyA}, ${ids.subA1}, 'Calls', ${ids.ownerA})`);
+    const soon = new Date(Date.now() + 3600_000).toISOString();
+    const callback = await run<string>(ids.clientAdmin, sql`select app.comm_request_callback(${ids.subA1}::uuid, ${soon}::timestamptz, 'Please call') as v`);
+    const call = await run<string>(ids.clientAdmin, sql`select app.comm_call_start(${ids.subA1}::uuid, 'v=0 offer') as v`);
+    const count = (user: string, table: string) => as(user, async (tx) => (await tx.execute(sql.raw(`select 1 from public.${table}`))).length);
+    // Agency B sees none of agency A's settings, calls, signals or callbacks.
+    for (const table of ["comm_call_settings", "comm_calls", "comm_call_signals", "comm_callbacks", "comm_voice_notes"]) {
+      expect(await count(ids.ownerB, table)).toBe(0);
+    }
+    // The client's people see their account's callbacks, and only their own calls; never the team's settings.
+    expect(await count(ids.clientUser, "comm_callbacks")).toBe(1);
+    expect(await count(ids.clientUser, "comm_calls")).toBe(0);
+    expect(await count(ids.clientAdmin, "comm_calls")).toBe(1);
+    expect(await count(ids.clientAdmin, "comm_call_settings")).toBe(0);
+    expect(await run(ids.ownerB, sql`select app.comm_call_get(${call}::uuid) as v`)).toBeNull();
+    expect(await run(ids.ownerB, sql`select app.comm_call_availability(${ids.subA1}::uuid) as v`)).toBeNull();
+    expect(await pgError(run(ids.ownerB, sql`select app.comm_callback_update(${callback}::uuid, 'done', null) as v`))).toBe("42501");
+    expect(await pgError(run(ids.ownerB, sql`select app.comm_call_answer(${call}::uuid, 'v=0 answer') as v`))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`update comm_calls set status = 'accepted'`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`delete from comm_callbacks`)))).toBe("42501");
+    await run(ids.clientAdmin, sql`select app.comm_call_end(${call}::uuid, null) as v`);
+  });
+});
