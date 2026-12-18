@@ -78,9 +78,14 @@ export function usePoll(fn: () => void, connected: boolean, enabled = true) {
 /**
  * One conversation's live state (docs/COMM-HUB.md "Live updates"), modelled on the webinar room's feed: a ping on
  * `comm-<conversation>` refetches what changed since the last read from our server (RLS applies there); a slow poll
- * covers missed pings. Also who is typing.
+ * covers missed pings. Also who is typing. `clientView` reads as the client does (no move notes, no topic controls),
+ * even for the agency's own team on the client's Team Chat page.
  */
-export function useCommFeed(initial: { conversation: CommConversation; topicId: string; messages: CommMessage[]; more: boolean; thread: CommThread | null; threadId: string | null; now: string }) {
+export function useCommFeed(
+  initial: { conversation: CommConversation; topicId: string; messages: CommMessage[]; more: boolean; thread: CommThread | null; threadId: string | null; now: string },
+  opts: { clientView?: boolean } = {},
+) {
+  const clientView = !!opts.clientView;
   const [conversation, setConversation] = useState(initial.conversation);
   const [topicId, setTopicId] = useState(initial.topicId);
   const [messages, setMessages] = useState(initial.messages);
@@ -94,12 +99,21 @@ export function useCommFeed(initial: { conversation: CommConversation; topicId: 
   const view = useRef({ topicId, threadId });
   view.current = { topicId, threadId };
 
+  /** The open thread, or none when it's gone (deleted, or moved to another topic): the panel closes. */
+  const showThread = useCallback((id: string, next: CommThread | null, topic: string) => {
+    if (next && next.root.id === id && next.root.topicId === topic) setThread(next);
+    else {
+      setThreadId(null);
+      setThread(null);
+    }
+  }, []);
+
   const fetchFeed = useCallback(async (params: Record<string, string>) => {
-    const q = new URLSearchParams({ conversation: initial.conversation.id, ...params });
+    const q = new URLSearchParams({ conversation: initial.conversation.id, ...params, ...(clientView ? { view: "client" } : {}) });
     const res = await fetch(`/api/comm-hub/feed?${q}`, { cache: "no-store" });
     if (!res.ok) return null;
     return (await res.json()) as CommFeed;
-  }, [initial.conversation.id]);
+  }, [initial.conversation.id, clientView]);
 
   const refresh = useCallback(async () => {
     if (busy.current) {
@@ -113,7 +127,7 @@ export function useCommFeed(initial: { conversation: CommConversation; topicId: 
       if (feed && view.current.topicId === t) {
         setConversation(feed.conversation);
         setMessages((cur) => merge(cur, feed.messages, t));
-        if (th && view.current.threadId === th) setThread(feed.thread);
+        if (th && view.current.threadId === th) showThread(th, feed.thread, t);
         since.current = feed.now;
       }
     } catch {
@@ -125,7 +139,7 @@ export function useCommFeed(initial: { conversation: CommConversation; topicId: 
         void refresh();
       }
     }
-  }, [fetchFeed]);
+  }, [fetchFeed, showThread]);
 
   const connected = useCommChannel(`comm-${initial.conversation.id}`, {
     onChange: () => void refresh(),
@@ -174,9 +188,10 @@ export function useCommFeed(initial: { conversation: CommConversation; topicId: 
     setThreadId(id);
     setThread(null);
     if (!id) return;
-    const feed = await fetchFeed({ topic: view.current.topicId, since: since.current, thread: id }).catch(() => null);
-    if (feed && view.current.threadId === id) setThread(feed.thread);
-  }, [fetchFeed]);
+    const topic = view.current.topicId;
+    const feed = await fetchFeed({ topic, since: since.current, thread: id }).catch(() => null);
+    if (feed && view.current.threadId === id && view.current.topicId === topic) showThread(id, feed.thread, topic);
+  }, [fetchFeed, showThread]);
 
   return { conversation, topicId, messages, more, thread, threadId, typing: Object.keys(typing), connected, refresh, openTopic, loadEarlier, openThread };
 }

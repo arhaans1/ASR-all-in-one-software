@@ -13,7 +13,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * The client's Team Chat (docs/COMM-HUB.md): the same conversation the agency sees in its Client Hub, from the client's
  * side. Everyone on the account can open it (even during the onboarding lock); what they may do (post, make topics)
- * comes from the database, and operator-only things (moves, system notes) never reach them.
+ * comes from the database, and operator-only things (moves, system notes) never reach them. The agency's own team sees
+ * the same client view here (no move notes, no topic or move controls); they manage the chat in the Client Hub.
  */
 export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ topic?: string; thread?: string }> }) {
   const { subAccountId } = await params;
@@ -21,10 +22,11 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
   const ctx = await requireSubAccount(subAccountId);
   const data = await asUser(async (tx) => {
     const id = await ensureCommClientConversation(tx, subAccountId);
-    const conversation = await getCommConversation(tx, id);
-    if (!conversation) return null;
+    const found = await getCommConversation(tx, id);
+    if (!found) return null;
+    const conversation = { ...found, isOperator: false, canManageTopics: false };
     const topic = pickCommTopic(conversation, sp.topic)!;
-    const viewer = { isOperator: conversation.isOperator };
+    const viewer = { isOperator: false };
     const page = await listCommMessages(tx, topic.id, viewer);
     const threadId = sp.thread && UUID.test(sp.thread) ? sp.thread : null;
     const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
@@ -37,6 +39,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
         agencyId={ctx.agency.id}
         me={ctx.userId}
         initial={{ ...data, now: new Date(Date.now() - 5_000).toISOString() }}
+        clientView
         title="Team Chat"
         subtitle={`You and the ${ctx.agency.name} team`}
         menu={

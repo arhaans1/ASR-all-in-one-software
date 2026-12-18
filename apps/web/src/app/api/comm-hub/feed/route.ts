@@ -9,7 +9,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * A chat's live updates (docs/COMM-HUB.md "Live updates"), read as the signed-in person (RLS): the conversation's
  * topics (unread counts) and people (online), and the open topic's messages since `?since=` (or the page before
  * `?before=`), and an open thread (`?thread=`). The browser asks on a Realtime ping (which carries no content) and on
- * a slow poll.
+ * a slow poll. `?view=client` (the client's Team Chat page) reads as the client does, even for the agency's team: no
+ * move notes or "Moved from", no topic controls.
  */
 export async function GET(request: Request) {
   const q = new URL(request.url).searchParams;
@@ -18,16 +19,18 @@ export async function GET(request: Request) {
   const thread = q.get("thread");
   const since = q.get("since");
   const before = q.get("before");
+  const clientView = q.get("view") === "client";
   if (!UUID.test(conversation) || !UUID.test(topic) || (thread && !UUID.test(thread))) return Response.json({ error: "Pass ?conversation= and ?topic=." }, { status: 400 });
   const time = (v: string | null) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
   try {
     // A few seconds of overlap so nothing written while this read runs is missed (the browser drops repeats).
     const now = new Date(Date.now() - 5_000).toISOString();
     const body = await asUser(async (tx) => {
-      const conv = await getCommConversation(tx, conversation);
-      if (!conv || !conv.topics.some((t) => t.id === topic)) return null;
+      const found = await getCommConversation(tx, conversation);
+      if (!found || !found.topics.some((t) => t.id === topic)) return null;
+      const conv = clientView ? { ...found, isOperator: false, canManageTopics: false } : found;
       const viewer = { isOperator: conv.isOperator };
-      const page = time(before) ? await listCommMessages(tx, topic, { before: time(before), isOperator: conv.isOperator }) : null;
+      const page = time(before) ? await listCommMessages(tx, topic, { before: time(before), ...viewer }) : null;
       const messages = page ? page.messages : time(since) ? await listCommMessagesSince(tx, topic, time(since)!, viewer) : (await listCommMessages(tx, topic, viewer)).messages;
       return { now, conversation: conv, messages, more: page?.more ?? null, thread: thread ? await getCommThread(tx, thread, viewer) : null };
     });

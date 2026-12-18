@@ -30,9 +30,10 @@ export type ChatPaneInitial = {
   now: string;
 };
 
-/** Sets `topic` and `thread` in the address without a reload (back and links keep working). */
+/** Keeps `topic` and `thread` in the address without a reload (back and links keep working). */
 function writeUrl(topicId: string, threadId: string | null) {
   const url = new URL(window.location.href);
+  if (url.searchParams.get("topic") === topicId && url.searchParams.get("thread") === threadId) return;
   url.searchParams.set("topic", topicId);
   if (threadId) url.searchParams.set("thread", threadId);
   else url.searchParams.delete("thread");
@@ -42,8 +43,10 @@ function writeUrl(topicId: string, threadId: string | null) {
 /**
  * One conversation (docs/COMM-HUB.md): its topics, messages, threads and composer, live. Used by the agency's Client
  * Hub and the client's Team Chat; what each person may do comes from the database (canManageTopics, isOperator).
+ * `clientView` (the client's Team Chat page) shows the client's view to everyone, the agency's team included: no move
+ * notes, no "Moved from", no topic or move controls (those are in the Client Hub).
  */
-export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, menu }: {
+export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, menu, clientView = false }: {
   agencyId: string;
   me: string;
   initial: ChatPaneInitial;
@@ -53,9 +56,12 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   tabs?: ReactNode;
   /** Extra items for the ⋯ menu (server-rendered links such as Team notes). */
   menu?: ReactNode;
+  clientView?: boolean;
 }) {
-  const feed = useCommFeed(initial);
-  const { conversation: conv, messages, topicId, thread, threadId } = feed;
+  const feed = useCommFeed(initial, { clientView });
+  const { conversation: feedConv, messages: feedMessages, topicId, thread, threadId } = feed;
+  const conv = useMemo(() => (clientView ? { ...feedConv, canManageTopics: false, isOperator: false } : feedConv), [feedConv, clientView]);
+  const messages = useMemo(() => (clientView ? feedMessages.filter((m) => m.kind === "user").map((m) => (m.movedFromName ? { ...m, movedFromName: null } : m)) : feedMessages), [feedMessages, clientView]);
   const ext = useCommExtensions();
   const topic = conv.topics.find((t) => t.id === topicId) ?? pickCommTopic(conv)!;
   const people = conv.people;
@@ -83,6 +89,11 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [messages, topicId]);
 
+  // The address follows what's open (a topic switch closes the thread first; a thread that's gone closes too).
+  useEffect(() => {
+    writeUrl(topicId, threadId);
+  }, [topicId, threadId]);
+
   const run = async (p: Promise<{ ok?: boolean; error?: string }>) => {
     const r = await p;
     if (!r.ok) setNotice(r.error ?? "That didn't work.");
@@ -91,14 +102,12 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     return !!r.ok;
   };
   const openTopic = (id: string) => {
+    if (id === topicId && !threadId) return;
+    setMoving(null);
     void feed.openTopic(id);
-    writeUrl(id, null);
     stick.current = true;
   };
-  const openThread = (id: string | null) => {
-    void feed.openThread(id);
-    writeUrl(topicId, id);
-  };
+  const openThread = (id: string | null) => void feed.openThread(id);
 
   const typingNames = feed.typing.filter((u) => u !== me).map((u) => byId.get(u)?.name.split(" ")[0] ?? "Someone");
   const online = people.filter((p) => p.current && p.online && p.id !== me).length;
@@ -189,7 +198,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
           />
         </div>
         {threadId ? (
-          <ThreadPanel thread={thread} conv={conv} me={me} topicName={topic.name} topicId={topicId} people={people} byId={byId} onClose={() => openThread(null)} onSent={() => void feed.refresh()} run={run} />
+          <ThreadPanel key={threadId} thread={thread} conv={conv} me={me} topicName={topic.name} topicId={topicId} people={people} byId={byId} onClose={() => openThread(null)} onSent={() => void feed.refresh()} run={run} />
         ) : null}
       </div>
       {moving ? <MoveDialog message={moving} topics={conv.topics.filter((t) => t.id !== topicId && !t.archived)} onClose={() => setMoving(null)} run={run} /> : null}
@@ -379,7 +388,11 @@ function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClo
   run: (p: Promise<{ ok?: boolean; error?: string }>) => Promise<boolean>;
 }) {
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [thread?.replies.length]);
+  // A block body on purpose: scrollIntoView returns a Promise in current browsers, and React would call a returned
+  // value as the effect's cleanup ("is not a function") on the next reply or when the panel closes.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [thread?.replies.length]);
   return (
     <aside className="fixed inset-0 z-30 flex flex-col bg-surface md:static md:z-auto md:w-[22rem] md:shrink-0 md:border-l md:border-line lg:w-[26rem]" aria-label="Thread">
       <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
@@ -406,7 +419,7 @@ function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClo
           </>
         )}
       </div>
-      {thread ? <Composer topicId={topicId} topicName={topicName} people={people} me={me} parentId={thread.root.id} placeholder="Reply…" onSent={onSent} autoFocus disabled={!conv.canPost ? "This chat is archived." : null} /> : null}
+      {thread ? <Composer key={thread.root.id} topicId={topicId} topicName={topicName} people={people} me={me} parentId={thread.root.id} placeholder="Reply…" onSent={onSent} autoFocus disabled={!conv.canPost ? "This chat is archived." : null} /> : null}
     </aside>
   );
 }

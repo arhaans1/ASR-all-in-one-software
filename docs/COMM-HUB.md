@@ -6,10 +6,12 @@ slots below; nothing here references the Community (docs/COMMUNITY.md) or member
 
 - Agency: **Client Hub**, `/agency/<id>/chat` (the agency menu's former "Team chat", same section key `chat`).
 - Client account: **Team Chat**, `/s/<sub>/team-chat` (Workspace menu, every person on the account, open during the
-  onboarding lock, with an unread badge).
+  onboarding lock, with an unread badge). It always shows the client's view, also to the agency's own team: no move
+  notes, no "Moved from", no topic or move controls (the page passes `clientView`; its feed asks `?view=client`).
+  The ⋯ menu's "Open in Client Hub" takes the team to where they manage the chat.
 
 Code: `packages/db/src/schema/comm-hub.ts`, migrations `1453_comm_hub` (tables), `1454_comm_hub_fns` (RLS, functions,
-triggers), `1455_comm_hub_backfill`; `packages/core/src/comm-hub.ts` (server) and `comm-hub-client.ts` (browser-safe
+triggers), `1455_comm_hub_backfill`, `1456_comm_hub_client_view` (move notes readable by operators only); `packages/core/src/comm-hub.ts` (server) and `comm-hub-client.ts` (browser-safe
 types and helpers); `apps/web/src/components/comm-hub/*`; `apps/web/src/app/api/comm-hub/*`;
 `apps/web/src/lib/mcp/tools-comm-hub.ts`.
 
@@ -38,8 +40,13 @@ chat at once, because every check reads live memberships.
 - **Threads** are one level deep: a reply's `parent_id` is a top-level message of the same topic. "Also send to
   #Topic" (`also_in_topic`) shows the reply in the topic too.
 - **Move** (operators): the message and its thread go to another topic of the same conversation, and the old place
-  gets a system line ("moved to #Ads by Priya"). Clients see neither the system line nor where it came from
-  (`isOperator` decides what `listCommMessages` returns).
+  gets a system line ("moved to #Ads by Priya"). Clients see neither the system line nor where it came from:
+  `comm_messages_select` lets only operators read `kind = 'system'` rows (1456), and `isOperator` decides what
+  `listCommMessages` returns (no `movedFromName` for clients).
+- **Threads in the page**: switching topics (or a thread that was deleted or moved away) closes the thread panel
+  first; the address (`?topic=&thread=`) follows what's open. The composer sends once per message (a lock across
+  Enter, the Send button and a box remounted by a topic switch), empties at once and gets the text back only on an
+  error.
 
 ## Messages and files
 
