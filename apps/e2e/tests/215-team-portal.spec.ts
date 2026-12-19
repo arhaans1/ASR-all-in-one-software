@@ -47,6 +47,10 @@ test("Open member portal: the team member is signed in as themselves and isn't c
   await portal.getByRole("button", { name: "Account menu" }).click();
   await portal.getByRole("menuitem", { name: "Sign out" }).click();
   await portal.waitForURL(/signedout=1/);
+  // Signing out sticks: a portal link opened afterwards (here a page inside the portal) doesn't sign them back in.
+  await portal.goto(`/learn/${subAccountId}/leaderboard`);
+  await portal.waitForURL(new RegExp(`/learn/${subAccountId}/?(\\?(?!signedout).*)?$`));
+  await expect(portal.getByRole("button", { name: "Account menu" })).toHaveCount(0);
   const cont = portal.getByTestId("team-portal-continue");
   await expect(cont).toContainText(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
   await cont.click();
@@ -55,4 +59,11 @@ test("Open member portal: the team member is signed in as themselves and isn't c
   await page.goto(`/learn/${subAccountId}`);
   await page.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
   await expect(page.getByRole("button", { name: "Account menu" })).toBeVisible();
+
+  // The team earns no points: My points says so, with no check-in, level progress or rank to chase.
+  await page.goto(`/learn/${subAccountId}/leaderboard`);
+  await expect(page.locator("[data-team-points]")).toContainText("Team accounts don't earn points");
+  await expect(page.locator("[data-my-rank]")).toContainText("Team accounts don't earn points");
+  await expect(page.getByRole("button", { name: "Check in for today" })).toHaveCount(0);
+  await expect(page.getByRole("progressbar", { name: "Progress to the next level" })).toHaveCount(0);
 });

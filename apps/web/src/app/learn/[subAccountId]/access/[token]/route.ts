@@ -1,6 +1,6 @@
 import { SESSION_TTL, safePortalNext, signStudentToken, studentSignedIn, verifyStudentToken } from "@asr/core";
 import { NextResponse } from "next/server";
-import { LEARN_COOKIE, LEARN_PREVIEW_COOKIE, portalService } from "@/lib/learn";
+import { LEARN_COOKIE, LEARN_PREVIEW_COOKIE, LEARN_SIGNED_OUT_COOKIE, portalService } from "@/lib/learn";
 import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +31,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
     maxAge: SESSION_TTL / 1000,
   });
   // Signing in for real ends a team member's preview in this browser.
-  for (const path of portalCookiePaths(portalId, base)) res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path });
+  for (const path of portalCookiePaths(portalId, base)) {
+    res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path });
+    res.cookies.delete({ name: LEARN_SIGNED_OUT_COOKIE, path });
+  }
   return res;
 }

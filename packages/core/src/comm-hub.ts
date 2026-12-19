@@ -197,6 +197,12 @@ export async function listCommMessagesSince(tx: UserTx, topicId: string, since: 
   return [...rows].map((r) => toMessage(r, opts));
 }
 
+/** One message as the signed-in person reads it (RLS), e.g. straight after sending it. Null when it isn't there for you. */
+export async function getCommMessage(tx: UserTx, messageId: string, opts: { isOperator: boolean }): Promise<CommMessage | null> {
+  const [r] = await tx.execute<MessageRow>(sql`select ${messageColumns} from comm_messages m where m.id = ${messageId}::uuid`);
+  return r ? toMessage(r, opts) : null;
+}
+
 /** A thread: its first message and every reply, oldest first. Null when it isn't there for you. */
 export async function getCommThread(tx: UserTx, rootId: string, opts: { isOperator: boolean }): Promise<{ root: CommMessage; replies: CommMessage[] } | null> {
   const rows = [...(await tx.execute<MessageRow>(sql`

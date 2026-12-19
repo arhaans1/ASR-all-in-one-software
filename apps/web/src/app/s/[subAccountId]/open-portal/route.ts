@@ -1,6 +1,6 @@
 import { getMemberPortal, openTeamPortalHome, portalSlug, SESSION_TTL, signStudentToken, UserFacingError } from "@asr/core";
 import { NextResponse } from "next/server";
-import { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE } from "@/lib/learn";
+import { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, LEARN_SIGNED_OUT_COOKIE } from "@/lib/learn";
 import { asUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +49,8 @@ async function signIn(request: Request, subAccountId: string, respond: (home: UR
     // Their own portal, not a preview of someone else's.
     res.cookies.delete({ name: LEARN_PREVIEW_COOKIE, path });
     res.cookies.delete({ name: LEARN_PREVIEW_BACK_COOKIE, path });
+    // Signed in again: their app login opens the portal straight away from now on.
+    res.cookies.delete({ name: LEARN_SIGNED_OUT_COOKIE, path });
   }
   return res;
 }

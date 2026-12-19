@@ -4,9 +4,10 @@ import { Suspense, type CSSProperties } from "react";
 import { Users } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { notFound, redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { portalTx, portalViewer, portalService } from "@/lib/learn";
-import { teamPortalLogin } from "@/lib/team-portal";
+import { LEARN_SIGNED_OUT_COOKIE, portalTx, portalViewer, portalService } from "@/lib/learn";
+import { appUserId, teamPortalLogin } from "@/lib/team-portal";
 import { Feed } from "./_ui/feed";
 import { CommunityBanner } from "./_ui/community-banner";
 import { CommunityAboutCard } from "./_ui/community-about-card";
@@ -55,10 +56,13 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
     const brand = await brandFor(subAccountId);
     if (!brand) notFound();
     // Someone on the team uses their own app login here (docs/COURSES.md "Team in the portal"): straight in, unless
-    // they just signed out of the portal, when it's a button. Not on the account's portal domain: the app's login and
+    // they signed out of the portal (until they sign in again), when it's a button. Not on the account's portal domain: the app's login and
     // its /s/… pages live on the app's own address (docs/COURSES.md "Portal domain").
     const team = base ? await teamPortalLogin(subAccountId) : null;
-    if (team && !sp.signedout) redirect(`/s/${subAccountId}/open-portal${portalId === subAccountId ? "" : `?portal=${portalId}`}`);
+    // Signed out by the person now signed in to the app (or by someone unknown): a button, not straight in.
+    const out = team ? (await cookies()).get(LEARN_SIGNED_OUT_COOKIE)?.value : undefined;
+    const signedOut = !!sp.signedout || (out !== undefined && (out === "1" || out === (await appUserId())));
+    if (team && !signedOut) redirect(`/s/${subAccountId}/open-portal${portalId === subAccountId ? "" : `?portal=${portalId}`}`);
     const color = brandColor({ branding: { primaryColor: brand.primaryColor ?? undefined } });
     // Branding → About page on (docs/COURSES.md "About page"): what's inside and joining, beside signing in.
     const about = await portalService(async (tx) => {

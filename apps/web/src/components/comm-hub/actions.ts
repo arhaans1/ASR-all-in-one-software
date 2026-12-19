@@ -16,6 +16,7 @@ import {
   deleteCommMessage,
   editCommMessage,
   finishChatUploads,
+  getCommMessage,
   markCommRead,
   moveCommMessage,
   openCommDm,
@@ -27,6 +28,7 @@ import {
   UserFacingError,
   type ChatUpload,
 } from "@asr/core";
+import type { CommMessage } from "@asr/core/comm-hub-client";
 import { z } from "zod";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { asUser, assertAgencySection } from "@/lib/session";
@@ -75,8 +77,11 @@ const postSchema = z.object({
   files: z.array(commUploadedFileInput).max(COMM_FILES_PER_MESSAGE).optional(),
 });
 
-/** Sends a message (or a thread reply). Uploaded files are read back and checked by their bytes first. */
-export async function postCommMessageAction(input: z.input<typeof postSchema>): Promise<DataResult<string>> {
+/**
+ * Sends a message (or a thread reply). Uploaded files are read back and checked by their bytes first. Returns the saved
+ * message, read as the person (RLS), so the chat swaps its "Sending…" copy for it without waiting for the next refresh.
+ */
+export async function postCommMessageAction(input: z.input<typeof postSchema>): Promise<DataResult<CommMessage>> {
   return runDataAction(async () => {
     const v = postSchema.parse(input);
     const files = v.files ?? [];
@@ -88,7 +93,13 @@ export async function postCommMessageAction(input: z.input<typeof postSchema>): 
       checked = await finishChatUploads(store, conv, files);
     }
     try {
-      return await asUser((tx) => postCommMessage(tx, { topicId: v.topicId, body: v.body, parentId: v.parentId ?? null, alsoInTopic: !!v.alsoInTopic, mentions: v.mentions ?? [] }, checked));
+      return await asUser(async (tx) => {
+        const id = await postCommMessage(tx, { topicId: v.topicId, body: v.body, parentId: v.parentId ?? null, alsoInTopic: !!v.alsoInTopic, mentions: v.mentions ?? [] }, checked);
+        // A new message was never moved, so the operator-only "moved from" note doesn't come into it.
+        const saved = await getCommMessage(tx, id, { isOperator: false });
+        if (!saved) throw new UserFacingError("That didn't send. Please try again.");
+        return saved;
+      });
     } catch (error) {
       // Refused: the files go again (nothing points at them).
       if (store) await Promise.all(checked.map((f) => store.remove(f.bucket, f.storage, f.path)));

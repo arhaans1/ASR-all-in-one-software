@@ -964,7 +964,8 @@ rule's **daily cap** is the most its net can reach in one day on the account's c
 - The team changes rules in **Courses & Community → Engagement → Points** ("New activity earns the new amounts"; nothing
   is recounted) and adds or takes away points with a note the member sees (audited by `app.audit_points_manual`).
 - Members see **How to earn**, **My points** (a dated log) and a daily **Check in** on the Leaderboard tab; a "+N" toast
-  appears when points land (the page polls `studentEngagement`, no shell change).
+  appears when points land (the page polls `studentEngagement`, no shell change). A team login (`earns: false`) sees only
+  "Team accounts don't earn points": no total, level progress, check-in or "Hide my name", and no rank line.
 
 ## Engagement: levels, badges, streaks and teams
 
