@@ -54,6 +54,9 @@ test("the team drags a booking to another time (day view) and another day (month
   expect(moved!.status).toBe("booked");
 
   // Month view: drop it on the next day shown (or the day before at the end of the grid); the time stays.
+  // Tall enough that every week of the month grid (the booking's and the target's) is on screen: a drop on a row at
+  // the bottom edge of the window doesn't register.
+  await page.setViewportSize({ width: 1280, height: 1400 });
   await page.goto(`/s/${subAccountId}/calendars?tab=calendar&view=month&date=${at.date}`);
   const shift = (days: number) => new Date(Date.parse(`${at.date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
   const target = (await page.locator(`[data-day="${shift(1)}"]`).count()) ? shift(1) : shift(-1);
