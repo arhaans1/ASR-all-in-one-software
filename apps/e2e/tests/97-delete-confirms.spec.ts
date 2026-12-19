@@ -27,7 +27,7 @@ test("deleting a deal or a contact asks first in the app's dialog; Cancel keeps 
   const deal = await eventually(async () => (await db`select id from opportunities where contact_id = ${c!.id}`)[0], "the saved deal");
 
   // Delete deal: the confirm dialog opens; Cancel keeps the deal.
-  await page.getByText("Hair package").click();
+  await page.getByRole("button", { name: /^Hair package, .*Open deal$/ }).click();
   await page.getByRole("button", { name: "Delete deal" }).click();
   const confirmDeal = page.getByRole("dialog", { name: "Delete “Hair package”?" });
   await expect(confirmDeal).toBeVisible();

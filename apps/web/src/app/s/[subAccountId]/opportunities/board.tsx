@@ -53,7 +53,8 @@ function ago(d: Date, timeZone: string | null | undefined) {
 const DAY_MONTH: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
 const DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 
-/** `contactHref` / `onContact`: the contact name is a link that opens the contact drawer (people with Contacts). */
+/** `contactHref` / `onContact`: the deal title, the avatar and the contact name are links that open the contact drawer
+ *  (people with Contacts). */
 type CardCtx = { fields: string[]; dealFields: CustomFieldDef[]; timeZone?: string | null; contactHref?: (d: BoardDeal) => string; onContact?: (d: BoardDeal) => void };
 
 function customText(v: unknown) {
@@ -63,9 +64,34 @@ function customText(v: unknown) {
   return String(v);
 }
 
-/** `opener`: on the board the title is the card's button (keyboard and screen readers); the whole card opens it by mouse. */
+/** `opener`: without contact links the title is the card's button (keyboard and screen readers); the whole card opens
+ *  it by mouse. With contact links the title opens the contact, and the card's footer has the deal's button. */
 function DealCardBody({ deal, dragging, card, opener }: { deal: BoardDeal; dragging?: boolean; card: CardCtx; opener?: { label: string; attributes: HTMLAttributes<HTMLElement> } }) {
   const has = (k: string) => card.fields.includes(k);
+  const contactHref = card.onContact && card.contactHref && !dragging ? card.contactHref(deal) : null;
+  // A link to the contact drawer. Cmd / Ctrl / Shift-click opens the contact page in a new tab or window, as any link.
+  // draggable={false}: the browser's own link dragging would take over from dragging the card. On phones a card drags
+  // after a 200 ms press, so a long press on the link opens no link menu (touch only; right-click still works).
+  const toContact = (children: ReactNode, className: string, extra: Record<string, string>) => (
+    <a
+      href={contactHref!}
+      draggable={false}
+      title={`View ${deal.contactName}`}
+      {...extra}
+      onContextMenu={(e) => {
+        if ((e.nativeEvent as PointerEvent).pointerType === "touch") e.preventDefault();
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        card.onContact!(deal);
+      }}
+      className={cn("rounded select-none [-webkit-touch-callout:none] hover:text-brand hover:underline", className)}
+    >
+      {children}
+    </a>
+  );
   const line = (icon: ReactNode, text: string | null, title: string) =>
     text ? (
       <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted" title={title}>
@@ -76,7 +102,9 @@ function DealCardBody({ deal, dragging, card, opener }: { deal: BoardDeal; dragg
   return (
     <div className={cn("text-left", dragging && "rotate-1")}>
       <div className="flex items-start justify-between gap-2">
-        {opener ? (
+        {contactHref ? (
+          toContact(deal.title, "min-w-0 text-sm leading-snug font-medium text-ink", { "data-contact-title": "", "aria-label": `${deal.title}. View ${deal.contactName}` })
+        ) : opener ? (
           <button type="button" {...opener.attributes} aria-label={opener.label} className="min-w-0 rounded text-left text-sm leading-snug font-medium text-ink">
             {deal.title}
           </button>
@@ -92,28 +120,21 @@ function DealCardBody({ deal, dragging, card, opener }: { deal: BoardDeal; dragg
       {has("contact") || has("value") ? (
         <div className="mt-3 flex items-center justify-between gap-2">
           {has("contact") ? (
-            <div className="flex min-w-0 items-center gap-1.5">
-              <Avatar name={deal.contactName} size="sm" />
-              {card.onContact && card.contactHref && !dragging ? (
-                <a
-                  href={card.contactHref(deal)}
-                  data-contact-link
-                  title={`View ${deal.contactName}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    // Cmd / Ctrl / Shift-click opens the contact page in a new tab or window, as any link.
-                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                    e.preventDefault();
-                    card.onContact!(deal);
-                  }}
-                  className="truncate rounded text-xs text-muted hover:text-brand hover:underline"
-                >
-                  {deal.contactName}
-                </a>
-              ) : (
+            contactHref ? (
+              toContact(
+                <>
+                  <Avatar name={deal.contactName} size="sm" />
+                  <span className="truncate">{deal.contactName}</span>
+                </>,
+                "flex min-w-0 items-center gap-1.5 text-xs text-muted",
+                { "data-contact-link": "" },
+              )
+            ) : (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Avatar name={deal.contactName} size="sm" />
                 <span className="truncate text-xs text-muted">{deal.contactName}</span>
-              )}
-            </div>
+              </div>
+            )
           ) : (
             <span />
           )}
@@ -189,6 +210,8 @@ function DraggableDeal({ deal, onOpen, onNotes, card, access, subAccountId }: { 
   // A deal just added shows straight away; it can be opened or moved once the server has saved it.
   const saving = deal.id.startsWith(PENDING);
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: deal.id, data: { stageId: deal.stageId }, disabled: saving });
+  const contactLinks = Boolean(card.onContact && card.contactHref);
+  const openLabel = `${deal.title}, ${formatMoney(deal.value, deal.currency)}. Open deal`;
   return (
     <div
       ref={setNodeRef}
@@ -196,10 +219,11 @@ function DraggableDeal({ deal, onOpen, onNotes, card, access, subAccountId }: { 
       aria-busy={saving || undefined}
       className={cn("rounded-lg border border-line bg-surface shadow-xs transition hover:border-line-strong hover:shadow-sm", isDragging && "opacity-30", saving && "pointer-events-none opacity-60")}
     >
-      {/* The whole card drags and, by mouse, opens the deal; its title is the button for the keyboard. The contact
-          name is its own link (the contact drawer), so no control sits inside another. */}
+      {/* The whole card drags and, by mouse, opens the deal where it has no link. With contact links (the title, the
+          avatar and the name open the contact drawer) the deal's button for the keyboard is in the footer; without them
+          it is the title. No control sits inside another. */}
       <div onClick={onOpen} {...listeners} className="block w-full touch-manipulation cursor-grab p-3 pb-2 active:cursor-grabbing">
-        <DealCardBody deal={deal} card={card} opener={{ label: `${deal.title}, ${formatMoney(deal.value, deal.currency)}. Open deal`, attributes }} />
+        <DealCardBody deal={deal} card={card} opener={contactLinks ? undefined : { label: openLabel, attributes }} />
       </div>
       {access.conversations || access.contacts ? (
         <div className="flex items-center gap-1 border-t border-line px-2 py-1">
@@ -210,6 +234,11 @@ function DraggableDeal({ deal, onOpen, onNotes, card, access, subAccountId }: { 
             <button type="button" onClick={onNotes} title="Notes" aria-label={`Notes for ${deal.contactName} (${deal.noteCount})`} className="inline-flex items-center gap-1 rounded-md p-1.5 text-xs text-muted hover:bg-surface-muted hover:text-brand">
               <CardIcon name="sticky-note" className="size-3.5" />
               {deal.noteCount ? <span className="tabular-nums">{deal.noteCount}</span> : null}
+            </button>
+          ) : null}
+          {contactLinks ? (
+            <button type="button" {...attributes} onClick={onOpen} title="Open deal" aria-label={openLabel} className="ml-auto rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-brand">
+              <CardIcon name="panel-right-open" className="size-3.5" />
             </button>
           ) : null}
         </div>

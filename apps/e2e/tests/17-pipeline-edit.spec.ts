@@ -65,7 +65,7 @@ test("opportunities: edit the pipeline (rename, add, reorder, delete a stage wit
 
   // Lost, with a reason: leaves the open board, shows under Lost.
   await page.reload();
-  await page.getByText("Braces for Kiran").click();
+  await page.getByRole("button", { name: /^Braces for Kiran, .*Open deal$/ }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Status").selectOption("lost");
   await dialog.getByLabel("Why was it lost?").fill("Went with another clinic");
