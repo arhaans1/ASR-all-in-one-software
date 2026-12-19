@@ -20,6 +20,7 @@ import {
   finishChatUploads,
   getCommConversation,
   getCommHubRail,
+  getCommMessage,
   getCommThread,
   isChatUploadPath,
   listCommMessages,
@@ -128,6 +129,16 @@ describe("the hub as people use it", () => {
     expect(await as(client, (tx) => commClientUnread(tx, subAccountId))).toBe(0);
     const rail = await as(owner, (tx) => getCommHubRail(tx, agencyId));
     expect(rail.clients[0]).toMatchObject({ sub_account_id: subAccountId, last: { body: "Welcome aboard!", author: "priya" } });
+  });
+
+  it("reads one message back as the person (the chat swaps its \"Sending…\" copy for it)", async () => {
+    const general = pickCommTopic((await as(client, (tx) => getCommConversation(tx, conv)))!)!.id;
+    const id = await as(client, (tx) => postCommMessage(tx, { topicId: general, body: "Can we talk Friday?" }));
+    const saved = await as(client, (tx) => getCommMessage(tx, id, { isOperator: false }));
+    expect(saved).toMatchObject({ id, topicId: general, parentId: null, kind: "user", body: "Can we talk Friday?", authorId: client, deleted: false, files: [] });
+    expect(saved?.pending).toBeUndefined();
+    expect((await as(staff, (tx) => getCommMessage(tx, id, { isOperator: true })))?.body).toBe("Can we talk Friday?");
+    expect(await as(client, (tx) => getCommMessage(tx, "00000000-0000-4000-8000-000000000000", { isOperator: false }))).toBeNull();
   });
 
   it("refusals come back as plain messages", async () => {

@@ -61,6 +61,9 @@ test("the team drags a booking to another time (day view) and another day (month
   const target = (await page.locator(`[data-day="${shift(1)}"]`).count()) ? shift(1) : shift(-1);
   const chip = page.locator(`[data-day="${at.date}"]`).getByRole("button", { name: /Ravi Menon/ });
   await expect(chip).toHaveAttribute("draggable", "true");
+  // Late in a month the booking's row runs past the bottom of the window, and a drag that has to scroll on the way drops
+  // nowhere: bring the row into view first.
+  await page.locator(`[data-day="${target}"]`).scrollIntoViewIfNeeded();
   await chip.dragTo(page.locator(`[data-day="${target}"]`));
   await expect(dialog).toContainText("Ravi Menon · Strategy call");
   await dialog.getByRole("button", { name: "Move", exact: true }).click();

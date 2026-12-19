@@ -1,13 +1,16 @@
 "use client";
 
-import { CHAT_ACCEPT, chatFileType, COMM_FILES_PER_MESSAGE, commMentionToken, findCommMentions, type CommPerson } from "@asr/core/comm-hub-client";
-import { Loader2, Paperclip, SendHorizontal, X } from "lucide-react";
+import { CHAT_ACCEPT, chatFileType, COMM_FILES_PER_MESSAGE, commMentionToken, findCommMentions, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
+import { Paperclip, SendHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, cn } from "@/components/ui";
 import { commTypingAction, postCommMessageAction, startChatUploadsAction } from "./actions";
 
-/** Sends in flight, by draft (topic and thread), across composers: a box remounted by a topic switch can't send it twice. */
-const inFlight = new Set<string>();
+/**
+ * Sends in flight, by draft (topic and thread), across composers: each waits for the one before, so messages typed in
+ * quick succession arrive in order, also when the box was remounted by a topic switch meanwhile.
+ */
+const queues = new Map<string, Promise<unknown>>();
 
 type Uploaded = { bucket: "media" | "library"; storage: "supabase" | "r2"; path: string; name: string; mime: string };
 
@@ -36,7 +39,9 @@ export function Composer({
   parentId = null,
   placeholder,
   disabled,
+  onPending,
   onSent,
+  onFailed,
   autoFocus,
 }: {
   topicId: string;
@@ -46,13 +51,17 @@ export function Composer({
   parentId?: string | null;
   placeholder: string;
   disabled?: string | null;
-  onSent: () => void;
+  /** The "Sending…" copy, shown in the chat at once. */
+  onPending: (message: CommMessage) => void;
+  /** The saved message, in place of the copy. */
+  onSent: (pendingId: string, saved: CommMessage) => void;
+  /** Not sent: the copy goes (what was typed comes back into the box). */
+  onFailed: (pendingId: string) => void;
   autoFocus?: boolean;
 }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [also, setAlso] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mention, setMention] = useState<{ query: string; start: number; index: number } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -127,44 +136,57 @@ export function Composer({
   }
 
   /**
-   * One send at a time per box (Enter and a Send click, or Enter twice, are one message). The box empties at once (and
-   * so does its saved draft, so a box remounted by a topic switch doesn't bring the text back); on an error what was
-   * typed comes back, unless something new was typed meanwhile.
+   * The box empties at once (and so does its saved draft, so a box remounted by a topic switch doesn't bring the text
+   * back) and the message shows in the chat straight away as "Sending…"; files upload meanwhile. Sends go one after
+   * another per box (Enter and a Send click, or Enter twice, are one message: the second finds the box empty). On an
+   * error the copy goes and what was typed comes back, unless something new was typed meanwhile.
    */
-  async function send() {
-    if (sending.current || inFlight.has(draftKey) || disabled) return;
+  function send() {
+    if (sending.current || disabled) return;
     const raw = text;
     const body = raw.trim();
     const sent = files;
     const alsoSent = !!parentId && also;
     if (!body && !sent.length) return;
+    // Until the emptied box has rendered (a second Enter in the same moment still sees the old text).
     sending.current = true;
-    inFlight.add(draftKey);
-    setBusy(true);
+    setTimeout(() => (sending.current = false), 0);
     setError(null);
     setText("");
     setFiles([]);
     setAlso(false);
     setMention(null);
     sessionStorage.removeItem(draftKey);
-    try {
-      const uploaded = sent.length ? await upload(topicId, sent) : [];
-      const res = await postCommMessageAction({ topicId, body, parentId, alsoInTopic: alsoSent, mentions: findCommMentions(body, people.filter((p) => p.id !== me)), files: uploaded });
-      if (!res.ok) throw new Error(res.error);
-      onSent();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "That didn't send. Please try again.");
-      // Kept as the draft too, so it's back even when this box was replaced by a topic switch meanwhile.
-      if (!sessionStorage.getItem(draftKey)) sessionStorage.setItem(draftKey, raw);
-      setText((cur) => cur || raw);
-      setFiles((cur) => (cur.length ? cur : sent));
-      setAlso(alsoSent);
-    } finally {
-      sending.current = false;
-      inFlight.delete(draftKey);
-      setBusy(false);
-      area.current?.focus();
-    }
+    const mentions = findCommMentions(body, people.filter((p) => p.id !== me));
+    const pendingId = `pending-${crypto.randomUUID()}`;
+    onPending({
+      id: pendingId, topicId, parentId, kind: "user", body, authorId: me, authorName: people.find((p) => p.id === me)?.name ?? "You",
+      createdAt: new Date().toISOString(), editedAt: null, deleted: false, alsoInTopic: alsoSent, mentions, systemEvent: null, movedFromName: null,
+      replyCount: 0, lastReplyAt: null, replyAuthors: [], files: [], pending: true, pendingFiles: sent.length,
+    });
+    const uploading = sent.length ? upload(topicId, sent) : Promise.resolve([]);
+    uploading.catch(() => undefined); // handled in the queue below
+    const job = (queues.get(draftKey) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(async () => {
+        const res = await postCommMessageAction({ topicId, body, parentId, alsoInTopic: alsoSent, mentions, files: await uploading });
+        if (!res.ok) throw new Error(res.error);
+        onSent(pendingId, res.data);
+      })
+      .catch((e: unknown) => {
+        onFailed(pendingId);
+        setError(e instanceof Error ? e.message : "That didn't send. Please try again.");
+        // Kept as the draft too, so it's back even when this box was replaced by a topic switch meanwhile.
+        if (!sessionStorage.getItem(draftKey)) sessionStorage.setItem(draftKey, raw);
+        setText((cur) => cur || raw);
+        setFiles((cur) => (cur.length ? cur : sent));
+        setAlso(alsoSent);
+      });
+    queues.set(draftKey, job);
+    void job.finally(() => {
+      if (queues.get(draftKey) === job) queues.delete(draftKey);
+    });
+    area.current?.focus();
   }
 
   if (disabled) return <p className="border-t border-line px-4 py-3 text-sm text-muted">{disabled}</p>;
@@ -256,12 +278,12 @@ export function Composer({
             // Enter and Ctrl/Cmd+Enter send; Shift+Enter is a new line.
             if (e.shiftKey && !(e.ctrlKey || e.metaKey)) return;
             e.preventDefault();
-            void send();
+            send();
           }}
           className="max-h-[200px] min-h-10 flex-1 resize-none rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-subtle focus:border-brand focus:ring-2 focus:ring-brand/20"
         />
-        <Button type="button" size="sm" onClick={() => void send()} disabled={busy || (!text.trim() && !files.length)} aria-label="Send" className="mb-0.5">
-          {busy ? <Loader2 className="animate-spin" /> : <SendHorizontal />}
+        <Button type="button" size="sm" onClick={send} disabled={!text.trim() && !files.length} aria-label="Send" className="mb-0.5">
+          <SendHorizontal />
         </Button>
       </div>
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">

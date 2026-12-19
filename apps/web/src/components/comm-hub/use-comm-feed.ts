@@ -199,6 +199,32 @@ export function useCommFeed(
     if (feed && view.current.threadId === id && view.current.topicId === topic) showThread(id, feed.thread, topic);
   }, [fetchFeed, showThread]);
 
+  /**
+   * Shows messages straight away: the person's "Sending…" copy, then the saved one in its place (`drop` takes the
+   * copy out). Goes to the open topic (merge keeps out what isn't shown there) and to the open thread.
+   */
+  const putMessages = useCallback((list: CommMessage[], drop: string[] = []) => {
+    const t = view.current.topicId;
+    setMessages((cur) => merge(cur.filter((m) => !drop.includes(m.id)), list, t));
+    setThread((cur) => {
+      if (!cur) return cur;
+      let root = cur.root;
+      let replies = cur.replies.filter((r) => !drop.includes(r.id));
+      for (const m of list) {
+        if (m.id === root.id) root = m;
+        else if (m.parentId === root.id) replies = [...replies.filter((r) => r.id !== m.id), m];
+      }
+      return { root, replies: sortMessages(replies) };
+    });
+  }, []);
+
+  /** Changes a shown message at once (e.g. deleted), in the topic and the open thread; the next refresh brings the saved copy. */
+  const patchMessage = useCallback((id: string, patch: Partial<CommMessage>) => {
+    const apply = (m: CommMessage) => (m.id === id ? { ...m, ...patch } : m);
+    setMessages((cur) => cur.map(apply));
+    setThread((cur) => (cur ? { root: apply(cur.root), replies: cur.replies.map(apply) } : cur));
+  }, []);
+
   /** Shows cards the person just made or changed straight away (by id); the next refresh brings the saved copies. */
   const putCards = useCallback((update: Partial<CommCards>) => {
     const upsert = <T extends { id: string }>(list: T[], add: T[] | undefined) => {
@@ -209,5 +235,5 @@ export function useCommFeed(
     setCards((c) => ({ tickets: upsert(c.tickets, update.tickets), meetings: upsert(c.meetings, update.meetings) }));
   }, []);
 
-  return { conversation, topicId, messages, more, thread, threadId, cards, putCards, typing: Object.keys(typing), connected, refresh, openTopic, loadEarlier, openThread };
+  return { conversation, topicId, messages, more, thread, threadId, cards, putCards, putMessages, patchMessage, typing: Object.keys(typing), connected, refresh, openTopic, loadEarlier, openThread };
 }

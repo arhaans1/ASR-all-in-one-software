@@ -96,6 +96,10 @@ export type CommMessage = {
   lastReplyAt: string | null;
   replyAuthors: string[];
   files: CommFile[];
+  /** Only in the browser: the person's own message while it's being sent (no server copy yet). */
+  pending?: boolean;
+  /** Only in the browser, with `pending`: how many files are still uploading. */
+  pendingFiles?: number;
 };
 
 /** Who the @mention picker offers, and how a message's text shows a mention. */
