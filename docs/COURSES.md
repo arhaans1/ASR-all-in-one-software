@@ -197,6 +197,10 @@ complete is saved, as them.
   everyone already on the team when 0926 was applied); an agency-wide person the first time they press **Open member
   portal** (`app.team_portal_contact`). The contact with their email is used if there is one (it keeps its tags and
   history), else a new one is made (source `team`). One person, one portal contact per account (unique index).
+- **Sign out** of the portal sticks: it sets `asr_learn_out` (30 days, the portal's cookie paths; its value is the app
+  user who signed out), and while that person is the one signed in to the app, the sign-in page shows **Continue**
+  instead of signing them straight back in, also when a lesson or other portal link is opened later. Signing in again
+  (**Continue**, **Open member portal** or a sign-in link) removes it.
 - Their access has source `team` (enrollments and community memberships). It's given again for every new course and
   group (triggers on `courses` and `communities`). Losing Courses and Community there (or leaving the account) unlinks
   the contact, takes off the **Team** tag and ends only the `team` access: a course they bought, were given by an
