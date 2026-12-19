@@ -106,6 +106,26 @@ topic; muted chats only for mentions; nobody who has that topic open right now. 
 team and to `/s/<sub>/team-chat` for the client. Rows older than an hour are skipped, claimed rows are deleted after
 a day.
 
+## Notifications are required
+
+Calls and messages only reach people whose devices get pushes, so the agency's pages (`/agency/<id>`) and client
+accounts' pages (`/s/<id>`) can't be used until this browser has notifications on (`NotificationsGate`, in both
+layouts next to the call dock). There's no way past it:
+
+- First time: "Turn on notifications", then the browser's Allow (two taps). The device is subscribed for the server's
+  VAPID key and saved with `savePushDeviceAction` (as the person, `app.push_subscribe`), then once a browser session
+  again, quietly, so a device removed on another device comes back.
+- Blocked: the steps to unblock it for this browser (iPhone / iPad Settings, Android Chrome, Chrome / Edge, Safari on
+  Mac, Firefox) and "Check again" (which reloads if it's still blocked). It also looks again when the page comes back
+  into view or the permission changes.
+- iPhone or iPad in Safari: the Add to Home Screen steps (Web Push only works in the installed app). A browser with no
+  push (private windows, in-app browsers): open the page in Chrome, Edge, Firefox or Safari.
+- Not shown without push set up on the server (no `VAPID_PUBLIC_KEY`), to platform staff, or during "log in as" (the
+  device would be saved for the person being viewed). `NOTIFICATIONS_GATE=off` turns it off; the e2e suite sets `e2e`,
+  which shows it only on requests with the `asr-e2e-notifications-gate=on` cookie (`apps/web/src/lib/notifications-gate.ts`).
+- Your account → Notifications (outside these layouts) still lists and removes devices; turning this one off brings the
+  gate back on the next agency or account page.
+
 ## MCP tools (agency section "chat")
 
 `comm_hub_list_conversations`, `comm_hub_list_topics`, `comm_hub_read_messages`, `comm_hub_post_message`,
