@@ -14,6 +14,7 @@ import { z } from "zod";
 import { CHAT_FILE_MAX_BYTES, type CommKind } from "./comm-hub-client";
 import {
   CALL_CANDIDATES_BATCH,
+  CALL_RING_TIMEOUT_MS,
   callIceServers,
   cloudflareIceServers,
   CALL_DAYS,
@@ -36,7 +37,7 @@ import {
 } from "./comm-calls-client";
 import { ensureCommClientConversation, isChatUploadPath, type ChatFileStore, type CheckedChatFile } from "./comm-hub";
 import { hasPgCode, UserFacingError } from "./errors";
-import { pushPublicKey, sendPush, type PushSubscriptionKeys } from "./push";
+import { pushPublicKey, sendPush, type PushMessage, type PushSubscriptionKeys } from "./push";
 
 export * from "./comm-calls-client";
 
@@ -392,37 +393,82 @@ export function recordVoiceNote(tx: UserTx, messageId: string, durationMs: numbe
 // ── Push right away (withService) ────────────────────────────────────────────────────────────────────────────────
 
 type AlertRow = { user_id: string; title: string; body: string; link: string; tag: string; subs: PushSubscriptionKeys[] | null };
+type RingRow = AlertRow & { status: string; end_reason: string | null; age_ms: number; missed_title: string; missed_body: string; missed_link: string };
+type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+
+/** While a call rings, its push goes out again this often (each one alerts the phone again, like a ring). */
+export const CALL_PUSH_REPEAT_MS = 2000;
+
+/** Sends one message to each device and records which ones worked (and which are gone). Returns how many worked. */
+async function deliver(run: Run, subs: PushSubscriptionKeys[] | null, message: PushMessage, push: { ttl: number; urgency?: "high" | "normal" }, fetchImpl?: typeof fetch): Promise<number> {
+  const outcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
+  for (const s of subs ?? []) {
+    const res = await sendPush(s, message, { fetch: fetchImpl, ...push }).catch(() => ({ ok: false, gone: false, status: 0 }));
+    outcomes.push({ endpoint: s.endpoint, ok: res.ok, gone: res.gone });
+  }
+  if (outcomes.length) {
+    await run(async (tx) => {
+      for (const o of outcomes) await tx.execute(sql`select app.push_sent(${o.endpoint}, ${o.ok}, ${o.gone})`);
+    });
+  }
+  return outcomes.filter((o) => o.ok).length;
+}
 
 /**
- * Pushes an incoming call ("<Client> is calling"), a callback request or a voice note to its one person's devices, once.
+ * Pushes an incoming call ("<Client> is calling"), a callback request or a voice note to its one person's devices.
  * `run` is withService; call it only right after the person's own write went through. Never throws (push is a bonus).
+ * A call's push goes out again every 2 seconds while it rings (for as long as the caller waits, 45 s), and once it
+ * stops ringing a last push replaces it: "Missed call from …" when nobody answered, or quietly "Answered" /
+ * "Declined" (closed at once) so the ring doesn't stay on the person's other devices.
  */
 export async function sendCallAlert(
-  run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  run: Run,
   kind: "call" | "callback" | "voice_note",
   id: string,
-  opts: { fetch?: typeof fetch } = {},
+  opts: { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<{ sent: number }> {
   if (!pushPublicKey()) return { sent: 0 };
   try {
     const rows = [...(await run((tx) => tx.execute<AlertRow>(sql`select * from app.comm_call_alert_claim(${kind}, ${id}::uuid)`)))];
-    const outcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
-    // A ring only matters for a minute; it goes out at once.
-    const push = kind === "call" ? { ttl: 60, urgency: "high" as const } : { ttl: 86_400 };
+    let sent = 0;
     for (const r of rows) {
-      for (const s of r.subs ?? []) {
-        const res = await sendPush(s, { title: r.title, body: r.body, link: r.link, tag: r.tag }, { fetch: opts.fetch, ...push }).catch(() => ({ ok: false, gone: false, status: 0 }));
-        outcomes.push({ endpoint: s.endpoint, ok: res.ok, gone: res.gone });
-      }
+      // A ring only matters for a minute; it goes out at once.
+      sent += await deliver(
+        run,
+        r.subs,
+        { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: kind === "call" ? "call" : null },
+        kind === "call" ? { ttl: 60, urgency: "high" } : { ttl: 86_400 },
+        opts.fetch,
+      );
     }
-    if (outcomes.length) {
-      await run(async (tx) => {
-        for (const o of outcomes) await tx.execute(sql`select app.push_sent(${o.endpoint}, ${o.ok}, ${o.gone})`);
-      });
-    }
-    return { sent: outcomes.filter((o) => o.ok).length };
+    if (kind === "call" && rows.length) sent += await ringAgain(run, id, opts);
+    return { sent };
   } catch (error) {
     console.error("call push failed", error instanceof Error ? error.message : "error");
     return { sent: 0 };
   }
+}
+
+async function ringAgain(run: Run, id: string, opts: { fetch?: typeof fetch; sleep?: (ms: number) => Promise<void> }): Promise<number> {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let sent = 0;
+  // At most 80 seconds: a ring the caller never ended expires after 60.
+  for (let i = 0; i < 40; i++) {
+    await sleep(CALL_PUSH_REPEAT_MS);
+    const [r] = [...(await run((tx) => tx.execute<RingRow>(sql`select * from app.comm_call_ring_state(${id}::uuid)`)))];
+    if (!r) return sent;
+    if (r.status === "ringing") {
+      if (r.age_ms <= CALL_RING_TIMEOUT_MS) {
+        sent += await deliver(run, r.subs, { title: r.title, body: r.body, link: r.link, tag: r.tag, kind: "call" }, { ttl: 30, urgency: "high" }, opts.fetch);
+      }
+      continue;
+    }
+    const missed = r.status === "missed" || r.status === "cancelled";
+    const message: PushMessage = missed
+      ? { title: r.missed_title, body: r.missed_body, link: r.missed_link, tag: r.tag, kind: "missed-call" }
+      : { title: r.title.replace(/ is calling( you back)?$/, ""), body: r.status === "declined" ? "Declined" : "Answered", link: r.missed_link, tag: r.tag, kind: "call-ended" };
+    sent += await deliver(run, r.subs, message, missed ? { ttl: 86_400 } : { ttl: 60, urgency: "high" }, opts.fetch);
+    return sent;
+  }
+  return sent;
 }

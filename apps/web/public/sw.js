@@ -47,8 +47,10 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
-// Push notifications (docs/PUSH.md): { title, body, link, tag } from the every-minute tick. A tag replaces the earlier
-// notification for the same conversation instead of stacking them.
+// Push notifications (docs/PUSH.md): { title, body, link, tag, kind } from the every-minute tick. A tag replaces the
+// earlier notification for the same conversation instead of stacking them. Calls (docs/COMM-HUB.md "Calls"): "call"
+// rings (Answer / Decline, vibration, stays on screen; sent again every 2 s while it rings, each one alerting again),
+// "missed-call" replaces it with a normal notification, "call-ended" replaces it quietly and closes it.
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -58,19 +60,37 @@ self.addEventListener("push", (event) => {
   }
   // Only a path in this app ("//host" or "/\\host" would leave it).
   const link = typeof data.link === "string" && /^\/(?![\/\\])/.test(data.link) ? data.link : "/";
+  const tag = data.tag ? String(data.tag) : undefined;
+  const kind = data.kind === "call" || data.kind === "missed-call" || data.kind === "call-ended" ? data.kind : null;
+  const ringing = kind === "call" || (!kind && typeof tag === "string" && tag.startsWith("call-"));
+  const callId = tag && tag.startsWith("call-") ? tag.slice(5) : null;
+  const options = {
+    body: String(data.body || ""),
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    tag,
+    renotify: Boolean(tag) && kind !== "call-ended",
+    silent: kind === "call-ended",
+    // An incoming call stays on screen until it's answered or dismissed.
+    requireInteraction: ringing,
+    data: { link, kind, callId },
+  };
+  if (ringing) {
+    options.vibrate = [700, 300, 700, 300, 700];
+    options.actions = [
+      { action: "decline", title: "Decline" },
+      { action: "answer", title: "Answer" },
+    ];
+  }
+  const shown = self.registration.showNotification(String(data.title || "ASR"), options);
   event.waitUntil(
-    self.registration
-      .showNotification(String(data.title || "ASR"), {
-        body: String(data.body || ""),
-        icon: "/icon-192.png",
-        badge: "/icon-192.png",
-        tag: data.tag ? String(data.tag) : undefined,
-        renotify: Boolean(data.tag),
-        // An incoming call stays on screen until it's answered or dismissed (docs/COMM-HUB.md "Calls").
-        requireInteraction: typeof data.tag === "string" && data.tag.startsWith("call-"),
-        data: { link },
-      })
-      .then(updateBadge),
+    (kind === "call-ended"
+      ? shown
+          .then(() => new Promise((resolve) => setTimeout(resolve, 3000)))
+          .then(() => self.registration.getNotifications({ tag }))
+          .then((list) => list.forEach((n) => n.data && n.data.kind === "call-ended" && n.close()))
+      : shown
+    ).then(updateBadge),
   );
 });
 
@@ -102,7 +122,17 @@ function openInPage(win, url) {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const link = (event.notification.data && event.notification.data.link) || "/";
+  const data = event.notification.data || {};
+  // "Decline" on a ringing call: ends it without opening the app (only while it still rings for this person).
+  if (event.action === "decline" && data.callId) {
+    event.waitUntil(
+      fetch(`/api/comm-calls/${encodeURIComponent(data.callId)}/decline`, { method: "POST", credentials: "same-origin" })
+        .catch(() => undefined)
+        .then(updateBadge),
+    );
+    return;
+  }
+  const link = data.link || "/";
   const target = new URL(link, self.location.origin).href;
   event.waitUntil(
     Promise.resolve(updateBadge()).then(() => self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {

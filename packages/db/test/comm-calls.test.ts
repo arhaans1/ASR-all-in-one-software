@@ -313,7 +313,21 @@ describe("calls", () => {
     expect(rows[0]).toMatchObject({ user_id: U.am, title: "Acme is calling", link: `/agency/${agency}/chat?c=${subA}&call=${call}`, tag: `call-${call}` });
     expect(rows[0]!.subs.map((s) => s.endpoint)).toEqual(["https://push.example/am"]);
     expect([...(await claim())]).toHaveLength(0);
-    await endCall(U.clientA, call);
+    // While it rings, the sender reads its state to push again; afterwards to say it was missed.
+    type Ring = { status: string; end_reason: string | null; age_ms: number; user_id: string; tag: string; missed_title: string; missed_link: string; subs: { endpoint: string }[] };
+    const ring = async (id: string) => [...(await withService(t.admin, (tx) => tx.execute<Ring>(sql`select * from app.comm_call_ring_state(${id}::uuid)`)))];
+    expect(await ring(call)).toMatchObject([{ status: "ringing", user_id: U.am, tag: `call-${call}`, missed_title: "Missed call from Acme", missed_link: `/agency/${agency}/chat?c=${subA}` }]);
+    expect((await ring(call))[0]!.subs.map((s) => s.endpoint)).toEqual(["https://push.example/am"]);
+    expect(await pgError(val(U.am, sql`select count(*) as v from app.comm_call_ring_state(${call}::uuid)`))).toBe("42501");
+    await endCall(U.clientA, call, "missed");
+    expect(await ring(call)).toMatchObject([{ status: "missed", end_reason: "no_answer" }]);
+    // A call whose first push never went out, or an old one, gives nothing.
+    await ageCalls();
+    const quiet = await startCall(U.clientA);
+    expect(await ring(quiet)).toEqual([]);
+    await endCall(U.clientA, quiet);
+    await t.admin.execute(sql`update comm_calls set created_at = now() - interval '3 minutes' where id = ${call}`);
+    expect(await ring(call)).toEqual([]);
   });
 });
 

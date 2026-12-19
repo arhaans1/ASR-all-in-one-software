@@ -199,13 +199,21 @@ describe("calls, callbacks and voice notes", () => {
         sent.push({ url: String(url), ttl: h.get("ttl"), urgency: h.get("urgency") });
         return new Response(null, { status: 201 });
       }) as unknown as typeof fetch;
-      expect(await sendCallAlert(service, "call", r.id, { fetch: fakeFetch })).toEqual({ sent: 1 });
-      expect(sent).toEqual([{ url: "https://fcm.googleapis.com/fcm/send/am", ttl: "60", urgency: "high" }]);
-      expect(await sendCallAlert(service, "call", r.id, { fetch: fakeFetch })).toEqual({ sent: 0 });
-
       const ringing = await as(am, (tx) => incomingCalls(tx));
       expect(ringing).toMatchObject([{ id: r.id, role: "callee", clientName: "Dr Rao", offer: SDP, status: "ringing" }]);
-      await as(am, (tx) => answerCall(tx, r.id, SDP.replace("o=- 1", "o=- 9")));
+      // The ring goes out, again 2 seconds later, and once it's answered a quiet "Answered" replaces it.
+      let sleeps = 0;
+      const sleep = async () => {
+        if (++sleeps === 2) await as(am, (tx) => answerCall(tx, r.id, SDP.replace("o=- 1", "o=- 9")));
+      };
+      expect(await sendCallAlert(service, "call", r.id, { fetch: fakeFetch, sleep })).toEqual({ sent: 3 });
+      expect(sent).toEqual([
+        { url: "https://fcm.googleapis.com/fcm/send/am", ttl: "60", urgency: "high" },
+        { url: "https://fcm.googleapis.com/fcm/send/am", ttl: "30", urgency: "high" },
+        { url: "https://fcm.googleapis.com/fcm/send/am", ttl: "60", urgency: "high" },
+      ]);
+      expect(await sendCallAlert(service, "call", r.id, { fetch: fakeFetch, sleep })).toEqual({ sent: 0 });
+
       expect(await as(client, (tx) => getCall(tx, r.id))).toMatchObject({ status: "accepted", role: "caller", answer: expect.stringContaining("o=- 9") });
       // Late candidates, a reconnect and the relay flag.
       await expect(as(am, (tx) => addCallCandidates(tx, r.id, []))).rejects.toThrow();
@@ -218,6 +226,14 @@ describe("calls, callbacks and voice notes", () => {
       await as(am, (tx) => callConnected(tx, r.id, true));
       expect(await as(am, (tx) => endCall(tx, r.id, null, "dropped"))).toBe("ended");
       expect(await as(client, (tx) => getCall(tx, r.id))).toMatchObject({ endReason: "dropped", relayed: true, candidates: [], restart: null });
+      // The caller gives up before an answer: "Missed call from …" replaces the ring (kept a day).
+      await t.admin.execute(sql`update comm_calls set created_at = created_at - interval '1 minute'`);
+      const m = await as(client, (tx) => startCall(tx, subAccountId, SDP));
+      if (!m.ok) throw new Error("expected the call to start");
+      sent.length = 0;
+      const cancel = async () => void (await as(client, (tx) => endCall(tx, m.id)));
+      expect(await sendCallAlert(service, "call", m.id, { fetch: fakeFetch, sleep: cancel })).toEqual({ sent: 2 });
+      expect(sent.map((x) => x.ttl)).toEqual(["60", "86400"]);
     } finally {
       delete process.env.VAPID_PUBLIC_KEY;
       delete process.env.VAPID_PRIVATE_KEY;

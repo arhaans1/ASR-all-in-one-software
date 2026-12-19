@@ -108,6 +108,11 @@ test("client calls: settings, a call that connects, Busy → callback and voice 
     relayed: false,
   });
   expect(await db`select 1 from comm_call_signals s join comm_calls c on c.id = s.call_id where c.sub_account_id = ${subAccountId}`).toHaveLength(0);
+  // A notification's "Decline" changes nothing once the call is over, and only same-origin requests are taken.
+  const ended = (await db<{ id: string }[]>`select id from comm_calls where sub_account_id = ${subAccountId} order by created_at desc limit 1`)[0]!.id;
+  const decline = await page.request.post(`/api/comm-calls/${ended}/decline`, { headers: { "sec-fetch-site": "same-origin" } });
+  expect(await decline.json()).toEqual({ status: "ended" });
+  expect((await page.request.post(`/api/comm-calls/${ended}/decline`, { headers: { "sec-fetch-site": "cross-site" } })).status()).toBe(403);
 
   // ── Busy: the client gets a callback or a voice note instead ──
   const ecdh = createECDH("prime256v1");
