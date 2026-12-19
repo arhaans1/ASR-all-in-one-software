@@ -146,6 +146,28 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
     await feed.refresh();
     return !!r.ok;
   };
+  /** Deletes at once on screen; the message comes back if the server refuses. */
+  const remove = async (m: CommMessage) => {
+    feed.patchMessage(m.id, { deleted: true });
+    const r = await deleteCommMessageAction(m.id);
+    if (!r.ok) {
+      feed.patchMessage(m.id, { deleted: false });
+      setNotice(r.error ?? "That didn't delete. Please try again.");
+    } else setNotice(null);
+    void feed.refresh();
+  };
+  /** The composer's three steps: the "Sending…" copy, the saved message in its place, or the copy taken out. */
+  const sending = {
+    onPending: (m: CommMessage) => {
+      if (!m.parentId) stick.current = true;
+      feed.putMessages([m]);
+    },
+    onSent: (pendingId: string, saved: CommMessage) => {
+      feed.putMessages([saved], [pendingId]);
+      void feed.refresh();
+    },
+    onFailed: (pendingId: string) => feed.putMessages([], [pendingId]),
+  };
   const openTopic = (id: string) => {
     if (id === topicId && !threadId) return;
     setMoving(null);
@@ -221,7 +243,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
                       <span className="h-px flex-1 bg-line" />
                     </div>
                   ) : null}
-                  <MessageRow m={m} grouped={grouped} me={me} conv={conv} person={m.authorId ? byId.get(m.authorId) : undefined} people={people} onThread={() => openThread(m.parentId ?? m.id)} onMove={() => setMoving(m)} onOpenTopic={openTopic} run={run} />
+                  <MessageRow m={m} grouped={grouped} me={me} conv={conv} person={m.authorId ? byId.get(m.authorId) : undefined} people={people} onThread={() => openThread(m.parentId ?? m.id)} onMove={() => setMoving(m)} onOpenTopic={openTopic} onDelete={remove} run={run} />
                 </div>
               );
             })}
@@ -237,14 +259,11 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
             me={me}
             placeholder={isDm ? `Message ${conv.name}` : `Message #${topic.name}`}
             disabled={!conv.canPost ? "This chat is archived." : topic.archived ? "This topic is archived." : null}
-            onSent={() => {
-              stick.current = true;
-              void feed.refresh();
-            }}
+            {...sending}
           />
         </div>
         {threadId ? (
-          <ThreadPanel key={threadId} thread={thread} conv={conv} me={me} topicName={topic.name} topicId={topicId} people={people} byId={byId} onClose={() => openThread(null)} onSent={() => void feed.refresh()} run={run} />
+          <ThreadPanel key={threadId} thread={thread} conv={conv} me={me} topicName={topic.name} topicId={topicId} people={people} byId={byId} onClose={() => openThread(null)} sending={sending} onDelete={remove} run={run} />
         ) : null}
       </div>
       {moving ? <MoveDialog message={moving} topics={conv.topics.filter((t) => t.id !== topicId && !t.archived)} onClose={() => setMoving(null)} run={run} /> : null}
@@ -326,7 +345,7 @@ function TopicBar({ conv, topicId, onOpen, run }: { conv: CommConversation; topi
   );
 }
 
-function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, onOpenTopic, run }: {
+function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, onOpenTopic, onDelete, run }: {
   m: CommMessage;
   grouped: boolean;
   me: string;
@@ -336,6 +355,7 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   onThread: () => void;
   onMove: () => void;
   onOpenTopic: (id: string) => void;
+  onDelete: (m: CommMessage) => void;
   run: (p: Promise<{ ok?: boolean; error?: string }>) => Promise<boolean>;
 }) {
   const ext = useCommExtensions();
@@ -356,14 +376,18 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   const name = person?.name ?? m.authorName;
   const isReplyShown = !!m.parentId;
   return (
-    <article className={cn("group relative flex min-w-0 gap-2.5 rounded-lg px-2 transition-colors hover:bg-surface-muted/60 [@media(hover:none)]:pr-16", grouped ? "py-0.5" : "pt-2 pb-0.5")} data-message-id={m.id}>
+    <article
+      className={cn("group relative flex min-w-0 gap-2.5 rounded-lg px-2 transition-colors hover:bg-surface-muted/60 [@media(hover:none)]:pr-16", grouped ? "py-0.5" : "pt-2 pb-0.5", m.pending && "opacity-60")}
+      data-message-id={m.id}
+      aria-busy={m.pending || undefined}
+    >
       <div className="w-8 shrink-0">{grouped ? null : <Avatar name={name} size="md" />}</div>
       <div className="min-w-0 flex-1">
         {grouped ? null : (
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
             <span className="min-w-0 text-sm font-semibold break-words text-ink">{name}</span>
             {person?.label ? <span className={cn("min-w-0 text-xs break-words", person.side === "client" ? "text-muted" : "text-brand")}>{person.label}</span> : null}
-            <time dateTime={m.createdAt} className="min-w-0 shrink-0 text-xs whitespace-nowrap text-subtle">{timeOf(m.createdAt)}</time>
+            {m.pending ? <span className="text-xs text-subtle">Sending…</span> : <time dateTime={m.createdAt} className="min-w-0 shrink-0 text-xs whitespace-nowrap text-subtle">{timeOf(m.createdAt)}</time>}
           </div>
         )}
         {isReplyShown ? <p className="text-xs text-muted">replied in a thread</p> : null}
@@ -388,6 +412,8 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
             {m.body ? <MessageText body={m.body} people={people} me={me} /> : null}
             {m.editedAt ? <span className="text-xs text-subtle">(edited)</span> : null}
             <MessageFiles files={m.files} />
+            {m.pendingFiles ? <p className="text-xs text-subtle">Uploading {m.pendingFiles} {m.pendingFiles === 1 ? "file" : "files"}…</p> : null}
+            {m.pending && grouped ? <p className="text-xs text-subtle">Sending…</p> : null}
           </>
         )}
         {m.movedFromName ? <p className="mt-0.5 text-xs text-subtle">Moved from #{m.movedFromName}</p> : null}
@@ -396,10 +422,10 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
             <MessageSquareReply className="size-3.5" /> {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}
           </button>
         ) : null}
-        <div data-comm-slot="message-footer">{ext.messageFooter?.(m)}</div>
+        {m.pending ? null : <div data-comm-slot="message-footer">{ext.messageFooter?.(m)}</div>}
       </div>
       {/* Shown on hover or focus, and while its menu is open: hidden, the menu would lose its anchor and open at the top left. */}
-      {!m.deleted && !editing ? (
+      {!m.deleted && !m.pending && !editing ? (
         <div className="absolute top-0 right-2 hidden -translate-y-1/2 items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-xs group-focus-within:flex group-hover:flex has-[[data-state=open]]:flex [@media(hover:none)]:top-1 [@media(hover:none)]:right-0 [@media(hover:none)]:flex [@media(hover:none)]:translate-y-0 [@media(hover:none)]:border-0 [@media(hover:none)]:bg-transparent [@media(hover:none)]:shadow-none">
           <button type="button" onClick={onThread} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="Reply in thread" title="Reply in thread">
             <MessageSquareReply className="size-4" />
@@ -414,7 +440,7 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
               <>
                 <DropdownSeparator />
                 <DropdownItem onSelect={() => (setDraft(m.body), setEditing(true))}><Pencil /> Edit</DropdownItem>
-                <DropdownItem danger onSelect={() => (confirm("Delete this message?") ? void run(deleteCommMessageAction(m.id)) : null)}><Trash2 /> Delete</DropdownItem>
+                <DropdownItem danger onSelect={() => (confirm("Delete this message?") ? onDelete(m) : null)}><Trash2 /> Delete</DropdownItem>
               </>
             ) : null}
           </DropdownMenu>
@@ -424,7 +450,7 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
   );
 }
 
-function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClose, onSent, run }: {
+function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClose, sending, onDelete, run }: {
   thread: CommThread | null;
   conv: CommConversation;
   me: string;
@@ -433,7 +459,8 @@ function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClo
   people: CommPerson[];
   byId: Map<string, CommPerson>;
   onClose: () => void;
-  onSent: () => void;
+  sending: { onPending: (m: CommMessage) => void; onSent: (pendingId: string, saved: CommMessage) => void; onFailed: (pendingId: string) => void };
+  onDelete: (m: CommMessage) => void;
   run: (p: Promise<{ ok?: boolean; error?: string }>) => Promise<boolean>;
 }) {
   const end = useRef<HTMLDivElement>(null);
@@ -456,19 +483,19 @@ function ThreadPanel({ thread, conv, me, topicName, topicId, people, byId, onClo
           <p className="px-3 py-8 text-center text-sm text-muted">Loading…</p>
         ) : (
           <>
-            <MessageRow m={thread.root} grouped={false} me={me} conv={conv} person={thread.root.authorId ? byId.get(thread.root.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} run={run} />
+            <MessageRow m={thread.root} grouped={false} me={me} conv={conv} person={thread.root.authorId ? byId.get(thread.root.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} />
             <div className="my-2 flex items-center gap-3 px-2 text-xs text-subtle">
               {thread.replies.length} {thread.replies.length === 1 ? "reply" : "replies"}
               <span className="h-px flex-1 bg-line" />
             </div>
             {thread.replies.map((r) => (
-              <MessageRow key={r.id} m={{ ...r, parentId: null, replyCount: 0 }} grouped={false} me={me} conv={conv} person={r.authorId ? byId.get(r.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} run={run} />
+              <MessageRow key={r.id} m={{ ...r, parentId: null, replyCount: 0 }} grouped={false} me={me} conv={conv} person={r.authorId ? byId.get(r.authorId) : undefined} people={people} onThread={() => {}} onMove={() => {}} onOpenTopic={() => {}} onDelete={onDelete} run={run} />
             ))}
             <div ref={end} />
           </>
         )}
       </div>
-      {thread ? <Composer key={thread.root.id} topicId={topicId} topicName={topicName} people={people} me={me} parentId={thread.root.id} placeholder="Reply…" onSent={onSent} autoFocus disabled={!conv.canPost ? "This chat is archived." : null} /> : null}
+      {thread ? <Composer key={thread.root.id} topicId={topicId} topicName={topicName} people={people} me={me} parentId={thread.root.id} placeholder="Reply…" {...sending} autoFocus disabled={!conv.canPost ? "This chat is archived." : null} /> : null}
     </aside>
   );
 }

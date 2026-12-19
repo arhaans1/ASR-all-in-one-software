@@ -44,9 +44,14 @@ chat at once, because every check reads live memberships.
   `comm_messages_select` lets only operators read `kind = 'system'` rows (1456), and `isOperator` decides what
   `listCommMessages` returns (no `movedFromName` for clients).
 - **Threads in the page**: switching topics (or a thread that was deleted or moved away) closes the thread panel
-  first; the address (`?topic=&thread=`) follows what's open. The composer sends once per message (a lock across
-  Enter, the Send button and a box remounted by a topic switch), empties at once and gets the text back only on an
-  error.
+  first; the address (`?topic=&thread=`) follows what's open. The composer sends once per message (Enter and a Send
+  click find the box already empty), empties at once and gets the text back only on an error.
+- **No waiting on send or delete**: a sent message (or thread reply) shows in the chat at once, dimmed with
+  "Sending…" (and "Uploading N files…" while files go up); `postCommMessageAction` returns the saved message
+  (`getCommMessage`, read as the person), which takes the copy's place, or the copy goes on an error. Sends from one
+  box queue one after another (also across a remount by a topic switch), so quick messages keep their order and the
+  next can be typed meanwhile. Delete shows "This message was deleted." at once (`patchMessage`) and puts the message
+  back with an error if the server refuses. e2e 103.
 
 ## Messages and files
 
