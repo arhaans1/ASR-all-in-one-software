@@ -12,6 +12,8 @@ import { asUser, preloadShellData, requireAgency, startLoading } from "@/lib/ses
 import { ownerOpenAction } from "@/app/admin/actions";
 import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
 import { RememberAppBrand } from "@/components/remember-app-brand";
+import { NotificationsGate } from "@/components/notifications-gate";
+import { notificationsGateKey } from "@/lib/notifications-gate";
 
 /** The installed app, favicon and home-screen icon carry the agency's name, logo and colour (docs/ARCHITECTURE.md "Installed app branding"). */
 export async function generateMetadata({ params }: { params: Promise<{ agencyId: string }> }) {
@@ -99,6 +101,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       ],
     },
   ].filter((s) => s.items.length > 0);
+  const gateKey = await notificationsGateKey(ctx.role);
   return (
     <AppShell
       sections={sections}
@@ -134,8 +137,11 @@ export default async function AgencyLayout({ children, params }: { children: Rea
           )}
         </div>
       ) : (
-        // Client calls ring on any agency page (docs/COMM-HUB.md "Calls").
-        <CallDock me={ctx.userId}>{children}</CallDock>
+        // Client calls ring on any agency page (docs/COMM-HUB.md "Calls"); notifications must be on to use it.
+        <>
+          <CallDock me={ctx.userId}>{children}</CallDock>
+          {gateKey ? <NotificationsGate publicKey={gateKey} me={ctx.userId} /> : null}
+        </>
       )}
     </AppShell>
   );

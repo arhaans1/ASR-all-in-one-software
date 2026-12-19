@@ -67,6 +67,8 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     AWS_SES_INBOUND_TOPIC_ARN: INBOUND_TOPIC,
     RESEND_API_KEY: "re_e2e",
     COMPOSIO_API_KEY: "ak_e2e",
+    // The notifications gate stays off except on the tests that set its cookie (apps/web/src/lib/notifications-gate.ts).
+    NOTIFICATIONS_GATE: "e2e",
     // Web Push (a key pair made for the tests only; pushes go to the FCM mock).
     VAPID_PUBLIC_KEY: "BIPwYrX0qU6Q9H8p6DcLIcBnWWTHTDWzBM69W_2Bti3zVnd46Xjg92AJJkl3ImYndmeVzhlmSdesU6msZC53ZM4",
     VAPID_PRIVATE_KEY: "kknJ_Y_W44v2tMKrGQLnnvNyK09wnghJ0RjbHZYcyHk",

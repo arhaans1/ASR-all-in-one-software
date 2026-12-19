@@ -28,6 +28,8 @@ import {
 import { agencyAppBrand } from "@asr/core";
 import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
 import { RememberAppBrand } from "@/components/remember-app-brand";
+import { NotificationsGate } from "@/components/notifications-gate";
+import { notificationsGateKey } from "@/lib/notifications-gate";
 import { OnboardingVideoOverlay } from "@/components/projects/onboarding-video";
 import { dismissOnboardingVideoAction } from "./onboarding/lock-actions";
 
@@ -304,6 +306,7 @@ export default async function SubAccountLayout({
       ? (await import("./paused-billing")).PausedPlanPicker
       : null;
 
+  const gateKey = await notificationsGateKey(ctx.level);
   return (
     <AppShell
       sections={lockedNav ?? sections}
@@ -366,6 +369,7 @@ export default async function SubAccountLayout({
           />
           {/* Calls with the Account Manager ring on any page of the account (docs/COMM-HUB.md "Calls"). */}
           <CallDock me={ctx.userId}>{children}</CallDock>
+          {gateKey ? <NotificationsGate publicKey={gateKey} me={ctx.userId} /> : null}
           {onboardingVideo?.url ? <OnboardingVideoOverlay subAccountId={subAccountId} url={onboardingVideo.url} posterUrl={onboardingVideo.posterUrl} initiallyOpen={!onboardingVideo.seen} dismiss={dismissOnboardingVideoAction} /> : null}
         </>
       )}

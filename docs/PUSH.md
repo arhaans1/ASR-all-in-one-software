@@ -30,7 +30,7 @@ never floods anyone). After each send `app.push_sent` records the result: a devi
 - `public/sw.js` shows the notification and, on a tap, focuses an open tab (or opens one) at the notification's link.
   Links are always paths in the app (`//host` is refused). Where the system supports app badges, the installed
   app's icon shows how many notifications are waiting; opening the app clears it.
-- On iPhone and iPad, Web Push only works in the installed app (Share → Add to Home Screen, iOS 16.4+); the page says so.
+- On iPhone and iPad, Web Push only works in the installed app (Share → Add to Home Screen, iOS 16.4+); the page says so. The agency's and client accounts' pages require notifications to be on (docs/COMM-HUB.md "Notifications are required").
 
 ## Setup (once)
 
