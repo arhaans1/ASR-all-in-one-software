@@ -124,7 +124,7 @@ describe("updatePaidVsl", () => {
         stageNames: { watched: "Watched VSL" },
       }),
     );
-    expect(res).toEqual({ changed: ["settings", "landing", "popup", "form", "player", "stages"], live: false });
+    expect(res).toEqual({ changed: ["settings", "landing", "popup", "form", "player", "stages"], live: false, automations: { updated: [], notUpdated: [] } });
     const o = await as((tx) => paidVslOverview(tx, subAccountId, funnelId));
     expect(o.payment.product?.amount).toBe(149);
     expect(o.landing?.hero).toMatchObject({ heading: "Get more clients", ctaLabel: "Watch for ₹149" });
@@ -177,7 +177,7 @@ describe("updatePaidVsl", () => {
     expect(o.payment.gateway).toEqual({ provider: "payu", name: "PayU", connected: true, mode: "test", keyHint: "…Fx", webhook: false });
     await expect(as((tx) => updatePaidVsl(tx, scope2, f2, { gateway: "razorpay" }))).rejects.toThrow("Connect Razorpay first");
     await t.admin.insert(paymentAccounts).values({ agencyId, subAccountId: sub2, provider: "razorpay", publicKey: "rzp_test_x", encryptedSecret: "x", keyHint: "…x" });
-    expect(await as((tx) => updatePaidVsl(tx, scope2, f2, { gateway: "razorpay" }))).toEqual({ changed: ["gateway"], live: false });
+    expect(await as((tx) => updatePaidVsl(tx, scope2, f2, { gateway: "razorpay" }))).toEqual({ changed: ["gateway"], live: false, automations: { updated: [], notUpdated: [] } });
     expect((await as((tx) => paidVslOverview(tx, sub2, f2))).payment.gateway).toMatchObject({ provider: "razorpay", connected: true });
     await as((tx) => updatePaidVsl(tx, scope2, f2, { gateway: "payu" }));
     expect((await as((tx) => paidVslOverview(tx, sub2, f2))).payment.product?.provider).toBe("payu");

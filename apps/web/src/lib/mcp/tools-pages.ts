@@ -57,6 +57,8 @@ import {
   funnelGatewayWarning,
   publishPage,
   saveFunnelSettings,
+  resetFunnelAutomations,
+  AutomationChangesNeedConfirm,
   setFunnelChecklistItem,
   unpublishFunnel,
   syncPageFunnels,
@@ -806,25 +808,43 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_funnel",
-    "Change a funnel's settings (admins): only what's passed changes, e.g. eventStart, timezone, room, joinLink, whatsappGroupLink, hostName, offerLink, price, offerProductId (the product its checkout sells), calendarId (its booking calendar), whatsappChannel. The linked webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is set with set_tracking. Also ticks setup checklist items by key (get_funnel → checklist[].key).",
+    "Change a funnel's settings (admins): only what's passed changes, e.g. eventStart, timezone, room, joinLink, whatsappGroupLink, hostName, offerLink, price, offerProductId (the product its checkout sells), calendarId (its booking calendar), whatsappChannel. The linked webinar, custom values and form redirects follow. The funnel's automations are only re-pointed: a new calendar or product changes just their triggers and “before the call” waits, a new WhatsApp channel just the channel on their WhatsApp steps; copy, waits, deal names, tags, extra steps and automations added by hand stay. When that would add, remove or change steps in a way that needs an OK (e.g. QR → API WhatsApp, WhatsApp turned off), nothing is saved and needsConfirmation lists them: show the user and call again with confirm_automation_changes: true only once they agree. automations.notUpdated lists automations left as they are (check them by hand). The room and the lead gen delivery email can't change while the funnel is live. To build the automations again from the template, use reset_funnel_automations. Tracking is set with set_tracking. Also ticks setup checklist items by key (get_funnel → checklist[].key).",
     {
       ...subArg,
       funnel_id: z.uuid(),
       settings: funnelSettingsSchema.omit({ metaDatasetId: true, headCode: true, bodyCode: true, autoEvents: true }).partial().optional(),
       checklist: z.array(z.object({ key: z.string().min(1).max(80), done: z.boolean() })).max(50).optional().describe("Manual checklist items to tick or untick"),
+      confirm_automation_changes: z.boolean().optional().describe("Only after the user agreed to the automation changes a previous call listed in needsConfirmation"),
     },
-    async ({ sub_account_id, funnel_id, settings, checklist }) => {
+    async ({ sub_account_id, funnel_id, settings, checklist, confirm_automation_changes }) => {
       const a = await ctx.account(sub_account_id);
       if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
       const sub = a.scope.subAccountId;
-      return ctx.as(async (tx) => {
-        const f = await getFunnel(tx, sub, funnel_id);
-        if (!f) throw new UserFacingError("No funnel with that id.");
-        if (settings && Object.keys(settings).length) await saveFunnelSettings(tx, a.scope, funnel_id, { ...f.settings, ...settings });
-        for (const c of checklist ?? []) await setFunnelChecklistItem(tx, sub, funnel_id, c.key, c.done);
-        const next = (await getFunnel(tx, sub, funnel_id))!;
-        return { id: next.id, status: next.status, settings: next.settings, checklist: next.checklist.map((c) => ({ key: c.key, item: c.label, done: c.done })), url: funnelUrl(sub, funnel_id) };
-      });
+      try {
+        return await ctx.as(async (tx) => {
+          const f = await getFunnel(tx, sub, funnel_id);
+          if (!f) throw new UserFacingError("No funnel with that id.");
+          const saved = settings && Object.keys(settings).length ? await saveFunnelSettings(tx, a.scope, funnel_id, { ...f.settings, ...settings }, { confirmAutomationChanges: !!confirm_automation_changes }) : null;
+          for (const c of checklist ?? []) await setFunnelChecklistItem(tx, sub, funnel_id, c.key, c.done);
+          const next = (await getFunnel(tx, sub, funnel_id))!;
+          return { id: next.id, status: next.status, settings: next.settings, checklist: next.checklist.map((c) => ({ key: c.key, item: c.label, done: c.done })), url: funnelUrl(sub, funnel_id), ...(saved ? { automations: saved.automations } : {}) };
+        });
+      } catch (error) {
+        if (!(error instanceof AutomationChangesNeedConfirm)) throw error;
+        return { saved: false, needsConfirmation: true, automationChanges: error.changes, note: `${error.message} Nothing was saved. Show these to the user; call again with confirm_automation_changes: true only if they agree.` };
+      }
+    },
+  );
+
+  tool(
+    "reset_funnel_automations",
+    "Build a funnel's automations again from its template (admins), like \"Reset automations to template\" in the app: every edit to them (copy, waits, deal names, tags, extra steps) is replaced. Automations added by hand aren't touched; each automation's old version stays in its History. Only when the user asks for it explicitly; confirm must be true.",
+    { ...subArg, funnel_id: z.uuid(), confirm: z.literal(true) },
+    async ({ sub_account_id, funnel_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
+      const { reset } = await ctx.as((tx) => resetFunnelAutomations(tx, a.scope, funnel_id));
+      return { reset, url: funnelUrl(a.scope.subAccountId, funnel_id) };
     },
   );
 

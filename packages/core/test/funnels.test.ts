@@ -395,8 +395,8 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
     expect(live.workflows.every((x) => x.status === "active")).toBe(true);
     expect(live.webinar!.status).toBe("published");
     expect(live.checklist.find((c) => c.key === "publish")!.done).toBe(true);
-    // The structure can't change while live.
-    await expect(as((tx) => saveFunnelSettings(tx, scope(), id, { ...live.settings, whatsappChannel: "none" }))).rejects.toThrow(/Unpublish/);
+    // The webinar room can't change while live (the WhatsApp channel can: it only changes the WhatsApp steps).
+    await expect(as((tx) => saveFunnelSettings(tx, scope(), id, { ...live.settings, room: "zoom", joinLink: "https://zoom.us/j/2" }))).rejects.toThrow(/Unpublish/);
   });
 
   it("live pages fill in {{funnel.*}} and {{custom_values.*}}", async () => {

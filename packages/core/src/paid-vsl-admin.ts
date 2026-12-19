@@ -15,6 +15,7 @@ import { vslUnlockNote } from "./vsl-note";
 import { PAID_VSL_TAGS } from "./funnel-templates/paid-vsl";
 import { getForm, saveForm } from "./forms";
 import { funnelGatewayWarning, getFunnel, saveFunnelSettings, type FunnelDetail } from "./funnels";
+import { emptyAutomationsReport } from "./funnel-automation-sync";
 import { getPage, publishPage, savePageContent } from "./pages";
 import { listPaymentAccounts, PAYMENT_PROVIDERS } from "./payments";
 import type { ProviderKey } from "./payment-providers";
@@ -215,7 +216,7 @@ const patch = (s: Section, changes: Record<string, unknown>) => ({ ...s, ...Obje
  * calendar's qualifying questions and the pipeline's stage names. Only what's passed changes. Page edits go live at once
  * when the funnel is published (its pages are republished), otherwise they wait for publish.
  */
-export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, raw: z.input<typeof paidVslUpdateInput>) {
+export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, raw: z.input<typeof paidVslUpdateInput>, opts: { confirmAutomationChanges?: boolean } = {}) {
   const input = paidVslUpdateInput.parse(raw);
   const sub = scope.subAccountId;
   const f = await loadPaidVsl(tx, sub, funnelId);
@@ -230,8 +231,10 @@ export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, 
   if (input.bookAfterMinutes !== undefined) settings.bookAfterMinutes = input.bookAfterMinutes;
   if (input.calendarId !== undefined) settings.calendarId = input.calendarId ?? "";
   if (input.whatsappChannel !== undefined) settings.whatsappChannel = input.whatsappChannel;
+  let automations = emptyAutomationsReport();
   if (Object.keys(settings).length) {
-    await saveFunnelSettings(tx, scope, funnelId, { ...f.settings, ...settings });
+    // A new calendar or WhatsApp channel only changes where the automations point at it; their edits stay.
+    automations = (await saveFunnelSettings(tx, scope, funnelId, { ...f.settings, ...settings }, opts)).automations;
     changed.push("settings");
   }
 
@@ -319,7 +322,7 @@ export async function updatePaidVsl(tx: UserTx, scope: Scope, funnelId: string, 
     }
     changed.push("stages");
   }
-  return { changed, live };
+  return { changed, live, automations };
 }
 
 export const followupInput = z
@@ -380,7 +383,7 @@ export function followupSteps(lead: WorkflowStep[], reminders: NonNullable<z.out
 /**
  * The abandoned-payment follow-up (people who filled in the pop-up form but didn't pay; it stops when they pay):
  * replaces its reminders and/or turns it on or off. Turning it on needs the funnel published (publishing turns it on).
- * Changing the funnel's product, calendar or WhatsApp channel rebuilds its automations from the template.
+ * Changing the funnel's product, calendar or WhatsApp channel only re-points its automations (their edits stay).
  */
 export async function setPaidVslFollowup(tx: UserTx, subAccountId: string, funnelId: string, raw: z.input<typeof followupInput>) {
   const input = followupInput.parse(raw);

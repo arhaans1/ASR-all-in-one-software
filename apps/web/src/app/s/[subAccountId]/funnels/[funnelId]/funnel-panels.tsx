@@ -10,7 +10,8 @@ import { toast } from "sonner";
 import { Button, Input, Label, Select } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/overlay";
-import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction, setPaidVslGatewayAction } from "../actions";
+import { publishFunnelAction, resetFunnelAutomationsAction, saveFunnelSettingsAction, setChecklistItemAction, setPaidVslGatewayAction } from "../actions";
+import type { AutomationsReport, PendingAutomationChange } from "@asr/core";
 import type { LibraryPickKind } from "@asr/core/library-client";
 import { MediaPicker } from "@/components/media-picker";
 import { EventTimeField } from "../funnel-fields";
@@ -44,7 +45,24 @@ export function FunnelSettingsForm({
 }) {
   const [s, setS] = useState(initial);
   const [busy, start] = useTransition();
+  /** Steps the save would change, add or remove: shown first, saved only after "Save and change them". */
+  const [confirm, setConfirm] = useState<PendingAutomationChange[] | null>(null);
+  const [notUpdated, setNotUpdated] = useState<AutomationsReport["notUpdated"]>([]);
   const router = useRouter();
+  const submit = (ok: boolean) => {
+    // The "Book your call" delay is edited on the watch page; this save leaves it as it is.
+    const { bookAfterMinutes: _delay, ...rest } = s;
+    start(async () => {
+      const res = await saveFunnelSettingsAction(subAccountId, funnelId, rest, ok);
+      if (!res.ok) return void toast.error(res.error);
+      if ("confirm" in res.data) return void setConfirm(res.data.confirm);
+      setConfirm(null);
+      const { updated, notUpdated: left } = res.data.automations;
+      setNotUpdated(left);
+      toast.success(updated.length ? `Funnel settings saved. ${updated.length} automation${updated.length === 1 ? "" : "s"} updated (only what points at the change).` : "Funnel settings saved.");
+      router.refresh();
+    });
+  };
   const set = <K extends keyof FunnelSettings>(k: K, v: FunnelSettings[K]) => setS((x) => ({ ...x, [k]: v }));
   const paidVsl = type === "paid_vsl_call";
   const paidCall = type === "paid_long_form_call";
@@ -80,14 +98,7 @@ export function FunnelSettingsForm({
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        // The "Book your call" delay is edited on the watch page; this save leaves it as it is.
-        const { bookAfterMinutes: _delay, ...rest } = s;
-        start(async () => {
-          const res = await saveFunnelSettingsAction(subAccountId, funnelId, rest);
-          if (!res.ok) return void toast.error(res.error);
-          toast.success("Funnel settings saved.");
-          router.refresh();
-        });
+        submit(false);
       }}
     >
       {text("eventTitle", "Event title", "Defaults to the funnel name", "Used as {{funnel.event_title}} in pages and messages.")}
@@ -159,7 +170,7 @@ export function FunnelSettingsForm({
             <input type="checkbox" className="mt-0.5" checked={s.sendResourceEmail} onChange={(e) => set("sendResourceEmail", e.target.checked)} disabled={!canEdit || published} />
             <span>
               Email the lead magnet to each new lead
-              <span className="block text-xs text-muted">{published ? "Unpublish to change this." : "Changing this rebuilds the “Lead form submitted” automation (your edits to it are replaced)."}</span>
+              <span className="block text-xs text-muted">{published ? "Unpublish to change this." : "Adds or removes the delivery email step in the “Lead form submitted” automation (you're asked first if you've edited it)."}</span>
             </span>
           </label>
         </div>
@@ -167,7 +178,7 @@ export function FunnelSettingsForm({
       {pick("calendarId", "Booking calendar", calendars, "Any calendar", calls ? "Call reminders and the booking page use this calendar." : "Booking a call on this calendar moves the person's deal to “Call booked”.")}
       <div>
         <Label htmlFor="fs-channel">Reminders on WhatsApp</Label>
-        <Select id="fs-channel" value={s.whatsappChannel} onChange={(e) => set("whatsappChannel", e.target.value as FunnelSettings["whatsappChannel"])} disabled={!canEdit || published}>
+        <Select id="fs-channel" value={s.whatsappChannel} onChange={(e) => set("whatsappChannel", e.target.value as FunnelSettings["whatsappChannel"])} disabled={!canEdit}>
           {Object.entries(WHATSAPP_CHANNELS).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
@@ -175,9 +186,51 @@ export function FunnelSettingsForm({
           ))}
         </Select>
         <p className="mt-1 text-xs text-muted">
-          {published ? "Unpublish to change the room or the WhatsApp channel." : "Changing the room or the WhatsApp channel rebuilds the funnel's automations (your edits to them are replaced)."}
+          Changing the channel only changes it on the funnel's WhatsApp steps; their text stays. Changing the calendar or product only changes where the automations point at it. Your copy, waits, deal names, tags and extra steps stay as they are, and you're asked first if a step would be added or removed.
+          {webinar && published ? " Unpublish to change the webinar room." : ""}
         </p>
       </div>
+      {notUpdated.length ? (
+        <div role="status" data-automations-not-updated className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+          <p className="flex items-center gap-2 font-medium">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden /> Left as they are: check these automations yourself
+          </p>
+          <ul className="mt-2 space-y-1">
+            {notUpdated.map((n, i) => (
+              <li key={`${n.id}-${i}`}>
+                <Link className="font-medium underline" href={`/s/${subAccountId}/automations/${n.id}`}>
+                  {n.name}
+                </Link>
+                : {n.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <Dialog
+        open={confirm !== null}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title="Change these automation steps?"
+        description="Nothing is saved yet. Only the steps below change; every other step, message and wait stays as it is."
+      >
+        <ul data-automation-changes className="max-h-80 space-y-1.5 overflow-y-auto text-sm">
+          {(confirm ?? []).map((c, i) => (
+            <li key={`${c.workflowId}-${c.step}-${i}`} className="rounded-md border border-line bg-surface-muted px-3 py-2">
+              <span className="font-medium">{c.workflowName}</span>
+              {c.step ? <span className="text-muted"> · {c.step}</span> : null}
+              <span className="block min-w-0 break-words">{c.change}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={() => setConfirm(null)} disabled={busy}>
+            Cancel
+          </Button>
+          <Button onClick={() => submit(true)} disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" /> : null} Save and change them
+          </Button>
+        </div>
+      </Dialog>
       {canEdit ? (
         <div className="flex justify-end">
           <Button type="submit" disabled={busy}>
@@ -232,6 +285,54 @@ export function Checklist({ subAccountId, funnelId, items, canEdit }: { subAccou
         ))}
       </ul>
     </div>
+  );
+}
+
+/** "Reset automations to template": builds the funnel's automations again from the template, only when asked. */
+export function ResetAutomationsButton({ subAccountId, funnelId, count }: { subAccountId: string; funnelId: string; count: number }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, start] = useTransition();
+  const router = useRouter();
+  return (
+    <>
+      <button type="button" className="text-xs text-muted underline hover:text-ink" onClick={() => setOpen(true)}>
+        Reset automations to template…
+      </button>
+      <Dialog
+        open={open}
+        onOpenChange={(o) => {
+          setOpen(o);
+          if (!o) setTyped("");
+        }}
+        title="Reset the funnel's automations to the template?"
+        description={`All ${count} of this funnel's automations are built again from the template: your copy, waits, deal names, tags and extra steps in them are replaced. Automations you added yourself aren't touched. Each one's current version stays in its History, so you can restore it.`}
+      >
+        <Label htmlFor="reset-automations">Type RESET to confirm</Label>
+        <Input id="reset-automations" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            disabled={busy || typed.trim() !== "RESET"}
+            onClick={() =>
+              start(async () => {
+                const res = await resetFunnelAutomationsAction(subAccountId, funnelId);
+                if (!res.ok) return void toast.error(res.error);
+                toast.success(`${res.data.count} automation${res.data.count === 1 ? "" : "s"} reset to the template.`);
+                setOpen(false);
+                setTyped("");
+                router.refresh();
+              })
+            }
+          >
+            {busy ? <Loader2 className="animate-spin" /> : null} Reset automations
+          </Button>
+        </div>
+      </Dialog>
+    </>
   );
 }
 

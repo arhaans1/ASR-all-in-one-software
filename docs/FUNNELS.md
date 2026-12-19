@@ -30,8 +30,8 @@ transaction (as the signed-in admin, so RLS applies) and creates, in order:
 8. the steps, in order;
 9. the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`, so `{{custom_values.*}}` tags work. The most recently saved funnel wins: these are per account, while `{{funnel.*}}` is per funnel.
 
-`funnels.assets` records the ids of what was created, so the funnel can publish it all, rebuild its
-automations, and let the runner find "the funnel this workflow belongs to".
+`funnels.assets` records the ids of what was created, so the funnel can publish it all, re-point (or, when asked,
+reset) its automations, and let the runner find "the funnel this workflow belongs to".
 
 ## Settings and merge fields
 
@@ -54,8 +54,40 @@ Calendar "add event"), `name`.
   `{{funnel.event_start_iso}}`, so changing the date never needs a page edit.
 
 Saving settings updates the linked webinar (time, length, offer button, host) and the custom
-values. Changing the room or the WhatsApp channel **rebuilds the template's automations** (draft
-funnels only; a live funnel must be unpublished first).
+values. The funnel's automations are only re-pointed, never built again from the template (next section). The
+webinar room and the lead gen delivery email can't change while the funnel is live (unpublish first).
+
+## Settings and the funnel's automations
+
+Every funnel type works the same way (`syncFunnelAutomations` in `packages/core/src/funnel-automation-sync.ts`, called
+by `saveFunnelSettings` and so by `updatePaidVsl`, the settings form and the MCP tools). Each of the funnel's
+automations (`funnels.assets.workflows`) is compared with the template built with the **old** settings:
+
+- **Nobody edited it** (the same trigger, steps and stop rules as the template's): it's built again with the new
+  settings, keeping its name. Nothing of anyone's is lost.
+- **Someone edited it:** only what points at the change moves.
+  - A new calendar, product or webinar: the trigger's calendar / product / webinar ids (where the template's trigger
+    had the old one; a trigger changed by hand is left alone and reported), and the template's own steps that point at
+    them: "Wait for an event" on the appointment (`source`, `ref`), "Register for webinar" and "Update appointment"
+    calendars.
+  - A new WhatsApp channel: the `channel` on its WhatsApp steps that used the old one. The text stays.
+  - Copy, waits, deal names, tags, extra steps, step order and the name stay exactly as they are.
+- **Asked first** (nothing is saved until the person confirms; `AutomationChangesNeedConfirm`, code
+  `confirm_automation_changes`, rolls the whole save back): moving free-text WhatsApp steps from QR to the API (outside
+  the 24-hour window Meta only delivers approved templates), turning WhatsApp off (its steps are removed), and steps the
+  template adds or removes for the new settings (e.g. the lead gen delivery email; an added step goes after the same
+  step it follows in the template). The form shows the list in "Change these automation steps?"; MCP answers
+  `needsConfirmation` with `automationChanges`, and the call is repeated with `confirm_automation_changes: true`.
+- **Left as they are, reported** (`automations.notUpdated`; an amber list with links under the form): a trigger changed
+  by hand, API → QR steps without text of their own (template-only), steps the template adds inside a branch, a step
+  whose anchor step was deleted, and an automation whose save fails its checks.
+
+Automations people add themselves (not in `assets.workflows`) are never touched. Each change is saved with
+`saveWorkflow`, so the previous version is in the automation's History.
+
+**Reset automations to template** (under the funnel's Automations list, admins; type RESET to confirm;
+`resetFunnelAutomations`, MCP `reset_funnel_automations` with `confirm: true`) is the only way to build them again from
+the template with the current settings. It runs only when someone asks for it.
 
 ## Funnels list and folders
 
@@ -441,7 +473,7 @@ is faked.
 | VSL call booking | Short page with the VSL video (button after 120 s), application, booking, not-a-fit, confirmation with a second video | Same as long-form, with a shorter recovery (1 h, 1 d, 2 d) | As long-form |
 | Paid VSL call booking | Registration page (its button opens a pop-up: name, WhatsApp, email), checkout link, locked watch page, booking page, confirmation | W1 registered, payment not finished (15 min, 2 h, 24 h, 3 d; stops on payment), W2 paid (the watch link by email and WhatsApp), W3 watched (book your call: now, 15 min, then daily; stops on booking), W4 booked (prep before the call), W5 no-show (rebook) | ₹99, button after 10 min of watching (both editable). See "Paid VSL call booking" below |
 | CAM | Course sales page, opt-in popup, checkout link, welcome page, assessment form page, booking page, thank-you | W1 lead recovery (15 touches over 2 weeks), W2 buyer onboarding (20 emails over 3 weeks), W3 assessment unlock with 3 days to book (day 0, 1, 2, 3; stops on booking), W4 booked, W5 no-show, W6 call done | ₹699. W3 starts when the student completes module 3 (every lesson in it); W5 and W6 start when the call is marked No-show or Completed. The course and community access steps need the user's course |
-| Lead generation | Opt-in page with the form on the page (name, email, phone, consent; hero button scrolls to `#form`), thank-you / download page (**Download now** → `{{funnel.resource_link}}`) | "Lead form submitted" (form submitted: tag `fn-lg-lead`, deal at **New lead** in the funnel's pipeline, the delivery email if **Email the lead magnet** is on, notify the team), "Paid: deal to Won" | No WhatsApp, no nurture. The lead magnet is any https link or a Library file (**Lead magnet link** in Settings). The delivery email has no `[EDIT]` copy, so it publishes straight away; turning the email off or on rebuilds the automation while unpublished. Meta's **Lead** event fires on the form automatically once a Meta pixel (dataset) is picked on the Tracking tab (see "Automatic Meta events") |
+| Lead generation | Opt-in page with the form on the page (name, email, phone, consent; hero button scrolls to `#form`), thank-you / download page (**Download now** → `{{funnel.resource_link}}`) | "Lead form submitted" (form submitted: tag `fn-lg-lead`, deal at **New lead** in the funnel's pipeline, the delivery email if **Email the lead magnet** is on, notify the team), "Paid: deal to Won" | No WhatsApp, no nurture. The lead magnet is any https link or a Library file (**Lead magnet link** in Settings). The delivery email has no `[EDIT]` copy, so it publishes straight away; turning the email off or on (while unpublished) adds or removes just that step, asking first if the automation was edited. Meta's **Lead** event fires on the form automatically once a Meta pixel (dataset) is picked on the Tracking tab (see "Automatic Meta events") |
 | Start from scratch | None: the admin adds them (see "Editing the steps") | None | Type `blank`: no pipeline, forms or automations. Add pages by type, rename, drag to reorder, duplicate and remove; the first page gets the funnel's own address. Forms on its pages send people to the next step like any funnel |
 | Lead magnet | Opt-in page with popup, delivery page (resource and next step) | W1 delivery and 7-day nurture (WhatsApp on days 0, 2, 5; stops on booking or payment; tags nurture complete), W2 trigger link clicked (Engaged, notify team) | Optional tripwire: a low-priced product's checkout link as the next step |
 

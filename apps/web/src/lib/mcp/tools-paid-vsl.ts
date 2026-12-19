@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  AutomationChangesNeedConfirm,
   bookingQuestionsSchema,
   canManage,
   followupInput,
@@ -86,7 +87,7 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_paid_vsl_funnel",
-    'Change a Paid VSL call booking funnel (admins); only what\'s passed changes. Settings: price (the funnel\'s product follows), gateway (the checkout\'s payment gateway: razorpay, payu, cashfree, instamojo or stripe; must be connected), video_url, book_after_minutes, calendar_id (its booking pages and automations follow; null clears), whatsapp_channel. Content: landing (the hero\'s heading, subheading, button text), popup (the pop-up\'s heading and subheading, the form\'s button text and thank-you message), player (the watch page\'s heading, subheading, its own video link or null for the funnel\'s, its own unlock minutes or null for the funnel\'s, button text, tag added on unlock, message for people without access, unlock_note: the line under the video until the button appears, {time} = time left, null = default, "" = hidden; unlock_button_html: your own button HTML/CSS once the video unlocks, {href} = the buyer\'s booking link, null = the default button). Any part of the watch page can also be hidden until the video unlocks: update_node / update_section with hide_until_video_unlocks. Also qualifying_questions (the booking calendar\'s questions, replaced) and stage_names (rename Registered / Paid / Watched / Booked). Page changes go live at once when the funnel is published. Changing the calendar or WhatsApp channel rebuilds the funnel\'s automations from the template, so do that before editing their copy. Returns the funnel as get_paid_vsl_funnel does.',
+    'Change a Paid VSL call booking funnel (admins); only what\'s passed changes. Settings: price (the funnel\'s product follows), gateway (the checkout\'s payment gateway: razorpay, payu, cashfree, instamojo or stripe; must be connected), video_url, book_after_minutes, calendar_id (its booking pages and automations follow; null clears), whatsapp_channel. Content: landing (the hero\'s heading, subheading, button text), popup (the pop-up\'s heading and subheading, the form\'s button text and thank-you message), player (the watch page\'s heading, subheading, its own video link or null for the funnel\'s, its own unlock minutes or null for the funnel\'s, button text, tag added on unlock, message for people without access, unlock_note: the line under the video until the button appears, {time} = time left, null = default, "" = hidden; unlock_button_html: your own button HTML/CSS once the video unlocks, {href} = the buyer\'s booking link, null = the default button). Any part of the watch page can also be hidden until the video unlocks: update_node / update_section with hide_until_video_unlocks. Also qualifying_questions (the booking calendar\'s questions, replaced) and stage_names (rename Registered / Paid / Watched / Booked). Page changes go live at once when the funnel is published. Changing the calendar or WhatsApp channel only re-points the funnel\'s automations (their triggers and "before the call" waits, or the channel on their WhatsApp steps); their copy, waits, deal names and extra steps stay. When steps would need an OK first (QR → API WhatsApp, WhatsApp turned off), nothing is saved and needsConfirmation lists them: show the user and call again with confirm_automation_changes: true only once they agree. Returns the funnel as get_paid_vsl_funnel does.',
     {
       ...subArg,
       funnel_id: z.uuid(),
@@ -125,27 +126,34 @@ export function paidVslTools(tool: ToolFn, ctx: McpCtx) {
         .optional(),
       qualifying_questions: bookingQuestionsSchema.optional().describe("Replaces the calendar's booking questions: [{ id (a-z0-9, ≤12), label, kind: text | long | choice, required, options (choice) }], up to 10"),
       stage_names: z.object({ registered: z.string().max(60).optional(), paid: z.string().max(60).optional(), watched: z.string().max(60).optional(), booked: z.string().max(60).optional() }).optional(),
+      confirm_automation_changes: z.boolean().optional().describe("Only after the user agreed to the automation changes a previous call listed in needsConfirmation"),
     },
-    async ({ sub_account_id, funnel_id, video_url, book_after_minutes, calendar_id, whatsapp_channel, landing, popup, player, qualifying_questions, stage_names, price, gateway }) => {
+    async ({ sub_account_id, funnel_id, video_url, book_after_minutes, calendar_id, whatsapp_channel, landing, popup, player, qualifying_questions, stage_names, price, gateway, confirm_automation_changes }) => {
       const a = await admin(sub_account_id);
       const sub = a.scope.subAccountId;
-      const res = await ctx.as((tx) =>
-        updatePaidVsl(tx, a.scope, funnel_id, {
-          price,
-          gateway,
-          videoUrl: video_url,
-          bookAfterMinutes: book_after_minutes,
-          calendarId: calendar_id,
-          whatsappChannel: whatsapp_channel,
-          landing: landing && { heading: landing.heading, subheading: landing.subheading, ctaLabel: landing.cta_label },
-          popup: popup && { heading: popup.heading, subheading: popup.subheading, submitLabel: popup.submit_label, successMessage: popup.success_message },
-          player: player && { heading: player.heading, subheading: player.subheading, videoUrl: player.video_url, unlockMinutes: player.unlock_minutes, ctaLabel: player.cta_label, unlockTag: player.unlock_tag, lockedText: player.locked_text, unlockNote: player.unlock_note, unlockButtonHtml: player.unlock_button_html },
-          qualifyingQuestions: qualifying_questions,
-          stageNames: stage_names,
-        }),
-      );
+      const res = await ctx
+        .as((tx) =>
+          updatePaidVsl(tx, a.scope, funnel_id, {
+            price,
+            gateway,
+            videoUrl: video_url,
+            bookAfterMinutes: book_after_minutes,
+            calendarId: calendar_id,
+            whatsappChannel: whatsapp_channel,
+            landing: landing && { heading: landing.heading, subheading: landing.subheading, ctaLabel: landing.cta_label },
+            popup: popup && { heading: popup.heading, subheading: popup.subheading, submitLabel: popup.submit_label, successMessage: popup.success_message },
+            player: player && { heading: player.heading, subheading: player.subheading, videoUrl: player.video_url, unlockMinutes: player.unlock_minutes, ctaLabel: player.cta_label, unlockTag: player.unlock_tag, lockedText: player.locked_text, unlockNote: player.unlock_note, unlockButtonHtml: player.unlock_button_html },
+            qualifyingQuestions: qualifying_questions,
+            stageNames: stage_names,
+          }, { confirmAutomationChanges: !!confirm_automation_changes }),
+        )
+        .catch((error: unknown) => {
+          if (error instanceof AutomationChangesNeedConfirm) return error;
+          throw error;
+        });
+      if (res instanceof AutomationChangesNeedConfirm) return { saved: false, needsConfirmation: true, automationChanges: res.changes, note: `${res.message} Nothing was saved. Show these to the user; call again with confirm_automation_changes: true only if they agree.` };
       if (!res.changed.length) throw new UserFacingError("Pass at least one thing to change.");
-      return { changed: res.changed, liveNow: res.live, funnel: await overview(sub, funnel_id) };
+      return { changed: res.changed, liveNow: res.live, automations: res.automations, funnel: await overview(sub, funnel_id) };
     },
   );
 
