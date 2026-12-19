@@ -13,6 +13,7 @@ import {
   listClientTickets,
   listCommCards,
   listCallbacks,
+  listCallLog,
   listCallSettings,
   listCommGroups,
   listCommMessages,
@@ -24,6 +25,7 @@ import {
 } from "@asr/core";
 import { ArrowLeft, ExternalLink, MessagesSquare, NotebookPen } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
+import { CallLog } from "@/components/comm-calls/call-log";
 import { HubCallExtensions } from "@/components/comm-calls/chat-extensions";
 import { ChatPane } from "@/components/comm-hub/chat-pane";
 import { CommHubExtras } from "@/components/comm-hub/hub-extras";
@@ -56,7 +58,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
   const notesFor = sp.notes && UUID.test(sp.notes) ? sp.notes : sp.tab === "notes" && sp.c && UUID.test(sp.c) ? sp.c : null;
   const client = !notesFor && sp.c && UUID.test(sp.c) ? sp.c : null;
   const team = !notesFor && !client ? (sp.team ?? null) : null;
-  const tab = client && (sp.tab === "projects" || sp.tab === "library") ? sp.tab : "chat";
+  const tab = client && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls") ? sp.tab : "chat";
 
   const rail = await asUser((tx) => getCommHubRail(tx, agencyId));
   // Which conversation is open (made on first open if it isn't there yet).
@@ -113,7 +115,9 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
         </header>
         <ClientTabs base={base} client={client} tab={tab} />
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
-          {tab === "projects" ? <ProjectsTab agencyId={agencyId} client={client} /> : <LibraryTab base={`${base}?c=${client}&tab=library`} client={client} search={sp} />}
+          {tab === "projects" ? <ProjectsTab agencyId={agencyId} client={client} />
+            : tab === "calls" ? <CallsTab client={client} me={ctx.userId} />
+            : <LibraryTab base={`${base}?c=${client}&tab=library`} client={client} search={sp} />}
         </div>
       </section>
     );
@@ -168,7 +172,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
         <>
         {data.group ? <GroupEditor agencyId={agencyId} group={data.group} teammates={rail.teammates} me={rail.me} /> : null}
         {data.calls ? (
-          <HubCallExtensions key={conv.id} agencyId={agencyId} conversationId={conv.id} me={ctx.userId} callsEnabled={!!data.calls.mine?.enabled} initialStatus={data.calls.mine?.status ?? "online"} initialCallbacks={data.calls.callbacks}>
+          <HubCallExtensions key={conv.id} agencyId={agencyId} subAccountId={conv.subAccountId ?? client ?? ""} conversationId={conv.id} me={ctx.userId} callsEnabled={!!data.calls.mine?.enabled} initialStatus={data.calls.mine?.status ?? "online"} initialCallbacks={data.calls.callbacks}>
             {pane}
           </HubCallExtensions>
         ) : pane}
@@ -203,6 +207,7 @@ function ClientTabs({ base, client, tab }: { base: string; client: string; tab: 
     { key: "chat", label: "Chat", href: `${base}?c=${client}` },
     { key: "projects", label: "Projects & Tasks", href: `${base}?c=${client}&tab=projects` },
     { key: "library", label: "Library", href: `${base}?c=${client}&tab=library` },
+    { key: "calls", label: "Calls", href: `${base}?c=${client}&tab=calls` },
   ];
   return (
     <nav aria-label="Client" className="no-scrollbar flex gap-4 overflow-x-auto border-b border-line px-4 text-sm font-medium">
@@ -213,6 +218,12 @@ function ClientTabs({ base, client, tab }: { base: string; client: string; tab: 
       ))}
     </nav>
   );
+}
+
+/** Every call with this client, newest first, with Call back (docs/COMM-HUB.md "Calls, callbacks and voice notes"). */
+async function CallsTab({ client, me }: { client: string; me: string }) {
+  const entries = await asUser((tx) => listCallLog(tx, client));
+  return <CallLog entries={entries} me={me} subAccountId={client} side="agency" />;
 }
 
 /** The client's current project (ProjectPeek) and their tickets from the chat (docs/COMM-HUB.md "Tickets"). */

@@ -76,6 +76,20 @@ export function pickCommTopic(conv: Pick<CommConversation, "topics">, topicId?: 
 
 export type CommFile = { id: string; name: string; mime: string; size: number; width: number | null; height: number | null; removed: boolean; image: boolean; video: boolean };
 export type CommMovedEvent = { type: "moved"; by: string; by_name: string; from_topic: string; from_name: string; to_topic: string; to_name: string; message_id: string };
+/** A finished call's line in # General (docs/COMM-HUB.md "Calls, callbacks and voice notes"). */
+export type CommCallEvent = {
+  type: "call";
+  call_id: string;
+  status: "declined" | "missed" | "cancelled" | "ended" | "failed";
+  end_reason: string | null;
+  direction: "to_agency" | "to_client";
+  caller: string;
+  caller_name: string;
+  callee: string;
+  callee_name: string;
+  duration_s: number | null;
+};
+export type CommSystemEvent = CommMovedEvent | CommCallEvent;
 export type CommMessage = {
   id: string;
   topicId: string;
@@ -89,7 +103,7 @@ export type CommMessage = {
   deleted: boolean;
   alsoInTopic: boolean;
   mentions: string[];
-  systemEvent: CommMovedEvent | null;
+  systemEvent: CommSystemEvent | null;
   /** Moved here from another topic (operators see where from). */
   movedFromName: string | null;
   replyCount: number;

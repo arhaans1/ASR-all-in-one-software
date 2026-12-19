@@ -247,6 +247,21 @@ shown or dialled anywhere.
   `declineWithMessageAction`), Mute and Hang up (Cancel while it rings). The chevron minimises it to a bar at the top
   (`[data-call-minimised]`: name, state, Accept / Decline or Hang up; tap to return), and so does the phone's Back
   button (the open screen has its own history entry, taken off when the call ends).
+- **The team calls the client** (`app.comm_call_client(sub, callee, offer)`): the Client Hub's **Call** button
+  (`[data-call-client]`; a menu when the client has more than one person) rings one of the client's people. Anyone on
+  the agency's team who can open the client's chat may call; the callee must be an active member of the client account
+  and not on the agency's team. The same 5 s spacing, busy check (hint `unavailable`) and ringing as other calls; the
+  push says "<name> is calling" ("is calling you back" only for a callback).
+- **Call lines** (`app.comm_call_line`, a trigger on `comm_calls`): every call that stops ringing or ends leaves one
+  system line in the client's # General (`system_event` `{type: "call", status, direction, caller, callee, duration_s,
+  …}`): "You called Chris · 3:12", "Missed call from Asha · Missed", "Declined", "Couldn't connect"
+  (`[data-call-line=<status>]`, `describeCall`). Unlike move notes, everyone in the chat reads them (RLS:
+  `comm_messages_select`); they don't push or count as unread (the missed-call push comes from the call itself).
+  **Call back** on a line (`callBack` extension slot, `[data-call-back]`): for the team, it rings that client person;
+  for the client, it calls their Account Manager (only on calls they were on, and only when the manager takes calls).
+- **Calls tab** (`app.comm_call_log(sub, limit)`, newest first, up to 200): the Client Hub's `?c=<sub>&tab=calls` lists
+  every call with the client for the team; Team Chat's `?view=calls` lists the client person's own calls
+  (`[data-call-log]`, `[data-call-entry=<status>]`), each with Call back.
 - **Callbacks** (`comm_callbacks`): "Request a callback" (a time and a note, up to 500 characters) posts a message
   in # General and links the row to it (`app.comm_request_callback`). The message shows a live card
   (`[data-callback-card=<status>]`, `app.comm_callback_cards`) with the status; the team gets "Call back now",
@@ -278,6 +293,7 @@ shown or dialled anywhere.
 
 ## URLs
 
-- `?c=<sub>&tab=chat|projects|library&topic=<id>&thread=<id>&m=<message>` (`m`: scroll to and highlight a message)
+- `?c=<sub>&tab=chat|projects|library|calls&topic=<id>&thread=<id>&m=<message>`; the client's Team Chat:
+  `/s/<sub>/team-chat?view=calls` (`m`: scroll to and highlight a message)
 - `?team=internal|group:<id>|dm:<userId>&topic=<id>&thread=<id>`
 - `?notes=<sub>` (and `&old=1` for the earlier team chat)

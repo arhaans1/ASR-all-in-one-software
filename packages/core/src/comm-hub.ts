@@ -21,7 +21,7 @@ import {
   type CommGroup,
   type CommKind,
   type CommMessage,
-  type CommMovedEvent,
+  type CommSystemEvent,
   type CommPerson,
   type CommRail,
   type CommSearchHit,
@@ -137,7 +137,7 @@ export async function commHubUnread(tx: UserTx, agencyId: string): Promise<numbe
 
 type MessageRow = {
   id: string; topic_id: string; parent_id: string | null; kind: "user" | "system"; body: string; author_user_id: string | null; author_name: string | null;
-  created_at: string; edited_at: string | null; deleted_at: string | null; also_in_topic: boolean; mentions: string[] | null; system_event: CommMovedEvent | null;
+  created_at: string; edited_at: string | null; deleted_at: string | null; also_in_topic: boolean; mentions: string[] | null; system_event: CommSystemEvent | null;
   moved_from_name: string | null; reply_count: number; last_reply_at: string | null; reply_authors: string[] | null; files: CommFile[] | null;
 };
 
@@ -174,7 +174,7 @@ export async function listCommMessages(tx: UserTx, topicId: string, opts: { befo
   const rows = await tx.execute<MessageRow>(sql`
     select ${messageColumns} from comm_messages m
     where m.topic_id = ${topicId}::uuid and (m.parent_id is null or m.also_in_topic)
-      ${opts.isOperator ? sql`` : sql`and m.kind = 'user'`}
+      ${opts.isOperator ? sql`` : sql`and (m.kind = 'user' or m.system_event->>'type' = 'call')`}
       ${opts.before ? sql`and m.created_at < ${opts.before}::timestamptz` : sql``}
     order by m.created_at desc limit ${limit + 1}`);
   const list = [...rows];
@@ -192,7 +192,7 @@ export async function listCommMessagesSince(tx: UserTx, topicId: string, since: 
     where ((m.topic_id = ${topicId}::uuid and (m.created_at > ${since}::timestamptz or m.edited_at > ${since}::timestamptz
              or m.deleted_at > ${since}::timestamptz or m.moved_at > ${since}::timestamptz))
            or (m.moved_from_topic_id = ${topicId}::uuid and m.moved_at > ${since}::timestamptz))
-      ${opts.isOperator ? sql`` : sql`and m.kind = 'user'`}
+      ${opts.isOperator ? sql`` : sql`and (m.kind = 'user' or m.system_event->>'type' = 'call')`}
     order by m.created_at limit 200`);
   return [...rows].map((r) => toMessage(r, opts));
 }

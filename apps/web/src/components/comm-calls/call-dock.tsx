@@ -15,6 +15,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   answerCallAction,
   callBackAction,
+  callClientAction,
   callCandidatesAction,
   callConnectedAction,
   callIceAction,
@@ -45,6 +46,8 @@ type CallsApi = {
   placeCall: (subAccountId: string, opts: { name: string; onFallback?: Fallback }) => Promise<void>;
   /** The team calls back the person who asked (a callback card's "Call back now"). */
   callBack: (callbackId: string, opts: { name: string; onError?: (message: string) => void }) => Promise<void>;
+  /** The team calls one of the client's people (the chat's Call button, a call line's or the Calls tab's Call back). */
+  callClient: (subAccountId: string, calleeId: string, opts: { name: string; onError?: (message: string) => void }) => Promise<void>;
   busy: boolean;
 };
 const CallsContext = createContext<CallsApi | null>(null);
@@ -659,6 +662,8 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
         startOutgoing(opts.name, (offer) => startCallAction(subAccountId, offer), opts.onFallback ?? null, (m) => setNotice(m)),
       callBack: (callbackId, opts) =>
         startOutgoing(opts.name, (offer) => callBackAction(callbackId, offer), null, (m) => (opts.onError ? opts.onError(m) : setNotice(m))),
+      callClient: (subAccountId, calleeId, opts) =>
+        startOutgoing(opts.name, (offer) => callClientAction(subAccountId, calleeId, offer), null, (m) => (opts.onError ? opts.onError(m) : setNotice(m))),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the engine's refs are stable
     [phase],
@@ -803,7 +808,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
           phase={phase}
           name={peerName}
           subtitle={peerSubtitle}
-          incomingLabel={call?.direction === "to_client" ? "is calling you back" : "is calling"}
+          incomingLabel={call?.direction === "to_client" && call.callbackId ? "is calling you back" : "is calling"}
           elapsed={elapsed}
           ringingFor={ringing}
           muted={muted}

@@ -163,7 +163,7 @@ describe("the hub as people use it", () => {
     expect(sinceAds.some((m) => m.id === root && m.topicId === ads)).toBe(true);
     const forTeam = await as(staff, (tx) => listCommMessages(tx, general, { isOperator: true }));
     const forClient = await as(client, (tx) => listCommMessages(tx, general, { isOperator: false }));
-    expect(forTeam.messages.some((m) => m.kind === "system" && m.systemEvent?.to_name === "Ads")).toBe(true);
+    expect(forTeam.messages.some((m) => m.kind === "system" && m.systemEvent?.type === "moved" && m.systemEvent.to_name === "Ads")).toBe(true);
     expect(forClient.messages.some((m) => m.kind === "system")).toBe(false);
     const inAds = await as(client, (tx) => listCommMessages(tx, ads, { isOperator: false }));
     expect(inAds.messages.map((m) => [m.body, m.replyCount, m.movedFromName])).toEqual([["What's our ad budget?", 1, null]]);

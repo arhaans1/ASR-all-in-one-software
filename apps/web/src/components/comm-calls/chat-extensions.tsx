@@ -12,8 +12,8 @@ import {
   type CallStatus,
 } from "@asr/core/comm-calls-client";
 import { formatInZone, fromZonedInput, zoneLabel, zonedInputValue } from "@asr/core/comm-cards-client";
-import type { CommMessage } from "@asr/core/comm-hub-client";
-import { CalendarClock, Check, Mic, Phone, PhoneCall, RotateCcw, Send, Square, X } from "lucide-react";
+import type { CommCallEvent, CommMessage } from "@asr/core/comm-hub-client";
+import { CalendarClock, Check, ChevronDown, Mic, Phone, PhoneCall, RotateCcw, Send, Square, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, cn, Input, Label, Textarea } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
@@ -37,11 +37,17 @@ import { useCalls } from "./call-dock";
  */
 
 /** Adds this provider's header actions and message footers to the ones already provided. */
-function Extend({ headerActions, messageFooter, children }: { headerActions?: ReactNode; messageFooter?: (m: CommMessage) => ReactNode; children: ReactNode }) {
+function Extend({ headerActions, messageFooter, callBack, children }: {
+  headerActions?: ReactNode;
+  messageFooter?: (m: CommMessage) => ReactNode;
+  callBack?: (e: CommCallEvent) => (() => void) | null;
+  children: ReactNode;
+}) {
   const parent = useCommExtensions();
   const value = useMemo<CommExtensions>(
     () => ({
       ...parent,
+      callBack: callBack ?? parent.callBack,
       headerActions: parent.headerActions || headerActions ? <>{parent.headerActions}{headerActions}</> : undefined,
       messageFooter:
         parent.messageFooter || messageFooter
@@ -52,7 +58,7 @@ function Extend({ headerActions, messageFooter, children }: { headerActions?: Re
             }
           : undefined,
     }),
-    [parent, headerActions, messageFooter],
+    [parent, headerActions, messageFooter, callBack],
   );
   return <CommExtensionsContext.Provider value={value}>{children}</CommExtensionsContext.Provider>;
 }
@@ -268,8 +274,16 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
     [byMessage, me, reload, missing],
   );
 
+  // A call line they were on: Call back rings their Account Manager (with the same callback / voice note fallback).
+  const canCall = !!(a?.enabled && a.canCall);
+  const callBack = useCallback(
+    (e: CommCallEvent) => (canCall && calls && (e.caller === me || e.callee === me) ? () => call() : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` reads the latest availability
+    [canCall, calls, me, availability],
+  );
+
   return (
-    <Extend headerActions={headerActions} messageFooter={messageFooter}>
+    <Extend headerActions={headerActions} messageFooter={messageFooter} callBack={callBack}>
       {children}
       <FallbackDialog
         open={fallback !== null}
@@ -508,8 +522,9 @@ export function VoiceNoteRecorder({ subAccountId, onDone }: { subAccountId: stri
  * A client's chat in the Client Hub: callback cards with "Call back now" and "Schedule", and (for teammates who take
  * client calls) their own Online / Busy / Offline in the header.
  */
-export function HubCallExtensions({ agencyId, conversationId, me, callsEnabled, initialStatus, initialCallbacks, children }: {
+export function HubCallExtensions({ agencyId, subAccountId, conversationId, me, callsEnabled, initialStatus, initialCallbacks, children }: {
   agencyId: string;
+  subAccountId: string;
   conversationId: string;
   me: string;
   callsEnabled: boolean;
@@ -527,8 +542,66 @@ export function HubCallExtensions({ agencyId, conversationId, me, callsEnabled, 
     },
     [byMessage, me, reload, missing],
   );
-  const headerActions = callsEnabled ? <CallStatusPicker agencyId={agencyId} initial={initialStatus} /> : null;
-  return <Extend headerActions={headerActions} messageFooter={messageFooter}>{children}</Extend>;
+  const callBack = useClientCallBack(subAccountId);
+  const headerActions = (
+    <>
+      <CallClientButton subAccountId={subAccountId} />
+      {callsEnabled ? <CallStatusPicker agencyId={agencyId} initial={initialStatus} /> : null}
+    </>
+  );
+  return <Extend headerActions={headerActions} messageFooter={messageFooter} callBack={callBack}>{children}</Extend>;
+}
+
+/** The client's person on a call (the caller when they called, the callee when the team did). */
+export function clientSideOf(c: { direction: "to_agency" | "to_client"; caller: { id: string; name: string }; callee: { id: string; name: string } }) {
+  return c.direction === "to_agency" ? c.caller : c.callee;
+}
+
+/** For the agency's team: Call back on a call line rings that client person. */
+function useClientCallBack(subAccountId: string) {
+  const calls = useCalls();
+  return useCallback(
+    (e: CommCallEvent) => {
+      if (!calls) return null;
+      const p = clientSideOf({ direction: e.direction, caller: { id: e.caller, name: e.caller_name }, callee: { id: e.callee, name: e.callee_name } });
+      return () => void calls.callClient(subAccountId, p.id, { name: p.name });
+    },
+    [calls, subAccountId],
+  );
+}
+
+/** The Client Hub's Call button: rings one of the client's people (a menu when there are several). */
+function CallClientButton({ subAccountId }: { subAccountId: string }) {
+  const calls = useCalls();
+  const pane = useCommPane();
+  const people = (pane?.conversation.people ?? []).filter((p) => p.side === "client" && p.current);
+  if (!calls || !people.length) return null;
+  const ring = (p: { id: string; name: string }) => void calls.callClient(subAccountId, p.id, { name: p.name });
+  if (people.length === 1) {
+    const p = people[0]!;
+    return (
+      <Button size="sm" variant="secondary" onClick={() => ring(p)} disabled={calls.busy} data-call-client={p.id} title={`Call ${p.name}`}>
+        <Phone /> <span className="hidden sm:inline">Call</span>
+      </Button>
+    );
+  }
+  return (
+    <DropdownMenu
+      trigger={
+        <Button size="sm" variant="secondary" disabled={calls.busy} data-call-client="menu" aria-label="Call someone at this client">
+          <Phone /> <span className="hidden sm:inline">Call</span> <ChevronDown className="size-3.5" />
+        </Button>
+      }
+    >
+      {people.map((p) => (
+        <DropdownItem key={p.id} onSelect={() => ring(p)} data-call-person={p.id}>
+          <span className={cn("size-2 rounded-full", p.online ? "bg-success" : "bg-subtle")} aria-hidden />
+          <span className="min-w-0 truncate">{p.name}</span>
+          {p.label ? <span className="ml-auto text-xs text-muted">{p.label}</span> : null}
+        </DropdownItem>
+      ))}
+    </DropdownMenu>
+  );
 }
 
 const STATUS_DOT: Record<CallStatus, string> = { online: "bg-success", busy: "bg-warning", offline: "bg-subtle" };
