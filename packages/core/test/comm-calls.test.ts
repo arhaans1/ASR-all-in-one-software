@@ -7,6 +7,7 @@ import {
   addCallCandidates,
   answerCall,
   callBack,
+  callClient,
   callConnected,
   callIceServers,
   callIceServersFor,
@@ -16,6 +17,7 @@ import {
   createSubAccount,
   endCall,
   finishVoiceNote,
+  describeCall,
   formatCallDuration,
   formatCallHours,
   formatHourLabel,
@@ -23,7 +25,9 @@ import {
   getCallAvailability,
   incomingCalls,
   listCallbacks,
+  listCallLog,
   listCallSettings,
+  listCommMessages,
   postCommMessage,
   pushVapidKeys,
   recordVoiceNote,
@@ -48,6 +52,15 @@ const M4A = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from("ftypM4A ")
 const SDP = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n";
 
 describe("calls without a database", () => {
+  it("describes a finished call for each person", () => {
+    const am = { id: "a", name: "Asha Rao" };
+    const cl = { id: "c", name: "Chris Lee" };
+    expect(describeCall({ status: "ended", caller: am, callee: cl, durationS: 192 }, "a")).toEqual({ title: "You called Chris", detail: "3:12", missed: false, outgoing: true });
+    expect(describeCall({ status: "missed", caller: am, callee: cl, durationS: null }, "c")).toMatchObject({ title: "Missed call from Asha", detail: "Missed", missed: true });
+    expect(describeCall({ status: "cancelled", caller: am, callee: cl, durationS: null }, "a")).toMatchObject({ detail: "No answer", missed: false });
+    expect(describeCall({ status: "declined", caller: cl, callee: am, durationS: null }, "x")).toMatchObject({ title: "Chris called Asha", detail: "Declined", outgoing: false });
+    expect(describeCall({ status: "failed", caller: cl, callee: am, durationS: null }, "a").detail).toBe("Couldn't connect");
+  });
   it("formats durations and office hours", () => {
     expect(formatCallDuration(0)).toBe("0:00");
     expect(formatCallDuration(75_000)).toBe("1:15");
@@ -259,6 +272,24 @@ describe("calls, callbacks and voice notes", () => {
     await as(client, (tx) => answerCall(tx, back.id, SDP));
     expect((await as(am, (tx) => listCallbacks(tx, general.id)))[0]).toMatchObject({ status: "done", doneByName: "asha" });
     await as(client, (tx) => endCall(tx, back.id));
+  });
+
+  it("the team calls the client; each finished call leaves a line everyone sees, and the Calls tab lists it", async () => {
+    await t.admin.execute(sql`update comm_calls set created_at = created_at - interval '1 minute'`);
+    await expect(as(am, (tx) => callClient(tx, subAccountId, client, "not sdp"))).rejects.toThrow(UserFacingError);
+    await expect(as(am, (tx) => callClient(tx, subAccountId, owner, SDP))).rejects.toThrow("isn't on this client account");
+    const r = await as(am, (tx) => callClient(tx, subAccountId, client, SDP));
+    if (!r.ok) throw new Error("expected the call to start");
+    expect(await as(client, (tx) => incomingCalls(tx))).toMatchObject([{ id: r.id, direction: "to_client", callbackId: null, caller: { id: am } }]);
+    // They're on it now: a second call to them is "not available", not an error.
+    expect(await as(owner, (tx) => callClient(tx, subAccountId, client, SDP))).toMatchObject({ ok: false, unavailable: true });
+    expect(await as(client, (tx) => endCall(tx, r.id))).toBe("declined");
+    const general = (await as(client, (tx) => clientChatGeneral(tx, subAccountId)))!;
+    const line = (await as(client, (tx) => listCommMessages(tx, general.topicId, { isOperator: false }))).messages.find((m) => m.systemEvent?.type === "call" && m.systemEvent.call_id === r.id);
+    expect(line).toMatchObject({ kind: "system", systemEvent: { status: "declined", direction: "to_client", caller: am, callee: client } });
+    const log = await as(am, (tx) => listCallLog(tx, subAccountId));
+    expect(log[0]).toMatchObject({ id: r.id, status: "declined", endReason: "declined", caller: { id: am }, callee: { id: client }, durationS: null });
+    expect((await as(client, (tx) => listCallLog(tx, subAccountId))).map((c) => c.id)).toContain(r.id);
   });
 
   it("voice notes: checked by their bytes, posted in # General and kept in the Library", async () => {

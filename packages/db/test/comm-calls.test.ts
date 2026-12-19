@@ -438,3 +438,74 @@ describe("voice notes", () => {
     expect(await pgError(val(U.clientA, sql`select app.comm_voice_note_record(${two}::uuid, 1000) as v`))).toBe("22023");
   });
 });
+
+describe("calls both ways (1467)", () => {
+  const callClient = (by: string, callee: string, sub = subA) =>
+    val<string>(by, sql`select app.comm_call_client(${sub}::uuid, ${callee}::uuid, 'v=0 offer') as v`);
+  type Logged = { id: string; direction: string; status: string; duration_s: number | null; caller: { id: string; name: string }; callee: { id: string } };
+  const log = (user: string, sub = subA) => val<Logged[]>(user, sql`select app.comm_call_log(${sub}::uuid) as v`);
+  const lines = async (call: string) =>
+    [...(await t.admin.execute<{ topic_default: boolean; e: Record<string, unknown> }>(sql`select t.is_default as topic_default, m.system_event as e
+      from comm_messages m join comm_topics t on t.id = m.topic_id where m.kind = 'system' and m.system_event->>'call_id' = ${call}`))];
+
+  it("the team calls one of the client's people; the callee must be on the account, not the team", async () => {
+    await ageCalls();
+    const call = await callClient(U.am, U.clientA);
+    expect(await getCall(U.clientA, call)).toMatchObject({ direction: "to_client", role: "callee", status: "ringing", offer: "v=0 offer" });
+    // The push says "is calling" (not "calling you back": no callback request behind it), and so does the repeat.
+    await t.admin.execute(sql`insert into push_subscriptions (user_id, endpoint, p256dh, auth) values (${U.clientA}, 'https://push.example/both-ways', ${"r".repeat(87)}, ${"c".repeat(22)}) on conflict do nothing`);
+    const [push] = [...(await withService(t.admin, (tx) => tx.execute<{ user_id: string; title: string }>(sql`select * from app.comm_call_alert_claim('call', ${call}::uuid)`)))];
+    expect(push).toMatchObject({ user_id: U.clientA });
+    expect(push!.title).toMatch(/ is calling$/);
+    const [ring] = [...(await withService(t.admin, (tx) => tx.execute<{ title: string }>(sql`select * from app.comm_call_ring_state(${call}::uuid)`)))];
+    expect(ring!.title).toMatch(/ is calling$/);
+    await t.admin.execute(sql`delete from push_subscriptions where endpoint = 'https://push.example/both-ways'`);
+    // Busy: someone else on the team can't ring them at the same time.
+    expect(await pgHint(callClient(U.owner, U.clientA))).toBe("unavailable");
+    expect(await endCall(U.clientA, call)).toBe("declined");
+    await ageCalls();
+    expect(await pgError(callClient(U.am, U.clientB))).toBe("22023");
+    expect(await pgError(callClient(U.am, U.staff2))).toBe("22023");
+    expect(await pgError(callClient(U.am, U.am))).toBe("22023");
+    expect(await pgError(callClient(U.clientA, U.clientA2))).toBe("42501");
+    expect(await pgError(callClient(U.clientB, U.clientA))).toBe("42501");
+    expect(await pgError(val(U.am, sql`select app.comm_call_client(${subA}::uuid, ${U.clientA}::uuid, '') as v`))).toBe("22023");
+  });
+
+  it("every finished call leaves one line in # General, with how long it lasted", async () => {
+    await ageCalls();
+    const call = await callClient(U.am, U.clientA);
+    await val(U.clientA, sql`select app.comm_call_answer(${call}::uuid, 'v=0 answer') as v`);
+    expect(await lines(call)).toEqual([]);
+    await t.admin.execute(sql`update comm_calls set answered_at = now() - interval '95 seconds' where id = ${call}`);
+    expect(await endCall(U.am, call)).toBe("ended");
+    const [line, ...more] = await lines(call);
+    expect(more).toEqual([]);
+    expect(line).toMatchObject({ topic_default: true, e: { type: "call", status: "ended", end_reason: "hung_up", direction: "to_client", caller: U.am, callee: U.clientA } });
+    expect(line!.e.duration_s).toBeGreaterThanOrEqual(95);
+    // Everyone in the chat reads it (unlike move notes); other accounts don't.
+    const seen = (u: string) => val<number>(u, sql`select count(*)::int as v from comm_messages where system_event->>'call_id' = ${call}`);
+    expect(await seen(U.clientA2)).toBe(1);
+    expect(await seen(U.clientB)).toBe(0);
+    // Ending it again changes nothing and adds no line.
+    await endCall(U.clientA, call);
+    expect(await lines(call)).toHaveLength(1);
+    // A missed call from the client: a line without a duration. Lines don't count as unread or push.
+    await ageCalls();
+    const missed = await startCall(U.clientA);
+    await endCall(U.clientA, missed, "missed");
+    expect(await lines(missed)).toMatchObject([{ e: { status: "missed", end_reason: "no_answer", direction: "to_agency", duration_s: null } }]);
+    expect((await one<{ n: number }>(sql`select count(*)::int as n from comm_push_queue q join comm_messages m on m.id = q.message_id where m.kind = 'system'`)).n).toBe(0);
+  });
+
+  it("the Calls tab: the team sees all of a client's calls, the client's people only their own", async () => {
+    const team = await log(U.owner);
+    expect(team.length).toBeGreaterThanOrEqual(3);
+    expect(team.map((c) => c.direction)).toContain("to_client");
+    expect(team.find((c) => c.status === "ended")!.duration_s).toBeGreaterThanOrEqual(95);
+    const mine = await log(U.clientA);
+    expect(mine.map((c) => c.id)).toEqual(team.filter((c) => c.caller.id === U.clientA || c.callee.id === U.clientA).map((c) => c.id));
+    expect(await log(U.clientA2)).toEqual([]);
+    expect(await pgError(log(U.clientB))).toBe("42501");
+  });
+});

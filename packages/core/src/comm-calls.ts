@@ -30,6 +30,7 @@ import {
   type CallDay,
   type CallEndDetail,
   type CallEndReason,
+  type CallLogEntry,
   type CallSettings,
   type CallStatus,
   type CallView,
@@ -157,6 +158,35 @@ export function startCall(tx: UserTx, subAccountId: string, offer: string): Prom
 export function callBack(tx: UserTx, callbackId: string, offer: string): Promise<CallStartResult> {
   checkSdp(offer, "call");
   return starting(tx, sql`select app.comm_call_back(${callbackId}::uuid, ${offer}) as v`);
+}
+
+/** The team calls one of the client's people straight from the Client Hub. */
+export function callClient(tx: UserTx, subAccountId: string, calleeId: string, offer: string): Promise<CallStartResult> {
+  checkSdp(offer, "call");
+  return starting(tx, sql`select app.comm_call_client(${subAccountId}::uuid, ${calleeId}::uuid, ${offer}) as v`);
+}
+
+type CallLogJson = {
+  id: string; direction: CallLogEntry["direction"]; status: CallLogEntry["status"]; end_reason: CallEndReason | null;
+  caller: { id: string; name: string }; callee: { id: string; name: string };
+  created_at: string; answered_at: string | null; ended_at: string | null; duration_s: number | null;
+};
+
+/** The Calls tab: a client account's calls, newest first (the team sees them all; the client's people their own). */
+export async function listCallLog(tx: UserTx, subAccountId: string, limit = 50): Promise<CallLogEntry[]> {
+  const rows = await call<CallLogJson[] | null>(tx, sql`select app.comm_call_log(${subAccountId}::uuid, ${limit}::int) as v`);
+  return (rows ?? []).map((c) => ({
+    id: c.id,
+    direction: c.direction,
+    status: c.status,
+    endReason: c.end_reason,
+    caller: c.caller,
+    callee: c.callee,
+    createdAt: c.created_at,
+    answeredAt: c.answered_at,
+    endedAt: c.ended_at,
+    durationS: c.duration_s,
+  }));
 }
 
 type CallJson = {

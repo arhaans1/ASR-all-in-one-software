@@ -229,6 +229,45 @@ test("client calls: settings, a call that connects, Busy → callback and voice 
   await page.getByRole("button", { name: "Hang up" }).click();
   await expect(cleo.locator("[data-call-dock]")).toHaveCount(0, { timeout: 20_000 });
 
+  // ── Calls both ways: each finished call left a line in # General, for both sides ──
+  const hubMessages = page.getByTestId("comm-messages");
+  await expect(hubMessages.locator('[data-call-line="ended"]')).toHaveCount(2, { timeout: 20_000 });
+  await expect(hubMessages.locator('[data-call-line="declined"]')).toContainText("Declined");
+  await expect(messages.locator('[data-call-line="ended"]').first()).toContainText("You called");
+  await expect(messages.locator('[data-call-line="declined"]')).toContainText("Declined");
+
+  // The team calls the client from the header: "is calling" (not "calling you back"), and a decline is a line too.
+  await db`update comm_calls set created_at = created_at - interval '10 seconds' where sub_account_id = ${subAccountId}`;
+  const callClient = page.locator("[data-call-client]");
+  if ((await callClient.getAttribute("data-call-client")) === "menu") {
+    await callClient.click();
+    await page.getByRole("menuitem", { name: /Cleo Client/ }).click();
+  } else await callClient.click();
+  const direct = cleo.locator('[data-call-dock="incoming"]');
+  await expect(direct).toContainText("is calling", { timeout: 20_000 });
+  await expect(direct).not.toContainText("you back");
+  await direct.getByRole("button", { name: "Decline" }).click();
+  await expect(page.locator("[data-call-dock]")).toHaveCount(0, { timeout: 20_000 });
+  await expect(hubMessages.locator('[data-call-line="declined"]')).toHaveCount(2, { timeout: 20_000 });
+  await expect(messages.locator('[data-call-line="declined"]').last()).toContainText("Declined");
+  await shot(page, "09-agency-call-lines");
+
+  // "Call back" on a line rings that client person again.
+  await db`update comm_calls set created_at = created_at - interval '10 seconds' where sub_account_id = ${subAccountId}`;
+  await hubMessages.locator('[data-call-line="declined"]').last().locator("[data-call-back]").click();
+  await expect(direct).toContainText("is calling", { timeout: 20_000 });
+  await direct.getByRole("button", { name: "Decline" }).click();
+  await expect(page.locator("[data-call-dock]")).toHaveCount(0, { timeout: 20_000 });
+
+  // The Calls tab (team: every call with this client) and the client's own list.
+  await page.goto(`/agency/${agencyId}/chat?c=${subAccountId}&tab=calls`);
+  await expect(page.locator("[data-call-entry]")).toHaveCount(5);
+  await expect(page.locator("[data-call-entry]").first()).toContainText("You called Cleo");
+  await shot(page, "10-agency-calls-tab");
+  await cleo.goto(`/s/${subAccountId}/team-chat?view=calls`);
+  await expect(cleo.locator("[data-call-entry]")).toHaveCount(5);
+  await expect(cleo.locator('[data-call-entry="declined"]').first()).toContainText("called you");
+  await shot(cleo, "11-client-calls");
 
   await ctx.close();
 });

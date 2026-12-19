@@ -1,8 +1,9 @@
 "use client";
 
+import { describeCall } from "@asr/core/comm-calls-client";
 import type { CommCards } from "@asr/core/comm-cards-client";
-import { pickCommTopic, type CommConversation, type CommMessage, type CommPerson, type CommTopic } from "@asr/core/comm-hub-client";
-import { Archive, ArrowRightLeft, BellOff, Bell, Copy, Hash, MessageSquareReply, MoreHorizontal, Pencil, Plus, Trash2, Users, X } from "lucide-react";
+import { pickCommTopic, type CommCallEvent, type CommConversation, type CommMessage, type CommPerson, type CommTopic } from "@asr/core/comm-hub-client";
+import { Archive, ArrowRightLeft, BellOff, Bell, Copy, Hash, MessageSquareReply, MoreHorizontal, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2, Users, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Avatar, Button, cn, Input } from "@/components/ui";
@@ -72,7 +73,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   const feed = useCommFeed(initial, { clientView });
   const { conversation: feedConv, messages: feedMessages, topicId, thread, threadId } = feed;
   const conv = useMemo(() => (clientView ? { ...feedConv, canManageTopics: false, isOperator: false } : feedConv), [feedConv, clientView]);
-  const messages = useMemo(() => (clientView ? feedMessages.filter((m) => m.kind === "user").map((m) => (m.movedFromName ? { ...m, movedFromName: null } : m)) : feedMessages), [feedMessages, clientView]);
+  const messages = useMemo(() => (clientView ? feedMessages.filter((m) => m.kind === "user" || m.systemEvent?.type === "call").map((m) => (m.movedFromName ? { ...m, movedFromName: null } : m)) : feedMessages), [feedMessages, clientView]);
   const ext = useCommExtensions();
   const topic = conv.topics.find((t) => t.id === topicId) ?? pickCommTopic(conv)!;
   const people = conv.people;
@@ -345,6 +346,27 @@ function TopicBar({ conv, topicId, onOpen, run }: { conv: CommConversation; topi
   );
 }
 
+/** A finished call in # General: who called whom, how it ended or how long it lasted, and Call back. */
+function CallLine({ e, at, me, callBack }: { e: CommCallEvent; at: string; me: string; callBack: (() => void) | null }) {
+  const d = describeCall({ status: e.status, caller: { id: e.caller, name: e.caller_name }, callee: { id: e.callee, name: e.callee_name }, durationS: e.duration_s }, me);
+  const Icon = d.missed ? PhoneMissed : d.outgoing ? PhoneOutgoing : e.status === "ended" ? PhoneIncoming : Phone;
+  return (
+    <div className="my-1.5 flex justify-center" data-call-line={e.status}>
+      <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-line bg-surface-muted/60 px-3 py-1.5 text-xs">
+        <Icon className={cn("size-3.5 shrink-0", d.missed ? "text-danger" : "text-muted")} aria-hidden />
+        <span className={cn("font-medium", d.missed ? "text-danger" : "text-ink")}>{d.title}</span>
+        <span className="text-muted">· {d.detail}</span>
+        <time dateTime={at} className="text-subtle">· {timeOf(at)}</time>
+        {callBack ? (
+          <button type="button" onClick={callBack} className="inline-flex items-center gap-1 font-medium text-brand hover:underline" data-call-back>
+            <Phone className="size-3" /> Call back
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, onOpenTopic, onDelete, run }: {
   m: CommMessage;
   grouped: boolean;
@@ -372,6 +394,8 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
       </p>
     );
   }
+  if (m.kind === "system" && m.systemEvent?.type === "call") return <CallLine e={m.systemEvent} at={m.createdAt} me={me} callBack={ext.callBack?.(m.systemEvent) ?? null} />;
+  if (m.kind === "system") return null;
   const mine = m.authorId === me;
   const name = person?.name ?? m.authorName;
   const isReplyShown = !!m.parentId;

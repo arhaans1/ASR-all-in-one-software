@@ -55,7 +55,10 @@ export function commHubTools(tool: ToolFn, ctx: McpCtx) {
     edited_at: m.editedAt ?? undefined,
     also_in_topic: m.alsoInTopic || undefined,
     moved_from: m.movedFromName ?? undefined,
-    moved: m.systemEvent ? { by: m.systemEvent.by_name, from: m.systemEvent.from_name, to: m.systemEvent.to_name, message_id: m.systemEvent.message_id } : undefined,
+    moved: m.systemEvent?.type === "moved" ? { by: m.systemEvent.by_name, from: m.systemEvent.from_name, to: m.systemEvent.to_name, message_id: m.systemEvent.message_id } : undefined,
+    call: m.systemEvent?.type === "call"
+      ? { from: m.systemEvent.caller_name, to: m.systemEvent.callee_name, status: m.systemEvent.status, seconds: m.systemEvent.duration_s ?? undefined }
+      : undefined,
     replies: m.replyCount || undefined,
     files: m.files.length ? m.files.map((f) => ({ id: f.id, name: f.name, type: f.mime, size: f.size, removed: f.removed || undefined, url: f.removed ? undefined : `${ctx.origin}/api/comm-hub/files/${f.id}` })) : undefined,
   });

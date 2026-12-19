@@ -4,6 +4,7 @@ import {
   addCallCandidates,
   answerCall,
   callBack,
+  callClient,
   callConnected,
   callIceServersFor,
   chatFileStore,
@@ -95,6 +96,14 @@ export async function callBackAction(callbackId: string, offer: string): Promise
     if (r.ok) alert("call", r.id);
     return r;
   }, "callBack");
+}
+
+export async function callClientAction(subAccountId: string, calleeId: string, offer: string): Promise<DataResult<CallStartResult>> {
+  return runDataAction(async () => {
+    const r = await asUser((tx) => callClient(tx, id(subAccountId, "that client"), id(calleeId, "that person"), String(offer ?? "")));
+    if (r.ok) alert("call", r.id);
+    return r;
+  }, "callClient");
 }
 
 export async function getCallAction(callId: string): Promise<DataResult<CallView | null>> {

@@ -1,7 +1,7 @@
 "use client";
 
 import type { CommCards } from "@asr/core/comm-cards-client";
-import { commMentionToken, type CommConversation, type CommFile, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
+import { commMentionToken, type CommCallEvent, type CommConversation, type CommFile, type CommMessage, type CommPerson } from "@asr/core/comm-hub-client";
 import { FileText, Film, Paperclip } from "lucide-react";
 import { createContext, Fragment, useContext, type ReactNode } from "react";
 import { cn } from "@/components/ui";
@@ -30,6 +30,8 @@ export type CommExtensions = {
   menuItems?: ReactNode;
   messageMenuItems?: (m: CommMessage) => ReactNode;
   messageFooter?: (m: CommMessage) => ReactNode;
+  /** A finished call's line in # General: what its "Call back" does for this person (null: no button). */
+  callBack?: (e: CommCallEvent) => (() => void) | null;
 };
 export const CommExtensionsContext = createContext<CommExtensions>({});
 export const useCommExtensions = () => useContext(CommExtensionsContext);

@@ -57,6 +57,20 @@ export type CallView = {
   /** Whether the audio went through a TURN relay. */
   relayed: boolean | null;
 };
+/** One line of the Calls tab. */
+export type CallLogEntry = {
+  id: string;
+  direction: CallView["direction"];
+  status: CallStatusValue;
+  endReason: CallEndReason | null;
+  caller: { id: string; name: string };
+  callee: { id: string; name: string };
+  createdAt: string;
+  answeredAt: string | null;
+  endedAt: string | null;
+  /** How long the two talked, once answered. */
+  durationS: number | null;
+};
 /** A browser ICE candidate (RTCIceCandidateInit). */
 export type CallCandidate = { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null; usernameFragment?: string | null };
 export type CallEndReason = "hung_up" | "declined" | "cancelled" | "no_answer" | "no_route" | "dropped" | "page_closed" | "timed_out";
@@ -108,6 +122,30 @@ export function formatCallDuration(ms: number): string {
   const m = Math.floor((s % 3600) / 60);
   const ss = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** How a finished call reads for one person: in the chat's call line and on the Calls tab. */
+export function describeCall(
+  c: { status: CallStatusValue; caller: { id: string; name: string }; callee: { id: string; name: string }; durationS: number | null },
+  me: string,
+): { title: string; detail: string; missed: boolean; outgoing: boolean } {
+  const outgoing = c.caller.id === me;
+  const incoming = c.callee.id === me;
+  const first = (n: string) => n.split(" ")[0] || n;
+  const missed = c.status === "missed" || c.status === "cancelled";
+  const title = outgoing
+    ? `You called ${first(c.callee.name)}`
+    : incoming
+      ? missed ? `Missed call from ${first(c.caller.name)}` : `${first(c.caller.name)} called you`
+      : `${first(c.caller.name)} called ${first(c.callee.name)}`;
+  const detail =
+    c.status === "ended" && c.durationS != null ? formatCallDuration(c.durationS * 1000)
+    : c.status === "ended" ? "Call ended"
+    : c.status === "declined" ? "Declined"
+    : c.status === "failed" ? "Couldn't connect"
+    : outgoing ? "No answer"
+    : "Missed";
+  return { title, detail, missed: missed && !outgoing, outgoing };
 }
 
 /** "10:00" → "10 am", "19:30" → "7:30 pm". */

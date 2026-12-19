@@ -5048,6 +5048,13 @@
       "when": 1797665409151,
       "tag": "1466_calls_ring_alert",
       "breakpoints": true
+    },
+    {
+      "idx": 723,
+      "version": "7",
+      "when": 1797671335136,
+      "tag": "1467_calls_both_ways",
+      "breakpoints": true
     }
   ]
 }
