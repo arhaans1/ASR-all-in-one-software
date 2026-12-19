@@ -9,7 +9,12 @@ import type { AgencySection } from "./permissions-catalog";
  */
 export type AgencySectionId = AgencySection | "client_delivery" | "ai_settings" | "ai_skills" | "settings" | "email";
 
-export type AgencySectionAccess = { role: "owner" | "staff" | "platform_admin"; permissions: readonly string[] };
+export type AgencySectionAccess = {
+  role: "owner" | "staff" | "platform_admin";
+  permissions: readonly string[];
+  /** Assigned to some client accounts only (getAgencyHubAccess): the Client Hub is all they open. */
+  assigned?: boolean;
+};
 
 /** What a server action or MCP tool of a section someone can't open says. */
 export const NO_AGENCY_SECTION = "You don't have access to this part of the agency. Ask an agency owner to add it to your role.";
@@ -32,6 +37,7 @@ export function agencySectionKey(section: AgencySectionId): string | "owner" {
 }
 
 export function canSeeAgencySection(access: AgencySectionAccess, section: AgencySectionId): boolean {
+  if (access.assigned) return section === "chat";
   if (access.role === "platform_admin") return true;
   const key = agencySectionKey(section);
   if (key === "owner") return access.role === "owner";
@@ -53,7 +59,6 @@ export function canConnectAgencyMeta(access: AgencySectionAccess): boolean {
 export const AGENCY_SECTION_PATHS: [AgencySectionId, string][] = [
   ["clients", ""],
   ["board", "/board"],
-  ["projects", "/projects"],
   ["chat", "/chat"],
   ["plans", "/features"],
   ["templates", "/templates"],

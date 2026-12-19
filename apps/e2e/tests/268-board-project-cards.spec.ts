@@ -60,7 +60,7 @@ test("My board: an assigned project task is a card; dragging it to Done ticks th
   await todo.getByRole("button", { name: /Write the VSL script/ }).click();
   const dlg = page.getByRole("dialog");
   await expect(dlg.getByText("Cards Clinic · Launch Project · Build")).toBeVisible();
-  await expect(dlg.getByRole("link", { name: "Open project" })).toHaveAttribute("href", `/agency/${agencyId}/projects?open=${project!.id}`);
+  await expect(dlg.getByRole("link", { name: "Open project" })).toHaveAttribute("href", `/agency/${agencyId}/chat?c=${subAccountId}&tab=projects&project=${project!.id}`);
   await expect(dlg.getByRole("button", { name: "Delete" })).toHaveCount(0);
   page.once("dialog", (d) => void d.accept());
   await dlg.getByRole("button", { name: "Unassign me" }).click();

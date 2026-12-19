@@ -179,7 +179,10 @@ export default async function SubAccountLayout({
             : []),
         ]),
         ...(library ? [{ href: `${base}/media`, label: "Library", icon: "media" as NavIcon }] : []),
-        { href: `${base}/team-chat`, label: "Team Chat", icon: "team_chat" as NavIcon, badge: await teamChatUnread() },
+        // The agency's team assigned to this account works with it in the agency's Client Hub (docs/COMM-HUB.md "Who sees which clients").
+        ctx.agencyTeam && !ctx.agencyMember
+          ? { href: `/agency/${ctx.agency.id}/chat?c=${subAccountId}`, label: "Client Hub", icon: "team_chat" as NavIcon }
+          : { href: `${base}/team-chat`, label: "Team Chat", icon: "team_chat" as NavIcon, badge: await teamChatUnread() },
   ];
   // Grouped like a modern CRM's sidebar; empty groups are dropped (someone with no modules yet sees no empty heading).
   const sections: NavSection[] = NAV_GROUPS.map((g) => ({

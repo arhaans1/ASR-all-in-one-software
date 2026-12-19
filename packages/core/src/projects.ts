@@ -97,6 +97,12 @@ export async function listProjects(tx: UserTx, where: { subAccountId: string } |
   });
 }
 
+/** The client account a project belongs to, when the person can read it (RLS); null otherwise. */
+export async function projectSubAccount(tx: UserTx, projectId: string): Promise<string | null> {
+  const [row] = await tx.select({ subAccountId: projects.subAccountId }).from(projects).where(eq(projects.id, projectId)).limit(1);
+  return row?.subAccountId ?? null;
+}
+
 export async function getProject(tx: UserTx, subAccountId: string, projectId: string) {
   const [row] = await tx
     .select(projectColumns)

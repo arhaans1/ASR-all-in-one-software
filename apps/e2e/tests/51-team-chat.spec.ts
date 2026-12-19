@@ -22,6 +22,8 @@ test("Client Hub team side: an Internal Team message with an unread count; team 
   const team = (p: Page) => p.getByRole("region", { name: "Team" }).getByRole("link", { name: /Internal Team/ });
   await page.goto(`/agency/${agencyId}/chat`);
   await expect(page.getByRole("heading", { name: "Client Hub" })).toBeVisible();
+  // The rail's Team tab: Internal Team, Groups, then everyone on the team (docs/COMM-HUB.md "Rail, unread and search").
+  await page.getByRole("tab", { name: /^Team/ }).click();
   await team(page).click();
   await expect(page.getByRole("heading", { name: "Internal Team" })).toBeVisible();
   await expect(page.getByText("This is the start of #General.")).toBeVisible();
@@ -34,6 +36,8 @@ test("Client Hub team side: an Internal Team message with an unread count; team 
 
   // Kiran has one unread; opening the chat clears it.
   await kiran.goto(`/agency/${agencyId}/chat`);
+  await expect(kiran.getByRole("tab", { name: /^Team/ }).getByLabel("1 unread")).toBeVisible();
+  await kiran.getByRole("tab", { name: /^Team/ }).click();
   await expect(team(kiran).getByLabel("1 unread")).toBeVisible();
   await expect(team(kiran)).toContainText("Sent the client their login.");
   await team(kiran).click();
@@ -50,6 +54,7 @@ test("Client Hub team side: an Internal Team message with an unread count; team 
 
   // Team notes about a client: from its chat's ⋯ menu (agency-only).
   const clientRow = (p: Page) => p.getByRole("region", { name: "Client accounts" }).getByRole("link", { name: /Huddle Clinic/ });
+  await page.getByRole("tab", { name: /^My clients/ }).click();
   await clientRow(page).click();
   await expect(page.getByRole("heading", { name: "Huddle Clinic" })).toBeVisible();
   await page.getByRole("button", { name: "More" }).click();

@@ -319,6 +319,14 @@ permissions and see the role's agency sections. Invitations carry the role (`inv
 inviter's) and `app.accept_invitation` gives it on accepting. MCP: `invite_agency_member` and `set_agency_member_role`
 take `role_id`; `create_agency_role` / `update_agency_role` set the `agency_sections.*` keys.
 
+Agency staff given only some client accounts (an agency role on each account, `app.assign_staff`, no agency-wide
+membership) also get the **Client Hub** for those accounts: `getAgencyHubAccess` (`packages/core/src/tenancy.ts`) lets
+them into `/agency/<id>` with `assigned: true`, where `canSeeAgencySection` shows only `chat`. In the database
+`app.comm_team_on(sub)` (an agency-wide member, or an agency-level role on that account) decides the team side of a
+client's chat, projects, client DMs and calls, and `app.comm_hub_member(agency)` lets them open the rail, which lists
+only their clients (no Internal Team, groups or team notes). Projects live in the Client Hub; `/agency/<id>/projects`
+redirects there. See docs/COMM-HUB.md "Who sees which clients".
+
 ## Client account roles
 
 A client account's admins (`users.manage_users` there) keep their own role templates, e.g. *Sales closer*

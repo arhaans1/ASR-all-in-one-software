@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { LiveSearch } from "@/components/live-search";
 import { Badge, ButtonLink, Card, EmptyState, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
-import { asUser, requireAgency, startLoading } from "@/lib/session";
+import { asUser, requireAgencyHub, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, restoreSubAccountAction, updateSubAccountAction } from "../../account-actions";
 import { onboardClientAction } from "../../actions";
 import { NeedsAttention } from "./attention";
@@ -33,7 +33,7 @@ export default async function AgencyClientsPage({ params, searchParams }: { para
       ),
     ),
   );
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencyHub(agencyId);
   // Without the Client accounts list (docs/HIERARCHY.md "Agency sections"): their first section instead.
   if (!canSeeAgencySection(ctx, "clients")) redirect(`/agency/${agencyId}${firstAgencySection(ctx) ?? "/no-access"}`);
   const canCreate = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.create");

@@ -1,13 +1,13 @@
 import { firstAgencySection } from "@asr/core";
 import { ButtonLink, Card } from "@/components/ui";
-import { requireAgency } from "@/lib/session";
+import { requireAgencyHub } from "@/lib/session";
 
 export const metadata = { title: "No access" };
 
 /** Where a direct link to an agency section someone's role doesn't open lands (docs/HIERARCHY.md "Agency sections"). */
 export default async function AgencyNoAccessPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencyHub(agencyId);
   const first = firstAgencySection(ctx);
   return (
     <Card className="mx-auto mt-10 max-w-lg p-6 text-center">
