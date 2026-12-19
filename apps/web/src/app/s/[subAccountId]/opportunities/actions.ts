@@ -10,6 +10,9 @@ import {
   bulkTagDealContacts,
   bulkUpdateOpportunities,
   listNotes,
+  contactPeek,
+  visibleModules,
+  type ContactPeek,
   savePreferences,
   canManage,
   createOpportunity,
@@ -251,6 +254,17 @@ export async function dealNotesAction(subAccountId: string, contactId: string): 
     await requireModule(subAccountId, "contacts");
     const notes = await asUser((tx) => listNotes(tx, subAccountId, contactId));
     return notes.map((n) => ({ id: n.id, body: n.body, createdAt: n.createdAt.toISOString(), author: n.authorName || n.authorEmail || "Someone" }));
+  });
+}
+
+/** The contact drawer on a deal card (docs/CONTACTS.md "Contact drawer"): read only, as the person (RLS). */
+export async function contactPeekAction(subAccountId: string, contactId: string): Promise<DataResult<ContactPeek>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    const visible = new Set(visibleModules(ctx.level, ctx.modules).map((m) => m.key as string));
+    const peek = await asUser((tx) => contactPeek(tx, subAccountId, contactId, { calendars: visible.has("calendars"), payments: visible.has("payments"), deals: visible.has("opportunities") }));
+    if (!peek) throw new UserFacingError("This contact was deleted or you can't see it.");
+    return peek;
   });
 }
 

@@ -68,6 +68,15 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   expect(Number(deal.value)).toBe(45000);
   await expect(page.getByText(/₹45,000/).first()).toBeVisible();
 
+  // The contact name on the card opens the contact drawer without leaving the board; the X closes it.
+  await page.locator("[data-deal-card='Implants package'] [data-contact-link]").click();
+  const drawer = page.getByRole("dialog", { name: "Anita Desai-Rao" });
+  await expect(drawer.getByText("Wants a quote for implants")).toBeVisible();
+  await expect(drawer.getByRole("link", { name: "Open full contact page" })).toHaveAttribute("href", `/s/${subAccountId}/contacts/${c!.id}`);
+  await expect(page).toHaveURL(/\/opportunities/);
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await expect(drawer).toBeHidden();
+
   await page.getByText("Implants package").click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Stage").selectOption({ label: "Proposal sent" });
