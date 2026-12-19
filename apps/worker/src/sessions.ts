@@ -344,8 +344,12 @@ export class SessionManager {
         const pn = [key.participantPn, key.participantAlt, key.participant].find((p) => p?.endsWith("@s.whatsapp.net"));
         await this.store.groupInbound(channelId, jid, pn ? phoneFromJid(pn) : null, m.pushName ?? null, text, m.key.id);
       } else {
-        if (!jid.endsWith("@s.whatsapp.net")) continue; // status updates, broadcasts, channels
-        const from = phoneFromJid(jid);
+        // A chat WhatsApp addresses by its private id ("…@lid") carries the phone number alongside (remoteJidAlt; older
+        // versions: senderPn). Status updates, broadcasts and channels have neither and are skipped.
+        const key = m.key as { remoteJidAlt?: string | null; senderPn?: string | null };
+        const pnJid = jid.endsWith("@s.whatsapp.net") ? jid : jid.endsWith("@lid") ? [key.remoteJidAlt, key.senderPn].find((p) => p?.endsWith("@s.whatsapp.net")) : undefined;
+        if (!pnJid) continue;
+        const from = phoneFromJid(pnJid);
         if (!from) continue;
         await this.store.inbound(channelId, from, m.pushName ?? null, text, m.key.id);
       }
