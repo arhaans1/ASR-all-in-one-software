@@ -65,6 +65,22 @@ export function MyPoints({ sub, e, log: first, timeZone }: { sub: string; e: Stu
       if (!("error" in r)) setHide(!hide);
     });
 
+  // Team logins earn no points (docs/COMMUNITY.md "Points"): no total, level, check-in or leaderboard setting to offer.
+  if (!earns)
+    return (
+      <section aria-labelledby="my-points" data-my-points data-team-points className={`${eCard} p-5`}>
+        <h2 id="my-points" className="text-[15px] font-semibold">My points</h2>
+        <p className={`mt-2 text-sm ${eMuted}`}>Team accounts don't earn points, so they aren't on the leaderboard.</p>
+        {e.team ? (
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            <span className={eChip} style={e.team.color ? { color: e.team.color } : undefined}>
+              Team {e.team.name}
+            </span>
+          </div>
+        ) : null}
+      </section>
+    );
+
   return (
     <section aria-labelledby="my-points" data-my-points className={`${eCard} p-5`}>
       <h2 id="my-points" className="text-[15px] font-semibold">My points</h2>
@@ -136,7 +152,7 @@ export function MyPoints({ sub, e, log: first, timeZone }: { sub: string; e: Stu
           ))}
         </ol>
       ) : (
-        <p className={`mt-2 text-sm ${eMuted}`}>{earns ? "Nothing yet. Your points start counting from your next post, comment or lesson." : "Team accounts don't earn points, so they aren't on the leaderboard."}</p>
+        <p className={`mt-2 text-sm ${eMuted}`}>Nothing yet. Your points start counting from your next post, comment or lesson.</p>
       )}
       {more ? (
         <button type="button" onClick={loadMore} disabled={pending} className={`mt-2 w-full ${eSecondary}`}>

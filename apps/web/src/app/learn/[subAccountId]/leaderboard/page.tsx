@@ -94,11 +94,15 @@ export default async function Leaderboard({ params, searchParams }: { params: Pr
           </PageTitle>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p data-my-rank className="text-sm font-semibold">
-              {pointsWord(me.points)}
-              {me.rank ? ` · #${me.rank} ${p.mine}` : ` ${p.mine}`}
-              {me.hide_name ? <span className={`ml-1.5 font-normal ${eMuted}`}>(shown to others as Anonymous)</span> : null}
-            </p>
+            {engagement?.earns === false ? (
+              <p data-my-rank className={`text-sm ${eMuted}`}>Team accounts don't earn points, so you're not ranked here.</p>
+            ) : (
+              <p data-my-rank className="text-sm font-semibold">
+                {pointsWord(me.points)}
+                {me.rank ? ` · #${me.rank} ${p.mine}` : ` ${p.mine}`}
+                {me.hide_name ? <span className={`ml-1.5 font-normal ${eMuted}`}>(shown to others as Anonymous)</span> : null}
+              </p>
+            )}
             {options.length ? (
               <details className="group relative">
                 <summary className={`${eSegment(!!filter)} cursor-pointer list-none border border-[var(--border)] [&::-webkit-details-marker]:hidden`}>

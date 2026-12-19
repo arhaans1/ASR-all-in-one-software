@@ -99,7 +99,14 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
                 </div>
                 {moderator ? (
                   <ActionForm action={moderateAction.bind(null, subAccountId, a.kind, a.id)}>
-                    <SubmitButton variant="ghost" size="sm" className="text-danger">Delete</SubmitButton>
+                    <SubmitButton
+                      variant="ghost"
+                      size="sm"
+                      className="text-danger"
+                      confirm={a.kind === "post" ? "Delete this post with its comments? It can't be undone." : "Delete this comment? It can't be undone."}
+                    >
+                      Delete
+                    </SubmitButton>
                   </ActionForm>
                 ) : null}
               </li>
