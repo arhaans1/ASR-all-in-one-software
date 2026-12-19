@@ -12,7 +12,6 @@ import {
   finishVoiceNote,
   getCall,
   getCallAvailability,
-  incomingCalls,
   listCallbacks,
   postCommMessage,
   recordVoiceNote,
@@ -100,10 +99,6 @@ export async function callBackAction(callbackId: string, offer: string): Promise
 
 export async function getCallAction(callId: string): Promise<DataResult<CallView | null>> {
   return runDataAction(() => asUser((tx) => getCall(tx, id(callId, "that call"))), "getCall");
-}
-
-export async function incomingCallsAction(): Promise<DataResult<CallView[]>> {
-  return runDataAction(() => asUser((tx) => incomingCalls(tx)), "incomingCalls");
 }
 
 export async function answerCallAction(callId: string, answer: string): Promise<DataResult<null>> {

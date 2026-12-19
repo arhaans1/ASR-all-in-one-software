@@ -190,7 +190,8 @@ shown or dialled anywhere.
   SDP rows are deleted when the call ends. Realtime broadcasts on `comm-call-<userId>` (event `call`) carry ids only;
   the dock reads the call with `app.comm_call_get` and polls (1.5 s while ringing or reconnecting, 5 s while connected,
   and incoming every 15 s with Realtime or 5 s without, plus at once when the page comes back into view, regains focus
-  or the network returns). `app.comm_call_expire` marks rings over 60 s missed and calls over 4 h ended. The caller
+  or the network returns). The incoming poll is a GET to `/api/comm-calls/incoming` (as the person, RLS), not a server
+  action: Next runs a page's server actions one at a time, so a poll would hold up the person's own saves. `app.comm_call_expire` marks rings over 60 s missed and calls over 4 h ended. The caller
   gives up after a 45 s ring (`CALL_RING_TIMEOUT_MS`).
 - **Reconnecting**: a connection that drops after it was up (`disconnected` or `failed`) shows "Reconnecting…"
   (`[data-call-dock="reconnecting"]`). The caller restarts ICE (`app.comm_call_restart`: the caller's numbered offer,

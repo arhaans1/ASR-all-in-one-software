@@ -22,7 +22,6 @@ import {
   callIceAction,
   endCallAction,
   getCallAction,
-  incomingCallsAction,
   restartCallAction,
   startCallAction,
 } from "./actions";
@@ -156,6 +155,18 @@ function useCallChannel(me: string, onPing: (callId: string) => void) {
     };
   }, [me]);
   return connected;
+}
+
+/** Calls ringing for me, by GET (not a server action, which would queue the page's own saves behind each poll). */
+async function fetchIncoming(): Promise<CallView[] | null> {
+  try {
+    const res = await fetch("/api/comm-calls/incoming", { cache: "no-store", headers: { accept: "application/json" } });
+    if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return null;
+    const calls: unknown = await res.json();
+    return Array.isArray(calls) ? (calls as CallView[]) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function CallDock({ me, children }: { me: string; children: ReactNode }) {
@@ -456,9 +467,9 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   // Ringing for me: the Realtime ping, a poll, and the push's ?call= link.
   const checkIncoming = useCallback(async () => {
     if (phaseRef.current !== "idle") return;
-    const r = await incomingCallsAction();
-    if (!r.ok || phaseRef.current !== "idle") return;
-    const c = r.data.find((x) => !ignored.current.has(x.id) && x.status === "ringing" && x.offer);
+    const calls = await fetchIncoming();
+    if (!calls || phaseRef.current !== "idle") return;
+    const c = calls.find((x) => !ignored.current.has(x.id) && x.status === "ringing" && x.offer);
     if (!c) return;
     callId.current = c.id;
     setCall(c);
