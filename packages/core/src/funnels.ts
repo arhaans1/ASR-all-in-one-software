@@ -6,6 +6,7 @@ import { deleteWorkflow, getWorkflow, saveWorkflow, setWorkflowStatus, stepsWith
 import { findPlaceholders, listPlaceholders } from "./placeholders";
 import { copyName } from "./duplicates";
 import { funnelWorkflowFolder } from "./workflow-folders";
+import { emptyAutomationsReport, syncFunnelAutomations, type AutomationsReport } from "./funnel-automation-sync";
 import { isGoogleDriveLink } from "./course-video";
 import { assertNoNewDriveVideo } from "./drive-video";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
@@ -484,30 +485,53 @@ export async function addFormToFunnel(tx: UserTx, subAccountId: string, funnelId
   return { wired };
 }
 
-/** Rebuilds the template's automations from the current settings. */
-async function rebuildWorkflows(tx: UserTx, subAccountId: string, funnelId: string, template: FunnelTemplate, name: string, settings: FunnelSettings, assets: FunnelAssets) {
-  const ids: TemplateIds = {
-    subAccountId,
-    pipelineId: assets.pipelineId ?? null,
-    stages: assets.stageIds ?? {},
-    webinarId: assets.webinarId ?? null,
-    forms: assets.forms ?? {},
-    pagePaths: await funnelPagePaths(tx, subAccountId, funnelId),
-  };
-  for (const wf of template.workflows) {
-    const id = assets.workflows?.[wf.key];
-    if (!id) continue;
-    const built = wf.build({ funnelName: name, settings, ids });
-    await saveWorkflow(tx, subAccountId, id, { name: `${name}: ${wf.name}`.slice(0, 120), trigger: withLinkedForms(built.trigger, assets.linkedFormIds ?? []), steps: built.steps, exitOn: built.exitOn ?? [] });
+/** The ids a template's automations are built with, from what the funnel created. */
+function templateIds(subAccountId: string, assets: FunnelAssets, pagePaths: Record<string, string>, webinarId = assets.webinarId ?? null): TemplateIds {
+  return { subAccountId, pipelineId: assets.pipelineId ?? null, stages: assets.stageIds ?? {}, webinarId, forms: assets.forms ?? {}, pagePaths };
+}
+
+/**
+ * "Reset automations to template" (docs/FUNNELS.md "Settings and the funnel's automations"): builds each of the
+ * template's automations again from the funnel's current settings, replacing every edit to them. Only ever run when
+ * someone asks for it; each automation's previous version stays in its History (Restore brings it back). Automations
+ * added to the funnel by hand, and template ones that were deleted, are left alone.
+ */
+export async function resetFunnelAutomations(tx: UserTx, scope: Scope, funnelId: string): Promise<{ reset: { id: string; name: string }[] }> {
+  try {
+    const [f] = await tx.select().from(funnels).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId)));
+    if (!f) throw new UserFacingError("That funnel no longer exists.");
+    const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
+    if (!template) throw new UserFacingError("This funnel wasn't made from a template, so there's nothing to reset to.");
+    // Only admins change funnels (RLS): an update that touches no row means they can't.
+    const rows = await tx.update(funnels).set({ assets: f.assets }).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
+    if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+    const assets: FunnelAssets = { ...(f.assets ?? {}) };
+    const settings = parseFunnelSettings(f.settings);
+    const ids = templateIds(scope.subAccountId, assets, await funnelPagePaths(tx, scope.subAccountId, funnelId));
+    const reset: { id: string; name: string }[] = [];
+    for (const wf of template.workflows) {
+      const id = assets.workflows?.[wf.key];
+      if (!id || !(await getWorkflow(tx, scope.subAccountId, id))) continue;
+      const built = wf.build({ funnelName: f.name, settings, ids });
+      const name = `${f.name}: ${wf.name}`.slice(0, 120);
+      await saveWorkflow(tx, scope.subAccountId, id, { name, trigger: withLinkedForms(built.trigger, assets.linkedFormIds ?? []), steps: built.steps, exitOn: built.exitOn ?? [] });
+      reset.push({ id, name });
+    }
+    return { reset };
+  } catch (error) {
+    rethrow(error);
   }
 }
 
 /**
- * Saves the funnel's settings: the linked webinar follows, and the custom values are rewritten.
- * Changing the room or the WhatsApp channel rebuilds the automations (only while it's a draft);
- * changing the product or the booking calendar re-points them (any time).
+ * Saves the funnel's settings: the linked webinar follows, and the custom values are rewritten. The funnel's
+ * automations only change where they point at what changed (the booking calendar, the product, the linked webinar,
+ * the WhatsApp channel on WhatsApp steps); everyone's edits stay (`syncFunnelAutomations`, docs/FUNNELS.md "Settings
+ * and the funnel's automations"). Changes that need the person's OK throw `AutomationChangesNeedConfirm` unless
+ * `confirmAutomationChanges`; nothing is saved then. The webinar room and the lead-gen delivery email change only
+ * while the funnel is a draft.
  */
-export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: string, input: z.input<typeof funnelSettingsSchema>) {
+export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: string, input: z.input<typeof funnelSettingsSchema>, opts: { confirmAutomationChanges?: boolean } = {}): Promise<{ automations: AutomationsReport }> {
   let next = funnelSettingsSchema.parse(input);
   try {
     const [f] = await tx.select().from(funnels).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId)));
@@ -529,23 +553,36 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
     assertNoNewDriveVideo(next.videoUrl, [prev.videoUrl]);
     const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
     const assets: FunnelAssets = { ...(f.assets ?? {}) };
-    const structural = prev.room !== next.room || prev.whatsappChannel !== next.whatsappChannel || (f.type === "lead_gen" && prev.sendResourceEmail !== next.sendResourceEmail);
-    if (structural && f.status === "published") throw new UserFacingError("Unpublish the funnel first to change the webinar room, the WhatsApp channel or the delivery email (its automations are rebuilt).");
+    const structural = prev.room !== next.room || (f.type === "lead_gen" && prev.sendResourceEmail !== next.sendResourceEmail);
+    if (structural && f.status === "published") throw new UserFacingError("Unpublish the funnel first to change the webinar room or the delivery email.");
     // Funnels made before Zoom / Meet rooms had a linked webinar get one while they're a draft.
     if (template?.webinar && !assets.webinarId && (next.room === "in_app" || f.status === "draft")) assets.webinarId = await createLinkedWebinar(tx, scope, f.name, next);
     else if (assets.webinarId) await syncWebinar(tx, assets.webinarId, f.name, next);
     const rows = await tx.update(funnels).set({ settings: next, assets }).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
     if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
     if (assets.webinarId && assets.webinarId !== f.assets?.webinarId) await tx.update(funnelSteps).set({ refId: assets.webinarId }).where(and(eq(funnelSteps.funnelId, funnelId), eq(funnelSteps.kind, "webinar")));
-    // A new product or calendar re-points the automations' triggers (step ids stay the same, so this is safe while published).
-    const repointed = prev.offerProductId !== next.offerProductId || prev.calendarId !== next.calendarId;
-    if (template && (structural || repointed || assets.webinarId !== f.assets?.webinarId)) await rebuildWorkflows(tx, scope.subAccountId, funnelId, template, f.name, next, assets);
+    // The automations only change where they point at what changed; edits stay (syncFunnelAutomations).
+    const repointed = prev.offerProductId !== next.offerProductId || prev.calendarId !== next.calendarId || prev.whatsappChannel !== next.whatsappChannel;
+    let automations = emptyAutomationsReport();
+    if (template && (structural || repointed || assets.webinarId !== f.assets?.webinarId)) {
+      const pagePaths = await funnelPagePaths(tx, scope.subAccountId, funnelId);
+      automations = await syncFunnelAutomations(tx, scope.subAccountId, {
+        template,
+        funnelName: f.name,
+        prev: { settings: prev, ids: templateIds(scope.subAccountId, assets, pagePaths, f.assets?.webinarId ?? null) },
+        next: { settings: next, ids: templateIds(scope.subAccountId, assets, pagePaths) },
+        workflows: assets.workflows ?? {},
+        withLinkedForms: (t) => withLinkedForms(t, assets.linkedFormIds ?? []),
+        confirmed: !!opts.confirmAutomationChanges,
+      });
+    }
     // The funnel's own product follows its price.
     const amount = priceAmount(next.price);
     if (assets.productId && prev.price !== next.price && amount !== null) await tx.update(products).set({ amount: Math.round(amount * 100) }).where(and(eq(products.subAccountId, scope.subAccountId), eq(products.id, assets.productId)));
     if (prev.calendarId !== next.calendarId) await repointBookingSections(tx, scope.subAccountId, funnelId, prev.calendarId || null, next.calendarId || null);
     await syncFormRedirects(tx, funnelId, template, next, assets.forms ?? {});
     await writeCustomValues(tx, scope, f.name, next, assets.webinarId);
+    return { automations };
   } catch (error) {
     rethrow(error);
   }

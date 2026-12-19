@@ -19,7 +19,7 @@ import { RenameFunnelButton } from "../rename-funnel";
 import { copyFunnelToAccountAction, deleteFunnelAction, duplicateFunnelAction, setFunnelLookAction } from "../actions";
 import { CopyToAccountButton } from "./copy-to-account";
 import { DuplicateButton } from "@/components/duplicate-button";
-import { Checklist, FunnelSettingsForm, GatewayPicker, PublishButton } from "./funnel-panels";
+import { Checklist, FunnelSettingsForm, GatewayPicker, PublishButton, ResetAutomationsButton } from "./funnel-panels";
 import { type EditorStep } from "./steps-editor";
 import { StepsWorkspace, type WorkspaceStep } from "./steps-workspace";
 
@@ -251,6 +251,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
                     <Badge tone={x.status === "active" ? "success" : "neutral"}>{x.status === "active" ? "On" : x.status === "paused" ? "Paused" : "Draft"}</Badge>
                   </Link>
                 ))}
+                {admin && Object.keys(f.assets.workflows ?? {}).length ? <div className="mt-1"><ResetAutomationsButton subAccountId={subAccountId} funnelId={f.id} count={Object.keys(f.assets.workflows ?? {}).length} /></div> : null}
               </div>
             ) : null}
             {f.pipeline ? (

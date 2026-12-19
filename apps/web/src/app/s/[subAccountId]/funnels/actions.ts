@@ -22,6 +22,10 @@ import {
   instantiateFunnelTemplate,
   publishFunnel,
   saveFunnelSettings,
+  resetFunnelAutomations,
+  AutomationChangesNeedConfirm,
+  type AutomationsReport,
+  type PendingAutomationChange,
   setFunnelChecklistItem,
   setFunnelLook,
   unpublishFunnel,
@@ -97,13 +101,33 @@ export async function createFunnelAction(subAccountId: string, input: { type: st
   }, "createFunnel");
 }
 
-/** Saves the settings form. Without bookAfterMinutes the "Book your call" delay is kept (it's edited on the watch page). */
-export async function saveFunnelSettingsAction(subAccountId: string, funnelId: string, settings: Omit<FunnelSettings, "bookAfterMinutes"> & { bookAfterMinutes?: number }): Promise<DataResult<null>> {
+/**
+ * Saves the settings form. Without bookAfterMinutes the "Book your call" delay is kept (it's edited on the watch page).
+ * The funnel's automations are only re-pointed (docs/FUNNELS.md "Settings and the funnel's automations"); when that
+ * needs steps changed, added or removed, nothing is saved and the list comes back for the person to confirm.
+ */
+export async function saveFunnelSettingsAction(subAccountId: string, funnelId: string, settings: Omit<FunnelSettings, "bookAfterMinutes"> & { bookAfterMinutes?: number }, confirmAutomationChanges = false): Promise<DataResult<{ automations: AutomationsReport } | { confirm: PendingAutomationChange[] }>> {
   return runDataAction(async () => {
     const scope = await adminScope(subAccountId);
-    await asUser((tx) => saveFunnelSettings(tx, scope, funnelId, settings));
+    try {
+      const { automations } = await asUser((tx) => saveFunnelSettings(tx, scope, funnelId, settings, { confirmAutomationChanges }));
+      revalidatePath(`${base(subAccountId)}/${funnelId}`);
+      return { automations };
+    } catch (error) {
+      if (error instanceof AutomationChangesNeedConfirm) return { confirm: error.changes };
+      throw error;
+    }
+  });
+}
+
+/** "Reset automations to template": only when someone asks for it. Each automation's old version stays in its History. */
+export async function resetFunnelAutomationsAction(subAccountId: string, funnelId: string): Promise<DataResult<{ count: number }>> {
+  return runDataAction(async () => {
+    const scope = await adminScope(subAccountId);
+    const { reset } = await asUser((tx) => resetFunnelAutomations(tx, scope, funnelId));
     revalidatePath(`${base(subAccountId)}/${funnelId}`);
-    return null;
+    revalidatePath(`/s/${subAccountId}/automations`);
+    return { count: reset.length };
   });
 }
 

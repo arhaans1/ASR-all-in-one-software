@@ -279,6 +279,7 @@ export * from "./comm-hub";
 export * from "./comm-cards";
 export * from "./funnel-settings";
 export * from "./funnels";
+export * from "./funnel-automation-sync";
 export { assertNoPlaceholders, findPlaceholders, listPlaceholders } from "./placeholders";
 export * from "./funnel-steps";
 export * from "./funnel-next-step";
