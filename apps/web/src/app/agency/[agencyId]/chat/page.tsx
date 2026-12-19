@@ -19,6 +19,7 @@ import {
   listCommMessages,
   listProjects,
   listTeamNotes,
+  openCommClientDm,
   openCommDm,
   pickCommTopic,
   UserFacingError,
@@ -42,7 +43,7 @@ import { TeamChatThread, TeamNotes } from "./panels";
 export const metadata = { title: "Client Hub" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Search = { c?: string; tab?: string; topic?: string; thread?: string; team?: string; notes?: string; old?: string } & LibrarySearch;
+type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: string; team?: string; notes?: string; old?: string } & LibrarySearch;
 
 /**
  * The Client Hub (docs/COMM-HUB.md): every client account's chat (topics, threads, files that land in the client's
@@ -58,11 +59,14 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
   const notesFor = sp.notes && UUID.test(sp.notes) ? sp.notes : sp.tab === "notes" && sp.c && UUID.test(sp.c) ? sp.c : null;
   const client = !notesFor && sp.c && UUID.test(sp.c) ? sp.c : null;
   const team = !notesFor && !client ? (sp.team ?? null) : null;
-  const tab = client && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls") ? sp.tab : "chat";
+  // A DM with one of this client's people (docs/COMM-HUB.md "Direct messages with clients"): `?c=<client>&dm=<person>`.
+  const clientDm = client && sp.dm && UUID.test(sp.dm) ? sp.dm : null;
+  const tab = client && !clientDm && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls") ? sp.tab : "chat";
 
   const rail = await asUser((tx) => getCommHubRail(tx, agencyId));
   // Which conversation is open (made on first open if it isn't there yet).
   const opened = await asUser(async (tx) => {
+    if (client && clientDm) return { key: `cdm:${client}:${clientDm}`, id: await openCommClientDm(tx, client, clientDm) };
     if (client) return { key: `client:${client}`, id: await ensureCommClientConversation(tx, client) };
     if (team === "internal") return { key: "internal", id: await ensureCommInternalTeam(tx, agencyId) };
     if (team?.startsWith("group:") && UUID.test(team.slice(6))) return { key: team, id: team.slice(6) };
@@ -132,7 +136,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
       const thread = threadId ? await getCommThread(tx, threadId, viewer) : null;
       const group = conversation.kind === "internal_group" && rail.can_manage_groups ? (await listCommGroups(tx, agencyId)).find((g) => g.id === conversation.id) ?? null : null;
       // A client's chat: its callback cards and the person's own calling status (docs/COMM-HUB.md "Calls, callbacks and voice notes").
-      const calls = conversation.kind === "client"
+      const calls = conversation.kind === "client" || conversation.kind === "client_dm"
         ? { callbacks: await listCallbacks(tx, conversation.id), mine: (await listCallSettings(tx, agencyId)).find((x) => x.userId === ctx.userId) ?? null }
         : null;
       return { conversation, topicId: topic.id, ...page, threadId: thread ? threadId : null, thread, group, calls, cards: await listCommCards(tx, conversation.id) };
@@ -143,6 +147,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
         conv.kind === "client" ? "Shared with the client: they see these topics and messages." :
         conv.kind === "internal_team" ? "Your whole agency team. Clients never see this." :
         conv.kind === "internal_group" ? `Private group · ${conv.people.filter((p) => p.current).length} members${conv.archived ? " · archived" : ""}` :
+        conv.kind === "client_dm" ? `${clientName(conv.subAccountId ?? "")} · Only the two of you see this` :
         "Direct message";
       const pane = (
         <CommHubExtras key={conv.id}>
@@ -161,6 +166,8 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
                 <DropdownItem asChild><Link href={`${base}?notes=${client}`}><NotebookPen /> Team notes</Link></DropdownItem>
                 <DropdownItem asChild><Link href={`/s/${client}`}><ExternalLink /> Open client account</Link></DropdownItem>
               </>
+            ) : conv.kind === "client_dm" && client ? (
+              <DropdownItem asChild><Link href={`${base}?c=${client}`}><MessagesSquare /> {clientName(client)}'s chat</Link></DropdownItem>
             ) : data.group ? (
               <GroupMenu agencyId={agencyId} group={data.group} />
             ) : null

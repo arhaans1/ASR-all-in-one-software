@@ -32,6 +32,8 @@ export type CommExtensions = {
   messageFooter?: (m: CommMessage) => ReactNode;
   /** A finished call's line in # General: what its "Call back" does for this person (null: no button). */
   callBack?: (e: CommCallEvent) => (() => void) | null;
+  /** A person's card: what "Call" does for this viewer (null: no Call). */
+  callPerson?: (p: CommPerson) => (() => void) | null;
 };
 export const CommExtensionsContext = createContext<CommExtensions>({});
 export const useCommExtensions = () => useContext(CommExtensionsContext);

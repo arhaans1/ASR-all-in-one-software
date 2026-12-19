@@ -38,14 +38,16 @@ export const commConversations = pgTable(
   },
   (t) => [
     foreignKey({ name: "comm_conversations_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
-    check("comm_conversations_kind_check", sql`${t.kind} in ('client', 'internal_team', 'internal_group', 'dm')`),
-    check("comm_conversations_client_check", sql`(${t.kind} = 'client') = (${t.subAccountId} is not null)`),
+    // client_dm: one person on the agency's team and one of the client's people, private to the two (sub_account_id set).
+    check("comm_conversations_kind_check", sql`${t.kind} in ('client', 'internal_team', 'internal_group', 'dm', 'client_dm')`),
+    check("comm_conversations_client_check", sql`(${t.kind} in ('client', 'client_dm')) = (${t.subAccountId} is not null)`),
     check("comm_conversations_name_check", sql`(${t.kind} = 'internal_group') = (${t.name} is not null) and (${t.name} is null or (length(${t.name}) between 1 and 60 and ${t.name} = btrim(${t.name})))`),
-    check("comm_conversations_dm_check", sql`(${t.kind} = 'dm') = (${t.dmUserA} is not null and ${t.dmUserB} is not null) and (${t.dmUserA} is null or ${t.dmUserA} < ${t.dmUserB})`),
+    check("comm_conversations_dm_check", sql`(${t.kind} in ('dm', 'client_dm')) = (${t.dmUserA} is not null and ${t.dmUserB} is not null) and (${t.dmUserA} is null or ${t.dmUserA} < ${t.dmUserB})`),
     check("comm_conversations_archived_check", sql`${t.archivedAt} is null or ${t.kind} = 'internal_group'`),
     uniqueIndex("comm_conversations_client_key").on(t.subAccountId).where(sql`${t.kind} = 'client'`),
     uniqueIndex("comm_conversations_team_key").on(t.agencyId).where(sql`${t.kind} = 'internal_team'`),
     uniqueIndex("comm_conversations_dm_key").on(t.agencyId, t.dmUserA, t.dmUserB).where(sql`${t.kind} = 'dm'`),
+    uniqueIndex("comm_conversations_client_dm_key").on(t.subAccountId, t.dmUserA, t.dmUserB).where(sql`${t.kind} = 'client_dm'`),
     index("comm_conversations_agency_idx").on(t.agencyId, t.kind),
   ],
 );

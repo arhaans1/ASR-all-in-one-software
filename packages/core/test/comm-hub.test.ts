@@ -82,6 +82,7 @@ describe("chat files (no database)", () => {
       groups: [{ ...s("2026-01-03"), name: "Design", members: 2 }],
       teammates: [{ ...s(null), user_id: "u1", name: "Asha", online: false }, { ...s("2026-01-05", 2), user_id: "u2", name: "Zed", online: true }],
       clients: [{ ...s("2026-01-02", 1), sub_account_id: "s1", name: "Acme", mine: true }, { ...s(null), sub_account_id: "s2", name: "Bravo", mine: false }],
+      client_dms: [],
     };
     expect(commTeamRows(rail).map((r) => r.key)).toEqual(["internal", "dm:u2", "group:conv-2026-01-03", "dm:u1"]);
     expect(filterCommClients(rail.clients, "mine").map((c) => c.name)).toEqual(["Acme"]);
@@ -89,6 +90,7 @@ describe("chat files (no database)", () => {
     expect(filterCommClients(rail.clients, "all", "bra").map((c) => c.name)).toEqual(["Bravo"]);
     expect(commHubHref("ag", { kind: "client", id: "c", subAccountId: "s1" }, { topic: "t1", thread: "m1" })).toBe("/agency/ag/chat?c=s1&topic=t1&thread=m1");
     expect(commHubHref("ag", { kind: "dm", id: "c", otherUserId: "u1" })).toBe("/agency/ag/chat?team=dm%3Au1");
+    expect(commHubHref("ag", { kind: "client_dm", id: "c", subAccountId: "s1", otherUserId: "u9" })).toBe("/agency/ag/chat?c=s1&dm=u9");
   });
 });
 

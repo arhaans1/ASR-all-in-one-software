@@ -13,15 +13,15 @@ import { useCommChannel, usePoll } from "./use-comm-feed";
 
 const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
 const DAY_KEY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
-const shortWhen = (iso: string | null) => (!iso ? "" : DAY_KEY.format(new Date(iso)) === DAY_KEY.format(new Date()) ? timeOf(iso) : WHEN.format(new Date(iso)));
+export const shortWhen = (iso: string | null) => (!iso ? "" : DAY_KEY.format(new Date(iso)) === DAY_KEY.format(new Date()) ? timeOf(iso) : WHEN.format(new Date(iso)));
 
-function preview(last: CommLast) {
+export function preview(last: CommLast) {
   if (!last) return "No messages yet";
   const what = last.deleted ? "Message deleted" : last.body || (last.files ? (last.files === 1 ? "Sent a file" : `Sent ${last.files} files`) : "");
   return `${last.author ? `${last.author}: ` : ""}${last.topic ? `#${last.topic} · ` : ""}${what}`;
 }
 
-function Unread({ n }: { n: number }) {
+export function Unread({ n }: { n: number }) {
   return n ? <span className="shrink-0 rounded-full bg-brand px-1.5 text-[11px] leading-5 font-semibold text-on-brand" aria-label={`${n} unread`}>{n > 99 ? "99+" : n}</span> : null;
 }
 
@@ -63,6 +63,7 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
   const q = query.trim().toLowerCase();
   const team = useMemo(() => commTeamRows(rail).filter((r) => !q || r.name.toLowerCase().includes(q)), [rail, q]);
   const clients = filterCommClients(rail.clients, filter, query);
+  const clientDms = (rail.client_dms ?? []).filter((d) => (filter !== "unread" || d.unread > 0) && (!q || `${d.name} ${d.client_name}`.toLowerCase().includes(q)));
   const shownTeam = allTeam || q ? team : team.slice(0, COMM_TEAM_ROWS);
   const teamUnread = team.reduce((n, r) => n + r.unread, 0);
 
@@ -94,7 +95,7 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
             {hits.map((h) => (
               <Link key={h.message_id} href={commHubHref(agencyId, { kind: h.kind, id: h.conversation_id, subAccountId: h.sub_account_id, otherUserId: h.other_user }, { topic: h.topic_id, thread: h.thread })} className="block px-4 py-2 hover:bg-surface-muted">
                 <span className="flex items-baseline justify-between gap-2 text-xs text-muted">
-                  <span className="truncate font-medium text-ink">{h.name}{h.kind !== "dm" ? ` · #${h.topic}` : ""}</span>
+                  <span className="truncate font-medium text-ink">{h.name}{h.kind !== "dm" && h.kind !== "client_dm" ? ` · #${h.topic}` : ""}</span>
                   <span className="shrink-0">{shortWhen(h.at)}</span>
                 </span>
                 <span className="line-clamp-2 text-sm text-muted"><span className="text-ink">{h.author}:</span> {h.snippet}</span>
@@ -148,6 +149,28 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
                 ) : null}
               </>
             ) : null}
+          </section>
+        ) : null}
+        {filter !== "mine" && clientDms.length ? (
+          <section aria-label="Client messages" className="border-b border-line py-1" data-rail-client-dms>
+            <h3 className="px-4 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Client messages</h3>
+            {clientDms.map((d) => {
+              const key = `cdm:${d.sub_account_id}:${d.user_id}`;
+              return (
+                <Link key={d.conversation_id} href={`/agency/${agencyId}/chat?c=${d.sub_account_id}&dm=${d.user_id}`} aria-current={active === key ? "page" : undefined}
+                  className={cn("flex w-full items-center gap-2 px-4 py-1.5 text-left hover:bg-surface-muted", active === key && "bg-brand-soft")} data-rail-client-dm={d.user_id}>
+                  <span className="relative shrink-0">
+                    <Avatar name={d.name} size="sm" />
+                    {d.online ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-success" aria-label="online" /> : null}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className={cn("block truncate text-sm", d.unread ? "font-semibold text-ink" : "text-ink")}>{d.name} <span className="font-normal text-muted">· {d.client_name}</span></span>
+                    {d.last ? <span className="block truncate text-xs text-muted">{preview(d.last)}</span> : null}
+                  </span>
+                  <Unread n={d.unread} />
+                </Link>
+              );
+            })}
           </section>
         ) : null}
         <section aria-label="Client accounts" className="py-1">
