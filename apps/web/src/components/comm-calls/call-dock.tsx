@@ -1,19 +1,45 @@
 "use client";
 
-import { CALL_RING_TIMEOUT_MS, formatCallDuration, type CallView, type IceServer } from "@asr/core/comm-calls-client";
+import {
+  CALL_CANDIDATES_BATCH,
+  CALL_RECONNECT_MS,
+  CALL_RING_TIMEOUT_MS,
+  formatCallDuration,
+  type CallCandidate,
+  type CallEndDetail,
+  type CallView,
+  type IceServer,
+} from "@asr/core/comm-calls-client";
 import { Mic, MicOff, Phone, PhoneIncoming, PhoneOff } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui";
-import { answerCallAction, callBackAction, callIceAction, endCallAction, getCallAction, incomingCallsAction, startCallAction } from "./actions";
+import {
+  answerCallAction,
+  callBackAction,
+  callCandidatesAction,
+  callConnectedAction,
+  callIceAction,
+  endCallAction,
+  getCallAction,
+  incomingCallsAction,
+  restartCallAction,
+  startCallAction,
+} from "./actions";
 
 /**
  * In-app voice calls (docs/COMM-HUB.md "Calls"): browser to browser audio (WebRTC). The two session descriptions travel
  * through the database (app.comm_call_*), read as the person; a Realtime ping on `comm-call-<me>` (ids only) says when
  * to read again, with a poll as the fallback. Mounted once in the agency and client-account layouts, so an incoming call
  * rings on any page; a push's "?call=<id>" link answers it. No phone numbers: nothing here dials one.
+ *
+ * Connecting reliably: each side's description carries the routes found in its first 2.5 s; routes found later
+ * (TURN relays often are) follow as ICE candidates (trickle ICE). A connection that drops (Wi-Fi to mobile data, a
+ * tunnel) shows "Reconnecting…" while the caller restarts ICE, for up to 10 s. A tapped notification is handed to this
+ * page by the service worker instead of reloading it, so a call that's on stays on.
  */
 
-type Phase = "idle" | "preparing" | "outgoing" | "incoming" | "connecting" | "connected";
+type Phase = "idle" | "preparing" | "outgoing" | "incoming" | "connecting" | "connected" | "reconnecting";
 type Fallback = (reason: "unavailable" | "no_answer", message: string) => void;
 type CallsApi = {
   /** A client calls their Account Manager. `onFallback` offers a callback or voice note when they can't answer. */
@@ -28,7 +54,7 @@ export const useCalls = () => useContext(CallsContext);
 
 const ENDED = new Set(["declined", "missed", "cancelled", "ended", "failed"]);
 
-/** Waits until the browser has found its network routes (or a short time), so one description carries them all. */
+/** Waits until the browser has found its network routes (or a short time); routes found later are trickled. */
 function gathered(pc: RTCPeerConnection, ms = 2500): Promise<void> {
   if (pc.iceGatheringState === "complete") return Promise.resolve();
   return new Promise((resolve) => {
@@ -42,6 +68,30 @@ function gathered(pc: RTCPeerConnection, ms = 2500): Promise<void> {
     pc.addEventListener("icegatheringstatechange", check);
   });
 }
+
+/** Whether the call's selected route goes through a TURN relay (for the call record; false when unknown). */
+async function relayedNow(conn: RTCPeerConnection): Promise<boolean> {
+  try {
+    const stats = await conn.getStats();
+    let pairId: string | undefined;
+    stats.forEach((r: { type: string; selectedCandidatePairId?: string }) => {
+      if (r.type === "transport" && r.selectedCandidatePairId) pairId = r.selectedCandidatePairId;
+    });
+    let pair: { localCandidateId?: string; remoteCandidateId?: string } | undefined;
+    stats.forEach((r: { type: string; id: string; selected?: boolean; nominated?: boolean; state?: string; localCandidateId?: string; remoteCandidateId?: string }) => {
+      if (pair || r.type !== "candidate-pair") return;
+      if (pairId ? r.id === pairId : r.selected || (r.nominated && r.state === "succeeded")) pair = r;
+    });
+    if (!pair) return false;
+    const type = (id?: string) => (id ? (stats.get(id) as { candidateType?: string } | undefined)?.candidateType : undefined);
+    return type(pair.localCandidateId) === "relay" || type(pair.remoteCandidateId) === "relay";
+  } catch {
+    return false;
+  }
+}
+
+/** The part of a path that decides which layout (and call dock) a page is in: /agency/<id> or /s/<id>. */
+const layoutRoot = (path: string) => path.split("/").slice(0, 3).join("/");
 
 /** A soft two-tone ring (Web Audio), while a call rings. Browsers may keep it silent until the page was used once. */
 function useRingtone(on: boolean) {
@@ -109,6 +159,7 @@ function useCallChannel(me: string, onPing: (callId: string) => void) {
 }
 
 export function CallDock({ me, children }: { me: string; children: ReactNode }) {
+  const router = useRouter();
   const [phase, setPhase] = useState<Phase>("idle");
   const [call, setCall] = useState<CallView | null>(null);
   const [peer, setPeer] = useState("");
@@ -120,10 +171,28 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   const local = useRef<MediaStream | null>(null);
   const remote = useRef<HTMLAudioElement | null>(null);
   const callId = useRef<string | null>(null);
+  const role = useRef<"caller" | "callee" | null>(null);
   const phaseRef = useRef<Phase>("idle");
   const ringTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fallback = useRef<Fallback | null>(null);
   const ignored = useRef(new Set<string>());
+  // Trickle ICE: whether this side's description went out (later candidates are sent on their own), the ones waiting
+  // to go, how many of the other side's were added, and the ones that came before the description they belong to.
+  const described = useRef(false);
+  const outbox = useRef<CallCandidate[]>([]);
+  const flushing = useRef(false);
+  const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const appliedRemote = useRef(0);
+  const laterRemote = useRef<CallCandidate[]>([]);
+  // Reconnecting: whether the call ever connected, the latest restart offer sent (caller) or answered (callee), the
+  // restart answer applied (caller), and the give-up and retry timers.
+  const wasConnected = useRef(false);
+  const settingAnswer = useRef(false);
+  const restartSeq = useRef(0);
+  const restartApplied = useRef(0);
+  const restarting = useRef(false);
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   phaseRef.current = phase;
 
   const go = (p: Phase) => {
@@ -131,10 +200,20 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     setPhase(p);
   };
 
+  const clearReconnect = () => {
+    if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
+    if (retryTimer.current) clearInterval(retryTimer.current);
+    reconnectTimer.current = null;
+    retryTimer.current = null;
+  };
+
   /** Closes the connection and microphone; `message` stays on screen for a moment. */
   const cleanup = useCallback((message: string | null = null) => {
     if (ringTimer.current) clearTimeout(ringTimer.current);
     ringTimer.current = null;
+    if (flushTimer.current) clearTimeout(flushTimer.current);
+    flushTimer.current = null;
+    clearReconnect();
     pc.current?.close();
     pc.current = null;
     local.current?.getTracks().forEach((t) => t.stop());
@@ -142,7 +221,16 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     if (remote.current) remote.current.srcObject = null;
     if (callId.current) ignored.current.add(callId.current);
     callId.current = null;
+    role.current = null;
     fallback.current = null;
+    described.current = false;
+    outbox.current = [];
+    appliedRemote.current = 0;
+    laterRemote.current = [];
+    wasConnected.current = false;
+    restartSeq.current = 0;
+    restartApplied.current = 0;
+    restarting.current = false;
     setCall(null);
     setMuted(false);
     setSince(null);
@@ -155,6 +243,95 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     const t = setTimeout(() => setNotice(null), 5000);
     return () => clearTimeout(t);
   }, [notice]);
+
+  /** Sends the candidates waiting to go (in batches, once the call has an id). */
+  const flush = async () => {
+    const id = callId.current;
+    if (!id || flushing.current || !outbox.current.length) return;
+    flushing.current = true;
+    const batch = outbox.current.splice(0, CALL_CANDIDATES_BATCH);
+    try {
+      await callCandidatesAction(id, batch);
+    } finally {
+      flushing.current = false;
+    }
+    if (outbox.current.length && callId.current === id) scheduleFlush();
+  };
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  const scheduleFlush = () => {
+    if (flushTimer.current) return;
+    flushTimer.current = setTimeout(() => {
+      flushTimer.current = null;
+      void flushRef.current();
+    }, 250);
+  };
+
+  /** Adds the other side's candidates not added yet; ones for a description that hasn't arrived wait for it. */
+  const applyCandidates = async (conn: RTCPeerConnection, list: CallCandidate[], retry = false) => {
+    if (!conn.remoteDescription) return;
+    const next = retry ? laterRemote.current.splice(0) : list.slice(appliedRemote.current);
+    if (!retry) appliedRemote.current = list.length;
+    for (const c of next) {
+      try {
+        await conn.addIceCandidate(c);
+      } catch {
+        // From a reconnect whose description isn't here yet (a newer username fragment): try again after it is.
+        if (!retry && c.usernameFragment) laterRemote.current.push(c);
+      }
+    }
+  };
+
+  /** Ends a call whose connection never came up or didn't come back. */
+  const giveUp = (detail: CallEndDetail) => {
+    const id = callId.current;
+    if (id) void endCallAction(id, "failed", detail);
+    cleanup(detail === "dropped" ? "The call dropped and couldn't reconnect." : "The call couldn't connect. Check your internet and try again.");
+  };
+  const giveUpRef = useRef(giveUp);
+  giveUpRef.current = giveUp;
+
+  /** The caller restarts ICE: a new offer with fresh routes; the callee answers it (see refresh). */
+  const restartIce = async () => {
+    const conn = pc.current;
+    const id = callId.current;
+    if (!conn || !id || role.current !== "caller" || restarting.current || conn.connectionState === "closed") return;
+    restarting.current = true;
+    try {
+      // An earlier restart offer that never got its answer is withdrawn first.
+      if (conn.signalingState === "have-local-offer") await conn.setLocalDescription({ type: "rollback" });
+      described.current = false;
+      conn.restartIce();
+      await conn.setLocalDescription(await conn.createOffer({ iceRestart: true }));
+      await gathered(conn, 1500);
+      const sdp = conn.localDescription?.sdp ?? "";
+      described.current = true;
+      const r = await restartCallAction(id, null, sdp);
+      if (r.ok && callId.current === id) restartSeq.current = r.data;
+      scheduleFlush();
+    } catch {
+      described.current = true;
+    } finally {
+      restarting.current = false;
+    }
+  };
+  const restartRef = useRef(restartIce);
+  restartRef.current = restartIce;
+
+  /** The connection dropped after it was up: "Reconnecting…" for up to 10 s (a little longer for the callee). */
+  const beginReconnect = (now: boolean) => {
+    if (phaseRef.current !== "reconnecting") go("reconnecting");
+    if (!reconnectTimer.current) {
+      reconnectTimer.current = setTimeout(() => giveUpRef.current("dropped"), CALL_RECONNECT_MS + (role.current === "callee" ? 3000 : 0));
+    }
+    if (role.current !== "caller") return;
+    // "disconnected" often comes back by itself within a moment; "failed" never does.
+    const stillDown = () => phaseRef.current === "reconnecting" && !!pc.current && pc.current.connectionState !== "connected";
+    if (now) void restartRef.current();
+    else setTimeout(() => stillDown() && void restartRef.current(), 2000);
+    // Each try takes a few seconds to reach the callee and back; another follows if the first didn't work.
+    if (!retryTimer.current) retryTimer.current = setInterval(() => stillDown() && void restartRef.current(), 5000);
+  };
 
   /** A connection with the microphone on, for either side. */
   const connect = async (): Promise<RTCPeerConnection> => {
@@ -176,15 +353,26 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
         void remote.current.play().catch(() => undefined);
       }
     };
+    conn.onicecandidate = (e) => {
+      // Routes found before the description went out are in it; later ones are sent on their own.
+      if (conn !== pc.current || !e.candidate?.candidate || !described.current) return;
+      const c = e.candidate.toJSON();
+      outbox.current.push({ candidate: c.candidate ?? "", sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? null, usernameFragment: c.usernameFragment ?? null });
+      scheduleFlush();
+    };
     conn.onconnectionstatechange = () => {
       if (conn !== pc.current) return;
-      if (conn.connectionState === "connected") {
+      const state = conn.connectionState;
+      if (state === "connected") {
+        wasConnected.current = true;
+        clearReconnect();
         go("connected");
         setSince((s) => s ?? Date.now());
-      } else if (conn.connectionState === "failed") {
         const id = callId.current;
-        if (id) void endCallAction(id, "failed");
-        cleanup("The call dropped. Please try again.");
+        if (id) void relayedNow(conn).then((relayed) => (callId.current === id ? callConnectedAction(id, relayed) : undefined));
+      } else if (state === "disconnected" || state === "failed") {
+        if (wasConnected.current) beginReconnect(state === "failed");
+        else if (state === "failed") giveUpRef.current("no_route");
       }
     };
     return conn;
@@ -206,20 +394,63 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
         cleanup(null);
         fb("no_answer", `${c.callee.name.split(" ")[0]} can't take the call right now.`);
       } else {
-        cleanup(p === "incoming" ? "Missed call." : c.status === "declined" ? "They can't take the call right now." : "Call ended.");
+        cleanup(
+          p === "incoming" ? "Missed call." :
+          c.status === "declined" ? "They can't take the call right now." :
+          c.endReason === "dropped" ? "The call dropped." :
+          c.endReason === "no_route" ? "The call couldn't connect." :
+          "Call ended.",
+        );
       }
       return;
     }
-    if (c.status === "accepted" && c.role === "caller" && c.answer && pc.current && !pc.current.remoteDescription) {
+    const conn = pc.current;
+    if (!conn) return;
+    if (c.status === "accepted" && c.role === "caller" && c.answer && !conn.remoteDescription && !settingAnswer.current) {
       if (ringTimer.current) clearTimeout(ringTimer.current);
       go("connecting");
+      settingAnswer.current = true;
       try {
-        await pc.current.setRemoteDescription({ type: "answer", sdp: c.answer });
+        await conn.setRemoteDescription({ type: "answer", sdp: c.answer });
       } catch {
-        void endCallAction(id, "failed");
-        cleanup("The call couldn't connect.");
+        void endCallAction(id, "failed", "no_route");
+        return cleanup("The call couldn't connect.");
+      } finally {
+        settingAnswer.current = false;
       }
     }
+    if (id !== callId.current) return;
+    await applyCandidates(conn, c.candidates);
+    const restart = c.status === "accepted" ? c.restart : null;
+    if (!restart) return;
+    if (c.role === "caller" && restart.answer && restart.seq === restartSeq.current && restartApplied.current < restart.seq && conn.signalingState === "have-local-offer") {
+      restartApplied.current = restart.seq;
+      try {
+        await conn.setRemoteDescription({ type: "answer", sdp: restart.answer });
+        await applyCandidates(conn, c.candidates, true);
+      } catch {
+        // A newer restart follows (the retry timer).
+      }
+    } else if (c.role === "callee" && restart.offer && restart.seq > restartSeq.current && !restarting.current) {
+      restartSeq.current = restart.seq;
+      restarting.current = true;
+      try {
+        described.current = false;
+        await conn.setRemoteDescription({ type: "offer", sdp: restart.offer });
+        await applyCandidates(conn, c.candidates, true);
+        await conn.setLocalDescription(await conn.createAnswer());
+        await gathered(conn, 1500);
+        const sdp = conn.localDescription?.sdp ?? "";
+        described.current = true;
+        if (callId.current === id) await restartCallAction(id, restart.seq, sdp);
+        scheduleFlush();
+      } catch {
+        described.current = true;
+      } finally {
+        restarting.current = false;
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the engine's refs are stable
   }, [cleanup]);
 
   // Ringing for me: the Realtime ping, a poll, and the push's ?call= link.
@@ -240,13 +471,23 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     else if (phaseRef.current === "idle") void checkIncoming();
   });
 
+  // The poll behind the ping: every 15 s with Realtime, 5 s without, and at once when the page comes back into view
+  // or the network returns (a phone waking up), only while the page is visible.
   useEffect(() => {
     void checkIncoming();
-    const t = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      if (phaseRef.current === "idle") void checkIncoming();
-    }, connected ? 20_000 : 8_000);
-    return () => clearInterval(t);
+    const check = () => {
+      if (document.visibilityState === "visible" && phaseRef.current === "idle") void checkIncoming();
+    };
+    const t = setInterval(check, connected ? 15_000 : 5_000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    window.addEventListener("focus", check);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+      window.removeEventListener("focus", check);
+    };
   }, [checkIncoming, connected]);
 
   // While a call is on: read it often (the ping usually arrives first).
@@ -256,6 +497,15 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     return () => clearInterval(t);
   }, [phase, refresh]);
 
+  // The network came back while reconnecting: the caller tries again at once.
+  useEffect(() => {
+    const online = () => {
+      if (phaseRef.current === "reconnecting" && role.current === "caller") void restartRef.current();
+    };
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, []);
+
   // The timer on screen.
   useEffect(() => {
     if (phase === "idle") return;
@@ -263,11 +513,13 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     return () => clearInterval(t);
   }, [phase]);
 
-  // Leaving the page hangs up (best effort; the database ends forgotten calls on its own).
+  // Closing the page hangs up (best effort; the database ends forgotten calls on its own). Not when the page is only
+  // put aside (kept in the back/forward cache), and not a call still ringing here (it can be answered elsewhere).
   useEffect(() => {
-    const leave = () => {
+    const leave = (e: PageTransitionEvent) => {
       const id = callId.current;
-      if (id && phaseRef.current !== "idle") void endCallAction(id);
+      if (e.persisted || !id || phaseRef.current === "idle" || phaseRef.current === "incoming") return;
+      void endCallAction(id, null, "page_closed");
     };
     window.addEventListener("pagehide", leave);
     return () => window.removeEventListener("pagehide", leave);
@@ -278,11 +530,13 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     setPeer(name);
     setNotice(null);
     go("preparing");
+    role.current = "caller";
     try {
       const conn = await connect();
       await conn.setLocalDescription(await conn.createOffer());
       await gathered(conn);
       const sdp = conn.localDescription?.sdp ?? "";
+      described.current = true;
       const r = await start(sdp);
       if (!r.ok) throw new Error(r.error);
       if (!r.data.ok) {
@@ -295,6 +549,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
       callId.current = id;
       fallback.current = onFallback;
       go("outgoing");
+      scheduleFlush();
       ringTimer.current = setTimeout(() => {
         if (callId.current !== id || phaseRef.current !== "outgoing") return;
         void endCallAction(id, "missed");
@@ -324,13 +579,18 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     const c = call;
     if (!c?.offer || phaseRef.current !== "incoming") return;
     go("connecting");
+    role.current = "callee";
     try {
       const conn = await connect();
       await conn.setRemoteDescription({ type: "offer", sdp: c.offer });
+      await applyCandidates(conn, c.candidates);
       await conn.setLocalDescription(await conn.createAnswer());
       await gathered(conn);
-      const r = await answerCallAction(c.id, conn.localDescription?.sdp ?? "");
+      const sdp = conn.localDescription?.sdp ?? "";
+      described.current = true;
+      const r = await answerCallAction(c.id, sdp);
       if (!r.ok) throw new Error(r.error);
+      scheduleFlush();
     } catch (error) {
       cleanup(error instanceof Error ? error.message : "The call couldn't connect.");
     }
@@ -338,26 +598,65 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   const acceptRef = useRef(accept);
   acceptRef.current = accept;
 
-  // A tapped push opens "...?call=<id>": answer that call (once).
+  /** Answers the call a tapped notification was for (the "?call=<id>" link). */
+  const openCall = async (id: string) => {
+    if (phaseRef.current === "incoming" && callId.current === id) return acceptRef.current();
+    if (phaseRef.current !== "idle") return;
+    const r = await getCallAction(id);
+    if (!r.ok || !r.data) return;
+    const c = r.data;
+    if (c.role !== "callee" || c.status !== "ringing" || !c.offer) return setNotice(c.status === "ringing" ? null : "That call has ended.");
+    if (phaseRef.current !== "idle") return;
+    callId.current = c.id;
+    setCall(c);
+    setPeer(c.direction === "to_agency" ? `${c.caller.name} · ${c.clientName}` : c.caller.name);
+    go("incoming");
+    await acceptRef.current();
+  };
+  const openCallRef = useRef(openCall);
+  openCallRef.current = openCall;
+
+  // A push opened the page at "...?call=<id>": answer that call (once).
   useEffect(() => {
     const url = new URL(window.location.href);
     const id = url.searchParams.get("call");
     if (!id) return;
     url.searchParams.delete("call");
     window.history.replaceState(window.history.state, "", url);
-    void (async () => {
-      const r = await getCallAction(id);
-      if (!r.ok || !r.data) return;
-      const c = r.data;
-      if (c.role !== "callee" || c.status !== "ringing" || !c.offer) return setNotice(c.status === "ringing" ? null : "That call has ended.");
-      if (phaseRef.current !== "idle") return;
-      callId.current = c.id;
-      setCall(c);
-      setPeer(c.direction === "to_agency" ? `${c.caller.name} · ${c.clientName}` : c.caller.name);
-      go("incoming");
-      await acceptRef.current();
-    })();
+    void openCallRef.current(id);
   }, []);
+
+  // A notification tapped while this page is open: the service worker hands its link here instead of reloading the
+  // page (which would cut a call off). Calls are answered in place; other links open without a reload, unless a call
+  // is on and the link is in the other layout (moving there would end it).
+  useEffect(() => {
+    const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
+    if (!sw) return;
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { type?: string; url?: unknown } | null;
+      if (!d || d.type !== "asr-open" || typeof d.url !== "string") return;
+      const reply = (handled: boolean) => e.ports[0]?.postMessage({ handled });
+      let url: URL;
+      try {
+        url = new URL(d.url, window.location.origin);
+      } catch {
+        return reply(false);
+      }
+      if (url.origin !== window.location.origin) return reply(false);
+      const id = url.searchParams.get("call");
+      if (id) {
+        void openCallRef.current(id);
+        return reply(true);
+      }
+      const onCall = phaseRef.current !== "idle";
+      if (onCall && layoutRoot(url.pathname) !== layoutRoot(window.location.pathname)) return reply(true);
+      router.push(url.pathname + url.search + url.hash);
+      reply(true);
+    };
+    sw.addEventListener("message", onMessage);
+    sw.startMessages?.();
+    return () => sw.removeEventListener("message", onMessage);
+  }, [router]);
 
   const hangUp = () => {
     const id = callId.current;
@@ -392,6 +691,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
                   phase === "outgoing" ? `Ringing… ${ringing}` :
                   phase === "incoming" ? (call?.direction === "to_client" ? "is calling you back" : "is calling") :
                   phase === "connecting" ? "Connecting…" :
+                  phase === "reconnecting" ? "Reconnecting…" :
                   elapsed ? <span data-call-timer>{elapsed}</span> : "Connected"}
               </p>
             </div>
@@ -408,7 +708,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
               </>
             ) : (
               <>
-                {phase === "connecting" || phase === "connected" ? (
+                {phase === "connecting" || phase === "connected" || phase === "reconnecting" ? (
                   <button type="button" onClick={toggleMute} aria-pressed={muted} className={cn("inline-flex h-10 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-medium", muted ? "bg-surface-muted text-ink" : "text-ink hover:bg-surface-muted")}>
                     {muted ? <MicOff className="size-4" /> : <Mic className="size-4" />} {muted ? "Unmute" : "Mute"}
                   </button>

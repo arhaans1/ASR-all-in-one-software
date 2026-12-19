@@ -194,7 +194,7 @@ const STATE_DOT: Record<CallAvailability["state"], string> = {
 
 /**
  * The client's Team Chat: "Call Account Manager" with their live status (only when the manager turned calls on), and
- * when they can't answer (Busy, Offline, after hours, or 25 seconds of ringing) "Request a callback" or "Send a voice
+ * when they can't answer (Busy, Offline, after hours, or 45 seconds of ringing) "Request a callback" or "Send a voice
  * note" instead. Callback cards under their messages.
  */
 export function ClientCallExtensions({ subAccountId, conversationId, me, timeZone, initialAvailability, initialCallbacks, children }: {

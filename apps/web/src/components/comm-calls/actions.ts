@@ -1,9 +1,11 @@
 "use server";
 
 import {
+  addCallCandidates,
   answerCall,
   callBack,
-  callIceServers,
+  callConnected,
+  callIceServersFor,
   chatFileStore,
   clientChatGeneral,
   endCall,
@@ -15,6 +17,7 @@ import {
   postCommMessage,
   recordVoiceNote,
   requestCallback,
+  restartCall,
   saveCallSettings,
   sendCallAlert,
   setCallStatus,
@@ -25,6 +28,8 @@ import {
   voiceNoteUploadTarget,
   type CallAvailability,
   type CallbackCard,
+  type CallCandidate,
+  type CallEndDetail,
   type CallbackStatus,
   type CallSettingsInput,
   type CallStartResult,
@@ -56,11 +61,20 @@ const id = (v: unknown, what: string) => {
 const alert = (kind: "call" | "callback" | "voice_note", itemId: string) =>
   after(() => sendCallAlert((fn) => withService(getDatabase(), fn), kind, itemId).then(() => undefined));
 
-/** STUN, plus TURN when the server has one (its credentials only reach signed-in people, when they make or take a call). */
+/**
+ * STUN, plus TURN when the server has one: short-lived Cloudflare credentials, or the fixed TURN settings. They only
+ * reach signed-in people, when they make or take a call; the Cloudflare key itself never leaves the server.
+ */
 export async function callIceAction(): Promise<DataResult<IceServer[]>> {
   return runDataAction(async () => {
     await requireUser();
-    return callIceServers({ url: process.env.NEXT_PUBLIC_TURN_URL, username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL });
+    return callIceServersFor({
+      cloudflareKeyId: process.env.CLOUDFLARE_TURN_KEY_ID,
+      cloudflareKeySecret: process.env.CLOUDFLARE_TURN_KEY_SECRET,
+      url: process.env.NEXT_PUBLIC_TURN_URL,
+      username: process.env.TURN_USERNAME,
+      credential: process.env.TURN_CREDENTIAL,
+    });
   }, "callIce");
 }
 
@@ -96,8 +110,30 @@ export async function answerCallAction(callId: string, answer: string): Promise<
   return runDataAction(async () => (await asUser((tx) => answerCall(tx, id(callId, "that call"), String(answer ?? ""))), null), "answerCall");
 }
 
-export async function endCallAction(callId: string, reason: "missed" | "failed" | null = null): Promise<DataResult<string>> {
-  return runDataAction(() => asUser((tx) => endCall(tx, id(callId, "that call"), reason === "missed" || reason === "failed" ? reason : null)), "endCall");
+const END_DETAILS: CallEndDetail[] = ["no_route", "dropped", "page_closed"];
+export async function endCallAction(callId: string, reason: "missed" | "failed" | null = null, detail: CallEndDetail | null = null): Promise<DataResult<string>> {
+  return runDataAction(
+    () =>
+      asUser((tx) =>
+        endCall(tx, id(callId, "that call"), reason === "missed" || reason === "failed" ? reason : null, detail && END_DETAILS.includes(detail) ? detail : null),
+      ),
+    "endCall",
+  );
+}
+
+/** ICE candidates found after this side's description went out (trickle ICE). */
+export async function callCandidatesAction(callId: string, candidates: CallCandidate[]): Promise<DataResult<null>> {
+  return runDataAction(async () => (await asUser((tx) => addCallCandidates(tx, id(callId, "that call"), candidates)), null), "callCandidates");
+}
+
+/** Reconnecting a dropped call: the caller's new offer (seq null), or the callee's answer to offer number `seq`. */
+export async function restartCallAction(callId: string, seq: number | null, sdp: string): Promise<DataResult<number>> {
+  return runDataAction(() => asUser((tx) => restartCall(tx, id(callId, "that call"), typeof seq === "number" ? seq : null, String(sdp ?? ""))), "restartCall");
+}
+
+/** The call connected; whether its audio goes through a TURN relay. */
+export async function callConnectedAction(callId: string, relayed: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => (await asUser((tx) => callConnected(tx, id(callId, "that call"), relayed === true)), null), "callConnected");
 }
 
 export async function requestCallbackAction(input: { subAccountId: string; preferredAt: string; note: string }): Promise<DataResult<string>> {

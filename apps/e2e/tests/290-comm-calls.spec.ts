@@ -101,7 +101,12 @@ test("client calls: settings, a call that connects, Busy → callback and voice 
   await shot(page, "04-agency-connected");
   await cleo.getByRole("button", { name: "Hang up" }).click();
   await expect(page.locator("[data-call-dock]")).toHaveCount(0, { timeout: 20_000 });
-  expect((await db<{ status: string }[]>`select status from comm_calls where sub_account_id = ${subAccountId} order by created_at desc limit 1`)[0]?.status).toBe("ended");
+  // Why it ended, and whether the audio went through a relay (it didn't: both browsers are on this machine).
+  expect((await db<{ status: string; end_reason: string; relayed: boolean | null }[]>`select status, end_reason, relayed from comm_calls where sub_account_id = ${subAccountId} order by created_at desc limit 1`)[0]).toEqual({
+    status: "ended",
+    end_reason: "hung_up",
+    relayed: false,
+  });
   expect(await db`select 1 from comm_call_signals s join comm_calls c on c.id = s.call_id where c.sub_account_id = ${subAccountId}`).toHaveLength(0);
 
   // ── Busy: the client gets a callback or a voice note instead ──

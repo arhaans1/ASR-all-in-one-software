@@ -48,7 +48,20 @@ export type CallView = {
   /** The other side's session description (callee: the offer while ringing; caller: the answer once accepted). */
   offer: string | null;
   answer: string | null;
+  /** The other side's ICE candidates found after its description went out (trickle ICE), in order. */
+  candidates: CallCandidate[];
+  /** Reconnecting (an ICE restart): the caller's latest offer number, with the offer (callee) or answer (caller). */
+  restart: { seq: number; offer: string | null; answer: string | null } | null;
+  /** Why the call ended (once it has). */
+  endReason: CallEndReason | null;
+  /** Whether the audio went through a TURN relay. */
+  relayed: boolean | null;
 };
+/** A browser ICE candidate (RTCIceCandidateInit). */
+export type CallCandidate = { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null; usernameFragment?: string | null };
+export type CallEndReason = "hung_up" | "declined" | "cancelled" | "no_answer" | "no_route" | "dropped" | "page_closed" | "timed_out";
+/** What the browser can say about why it ended a call (the rest follows from who ended it and when). */
+export type CallEndDetail = "no_route" | "dropped" | "page_closed";
 
 export type CallbackStatus = "pending" | "scheduled" | "done" | "cancelled";
 export type CallbackCard = {
@@ -65,8 +78,15 @@ export type CallbackCard = {
   doneByName: string | null;
 };
 
-/** Ringing this long with no answer offers a callback or a voice note instead. */
-export const CALL_RING_TIMEOUT_MS = 25_000;
+/**
+ * Ringing this long with no answer offers a callback or a voice note instead. 45 seconds, like phone networks: long
+ * enough to find a phone in a bag (the database lets a ring be answered for 60 seconds).
+ */
+export const CALL_RING_TIMEOUT_MS = 45_000;
+/** A dropped connection gets this long to come back (an ICE restart) before the call ends. */
+export const CALL_RECONNECT_MS = 10_000;
+/** Most late ICE candidates sent at once (the database takes 50 a time, 200 a side). */
+export const CALL_CANDIDATES_BATCH = 50;
 export const CALLBACK_NOTE_MAX = 500;
 export const VOICE_NOTE_MAX_MS = 5 * 60_000;
 export const VOICE_NOTE_MAX_BYTES = 10 * 1024 * 1024;
@@ -116,6 +136,25 @@ export function formatCallHours(hours: CallHours): string {
 
 /** STUN always; a TURN server too when the server has one set up (NEXT_PUBLIC_TURN_URL, TURN_USERNAME, TURN_CREDENTIAL). */
 export type IceServer = { urls: string | string[]; username?: string; credential?: string };
+/**
+ * Cloudflare's TURN service answers "generate-ice-servers" with STUN and TURN addresses and short-lived credentials.
+ * Keeps only well-formed entries (stun:, turn: or turns: addresses), so nothing else reaches the browser.
+ */
+export function cloudflareIceServers(body: unknown): IceServer[] {
+  const list = (body as { iceServers?: unknown } | null)?.iceServers;
+  if (!Array.isArray(list)) return [];
+  const out: IceServer[] = [];
+  for (const s of list) {
+    if (!s || typeof s !== "object") continue;
+    const e = s as { urls?: unknown; username?: unknown; credential?: unknown };
+    const urls = (Array.isArray(e.urls) ? e.urls : [e.urls]).filter((u): u is string => typeof u === "string" && /^(stun|turns?):/.test(u));
+    if (!urls.length) continue;
+    const turn = urls.some((u) => /^turns?:/.test(u));
+    if (turn && (typeof e.username !== "string" || typeof e.credential !== "string")) continue;
+    out.push({ urls, ...(turn ? { username: e.username as string, credential: e.credential as string } : {}) });
+  }
+  return out;
+}
 export function callIceServers(turn: { url?: string | null; username?: string | null; credential?: string | null } = {}): IceServer[] {
   const servers: IceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
   const urls = (turn.url ?? "").split(",").map((u) => u.trim()).filter((u) => /^turns?:/.test(u));

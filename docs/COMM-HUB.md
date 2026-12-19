@@ -183,15 +183,36 @@ shown or dialled anywhere.
   (`[data-call-manager=<state>]`) only shows when calls are on, and re-checks every 30 s.
 - **Calls** (`comm_calls`, `comm_call_signals`): `app.comm_call_start` (client → manager) and `app.comm_call_back`
   (manager → client, from a callback) refuse when the other side isn't available (hint `unavailable`; the client then
-  gets the fallback dialog). Signalling is non-trickle: each side gathers ICE for about 2.5 s and sends its whole SDP
-  with `app.comm_call_answer` / the start call; the SDP rows are deleted when the call ends. Realtime broadcasts on
-  `comm-call-<userId>` (event `call`) carry ids only; the dock reads the call with `app.comm_call_get` and polls
-  (1.5 s while ringing, 5 s while connected, and incoming every 20 s, or 8 s without Realtime).
-  `app.comm_call_expire` marks rings over 60 s missed and calls over 4 h ended. The client gives up after a 25 s ring.
-  ICE: Google STUN, plus TURN when `NEXT_PUBLIC_TURN_URL`, `TURN_USERNAME` and `TURN_CREDENTIAL` are set (given only
-  to signed-in people, by `callIceAction`).
+  gets the fallback dialog). Each side gathers ICE for about 2.5 s and sends its SDP with the routes found so far
+  (`app.comm_call_answer` / the start call); routes found later (TURN relays often are) follow as trickled candidates
+  (`app.comm_call_candidates`: up to 50 at a time and 200 a side, only `candidate`, `sdpMid`, `sdpMLineIndex` and
+  `usernameFragment` kept; the callee reads the caller's while it rings, the caller the callee's once answered). The
+  SDP rows are deleted when the call ends. Realtime broadcasts on `comm-call-<userId>` (event `call`) carry ids only;
+  the dock reads the call with `app.comm_call_get` and polls (1.5 s while ringing or reconnecting, 5 s while connected,
+  and incoming every 15 s with Realtime or 5 s without, plus at once when the page comes back into view, regains focus
+  or the network returns). `app.comm_call_expire` marks rings over 60 s missed and calls over 4 h ended. The caller
+  gives up after a 45 s ring (`CALL_RING_TIMEOUT_MS`).
+- **Reconnecting**: a connection that drops after it was up (`disconnected` or `failed`) shows "Reconnecting…"
+  (`[data-call-dock="reconnecting"]`). The caller restarts ICE (`app.comm_call_restart`: the caller's numbered offer,
+  the callee's answer to that number; at once on `failed`, after 2 s on `disconnected`, again every 5 s), for up to
+  10 s (`CALL_RECONNECT_MS`; the callee waits 3 s longer), then ends the call as `failed` / `dropped`.
+- **Why calls end** (`comm_calls.end_reason`): `hung_up`, `declined`, `cancelled`, `no_answer`, `no_route` (never
+  connected), `dropped`, `page_closed` or `timed_out` (left open 4 h), from `app.comm_call_end(call, reason, detail)`
+  and `app.comm_call_expire`. `comm_calls.relayed` (`app.comm_call_connected`) records whether the audio went through a
+  TURN relay. Closing the page ends the call (`page_closed`), but not when the page only goes into the back/forward
+  cache, and not a call still ringing on that device.
+- **ICE servers** (`callIceAction`, only for signed-in people): with `CLOUDFLARE_TURN_KEY_ID` and
+  `CLOUDFLARE_TURN_KEY_SECRET` on the server, short-lived Cloudflare TURN credentials (`callIceServersFor`: 6-hour
+  credentials, reused for an hour; the key never leaves the server; $0.05 per GB after 1,000 GB a month). Without them,
+  or if Cloudflare doesn't answer in 3 s: Google STUN, plus TURN when `NEXT_PUBLIC_TURN_URL`, `TURN_USERNAME` and
+  `TURN_CREDENTIAL` are set. To set up Cloudflare: Dashboard → Realtime → TURN Server → Create, then add the key ID and
+  token as Sensitive variables in Vercel (Production and Preview); they apply from the next deploy.
+- **Notification taps** (`apps/web/public/sw.js`): when an app page is open, the service worker hands it the link
+  (`postMessage` `asr-open`, answered within 500 ms) instead of reloading it, so a call that's on isn't cut off. The
+  call dock answers `?call=` links in place and opens other links without a reload (not into the other layout while
+  a call is on). Pages that don't answer are navigated as before.
 - **Call dock** (`apps/web/src/components/comm-calls/call-dock.tsx`, in both layouts): the ringing / connected overlay
-  (`[data-call-dock=<phase>]`, Accept, Decline, Mute, Hang up, timer), a ringtone, and `?call=<id>`, which answers the
+  (`[data-call-dock=<phase>]`: preparing, outgoing, incoming, connecting, connected, reconnecting; Accept, Decline, Mute, Hang up, timer), a ringtone, and `?call=<id>`, which answers the
   call a push notification was tapped for.
 - **Callbacks** (`comm_callbacks`): "Request a callback" (a time and a note, up to 500 characters) posts a message
   in # General and links the row to it (`app.comm_request_callback`). The message shows a live card
