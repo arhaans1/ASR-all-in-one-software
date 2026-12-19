@@ -232,8 +232,20 @@ shown or dialled anywhere.
   it by its bytes (WebM, MP4 / M4A or Ogg), posts it in # General (so it lands in Library → Chat Uploads like other
   chat files) and records it, removing the file if refused. Messages play it inline (`audio[data-comm-voice-note]`).
 - **Push**: right after a call, callback request or voice note, `after()` sends a push to the other side
-  (`sendCallAlert`: `app.comm_call_alert_claim` as `app_service` claims the row once, then Web Push; calls use urgency
-  high, a 60 s TTL and stay on screen until tapped).
+  (`sendCallAlert`: `app.comm_call_alert_claim` as `app_service` claims the row once, then Web Push). A call's push
+  (`kind: "call"`: urgency high, a 60 s TTL, Answer and Decline buttons, vibration, stays on screen) goes out again
+  every 2 s while it rings, up to the caller's 45 s (`app.comm_call_ring_state` as `app_service`; each one alerts the
+  phone again, with its own sound and vibration settings). Once it stops ringing, a last push with the same tag
+  replaces it: "Missed call from …" (`kind: "missed-call"`, kept a day) when the caller gave up or nobody answered, or
+  a silent "Answered" / "Declined" (`kind: "call-ended"`) that the service worker closes after 3 s, so the ring
+  doesn't stay on the person's other devices. "Decline" on the notification posts to
+  `/api/comm-calls/<id>/decline` (same-origin, as the signed-in person, only while the call still rings for them)
+  without opening the app; "Answer" opens the `?call=` link.
+- **Sounds and the screen** (call dock): an incoming call rings in the app (a phone-style double ring every 3 s, at a
+  normal volume) and vibrates where the device can (Android); the caller hears a quiet ringback ("ring-ring", 400 Hz)
+  while it rings. Browsers keep sound off until the page was used once, so one shared AudioContext is woken by the
+  first tap or key press. The tab's title shows "📞 <name> is calling" while it rings, and the screen stays on during
+  a call (Wake Lock, where the browser allows it).
 - The extension providers merge with any parent `CommExtensionsContext`, so other phases' buttons and footers still
   show next to these.
 

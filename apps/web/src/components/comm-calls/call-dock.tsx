@@ -92,38 +92,114 @@ async function relayedNow(conn: RTCPeerConnection): Promise<boolean> {
 /** The part of a path that decides which layout (and call dock) a page is in: /agency/<id> or /s/<id>. */
 const layoutRoot = (path: string) => path.split("/").slice(0, 3).join("/");
 
-/** A soft two-tone ring (Web Audio), while a call rings. Browsers may keep it silent until the page was used once. */
-function useRingtone(on: boolean) {
-  useEffect(() => {
-    if (!on) return;
-    let ctx: AudioContext | null = null;
+// ── Sounds, vibration and the screen ─────────────────────────────────────────────────────────────────────────────
+// Browsers keep audio silent until the page was used once, so one shared AudioContext is woken by the first tap or
+// key press anywhere; an incoming call then rings even when it arrives later.
+let audio: AudioContext | null = null;
+function sharedAudio(): AudioContext | null {
+  if (typeof window === "undefined" || typeof AudioContext === "undefined") return null;
+  if (!audio || audio.state === "closed") {
     try {
-      ctx = new AudioContext();
+      audio = new AudioContext();
     } catch {
-      return;
+      return null;
     }
-    const ring = () => {
-      if (!ctx || ctx.state === "closed") return;
-      const now = ctx.currentTime;
-      for (const [i, f] of [440, 480].entries()) {
-        const o = ctx.createOscillator();
-        const g = ctx.createGain();
-        o.frequency.value = f;
-        g.gain.setValueAtTime(0, now + i * 0.4);
-        g.gain.linearRampToValueAtTime(0.08, now + i * 0.4 + 0.05);
-        g.gain.linearRampToValueAtTime(0, now + i * 0.4 + 0.35);
-        o.connect(g).connect(ctx.destination);
-        o.start(now + i * 0.4);
-        o.stop(now + i * 0.4 + 0.4);
+  }
+  if (audio.state === "suspended") void audio.resume().catch(() => undefined);
+  return audio;
+}
+if (typeof window !== "undefined") {
+  const wake = () => {
+    if (sharedAudio()?.state === "running") {
+      window.removeEventListener("pointerdown", wake, true);
+      window.removeEventListener("keydown", wake, true);
+    }
+  };
+  window.addEventListener("pointerdown", wake, true);
+  window.addEventListener("keydown", wake, true);
+}
+
+/** Plays tones: [frequency(ies), start s, length s] at a volume, now. */
+function tones(ctx: AudioContext, parts: [number[], number, number][], volume: number) {
+  const now = ctx.currentTime;
+  for (const [freqs, at, len] of parts) {
+    for (const f of freqs) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0, now + at);
+      g.gain.linearRampToValueAtTime(volume, now + at + 0.03);
+      g.gain.setValueAtTime(volume, now + at + len - 0.05);
+      g.gain.linearRampToValueAtTime(0, now + at + len);
+      o.connect(g).connect(ctx.destination);
+      o.start(now + at);
+      o.stop(now + at + len + 0.02);
+    }
+  }
+}
+
+/**
+ * The call's sounds: "ring" (incoming: a phone-style double ring every 3 s, with vibration where the device has it)
+ * or "ringback" (outgoing: the quieter "ring-ring" a caller hears while it rings, India's 400 Hz cadence).
+ */
+function useCallSound(kind: "ring" | "ringback" | null) {
+  useEffect(() => {
+    if (!kind) return;
+    const play = () => {
+      const ctx = sharedAudio();
+      if (ctx && ctx.state === "running") {
+        if (kind === "ring") tones(ctx, [[[880, 1180], 0, 0.4], [[880, 1180], 0.55, 0.4], [[880, 1180], 1.1, 0.4]], 0.12);
+        else tones(ctx, [[[400, 450], 0, 0.4], [[400, 450], 0.6, 0.4]], 0.05);
       }
+      if (kind === "ring") navigator.vibrate?.([600, 250, 600]);
     };
-    ring();
-    const t = setInterval(ring, 2500);
+    play();
+    const t = setInterval(play, 3000);
     return () => {
       clearInterval(t);
-      void ctx?.close().catch(() => undefined);
+      if (kind === "ring") navigator.vibrate?.(0);
+    };
+  }, [kind]);
+}
+
+/** Keeps the screen on during a call (where the browser allows it), again after the page comes back into view. */
+function useWakeLock(on: boolean) {
+  useEffect(() => {
+    if (!on || typeof navigator === "undefined" || !("wakeLock" in navigator)) return;
+    let lock: { release: () => Promise<void> } | null = null;
+    let stopped = false;
+    const take = () => {
+      if (stopped || document.visibilityState !== "visible") return;
+      void (navigator as Navigator & { wakeLock: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock
+        .request("screen")
+        .then((l) => (stopped ? void l.release().catch(() => undefined) : (lock = l)))
+        .catch(() => undefined);
+    };
+    take();
+    document.addEventListener("visibilitychange", take);
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", take);
+      void lock?.release().catch(() => undefined);
     };
   }, [on]);
+}
+
+/** "📞 <name> is calling" in the tab's title while a call rings (alternating with the page's own title). */
+function useRingTitle(text: string | null) {
+  useEffect(() => {
+    if (!text) return;
+    const original = document.title;
+    let flip = false;
+    const t = setInterval(() => {
+      flip = !flip;
+      document.title = flip ? text : original;
+    }, 1000);
+    return () => {
+      clearInterval(t);
+      document.title = original;
+    };
+  }, [text]);
 }
 
 /** Pings on this person's call channel (ids only). Returns whether Realtime is connected. */
@@ -680,7 +756,9 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     setMuted(next);
   };
 
-  useRingtone(phase === "incoming");
+  useCallSound(phase === "incoming" ? "ring" : phase === "outgoing" ? "ringback" : null);
+  useWakeLock(phase === "outgoing" || phase === "connecting" || phase === "connected" || phase === "reconnecting");
+  useRingTitle(phase === "incoming" ? `📞 ${peer.split(" · ")[0] || "Someone"} is calling` : null);
   const elapsed = since ? formatCallDuration(Date.now() - since) : null;
   const ringing = call ? formatCallDuration(Date.now() - new Date(call.createdAt).getTime()) : "";
 

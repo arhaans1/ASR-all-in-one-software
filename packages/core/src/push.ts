@@ -13,7 +13,12 @@ import type { UserTx } from "@asr/db";
 import { UserFacingError } from "./errors";
 
 export type PushSubscriptionKeys = { endpoint: string; p256dh: string; auth: string };
-export type PushMessage = { title: string; body: string; link?: string | null; tag?: string | null };
+/**
+ * `kind` tells the service worker how to show it: "call" rings (Answer / Decline, vibration, stays on screen),
+ * "missed-call" replaces the ring with a normal notification, "call-ended" replaces it quietly and closes it.
+ */
+export type PushKind = "call" | "missed-call" | "call-ended";
+export type PushMessage = { title: string; body: string; link?: string | null; tag?: string | null; kind?: PushKind | null };
 export type PushDevice = { id: string; label: string; createdAt: string; lastSentAt: string | null };
 
 const b64u = (b: Buffer) => b.toString("base64url");
@@ -93,7 +98,7 @@ export async function sendPush(sub: PushSubscriptionKeys, message: PushMessage, 
   if (!publicKey || !privateKey) throw new Error("Push notifications aren't set up (VAPID keys).");
   if (!pushEndpointOk(sub.endpoint)) return { ok: false, gone: true, status: 0 };
   const subject = process.env.VAPID_SUBJECT?.trim() || (await import("./trigger-links")).appOrigin() || "https://example.com";
-  const payload = Buffer.from(JSON.stringify({ title: message.title.slice(0, 200), body: message.body.slice(0, 300), link: message.link ?? null, tag: message.tag ?? null }));
+  const payload = Buffer.from(JSON.stringify({ title: message.title.slice(0, 200), body: message.body.slice(0, 300), link: message.link ?? null, tag: message.tag ?? null, ...(message.kind ? { kind: message.kind } : {}) }));
   const res = await (opts.fetch ?? fetch)(sub.endpoint, {
     method: "POST",
     redirect: "error",
