@@ -117,6 +117,8 @@ export const NOT_IN_MCP: Record<string, string> = {
   ...coveredBy({ updateContactField: "update_contact" }),
   // The contact page's previous / next past the list's page: the next ids in the list's order; search_contacts lists them.
   ...coveredBy({ contactIdsPage: "search_contacts" }),
+  // The deal board's contact drawer: a read-only summary of the contact; get_contact (with get_contact_activity) returns the same.
+  ...coveredBy({ contactPeek: "get_contact" }),
   ...coveredBy({ addAgencyAlertEmail: "set_agency_alert_emails", removeAgencyAlertEmail: "set_agency_alert_emails" }),
   ...coveredBy({ renameWorkflow: "update_workflow (name)", pauseWorkflows: "set_workflow_status (paused)" }),
   ...because("A person's own signature or payment: done by that person in the app", ["countersignDocument", "startAgencySubscription"]),

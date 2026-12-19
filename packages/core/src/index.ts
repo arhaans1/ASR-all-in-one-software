@@ -7,6 +7,7 @@ export * from "./contacts";
 export * from "./contact-ai";
 export * from "./contact-calls";
 export * from "./contact-activity";
+export * from "./contact-peek";
 export * from "./contact-bulk-field";
 export * from "./contact-tasks";
 export * from "./task-repeat";

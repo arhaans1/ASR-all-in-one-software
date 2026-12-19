@@ -17,7 +17,7 @@ import type { BoardDeal, BoardStage, CustomFieldDef, DealStatus } from "@asr/cor
 import { DEAL_CARD_FIELDS } from "@asr/core/deal-card";
 import { dealFilterCount, dealFilterOptions, filterStages, type DealFilter } from "@asr/core/deal-filter";
 import { AlertTriangle, ArrowDown, ArrowUp, Filter, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useTransition, type HTMLAttributes, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CustomFieldsSection } from "@/components/custom-field-input";
@@ -30,6 +30,7 @@ import { DealRecords } from "./deal-records";
 import { useSetBoardTotals } from "./board-totals";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
 import { CardIcon } from "./card-icons";
+import { ContactDrawer } from "./contact-drawer";
 import { DealFilters } from "./deal-filters";
 import { DealTable } from "./deal-table";
 import { LostReasonList } from "./lost-reasons";
@@ -52,7 +53,8 @@ function ago(d: Date, timeZone: string | null | undefined) {
 const DAY_MONTH: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
 const DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 
-type CardCtx = { fields: string[]; dealFields: CustomFieldDef[]; timeZone?: string | null };
+/** `contactHref` / `onContact`: the contact name is a link that opens the contact drawer (people with Contacts). */
+type CardCtx = { fields: string[]; dealFields: CustomFieldDef[]; timeZone?: string | null; contactHref?: (d: BoardDeal) => string; onContact?: (d: BoardDeal) => void };
 
 function customText(v: unknown) {
   if (v == null || v === "") return null;
@@ -61,7 +63,8 @@ function customText(v: unknown) {
   return String(v);
 }
 
-function DealCardBody({ deal, dragging, card }: { deal: BoardDeal; dragging?: boolean; card: CardCtx }) {
+/** `opener`: on the board the title is the card's button (keyboard and screen readers); the whole card opens it by mouse. */
+function DealCardBody({ deal, dragging, card, opener }: { deal: BoardDeal; dragging?: boolean; card: CardCtx; opener?: { label: string; attributes: HTMLAttributes<HTMLElement> } }) {
   const has = (k: string) => card.fields.includes(k);
   const line = (icon: ReactNode, text: string | null, title: string) =>
     text ? (
@@ -73,7 +76,13 @@ function DealCardBody({ deal, dragging, card }: { deal: BoardDeal; dragging?: bo
   return (
     <div className={cn("text-left", dragging && "rotate-1")}>
       <div className="flex items-start justify-between gap-2">
-        <p className="text-sm leading-snug font-medium text-ink">{deal.title}</p>
+        {opener ? (
+          <button type="button" {...opener.attributes} aria-label={opener.label} className="min-w-0 rounded text-left text-sm leading-snug font-medium text-ink">
+            {deal.title}
+          </button>
+        ) : (
+          <p className="text-sm leading-snug font-medium text-ink">{deal.title}</p>
+        )}
         {deal.status !== "open" ? (
           <Badge tone={STATUS_TONE[deal.status]} className="shrink-0 capitalize">
             {deal.status}
@@ -85,7 +94,25 @@ function DealCardBody({ deal, dragging, card }: { deal: BoardDeal; dragging?: bo
           {has("contact") ? (
             <div className="flex min-w-0 items-center gap-1.5">
               <Avatar name={deal.contactName} size="sm" />
-              <span className="truncate text-xs text-muted">{deal.contactName}</span>
+              {card.onContact && card.contactHref && !dragging ? (
+                <a
+                  href={card.contactHref(deal)}
+                  data-contact-link
+                  title={`View ${deal.contactName}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    // Cmd / Ctrl / Shift-click opens the contact page in a new tab or window, as any link.
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                    e.preventDefault();
+                    card.onContact!(deal);
+                  }}
+                  className="truncate rounded text-xs text-muted hover:text-brand hover:underline"
+                >
+                  {deal.contactName}
+                </a>
+              ) : (
+                <span className="truncate text-xs text-muted">{deal.contactName}</span>
+              )}
             </div>
           ) : (
             <span />
@@ -169,16 +196,11 @@ function DraggableDeal({ deal, onOpen, onNotes, card, access, subAccountId }: { 
       aria-busy={saving || undefined}
       className={cn("rounded-lg border border-line bg-surface shadow-xs transition hover:border-line-strong hover:shadow-sm", isDragging && "opacity-30", saving && "pointer-events-none opacity-60")}
     >
-      <button
-        type="button"
-        onClick={onOpen}
-        {...listeners}
-        {...attributes}
-        aria-label={`${deal.title}, ${formatMoney(deal.value, deal.currency)}. Open deal`}
-        className="block w-full touch-manipulation cursor-grab p-3 pb-2 active:cursor-grabbing"
-      >
-        <DealCardBody deal={deal} card={card} />
-      </button>
+      {/* The whole card drags and, by mouse, opens the deal; its title is the button for the keyboard. The contact
+          name is its own link (the contact drawer), so no control sits inside another. */}
+      <div onClick={onOpen} {...listeners} className="block w-full touch-manipulation cursor-grab p-3 pb-2 active:cursor-grabbing">
+        <DealCardBody deal={deal} card={card} opener={{ label: `${deal.title}, ${formatMoney(deal.value, deal.currency)}. Open deal`, attributes }} />
+      </div>
       {access.conversations || access.contacts ? (
         <div className="flex items-center gap-1 border-t border-line px-2 py-1">
           {access.conversations ? (
@@ -506,6 +528,8 @@ export function Board({
     setAddToState(stageId);
   };
   const [notesFor, setNotesFor] = useState<BoardDeal | null>(null);
+  /** The contact drawer (the card's contact name). */
+  const [peekFor, setPeekFor] = useState<BoardDeal | null>(null);
   const [fields, setFields] = useState(cardFields);
   const [editFields, setEditFields] = useState(false);
   const [savingFields, startSaving] = useTransition();
@@ -522,7 +546,7 @@ export function Board({
     setTotals?.({ count: shown.reduce((n, c) => n + c.opportunities.length, 0), total: shown.reduce((sum, c) => sum + c.total, 0) });
   }, [shown, setTotals]);
   useEffect(() => setFields(cardFields), [cardFields]);
-  const card: CardCtx = { fields, dealFields, timeZone };
+  const card: CardCtx = { fields, dealFields, timeZone, ...(access.contacts ? { contactHref: (d: BoardDeal) => `/s/${subAccountId}/contacts/${d.contactId}`, onContact: setPeekFor } : {}) };
   const saveFields = (next: string[]) =>
     startSaving(async () => {
       const before = fields;
@@ -741,6 +765,7 @@ export function Board({
 
       <CardFieldsDialog open={editFields} onOpenChange={setEditFields} value={fields} dealFields={dealFields} onSave={saveFields} pending={savingFields} />
       <NotesSheet subAccountId={subAccountId} deal={notesFor} onClose={() => setNotesFor(null)} onAdded={noteAdded} timeZone={timeZone} />
+      <ContactDrawer subAccountId={subAccountId} contactId={peekFor?.contactId ?? null} contactName={peekFor?.contactName ?? ""} timeZone={timeZone} onClose={() => setPeekFor(null)} />
 
       <Dialog
         open={addTo !== null}
