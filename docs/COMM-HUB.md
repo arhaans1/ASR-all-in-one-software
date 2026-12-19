@@ -217,9 +217,16 @@ shown or dialled anywhere.
   (`postMessage` `asr-open`, answered within 500 ms) instead of reloading it, so a call that's on isn't cut off. The
   call dock answers `?call=` links in place and opens other links without a reload (not into the other layout while
   a call is on). Pages that don't answer are navigated as before.
-- **Call dock** (`apps/web/src/components/comm-calls/call-dock.tsx`, in both layouts): the ringing / connected overlay
-  (`[data-call-dock=<phase>]`: preparing, outgoing, incoming, connecting, connected, reconnecting; Accept, Decline, Mute, Hang up, timer), a ringtone, and `?call=<id>`, which answers the
-  call a push notification was tapped for.
+- **Call dock** (`apps/web/src/components/comm-calls/call-dock.tsx`, in both layouts): the call engine (ringing,
+  connecting, the ringtone) and `?call=<id>`, which answers the call a push notification was tapped for.
+- **Call screen** (`call-screen.tsx`), like a phone's: full screen on phones and a tall centred panel on bigger
+  screens (`[data-call-dock=<phase>]`: preparing, outgoing, incoming, connecting, connected, reconnecting), with the
+  person's initials, name, who they are (the client's name, or "Account Manager"), the state ("Ringing… 0:07",
+  "Connecting…", "Reconnecting…", the timer `[data-call-timer]`) and big round buttons: Accept and Decline (plus
+  "Message": decline with a quick reply or your own words, posted in the client's # General by
+  `declineWithMessageAction`), Mute and Hang up (Cancel while it rings). The chevron minimises it to a bar at the top
+  (`[data-call-minimised]`: name, state, Accept / Decline or Hang up; tap to return), and so does the phone's Back
+  button (the open screen has its own history entry, taken off when the call ends).
 - **Callbacks** (`comm_callbacks`): "Request a callback" (a time and a note, up to 500 characters) posts a message
   in # General and links the row to it (`app.comm_request_callback`). The message shows a live card
   (`[data-callback-card=<status>]`, `app.comm_callback_cards`) with the status; the team gets "Call back now",

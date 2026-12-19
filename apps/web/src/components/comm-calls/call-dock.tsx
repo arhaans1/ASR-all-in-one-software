@@ -10,10 +10,8 @@ import {
   type CallView,
   type IceServer,
 } from "@asr/core/comm-calls-client";
-import { Mic, MicOff, Phone, PhoneIncoming, PhoneOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { cn } from "@/components/ui";
 import {
   answerCallAction,
   callBackAction,
@@ -23,8 +21,10 @@ import {
   endCallAction,
   getCallAction,
   restartCallAction,
+  declineWithMessageAction,
   startCallAction,
 } from "./actions";
+import { CallScreen } from "./call-screen";
 
 /**
  * In-app voice calls (docs/COMM-HUB.md "Calls"): browser to browser audio (WebRTC). The two session descriptions travel
@@ -253,6 +253,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   const [muted, setMuted] = useState(false);
   const [since, setSince] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [minimised, setMinimised] = useState(false);
   const [, tick] = useState(0);
   const pc = useRef<RTCPeerConnection | null>(null);
   const local = useRef<MediaStream | null>(null);
@@ -321,6 +322,7 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     setCall(null);
     setMuted(false);
     setSince(null);
+    setMinimised(false);
     go("idle");
     setNotice(message);
   }, []);
@@ -750,6 +752,29 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
     if (id) void endCallAction(id);
     cleanup(phaseRef.current === "incoming" ? null : "Call ended.");
   };
+  /** Declines and posts a short message in the client's chat instead. */
+  const declineWithMessage = async (text: string) => {
+    const id = callId.current;
+    if (!id || phaseRef.current !== "incoming") return;
+    cleanup(null);
+    const r = await declineWithMessageAction(id, text);
+    setNotice(r.ok ? "Declined. Your message was sent in the chat." : r.error);
+  };
+
+  // The full-screen call gets its own history entry, so the phone's Back button minimises it instead of leaving the
+  // page; it's taken off again when the call ends.
+  const active = phase !== "idle";
+  useEffect(() => {
+    if (!active || minimised) return;
+    window.history.pushState({ ...(window.history.state ?? {}), asrCallScreen: true }, "");
+    const onPop = () => setMinimised(true);
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      if ((window.history.state as { asrCallScreen?: boolean } | null)?.asrCallScreen) window.history.back();
+    };
+  }, [active, minimised]);
+
   const toggleMute = () => {
     const next = !muted;
     local.current?.getAudioTracks().forEach((t) => (t.enabled = !next));
@@ -759,6 +784,12 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
   useCallSound(phase === "incoming" ? "ring" : phase === "outgoing" ? "ringback" : null);
   useWakeLock(phase === "outgoing" || phase === "connecting" || phase === "connected" || phase === "reconnecting");
   useRingTitle(phase === "incoming" ? `📞 ${peer.split(" · ")[0] || "Someone"} is calling` : null);
+  const [peerName, peerSubtitle] = (() => {
+    const [n, sub] = peer.split(" · ");
+    if (sub) return [n!, sub];
+    // The client's people see their Account Manager; the team sees the client's name under the person's.
+    return [peer, call ? (call.role === "caller" ? (call.direction === "to_agency" ? "Account Manager" : call.clientName) : call.direction === "to_client" ? "Account Manager" : call.clientName) : ""];
+  })();
   const elapsed = since ? formatCallDuration(Date.now() - since) : null;
   const ringing = call ? formatCallDuration(Date.now() - new Date(call.createdAt).getTime()) : "";
 
@@ -768,47 +799,26 @@ export function CallDock({ me, children }: { me: string; children: ReactNode }) 
       {/* The other side's voice. */}
       <audio ref={remote} autoPlay className="hidden" />
       {phase !== "idle" ? (
-        <div role="dialog" aria-modal="false" aria-label="Call" data-call-dock={phase} className="fixed right-4 bottom-4 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-4 shadow-xl">
-          <div className="flex items-center gap-3">
-            <span className={cn("grid size-11 shrink-0 place-items-center rounded-full", phase === "incoming" ? "animate-pulse bg-success/15 text-success" : "bg-brand/10 text-brand")}>
-              {phase === "incoming" ? <PhoneIncoming className="size-5" /> : <Phone className="size-5" />}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold text-ink">{peer}</p>
-              <p className="text-sm text-muted" aria-live="polite">
-                {phase === "preparing" ? "Starting the call…" :
-                  phase === "outgoing" ? `Ringing… ${ringing}` :
-                  phase === "incoming" ? (call?.direction === "to_client" ? "is calling you back" : "is calling") :
-                  phase === "connecting" ? "Connecting…" :
-                  phase === "reconnecting" ? "Reconnecting…" :
-                  elapsed ? <span data-call-timer>{elapsed}</span> : "Connected"}
-              </p>
-            </div>
-          </div>
-          <div className="mt-4 flex items-center justify-end gap-2">
-            {phase === "incoming" ? (
-              <>
-                <button type="button" onClick={hangUp} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-danger px-4 text-sm font-medium text-white hover:opacity-90">
-                  <PhoneOff className="size-4" /> Decline
-                </button>
-                <button type="button" onClick={() => void accept()} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-success px-4 text-sm font-medium text-white hover:opacity-90">
-                  <Phone className="size-4" /> Accept
-                </button>
-              </>
-            ) : (
-              <>
-                {phase === "connecting" || phase === "connected" || phase === "reconnecting" ? (
-                  <button type="button" onClick={toggleMute} aria-pressed={muted} className={cn("inline-flex h-10 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-medium", muted ? "bg-surface-muted text-ink" : "text-ink hover:bg-surface-muted")}>
-                    {muted ? <MicOff className="size-4" /> : <Mic className="size-4" />} {muted ? "Unmute" : "Mute"}
-                  </button>
-                ) : null}
-                <button type="button" onClick={hangUp} disabled={phase === "preparing"} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-danger px-4 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">
-                  <PhoneOff className="size-4" /> {phase === "outgoing" ? "Cancel" : "Hang up"}
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+        <CallScreen
+          phase={phase}
+          name={peerName}
+          subtitle={peerSubtitle}
+          incomingLabel={call?.direction === "to_client" ? "is calling you back" : "is calling"}
+          elapsed={elapsed}
+          ringingFor={ringing}
+          muted={muted}
+          minimised={minimised}
+          onMinimise={() => setMinimised(true)}
+          onRestore={() => setMinimised(false)}
+          onAccept={() => {
+            setMinimised(false);
+            void accept();
+          }}
+          onDecline={hangUp}
+          onDeclineWithMessage={(text) => void declineWithMessage(text)}
+          onHangUp={hangUp}
+          onToggleMute={toggleMute}
+        />
       ) : notice ? (
         <div role="status" className="fixed right-4 bottom-4 z-50 max-w-sm rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink shadow-lg">
           {notice}
