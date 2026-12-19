@@ -13,7 +13,7 @@
   "dependencies": {
     "@asr/core": "workspace:*",
     "@asr/db": "workspace:*",
-    "@whiskeysockets/baileys": "6.7.24",
+    "@whiskeysockets/baileys": "7.2.1",
     "pino": "^9.6.0",
     "tsx": "^4.19.0",
     "drizzle-orm": "0.45.4"

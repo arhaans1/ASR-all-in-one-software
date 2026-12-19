@@ -79,13 +79,17 @@ describe("WhatsApp (QR) sessions", () => {
         { key: { remoteJid: "120363@g.us", fromMe: false, id: "G1", participant: "919822233344@s.whatsapp.net" }, pushName: "Ravi", message: { conversation: "group chatter" } },
         { key: { remoteJid: "120363@g.us", fromMe: false, id: "G2", participant: "1234567@lid" }, message: { conversation: "someone hidden" } },
         { key: { remoteJid: "status@broadcast", fromMe: false, id: "S1" }, message: { conversation: "a status" } },
+        { key: { remoteJid: "88990011223344@lid", remoteJidAlt: "919833344455@s.whatsapp.net", fromMe: false, id: "LID1" }, pushName: "Asha", message: { conversation: "Hello from a private id chat" } },
+        { key: { remoteJid: "77665544332211@lid", fromMe: false, id: "LID2" }, message: { conversation: "no phone shared" } },
         { key: { remoteJid: "919811122233@s.whatsapp.net", fromMe: true, id: "OWN" }, message: { conversation: "sent from phone" } },
         { key: { remoteJid: "919811122233@s.whatsapp.net", fromMe: false, id: "IN2" }, message: { imageMessage: { caption: "my report" } } },
       ],
     });
-    await until(() => calls.inbound.length === 2);
+    await until(() => calls.inbound.length === 3);
+    // A chat addressed by WhatsApp's private id ("@lid") arrives with its phone number; one without a number is skipped.
     expect(calls.inbound).toEqual([
       [CH, "+919811122233", "Priya", "Hi, I filled the form", "IN1"],
+      [CH, "+919833344455", "Asha", "Hello from a private id chat", "LID1"],
       [CH, "+919811122233", null, "my report", "IN2"],
     ]);
     // Group messages go to the app with the sender (their number when WhatsApp shares it); status updates don't.

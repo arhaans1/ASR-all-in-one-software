@@ -39,6 +39,14 @@ const send = (res: ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body));
 };
 
+// A failed send is logged with WhatsApp's own code (e.g. "bad-request" 400, 463 for a missing privacy token) so the
+// cause shows in the server's logs. Never the number or the message.
+function logSendError(channelId: string, error: unknown) {
+  const e = error as { message?: string; output?: { statusCode?: number }; data?: unknown };
+  const code = e.output?.statusCode ?? (e.data as { attrs?: { code?: string } } | undefined)?.attrs?.code;
+  console.error("[wa] send failed", channelId, e.message ?? String(error), code ?? "");
+}
+
 export function workerServer(manager: SessionManager, store: WorkerStore, secret: string, download: MediaDownloader = baileysDownload) {
   return createServer(async (req, res) => {
     try {
@@ -75,6 +83,7 @@ export function workerServer(manager: SessionManager, store: WorkerStore, secret
         try {
           return send(res, 200, { id: await manager.send(channelId, to, text) });
         } catch (error) {
+          logSendError(channelId, error);
           return send(res, 409, { error: (error as Error).message });
         }
       }
@@ -110,6 +119,7 @@ export function workerServer(manager: SessionManager, store: WorkerStore, secret
         try {
           return send(res, 200, { id: await manager.sendFiles(channelId, to, text, links) });
         } catch (error) {
+          logSendError(channelId, error);
           return send(res, 409, { error: (error as Error).message });
         }
       }
