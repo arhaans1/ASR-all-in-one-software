@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  canonicalZone,
   COMM_TICKET_PRIORITIES,
   COMM_TICKET_STATUSES,
   googleCalendarAddLink,
@@ -9,13 +8,16 @@ import {
   TICKET_PRIORITY_LABEL,
   TICKET_STATUS_LABEL,
   ticketLabel,
+  zoneLabel,
   type CommMeetingCard,
   type CommTicketCard,
   type CommTicketPriority,
+  type CommTicketStatus,
 } from "@asr/core/comm-cards-client";
 import type { CommMessage, CommPerson } from "@asr/core/comm-hub-client";
 import { CalendarDays, CalendarPlus, Download, ExternalLink, Ticket, Video } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { Badge, Button, Checkbox, cn, Input, Select, Textarea } from "@/components/ui";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { commTicketProjectsAction, createCommMeetingAction, createCommTicketAction, setCommTicketStatusAction } from "./card-actions";
@@ -131,8 +133,11 @@ function TicketDialog({ m, onClose }: { m: CommMessage; onClose: () => void }) {
           const r = await createCommTicketAction({ messageId: m.id, title, priority, projectId: projectId || null, assigneeId: assigneeId || null, showToClient, includeContext });
           setBusy(false);
           if (!r.ok) return setError(r.error);
+          // The card shows under the message at once; the refresh only catches up the rest.
+          pane.putCards({ tickets: [r.data] });
           onClose();
-          await pane.refresh();
+          toast.success(`${ticketLabel(r.data.number)} created and linked to the message.`);
+          void pane.refresh();
         }}
       >
         <blockquote className="max-h-32 overflow-y-auto rounded-lg border-l-4 border-brand/40 bg-surface-muted px-3 py-2 text-sm break-words whitespace-pre-wrap text-ink">
@@ -181,13 +186,6 @@ function TicketDialog({ m, onClose }: { m: CommMessage; onClose: () => void }) {
 }
 
 const ymd = (d: Date, timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-const browserZone = () => {
-  try {
-    return canonicalZone(Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata");
-  } catch {
-    return "Asia/Kolkata";
-  }
-};
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 
 function GuestList({ label, people, picked, onChange, me }: { label: string; people: CommPerson[]; picked: Set<string>; onChange: (next: Set<string>) => void; me: string }) {
@@ -218,7 +216,8 @@ function GuestList({ label, people, picked, onChange, me }: { label: string; peo
 function MeetingDialog({ onClose }: { onClose: () => void }) {
   const pane = useCommPane()!;
   const conv = pane.conversation;
-  const zone = useMemo(browserZone, []);
+  // The account's clock, like every time in the chat (not the device's: a team member abroad books in the client's time).
+  const zone = conv.timeZone;
   const agency = conv.people.filter((p) => p.side === "agency" && p.current);
   const client = conv.kind === "client" ? conv.people.filter((p) => p.side === "client" && p.current) : [];
   const [title, setTitle] = useState("");
@@ -234,7 +233,7 @@ function MeetingDialog({ onClose }: { onClose: () => void }) {
   const guests = agencyGuests.size + clientGuests.size;
 
   return (
-    <Dialog open onOpenChange={(o) => (o ? null : onClose())} title="Schedule Meeting" description={`Posted in this topic with a card everyone can join from. Times are in ${zone}.`} wide>
+    <Dialog open onOpenChange={(o) => (o ? null : onClose())} title="Schedule Meeting" description={`Posted in this topic with a card everyone can join from. Times are in ${zone} (${zoneLabel(zone)}).`} wide>
       <form
         className="space-y-4"
         data-testid="comm-meeting-form"
@@ -245,12 +244,10 @@ function MeetingDialog({ onClose }: { onClose: () => void }) {
           const r = await createCommMeetingAction({ topicId: pane.topicId, title, date, time, minutes, timeZone: zone, agencyGuests: [...agencyGuests], clientGuests: [...clientGuests], wantMeet, notes });
           setBusy(false);
           if (!r.ok) return setError(r.error);
+          pane.putCards({ meetings: [r.data] });
           onClose();
-          pane.notify(
-            r.data.invites === "sent" ? null :
-            r.data.invites === "no_calendar" ? "Meeting posted. Your calendar isn't connected, so no invites were emailed: guests can add it from the card (Add to calendar)." :
-            "Meeting posted, but the calendar invites couldn't be sent. Guests can add it from the card (Add to calendar).",
-          );
+          // The invites go out in the background; the card says "Sending invites…" until they have.
+          toast.success("Meeting posted. Sending the invites…");
           await pane.refresh();
         }}
       >
@@ -289,7 +286,7 @@ function MeetingDialog({ onClose }: { onClose: () => void }) {
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={busy || !title.trim() || !guests}>{busy ? "Sending…" : "Send Invites & Post in Chat"}</Button>
+          <Button type="submit" disabled={busy || !title.trim() || !guests}>{busy ? "Posting…" : "Send Invites & Post in Chat"}</Button>
         </div>
       </form>
     </Dialog>
@@ -317,6 +314,8 @@ function MessageCards({ m }: { m: CommMessage }) {
 
 function TicketPill({ t }: { t: CommTicketCard }) {
   const pane = useCommPane()!;
+  // The picked status shows at once; it settles on the saved card, or goes back if the save is refused.
+  const [saving, setSaving] = useState<CommTicketStatus | null>(null);
   const operator = pane.conversation.isOperator && !pane.clientView;
   const assignee = t.assigneeId ? pane.conversation.people.find((p) => p.id === t.assigneeId)?.name : null;
   return (
@@ -327,13 +326,24 @@ function TicketPill({ t }: { t: CommTicketCard }) {
       {operator ? (
         <select
           aria-label={`Status of ${ticketLabel(t.number)}`}
-          value={t.status}
+          value={saving ?? t.status}
+          aria-busy={saving ? true : undefined}
           onChange={async (e) => {
-            const r = await setCommTicketStatusAction(t.id, e.target.value);
-            pane.notify(r.ok ? null : r.error);
-            await pane.refresh();
+            const next = e.target.value as CommTicketStatus;
+            const before = t.status;
+            setSaving(next);
+            pane.putCards({ tickets: [{ ...t, status: next }] });
+            const r = await setCommTicketStatusAction(t.id, next);
+            setSaving(null);
+            if (!r.ok) {
+              pane.putCards({ tickets: [{ ...t, status: before }] });
+              toast.error(r.error);
+              return;
+            }
+            if (r.data) pane.putCards({ tickets: [r.data] });
+            toast.success(`${ticketLabel(t.number)} is ${TICKET_STATUS_LABEL[next].toLowerCase()}.`);
           }}
-          className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-ink"
+          className={cn("rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-ink", saving && "opacity-70")}
         >
           {COMM_TICKET_STATUSES.map((s) => <option key={s} value={s}>{TICKET_STATUS_LABEL[s]}</option>)}
         </select>
@@ -359,7 +369,7 @@ function MeetingCard({ m }: { m: CommMeetingCard }) {
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"><CalendarDays className="size-4" /></span>
         <div className="min-w-0 flex-1">
           <p className="font-semibold break-words text-ink">{m.title}</p>
-          <p className="text-xs break-words text-muted" suppressHydrationWarning>{meetingWhen(m)}</p>
+          <p className="text-xs break-words text-muted" suppressHydrationWarning>{meetingWhen({ ...m, timeZone: pane.conversation.timeZone })}</p>
           <p className="mt-0.5 text-xs break-words text-muted" title={names.join(", ")}>
             {count} {count === 1 ? "guest" : "guests"}{names.length ? `: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ` and ${names.length - 4} more` : ""}` : ""}
           </p>
