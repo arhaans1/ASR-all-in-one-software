@@ -8,7 +8,7 @@ import { IntentLink as Link } from "@/components/intent-link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
 import type { AgencySectionId } from "@asr/core";
-import { asUser, preloadShellData, requireAgency, startLoading } from "@/lib/session";
+import { asUser, preloadShellData, requireAgencyHub, startLoading } from "@/lib/session";
 import { ownerOpenAction } from "@/app/admin/actions";
 import { appBrandQuery, appMetadataFor, appViewport } from "@/lib/pwa";
 import { RememberAppBrand } from "@/components/remember-app-brand";
@@ -18,7 +18,7 @@ import { notificationsGateKey } from "@/lib/notifications-gate";
 /** The installed app, favicon and home-screen icon carry the agency's name, logo and colour (docs/ARCHITECTURE.md "Installed app branding"). */
 export async function generateMetadata({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  const ctx = await requireAgency(agencyId).catch(() => null);
+  const ctx = await requireAgencyHub(agencyId).catch(() => null);
   return ctx ? appMetadataFor(agencyAppBrand(ctx.agency)) : {};
 }
 export const viewport = appViewport;
@@ -30,7 +30,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
   preloadShellData(); // the frame's data loads alongside the access check
   // ASR's billing paused the agency for a failed renewal (RLS applies; the pay link only reaches owners).
   const pauseLoad = startLoading(asUser((tx) => getAgencyBillingPause(tx, agencyId)).catch(() => null));
-  const ctx = await requireAgency(agencyId);
+  const ctx = await requireAgencyHub(agencyId);
   // The Help chat (docs/SUPPORT.md "Support chat"): every agency member can contact ASR support.
   const canAskSupport = asUser((tx) => supportCanOpen(tx, agencyId, null)).catch(() => false);
   // Platform staff need an open support grant or owner visit; without one the agency's data is hidden by RLS.
@@ -50,7 +50,6 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       items: [
         ...item("clients", { href: base, label: "Client accounts", icon: "clients", exact: true }),
         ...item("board", { href: `${base}/board`, label: "My board", icon: "board" }),
-        ...item("projects", { href: `${base}/projects`, label: "Projects", icon: "projects" }),
         ...item("chat", { href: `${base}/chat`, label: "Client Hub", icon: "conversations" }),
       ],
     },

@@ -10,7 +10,7 @@ const path = (a: string) => `/agency/${a}/board`;
 /** A project task's card changes its project too (ticked, unticked, reassigned). */
 const revalidateBoth = (a: string) => {
   revalidatePath(path(a));
-  revalidatePath(`/agency/${a}/projects`);
+  revalidatePath(`/agency/${a}/chat`);
 };
 
 export async function addTeamTaskAction(agencyId: string, boardUserId: string, data: TaskData): Promise<DataResult<null>> {
@@ -35,7 +35,7 @@ export async function moveTeamTaskAction(agencyId: string, id: string, status: T
   return runDataAction(async () => {
     await assertAgencySection(agencyId, "board");
     await asUser((tx) => moveTeamTask(tx, agencyId, id, status, position));
-    revalidatePath(`/agency/${agencyId}/projects`);
+    revalidatePath(`/agency/${agencyId}/chat`);
     return null;
   });
 }

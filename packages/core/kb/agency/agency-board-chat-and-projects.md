@@ -1,25 +1,28 @@
 ---
-title: My board, team chat and projects
-summary: Your agency team's own workspace: a personal task board for each person, a team-only chat and quick notes for every client, and one Projects page with every client's project.
+title: My board, Client Hub and projects
+summary: Your agency team's own workspace: a personal task board for each person, and the Client Hub with every client's chat, project stage and quick notes.
 area: team_workspace
 position: 130
 ---
 
-Three agency menu items help your team run client work day to day. None of them is visible to clients.
+Two agency menu items help your team run client work day to day.
 
 - **My board** (`/agency/<your agency>/board`): your personal to-do board, with tasks colleagues hand you and the project
   tasks assigned to you.
-- **Team chat** (`/agency/<your agency>/chat`): a team-only chat and quick notes for each client account.
-- **Projects** (`/agency/<your agency>/projects`): every client's project in one place, with its stage, what it's
-  waiting on and what's due next.
+- **Client Hub** (`/agency/<your agency>/chat`): every client's chat, their project's stage, quick notes, and your
+  team's own chats. Projects live here too: the old **Projects** page now opens the Client Hub.
 
 ## Who can use it
 
-- **My board** and **Team chat** are open to everyone on your agency team. No plan feature is needed.
-- Your board is private: only you and the agency owners see it. Agency owners can open anyone's board.
-- **Projects** lists projects from client accounts where you have the Projects module. Creating a project or changing
-  its tasks needs the **Edit projects** permission in that client account (agency owners, admins, managers and staff
-  have it by default). See [Agency team and roles](/help/agency-team-and-roles).
+- **My board** is open to everyone on your agency team. Your board is private: only you and the agency owners see it.
+  Agency owners can open anyone's board.
+- **Client Hub**: everyone on your agency team sees the clients they can open. People who work across every client
+  account (the owner, and admins or staff without assigned accounts) see every client. People on your team assigned to
+  some client accounts only see just those, with their chats, projects and calls; they don't see Internal Team, groups
+  or quick notes. The client's own people never see the Client Hub.
+- Projects come from client accounts where you have the Projects module. Creating a project or changing its tasks
+  needs the **Edit projects** permission in that client account (agency owners, admins, managers and staff have it by
+  default). See [Agency team and roles](/help/agency-team-and-roles).
 
 ## My board
 
@@ -38,7 +41,7 @@ project and the phase ("assigned by <name>"). It works for everyone on the team.
 - Open the card and pick a colleague under **Board** to reassign the task to them.
 - A project card has no Delete. Click **Unassign me** instead: the task goes back to unassigned on its project and the
   card leaves your board.
-- Click **Open project** in the card to go to the project.
+- Click **Open project** in the card to go to the client's **Projects & Tasks** in the Client Hub.
 
 ### Keep Done tidy
 
@@ -79,81 +82,53 @@ If you pick a colleague, the task goes straight onto their board ("Added to <nam
 Agency owners see a **Whose board** list at the top. Pick a person to see their board ("You're viewing a team member's
 board as an agency owner."). You can add, move and edit tasks there too.
 
-## Team chat and quick notes
+## The Client Hub
 
-**Team chat** lists every client account on the left with its latest message, the time, and a count of messages you
-haven't read. Accounts with recent messages come first. Pick one to open it. It has two tabs: **Chat** and **Quick
-notes**.
+The left side has two tabs, each with its unread count.
 
-### Chat about a client
+- **Team**: **Internal Team**, your **Groups**, then **Team**: everyone on your agency team. Click a name to message
+  them.
+- **My clients**: every client you work with, newest message first. Each row shows its project's status, and
+  **Overdue** in red when a phase is past its due date.
 
-1. Pick the client on the left.
-2. Type in **Message your team…** (up to 5,000 characters).
-3. Click send, or press Ctrl+Enter.
+### Find clients by stage
 
-Your messages show on the right, colleagues' on the left with their name and time. New messages from colleagues appear
-every 15 seconds while the tab is open, and the unread count clears once you've opened the chat. The last 200 messages
-are shown.
+At the top of **My clients**:
 
-### Keep quick notes about a client
+- **Active**, **Launched**, **Paused** and **Closed**, each with how many clients are at that stage. Tap one to show just
+  those clients; tap it again to show everyone. Active covers Onboarding, In progress, Pending approval and Ready to
+  launch. Paused is On hold.
+- **In onboarding**, **Pending client approval** and **Overdue**, with their counts (Active and Launched projects
+  only). Tap one to show those clients.
+- **Unread**: clients with messages you haven't read.
 
-Quick notes are for things the team should remember about a client: logins, preferences, links.
+A client with more than one project shows the one furthest from finished (an active one first).
 
-1. Pick the client and open **Quick notes**.
-2. Click **New note**.
-3. Type a title and the note (up to 50,000 characters).
+### A client's project
 
-Notes save on their own a second after you stop typing ("Saving…", then "Saved"). The list shows who last changed each
-note and when. A note without a title is called "Untitled note". To delete one, click the bin icon and confirm: your
-team can't get it back.
+Open a client. Next to its name:
 
-## Projects
+- the project's stage (for example **In progress**, with **Overdue** in red). Click it to open **Projects & Tasks**.
+- **+ New project**: fill in the **Project name** (required), **Start from** (a template, each showing how many tasks it
+  has, or **Empty board**), **Status** (default **Onboarding**), **Project manager** (you by default) and the links the
+  client sees (**Drive folder**, **Assets folder**, **Start Here video**, **Onboarding worksheet**), then click
+  **Create project**. You land on its **Projects & Tasks**.
 
-**Projects** shows every client's project. At the top: **Active projects**, **In onboarding**, **Pending client
-approval** and **Overdue** (a phase is past its due date).
+**Projects & Tasks** shows the project: its stage, the **Project status** menu, progress, manager, next due date, the
+next team steps, what's waiting on the client, and the task board, where you can tick tasks, add and rename phases and
+tasks, and assign people. When the client has several projects, pick one at the top. **Open full project** opens it
+inside the client account. The client's tickets are underneath.
 
-### The page
+### Quick notes about a client
 
-One split view:
+Open a client's chat, then **⋯** > **Team notes**. Notes are for things the team should remember about a client:
+logins, preferences, links. Only your agency's team sees them.
 
-- **Clients** (left): every client with a project, grouped **Active**, **Launched**, **Paused** (on hold) and
-  **Closed** (folded; click it to open). Archived projects aren't listed. A client with more than one project shows the
-  project's name under the client's. **Overdue** means a phase is past its due date.
-- **The project** (right): the client you picked (the first one when you arrive).
+1. Click **New note**.
+2. Type a title and the note (up to 50,000 characters).
 
-On a phone you see the Clients list first; tap a client to open its project, and **← Clients** to go back.
-
-Statuses: **Onboarding**, **In progress**, **Pending approval**, **Ready to launch**, **Launched**, **On hold**,
-**Closed** and **Archived**.
-
-### Open a project
-
-Click a client in the list. The right side shows:
-
-- the stage, the **Project status** menu (change it there), **Progress** (percent and tasks done), **Manager** and **Next due** (or **Overdue**, or **Send for
-  approval by**);
-- **Next steps for the team**: the next open team tasks and who they're assigned to;
-- **Waiting on the client**: client tasks still open;
-- links to the **Drive folder**, **Assets folder** and **Onboarding worksheet**, if set;
-- **Tasks**: the project board, where you can tick tasks, add and rename phases and tasks, and assign people.
-
-Click **Open full project** to go to the project inside the client account.
-
-### Create a project
-
-1. Click **New project**.
-2. Pick the **Client account**.
-3. Fill in:
-   - **Project name** (required), for example "Free Webinar Funnel".
-   - **Start from**: a template (Free Webinar, Paid Webinar, VSL Call Booking, Paid VSL Call Booking, Long-form Call
-     Booking, CAM or Lead Magnet Funnel, each showing how many tasks it has), or **Empty board**.
-   - **Status** (default **Onboarding**) and **Project manager** (you by default, or **Nobody yet**).
-   - **Links the client sees**: **Drive folder**, **Assets folder**, **Start Here video** and **Onboarding worksheet**.
-4. Click **Create project**.
-
-You land on the new project inside the client account. You can change everything afterwards. For a client's main
-project, you can also launch it from the account's **Project overview**. See [Client onboarding and
-projects](/help/client-onboarding-and-projects).
+Notes save on their own a second after you stop typing ("Saving…", then "Saved"). To delete one, click the bin icon and
+confirm: your team can't get it back. **Earlier team chat** shows the team's old per-client chat.
 
 ## How it connects
 
@@ -188,7 +163,7 @@ projects](/help/client-onboarding-and-projects).
   your agency team.
 - **"Write a message"** The message is empty.
 - **"That note isn't here any more."** A colleague deleted it. Refresh the page.
-- **"Pick a client account."** Choose a client account in **New project**.
-- **I don't see New project.** You have no client accounts yet. Create one in [Client accounts](/help/client-accounts).
-- **A project is missing from the list.** Archived projects aren't listed, and Closed ones are folded under
-  **Closed**. Also check you have the Projects module in that client account.
+- **I don't see a client.** You see the clients you can open. Ask an agency owner to assign you to it on the **Team**
+  page.
+- **A client shows no stage.** It has no project yet, or only archived ones. Use **+ New project**. Also check you have
+  the Projects module in that client account.

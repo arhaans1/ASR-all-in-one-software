@@ -142,3 +142,11 @@ describe("a custom limited agency role", () => {
   });
 
 });
+
+describe("the agency's team assigned to some client accounts only", () => {
+  it("opens the Client Hub and no other agency section (docs/COMM-HUB.md \"Who sees which clients\")", () => {
+    const access = { role: "staff" as const, permissions: ["agency_sections.clients", "agency_sections.projects"], assigned: true };
+    for (const [s] of AGENCY_SECTION_PATHS) expect(canSeeAgencySection(access, s), s).toBe(s === "chat");
+    expect(firstAgencySection(access)).toBe("/chat");
+  });
+});

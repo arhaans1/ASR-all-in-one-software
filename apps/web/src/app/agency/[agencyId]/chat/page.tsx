@@ -1,9 +1,11 @@
 import {
   ensureCommClientConversation,
   ensureCommInternalTeam,
+  COMM_STAGES,
+  funnelTypeChoices,
   funnelTypeName,
   getCommConversation,
-  getCommHubRail,
+  getClientHubRail,
   getCommThread,
   getProject,
   getSubAccountAccess,
@@ -22,9 +24,11 @@ import {
   openCommClientDm,
   openCommDm,
   pickCommTopic,
+  projectStatusLabel,
   UserFacingError,
+  type CommClientProject,
 } from "@asr/core";
-import { ArrowLeft, ExternalLink, MessagesSquare, NotebookPen } from "lucide-react";
+import { ArrowLeft, ExternalLink, FolderKanban, MessagesSquare, NotebookPen } from "lucide-react";
 import { IntentLink as Link } from "@/components/intent-link";
 import { CallLog } from "@/components/comm-calls/call-log";
 import { HubCallExtensions } from "@/components/comm-calls/chat-extensions";
@@ -37,19 +41,24 @@ import { LibraryPage, type LibrarySearch } from "@/components/library/library-pa
 import { Card, cn, EmptyState } from "@/components/ui";
 import { DropdownItem } from "@/components/ui/overlay";
 import { asUser, requireAgencySection } from "@/lib/session";
+import { FormDialog } from "@/components/form-dialog";
+import { ProjectFields } from "@/components/projects/fields";
+import { createAgencyProjectAction } from "../projects/actions";
 import { ProjectPeek } from "../projects/peek";
 import { TeamChatThread, TeamNotes } from "./panels";
 
 export const metadata = { title: "Client Hub" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: string; team?: string; notes?: string; old?: string } & LibrarySearch;
+type Search = { c?: string; dm?: string; tab?: string; topic?: string; thread?: string; team?: string; notes?: string; old?: string; project?: string } & LibrarySearch;
 
 /**
  * The Client Hub (docs/COMM-HUB.md): every client account's chat (topics, threads, files that land in the client's
- * Library), the agency's Internal Team, groups and DMs, on one page. `?c=<client>&tab=chat|projects|library&topic=&thread=`,
+ * Library), its project (stage, "+ New project", Projects & Tasks), the agency's Internal Team, groups and DMs, on one
+ * page. `?c=<client>&tab=chat|projects|library|calls&topic=&thread=` (`&project=<id>` picks one of several projects),
  * `?team=internal|group:<id>|dm:<user>`, and the team's private notes on a client at `?notes=<client>` (the old
- * `?c=<client>&tab=notes` still opens them). Everything is read as the signed-in person (RLS).
+ * `?c=<client>&tab=notes` still opens them). The agency's team assigned to some clients only opens just those
+ * (docs/COMM-HUB.md "Who sees which clients"). Everything is read as the signed-in person (RLS).
  */
 export default async function ClientHubPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<Search> }) {
   const { agencyId } = await params;
@@ -63,7 +72,7 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
   const clientDm = client && sp.dm && UUID.test(sp.dm) ? sp.dm : null;
   const tab = client && !clientDm && (sp.tab === "projects" || sp.tab === "library" || sp.tab === "calls") ? sp.tab : "chat";
 
-  const rail = await asUser((tx) => getCommHubRail(tx, agencyId));
+  const rail = await asUser((tx) => getClientHubRail(tx, agencyId));
   // Which conversation is open (made on first open if it isn't there yet).
   const opened = await asUser(async (tx) => {
     if (client && clientDm) return { key: `cdm:${client}:${clientDm}`, id: await openCommClientDm(tx, client, clientDm) };
@@ -115,11 +124,13 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
         <header className="flex items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
           {back}
           <h2 className="min-w-0 flex-1 truncate font-semibold text-ink">{clientName(client)}</h2>
-          <div data-comm-slot="header-actions" />
+          <div data-comm-slot="header-actions" className="flex shrink-0 items-center gap-1">
+            <ClientProjectActions agencyId={agencyId} client={client} project={rail.projects?.[client]} me={ctx.userId} />
+          </div>
         </header>
         <ClientTabs base={base} client={client} tab={tab} />
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
-          {tab === "projects" ? <ProjectsTab agencyId={agencyId} client={client} />
+          {tab === "projects" ? <ProjectsTab agencyId={agencyId} client={client} pick={sp.project} me={ctx.userId} />
             : tab === "calls" ? <CallsTab client={client} me={ctx.userId} />
             : <LibraryTab base={`${base}?c=${client}&tab=library`} client={client} search={sp} />}
         </div>
@@ -160,10 +171,11 @@ export default async function ClientHubPage({ params, searchParams }: { params: 
           subtitle={subtitle}
           back={back}
           tabs={conv.kind === "client" && client ? <ClientTabs base={base} client={client} tab="chat" /> : undefined}
+          actions={conv.kind === "client" && client ? <ClientProjectActions agencyId={agencyId} client={client} project={rail.projects?.[client]} me={ctx.userId} /> : undefined}
           menu={
             conv.kind === "client" && client ? (
               <>
-                <DropdownItem asChild><Link href={`${base}?notes=${client}`}><NotebookPen /> Team notes</Link></DropdownItem>
+                {rail.agency_wide ? <DropdownItem asChild><Link href={`${base}?notes=${client}`}><NotebookPen /> Team notes</Link></DropdownItem> : null}
                 <DropdownItem asChild><Link href={`/s/${client}`}><ExternalLink /> Open client account</Link></DropdownItem>
               </>
             ) : conv.kind === "client_dm" && client ? (
@@ -233,39 +245,83 @@ async function CallsTab({ client, me }: { client: string; me: string }) {
   return <CallLog entries={entries} me={me} subAccountId={client} side="agency" />;
 }
 
-/** The client's current project (ProjectPeek) and their tickets from the chat (docs/COMM-HUB.md "Tickets"). */
-async function ProjectsTab({ agencyId, client }: { agencyId: string; client: string }) {
+/**
+ * The client's project in the Client Hub (docs/COMM-HUB.md "Projects in the Client Hub"): the current one (or
+ * `?project=`), a switch between them when there are several, its board (ProjectPeek), and the client's tickets.
+ */
+async function ProjectsTab({ agencyId, client, pick, me }: { agencyId: string; client: string; pick?: string; me: string }) {
   const [data, tickets] = await asUser(async (tx) => {
     const tickets = await listClientTickets(tx, client);
     const projects = (await listProjects(tx, { subAccountId: client })).filter((p) => p.status !== "archived");
-    const pick = projects[0];
+    const order = (status: string) => {
+      const i = COMM_STAGES.findIndex((g) => (g.statuses as readonly string[]).includes(status));
+      return i < 0 ? COMM_STAGES.length : i;
+    };
+    projects.sort((a, b) => order(a.status) - order(b.status) || b.createdAt.getTime() - a.createdAt.getTime());
+    const chosen = projects.find((p) => p.id === pick) ?? projects[0];
     const team = await listAgencyTeam(tx, agencyId);
     const people = Object.fromEntries(team.map((m) => [m.userId, m.name || m.email]));
-    if (!pick) return [null, { list: tickets, people }] as const;
-    const [project, { types }] = [await getProject(tx, client, pick.id), await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })];
-    return [project ? { project, team, types, count: projects.length } : null, { list: tickets, people }] as const;
+    if (!chosen) return [null, { list: tickets, people }] as const;
+    const [project, { types }] = [await getProject(tx, client, chosen.id), await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })];
+    const list = projects.map((p) => ({ id: p.id, name: p.name, status: p.status }));
+    return [project ? { project, team, types, list } : null, { list: tickets, people }] as const;
   });
+  const base = `/agency/${agencyId}/chat?c=${client}&tab=projects`;
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       {data ? (
         <Card className="p-4 sm:p-5">
-          <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-semibold text-ink">{data.project.name}</h3>
-            <Link href={`/agency/${agencyId}/projects?open=${data.project.id}`} className="text-sm font-medium text-brand hover:underline">
-              {data.count > 1 ? `All ${data.count} projects` : "Open in Projects"}
-            </Link>
+            <Link href={`/s/${client}/dashboard/project?project=${data.project.id}`} className="text-sm font-medium text-brand hover:underline">Open full project</Link>
           </div>
+          {data.list.length > 1 ? (
+            <nav aria-label="Projects" className="mb-3 flex flex-wrap gap-1">
+              {data.list.map((p) => (
+                <Link key={p.id} href={`${base}&project=${p.id}`} aria-current={p.id === data.project.id ? "true" : undefined}
+                  className={cn("rounded-full px-3 py-1 text-xs font-medium", p.id === data.project.id ? "bg-ink text-surface" : "bg-surface-muted text-muted hover:text-ink")}>
+                  {p.name} · {projectStatusLabel(p.status)}
+                </Link>
+              ))}
+            </nav>
+          ) : null}
           <ProjectPeek agencyId={agencyId} project={data.project} team={data.team} funnelName={funnelTypeName(data.types, data.project.funnelType)} />
         </Card>
       ) : (
-        <EmptyState icon={MessagesSquare} title="No project yet">
-          <Link href={`/agency/${agencyId}/projects`} className="font-medium text-brand hover:underline">Start one in Projects</Link> to plan this client&apos;s work.
+        <EmptyState icon={FolderKanban} title="No project yet" action={<ClientProjectActions agencyId={agencyId} client={client} project={undefined} me={me} only="new" />}>
+          Start one from a template to plan this client&apos;s work.
         </EmptyState>
       )}
       <div data-comm-slot="tickets">
         <ClientTickets agencyId={agencyId} subAccountId={client} tickets={tickets.list} people={tickets.people} />
       </div>
     </div>
+  );
+}
+
+/**
+ * The client header's project stage (a pill that opens Projects & Tasks, Overdue in red) and "+ New project" from a
+ * template (docs/COMM-HUB.md "Projects in the Client Hub").
+ */
+async function ClientProjectActions({ agencyId, client, project, me, only }: { agencyId: string; client: string; project: CommClientProject | undefined; me: string; only?: "new" }) {
+  const { team, types } = await asUser(async (tx) => ({ team: await listAgencyTeam(tx, agencyId), ...(await listAgencyFunnelTypes(tx, agencyId, { includeArchived: true })) }));
+  return (
+    <>
+      {project && !only ? (
+        <Link href={`/agency/${agencyId}/chat?c=${client}&tab=projects`} data-client-stage-pill={project.stage ?? ""} title={project.count > 1 ? `${project.name} (${project.count} projects)` : project.name}
+          className="hidden items-center gap-1.5 rounded-full bg-surface-muted px-2.5 py-1 text-xs font-medium text-ink hover:bg-line/60 sm:inline-flex">
+          <span className={cn("size-1.5 rounded-full", project.stage === "launched" ? "bg-success" : project.stage === "paused" ? "bg-warning" : project.stage === "closed" ? "bg-muted" : "bg-brand")} aria-hidden />
+          {project.statusLabel}
+          {project.overdue ? <span className="text-danger">· Overdue</span> : null}
+        </Link>
+      ) : null}
+      <FormDialog trigger="+ New project" triggerVariant={only ? "primary" : "secondary"} triggerSize="sm" plusIcon={false} triggerClassName={only ? undefined : "hidden sm:inline-flex"}
+        title="New project" description="Phases and tasks are listed from the template. You can change everything afterwards." action={createAgencyProjectAction.bind(null, agencyId)} submitLabel="Create project" wide>
+        <input type="hidden" name="subAccountId" value={client} />
+        <input type="hidden" name="from" value="hub" />
+        <ProjectFields operators={team} templates={funnelTypeChoices(types)} defaults={{ operatorId: me }} />
+      </FormDialog>
+    </>
   );
 }
 

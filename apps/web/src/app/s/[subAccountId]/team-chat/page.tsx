@@ -116,7 +116,7 @@ export default async function TeamChatPage({ params, searchParams }: { params: P
         subtitle={`You and the ${ctx.agency.name} team`}
         tabs={<ChatTabs base={base} tab="chat" dmUnread={data.dmUnread} />}
         menu={
-          ctx.agencyMember ? (
+          ctx.agencyTeam ? (
             <DropdownItem asChild>
               <Link href={`/agency/${ctx.agency.id}/chat?c=${subAccountId}`}><MessagesSquare /> Open in Client Hub</Link>
             </DropdownItem>

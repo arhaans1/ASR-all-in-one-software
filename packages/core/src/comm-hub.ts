@@ -17,6 +17,9 @@ import {
   COMM_MESSAGE_MAX,
   COMM_PAGE_SIZE,
   type CommClientDm,
+  type CommClientProject,
+  COMM_STAGES,
+  commStageOf,
   type CommConversation,
   type CommFile,
   type CommGroup,
@@ -28,6 +31,8 @@ import {
   type CommSearchHit,
 } from "./comm-hub-client";
 import { hasPgCode, UserFacingError } from "./errors";
+import { listProjects } from "./projects";
+import { projectStatusLabel } from "./project-templates";
 import { libraryStorage, type FileStorage } from "./file-storage";
 import { checkLibraryDocument, sniffLibraryDocument } from "./library";
 import { sniffMedia } from "./media-import";
@@ -61,6 +66,39 @@ export * from "./comm-hub-client";
 /** Everything the Client Hub's rail shows: Internal Team, your groups, teammates (DMs) and every client account. */
 export function getCommHubRail(tx: UserTx, agencyId: string): Promise<CommRail> {
   return call<CommRail>(tx, sql`select app.comm_hub_rail(${agencyId}::uuid) as v`);
+}
+
+/**
+ * The rail with each client's current project (docs/COMM-HUB.md "Projects in the Client Hub"): its stage for the chips,
+ * the warning counts and the row. The current project is the client's listed (not archived) project that's furthest
+ * from finished (Active, then Launched, Paused, Closed), newest first. Projects are read as the person (RLS).
+ */
+export async function getClientHubRail(tx: UserTx, agencyId: string): Promise<CommRail> {
+  const [rail, list] = [await getCommHubRail(tx, agencyId), await listProjects(tx, { agencyId })];
+  const order = (status: string) => {
+    const stage = commStageOf(status);
+    return stage ? COMM_STAGES.findIndex((g) => g.key === stage) : COMM_STAGES.length;
+  };
+  const projects: Record<string, CommClientProject> = {};
+  const counts = new Map<string, number>();
+  const listed = list.filter((p) => p.status !== "archived").sort((a, b) => order(a.status) - order(b.status) || b.createdAt.getTime() - a.createdAt.getTime());
+  for (const p of listed) {
+    counts.set(p.subAccountId, (counts.get(p.subAccountId) ?? 0) + 1);
+    if (projects[p.subAccountId]) continue;
+    projects[p.subAccountId] = {
+      id: p.id,
+      name: p.name,
+      status: p.status,
+      statusLabel: projectStatusLabel(p.status),
+      stage: commStageOf(p.status),
+      overdue: p.progress.overdue,
+      onboarding: p.progress.stage.key === "onboarding",
+      pendingApproval: p.status === "pending_approval" || p.progress.stage.key === "pending_approval",
+      count: 0,
+    };
+  }
+  for (const [sub, n] of counts) projects[sub]!.count = n;
+  return { ...rail, projects };
 }
 
 // ── Conversations ────────────────────────────────────────────────────────────────────────────────────────────────

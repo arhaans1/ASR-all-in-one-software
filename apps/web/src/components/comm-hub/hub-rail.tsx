@@ -1,7 +1,7 @@
 "use client";
 
-import { COMM_TEAM_ROWS, commHubHref, commTeamRows, filterCommClients, type CommLast, type CommRail, type CommRailFilter, type CommSearchHit } from "@asr/core/comm-hub-client";
-import { ChevronDown, ChevronRight, Hash, Lock, Plus, Search, Users, X } from "lucide-react";
+import { COMM_STAGES, COMM_WARNINGS, commHubHref, commStageCounts, commTeamRows, filterCommClients, type CommLast, type CommRail, type CommRailFilter, type CommSearchHit, type CommStage } from "@asr/core/comm-hub-client";
+import { Hash, Lock, Plus, Search, Users, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { IntentLink as Link } from "@/components/intent-link";
@@ -26,20 +26,26 @@ export function Unread({ n }: { n: number }) {
 }
 
 /**
- * The Client Hub's left rail (docs/COMM-HUB.md "Rail"): search (clients, team and messages), All | My clients | Unread,
- * the TEAM section (Internal Team, groups and DMs; 6 rows, then "See more"), and every client account, newest message
- * first (WhatsApp-style). Live: a ping on `comm-rail-<agency>` refetches it.
+ * The Client Hub's left rail (docs/COMM-HUB.md "Rail"): search (clients, team and messages), then two tabs. Team:
+ * Internal Team, Groups, and everyone on the team (DMs). My clients: the stage chips (Active, Launched, Paused, Closed)
+ * and warning counts (In onboarding, Pending client approval, Overdue), each a filter, the client DMs, and every client
+ * account they work with, newest message first (WhatsApp-style), with its project's stage. The agency's team assigned
+ * to some clients only sees just those clients (no Team tab). Live: a ping on `comm-rail-<agency>` refetches it.
  */
 export function HubRail({ agencyId, initial, active, hidden }: { agencyId: string; initial: CommRail; active: string | null; hidden?: boolean }) {
   const router = useRouter();
   const [rail, setRail] = useState(initial);
+  const wide = rail.agency_wide !== false;
+  const onTeamChat = !!active && (active === "internal" || active.startsWith("group:") || active.startsWith("dm:"));
+  const [view, setView] = useState<"team" | "clients">(wide && onTeamChat ? "team" : "clients");
   const [filter, setFilter] = useState<CommRailFilter>("all");
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<CommSearchHit[]>([]);
-  const [teamOpen, setTeamOpen] = useState(true);
-  const [allTeam, setAllTeam] = useState(false);
   const [newGroup, setNewGroup] = useState(false);
   useEffect(() => setRail(initial), [initial]);
+  useEffect(() => {
+    if (wide && onTeamChat) setView("team");
+  }, [wide, onTeamChat]);
 
   const refresh = async () => {
     const res = await fetch(`/api/comm-hub/rail?agency=${agencyId}`, { cache: "no-store" }).catch(() => null);
@@ -61,16 +67,48 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
   }, [query, agencyId]);
 
   const q = query.trim().toLowerCase();
+  const projects = rail.projects ?? {};
   const team = useMemo(() => commTeamRows(rail).filter((r) => !q || r.name.toLowerCase().includes(q)), [rail, q]);
-  const clients = filterCommClients(rail.clients, filter, query);
-  const clientDms = (rail.client_dms ?? []).filter((d) => (filter !== "unread" || d.unread > 0) && (!q || `${d.name} ${d.client_name}`.toLowerCase().includes(q)));
-  const shownTeam = allTeam || q ? team : team.slice(0, COMM_TEAM_ROWS);
+  const internal = team.filter((r) => r.kind === "internal");
+  const groups = team.filter((r) => r.kind === "group");
+  const people = team.filter((r) => r.kind === "dm").sort((a, b) => a.name.localeCompare(b.name));
+  const clients = filterCommClients(rail.clients, filter, query, projects);
+  const counts = useMemo(() => commStageCounts(rail.clients, projects), [rail.clients, projects]);
+  const clientDms = (rail.client_dms ?? []).filter((d) => (filter === "all" || filter === "unread") && (filter !== "unread" || d.unread > 0) && (!q || `${d.name} ${d.client_name}`.toLowerCase().includes(q)));
   const teamUnread = team.reduce((n, r) => n + r.unread, 0);
+  const clientsUnread = rail.clients.reduce((n, c) => n + c.unread, 0) + (rail.client_dms ?? []).reduce((n, d) => n + d.unread, 0);
+  const pick = (f: CommRailFilter) => setFilter((cur) => (cur === f ? "all" : f));
 
   const openDm = async (userId: string) => {
     const r = await openCommDmAction(agencyId, userId);
     if (r.ok) router.push(`/agency/${agencyId}/chat?team=dm:${userId}`);
   };
+
+  const teamRow = (r: ReturnType<typeof commTeamRows>[number]) => {
+    const key = r.kind === "internal" ? "internal" : r.key;
+    const href = r.kind === "internal" ? `/agency/${agencyId}/chat?team=internal` : r.kind === "group" ? `/agency/${agencyId}/chat?team=group:${r.id}` : `/agency/${agencyId}/chat?team=dm:${r.userId}`;
+    const row = (
+      <>
+        <span className="relative shrink-0">
+          {r.kind === "dm" ? <Avatar name={r.name} size="sm" /> : <span className="inline-flex size-6 items-center justify-center rounded-md bg-surface-muted text-muted">{r.kind === "group" ? <Lock className="size-3.5" /> : <Users className="size-3.5" />}</span>}
+          {r.kind === "dm" && r.online ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-success" aria-label="online" /> : null}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className={cn("block truncate text-sm", r.unread ? "font-semibold text-ink" : "text-ink")}>{r.name}</span>
+          {r.last ? <span className="block truncate text-xs text-muted">{preview(r.last)}</span> : null}
+        </span>
+        <Unread n={r.unread} />
+      </>
+    );
+    const cls = cn("flex w-full items-center gap-2 px-4 py-1.5 text-left hover:bg-surface-muted", active === key && "bg-brand-soft");
+    // A DM that doesn't exist yet is made on the first click.
+    return r.kind === "dm" && !r.at ? (
+      <button key={r.key} type="button" className={cls} onClick={() => void openDm(r.userId)}>{row}</button>
+    ) : (
+      <Link key={r.key} href={href} className={cls} aria-current={active === key ? "page" : undefined}>{row}</Link>
+    );
+  };
+  const heading = "px-4 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted uppercase";
 
   return (
     <nav aria-label="Chats" className={cn("flex min-h-0 flex-col border-line lg:w-80 lg:shrink-0 lg:border-r", hidden && "hidden lg:flex")}>
@@ -78,20 +116,48 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
         <label className="relative block">
           <span className="sr-only">Search clients, team and messages</span>
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search clients, team, messages" className="pl-9" type="search" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={wide ? "Search clients, team, messages" : "Search clients and messages"} className="pl-9" type="search" />
         </label>
-        <div className="flex gap-1" role="group" aria-label="Show">
-          {(["all", "mine", "unread"] as const).map((f) => (
-            <button key={f} type="button" onClick={() => setFilter(f)} aria-pressed={filter === f} className={cn("rounded-full px-3 py-1 text-xs font-medium", filter === f ? "bg-ink text-surface" : "bg-surface-muted text-muted hover:text-ink")}>
-              {f === "all" ? "All" : f === "mine" ? "My clients" : "Unread"}
-            </button>
-          ))}
-        </div>
+        {wide ? (
+          <div className="grid grid-cols-2 rounded-lg bg-surface-muted p-1 text-sm font-medium" role="tablist" aria-label="Show">
+            {(["team", "clients"] as const).map((v) => (
+              <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-rail-tab={v}
+                className={cn("flex items-center justify-center gap-1.5 rounded-md px-3 py-1", view === v ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}>
+                {v === "team" ? "Team" : "My clients"}
+                <Unread n={v === "team" ? teamUnread : clientsUnread} />
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {view === "clients" ? (
+          <>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Stage">
+              {COMM_STAGES.map((g) => (
+                <button key={g.key} type="button" onClick={() => pick(g.key)} aria-pressed={filter === g.key} data-stage-chip={g.key}
+                  className={cn("rounded-full px-2.5 py-1 text-xs font-medium", filter === g.key ? "bg-ink text-surface" : "bg-surface-muted text-muted hover:text-ink")}>
+                  {g.label} <span className={cn("tabular-nums", filter === g.key ? "opacity-80" : "text-subtle")}>{counts.stages[g.key]}</span>
+                </button>
+              ))}
+              <button type="button" onClick={() => pick("unread")} aria-pressed={filter === "unread"}
+                className={cn("rounded-full px-2.5 py-1 text-xs font-medium", filter === "unread" ? "bg-ink text-surface" : "bg-surface-muted text-muted hover:text-ink")}>
+                Unread
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 px-0.5 text-xs" role="group" aria-label="Needs attention">
+              {COMM_WARNINGS.map((w) => (
+                <button key={w.key} type="button" onClick={() => pick(w.key)} aria-pressed={filter === w.key} data-warning={w.key}
+                  className={cn("rounded hover:underline", filter === w.key && "font-semibold underline", w.key === "overdue" && counts.warnings.overdue ? "text-danger" : "text-muted")}>
+                  {w.label} <span className="tabular-nums font-semibold">{counts.warnings[w.key]}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : null}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {hits.length ? (
           <section aria-label="Messages" className="border-b border-line py-1">
-            <h3 className="px-4 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Messages</h3>
+            <h3 className={heading}>Messages</h3>
             {hits.map((h) => (
               <Link key={h.message_id} href={commHubHref(agencyId, { kind: h.kind, id: h.conversation_id, subAccountId: h.sub_account_id, otherUserId: h.other_user }, { topic: h.topic_id, thread: h.thread })} className="block px-4 py-2 hover:bg-surface-muted">
                 <span className="flex items-baseline justify-between gap-2 text-xs text-muted">
@@ -103,106 +169,90 @@ export function HubRail({ agencyId, initial, active, hidden }: { agencyId: strin
             ))}
           </section>
         ) : null}
-        {filter === "all" ? (
-          <section aria-label="Team" className="border-b border-line py-1">
-            <div className="flex items-center justify-between px-2">
-              <button type="button" onClick={() => setTeamOpen(!teamOpen)} aria-expanded={teamOpen} className="flex flex-1 items-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-semibold tracking-wide text-muted uppercase hover:text-ink">
-                {teamOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />} Team
-                {!teamOpen ? <Unread n={teamUnread} /> : null}
-              </button>
+        {view === "team" ? (
+          <section aria-label="Team" className="py-1" data-rail-team>
+            {internal.map(teamRow)}
+            <div className="flex items-center justify-between pr-2">
+              <h3 className={heading}>Groups</h3>
               {rail.can_manage_groups ? (
                 <button type="button" onClick={() => setNewGroup(true)} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink" aria-label="New group" title="New group">
                   <Plus className="size-4" />
                 </button>
               ) : null}
             </div>
-            {teamOpen ? (
-              <>
-                {shownTeam.map((r) => {
-                  const key = r.kind === "internal" ? "internal" : r.key;
-                  const href = r.kind === "internal" ? `/agency/${agencyId}/chat?team=internal` : r.kind === "group" ? `/agency/${agencyId}/chat?team=group:${r.id}` : `/agency/${agencyId}/chat?team=dm:${r.userId}`;
-                  const row = (
-                    <>
+            {groups.length ? groups.map(teamRow) : <p className="px-4 pb-1 text-xs text-subtle">{q ? "No groups match." : rail.can_manage_groups ? "No groups yet. Make one with +." : "You're not in any groups yet."}</p>}
+            <hr className="mx-4 my-2 border-line/60" />
+            <h3 className={heading}>Team</h3>
+            {people.length ? people.map(teamRow) : <p className="px-4 pb-1 text-xs text-subtle">{q ? "No one matches." : "No one else on the team yet."}</p>}
+          </section>
+        ) : (
+          <>
+            {clientDms.length ? (
+              <section aria-label="Client messages" className="border-b border-line py-1" data-rail-client-dms>
+                <h3 className={heading}>Client messages</h3>
+                {clientDms.map((d) => {
+                  const key = `cdm:${d.sub_account_id}:${d.user_id}`;
+                  return (
+                    <Link key={d.conversation_id} href={`/agency/${agencyId}/chat?c=${d.sub_account_id}&dm=${d.user_id}`} aria-current={active === key ? "page" : undefined}
+                      className={cn("flex w-full items-center gap-2 px-4 py-1.5 text-left hover:bg-surface-muted", active === key && "bg-brand-soft")} data-rail-client-dm={d.user_id}>
                       <span className="relative shrink-0">
-                        {r.kind === "dm" ? <Avatar name={r.name} size="sm" /> : <span className="inline-flex size-6 items-center justify-center rounded-md bg-surface-muted text-muted">{r.kind === "group" ? <Lock className="size-3.5" /> : <Users className="size-3.5" />}</span>}
-                        {r.kind === "dm" && r.online ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-success" aria-label="online" /> : null}
+                        <Avatar name={d.name} size="sm" />
+                        {d.online ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-success" aria-label="online" /> : null}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className={cn("block truncate text-sm", r.unread ? "font-semibold text-ink" : "text-ink")}>{r.name}</span>
-                        {r.last ? <span className="block truncate text-xs text-muted">{preview(r.last)}</span> : null}
+                        <span className={cn("block truncate text-sm", d.unread ? "font-semibold text-ink" : "text-ink")}>{d.name} <span className="font-normal text-muted">· {d.client_name}</span></span>
+                        {d.last ? <span className="block truncate text-xs text-muted">{preview(d.last)}</span> : null}
                       </span>
-                      <Unread n={r.unread} />
-                    </>
-                  );
-                  const cls = cn("flex w-full items-center gap-2 px-4 py-1.5 text-left hover:bg-surface-muted", active === key && "bg-brand-soft");
-                  // A DM that doesn't exist yet is made on the first click.
-                  return r.kind === "dm" && !r.at ? (
-                    <button key={r.key} type="button" className={cls} onClick={() => void openDm(r.userId)}>{row}</button>
-                  ) : (
-                    <Link key={r.key} href={href} className={cls} aria-current={active === key ? "page" : undefined}>{row}</Link>
+                      <Unread n={d.unread} />
+                    </Link>
                   );
                 })}
-                {!q && team.length > COMM_TEAM_ROWS ? (
-                  <button type="button" onClick={() => setAllTeam(!allTeam)} className="px-4 py-1.5 text-xs font-medium text-brand hover:underline">
-                    {allTeam ? "Show less" : `See more (${team.length - COMM_TEAM_ROWS})`}
-                  </button>
-                ) : null}
-              </>
+              </section>
             ) : null}
-          </section>
-        ) : null}
-        {filter !== "mine" && clientDms.length ? (
-          <section aria-label="Client messages" className="border-b border-line py-1" data-rail-client-dms>
-            <h3 className="px-4 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Client messages</h3>
-            {clientDms.map((d) => {
-              const key = `cdm:${d.sub_account_id}:${d.user_id}`;
-              return (
-                <Link key={d.conversation_id} href={`/agency/${agencyId}/chat?c=${d.sub_account_id}&dm=${d.user_id}`} aria-current={active === key ? "page" : undefined}
-                  className={cn("flex w-full items-center gap-2 px-4 py-1.5 text-left hover:bg-surface-muted", active === key && "bg-brand-soft")} data-rail-client-dm={d.user_id}>
-                  <span className="relative shrink-0">
-                    <Avatar name={d.name} size="sm" />
-                    {d.online ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-success" aria-label="online" /> : null}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className={cn("block truncate text-sm", d.unread ? "font-semibold text-ink" : "text-ink")}>{d.name} <span className="font-normal text-muted">· {d.client_name}</span></span>
-                    {d.last ? <span className="block truncate text-xs text-muted">{preview(d.last)}</span> : null}
-                  </span>
-                  <Unread n={d.unread} />
-                </Link>
-              );
-            })}
-          </section>
-        ) : null}
-        <section aria-label="Client accounts" className="py-1">
-          <h3 className="px-4 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Clients</h3>
-          {clients.length ? (
-            clients.map((c) => {
-              const key = `client:${c.sub_account_id}`;
-              return (
-                <Link key={c.sub_account_id} href={`/agency/${agencyId}/chat?c=${c.sub_account_id}`} aria-current={active === key ? "page" : undefined} className={cn("flex items-center gap-2.5 px-4 py-2 hover:bg-surface-muted", active === key && "bg-brand-soft")} data-testid="comm-client-row">
-                  <Avatar name={c.name} size="md" />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline justify-between gap-2">
-                      <span className={cn("truncate text-sm", c.unread ? "font-semibold text-ink" : "font-medium text-ink")}>{c.name}</span>
-                      <span className="shrink-0 text-[11px] text-subtle" suppressHydrationWarning>{shortWhen(c.last_message_at)}</span>
-                    </span>
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs text-muted">{preview(c.last)}</span>
-                      <Unread n={c.unread} />
-                    </span>
-                  </span>
-                </Link>
-              );
-            })
-          ) : (
-            <p className="px-4 py-3 text-sm text-muted">{filter === "mine" ? "No clients where you're the Account Manager." : filter === "unread" ? "All caught up." : "No client accounts match."}</p>
-          )}
-        </section>
+            <section aria-label="Client accounts" className="py-1">
+              <h3 className={heading}>Clients</h3>
+              {clients.length ? (
+                clients.map((c) => {
+                  const key = `client:${c.sub_account_id}`;
+                  const p = projects[c.sub_account_id];
+                  return (
+                    <Link key={c.sub_account_id} href={`/agency/${agencyId}/chat?c=${c.sub_account_id}`} aria-current={active === key ? "page" : undefined} className={cn("flex items-center gap-2.5 px-4 py-2 hover:bg-surface-muted", active === key && "bg-brand-soft")} data-testid="comm-client-row">
+                      <Avatar name={c.name} size="md" />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className={cn("truncate text-sm", c.unread ? "font-semibold text-ink" : "font-medium text-ink")}>{c.name}</span>
+                          <span className="shrink-0 text-[11px] text-subtle" suppressHydrationWarning>{shortWhen(c.last_message_at)}</span>
+                        </span>
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs text-muted">{preview(c.last)}</span>
+                          <Unread n={c.unread} />
+                        </span>
+                        {p ? (
+                          <span className="mt-0.5 flex items-center gap-1.5 text-[11px]" data-client-stage={p.stage ?? ""}>
+                            <span className={cn("size-1.5 shrink-0 rounded-full", STAGE_DOT[p.stage ?? "closed"])} aria-hidden />
+                            <span className="text-muted">{p.statusLabel}</span>
+                            {p.overdue ? <span className="font-medium text-danger">Overdue</span> : null}
+                          </span>
+                        ) : null}
+                      </span>
+                    </Link>
+                  );
+                })
+              ) : (
+                <p className="px-4 py-3 text-sm text-muted">
+                  {filter === "unread" ? "All caught up." : filter !== "all" ? "No clients here." : q ? "No client accounts match." : wide ? "No client accounts yet." : "You aren't assigned to any client accounts yet."}
+                </p>
+              )}
+            </section>
+          </>
+        )}
       </div>
       {newGroup ? <GroupDialog agencyId={agencyId} teammates={rail.teammates} me={rail.me} onClose={() => setNewGroup(false)} onDone={(id) => (setNewGroup(false), router.push(`/agency/${agencyId}/chat?team=group:${id}`))} /> : null}
     </nav>
   );
 }
+
+const STAGE_DOT: Record<CommStage, string> = { active: "bg-brand", launched: "bg-success", paused: "bg-warning", closed: "bg-muted" };
 
 /** Make a group (the agency owner): a name and its members (only they see it). */
 export function GroupDialog({ agencyId, teammates, me, onClose, onDone, edit }: {

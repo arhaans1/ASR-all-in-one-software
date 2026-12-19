@@ -19,7 +19,7 @@ types and helpers); `apps/web/src/components/comm-hub/*`; `apps/web/src/app/api/
 
 | Kind | Who reads and posts | Made |
 |---|---|---|
-| `client` | The agency's team (agency-wide members, or a support grant) and everyone on the client account (`app.can_access_sub_account`) | One per client account, by a trigger on `sub_accounts` insert (and the 1455 backfill) |
+| `client` | The agency's team on that client (agency-wide members, the team assigned to it, or a support grant) and everyone on the client account (`app.can_access_sub_account`) | One per client account, by a trigger on `sub_accounts` insert (and the 1455 backfill) |
 | `internal_team` | Every agency-wide member | One per agency, by a trigger on `agencies` insert (and the backfill) |
 | `internal_group` | Its members (who are still active agency members) | By an agency owner (`app.comm_create_group`) |
 | `dm` | The two people (both agency members) | On first open (`app.comm_open_dm`, one per pair: `dm_user_a < dm_user_b`) |
@@ -31,6 +31,49 @@ per-client team chat (`team_chat_messages`) stays readable there as "Earlier tea
 
 Archived groups are read-only (`app.comm_can_post` is false). Removing someone from the agency removes them from every
 chat at once, because every check reads live memberships.
+
+## Who sees which clients
+
+Anyone on the agency's team who can open a client account works with that client in the Client Hub: its chat, topics,
+moves, tickets, meetings, calls, Library and project (migration `1469_client_hub_access`). "The agency's team on a
+client" (`app.comm_team_member_on(sub, user)`, and `app.comm_team_on(sub)` for the signed-in person or platform staff
+on a support grant) is:
+
+- an agency-wide member (the owner, and admins or staff who work across every client account), or
+- someone on the agency's team assigned to that client account with an agency role (Team page → assigned client
+  accounts, `app.assign_staff`: Agency manager, Agency staff, custom agency roles).
+
+The client account's own people (account-level roles) stay the client, whatever their role there.
+
+| | Agency-wide member | Assigned to some clients only |
+|---|---|---|
+| Opens the Client Hub | Yes | Yes (`app.comm_hub_member`; `getAgencyHubAccess` gives a Hub-only agency access: `canSeeAgencySection` allows `chat` and nothing else, and `/agency/<id>` sends them to `/chat`) |
+| Clients in the rail and search | Every client account | Only the ones assigned to them |
+| Side in a client's chat | Agency (operator: move, topics, tickets, call back) | Agency, on their clients |
+| Internal Team, groups, teammate DMs | Yes | No (no Team tab) |
+| Team notes | Yes | No |
+| Projects | Every client's project | Their clients' projects (`app.project_team_side`) |
+| Calls | Call the client's people, see every call | The same, on their clients; they can't be an Account Manager yet (that needs an agency-wide membership and call settings) |
+
+In the client account their menu's **Team Chat** item becomes **Client Hub** (`agencyTeam` on the account's access),
+opening the client's chat in the Hub.
+
+## Projects in the Client Hub
+
+Projects moved from their own agency page into the Hub. `/agency/<id>/projects` redirects: `?open=<project>` opens that
+client's Projects & Tasks with the project, anything else the Hub; the menu item is gone (the `projects` section
+permission still lets a role use the project actions).
+
+- **Rail → My clients**: stage chips with counts (Active: onboarding, in progress, pending approval, ready to launch;
+  Launched; Paused: on hold; Closed), each a filter (tap again to clear), and under them three warning counts, also
+  filters: In onboarding, Pending client approval and Overdue (a phase is past its due date), counted over Active and
+  Launched projects like the old page's tiles. Each client row shows its project's status, and **Overdue** in red.
+- **A client's current project** (`getClientHubRail`, read as the person): its listed (not archived) project that is
+  furthest from finished (Active, then Launched, Paused, Closed), newest first.
+- **Client header**: the stage pill (opens Projects & Tasks) and **+ New project** (a template from the agency's funnel
+  types, or an empty board; you land back on Projects & Tasks with it). Projects & Tasks shows the project's board
+  (ProjectPeek), a switch between projects when the client has several (`&project=<id>`), and the client's tickets.
+- My board's project tasks open the client's Projects & Tasks.
 
 ## Topics, threads and moves
 
@@ -83,10 +126,16 @@ Known limitation: a file uploaded but never posted (the tab closed between uploa
 ## Rail, unread and search
 
 `app.comm_hub_rail` returns the rail in one call: the Internal Team, groups, teammates (DMs) and clients, each with
-the latest message and the person's unread count. Clients bump to the top when a message arrives (WhatsApp style).
-Filters: All, My clients (the person is the operator of one of the client's projects that isn't archived), Unread. The TEAM
-section shows 6 rows, then "See more (N)". Search (`app.comm_search`) covers client names, teammates and message text
-the person can read.
+the latest message and the person's unread count, and `agency_wide` (false for the team assigned to some clients only:
+no Internal Team, groups or teammates). Clients bump to the top when a message arrives (WhatsApp style). Two tabs, each
+with its unread count:
+
+- **Team**: Internal Team, **Groups** (+ for the owner), a faint divider, then **Team**: everyone on the agency's team
+  by name, for DMs. Opening a team chat switches to this tab.
+- **My clients**: the stage chips and warning counts ("Projects in the Client Hub"), Unread, the open client DMs
+  (**Client messages**) and the clients the person works with.
+
+Search (`app.comm_search`) covers client names, teammates and message text the person can read.
 
 Unread is per topic (`comm_reads`); opening a topic marks it read.
 
@@ -313,7 +362,7 @@ shown or dialled anywhere.
 
 ## URLs
 
-- `?c=<sub>&tab=chat|projects|library|calls&topic=<id>&thread=<id>&m=<message>`; the client's Team Chat:
+- `?c=<sub>&tab=chat|projects|library|calls&topic=<id>&thread=<id>&m=<message>` (`&project=<id>` on Projects & Tasks); the client's Team Chat:
   `/s/<sub>/team-chat?view=messages|calls` (`m`: scroll to and highlight a message)
 - Direct messages with clients: `?c=<sub>&dm=<person>` (agency), `/s/<sub>/team-chat?dm=<person>` (client)
 - `?team=internal|group:<id>|dm:<userId>&topic=<id>&thread=<id>`

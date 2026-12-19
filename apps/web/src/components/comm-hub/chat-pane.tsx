@@ -59,7 +59,7 @@ function flash(el: Element) {
  * `clientView` (the client's Team Chat page) shows the client's view to everyone, the agency's team included: no move
  * notes, no "Moved from", no topic or move controls (those are in the Client Hub).
  */
-export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, menu, clientView = false }: {
+export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, menu, actions, clientView = false }: {
   agencyId: string;
   me: string;
   initial: ChatPaneInitial;
@@ -69,6 +69,8 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
   tabs?: ReactNode;
   /** Extra items for the ⋯ menu (server-rendered links such as Team notes). */
   menu?: ReactNode;
+  /** Server-rendered header buttons (a client's project stage and "+ New project"). */
+  actions?: ReactNode;
   clientView?: boolean;
 }) {
   const feed = useCommFeed(initial, { clientView });
@@ -191,6 +193,7 @@ export function ChatPane({ agencyId, me, initial, title, subtitle, back, tabs, m
           {subtitle ? <p className="truncate text-xs text-muted">{subtitle}</p> : null}
         </div>
         <div data-comm-slot="header-actions" className="flex shrink-0 items-center gap-1">
+          {actions}
           {ext.headerActions}
         </div>
         <PeopleButton people={people} me={me} online={online} />

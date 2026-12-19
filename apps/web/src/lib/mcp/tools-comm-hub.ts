@@ -73,7 +73,8 @@ export function commHubTools(tool: ToolFn, ctx: McpCtx) {
       const last = (l: (typeof rail.clients)[number]["last"]) => (l ? { text: l.deleted ? null : l.body, by: l.author, topic: l.topic, at: l.at, files: l.files || undefined } : null);
       return {
         clients: rail.clients.map((c) => ({ conversation_id: c.conversation_id, sub_account_id: c.sub_account_id, name: c.name, mine: c.mine, unread: c.unread, last: last(c.last) })),
-        internal_team: { conversation_id: rail.team.conversation_id, members: rail.team.members, unread: rail.team.unread, last: last(rail.team.last) },
+        // Null for the agency's team assigned to some clients only (they see those clients' chats and nothing else).
+        internal_team: rail.team ? { conversation_id: rail.team.conversation_id, members: rail.team.members, unread: rail.team.unread, last: last(rail.team.last) } : null,
         groups: rail.groups.map((g) => ({ conversation_id: g.conversation_id, name: g.name, members: g.members, unread: g.unread, last: last(g.last) })),
         direct_messages: rail.teammates.map((t) => ({ user_id: t.user_id, name: t.name, online: t.online, conversation_id: t.conversation_id, unread: t.unread, last: last(t.last) })),
         url: `${ctx.origin}/agency/${agency_id}/chat`,

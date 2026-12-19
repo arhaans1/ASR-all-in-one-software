@@ -11,31 +11,98 @@ export type CommKind = "client" | "internal_team" | "internal_group" | "dm" | "c
 export const COMM_PAGE_SIZE = 50;
 export const COMM_MESSAGE_MAX = 5000;
 export const COMM_FILES_PER_MESSAGE = 10;
-/** The TEAM section of the rail shows this many rows before "See more". */
-export const COMM_TEAM_ROWS = 6;
 
 export type CommLast = { body: string; at: string; author: string | null; topic: string | null; files: number; deleted: boolean } | null;
 export type CommSummary = { last: CommLast; unread: number; last_message_at: string | null; conversation_id: string | null };
 export type CommRail = {
   me: string;
+  /**
+   * An agency-wide member: Internal Team, groups and teammates. False for the agency's team assigned to some clients
+   * only (docs/COMM-HUB.md "Who sees which clients"): they get those clients and nothing else (team is null).
+   */
+  agency_wide: boolean;
   can_manage_groups: boolean;
-  team: CommSummary & { members: number };
+  team: (CommSummary & { members: number }) | null;
   groups: (CommSummary & { name: string; members: number })[];
   teammates: (CommSummary & { user_id: string; name: string; online: boolean })[];
   clients: (CommSummary & { sub_account_id: string; name: string; mine: boolean })[];
   /** The caller's direct messages with clients' people (only those that exist). */
   client_dms: (CommSummary & { sub_account_id: string; client_name: string; user_id: string; name: string; online: boolean })[];
+  /** Each client account's current project (getClientHubRail), by client account id: its stage on the client list. */
+  projects?: Record<string, CommClientProject>;
 };
+
+/** The stage chips on the Client Hub's client list, the same groups as the old Projects page. */
+export const COMM_STAGES = [
+  { key: "active", label: "Active", statuses: ["onboarding", "in_progress", "pending_approval", "ready_to_launch"] },
+  { key: "launched", label: "Launched", statuses: ["launched"] },
+  { key: "paused", label: "Paused", statuses: ["on_hold"] },
+  { key: "closed", label: "Closed", statuses: ["closed"] },
+] as const;
+export type CommStage = (typeof COMM_STAGES)[number]["key"];
+/** The warning counts under the chips (Active and Launched projects only, like the old Projects page's tiles). */
+export const COMM_WARNINGS = [
+  { key: "onboarding", label: "In onboarding" },
+  { key: "pending_approval", label: "Pending client approval" },
+  { key: "overdue", label: "Overdue" },
+] as const;
+export type CommWarning = (typeof COMM_WARNINGS)[number]["key"];
+
+/** A client account's current project as its row and the chips show it. */
+export type CommClientProject = {
+  id: string;
+  name: string;
+  status: string;
+  /** "Onboarding", "In progress", "Launched", "On hold"… */
+  statusLabel: string;
+  stage: CommStage | null;
+  overdue: boolean;
+  onboarding: boolean;
+  pendingApproval: boolean;
+  /** How many listed (not archived) projects the client has. */
+  count: number;
+};
+
+export const commStageOf = (status: string): CommStage | null => COMM_STAGES.find((g) => (g.statuses as readonly string[]).includes(status))?.key ?? null;
+
+/** Which warning counts a project is in (only while it's Active or Launched). */
+export function commWarningsOf(p: CommClientProject | undefined): CommWarning[] {
+  if (!p || (p.stage !== "active" && p.stage !== "launched")) return [];
+  return [...(p.onboarding ? (["onboarding"] as const) : []), ...(p.pendingApproval ? (["pending_approval"] as const) : []), ...(p.overdue ? (["overdue"] as const) : [])];
+}
+
+/** How many clients are at each stage and in each warning count. */
+export function commStageCounts(clients: CommRail["clients"], projects: CommRail["projects"] = {}) {
+  const stages = Object.fromEntries(COMM_STAGES.map((g) => [g.key, 0])) as Record<CommStage, number>;
+  const warnings = Object.fromEntries(COMM_WARNINGS.map((w) => [w.key, 0])) as Record<CommWarning, number>;
+  for (const c of clients) {
+    const p = projects[c.sub_account_id];
+    if (p?.stage) stages[p.stage] += 1;
+    for (const w of commWarningsOf(p)) warnings[w] += 1;
+  }
+  return { stages, warnings };
+}
 
 /** A client's "Messages" list: everyone on the agency's team they can message, with the DM once there is one. */
 export type CommClientDm = CommSummary & { user_id: string; name: string; manager: boolean; online: boolean };
 
-export type CommRailFilter = "all" | "mine" | "unread";
+export type CommRailFilter = "all" | "mine" | "unread" | CommStage | CommWarning;
 
-/** The client rows for a filter pill and the rail's search box (names only; messages are searched separately). */
-export function filterCommClients(clients: CommRail["clients"], filter: CommRailFilter, query = ""): CommRail["clients"] {
+/**
+ * The client rows for a filter (a stage chip, a warning count, Unread, or the ones where you're the Account Manager) and
+ * the rail's search box (names only; messages are searched separately).
+ */
+export function filterCommClients(clients: CommRail["clients"], filter: CommRailFilter, query = "", projects: CommRail["projects"] = {}): CommRail["clients"] {
   const q = query.trim().toLowerCase();
-  return clients.filter((c) => (filter === "mine" ? c.mine : filter === "unread" ? c.unread > 0 : true) && (!q || c.name.toLowerCase().includes(q)));
+  const keep = (c: CommRail["clients"][number]) => {
+    const p = projects[c.sub_account_id];
+    if (filter === "all") return true;
+    if (filter === "mine") return c.mine;
+    if (filter === "unread") return c.unread > 0;
+    if (COMM_STAGES.some((g) => g.key === filter)) return p?.stage === filter;
+    return commWarningsOf(p).includes(filter as CommWarning);
+  };
+  return clients.filter((c) => keep(c) && (!q || c.name.toLowerCase().includes(q)));
 }
 
 /** The TEAM section's rows in order: Internal Team, then groups and DMs by newest message, DMs without messages last. */
@@ -49,6 +116,7 @@ export function commTeamRows(rail: CommRail) {
     ...rail.teammates.map((p) => ({ kind: "dm" as const, key: `dm:${p.user_id}`, userId: p.user_id, name: p.name, unread: p.unread, at: p.last_message_at, last: p.last, online: p.online })),
   ];
   rows.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "") || a.name.localeCompare(b.name));
+  if (!rail.team) return rows;
   return [{ kind: "internal" as const, key: "internal", name: "Internal Team", unread: rail.team.unread, at: rail.team.last_message_at, last: rail.team.last } as Row, ...rows];
 }
 
