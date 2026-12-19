@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { commAttachments, commConversations, commMessages } from "./comm-hub";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
@@ -106,6 +106,13 @@ export const commCalls = pgTable(
     endedBy: uuid("ended_by").references(() => profiles.id, { onDelete: "set null" }),
     /** When the callee's incoming-call push went out (once). */
     alertedAt: timestamp("alerted_at", { withTimezone: true }),
+    /**
+     * Why the call ended, in more detail than its status: hung_up, declined, cancelled, no_answer, no_route (never
+     * connected), dropped (connection lost and didn't come back), page_closed or timed_out (left open 4 hours).
+     */
+    endReason: text("end_reason"),
+    /** Whether the call's audio went through a TURN relay (set once it connected). */
+    relayed: boolean("relayed"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -117,6 +124,10 @@ export const commCalls = pgTable(
     check("comm_calls_direction_check", sql`${t.direction} in ('to_agency', 'to_client')`),
     check("comm_calls_status_check", sql`${t.status} in ('ringing', 'accepted', 'declined', 'missed', 'cancelled', 'ended', 'failed')`),
     check("comm_calls_people_check", sql`${t.callerUserId} <> ${t.calleeUserId}`),
+    check(
+      "comm_calls_end_reason_check",
+      sql`${t.endReason} is null or ${t.endReason} in ('hung_up', 'declined', 'cancelled', 'no_answer', 'no_route', 'dropped', 'page_closed', 'timed_out')`,
+    ),
   ],
 );
 
@@ -134,12 +145,27 @@ export const commCallSignals = pgTable(
     subAccountId: uuid("sub_account_id").notNull(),
     offerSdp: text("offer_sdp").notNull(),
     answerSdp: text("answer_sdp"),
+    /** ICE candidates found after each side's description went out (trickle ICE), in order. */
+    callerCandidates: jsonb("caller_candidates").notNull().default(sql`'[]'::jsonb`),
+    calleeCandidates: jsonb("callee_candidates").notNull().default(sql`'[]'::jsonb`),
+    /** Reconnecting after a network change: the caller's latest ICE-restart offer (numbered) and the callee's answer. */
+    restartSeq: integer("restart_seq").notNull().default(0),
+    restartOffer: text("restart_offer"),
+    restartAnswer: text("restart_answer"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     foreignKey({ name: "comm_call_signals_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     check("comm_call_signals_size_check", sql`length(${t.offerSdp}) between 1 and 20000 and (${t.answerSdp} is null or length(${t.answerSdp}) between 1 and 20000)`),
+    check(
+      "comm_call_signals_restart_check",
+      sql`(${t.restartOffer} is null or length(${t.restartOffer}) between 1 and 20000) and (${t.restartAnswer} is null or length(${t.restartAnswer}) between 1 and 20000)`,
+    ),
+    check(
+      "comm_call_signals_candidates_check",
+      sql`jsonb_typeof(${t.callerCandidates}) = 'array' and jsonb_array_length(${t.callerCandidates}) <= 200 and jsonb_typeof(${t.calleeCandidates}) = 'array' and jsonb_array_length(${t.calleeCandidates}) <= 200`,
+    ),
   ],
 );
 

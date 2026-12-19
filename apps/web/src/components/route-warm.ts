@@ -48,17 +48,22 @@ export function treeReady(path: string, now = Date.now()): boolean {
   return at !== undefined && now - at >= TREE_READY_MS && now - at < TREE_FRESH_MS;
 }
 
-/** The menu and tab links on the page whose trees are missing or stale, menu links first, without the open page. */
+/**
+ * The first `WARM_MAX` menu and tab links on the page (menu links first, without the open page) whose trees are missing
+ * or stale. Fresh ones count toward the `WARM_MAX`, so a warm-up started again soon after (the tab shown again, the
+ * pointer back on the menu) sends only what the first one didn't, never further links.
+ */
 export function linksToWarm(doc: Document, here: string, now = Date.now()): string[] {
+  const seen: string[] = [];
   const out: string[] = [];
   for (const a of doc.querySelectorAll<HTMLAnchorElement>("a[data-nav-item], a[data-warm]")) {
     const href = a.getAttribute("href");
     if (!href || !href.startsWith("/") || href.startsWith("//") || a.target === "_blank" || a.getAttribute("aria-current") === "page") continue;
-    if (href === here || out.includes(href)) continue;
+    if (href === here || seen.includes(href)) continue;
+    seen.push(href);
     const at = trees.get(href);
-    if (at !== undefined && now - at < TREE_FRESH_MS) continue;
-    out.push(href);
-    if (out.length >= WARM_MAX) break;
+    if (at === undefined || now - at >= TREE_FRESH_MS) out.push(href);
+    if (seen.length >= WARM_MAX) break;
   }
   return out;
 }

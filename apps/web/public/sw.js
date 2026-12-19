@@ -81,6 +81,25 @@ function updateBadge() {
 }
 self.addEventListener("notificationclose", (event) => event.waitUntil(Promise.resolve(updateBadge())));
 
+function openInPage(win, url) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      resolve(v);
+    };
+    try {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = (e) => finish(Boolean(e.data && e.data.handled));
+      win.postMessage({ type: "asr-open", url }, [channel.port2]);
+    } catch {
+      finish(false);
+    }
+    setTimeout(() => finish(false), 500);
+  });
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const link = (event.notification.data && event.notification.data.link) || "/";
@@ -88,8 +107,13 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     Promise.resolve(updateBadge()).then(() => self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
       const open = wins.find((w) => new URL(w.url).origin === self.location.origin);
-      if (open) return open.focus().then((w) => (w && "navigate" in w ? w.navigate(target) : null));
-      return self.clients.openWindow(target);
+      if (!open) return self.clients.openWindow(target);
+      // An open app page takes the link itself (answers a call in place, or moves there without reloading), so a call
+      // that's already on isn't cut off by a reload. Pages that don't answer within half a second are sent there.
+      return open.focus().then((w) => openInPage(w || open, target)).then((handled) => {
+        if (handled) return null;
+        return "navigate" in open ? open.navigate(target) : self.clients.openWindow(target);
+      });
     })),
   );
 });

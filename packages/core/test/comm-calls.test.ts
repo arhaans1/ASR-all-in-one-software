@@ -4,9 +4,13 @@ import { createECDH } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  addCallCandidates,
   answerCall,
   callBack,
+  callConnected,
   callIceServers,
+  callIceServersFor,
+  cloudflareIceServers,
   clientChatGeneral,
   createAgency,
   createSubAccount,
@@ -24,6 +28,7 @@ import {
   pushVapidKeys,
   recordVoiceNote,
   requestCallback,
+  restartCall,
   saveCallSettings,
   sendCallAlert,
   setCallStatus,
@@ -60,6 +65,50 @@ describe("calls without a database", () => {
     expect(callIceServers({ url: "turn:turn.example.com:3478, turns:turn.example.com:5349,http://nope", username: "u", credential: "c" })[1]).toEqual({
       urls: ["turn:turn.example.com:3478", "turns:turn.example.com:5349"], username: "u", credential: "c",
     });
+  });
+
+  it("asks Cloudflare for short-lived TURN credentials, reuses them for an hour and falls back to STUN", async () => {
+    const answer = {
+      iceServers: [
+        { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:443"] },
+        { urls: ["turn:turn.cloudflare.com:3478?transport=udp", "turns:turn.cloudflare.com:443?transport=tcp", "javascript:nope"], username: "u1", credential: "c1" },
+        { urls: ["turn:no-credentials.example"] },
+        "junk",
+      ],
+    };
+    expect(cloudflareIceServers(answer)).toEqual([
+      { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:443"] },
+      { urls: ["turn:turn.cloudflare.com:3478?transport=udp", "turns:turn.cloudflare.com:443?transport=tcp"], username: "u1", credential: "c1" },
+    ]);
+    expect(cloudflareIceServers(null)).toEqual([]);
+    const calls: { url: string; init: RequestInit }[] = [];
+    const ok = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify(answer), { status: 201 });
+    }) as unknown as typeof fetch;
+    const env = { cloudflareKeyId: "key-1", cloudflareKeySecret: "secret-1" };
+    const first = await callIceServersFor(env, ok, 1_000_000);
+    expect(first[1]).toMatchObject({ username: "u1", credential: "c1" });
+    expect(calls[0]!.url).toBe("https://rtc.live.cloudflare.com/v1/turn/keys/key-1/credentials/generate-ice-servers");
+    expect(calls[0]!.init.headers).toMatchObject({ authorization: "Bearer secret-1" });
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ ttl: 21600 });
+    // Reused within the hour, fetched again after it.
+    await callIceServersFor(env, ok, 1_000_000 + 30 * 60_000);
+    expect(calls).toHaveLength(1);
+    await callIceServersFor(env, ok, 1_000_000 + 61 * 60_000);
+    expect(calls).toHaveLength(2);
+    // Cloudflare refuses or is down: STUN (or the fixed TURN settings) instead.
+    const down = (async () => new Response("no", { status: 401 })) as unknown as typeof fetch;
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      expect(await callIceServersFor({ cloudflareKeyId: "key-2", cloudflareKeySecret: "s" }, down)).toEqual(callIceServers());
+      expect(await callIceServersFor({ cloudflareKeyId: "key-2", cloudflareKeySecret: "s", url: "turn:t.example:3478", username: "u", credential: "c" }, down)).toHaveLength(2);
+    } finally {
+      console.warn = warn;
+    }
+    // No key: no request at all.
+    expect(await callIceServersFor({}, down)).toEqual(callIceServers());
   });
 
   it("knows recordings by their type and their bytes", () => {
@@ -158,7 +207,17 @@ describe("calls, callbacks and voice notes", () => {
       expect(ringing).toMatchObject([{ id: r.id, role: "callee", clientName: "Dr Rao", offer: SDP, status: "ringing" }]);
       await as(am, (tx) => answerCall(tx, r.id, SDP.replace("o=- 1", "o=- 9")));
       expect(await as(client, (tx) => getCall(tx, r.id))).toMatchObject({ status: "accepted", role: "caller", answer: expect.stringContaining("o=- 9") });
-      expect(await as(am, (tx) => endCall(tx, r.id))).toBe("ended");
+      // Late candidates, a reconnect and the relay flag.
+      await expect(as(am, (tx) => addCallCandidates(tx, r.id, []))).rejects.toThrow();
+      await as(am, (tx) => addCallCandidates(tx, r.id, [{ candidate: "candidate:1 1 udp 1 203.0.113.9 4000 typ relay", sdpMid: "0", sdpMLineIndex: 0 }]));
+      expect((await as(client, (tx) => getCall(tx, r.id)))!.candidates).toEqual([{ candidate: "candidate:1 1 udp 1 203.0.113.9 4000 typ relay", sdpMid: "0", sdpMLineIndex: 0 }]);
+      await expect(as(client, (tx) => restartCall(tx, r.id, null, "not sdp"))).rejects.toThrow(UserFacingError);
+      expect(await as(client, (tx) => restartCall(tx, r.id, null, SDP))).toBe(1);
+      expect((await as(am, (tx) => getCall(tx, r.id)))!.restart).toEqual({ seq: 1, offer: SDP, answer: null });
+      await expect(as(am, (tx) => restartCall(tx, r.id, 0, SDP))).rejects.toThrow("A newer reconnect is under way.");
+      await as(am, (tx) => callConnected(tx, r.id, true));
+      expect(await as(am, (tx) => endCall(tx, r.id, null, "dropped"))).toBe("ended");
+      expect(await as(client, (tx) => getCall(tx, r.id))).toMatchObject({ endReason: "dropped", relayed: true, candidates: [], restart: null });
     } finally {
       delete process.env.VAPID_PUBLIC_KEY;
       delete process.env.VAPID_PRIVATE_KEY;

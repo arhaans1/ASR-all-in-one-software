@@ -43,6 +43,21 @@ describe("route trees", () => {
     expect(linksToWarm(many, "/", 1_000)).toHaveLength(WARM_MAX);
   });
 
+  it("a warm-up started again soon after sends only what the first didn't, never links past the first WARM_MAX", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("document", fakeDocument(Array.from({ length: WARM_MAX + 4 }, (_, i) => ({ href: `/s/r/m${i}` }))));
+    vi.stubGlobal("navigator", {});
+    const { router, prefetch } = fakeRouter();
+    warmRouteTrees(router, "/s/r/home");
+    vi.advanceTimersByTime(WARM_GAP_MS * 4);
+    // Shown again (visibilitychange) part-way through: it carries on with the rest of the first WARM_MAX.
+    warmRouteTrees(router, "/s/r/home");
+    vi.advanceTimersByTime(WARM_GAP_MS * (WARM_MAX + 4));
+    const sent = prefetch.mock.calls.map((c) => c[0]);
+    expect(new Set(sent).size).toBe(sent.length);
+    expect(sent).toEqual(Array.from({ length: WARM_MAX }, (_, i) => `/s/r/m${i}`));
+  });
+
   it("fetches one tree at a time and marks each ready only after it had time to arrive, until it goes stale", () => {
     vi.useFakeTimers();
     const start = Date.now();

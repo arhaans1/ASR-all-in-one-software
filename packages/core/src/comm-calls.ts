@@ -13,6 +13,9 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { CHAT_FILE_MAX_BYTES, type CommKind } from "./comm-hub-client";
 import {
+  CALL_CANDIDATES_BATCH,
+  callIceServers,
+  cloudflareIceServers,
   CALL_DAYS,
   CALL_SDP_MAX,
   CALLBACK_NOTE_MAX,
@@ -22,10 +25,14 @@ import {
   type CallAvailability,
   type CallbackCard,
   type CallbackStatus,
+  type CallCandidate,
   type CallDay,
+  type CallEndDetail,
+  type CallEndReason,
   type CallSettings,
   type CallStatus,
   type CallView,
+  type IceServer,
 } from "./comm-calls-client";
 import { ensureCommClientConversation, isChatUploadPath, type ChatFileStore, type CheckedChatFile } from "./comm-hub";
 import { hasPgCode, UserFacingError } from "./errors";
@@ -155,6 +162,8 @@ type CallJson = {
   id: string; agency_id: string; sub_account_id: string; conversation_id: string; direction: CallView["direction"]; status: CallView["status"]; role: CallView["role"];
   caller: { id: string; name: string }; callee: { id: string; name: string }; client_name: string; callback_id: string | null;
   created_at: string; answered_at: string | null; ended_at: string | null; offer: string | null; answer: string | null;
+  candidates?: CallCandidate[] | null; restart?: { seq: number; offer: string | null; answer: string | null } | null;
+  end_reason?: CallEndReason | null; relayed?: boolean | null;
 };
 const toCall = (c: CallJson): CallView => ({
   id: c.id,
@@ -173,6 +182,10 @@ const toCall = (c: CallJson): CallView => ({
   endedAt: c.ended_at,
   offer: c.offer,
   answer: c.answer,
+  candidates: c.candidates ?? [],
+  restart: c.restart ?? null,
+  endReason: c.end_reason ?? null,
+  relayed: c.relayed ?? null,
 });
 
 /** One call as one of its two people sees it, or null. */
@@ -192,9 +205,82 @@ export async function answerCall(tx: UserTx, callId: string, answer: string): Pr
   await call(tx, sql`select app.comm_call_answer(${callId}::uuid, ${answer}) as v`);
 }
 
-/** Declines, hangs up, or marks a ring nobody answered ('missed') or a dropped connection ('failed'). Returns the call's status. */
-export function endCall(tx: UserTx, callId: string, reason: "missed" | "failed" | null = null): Promise<string> {
-  return call<string>(tx, sql`select app.comm_call_end(${callId}::uuid, ${reason}) as v`);
+/**
+ * Declines, hangs up, or marks a ring nobody answered ('missed') or a connection that never came up or dropped
+ * ('failed'); `detail` says why in more detail. Returns the call's status.
+ */
+export function endCall(tx: UserTx, callId: string, reason: "missed" | "failed" | null = null, detail: CallEndDetail | null = null): Promise<string> {
+  return call<string>(tx, sql`select app.comm_call_end(${callId}::uuid, ${reason}, ${detail}) as v`);
+}
+
+export const callCandidatesInput = z
+  .array(
+    z.object({
+      candidate: z.string().min(1).max(1000),
+      sdpMid: z.string().max(64).nullish(),
+      sdpMLineIndex: z.number().int().min(0).max(64).nullish(),
+      usernameFragment: z.string().max(256).nullish(),
+    }),
+  )
+  .min(1)
+  .max(CALL_CANDIDATES_BATCH);
+
+/** ICE candidates this side found after its description went out (trickle ICE). */
+export async function addCallCandidates(tx: UserTx, callId: string, candidates: CallCandidate[]): Promise<void> {
+  const list = callCandidatesInput.parse(candidates);
+  await call(tx, sql`select app.comm_call_candidates(${callId}::uuid, ${JSON.stringify(list)}::jsonb) as v`);
+}
+
+/**
+ * Reconnecting a dropped call (an ICE restart): the caller sends a new offer (seq null; returns its number), the
+ * callee answers that number.
+ */
+export async function restartCall(tx: UserTx, callId: string, seq: number | null, sdp: string): Promise<number> {
+  checkSdp(sdp, "call");
+  return call<number>(tx, sql`select app.comm_call_restart(${callId}::uuid, ${seq}::int, ${sdp}) as v`);
+}
+
+/** The call's audio is flowing; records whether it went through a TURN relay. */
+export async function callConnected(tx: UserTx, callId: string, relayed: boolean): Promise<void> {
+  await call(tx, sql`select app.comm_call_connected(${callId}::uuid, ${relayed}) as v`);
+}
+
+/** How long Cloudflare's TURN credentials last (calls end after 4 hours; the server reuses one set for an hour). */
+const CLOUDFLARE_TURN_TTL_S = 6 * 3600;
+const CLOUDFLARE_TURN_REUSE_MS = 60 * 60_000;
+let cloudflareCache: { key: string; at: number; servers: IceServer[] } | null = null;
+
+/**
+ * STUN and TURN addresses for a call. With Cloudflare's TURN key on the server (CLOUDFLARE_TURN_KEY_ID and
+ * CLOUDFLARE_TURN_KEY_SECRET) it asks Cloudflare for short-lived credentials (reused for an hour, never the key itself);
+ * otherwise, or if Cloudflare doesn't answer within 3 seconds, the fixed TURN settings or STUN alone (callIceServers).
+ */
+export async function callIceServersFor(
+  env: { cloudflareKeyId?: string | null; cloudflareKeySecret?: string | null; url?: string | null; username?: string | null; credential?: string | null },
+  fetchImpl: typeof fetch = fetch,
+  now: number = Date.now(),
+): Promise<IceServer[]> {
+  const fallback = () => callIceServers({ url: env.url, username: env.username, credential: env.credential });
+  const keyId = env.cloudflareKeyId?.trim();
+  const secret = env.cloudflareKeySecret?.trim();
+  if (!keyId || !secret) return fallback();
+  if (cloudflareCache && cloudflareCache.key === keyId && now - cloudflareCache.at < CLOUDFLARE_TURN_REUSE_MS) return cloudflareCache.servers;
+  try {
+    const res = await fetchImpl(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+      body: JSON.stringify({ ttl: CLOUDFLARE_TURN_TTL_S }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) throw new Error(`Cloudflare TURN answered ${res.status}`);
+    const servers = cloudflareIceServers(await res.json());
+    if (!servers.some((s) => (Array.isArray(s.urls) ? s.urls : [s.urls]).some((u) => /^turns?:/.test(u)))) throw new Error("Cloudflare TURN sent no TURN servers");
+    cloudflareCache = { key: keyId, at: now, servers };
+    return servers;
+  } catch (error) {
+    console.warn("[calls] Cloudflare TURN credentials", error instanceof Error ? error.message : error);
+    return fallback();
+  }
 }
 
 // ── Callbacks ────────────────────────────────────────────────────────────────────────────────────────────────────

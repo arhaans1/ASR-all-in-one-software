@@ -218,6 +218,81 @@ describe("calls", () => {
     expect(await val(U.am, sql`select app.comm_call_incoming() as v`)).toEqual([]);
   });
 
+  it("connect reliably: late ICE candidates, reconnecting (ICE restart), relayed, and why each call ended", async () => {
+    await ageCalls();
+    const call = await startCall(U.clientA);
+    const cand = (user: string, list: unknown) =>
+      val(user, sql`select app.comm_call_candidates(${call}::uuid, ${JSON.stringify(list)}::jsonb) as v`);
+    const restart = (user: string, seq: number | null, sdp: string) =>
+      val<number>(user, sql`select app.comm_call_restart(${call}::uuid, ${seq}::int, ${sdp}) as v`);
+    // The caller's late candidates reach the callee while it rings (junk and extra fields are dropped).
+    await cand(U.clientA, [
+      { candidate: "candidate:1 1 udp 1 203.0.113.1 5000 typ relay", sdpMid: "0", sdpMLineIndex: 0, usernameFragment: "abc", extra: "x" },
+      { candidate: "" },
+      "not an object",
+    ]);
+    expect(await getCall(U.am, call)).toMatchObject({
+      candidates: [{ candidate: "candidate:1 1 udp 1 203.0.113.1 5000 typ relay", sdpMid: "0", sdpMLineIndex: 0, usernameFragment: "abc" }],
+    });
+    expect(await getCall(U.clientA, call)).toMatchObject({ candidates: [], restart: null });
+    expect(await pgError(cand(U.staff2, [{ candidate: "candidate:x" }]))).toBe("42501");
+    expect(await pgError(cand(U.clientA, Array.from({ length: 51 }, () => ({ candidate: "candidate:x" }))))).toBe("22023");
+    // Reconnecting needs a call that's on.
+    expect(await pgError(restart(U.clientA, null, "v=0 restart"))).toBe("22023");
+    await val(U.am, sql`select app.comm_call_answer(${call}::uuid, 'v=0 answer') as v`);
+    await cand(U.am, [{ candidate: "candidate:2 1 udp 1 198.51.100.2 6000 typ srflx", sdpMid: "0", sdpMLineIndex: 0 }]);
+    expect(await getCall(U.clientA, call)).toMatchObject({ candidates: [{ candidate: "candidate:2 1 udp 1 198.51.100.2 6000 typ srflx" }] });
+    // Only the caller offers; the callee answers that offer's number.
+    expect(await restart(U.clientA, null, "v=0 restart 1")).toBe(1);
+    expect(await getCall(U.am, call)).toMatchObject({ restart: { seq: 1, offer: "v=0 restart 1", answer: null } });
+    expect(await getCall(U.clientA, call)).toMatchObject({ restart: { seq: 1, offer: null, answer: null } });
+    expect(await pgError(restart(U.am, 0, "v=0 restart answer"))).toBe("22023");
+    expect(await pgError(restart(U.clientA, 1, "v=0 restart answer"))).toBe("42501");
+    expect(await pgError(restart(U.staff2, null, "v=0 restart"))).toBe("42501");
+    expect(await restart(U.am, 1, "v=0 restart answer 1")).toBe(1);
+    expect(await getCall(U.clientA, call)).toMatchObject({ restart: { seq: 1, answer: "v=0 restart answer 1" } });
+    expect(await pgError(restart(U.am, 1, "v=0 again"))).toBe("22023"); // answered once
+    expect(await restart(U.clientA, null, "v=0 restart 2")).toBe(2);
+    expect(await getCall(U.clientA, call)).toMatchObject({ restart: { seq: 2, answer: null } });
+    // Relayed through TURN.
+    await val(U.am, sql`select app.comm_call_connected(${call}::uuid, true) as v`);
+    await val(U.clientA, sql`select app.comm_call_connected(${call}::uuid, false) as v`);
+    expect(await getCall(U.clientA, call)).toMatchObject({ relayed: true });
+    expect(await pgError(val(U.staff2, sql`select app.comm_call_connected(${call}::uuid, true) as v`))).toBe("42501");
+    // The connection dropped and didn't come back.
+    expect(await val(U.clientA, sql`select app.comm_call_end(${call}::uuid, 'failed', 'dropped') as v`)).toBe("failed");
+    expect(await getCall(U.am, call)).toMatchObject({ status: "failed", end_reason: "dropped", candidates: [], restart: null });
+    expect(await pgError(restart(U.clientA, null, "v=0 late"))).toBe("22023");
+    await cand(U.clientA, [{ candidate: "candidate:late" }]); // ended: nothing to add to, no error
+
+    const reason = async (id: string) => (await getCall(U.clientA, id))!.end_reason;
+    await ageCalls();
+    const a = await startCall(U.clientA);
+    await endCall(U.am, a);
+    expect(await reason(a)).toBe("declined");
+    await ageCalls();
+    const b = await startCall(U.clientA);
+    await endCall(U.clientA, b, "missed");
+    expect(await reason(b)).toBe("no_answer");
+    await ageCalls();
+    const c = await startCall(U.clientA);
+    await val(U.clientA, sql`select app.comm_call_end(${c}::uuid, null, 'page_closed') as v`);
+    expect(await reason(c)).toBe("page_closed");
+    await ageCalls();
+    const d = await startCall(U.clientA);
+    expect(await val(U.clientA, sql`select app.comm_call_end(${d}::uuid, 'failed', null) as v`)).toBe("failed");
+    expect(await reason(d)).toBe("no_route");
+    await ageCalls();
+    const e = await startCall(U.clientA);
+    await val(U.am, sql`select app.comm_call_answer(${e}::uuid, 'v=0 answer') as v`);
+    await endCall(U.am, e);
+    expect(await reason(e)).toBe("hung_up");
+    await ageCalls();
+    const f = await startCall(U.clientA);
+    await t.admin.execute(sql`update comm_calls set created_at = now() - interval '2 minutes' where id = ${f}`);
+    expect(await reason(f)).toBe("no_answer");
+  });
+
   it("are for the client's people: the team doesn't call itself through a client chat", async () => {
     await ageCalls();
     expect(await pgError(startCall(U.staff2))).toBe("42501");
