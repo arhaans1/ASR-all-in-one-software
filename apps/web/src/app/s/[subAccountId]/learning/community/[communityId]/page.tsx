@@ -644,7 +644,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                           <SubmitButton variant="ghost" size="sm">{i.state === "off" ? "Turn on" : "Turn off"}</SubmitButton>
                         </ActionForm>
                         <ActionForm action={deleteInviteAction.bind(null, subAccountId, communityId, i.id)}>
-                          <SubmitButton variant="ghost" size="sm" className="text-danger" aria-label={`Delete ${i.label ?? "invite link"}`}>Delete</SubmitButton>
+                          <SubmitButton variant="ghost" size="sm" className="text-danger" aria-label={`Delete ${i.label ?? "invite link"}`} confirm="Delete this invite link? People who have it can't join with it any more.">Delete</SubmitButton>
                         </ActionForm>
                       </div>
                     </div>

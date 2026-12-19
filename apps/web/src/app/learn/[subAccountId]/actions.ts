@@ -75,7 +75,8 @@ import { redirect } from "next/navigation";
 import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
 import { portalBase, portalCookiePaths, portalHome, portalIdOf } from "@/lib/portal-base";
 import { cleanUpPostFiles, storedPostFiles } from "./_ui/feed/cleanup";
-import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, portalService, portalTx, portalViewer } from "@/lib/learn";
+import { appUserId } from "@/lib/team-portal";
+import { currentStudent, LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE, LEARN_SIGNED_OUT_COOKIE, portalService, portalTx, portalViewer } from "@/lib/learn";
 
 const recent = new Map<string, number[]>();
 
@@ -373,8 +374,14 @@ export async function signOutAction(subAccountId: string): Promise<void> {
   const base = await portalBase(subAccountId);
   // The session cookie is for the whole portal domain there (the access route), else for /learn/<slug or account>.
   const jar = await cookies();
-  for (const path of portalCookiePaths(await portalIdOf(subAccountId), base)) jar.delete({ name: LEARN_COOKIE, path });
-  // "signedout": the sign-in page doesn't sign a team member straight back in with their app login.
+  // Who signed out (their app login, when there is one), so someone else signing in to the app here isn't held back.
+  const who = (await appUserId()) ?? "1";
+  for (const path of portalCookiePaths(await portalIdOf(subAccountId), base)) {
+    jar.delete({ name: LEARN_COOKIE, path });
+    // The sign-in page doesn't sign a team member straight back in with their app login, now or on a later portal link,
+    // until they sign in again (open-portal and the sign-in link remove it).
+    jar.set(LEARN_SIGNED_OUT_COOKIE, who, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path, maxAge: 30 * 24 * 3600 });
+  }
   redirect(portalHome(base, "?signedout=1"));
 }
 

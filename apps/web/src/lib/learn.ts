@@ -14,6 +14,14 @@ import { appUserId } from "@/lib/team-portal";
  */
 export { LEARN_COOKIE, LEARN_PREVIEW_BACK_COOKIE, LEARN_PREVIEW_COOKIE };
 
+/**
+ * Set by the portal's Sign out (docs/COURSES.md "Team in the portal"): until the person signs in again ("Continue" on the
+ * sign-in page, "Open member portal" or a sign-in link), the portal doesn't sign a team member straight back in with
+ * their app login, so any portal link opened after signing out shows the sign-in page. Its value is the app user who
+ * signed out ("1" when none), so a different person signing in to the app on this browser isn't held back.
+ */
+export const LEARN_SIGNED_OUT_COOKIE = "asr_learn_out";
+
 const validSub = (sub: string) => /^[0-9a-f-]{36}$/i.test(sub);
 
 /** The student a team member is previewing this portal as, or null (a preview is for one portal, docs/MULTI-PORTAL.md). */
