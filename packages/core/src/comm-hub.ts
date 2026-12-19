@@ -16,6 +16,7 @@ import {
   COMM_FILES_PER_MESSAGE,
   COMM_MESSAGE_MAX,
   COMM_PAGE_SIZE,
+  type CommClientDm,
   type CommConversation,
   type CommFile,
   type CommGroup,
@@ -74,6 +75,16 @@ export function openCommDm(tx: UserTx, agencyId: string, otherUserId: string): P
   return call<string>(tx, sql`select app.comm_open_dm(${agencyId}::uuid, ${otherUserId}::uuid) as v`);
 }
 
+/** The DM between you and one person on the other side of a client account (made on first open; private to the two). */
+export function openCommClientDm(tx: UserTx, subAccountId: string, otherUserId: string): Promise<string> {
+  return call<string>(tx, sql`select app.comm_open_client_dm(${subAccountId}::uuid, ${otherUserId}::uuid) as v`);
+}
+
+/** The client's "Messages" list: the agency's team, each with your DM once there is one (the client's people only). */
+export async function listCommClientDms(tx: UserTx, subAccountId: string): Promise<CommClientDm[]> {
+  return (await call<CommClientDm[] | null>(tx, sql`select app.comm_client_dms(${subAccountId}::uuid) as v`)) ?? [];
+}
+
 /** One conversation with its topics (and your unread count in each) and its people. Null when you can't read it. */
 export async function getCommConversation(tx: UserTx, conversationId: string, opts: { includeArchivedTopics?: boolean } = {}): Promise<CommConversation | null> {
   const [c] = await tx.execute<{
@@ -81,7 +92,7 @@ export async function getCommConversation(tx: UserTx, conversationId: string, op
     client_name: string | null; time_zone: string | null; muted: boolean; manage: boolean; can_post: boolean; operator: boolean; people: CommPerson[];
   }>(sql`
     select c.id, c.kind, c.agency_id, c.sub_account_id, c.name, c.archived_at is not null as archived,
-      case when c.kind = 'dm' then case when c.dm_user_a = auth.uid() then c.dm_user_b else c.dm_user_a end end as other,
+      case when c.kind in ('dm', 'client_dm') then case when c.dm_user_a = auth.uid() then c.dm_user_b else c.dm_user_a end end as other,
       (select s.name from sub_accounts s where s.id = c.sub_account_id) as client_name,
       (select s.timezone from sub_accounts s where s.id = c.sub_account_id) as time_zone,
       coalesce((select m.muted from comm_conversation_members m where m.conversation_id = c.id and m.user_id = auth.uid()), false) as muted,
@@ -102,7 +113,7 @@ export async function getCommConversation(tx: UserTx, conversationId: string, op
     c.kind === "client" ? (c.client_name ?? "Client")
     : c.kind === "internal_team" ? "Internal Team"
     : c.kind === "internal_group" ? (c.name ?? "Group")
-    : (people.find((p) => p.id === c.other)?.name ?? "Teammate");
+    : (people.find((p) => p.id === c.other)?.name ?? (c.kind === "client_dm" ? "Direct message" : "Teammate"));
   return {
     id: c.id, kind: c.kind, agencyId: c.agency_id, subAccountId: c.sub_account_id, name, timeZone: canonicalZone(c.time_zone || "Asia/Kolkata"), archived: c.archived, otherUserId: c.other,
     muted: c.muted, canManageTopics: c.manage, canPost: c.can_post, isOperator: c.operator,
@@ -115,7 +126,7 @@ export async function getCommConversation(tx: UserTx, conversationId: string, op
 export async function commClientUnread(tx: UserTx, subAccountId: string): Promise<number> {
   const [row] = await tx.execute<{ n: number }>(sql`
     select count(*)::int as n from comm_messages m
-    join comm_conversations c on c.id = m.conversation_id and c.kind = 'client' and c.sub_account_id = ${subAccountId}::uuid
+    join comm_conversations c on c.id = m.conversation_id and c.kind in ('client', 'client_dm') and c.sub_account_id = ${subAccountId}::uuid
     where m.kind = 'user' and m.deleted_at is null and m.author_user_id is distinct from auth.uid()
       and (m.parent_id is null or m.also_in_topic or auth.uid() = any (m.mentions))
       and m.created_at > coalesce((select r.last_read_at from comm_reads r where r.user_id = auth.uid() and r.topic_id = m.topic_id), '-infinity'::timestamptz)`);

@@ -20,6 +20,7 @@ import {
   setCommMutedAction,
 } from "./actions";
 import { Composer } from "./composer";
+import { PersonMenu } from "./person-menu";
 import { CommPaneContext, dayKey, dayLabel, MessageFiles, MessageText, timeOf, useCommExtensions, type CommPane } from "./message-parts";
 import { useCommFeed, type CommThread } from "./use-comm-feed";
 
@@ -405,11 +406,11 @@ function MessageRow({ m, grouped, me, conv, person, people, onThread, onMove, on
       data-message-id={m.id}
       aria-busy={m.pending || undefined}
     >
-      <div className="w-8 shrink-0">{grouped ? null : <Avatar name={name} size="md" />}</div>
+      <div className="w-8 shrink-0">{grouped ? null : <PersonMenu person={person} conv={conv} me={me} label={`${name}: message or call`}><Avatar name={name} size="md" /></PersonMenu>}</div>
       <div className="min-w-0 flex-1">
         {grouped ? null : (
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <span className="min-w-0 text-sm font-semibold break-words text-ink">{name}</span>
+            <PersonMenu person={person} conv={conv} me={me} label={name}><span className="min-w-0 text-sm font-semibold break-words text-ink hover:underline">{name}</span></PersonMenu>
             {person?.label ? <span className={cn("min-w-0 text-xs break-words", person.side === "client" ? "text-muted" : "text-brand")}>{person.label}</span> : null}
             {m.pending ? <span className="text-xs text-subtle">Sending…</span> : <time dateTime={m.createdAt} className="min-w-0 shrink-0 text-xs whitespace-nowrap text-subtle">{timeOf(m.createdAt)}</time>}
           </div>

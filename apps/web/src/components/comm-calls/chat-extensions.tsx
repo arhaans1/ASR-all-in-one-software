@@ -12,7 +12,7 @@ import {
   type CallStatus,
 } from "@asr/core/comm-calls-client";
 import { formatInZone, fromZonedInput, zoneLabel, zonedInputValue } from "@asr/core/comm-cards-client";
-import type { CommCallEvent, CommMessage } from "@asr/core/comm-hub-client";
+import type { CommCallEvent, CommMessage, CommPerson } from "@asr/core/comm-hub-client";
 import { CalendarClock, Check, ChevronDown, Mic, Phone, PhoneCall, RotateCcw, Send, Square, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, cn, Input, Label, Textarea } from "@/components/ui";
@@ -37,10 +37,11 @@ import { useCalls } from "./call-dock";
  */
 
 /** Adds this provider's header actions and message footers to the ones already provided. */
-function Extend({ headerActions, messageFooter, callBack, children }: {
+function Extend({ headerActions, messageFooter, callBack, callPerson, children }: {
   headerActions?: ReactNode;
   messageFooter?: (m: CommMessage) => ReactNode;
   callBack?: (e: CommCallEvent) => (() => void) | null;
+  callPerson?: (p: CommPerson) => (() => void) | null;
   children: ReactNode;
 }) {
   const parent = useCommExtensions();
@@ -48,6 +49,7 @@ function Extend({ headerActions, messageFooter, callBack, children }: {
     () => ({
       ...parent,
       callBack: callBack ?? parent.callBack,
+      callPerson: callPerson ?? parent.callPerson,
       headerActions: parent.headerActions || headerActions ? <>{parent.headerActions}{headerActions}</> : undefined,
       messageFooter:
         parent.messageFooter || messageFooter
@@ -58,7 +60,7 @@ function Extend({ headerActions, messageFooter, callBack, children }: {
             }
           : undefined,
     }),
-    [parent, headerActions, messageFooter, callBack],
+    [parent, headerActions, messageFooter, callBack, callPerson],
   );
   return <CommExtensionsContext.Provider value={value}>{children}</CommExtensionsContext.Provider>;
 }
@@ -281,9 +283,15 @@ export function ClientCallExtensions({ subAccountId, conversationId, me, timeZon
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` reads the latest availability
     [canCall, calls, me, availability],
   );
+  // A person's card: Call on their Account Manager (the only one they can call).
+  const callPerson = useCallback(
+    (p: CommPerson) => (canCall && calls && p.manager && p.side === "agency" ? () => call() : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` reads the latest availability
+    [canCall, calls, availability],
+  );
 
   return (
-    <Extend headerActions={headerActions} messageFooter={messageFooter} callBack={callBack}>
+    <Extend headerActions={headerActions} messageFooter={messageFooter} callBack={callBack} callPerson={callPerson}>
       {children}
       <FallbackDialog
         open={fallback !== null}
@@ -543,13 +551,18 @@ export function HubCallExtensions({ agencyId, subAccountId, conversationId, me, 
     [byMessage, me, reload, missing],
   );
   const callBack = useClientCallBack(subAccountId);
+  const calls = useCalls();
+  const callPerson = useCallback(
+    (p: CommPerson) => (calls && p.side === "client" ? () => void calls.callClient(subAccountId, p.id, { name: p.name }) : null),
+    [calls, subAccountId],
+  );
   const headerActions = (
     <>
       <CallClientButton subAccountId={subAccountId} />
       {callsEnabled ? <CallStatusPicker agencyId={agencyId} initial={initialStatus} /> : null}
     </>
   );
-  return <Extend headerActions={headerActions} messageFooter={messageFooter} callBack={callBack}>{children}</Extend>;
+  return <Extend headerActions={headerActions} messageFooter={messageFooter} callBack={callBack} callPerson={callPerson}>{children}</Extend>;
 }
 
 /** The client's person on a call (the caller when they called, the callee when the team did). */

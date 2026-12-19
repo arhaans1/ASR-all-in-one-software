@@ -23,6 +23,7 @@ types and helpers); `apps/web/src/components/comm-hub/*`; `apps/web/src/app/api/
 | `internal_team` | Every agency-wide member | One per agency, by a trigger on `agencies` insert (and the backfill) |
 | `internal_group` | Its members (who are still active agency members) | By an agency owner (`app.comm_create_group`) |
 | `dm` | The two people (both agency members) | On first open (`app.comm_open_dm`, one per pair: `dm_user_a < dm_user_b`) |
+| `client_dm` | The two people: one on the agency's team, one on the client account, while both still have access | On first open (`app.comm_open_client_dm`, one per pair and client account) |
 
 Clients never see internal kinds: they fail `app.comm_can_read_conversation`. Team notes (`team_notes`) stay
 agency-only and open from the Client Hub at `?notes=<sub>` (the old `?c=<sub>&tab=notes` still works); the old
@@ -66,11 +67,12 @@ Files go **straight from the browser to storage** (Vercel's request limit is ~4.
    (`presignPut`) when the Library uses R2, else a Supabase signed upload URL (`SUPABASE_SECRET_KEY`).
    - Client chats: images and videos in the `media` bucket, documents in the private `library` bucket, both at
      `<sub>/chat/<uuid>.<ext>`.
-   - Internal chats: the private `library` bucket at `<agency>/comm/<conversation>/<uuid>.<ext>`.
+   - Internal chats and direct messages with clients: the private `library` bucket at
+     `<agency>/comm/<conversation>/<uuid>.<ext>` (never the client's Library, so only the two people can read them).
 2. `postCommMessageAction` reads each file back, checks its bytes (`checkChatFileBytes`: images, MP4/WebM, PDF and
    Office files without macros), then calls `app.comm_post_message` as the person, which checks the path again. If
    anything is refused, every file of that message is removed.
-3. **Library auto-save**: in a client chat each file also becomes a Library item (`media_assets`) in
+3. **Library auto-save**: in a client chat (not a direct message) each file also becomes a Library item (`media_assets`) in
    **Chat Uploads / # Topic** (made if missing), so the client and the team find it in the Library. Deleting it in the
    Library marks the chat attachment "removed".
 4. Reading: `/api/comm-hub/files/<attachment>` reads the attachment row as the person (RLS) and then redirects to its
@@ -87,6 +89,24 @@ section shows 6 rows, then "See more (N)". Search (`app.comm_search`) covers cli
 the person can read.
 
 Unread is per topic (`comm_reads`); opening a topic marks it read.
+
+## Direct messages with clients
+
+A private chat between one person on the agency's team and one person on the client account (`client_dm`). Nobody else
+reads it: not the agency owner, not the client's other people, not the person's own manager. `app.comm_is_operator` is
+false in it for everyone, it has one topic (# General, no new topics) and its files stay out of the Library.
+
+- **Person card**: click a name or photo on any message to open their card (`PersonMenu`): **Message** opens the DM
+  with them (a teammate's DM for the agency's team, a client DM across sides), **Call** where calling them is possible
+  (the team calls the client's people; the client calls their Account Manager).
+- **Agency side**: `?c=<sub>&dm=<person>` in the Client Hub; the rail lists open ones under **Client messages**
+  (`app.comm_hub_rail`'s `client_dms`), and search finds them as "<person> · <client>".
+- **Client side**: Team Chat's **Messages** tab (`/s/<sub>/team-chat?view=messages`, `app.comm_client_dms`) lists the
+  agency's team (the Account Manager marked), newest conversation first, with an unread count on the tab;
+  `?dm=<person>` opens one.
+- **Live**: `app.comm_ping` also pings `comm-user-<person>` for both people, so the client's Messages list updates.
+- **Push**: the title is the author (with " · client" on the team's side) and the link opens the DM.
+- Removing either person's access (suspension, leaving the agency or the client account) closes the DM at once.
 
 ## Live updates
 
@@ -294,6 +314,7 @@ shown or dialled anywhere.
 ## URLs
 
 - `?c=<sub>&tab=chat|projects|library|calls&topic=<id>&thread=<id>&m=<message>`; the client's Team Chat:
-  `/s/<sub>/team-chat?view=calls` (`m`: scroll to and highlight a message)
+  `/s/<sub>/team-chat?view=messages|calls` (`m`: scroll to and highlight a message)
+- Direct messages with clients: `?c=<sub>&dm=<person>` (agency), `/s/<sub>/team-chat?dm=<person>` (client)
 - `?team=internal|group:<id>|dm:<userId>&topic=<id>&thread=<id>`
 - `?notes=<sub>` (and `&old=1` for the earlier team chat)

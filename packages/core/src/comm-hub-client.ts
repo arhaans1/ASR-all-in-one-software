@@ -4,7 +4,8 @@
  */
 import { LIBRARY_DOC_MIMES, libraryDocMime } from "./library-client";
 
-export type CommKind = "client" | "internal_team" | "internal_group" | "dm";
+/** `client_dm`: one person on the agency's team and one of the client's people, private to the two. */
+export type CommKind = "client" | "internal_team" | "internal_group" | "dm" | "client_dm";
 
 /** Messages are loaded this many at a time (older ones on "Load earlier"). */
 export const COMM_PAGE_SIZE = 50;
@@ -22,7 +23,12 @@ export type CommRail = {
   groups: (CommSummary & { name: string; members: number })[];
   teammates: (CommSummary & { user_id: string; name: string; online: boolean })[];
   clients: (CommSummary & { sub_account_id: string; name: string; mine: boolean })[];
+  /** The caller's direct messages with clients' people (only those that exist). */
+  client_dms: (CommSummary & { sub_account_id: string; client_name: string; user_id: string; name: string; online: boolean })[];
 };
+
+/** A client's "Messages" list: everyone on the agency's team they can message, with the DM once there is one. */
+export type CommClientDm = CommSummary & { user_id: string; name: string; manager: boolean; online: boolean };
 
 export type CommRailFilter = "all" | "mine" | "unread";
 
@@ -158,6 +164,10 @@ export function commHubHref(agencyId: string, c: { kind: CommKind; id: string; s
   else if (c.kind === "internal_team") p.set("team", "internal");
   else if (c.kind === "internal_group") p.set("team", `group:${c.id}`);
   else if (c.kind === "dm" && c.otherUserId) p.set("team", `dm:${c.otherUserId}`);
+  else if (c.kind === "client_dm" && c.subAccountId && c.otherUserId) {
+    p.set("c", c.subAccountId);
+    p.set("dm", c.otherUserId);
+  }
   if (extra.tab && extra.tab !== "chat") p.set("tab", extra.tab);
   if (extra.topic) p.set("topic", extra.topic);
   if (extra.thread) p.set("thread", extra.thread);

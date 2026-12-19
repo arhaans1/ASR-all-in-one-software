@@ -318,3 +318,82 @@ describe("unread counts, the rail and push", () => {
     expect(anonFns.n).toBe(0);
   });
 });
+
+describe("direct messages with clients (1468)", () => {
+  let clientA2: string;
+  beforeAll(async () => {
+    clientA2 = await t.createUser("comm-clienta2@example.com");
+    await t.admin.insert(subAccountMembers).values({ agencyId: agency, subAccountId: subA, userId: clientA2, role: "user", modules: ["contacts"] });
+  });
+  const open = (by: string, sub: string, other: string) => val<string>(by, sql`select app.comm_open_client_dm(${sub}::uuid, ${other}::uuid) as v`);
+
+  it("one per pair, from either side, and only the two of them read it (not the owner, not the client's other people)", async () => {
+    const dm = await open(U.staff, subA, U.clientA);
+    expect(await open(U.clientA, subA, U.staff)).toBe(dm);
+    await post(U.clientA, await general(dm), "Just between us");
+    await post(U.staff, await general(dm), "Of course");
+    expect(await readable(U.staff, dm)).toBe(2);
+    expect(await readable(U.clientA, dm)).toBe(2);
+    for (const u of [U.owner, U.staff2, clientA2, U.clientB, U.otherOwner]) {
+      expect(await readable(u, dm)).toBe(0);
+      expect(await seesConversation(u, dm)).toBe(false);
+    }
+    // Search finds it for the two people only; the owner's search doesn't.
+    expect((await val<{ conversation_id: string; kind: string; name: string }[]>(U.staff, sql`select app.comm_search(${agency}::uuid, 'between') as v`))
+      .find((h) => h.conversation_id === dm)).toMatchObject({ kind: "client_dm", name: "comm-clienta · Acme" });
+    expect((await val<{ conversation_id: string }[]>(U.owner, sql`select app.comm_search(${agency}::uuid, 'between') as v`)).map((h) => h.conversation_id)).not.toContain(dm);
+    // No topics, moves or team-only lines in a DM; people are labelled as in the client's chat.
+    expect(await pgError(val(U.staff, sql`select app.comm_create_topic(${dm}::uuid, 'Side topic') as v`))).toBe("42501");
+    expect(await val<boolean>(U.staff, sql`select app.comm_is_operator(${dm}::uuid) as v`)).toBe(false);
+    const people = await val<{ id: string; side: string; label: string }[]>(U.clientA, sql`select app.comm_people(${dm}::uuid) as v`);
+    expect(people.map((p) => [p.id, p.side]).sort()).toEqual([[U.clientA, "client"], [U.staff, "agency"]].sort());
+  });
+
+  it("only between the agency's team and the client's people of that account", async () => {
+    expect(await pgError(open(U.staff, subA, U.staff2))).toBe("22023");
+    expect(await pgError(open(U.clientA, subA, clientA2))).toBe("22023");
+    expect(await pgError(open(U.staff, subA, U.clientB))).toBe("22023");
+    expect(await pgError(open(U.clientB, subA, U.staff))).toBe("42501");
+    expect(await pgError(open(U.otherOwner, subA, U.clientA))).toBe("42501");
+    expect(await pgError(open(U.staff, subA, U.staff))).toBe("22023");
+  });
+
+  it("the rail, the client's Messages list, unread and push", async () => {
+    const dm = await open(U.staff, subA, U.clientA);
+    const rail = await val<{ client_dms: { conversation_id: string; user_id: string; client_name: string; unread: number }[] }>(U.staff, sql`select app.comm_hub_rail(${agency}::uuid) as v`);
+    expect(rail.client_dms.find((d) => d.conversation_id === dm)).toMatchObject({ user_id: U.clientA, client_name: "Acme" });
+    expect((await val<{ client_dms: unknown[] }>(U.owner, sql`select app.comm_hub_rail(${agency}::uuid) as v`)).client_dms).toEqual([]);
+    const list = await val<{ user_id: string; conversation_id: string | null; unread: number }[]>(U.clientA, sql`select app.comm_client_dms(${subA}::uuid) as v`);
+    expect(list.map((x) => x.user_id).sort()).toEqual([U.owner, U.staff, U.staff2, U.staff3].sort()); // not the suspended teammate
+    expect(list.find((x) => x.user_id === U.staff)?.conversation_id).toBe(dm);
+    expect(list.find((x) => x.user_id === U.owner)?.conversation_id).toBeNull();
+    // The team doesn't get a client's list.
+    expect(await val<unknown[]>(U.staff, sql`select app.comm_client_dms(${subA}::uuid) as v`)).toEqual([]);
+    expect(await val<unknown[]>(U.clientB, sql`select app.comm_client_dms(${subA}::uuid) as v`)).toEqual([]);
+
+    await t.admin.execute(sql`update comm_push_queue set claimed_at = now()`);
+    await t.admin.execute(sql`insert into push_subscriptions (user_id, endpoint, p256dh, auth) values
+      (${U.staff}, 'https://push.example/staff-dm', ${"s".repeat(87)}, ${"d".repeat(22)}) on conflict do nothing`);
+    await post(U.clientA, await general(dm), "Quick question");
+    await t.admin.execute(sql`update comm_push_queue set created_at = now() - interval '5 seconds' where claimed_at is null`);
+    const due = [...(await withService(t.admin, (tx) => tx.execute<{ user_id: string; title: string; body: string; link: string }>(sql`select user_id, title, body, link from app.comm_push_due(50)`)))];
+    expect(due.map((d) => d.user_id)).toEqual([U.staff]);
+    expect(due[0]).toMatchObject({ title: "comm-clienta · Acme", body: "Quick question", link: `/agency/${agency}/chat?c=${subA}&dm=${U.clientA}&topic=${await general(dm)}` });
+    await post(U.staff, await general(dm), "Sure");
+    await t.admin.execute(sql`update comm_push_queue set created_at = now() - interval '5 seconds' where claimed_at is null`);
+    const back = [...(await withService(t.admin, (tx) => tx.execute<{ user_id: string; link: string }>(sql`select user_id, link from app.comm_push_due(50)`)))];
+    expect(back).toEqual([{ user_id: U.clientA, link: `/s/${subA}/team-chat?dm=${U.staff}` }]);
+  });
+
+  it("files in a DM stay private (not in the client's Library)", async () => {
+    const dm = await open(U.staff, subA, U.clientA);
+    const ok = `${agency}/comm/${dm}/${crypto.randomUUID()}.pdf`;
+    await post(U.clientA, await general(dm), "", { files: [{ bucket: "library", storage: "supabase", path: ok, name: "brief.pdf", mime: "application/pdf", size: 10 }] });
+    expect((await one<{ n: number }>(sql`select count(*)::int as n from comm_attachments where path = ${ok} and media_asset_id is null`)).n).toBe(1);
+    expect(await pgError(post(U.clientA, await general(dm), "", { files: [{ bucket: "library", storage: "supabase", path: `${subA}/chat/${crypto.randomUUID()}.pdf`, name: "x.pdf", mime: "application/pdf", size: 1 }] }))).toBe("22023");
+    // Once the client's person leaves the account, the DM is closed to them.
+    await t.admin.execute(sql`update memberships set status = 'suspended' where user_id = ${U.clientA} and sub_account_id = ${subA}`);
+    expect(await readable(U.clientA, dm)).toBe(0);
+    await t.admin.execute(sql`update memberships set status = 'active' where user_id = ${U.clientA} and sub_account_id = ${subA}`);
+  });
+});
