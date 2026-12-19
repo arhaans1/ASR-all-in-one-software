@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { Building2, CalendarPlus, Clock, Mail, MessageSquare, Phone, StickyNote, Tag, User, type LucideIcon } from "lucide-react";
+import { Building2, CalendarPlus, Clock, Mail, MessageSquare, PanelRightOpen, Phone, StickyNote, Tag, User, type LucideIcon } from "lucide-react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -14,6 +14,7 @@ const LUCIDE: Record<CardIconName, [LucideIcon, string]> = {
   clock: [Clock, "clock"],
   mail: [Mail, "mail"],
   "message-square": [MessageSquare, "messageSquare"],
+  "panel-right-open": [PanelRightOpen, "panelRightOpen"],
   phone: [Phone, "phone"],
   "sticky-note": [StickyNote, "stickyNote"],
   tag: [Tag, "tag"],

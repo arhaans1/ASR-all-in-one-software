@@ -68,16 +68,22 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   expect(Number(deal.value)).toBe(45000);
   await expect(page.getByText(/₹45,000/).first()).toBeVisible();
 
-  // The contact name on the card opens the contact drawer without leaving the board; the X closes it.
-  await page.locator("[data-deal-card='Implants package'] [data-contact-link]").click();
+  // The contact name (with its avatar) and the deal title open the contact drawer without leaving the board; the X
+  // closes it. The card's white space and its Open deal button open the deal.
+  const card = page.locator("[data-deal-card='Implants package']");
+  await card.locator("[data-contact-link]").click();
   const drawer = page.getByRole("dialog", { name: "Anita Desai-Rao" });
   await expect(drawer.getByText("Wants a quote for implants")).toBeVisible();
   await expect(drawer.getByRole("link", { name: "Open full contact page" })).toHaveAttribute("href", `/s/${subAccountId}/contacts/${c!.id}`);
   await expect(page).toHaveURL(/\/opportunities/);
   await drawer.getByRole("button", { name: "Close" }).click();
   await expect(drawer).toBeHidden();
+  await card.locator("[data-contact-title]").click();
+  await expect(drawer.getByText("Wants a quote for implants")).toBeVisible();
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await expect(drawer).toBeHidden();
 
-  await page.getByText("Implants package").click();
+  await card.locator("> div").first().click({ position: { x: 4, y: 4 } });
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Stage").selectOption({ label: "Proposal sent" });
   await dialog.getByRole("button", { name: /Save/ }).click();
@@ -85,7 +91,7 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   const [moved] = await db`select s.name as stage from opportunities o join pipeline_stages s on s.id = o.stage_id where o.id = ${deal.id}`;
   expect(moved!.stage).toBe("Proposal sent");
 
-  await page.getByText("Implants package").click();
+  await page.getByRole("button", { name: /^Implants package, .*Open deal$/ }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Status").selectOption("won");
   await dialog.getByRole("button", { name: /Save/ }).click();

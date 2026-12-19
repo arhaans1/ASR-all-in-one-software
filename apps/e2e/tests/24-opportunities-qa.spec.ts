@@ -62,8 +62,9 @@ test("opportunities: Add deal shows the card at once, one open deal per contact 
   await page.reload();
   await expect(page.getByRole("region", { name: "New lead" }).getByText("Braces")).toBeVisible();
 
-  // Drag a deal: screen readers hear the deal and stage names, not ids.
-  const card = page.getByRole("button", { name: /^Braces,/ });
+  // Drag a deal: screen readers hear the deal and stage names, not ids. The drag starts on the deal title, which is a
+  // link to the contact drawer: dragging still moves the card, and the drop opens no drawer.
+  const card = page.locator("[data-deal-card='Braces'] [data-contact-title]");
   const a = (await card.boundingBox())!;
   const b = (await page.getByRole("region", { name: "Proposal sent" }).boundingBox())!;
   await page.mouse.move(a.x + 20, a.y + 10);
@@ -73,5 +74,6 @@ test("opportunities: Add deal shows the card at once, one open deal per contact 
   await page.mouse.up();
   await expect(page.getByRole("region", { name: "Proposal sent" }).getByText("Braces")).toBeVisible();
   await expect(page.locator("[id^=DndLiveRegion]")).toHaveText("Braces moved to Proposal sent.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(async () => (await db`select s.name from opportunities o join pipeline_stages s on s.id = o.stage_id where o.sub_account_id = ${subAccountId} and o.title = 'Braces'`)[0]?.name).toBe("Proposal sent");
 });

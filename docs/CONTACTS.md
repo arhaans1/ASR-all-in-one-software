@@ -626,14 +626,16 @@ MCP: `set_pipeline_duplicate_deals` and `create_pipeline`'s `allow_duplicate_dea
 pipeline reply carry `allowDuplicateDeals`.
 
 ## Contact drawer
-On the deal board, a card's contact name is a link (for people with the Contacts module). Clicking it opens the
-contact in a drawer on the right, without leaving the board: email, phone, source, when they were added, tags, their
+On the deal board, a card's deal title, contact avatar and contact name are links (for people with the Contacts
+module). Clicking one opens the contact in a drawer on the right, without leaving the board: email, phone, source, when they were added, tags, their
 own custom fields, tracking (first and latest touch: source, campaign, ad set, ad, placement, landing and last page),
 their latest form answers, appointments, payments and other deals (each only with that module), and notes. **Open
-full contact page** goes to the record; Cmd / Ctrl-click (or middle-click) on the name opens the contact page in a
-new tab instead. The X, Esc or a click outside closes it. It's read only, read as the person (RLS): `contactPeek`
-(`packages/core/src/contact-peek.ts`) via `contactPeekAction`. The rest of the card still opens the deal, and the
-card still drags from anywhere; on phones the drawer is full width.
+full contact page** goes to the record; Cmd / Ctrl-click (or middle-click) on one of them opens the contact page in
+a new tab instead. The X, Esc or a click outside closes it. It's read only, read as the person (RLS): `contactPeek`
+(`packages/core/src/contact-peek.ts`) via `contactPeekAction`. The card's white space opens the deal, as does the
+**Open deal** button at the right of the card's footer (the one for the keyboard and screen readers). The card still
+drags from anywhere; on phones the drawer is full width. Without the Contacts module the title is the deal's button,
+as before.
 
 ## Deals list view
 Opportunities has two views: **Board** (the kanban) and **List** (`?view=list`). The choice stays in the address when

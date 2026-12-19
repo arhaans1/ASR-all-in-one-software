@@ -13,6 +13,7 @@ export const CARD_ICONS = {
   clock: styles.clock,
   mail: styles.mail,
   "message-square": styles.messageSquare,
+  "panel-right-open": styles.panelRightOpen,
   phone: styles.phone,
   "sticky-note": styles.stickyNote,
   tag: styles.tag,
