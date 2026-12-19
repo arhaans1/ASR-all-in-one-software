@@ -116,6 +116,21 @@ export async function endCallAction(callId: string, reason: "missed" | "failed" 
   );
 }
 
+/** "Decline with a message": declines a call ringing for this person and posts the message in the client's chat. */
+export async function declineWithMessageAction(callId: string, body: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    const text = String(body ?? "").trim().slice(0, 500);
+    if (!text) throw new UserFacingError("Write a message.");
+    const c = await asUser((tx) => getCall(tx, id(callId, "that call")));
+    if (!c || c.role !== "callee") throw new UserFacingError("Couldn't find that call.");
+    if (c.status === "ringing") await asUser((tx) => endCall(tx, c.id));
+    const general = await asUser((tx) => clientChatGeneral(tx, c.subAccountId));
+    if (!general) throw new UserFacingError("The call was declined, but your message couldn't be sent.");
+    await asUser((tx) => postCommMessage(tx, { topicId: general.topicId, body: text }));
+    return null;
+  }, "declineWithMessage");
+}
+
 /** ICE candidates found after this side's description went out (trickle ICE). */
 export async function callCandidatesAction(callId: string, candidates: CallCandidate[]): Promise<DataResult<null>> {
   return runDataAction(async () => (await asUser((tx) => addCallCandidates(tx, id(callId, "that call"), candidates)), null), "callCandidates");

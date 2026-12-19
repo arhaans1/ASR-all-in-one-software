@@ -114,6 +114,27 @@ test("client calls: settings, a call that connects, Busy → callback and voice 
   expect(await decline.json()).toEqual({ status: "ended" });
   expect((await page.request.post(`/api/comm-calls/${ended}/decline`, { headers: { "sec-fetch-site": "cross-site" } })).status()).toBe(403);
 
+  // ── The call screen: minimised to a bar and back, then "Decline with a message" ──
+  await db`update comm_calls set created_at = created_at - interval '10 seconds' where sub_account_id = ${subAccountId}`;
+  await cleo.locator('[data-call-manager="online"]').click();
+  const again = page.locator('[data-call-dock="incoming"]');
+  await expect(again).toContainText("Ringo Clinic", { timeout: 20_000 });
+  await again.getByRole("button", { name: "Minimise" }).click();
+  const bar = page.locator("[data-call-minimised]");
+  await expect(bar).toContainText("is calling");
+  await shot(page, "04b-agency-call-minimised");
+  await bar.locator("button").first().click();
+  await expect(again).toBeVisible();
+  await again.getByRole("button", { name: "Message" }).click();
+  const reply = "I'm in a meeting. I'll call you back.";
+  await page.locator("[data-call-replies]").getByRole("button", { name: reply }).click();
+  await expect(page.locator("[data-call-dock]")).toHaveCount(0);
+  await expect.poll(async () => (await db<{ status: string }[]>`select status from comm_calls where sub_account_id = ${subAccountId} order by created_at desc limit 1`)[0]?.status).toBe("declined");
+  await expect.poll(async () => (await db`select 1 from comm_messages m join comm_conversations c on c.id = m.conversation_id where c.sub_account_id = ${subAccountId} and m.body = ${reply}`).length).toBe(1);
+  await expect(cleo.getByRole("dialog")).toContainText("can't take your call right now", { timeout: 20_000 });
+  await cleo.keyboard.press("Escape");
+  await expect(cleo.getByRole("dialog")).toHaveCount(0);
+
   // ── Busy: the client gets a callback or a voice note instead ──
   const ecdh = createECDH("prime256v1");
   ecdh.generateKeys();
