@@ -75,6 +75,8 @@ test("projects in the Client Hub on a phone: the chips fit, then the client with
   await page.getByRole("textbox", { name: "Message #General" }).fill("Requested a callback for Saturday morning about the new landing page, the ad scripts and the webinar slides");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByTestId("comm-messages").getByText("Requested a callback for Saturday")).toBeVisible();
+  // The message shows at once, before it's saved: wait for the save before leaving the page.
+  await expect.poll(async () => (await db`select count(*)::int as n from comm_messages where sub_account_id = ${subAccountId} and body like 'Requested a callback%'`)[0]?.n).toBe(1);
   await page.goto(`/agency/${agencyId}/chat`);
   const rail = page.getByRole("navigation", { name: "Chats" });
   await expect(rail.getByTestId("comm-client-row").filter({ hasText: "Phone Clinic" })).toContainText("Requested a callback");
